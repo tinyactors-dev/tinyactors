@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// mise run wasm-host:test: each program compiled with --target wasm-host runs on Node.js's WebAssembly
+// mise run wasm-host:test: each program compiled with --target wasm runs on Node.js's WebAssembly
 // engine against tinyscript-runtime.wasm, and must print what tinyscript run prints for it (its
 // console output, then main's result as JSON). A program listed in expected-failures.txt must fail,
 // with the reason given there; one that passes fails the run until its line goes.
@@ -64,7 +64,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'wasm-host-'));
 async function hosted(file) {
     const image = join(scratch, `${basename(file)}.wasm`);
     const link = options.merged ? ['--link', options.runtime] : [];
-    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', ...link, '--out', image, file], { encoding: 'utf8' });
+    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm', ...link, '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
     if (options.wasmtime) {
         const replies = repliesOf(file);

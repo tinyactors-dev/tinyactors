@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node tests/wasm-host/run.mjs RUNTIME.wasm MODULE.wasm: runs a --target wasm-host module's main on
+// node tests/wasm-host/run.mjs RUNTIME.wasm MODULE.wasm: runs a --target wasm module's main on
 // Node.js's WebAssembly engine against tinyscript-runtime.wasm, and prints its result as tinyscript
 // run does. node tests/wasm-host/run.mjs MERGED.wasm runs a module tinyscript compile --link wrote.
 import { readFileSync, writeSync } from 'node:fs';

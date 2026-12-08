@@ -88,10 +88,10 @@ typedef enum {
      * WebAssembly. */
     TA_TINYSCRIPT_TARGET_DEFAULT = 0,
     TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* As TA_TINYSCRIPT_TARGET_DEFAULT. */
-    TA_TINYSCRIPT_TARGET_WASM = 2,     /* Clean WebAssembly only (omits tinyscript.bc). */
     /* WebAssembly for an external engine linked with tinyscript-runtime.wasm (docs/wasm-host.md): the
-     * module imports its memory, its exception tag and the intrinsics from the runtime's instance. */
-    TA_TINYSCRIPT_TARGET_WASM_HOST = 3,
+     * module imports its memory, its exception tag and the intrinsics from the runtime's instance, and
+     * carries register code (tinyscript.bc) for its suspending functions and for tinyscript run. */
+    TA_TINYSCRIPT_TARGET_WASM = 2,
 } ta_tinyscript_target;
 
 typedef struct {
@@ -313,17 +313,21 @@ ta_tinyscript_status ta_tinyscript_compile_reply(ta_tinyscript_compilation *comp
 void ta_tinyscript_compile_close(ta_tinyscript_compilation *compilation);
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result);
-/* A module compiled with TA_TINYSCRIPT_TARGET_WASM_HOST, as the runtime prepares it: with its own
+/* A module compiled with TA_TINYSCRIPT_TARGET_WASM, as the runtime prepares it: with its own
  * memory, literals and exception tag in place of the ones it imports (docs/wasm-host.md). The
  * scratch holds one section at a time; image receives the result. INVALID for bytes that are not
  * such a module; LIMIT when image or scratch is too small (retry with larger ones). */
 typedef struct {
     ta_tinyscript_bytes module; /* Borrowed for the call. */
     ta_tinyscript_buffer scratch;
+    /* 1 for a listing: keep every function's body as the engine runs it and leave out the register
+     * code (tinyscript.bc), so ta_tinyscript_disassemble lists the module's WebAssembly. Such an
+     * image is listed, not run. */
+    uint32_t listing;
 } ta_tinyscript_runtime_image_request;
 ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request,
                                                 ta_tinyscript_buffer *image);
-/* One WebAssembly module from a TA_TINYSCRIPT_TARGET_WASM_HOST module and tinyscript-runtime.wasm:
+/* One WebAssembly module from a TA_TINYSCRIPT_TARGET_WASM module and tinyscript-runtime.wasm:
  * the runtime's functions that nothing reaches are left out, the module's imports of intrinsics call
  * the runtime's functions directly, and the module's bytes go in custom section tinyscript.module
  * for the runtime to prepare. merged receives it; scratch holds the work (about the runtime's size). */

@@ -7,7 +7,7 @@
 //   interpreted    Backend A: the program's register code (tinyscript build --target bytecode)
 //                  on tinyscript-runtime.wasm's interpreter (ta_wasm_run_*), host frames
 //                  answered by the NodeHost
-//   wasm-host      Backend B: the --target wasm-host module on Node.js's WebAssembly engine,
+//   wasm-host      Backend B: the --target wasm module on Node.js's WebAssembly engine,
 //                  linked with tinyscript-runtime.wasm (tests/wasm-host/host.mjs), host frames
 //                  answered by the same NodeHost
 //
@@ -127,7 +127,7 @@ class SuiteRuntime extends Runtime {
 }
 
 // runtime: tinyscript-runtime.wasm and module the program's module, or runtime a linked module
-// (build --target wasm-host without --no-link) and module null.
+// (build --target wasm without --no-link) and module null.
 export async function runWASMHost(runtime, module, host) {
     const rt = new SuiteRuntime(runtime, host);
     try {

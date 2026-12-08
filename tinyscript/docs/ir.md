@@ -310,9 +310,9 @@ encoding, decoding, and stack re-lifting.
      yields at register PCs and generator frame saves. `ta_tinyscript_prepare`
      (`src/wasm.c`) loads each function's `tinyscript.bc` records in one
      linear validation pass, and `ta_run_bc` runs them.
-   - An image without `tinyscript.bc` (`--target=wasm`), or a function the
-     prepare workspace had no room for, runs on the WebAssembly stack machine
-     (`ta_step`): nothing translates WebAssembly into register code.
+   - A function without `tinyscript.bc` code does not run on the native VM
+     (`TA_TINYSCRIPT_UNSUPPORTED`): nothing translates WebAssembly into register
+     code.
 
 ### Backend selection API
 
@@ -332,10 +332,12 @@ To keep the two backends cleanly separated without breaking existing callers:
     function whose body is a stub. `tinyscript disassemble` shows a
     function that runs on register code as that code: its constants by
     register, its catches, and each instruction's fields with a jump's
-    target. Compile with `--target wasm` to read Backend B.
-  - `TA_TINYSCRIPT_TARGET_WASM`: emits clean Backend B `.wasm` only (no
-    `tinyscript.bc` section) for external WASM hosts and size-sensitive WASM
-    distribution.
+    target. Compile with `--target wasm` to read Backend B: `tinyscript
+    disassemble` lists a `--target wasm` module's WebAssembly bodies.
+  - `TA_TINYSCRIPT_TARGET_WASM`: emits Backend B `.wasm` for an external
+    WebAssembly host linked with `tinyscript-runtime.wasm`
+    ([wasm-host.md](wasm-host.md)), with `tinyscript.bc` for its suspending
+    functions and for `tinyscript run`.
 
 ## Backend B: Clean WebAssembly (`src/emit.c` + `ta_ir_emit`)
 

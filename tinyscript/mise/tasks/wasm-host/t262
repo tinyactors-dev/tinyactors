@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
-#MISE description="Run test262 on Node.js's WebAssembly engine (--target wasm-host) and compare each test's outcome with tinyscript run's"
+#MISE description="Run test262 on Node.js's WebAssembly engine (--target wasm) and compare each test's outcome with tinyscript run's"
 #MISE depends=["tools"]
 #USAGE long_about """
 #USAGE Builds Tinyscript and its runtimes (--build, default build), runs the test262 paths given
 #USAGE (relative to test262's test/ directory, globs allowed; default every directory run.sh runs)
 #USAGE twice: with tinyscript run, as mise run t262 does (test262/run-one.sh), and compiled with
-#USAGE --target wasm-host on Node.js's WebAssembly engine (tests/wasm-host/t262.mjs, a pool of
+#USAGE --target wasm on Node.js's WebAssembly engine (tests/wasm-host/t262.mjs, a pool of
 #USAGE workers, each with the runtime compiled once). Both prepare and classify a test the same way:
 #USAGE strict mode, the harness, $262, test262/skips.xml.
 #USAGE

@@ -460,33 +460,33 @@ console.log(chain(3500));
   </case>
   <case id="module-array-consts">
     <description>A module const whose initializer is an array literal is read as that array, its elements and length by index (array_read, array_length), whatever its annotation says: a string pushed into a number[], a getter defined on an element, a hole read through a Proxy on its prototype, a shortened length and a read in its dead zone all give what JavaScript gives. From source and from an image of either target.</description>
-    <file name="arrays.ts"><![CDATA[const xs: number[] = [];
+    <file name="arrays.ts">const xs: number[] = [];
 const ys: number[] = [];
-function total(a: number[]): number { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return s; }
+function total(a: number[]): number { let s = 0; for (let i = 0; i &lt; a.length; i++) s += a[i]; return s; }
 function early(): number { return zs.length; }
 let tdz = '';
 try { early(); } catch (e) { tdz = (e as Error).constructor.name; }
 const zs: string[] = [];
 export function main() {
   let seen = 0;
-  for (let i = 0; i < 4; i++) xs.push(i);
+  for (let i = 0; i &lt; 4; i++) xs.push(i);
   (xs as any[]).push('5');
   Object.defineProperty(xs, 2, { get() { seen++; return 10; } });
   let m: any = 0;
-  for (let i = 0; i < xs.length; i++) m = m + xs[i];
+  for (let i = 0; i &lt; xs.length; i++) m = m + xs[i];
   ys.length = 3;
   Object.setPrototypeOf(ys, new Proxy([], { get(t, k) { return k === '1' ? 'p' : undefined; } }));
   const out: string[] = [];
-  for (let i = 0; i < ys.length; i++) out.push(String(ys[i]));
+  for (let i = 0; i &lt; ys.length; i++) out.push(String(ys[i]));
   xs.length = 2;
   return [m, seen, out.join(','), tdz, total(xs), zs.length, xs[5]].join('|');
 }
-]]></file>
+</file>
     <command args="run arrays.ts"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
     <command args="inspect arrays.ts"><matches pattern=" array_read | array_length " count="17"/></command>
     <command args="build -o arrays.wasm arrays.ts"/>
     <command args="arrays.wasm"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
-    <command args="build --target wasm-host --no-link -o host.wasm arrays.ts"/>
+    <command args="build --target wasm --no-link -o host.wasm arrays.ts"/>
     <command args="host.wasm"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
   </case>
   <case id="typed-collection-array-hints">

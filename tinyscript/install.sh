@@ -13,7 +13,7 @@
 #   --repo OWNER/REPO GitHub repository (default: tinyactors-dev/tinyscript)
 #   --from-file FILE  install from a local tarball, without the network
 #   --no-wasm         the CLI without the two WebAssembly runtimes, about
-#                     5 MB smaller: build --target wasm-host then needs
+#                     5 MB smaller: build --target wasm then needs
 #                     --runtime PATH (default: $TINYSCRIPT_NO_WASM=1)
 #   --skip-verify     install a download whose checksum cannot be checked
 #                     (default: $TINYSCRIPT_SKIP_VERIFY=1, else refuse)

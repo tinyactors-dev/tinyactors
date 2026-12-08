@@ -11,7 +11,7 @@
   with replaced-by=. spec/cli-callers.xml lists who still calls them.
 -->
   <summary>Run, build, check and inspect strict JavaScript and erasable TypeScript.</summary>
-  <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image: .tsb, bytecode build wrote, or .wasm, a standalone module build --target wasm-host wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
+  <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image: .tsb, bytecode build wrote, or .wasm, a standalone module build --target wasm wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
 
   <options>
     <option name="eval" short="e" type="text" value="CODE">
@@ -27,10 +27,9 @@
       <summary>run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs</summary>
     </option>
     <option name="target" type="choice" value="NAME">
-      <summary>the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host)</summary>
+      <summary>the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm)</summary>
       <choice name="bytecode" constant="TA_TINYSCRIPT_TARGET_BYTECODE"/>
       <choice name="wasm" constant="TA_TINYSCRIPT_TARGET_WASM"/>
-      <choice name="wasm-host" constant="TA_TINYSCRIPT_TARGET_WASM_HOST"/>
     </option>
     <option name="raw" type="flag">
       <summary>print a string result as its text, and with --flat every string</summary>
@@ -55,15 +54,15 @@
     </option>
     <option name="runtime" type="path" value="RUNTIME">
       <summary>the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), both built into tinyscript, or a file</summary>
-      <requires option="target" value="wasm-host"/>
+      <requires option="target" value="wasm"/>
     </option>
     <option name="link" type="path" value="RUNTIME" hidden="true">
       <summary>the runtime to link into one module, as --runtime PATH</summary>
-      <requires option="target" value="wasm-host"/>
+      <requires option="target" value="wasm"/>
     </option>
     <option name="no-link" type="flag">
-      <summary>write the wasm-host module alone, for a host that instantiates the runtime beside it</summary>
-      <requires option="target" value="wasm-host"/>
+      <summary>write the module alone, unlinked, for a host that instantiates the runtime beside it</summary>
+      <requires option="target" value="wasm"/>
     </option>
     <option name="entrypoint" type="path" value="FILE" hidden="true">
       <summary>the entry file of a directory, in place of its index.ts or index.js</summary>
@@ -104,7 +103,7 @@
     <command name="build" action="build">
       <summary>Compile a program to an image</summary>
       <operands usage="FILE..." min="1" max="unbounded"/>
-      <description>Writes NAME.tsb in the current directory, bytecode for tinyscript's own runtime, NAME being FILE's name without its extension, or a directory's name; --target wasm and wasm-host write NAME.wasm. With --target wasm-host it writes one standalone module, the program linked with the runtime --runtime names. Each FILE is built on its own; with more than one, --out names a directory.</description>
+      <description>Writes NAME.tsb in the current directory, bytecode for tinyscript's own runtime, NAME being FILE's name without its extension, or a directory's name; --target wasm writes NAME.wasm, one standalone module, the program linked with the runtime --runtime names (--no-link writes the program's module alone). Each FILE is built on its own; with more than one, --out names a directory.</description>
       <uses option="out"/><uses option="debug"/>
       <uses option="target"/><uses option="runtime"/><uses option="link"/><uses option="no-link"/>
       <uses option="script"/><uses option="global"/>
@@ -113,8 +112,8 @@
       <example command="tinyscript build app.ts">write app.tsb</example>
       <example command="tinyscript build -g -o dist/ examples/cli">write dist/cli.tsb, its functions named</example>
       <example command="tinyscript build -o dist/ checkout.ts refunds.ts">write dist/checkout.tsb and dist/refunds.tsb</example>
-      <example command="tinyscript build --target wasm-host app.ts">write app.wasm, standalone, for any WebAssembly host</example>
-      <example command="tinyscript build --target wasm-host --runtime core app.ts">the same, with the smaller runtime that compiles nothing at run time</example>
+      <example command="tinyscript build --target wasm app.ts">write app.wasm, standalone, for any WebAssembly host</example>
+      <example command="tinyscript build --target wasm --runtime core app.ts">the same, with the smaller runtime that compiles nothing at run time</example>
     </command>
     <command name="check" action="check">
       <summary>Check that programs compile</summary>
@@ -150,7 +149,7 @@
     <command name="compile" action="compile" hidden="true" replaced-by="tinyscript build">
       <summary>Compile a program to an image</summary>
       <operands usage="FILE" min="1" max="1"/>
-      <description>Writes NAME.tsb (NAME.wasm with --target wasm or wasm-host), NAME being the entry's name without its extension (index for a directory). --link links a wasm-host module with the runtime it names; without it the module is written alone.</description>
+      <description>Writes NAME.tsb (NAME.wasm with --target wasm), NAME being the entry's name without its extension (index for a directory). --link links a --target wasm module with the runtime it names; without it the module is written alone.</description>
       <uses option="out"/><uses option="debug"/>
       <uses option="target"/><uses option="link"/>
       <uses option="script"/><uses option="global"/>

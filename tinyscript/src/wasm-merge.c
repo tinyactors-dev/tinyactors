@@ -1,4 +1,4 @@
-/* One WebAssembly module from a --target wasm-host module and tinyscript-runtime.wasm
+/* One WebAssembly module from a --target wasm module and tinyscript-runtime.wasm
  * (docs/wasm-host.md, one module). The runtime's sections come first and keep their indices, but for
  * the functions nothing reaches, which go; the module's follow, its indices moved past the runtime's.
  * The module's imports of the runtime's intrinsics become calls of the runtime's functions, its

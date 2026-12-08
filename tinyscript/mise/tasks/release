@@ -19,7 +19,7 @@
 #                                          target, built with zig cc,
 #                                          static where the C library allows
 #                                          (CRelease::Program), with the two
-#                                          runtimes build --target wasm-host
+#                                          runtimes build --target wasm
 #                                          links with built in (--runtime full
 #                                          and core: tools/runtimes-embedded.c),
 #                                          and lib/libtinyscript-runtime.a with
@@ -89,7 +89,7 @@ SOURCES = lambda do |tree|
    [tree.join('tools/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
-# The CLI without the runtimes (asset tinyscript-no-wasm): build --target wasm-host links only with
+# The CLI without the runtimes (asset tinyscript-no-wasm): build --target wasm links only with
 # --runtime PATH, and the tool is about 5 MB smaller.
 SOURCES_NO_WASM = lambda do |tree|
   own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
@@ -153,7 +153,7 @@ stage_sources = lambda do |dir|
 
     On macOS, `tools/clock_macos.c` takes the place of `tools/clock_linux.c`.
     `tools/runtimes-embedded.c` builds the two runtimes in `generated/` into
-    the tool, for `build --target wasm-host`; `tools/runtimes-none.c` in its
+    the tool, for `build --target wasm`; `tools/runtimes-none.c` in its
     place (no `-std=c23`) leaves them out, and that target then needs
     `--runtime PATH`.
 
@@ -183,10 +183,10 @@ SMOKE_IMAGE = ROOT.join('tests/images/native-ids.wasm')
 SMOKE_FILES = { 'native-ids.wasm' => SMOKE_IMAGE.binread, 'index.ts' => ROOT.join('examples/cli/index.ts').read }.freeze
 SMOKE = [%w[help], %w[inspect native-ids.wasm],
          %w[index.ts hello world], %w[build -g -o cli.tsb index.ts], %w[cli.tsb hello world], %w[inspect cli.tsb],
-         %w[build --target wasm-host -o host.wasm index.ts], %w[host.wasm hello world],
-         %w[build --target wasm-host --runtime core -o core.wasm index.ts], %w[core.wasm hello world]].freeze
-# The no-wasm CLI's: the same, but build --target wasm-host, which needs --runtime PATH there.
-SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm-host') }.freeze
+         %w[build --target wasm -o host.wasm index.ts], %w[host.wasm hello world],
+         %w[build --target wasm --runtime core -o core.wasm index.ts], %w[core.wasm hello world]].freeze
+# The no-wasm CLI's: the same, but build --target wasm, which needs --runtime PATH there.
+SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm') }.freeze
 # The runtimes the release builds and the CLI embeds.
 RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 

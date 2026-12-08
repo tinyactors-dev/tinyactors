@@ -1,7 +1,7 @@
 // The suites harness (mise run suites): test programs of zod, xstate, @xstate/store and Pi on three
 // engines in one Node.js process, each against the same Node.js host (host.mjs): quickjs-wasi,
 // Tinyscript interpreted (Backend A on tinyscript-runtime.wasm) and Tinyscript compiled ahead of
-// time (Backend B, --target wasm-host, linked with the runtime). A program is replay data compiled
+// time (Backend B, --target wasm, linked with the runtime). A program is replay data compiled
 // by tests/transcripts/compile.xq: each module's Tinyscript text by path and its JavaScript by flat
 // name, and the output the transcript expects.
 //
@@ -160,7 +160,7 @@ async function main() {
         const directory = programDirectory(work, data);
         return {
             bytecode: wants('interpreted') ? await buildImage(cli, directory, 'bytecode') : null,
-            wasmHost: wants('wasm-host') ? await buildImage(cli, directory, 'wasm-host', opts.split ? ['--no-link'] : []) : null,
+            wasmHost: wants('wasm-host') ? await buildImage(cli, directory, 'wasm', opts.split ? ['--no-link'] : []) : null,
         };
     });
 

@@ -1,5 +1,5 @@
 /* Writes wasm-runtime-exports.inc for tinyscript-runtime.wasm (tools/wasm-runtime/runtime.c): one
- * export per intrinsic, named as a --target wasm-host module imports it, with that import's WASM type.
+ * export per intrinsic, named as a --target wasm module imports it, with that import's WASM type.
  * An intrinsic whose type follows the image (a frame call's lanes, a shape literal's fields) is
  * exported once per parameter count, as name/count. Built and run on the build machine. */
 #include <stdio.h>

@@ -209,7 +209,7 @@ const plain = 5; console.log(eval("plain + 1"));</file>
 TypeError
 SyntaxError
 6</stdout></command>
-    <command args="run --target wasm-host --script order.js"><stdout>A-44 45 order 7 true false 3
+    <command args="run --target wasm --script order.js"><stdout>A-44 45 order 7 true false 3
 TypeError
 SyntaxError
 6</stdout></command>
@@ -232,7 +232,7 @@ let seen, total, after;
   eval('status = "refunded"');
   after = status;
 }
-console.log(seen, total, after, eval("status"));</file><command args="run --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command><command args="run --target wasm-host --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command></case>
+console.log(seen, total, after, eval("status"));</file><command args="run --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command><command args="run --target wasm --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command></case>
   <case id="direct-eval-after-block">
     <description>A direct eval after a block in a function sees the function's binding, not the block's binding of the same name that an eval inside the block assigned.</description>
     <file name="after-block.js">function settle() {
@@ -432,14 +432,14 @@ console.log(h());
   </case>
   <case id="for-await-early-errors">
     <description>for await is a SyntaxError outside an async function's body, an async arrow's or a module's top level (a Script, eval code, a function that is not async, a class static block), and with any head but for-of; eval throws it as a catchable SyntaxError. The expected text is Node 26's, in strict mode.</description>
-    <file name="lines.js"><![CDATA[const AsyncFunction = (async function () {}).constructor;
-const parse = (source) => { try { eval(source); return "ok"; } catch (error) { return error.constructor.name; } };
-const body = (source) => { try { AsyncFunction(source); return "ok"; } catch (error) { return error.constructor.name; } };
+    <file name="lines.js">const AsyncFunction = (async function () {}).constructor;
+const parse = (source) =&gt; { try { eval(source); return "ok"; } catch (error) { return error.constructor.name; } };
+const body = (source) =&gt; { try { AsyncFunction(source); return "ok"; } catch (error) { return error.constructor.name; } };
 console.log(parse("for await (const line of []) {}"), parse("function total() { for await (const line of []) {} }"), parse("class Cart { static { for await (const line of []) {} } }"));
 console.log(parse("async function total() { function inner() { for await (const line of []) {} } }"), parse("async function total() { for await await (const line of []) {} }"));
 console.log(parse("async function total() { for await (const line in {}) {} }"), parse("async function total() { for await (;;) {} }"));
-console.log(parse("async function total() { for await (const line of []) {} }"), parse("(async () => { for await (const line of []) {} })"), body("for await (const line of []) {}"));
-]]></file>
+console.log(parse("async function total() { for await (const line of []) {} }"), parse("(async () =&gt; { for await (const line of []) {} })"), body("for await (const line of []) {}"));
+</file>
     <command args="run --script lines.js"><stdout>SyntaxError SyntaxError SyntaxError
 SyntaxError SyntaxError
 SyntaxError SyntaxError
@@ -1270,7 +1270,7 @@ export function main() {
     total.get.name, total.set.name, total.set.length, total.enumerable, total.configurable, stranger];
 }</file>
     <command args="run auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
-    <command args="run --target wasm-host auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
+    <command args="run --target wasm auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
   </case>
   <case id="symbol-metadata">
     <description>Symbol.metadata (decorator metadata) is a well-known symbol: one identity, no registry key, an immutable and nonenumerable property of Symbol.</description>
@@ -1312,7 +1312,7 @@ export function main() {
   return log;
 }</file>
     <command args="run decorators.js"><stdout>["method total false","accessor price false","field count true","field quantity false","class Order undefined","initializer of make","class Order ready","initializer of total","call total",42,30,6,10,2,"initializer of total","initializer of reason",true,"late","TypeError","A method decorator must return a function or undefined"]</stdout></command>
-    <command args="run --target wasm-host decorators.js"><stdout>["method total false","accessor price false","field count true","field quantity false","class Order undefined","initializer of make","class Order ready","initializer of total","call total",42,30,6,10,2,"initializer of total","initializer of reason",true,"late","TypeError","A method decorator must return a function or undefined"]</stdout></command>
+    <command args="run --target wasm decorators.js"><stdout>["method total false","accessor price false","field count true","field quantity false","class Order undefined","initializer of make","class Order ready","initializer of total","call total",42,30,6,10,2,"initializer of total","initializer of reason",true,"late","TypeError","A method decorator must return a function or undefined"]</stdout></command>
   </case>
   <case id="delete">
   <description>tests/delete.js runs and prints what it should.</description>
@@ -1426,8 +1426,8 @@ console.log(param() + block() + early);
     <command args="run --script --raw catch-scope.js"><stdout>outsideinsideReferenceErrorR</stdout></command>
   </case>
   <case id="images-native-ids-wasm">
-  <description>Compiled before native IDs were pinned, without register code. Deliberately retain this exact image: it is listed, and a run of it names where it runs.</description>
-  <command args="run tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a function without register code: a --target wasm image runs in a WebAssembly host (build it with --target wasm-host for Node.js or Wasmtime)</contains></command>
+  <description>Compiled before native IDs were pinned, without register code. Deliberately retain this exact image: it is listed, and a run of it says it has no register code.</description>
+  <command args="run tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a function without register code: the image has no tinyscript.bc for it</contains></command>
   </case>
   <case id="function-properties">
   <description>tests/function-properties.js runs and prints what it should.</description>
@@ -1691,7 +1691,7 @@ export function main() {
   return [task(...order), task.apply(null, order), task(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), task.length];
 }</file>
     <command args="run wide-declared.js"><stdout>[[1,17,[18,19],19],[1,17,[18,19],19],[1,17,[],17],17]</stdout></command>
-    <command args="run --target wasm-host wide-declared.js"><stdout>[[1,17,[18,19],19],[1,17,[18,19],19],[1,17,[],17],17]</stdout></command>
+    <command args="run --target wasm wide-declared.js"><stdout>[[1,17,[18,19],19],[1,17,[18,19],19],[1,17,[],17],17]</stdout></command>
   </case>
   <case id="wide-spread-replacer">
   <description>A replacer gets each capture it names, 7 and 15 of them: the library's spread call passes as many as it reads.</description>

@@ -840,7 +840,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return ta_invalid_request(result, "a compile request without sources, an entry among them, a workspace or an image buffer");
     if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request) ||
-        !ta_valid_session_variables(request) || request->target > TA_TINYSCRIPT_TARGET_WASM_HOST)
+        !ta_valid_session_variables(request) || request->target > TA_TINYSCRIPT_TARGET_WASM)
         return ta_invalid_request(result, "a compile request whose scripts, layouts, target or session variables are not valid");
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];
@@ -959,8 +959,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
     if (!ta_collect_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
-    if (program->target != TA_TINYSCRIPT_TARGET_WASM && !ta_collect_bc_positions(&compilation, program))
-        return TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_bc_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
         .flag_count = program->flag_count, .start_function = program->start_function, .module_body = program->module_body,
@@ -983,9 +982,9 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     /* A matcher compiled to loads (a regular expression's table) reads fixed addresses of its own
      * memory, which a module sharing the runtime's memory does not own. */
-    if (image.input_memory && image.target == TA_TINYSCRIPT_TARGET_WASM_HOST) {
+    if (image.input_memory && image.target == TA_TINYSCRIPT_TARGET_WASM) {
         ta_fail(&compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
-            "a regular expression matched by a table needs the image's own memory, which a wasm-host module does not have",
+            "a regular expression matched by a table needs the image's own memory, which a --target wasm module does not have",
             request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_UNSUPPORTED;
     }

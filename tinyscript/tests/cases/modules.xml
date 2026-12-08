@@ -711,7 +711,7 @@ export { refund as "\uD83C" };</file>
     <file name="export-strings/local.js">function refund() {}
 export { "refund" as "credit" };</file>
     <command args="run export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
-    <command args="run --target wasm-host export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
+    <command args="run --target wasm export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
     <command args="check export-strings/lone.js"><exit>failure</exit><contains stream="stderr">not well-formed Unicode</contains></command>
     <command args="check export-strings/local.js"><exit>failure</exit><contains stream="stderr">names no local binding</contains></command>
   </case>
@@ -733,7 +733,7 @@ import { early as lines } from "./lines.js";
 import { seen } from "./late.js";
 export function main() { return [fee, lines, seen]; }</file>
     <command args="run default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
-    <command args="run --target wasm-host default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
+    <command args="run --target wasm default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
   </case>
   <case id="module-function-rebound">
     <description>A module function whose name is written is a mutable binding, set before any module runs: an importer in a cycle calls it before its module's top level has run (Node's output).</description>
@@ -882,7 +882,7 @@ export async function main() {
   return events;
 }</file>
     <command args="run defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
-    <command args="run --target wasm-host defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
+    <command args="run --target wasm defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
   </case>
   <case id="import-defer-evaluation-error">
     <description>A deferred namespace of a module whose evaluation threw, for an import() of it, throws that same error when a key is read; a deferred module whose graph does not link makes an import() of its importer reject with a SyntaxError and evaluate nothing.</description>
@@ -907,9 +907,9 @@ export async function main() {
   return events;
 }</file>
     <command args="run defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
-    <command args="run --target wasm-host defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
+    <command args="run --target wasm defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
     <command args="run defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
-    <command args="run --target wasm-host defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
+    <command args="run --target wasm defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
   </case>
   <case id="import-defer-while-evaluating">
     <description>A deferred namespace read while its module, or a module it reaches, is evaluating throws a TypeError and evaluates nothing (ReadyForSyncExecution); once they are evaluated, a read evaluates it.</description>
@@ -930,9 +930,9 @@ try { self.order; } catch (e) { caught = e.constructor.name; }
 export const order = 1;
 export function main() { return [caught, self.order]; }</file>
     <command args="run defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
-    <command args="run --target wasm-host defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
+    <command args="run --target wasm defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
     <command args="run defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
-    <command args="run --target wasm-host defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
   </case>
   <case id="import-with-top-level-await">
     <description>A program with a top-level await may import() a module the start leaves to the import(), or one the start finished before the importing module began; an import() of a module the start may not have evaluated yet is refused at compile time.</description>
@@ -949,7 +949,7 @@ await 0;
 export function main() { return 1; }</file>
     <file name="tla-import/first.js">export const later = import("./early.js");</file>
     <command args="run tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
-    <command args="run --target wasm-host tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
+    <command args="run --target wasm tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
     <command args="run tla-import/early.js"><exit>failure</exit><contains stream="stderr">may not have evaluated yet is not supported</contains></command>
   </case>
   <case id="import-of-top-level-await">
@@ -967,7 +967,7 @@ export const total = 100 + tax;</file>
     <file name="tla-async/declined.js">await 0;
 throw new Error("card declined");</file>
     <command args="run tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
-    <command args="run --target wasm-host tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
+    <command args="run --target wasm tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
   </case>
   <case id="import-defer-top-level-await">
     <description>An import defer's module is evaluated when its namespace is first read, but the modules with a top-level await its graph reaches are evaluated with its importer, before the importer's code runs.</description>
@@ -983,7 +983,7 @@ export const total = 100 * rate;</file>
 export const rate = await Promise.resolve(2);
 globalThis.events.push("rates end");</file>
     <command args="run defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
-    <command args="run --target wasm-host defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
+    <command args="run --target wasm defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
   </case>
   <case id="top-level-await-siblings">
     <description>A module with a top-level await does not hold up a sibling that does not import it: the sibling runs while it is suspended, and what imports it waits for it. Modules with a top-level await in an import cycle run in the cycle's order, and an importer of one waits for the whole cycle. A module that awaits and has no bindings runs too.</description>
@@ -1011,9 +1011,9 @@ globalThis.events.push("after");</file>
     <file name="tla-siblings/alone.js">await 0;
 export function main() { return "alone"; }</file>
     <command args="run tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
-    <command args="run --target wasm-host tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
+    <command args="run --target wasm tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
     <command args="run tla-siblings/alone.js"><stdout>"alone"</stdout></command>
-    <command args="run --target wasm-host tla-siblings/alone.js"><stdout>"alone"</stdout></command>
+    <command args="run --target wasm tla-siblings/alone.js"><stdout>"alone"</stdout></command>
   </case>
   <case id="import-defer-while-evaluating-async">
     <description>A module with a top-level await that defers itself reads its deferred namespace while it is suspended (evaluating-async): a TypeError; once it is evaluated, its importer reads it.</description>
@@ -1024,7 +1024,7 @@ await Promise.resolve(0);
 try { self.total; globalThis.early = "read"; } catch (e) { globalThis.early = e.constructor.name; }
 export const total = 1;</file>
     <command args="run defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
-    <command args="run --target wasm-host defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
   </case>
   <case id="import-defer-top-level-await-graph">
     <description>import.defer() of a module that imports one with a top-level await: the promise settles once that one is evaluated, and the first read evaluates the module synchronously, its closures made by its steps.</description>
@@ -1045,7 +1045,7 @@ await Promise.resolve(0);
 export const rate = 10;
 globalThis.log.push("rates end");</file>
     <command args="run defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
-    <command args="run --target wasm-host defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
+    <command args="run --target wasm defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
   </case>
   <case id="import-top-level-await-cycle">
     <description>import() of modules in an import cycle whose members await at their top level: an edge back to a member still evaluating is not waited for, an importer outside the cycle waits for the member the cycle was entered at, and a later import() of another member settles with that member's error ([[CycleRoot]]). Bun agrees.</description>
@@ -1073,7 +1073,7 @@ globalThis.log.push("order");</file>
 await 0;
 globalThis.log.push("receipt");</file>
     <command args="run tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
-    <command args="run --target wasm-host tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
+    <command args="run --target wasm tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
   </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
@@ -1083,7 +1083,7 @@ import("./checkout.js").then((ns) =&gt; console.log("imported", typeof ns));</fi
 checkout ran
 imported object
 imported object</stdout></command>
-    <command args="run --target wasm-host --script script-self/checkout.js"><stdout>checkout ran
+    <command args="run --target wasm --script script-self/checkout.js"><stdout>checkout ran
 checkout ran
 imported object
 imported object</stdout></command>
@@ -1104,7 +1104,7 @@ import "./early.js";
 import "./late.js";
 export function main() { return globalThis.events; }</file>
     <command args="run defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
-    <command args="run --target wasm-host defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
+    <command args="run --target wasm defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
   </case>
   <case id="dynamic-import-candidates">
     <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; one with a top-level await, and a name outside the candidates, reject with a TypeError, as for a module the program lacks. Without the flag only the program's modules count.</description>
@@ -1125,23 +1125,23 @@ export const broken = nothing;</file>
   </case>
   <case id="dynamic-import-from-eval">
     <description>import() in a direct eval's code is its caller's: it names the modules a computed import() in the calling module or script can, relative to that caller (helper.js's "../tax.js"), whether the eval's code calls it at once, from a function the code makes, through (eval)(...), or from a script's function; an options argument that is not an object rejects with a TypeError.</description>
-    <file name="shop/main.js"><![CDATA[import { taxRate } from "./lib/helper.js";
-const settle = (p) => p.then((ns) => Object.keys(ns).sort().join("+"), (e) => e.constructor.name);
+    <file name="shop/main.js">import { taxRate } from "./lib/helper.js";
+const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);
 export async function main() {
   const out = [await settle(eval('import("./orders.js")'))];
-  const load = eval("(name) => import(name)");
+  const load = eval("(name) =&gt; import(name)");
   out.push(await settle(load("./tax.js")), await taxRate(), await settle((eval)('import("./tax.js")')));
   out.push(await settle(eval('import("./orders.js", 7)')));
   return out;
-}]]></file>
-    <file name="shop/lib/helper.js">export function taxRate() { return eval(`import("../tax.js")`).then((ns) => ns.rate); }</file>
+}</file>
+    <file name="shop/lib/helper.js">export function taxRate() { return eval(`import("../tax.js")`).then((ns) =&gt; ns.rate); }</file>
     <file name="shop/orders.js">export const total = 42; export default "order";</file>
     <file name="shop/tax.js">export const rate = 0.2;</file>
-    <file name="shop/script.js"><![CDATA[var seen = [];
-eval('import("./orders.js")').then((ns) => { seen.push(ns.total); return (function () { return eval("import('./tax.js')"); })(); })
-  .then((ns) => { seen.push(ns.rate); console.log(JSON.stringify(seen)); });]]></file>
+    <file name="shop/script.js">var seen = [];
+eval('import("./orders.js")').then((ns) =&gt; { seen.push(ns.total); return (function () { return eval("import('./tax.js')"); })(); })
+  .then((ns) =&gt; { seen.push(ns.rate); console.log(JSON.stringify(seen)); });</file>
     <command args="run --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
-    <command args="run --target wasm-host --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
+    <command args="run --target wasm --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
     <command args="run --import-candidates shop --script shop/script.js"><stdout>[42,0.2]</stdout></command>
   </case>
   <case id="import-text">
@@ -1224,7 +1224,7 @@ export async function main() {
     await settle(import.source({ toString() { throw new RangeError("no"); } })), await settle(pending), order];
 }</file>
     <command args="run phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
-    <command args="run --target wasm-host phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
+    <command args="run --target wasm phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
   </case>
   <case id="commonjs-reexport-branches">
     <description>A CommonJS entry that picks one of two CommonJS builds with module.exports = require(...) in each branch of an if, as React's index.js does, exports each name the builds export once, read from what the branch taken required: a named import of it is not ambiguous, and only the chosen build's value is seen.</description>
@@ -1421,7 +1421,7 @@ export function main() {
   return [...catalog.log, payment instanceof catalog.Payment, payment.order instanceof catalog.Order];
 }</file>
     <command args="run cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
-    <command args="run --target wasm-host cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
+    <command args="run --target wasm cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
   </case>
   <case id="dynamic-import-early-error">
     <description>An early error in a module only an import() reaches rejects that import() with a SyntaxError.</description>

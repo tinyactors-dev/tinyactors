@@ -734,11 +734,9 @@ The compiler's job ends with the image. Two steps run it:
      instructions of each function without register code into
      `fn->instructions`.
    - When the image carries register bytecode from Backend A
-     (`tinyscript.bc`, every default and `--target=bytecode` image), it
-     loads and validates each function's register stream (`ta_bc_op`)
-     directly; such a function's WebAssembly body is a stub, never
-     decoded. A `--target=wasm` image has none: its functions run on the
-     stack machine.
+     (`tinyscript.bc`, every image), it loads and validates each
+     function's register stream (`ta_bc_op`) directly; such a function's
+     WebAssembly body is never decoded (in a bytecode image it is a stub).
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs
      the same program.
@@ -749,9 +747,9 @@ The compiler's job ends with the image. Two steps run it:
      (`ta_run_fast_function`) when it is small and loop-free. The
      built-ins in bytecode (`ta_builtins_module`), the scheduler's native
      drivers and linked bridges run and resume in the same loop.
-   - A function without register code (a `--target=wasm` image, or one
-     the prepare workspace had no room for) runs on the WebAssembly stack
-     machine (`ta_step`, under `ta_executor_run`).
+   - A function without register code (a native driver's or a linked
+     bridge's frame at its resume) is resumed in the same loop; any other
+     is refused as `TA_TINYSCRIPT_UNSUPPORTED`.
    - It handles frames, exceptions, generators and promises.
    - It counts *fuel*, so that an application can bound how long a call
      may run.

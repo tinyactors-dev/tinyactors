@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // mise run wasm-host:t262: test262 on Node.js's WebAssembly engine. Each test is prepared as
 // test262/run-one.sh prepares it (strict mode, the harness files, a Script's $262 from
-// test262/host-262.js, the skips of test262/skips.xml), compiled with --target wasm-host (with
+// test262/host-262.js, the skips of test262/skips.xml), compiled with --target wasm (with
 // --runtime when merged) and run against tinyscript-runtime.wasm, and classified as run-one.sh
 // classifies it. Each result line has run-one.sh's columns:
 //   path <TAB> outcome <TAB> reason <TAB> features <TAB> detail
@@ -206,7 +206,7 @@ async function work(options) {
         const global = module ? [] : ['--script', '--global', `$host262=${host}`];
         if (!module) writeFileSync(join(caseDirectory, 'host-262.js'), readFileSync(join(harnessDirectory, 'host-262.js')));
         const link = options.merged ? ['--runtime', options.runtime] : ['--no-link'];
-        const compiled = spawnSync(options.tinyscript, ['build', '--target', 'wasm-host', ...candidates, ...global, ...link, '--out', image, name],
+        const compiled = spawnSync(options.tinyscript, ['build', '--target', 'wasm', ...candidates, ...global, ...link, '--out', image, name],
                                    { cwd: caseDirectory, encoding: 'utf8', timeout: options.timeout * 1000 });
         let kind = '', detail = '', output = '';
         if (compiled.status !== 0) {

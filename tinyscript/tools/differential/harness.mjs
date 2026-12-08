@@ -92,12 +92,12 @@ export function engines({ tinyscript, runtime, node, scratch, timeout = 20000 })
         tinyscript: (text, lang) => exec(tinyscript, [write(text, lang === 'ts' ? '.ts' : '.mjs')], timeout),
     };
     if (runtime) {
-        // Backend B: the program built with --target wasm-host, linked with the runtime, run on
+        // Backend B: the program built with --target wasm, linked with the runtime, run on
         // Node.js's WebAssembly engine by tests/wasm-host/run.mjs.
         list['wasm-host'] = async (text, lang) => {
             const source = write(text, lang === 'ts' ? '.ts' : '.mjs');
             const image = source.replace(/\.\w+$/, '.wasm');
-            const built = await exec(tinyscript, ['build', '--target', 'wasm-host', '--runtime', runtime.wasm, '-o', image, source], timeout);
+            const built = await exec(tinyscript, ['build', '--target', 'wasm', '--runtime', runtime.wasm, '-o', image, source], timeout);
             if (built.code !== 0) return built;
             return exec(node, [runtime.runner, image], timeout);
         };

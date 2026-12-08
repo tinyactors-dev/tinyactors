@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One workload's main() compiled with --target wasm-host and run on Node.js's WebAssembly engine against
+// One workload's main() compiled with --target wasm and run on Node.js's WebAssembly engine against
 // tinyscript-runtime.wasm, measured as bench/quickjs-wasi/run.mjs measures quickjs-wasi: one call for
 // the result, then `measurements` warm calls, each timed, and their median. Prints {"result",
 // "milliseconds"} as JSON, or {"error"}.

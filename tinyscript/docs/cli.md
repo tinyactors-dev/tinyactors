@@ -4,7 +4,7 @@
 
 Run, build, check and inspect strict JavaScript and erasable TypeScript.
 
-A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image: .tsb, bytecode build wrote, or .wasm, a standalone module build --target wasm-host wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.
+A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image: .tsb, bytecode build wrote, or .wasm, a standalone module build --target wasm wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.
 
 ```sh
 tinyscript [flags] FILE [ARGS...]
@@ -36,7 +36,7 @@ Run a program. Runs FILE, or the code -e or -p give, or the source on standard i
 | `--flat` | print the result as one path = value line per leaf |
 | `--script` | compile the entry as a Script, not a module |
 | `--global NAME=FILE#EXPORT` | run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs |
-| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
+| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes, or with a unit: 512k, 64M, 64MiB, 1gb; default: the machine's memory |
 | `--locale-data DIR` | answer Intl's requests for a locale other than en with DIR/TAG.json, and for the chinese, dangi and islamic-umalqura calendars' years with DIR/calendars/NAME.cbor |
 | `--time-zone-data DIR` | answer Intl's requests for a named time zone with DIR/NAME.json |
@@ -57,26 +57,26 @@ tinyscript -p '[1, 2, 3].map((n) => n * n)'  # print a value
 tinyscript build [flags] FILE...
 ```
 
-Compile a program to an image. Writes NAME.tsb in the current directory, bytecode for tinyscript's own runtime, NAME being FILE's name without its extension, or a directory's name; --target wasm and wasm-host write NAME.wasm. With --target wasm-host it writes one standalone module, the program linked with the runtime --runtime names. Each FILE is built on its own; with more than one, --out names a directory.
+Compile a program to an image. Writes NAME.tsb in the current directory, bytecode for tinyscript's own runtime, NAME being FILE's name without its extension, or a directory's name; --target wasm writes NAME.wasm, one standalone module, the program linked with the runtime --runtime names (--no-link writes the program's module alone). Each FILE is built on its own; with more than one, --out names a directory.
 
 | Flag | What it does |
 | --- | --- |
 | `-o, --out PATH` | write the image to PATH, to standard output when PATH is -, or into PATH when it is a directory or ends in / |
 | `-g, --debug` | name the image's functions and keep their source text |
-| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
-| `--runtime RUNTIME` | the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), both built into tinyscript, or a file (with `--target wasm-host`) |
-| `--no-link` | write the wasm-host module alone, for a host that instantiates the runtime beside it (with `--target wasm-host`) |
+| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
+| `--runtime RUNTIME` | the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), both built into tinyscript, or a file (with `--target wasm`) |
+| `--no-link` | write the module alone, unlinked, for a host that instantiates the runtime beside it (with `--target wasm`) |
 | `--script` | compile the entry as a Script, not a module |
 | `--global NAME=FILE#EXPORT` | run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes, or with a unit: 512k, 64M, 64MiB, 1gb; default: the machine's memory |
 | `-h, --help` | show this help |
 
 ```sh
-tinyscript build app.ts                                    # write app.tsb
-tinyscript build -g -o dist/ examples/cli                  # write dist/cli.tsb, its functions named
-tinyscript build -o dist/ checkout.ts refunds.ts           # write dist/checkout.tsb and dist/refunds.tsb
-tinyscript build --target wasm-host app.ts                 # write app.wasm, standalone, for any WebAssembly host
-tinyscript build --target wasm-host --runtime core app.ts  # the same, with the smaller runtime that compiles nothing at run time
+tinyscript build app.ts                               # write app.tsb
+tinyscript build -g -o dist/ examples/cli             # write dist/cli.tsb, its functions named
+tinyscript build -o dist/ checkout.ts refunds.ts      # write dist/checkout.tsb and dist/refunds.tsb
+tinyscript build --target wasm app.ts                 # write app.wasm, standalone, for any WebAssembly host
+tinyscript build --target wasm --runtime core app.ts  # the same, with the smaller runtime that compiles nothing at run time
 ```
 
 ## tinyscript check
@@ -90,7 +90,7 @@ Check that programs compile. Compiles each FILE and its imports, reports each ea
 | Flag | What it does |
 | --- | --- |
 | `--script` | compile the entry as a Script, not a module |
-| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
+| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes, or with a unit: 512k, 64M, 64MiB, 1gb; default: the machine's memory |
 | `-h, --help` | show this help |
 
@@ -110,7 +110,7 @@ Disassemble an image, or the image a source compiles to. Prints an image's funct
 | Flag | What it does |
 | --- | --- |
 | `--script` | compile the entry as a Script, not a module |
-| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
+| `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime) or wasm (WebAssembly for any WebAssembly host, with tinyscript-runtime.wasm) |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes, or with a unit: 512k, 64M, 64MiB, 1gb; default: the machine's memory |
 | `-h, --help` | show this help |
 

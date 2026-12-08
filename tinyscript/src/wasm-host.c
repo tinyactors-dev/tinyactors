@@ -1,5 +1,5 @@
 /* The image a runtime prepares for a module compiled for an external WebAssembly host
- * (TA_TINYSCRIPT_TARGET_WASM_HOST, docs/wasm-host.md). Such a module imports the runtime's memory and
+ * (TA_TINYSCRIPT_TARGET_WASM, docs/wasm-host.md). Such a module imports the runtime's memory and
  * exception tag, names its variable-width imports with their parameter count after a slash, and keeps
  * its literals in the custom section tinyscript.data; the runtime prepares the same module with its
  * own memory and tag, as ta_tinyscript_prepare reads every image. Only those parts differ: every
@@ -277,6 +277,9 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
              * host runtime's to read (docs/wasm-host.md, collection). */
             if (ta_equal(name, ta_text("tinyscript.data")) || ta_equal(name, ta_text("tinyscript.interpreted")) ||
                 ta_equal(name, ta_text("tinyscript.shadow"))) continue;
+            /* A listing's functions are decoded from their bodies, which register code would hide. */
+            if (request->listing && (ta_equal(name, ta_text("tinyscript.bc")) || ta_equal(name, ta_text("tinyscript.bc-positions"))))
+                continue;
         } else if (ta_section_order(kind) > ta_section_order(TA_SECTION_MEMORY)) {
             ta_host_memory(&out, &body, &parts);
         }
@@ -292,7 +295,7 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
                 ta_write_unsigned(&body, parts.start - 1);
                 ta_host_section(&out, TA_SECTION_START, &body);
             }
-        } else if (kind == TA_SECTION_CODE && (parts.interpreted_count || parts.shadowed_count)) {
+        } else if (kind == TA_SECTION_CODE && !request->listing && (parts.interpreted_count || parts.shadowed_count)) {
             if (!ta_host_code(&section, &body, &parts)) return TA_TINYSCRIPT_INVALID;
             ta_host_section(&out, kind, &body);
         } else {

@@ -884,7 +884,7 @@ warnerrorlog
   <case id="error-stack">
   <description>Error.prototype.stack is an accessor: a string for an error, a string-only setter that ignores the prototype.</description>
   <command args="run tests/error-stack.js"><stdout>0</stdout></command>
-  <command args="run --target wasm-host tests/error-stack.js"><stdout>0</stdout></command>
+  <command args="run --target wasm tests/error-stack.js"><stdout>0</stdout></command>
   </case>
   <case id="aggregate-error">
   <description>tests/aggregate-error.js runs and prints what it should.</description>
@@ -1445,7 +1445,7 @@ const stamp = Reflect.construct(Date, [], Stamp);
 console.log(placed.label(), Object.getPrototypeOf(placed) === Placed.prototype, placed.getTime() &gt;= before &amp;&amp; placed.getTime() &lt;= after,
   stamp.kind, stamp instanceof Date, new Placed(0).toISOString());</file>
     <command args="run --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
-    <command args="run --target wasm-host --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
+    <command args="run --target wasm --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
   </case>
   <case id="global-key-then-builtin">
     <description>A new key on globalThis leaves the built-ins as they were, and a built-in replaced after it is still seen, by a bare name and through the global object.</description>
@@ -1540,13 +1540,13 @@ TypeError undefined
   </case>
   <case id="replace-past-string-limit">
     <description>A replacement whose result would pass a string's limit (INT32_MAX code units) throws a catchable RangeError before any of it is built: a RegExp's @@replace with one or many matches, and a string pattern's replaceAll. A result within the limit is built as before. The expected text is Node 26's, in strict mode.</description>
-    <file name="merge.js"><![CDATA[const line = "order-1042;".repeat(1 << 16);
-const merge = (f) => { try { return f().length; } catch (error) { return `${error.constructor.name}: ${error.message}`; } };
-console.log(merge(() => line.replace(/(.+)/, "$1".repeat(1 << 13))));
-console.log(merge(() => line.replace(/;/g, "$`")));
-console.log(merge(() => line.replaceAll(";", "$'")));
-console.log(merge(() => line.replace(/(.+)/, "<$1>")), merge(() => "a;b".replaceAll(";", "[$`|$']")));
-]]></file>
+    <file name="merge.js">const line = "order-1042;".repeat(1 &lt;&lt; 16);
+const merge = (f) =&gt; { try { return f().length; } catch (error) { return `${error.constructor.name}: ${error.message}`; } };
+console.log(merge(() =&gt; line.replace(/(.+)/, "$1".repeat(1 &lt;&lt; 13))));
+console.log(merge(() =&gt; line.replace(/;/g, "$`")));
+console.log(merge(() =&gt; line.replaceAll(";", "$'")));
+console.log(merge(() =&gt; line.replace(/(.+)/, "&lt;$1&gt;")), merge(() =&gt; "a;b".replaceAll(";", "[$`|$']")));
+</file>
     <command args="run --script merge.js"><stdout>RangeError: Invalid string length
 RangeError: Invalid string length
 RangeError: Invalid string length
@@ -1555,17 +1555,17 @@ RangeError: Invalid string length
   </case>
   <case id="builtins-meet-proxies">
     <description>Built-ins given a Proxy, or an object inheriting from one, run its traps or throw a catchable error as Node does: join, pop, spread and conversions of an inheriting object; a Proxy of a Date converted or stringified (TypeError from the brand check); a Proxy of a typed array's tag; callable Proxies in concat and slice; Array.of, Map, Set and JSON.parse given a Proxy, revoked or not.</description>
-    <file name="main.js"><![CDATA[const order = Object.create(new Proxy(["sku-1", "sku-2"], {}));
+    <file name="main.js">const order = Object.create(new Proxy(["sku-1", "sku-2"], {}));
 const placed = new Proxy(new Date(0), {});
 const totals = new Proxy(new Int32Array([5]), {});
-const check = (f) => { try { return f(); } catch (e) { return e.name; } };
+const check = (f) =&gt; { try { return f(); } catch (e) { return e.name; } };
 console.log(Array.prototype.join.call(order, "+"), Array.prototype.pop.call(Object.create(new Proxy({}, {}))), +Object.create(new Proxy({}, {})), `${order}`, [...order].length);
-console.log(check(() => String(placed)), check(() => +placed), check(() => JSON.stringify(placed)), Object.prototype.toString.call(totals));
+console.log(check(() =&gt; String(placed)), check(() =&gt; +placed), check(() =&gt; JSON.stringify(placed)), Object.prototype.toString.call(totals));
 console.log(JSON.stringify([0].concat(new Proxy(function () {}, {}))), Array.prototype.slice.call(new Proxy(function (a, b) {}, {}), 1).length);
-console.log(Array.of(new Proxy({}, {})).length, check(() => new Map(new Proxy({}, {}))), check(() => new Set(order).size), check(() => JSON.parse(new Proxy({}, {}))));
+console.log(Array.of(new Proxy({}, {})).length, check(() =&gt; new Map(new Proxy({}, {}))), check(() =&gt; new Set(order).size), check(() =&gt; JSON.parse(new Proxy({}, {}))));
 const revoked = Proxy.revocable({}, {}); revoked.revoke();
-console.log(check(() => new Set(revoked.proxy)), check(() => JSON.parse(revoked.proxy)), check(() => String(Object.create(new Proxy(function () {}, {})))));
-]]></file>
+console.log(check(() =&gt; new Set(revoked.proxy)), check(() =&gt; JSON.parse(revoked.proxy)), check(() =&gt; String(Object.create(new Proxy(function () {}, {})))));
+</file>
     <command args="run main.js"><stdout>sku-1+sku-2 undefined NaN sku-1,sku-2 2
 TypeError TypeError TypeError [object Object]
 [0,null] 1
@@ -1575,14 +1575,14 @@ TypeError TypeError TypeError
   </case>
   <case id="typed-array-tag-follows-prototype">
     <description>A typed array's Object.prototype.toString tag is %TypedArray%.prototype's @@toStringTag getter's: an object whose prototype is set to another has the builtin tag Object, as Node gives it.</description>
-    <file name="main.js"><![CDATA[const prices = new Int32Array([120, 80]);
-const tag = (value) => Object.prototype.toString.call(value);
+    <file name="main.js">const prices = new Int32Array([120, 80]);
+const tag = (value) =&gt; Object.prototype.toString.call(value);
 console.log(tag(prices), tag(new Float64Array(1)), tag(Object.create(prices)));
 Object.setPrototypeOf(prices, { currency: "EUR" });
 console.log(tag(prices), prices.currency);
 Object.setPrototypeOf(prices, Uint8Array.prototype);
 console.log(tag(prices));
-]]></file>
+</file>
     <command args="run main.js"><stdout>[object Int32Array] [object Float64Array] [object Object]
 [object Object] EUR
 [object Int32Array]
@@ -1590,21 +1590,21 @@ console.log(tag(prices));
   </case>
   <case id="json-stringify-function-tojson">
     <description>JSON.stringify reads toJSON from a function and from a callable Proxy, at the top and as a member, before it skips an unserializable function (SerializeJSONProperty), as Node does.</description>
-    <file name="main.js"><![CDATA[const receipt = Object.assign(function receipt() {}, { toJSON() { return "receipt-7"; } });
-const lazy = new Proxy(function () {}, { get: (target, key) => (key === "toJSON" ? () => ({ total: 12 }) : target[key]) });
+    <file name="main.js">const receipt = Object.assign(function receipt() {}, { toJSON() { return "receipt-7"; } });
+const lazy = new Proxy(function () {}, { get: (target, key) =&gt; (key === "toJSON" ? () =&gt; ({ total: 12 }) : target[key]) });
 console.log(JSON.stringify(receipt), JSON.stringify({ receipt, lazy }), JSON.stringify([lazy, function () {}]));
-]]></file>
+</file>
     <command args="run main.js"><stdout>"receipt-7" {"receipt":"receipt-7","lazy":{"total":12}} [{"total":12},null]
 </stdout></command>
   </case>
   <case id="url-converts-in-natives">
     <description>A URL given to a built-in that converts its arguments (parseInt, Math.round, isNaN, Date, JSON.parse, BigInt, atob, encodeURIComponent, btoa) converts by URL.prototype.toString as Node does, where it was refused as an object converted by its own toString.</description>
-    <file name="main.js"><![CDATA[const checkout = new URL("https://shop.example/orders?id=7#total");
-const t = (f) => { try { return String(f()); } catch (e) { return "ERR:" + e.name; } };
-console.log(t(() => parseInt(checkout)), t(() => Math.round(checkout)), t(() => isNaN(checkout)), t(() => new Date(checkout).getTime()));
-console.log(t(() => JSON.parse(checkout)), t(() => BigInt(checkout)), t(() => BigInt.asIntN(8, checkout)), t(() => atob(checkout)));
+    <file name="main.js">const checkout = new URL("https://shop.example/orders?id=7#total");
+const t = (f) =&gt; { try { return String(f()); } catch (e) { return "ERR:" + e.name; } };
+console.log(t(() =&gt; parseInt(checkout)), t(() =&gt; Math.round(checkout)), t(() =&gt; isNaN(checkout)), t(() =&gt; new Date(checkout).getTime()));
+console.log(t(() =&gt; JSON.parse(checkout)), t(() =&gt; BigInt(checkout)), t(() =&gt; BigInt.asIntN(8, checkout)), t(() =&gt; atob(checkout)));
 console.log(encodeURIComponent(checkout), btoa(checkout));
-]]></file>
+</file>
     <command args="run main.js"><stdout>NaN NaN true NaN
 ERR:SyntaxError ERR:SyntaxError ERR:SyntaxError ERR:InvalidCharacterError
 https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGUvb3JkZXJzP2lkPTcjdG90YWw=
@@ -1612,9 +1612,9 @@ https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGU
   </case>
   <case id="new-proxy-revoked-by-prototype-read">
     <description>new on a Proxy whose get trap revokes it while its target reads the prototype constructs the target, as Node does: the replay reads the trap's answer from its journal instead of asking the revoked proxy again. When the trap revokes it and answers no object, constructing a built-in with it as the new target throws GetFunctionRealm's TypeError, as Node does.</description>
-    <file name="main.js"><![CDATA[function Order(id) { this.id = id; }
+    <file name="main.js">function Order(id) { this.id = id; }
 function Receipt(id) { return { receipt: id }; }
-const revocable = (target) => {
+const revocable = (target) =&gt; {
     let revoke;
     const made = Proxy.revocable(target, { get(t, key) { revoke(); return Reflect.get(t, key); } });
     revoke = made.revoke;
@@ -1622,32 +1622,32 @@ const revocable = (target) => {
 };
 const order = new (revocable(Order))(3);
 console.log(JSON.stringify(order), order instanceof Order, JSON.stringify(new (revocable(Receipt))(4)));
-const unanswered = () => {
+const unanswered = () =&gt; {
     const made = Proxy.revocable(function () {}, { get(t, key) { if (key === "prototype") { made.revoke(); return undefined; } return Reflect.get(t, key); } });
     return made.proxy;
 };
-const thrown = (C, args = []) => { try { Reflect.construct(C, args, unanswered()); return "none"; } catch (e) { return e.name; } };
-console.log([Boolean, TypeError, Date, RegExp, Array, Int8Array, Map, ArrayBuffer, Object, Promise].map((C) => thrown(C, C === Promise ? [() => {}] : [])).join(" "));
-]]></file>
+const thrown = (C, args = []) =&gt; { try { Reflect.construct(C, args, unanswered()); return "none"; } catch (e) { return e.name; } };
+console.log([Boolean, TypeError, Date, RegExp, Array, Int8Array, Map, ArrayBuffer, Object, Promise].map((C) =&gt; thrown(C, C === Promise ? [() =&gt; {}] : [])).join(" "));
+</file>
     <command args="run main.js"><stdout>{"id":3} true {"receipt":4}
 TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError
 </stdout></command>
   </case>
   <case id="reflect-construct-through-a-value">
     <description>Reflect.construct reached through Function.prototype.call or apply, with a new target that is a Proxy whose prototype a get trap or a Proxy handler reads, runs the constructor and answers what it returns, as Node does; before, it answered the receiver it had made and never ran the constructor.</description>
-    <file name="main.js"><![CDATA[function Order(id) { this.id = id; }
+    <file name="main.js">function Order(id) { this.id = id; }
 function Invoice(id) { return { invoice: id }; }
-const forward = (target, args, newTarget) => Reflect.construct.apply(Reflect, [target, args, newTarget]);
-const meta = new Proxy(Invoice, new Proxy({}, { get: (_, key) => (key === "construct" ? forward : undefined) }));
-const traced = new Proxy(Order, { get: (target, key) => target[key] });
+const forward = (target, args, newTarget) =&gt; Reflect.construct.apply(Reflect, [target, args, newTarget]);
+const meta = new Proxy(Invoice, new Proxy({}, { get: (_, key) =&gt; (key === "construct" ? forward : undefined) }));
+const traced = new Proxy(Order, { get: (target, key) =&gt; target[key] });
 console.log(JSON.stringify(new meta(9)), JSON.stringify(Reflect.construct.call(null, Order, [4], traced)), JSON.stringify(Reflect.construct.apply(null, [Invoice, [5], traced])));
-]]></file>
+</file>
     <command args="run main.js"><stdout>{"invoice":9} {"id":4} {"invoice":5}
 </stdout></command>
   </case>
   <case id="for-in-proxy-prototype-describes-once">
     <description>for-in over an object whose chain holds a Proxy calls the proxy's getOwnPropertyDescriptor once per key, as Node does, not once to list the keys and again at each visit.</description>
-    <file name="main.js"><![CDATA[const log = [];
+    <file name="main.js">const log = [];
 const catalog = new Proxy({ sku: "A-1", price: 12 }, {
     ownKeys(target) { log.push("ownKeys"); return Reflect.ownKeys(target); },
     getOwnPropertyDescriptor(target, key) { log.push("describe " + key); return Reflect.getOwnPropertyDescriptor(target, key); },
@@ -1656,13 +1656,13 @@ const item = Object.create(Object.create(catalog));
 const keys = [];
 for (const key in item) keys.push(key);
 console.log(keys.join(","), log.join(","));
-]]></file>
+</file>
     <command args="run main.js"><stdout>sku,price ownKeys,describe sku,describe price
 </stdout></command>
   </case>
   <case id="collection-methods-replaced">
     <description>A call of a Map's or Set's method on a collection the compiler knows (new Map().has(k), a local Set's add) runs the method its prototype or the collection itself holds once one is replaced, as Node does: a replaced Map.prototype.has, set and clear, an own get, a replaced Set.prototype.add and delete, and a method replaced by no function, which throws a TypeError.</description>
-    <file name="main.js"><![CDATA[function checkout() {
+    <file name="main.js">function checkout() {
     const out = [];
     let calls = 0;
     const has = Map.prototype.has;
@@ -1670,7 +1670,7 @@ console.log(keys.join(","), log.join(","));
     out.push(new Map([["A-1", 2]]).has("A-1"), new Map().has("A-1"), calls);
     Map.prototype.has = has;
     const prices = new Map([["A-1", 12]]);
-    prices.get = (sku) => "own " + sku;
+    prices.get = (sku) =&gt; "own " + sku;
     out.push(prices.get("A-1"), new Map([["A-1", 12]]).get("A-1"));
     const add = Set.prototype.add;
     Set.prototype.add = function (sku) { calls++; return add.call(this, sku + "!"); };
@@ -1687,14 +1687,14 @@ console.log(keys.join(","), log.join(","));
     const totals = new Map([["A-1", 2]]);
     totals.clear();
     out.push(cleared, totals.size);
-    Set.prototype.delete = () => false;
+    Set.prototype.delete = () =&gt; false;
     out.push(new Set(["A-1"]).delete("A-1"));
     Map.prototype.get = 7;
     try { new Map().get("A-1"); out.push("called"); } catch (error) { out.push(error instanceof TypeError); }
     return out.join(",");
 }
 console.log(checkout());
-]]></file>
+</file>
     <command args="run main.js"><stdout>true,false,2,own A-1,12,true,1,3,2,1,1,false,true
 </stdout></command>
   </case>

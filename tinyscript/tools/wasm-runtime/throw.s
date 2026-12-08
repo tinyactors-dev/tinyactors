@@ -1,4 +1,4 @@
-# tinyscript-runtime.wasm's exception tag, which a --target wasm-host module imports as
+# tinyscript-runtime.wasm's exception tag, which a --target wasm module imports as
 # tinyscript.exception: a guest throw and the runtime's thrown errors carry a value's bits in it, and
 # the module's try_table catches both. C cannot name a tag or throw, so both are written here.
 

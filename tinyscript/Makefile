@@ -195,7 +195,7 @@ aot-server-test: $(BUILD)/aot-server $(BUILD)/order-total.tsb
 
 # The tool alone uses threads (test262's agents, tools/agents.c); the library calls none. Its
 # platform files are the ones PLATFORMS names (tools/clock_linux.c, as mise/lib/platform_files.rb
-# chooses them; the mise tasks pass the host's, and make alone names the OS uname does), and its runtimes, for build --target wasm-host, are
+# chooses them; the mise tasks pass the host's, and make alone names the OS uname does), and its runtimes, for build --target wasm, are
 # tools/runtimes-$(RUNTIMES).c: none, or embedded, which needs the two runtimes built (mise run
 # wasm-host:build passes it).
 PLATFORMS ?= $(subst darwin,macos,$(shell uname -s | tr A-Z a-z)) hosted
@@ -437,7 +437,7 @@ scxml-survey: $(BUILD)/scxml-test
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)"
 
 # tinyscript-runtime.wasm (docs/wasm-host.md): the library compiled for wasm32 with the glue that
-# exports its intrinsics to a --target wasm-host module, built by mise run wasm-host:build, which
+# exports its intrinsics to a --target wasm module, built by mise run wasm-host:build, which
 # passes WASM_CC (the pinned zig cc for wasm32-freestanding) and WASM_AS (the pinned clang for wasm32).
 # TypeScript parses on tinyparse's VM from the packed grammar (tools/wasm-runtime/typescript-vm.c says why).
 WASM_CC ?= false

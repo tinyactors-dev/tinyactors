@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Build tinyscript-runtime.wasm and run tests/wasm-host/ on Node.js's WebAssembly engine: each program compiled with --target wasm-host must print what tinyscript run prints"
+#MISE description="Build tinyscript-runtime.wasm and run tests/wasm-host/ on Node.js's WebAssembly engine: each program compiled with --target wasm must print what tinyscript run prints"
 #MISE depends=["tools"]
 #USAGE flag "--build <dir>" help="the build directory (default build)"
 #USAGE flag "--all" help="also run every tests/*.js and tests/*.ts, reporting their failures without failing"

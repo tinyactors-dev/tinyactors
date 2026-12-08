@@ -1,5 +1,5 @@
 /* tinyscript-runtime.wasm: the freestanding runtime compiled for wasm32, linked by an external
- * WebAssembly engine with a module compiled for it (--target wasm-host, docs/wasm-host.md).
+ * WebAssembly engine with a module compiled for it (--target wasm, docs/wasm-host.md).
  *
  * The engine runs the program's code. Each intrinsic the module imports is exported here under its
  * name (exports.inc, written by tools/wasm-runtime/generate.c from the intrinsic table); it pushes
@@ -232,7 +232,7 @@ static ta_tinyscript_status ta_host_prepare(ta_bytes image, ta_tinyscript_prepar
     }
 }
 
-/* Prepares the module's bytes (a --target wasm-host module) and opens its realm, ready for the
+/* Prepares the module's bytes (a --target wasm module) and opens its realm, ready for the
  * engine to instantiate the module against this instance. */
 /* The shadow pointer's global plus one, from the module's custom section tinyscript.shadow (version
  * 2, the global's index); 0 when it has none. */
@@ -266,7 +266,7 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
         uint8_t *scratch = ta_host_allocate(NULL, size, 8);
         if (!ta_host.image || !scratch) return TA_TINYSCRIPT_LIMIT;
         image = (ta_tinyscript_buffer){ta_host.image, size, 0};
-        ta_tinyscript_runtime_image_request conversion = {{module, length}, {scratch, size, 0}};
+        ta_tinyscript_runtime_image_request conversion = {{module, length}, {scratch, size, 0}, 0};
         status = ta_tinyscript_runtime_image(&conversion, &image);
         ta_host_release(NULL, scratch, size);
         if (status != TA_TINYSCRIPT_LIMIT || size > (size_t)length * 64) break;

@@ -10,7 +10,7 @@
 #USAGE   - quickjs-wasi (corpus/vendor/quickjs-wasi@3.6.2), on the program's JavaScript;
 #USAGE   - Tinyscript interpreted: tinyscript build --target bytecode, run on the interpreter of
 #USAGE     tinyscript-runtime.wasm;
-#USAGE   - Tinyscript ahead of time: tinyscript build --target wasm-host, linked with the runtime
+#USAGE   - Tinyscript ahead of time: tinyscript build --target wasm, linked with the runtime
 #USAGE     (--split: the module and the runtime as two instances).
 #USAGE
 #USAGE Each test's transcript is compiled to replay data (tests/transcripts/compile.xq); a test passes

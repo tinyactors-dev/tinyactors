@@ -9,9 +9,10 @@ optimized intermediate representation into **two backends**:
   including iOS, servers, CLI, Node/Python bindings, SCXML hosts, and browsers
   via WebAssembly—while preserving exact fuel `YIELD`, resumable host
   `EFFECT`s, generators, and ~1 KB session parking.
-- **Standard WebAssembly (`--target wasm`):** clean standard WebAssembly
-  modules for external JIT-compiling WebAssembly hosts (browsers, Node.js,
-  Workers, Wasmtime), inspection tools, and optional build-time AOT.
+- **Standard WebAssembly (`--target wasm`):** WebAssembly modules for
+  external JIT-compiling WebAssembly hosts (browsers, Node.js, Workers,
+  Wasmtime), linked with `tinyscript-runtime.wasm` into one standalone module
+  or, with `--no-link`, written alone to share a runtime.
 
 Run compiled images with the standalone C library or with the hosted CLI.
 
@@ -33,7 +34,7 @@ tinyscript build -g -o /tmp/echo/ tinyscript/examples/cli   # write /tmp/echo/cl
 tinyscript /tmp/echo/cli.tsb hello world           # run an image
 tinyscript check tinyscript/examples/cli/index.ts  # compile, report errors, write nothing
 tinyscript inspect /tmp/echo/cli.tsb               # disassemble an image, or a source
-tinyscript build --target wasm-host app.ts         # one standalone module for any WebAssembly host (app.wasm)
+tinyscript build --target wasm app.ts              # one standalone module for any WebAssembly host (app.wasm)
 tinyscript --help                                  # tinyscript help COMMAND for a command's flags
 source <(tinyscript completions bash)              # tab completion; zsh and fish too
 ```

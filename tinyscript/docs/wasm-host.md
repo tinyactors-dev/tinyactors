@@ -7,36 +7,34 @@ engine (V8 in Node.js and browsers, Wasmtime) that links against
 intrinsics, owns the heap and holds the prepared image for the metadata
 the intrinsics read (shapes, literals, regular expressions, functions).
 
-## The module (`--target wasm-host`)
+## The module (`--target wasm`)
 
-`tinyscript compile --target wasm-host` (`TA_TINYSCRIPT_TARGET_WASM_HOST`)
-emits a module that differs from a `--target wasm` image only in these
-parts:
+`tinyscript compile --target wasm` (`TA_TINYSCRIPT_TARGET_WASM`) emits a
+module that shares the runtime's instance:
 
-| Part | `--target wasm` | `--target wasm-host` |
-|---|---|---|
-| memory | defined (literals at address 0), exported when needed | imported: `tinyscript.memory`, the runtime's |
-| exception tag | defined, exported as `tinyscript.exception` | imported: `tinyscript.exception`, the runtime's |
-| literals | active data segment | custom section `tinyscript.data`: version 1, flags (bit 0: the image exports its memory), the bytes |
-| variable-width imports | `tinyscript.<name>` | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
-| `tinyscript.bc` | omitted | written: the runtime runs suspending functions from it |
-| suspending functions | their code | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
-| mutable globals | WebAssembly globals | slots of the realm's globals in the runtime's memory (Globals, below); the WebAssembly globals stay, unused, so indices match |
-| shadow stack | none | two `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others) and the realm's globals' address, which `tinyscript.globals` sets; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
+| Part | In a `--target wasm` module |
+|---|---|
+| memory | imported: `tinyscript.memory`, the runtime's |
+| exception tag | imported: `tinyscript.exception`, the runtime's |
+| literals | custom section `tinyscript.data`: version 1, flags (bit 0: the image exports its memory), the bytes |
+| variable-width imports | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
+| `tinyscript.bc` | written: the runtime runs suspending functions from it, and `tinyscript run` every function |
+| suspending functions | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
+| mutable globals | slots of the realm's globals in the runtime's memory (Globals, below); the WebAssembly globals stay, unused, so indices match the runtime's image |
+| shadow stack | two `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others) and the realm's globals' address, which `tinyscript.globals` sets; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
 
-Every function, type, table and global index is the same in both forms,
-so a function index names the same function to the engine and to the
-runtime (the two globals of the shadow stack are only in the wasm-host
-form, after all the others). A program whose regular expression compiles to a load table
-(it reads fixed addresses of its own memory) is refused with
-`TA_TINYSCRIPT_UNSUPPORTED`.
+Every function, type, table and global index is the same in the module
+and in the image the runtime prepares from it, so a function index names
+the same function to the engine and to the runtime. A program whose
+regular expression compiles to a load table (it reads fixed addresses of
+its own memory) is refused with `TA_TINYSCRIPT_UNSUPPORTED`.
 
 `ta_tinyscript_runtime_image` turns such a module back into the image
 the runtime prepares: its own memory, data segment and tag in place of
 the imports, plain import names, no `tinyscript.table` export, and an
 `unreachable` body for each suspending function and each function the
 shadow pass rewrote, whose register code runs in its place. `tinyscript run` does this for any
-`--target wasm-host` module, so the native engine runs it as a check of
+`--target wasm` module, so the native engine runs it as a check of
 the conversion.
 
 ## The runtime (`tinyscript-runtime.wasm`)
@@ -74,13 +72,13 @@ tree. A packed grammar (`.tpg`) would be smaller to load, but its image
 holds the packing build's structure sizes, which a wasm32 load refuses.
 
 The build makes two runtimes, and both are supported targets: a host
-or `build --target wasm-host --runtime full|core|PATH` takes either one,
+or `build --target wasm --runtime full|core|PATH` takes either one,
 and the tests run on both. A released `tinyscript`, and one
 `mise run wasm-host:build` built, has both built in: `--runtime full`
 (the default) and `--runtime core` need no file beside it. Each release
 also ships `tinyscript-no-wasm` (`install.sh --no-wasm`), the same tool
 without them, a 3.8 MB download instead of 6.4 MB on x86-64 Linux; there
-`build --target wasm-host` needs `--runtime PATH` or `--no-link`.
+`build --target wasm` needs `--runtime PATH` or `--no-link`.
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and
@@ -137,10 +135,10 @@ each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
 Python package, with exceptions enabled): `mise run wasm-host:test
 --wasmtime` runs the ladder on it through `uv`.
 
-## One module (`build --target wasm-host`)
+## One module (`build --target wasm`)
 
-`tinyscript build --target wasm-host app.ts` (and the older
-`tinyscript compile --target wasm-host --link tinyscript-runtime.wasm`)
+`tinyscript build --target wasm app.ts` (and
+`tinyscript compile --target wasm --link tinyscript-runtime.wasm`)
 writes the program and the runtime as one module
 (`ta_tinyscript_merge`, `src/wasm-merge.c`), merged by Tinyscript
 itself from the two modules' bytes, with no linker:
@@ -195,7 +193,7 @@ Its body in the module converts its arguments to value bits (an `f64`
 lane's bits, an `i32` lane as a number's bits) and calls
 `run_interpreted/N(function, arguments)` through its width's table slot.
 The runtime starts the function from its register code (`tinyscript.bc`,
-which `--target wasm-host` writes for this) above the host frame and runs
+which `--target wasm` writes for this) above the host frame and runs
 until it returns there, as for a guest frame an intrinsic starts; the
 result comes back as bits and the body converts it to its lane. A
 `next()` or a promise job then resumes the saved frame on the same run
@@ -262,7 +260,7 @@ the value stack: receiver, arguments up to the width, callee,
 through the module's export `tinyscript.call(slot, window)`, which the
 host puts in a slot of the runtime's function table
 (`ta_wasm_host_call_slot`) as it puts `tinyscript.globals`. A
-`--target wasm-host` module with guest callables has it, and imports the
+`--target wasm` module with guest callables has it, and imports the
 exception tag for it even when the program throws nothing.
 `tinyscript.call` reads the window from the shared memory, calls the
 function's slot of the module's table with `call_indirect`, and writes
@@ -404,7 +402,7 @@ Node.js, and the same with `--stress 50`. The rest:
 `mise run wasm-host:t262 [--merged] [--core] [path...]` runs test262
 twice, and compares each test's outcome. The first run uses
 `tinyscript run`, as `mise run t262` does (`test262/run-one.sh`). The
-second builds each test with `build --target wasm-host`, with `--runtime`
+second builds each test with `build --target wasm`, with `--runtime`
 when merged and `--no-link` when split, and runs it on Node.js
 (`tests/wasm-host/t262.mjs`). Both runs prepare a test the same way:
 strict mode, the harness files, the skips of `test262/skips.xml`, and
@@ -477,7 +475,7 @@ Median warm milliseconds of one call of `main` (11 runs), on
 2026-12-07 (`main` at 1dbbaff8 with the callback loops calling the
 engine), an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js
 26.13.1: `tinyscript run` and QuickJS-ng natively
-(`build/benchmark/engines`), the `--target wasm-host` module with
+(`build/benchmark/engines`), the `--target wasm` module with
 `tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), the
 same program merged with the runtime (`compile --link`, `bench.mjs
 --merged`), and quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).

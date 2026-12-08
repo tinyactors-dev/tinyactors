@@ -506,7 +506,7 @@ static bool out_directory(const command *options)
 static char *output_path(const command *options, const char *stem)
 {
     if (stem == NULL) return NULL;
-    bool wasm = options->flags.target == TA_TINYSCRIPT_TARGET_WASM || options->flags.target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+    bool wasm = options->flags.target == TA_TINYSCRIPT_TARGET_WASM;
     char *name = join_path(stem, wasm ? "wasm" : "tsb", ".");
     if (name == NULL) return NULL;
     if (options->flags.out == NULL) return name;
@@ -1639,14 +1639,15 @@ static int execute(const command *options, const ta_tinyscript_module *module)
     return code;
 }
 
-/* A module compiled for an external WebAssembly host runs here as the runtime prepares it. Its image
- * differs from the module by a few sections' heads; NULL for any other image. */
-static uint8_t *runtime_image(ta_tinyscript_bytes *image)
+/* A module compiled for an external WebAssembly host runs here as the runtime prepares it, or is
+ * listed as the engine runs it. Its image differs from the module by a few sections; NULL for any
+ * other image. */
+static uint8_t *runtime_image(ta_tinyscript_bytes *image, bool listing)
 {
     size_t size = image->length + 4096;
     uint8_t *converted = malloc(size), *scratch = malloc(size);
     ta_tinyscript_buffer output = {converted, size, 0};
-    ta_tinyscript_runtime_image_request request = {*image, {scratch, size, 0}};
+    ta_tinyscript_runtime_image_request request = {*image, {scratch, size, 0}, listing};
     int ok = converted && scratch && ta_tinyscript_runtime_image(&request, &output) == TA_TINYSCRIPT_OK;
     free(scratch);
     if (!ok) {
@@ -1697,7 +1698,7 @@ static ta_tinyscript_bytes custom_section(ta_tinyscript_bytes binary, section_qu
 
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
-    uint8_t *converted = runtime_image(&image);
+    uint8_t *converted = runtime_image(&image, disassemble);
     /* The image heap: about 260 KB while it is built for a standalone module, which builds every family. */
     size_t size = image.length * 32 + 131072 + 262144;
     /* A workspace too small is a LIMIT: prepare again with it doubled, up to the cap (the machine's
@@ -2056,7 +2057,7 @@ static int read_stream(FILE *stream, ta_tinyscript_bytes *bytes)
     return 1;
 }
 
-/* An image file as the engine prepares it. A standalone module (build --target wasm-host: the
+/* An image file as the engine prepares it. A standalone module (build --target wasm: the
  * program linked with the runtime) carries the program's own module in its tinyscript.module
  * section, which runs here as it would beside the runtime. */
 static ta_tinyscript_bytes read_image(const char *path)
@@ -2172,7 +2173,7 @@ static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, t
     *runtime = *read = (ta_tinyscript_bytes){0};
     const char *chosen = options->flags.link ? options->flags.link : options->flags.runtime ? options->flags.runtime : "full";
     bool building = options->spec->action == CLI_ACTION_BUILD;
-    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM_HOST || (!building && !options->flags.link))
+    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM || (!building && !options->flags.link))
         return 1;
     bool core = !options->flags.link && strcmp(chosen, "core") == 0, full = !options->flags.link && strcmp(chosen, "full") == 0;
     if (core || full) {

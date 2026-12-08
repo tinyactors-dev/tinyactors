@@ -22,7 +22,7 @@
 #USAGE flag "--seed <n>" help="the seed (default 1)"
 #USAGE flag "--count <n>" help="how many cases (default 200)"
 #USAGE flag "--full" help="about 2,400 cases"
-#USAGE flag "--wasm-host" help="also run each program built with --target wasm-host on Node.js's WebAssembly engine"
+#USAGE flag "--wasm-host" help="also run each program built with --target wasm on Node.js's WebAssembly engine"
 #USAGE flag "--jobs <n>" help="processes at once (default: half the CPUs)"
 #USAGE flag "--filter <regex>" help="only cases whose id or tags match"
 #USAGE flag "--repro <id>" help="one case, with its program and both outputs"

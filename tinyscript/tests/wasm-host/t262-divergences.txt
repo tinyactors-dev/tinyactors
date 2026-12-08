@@ -1,4 +1,4 @@
-# test262 tests tinyscript run passes and a --target wasm-host module fails on Node.js's
+# test262 tests tinyscript run passes and a --target wasm module fails on Node.js's
 # WebAssembly engine (mise run wasm-host:t262), one per line: the path, then its category
 # (docs/wasm-host.md, "test262"). The run fails on a divergence not listed here and on a listed
 # test that no longer diverges: the list only shrinks.
@@ -448,7 +448,7 @@ staging/built-ins/Object/seal/seal-variable-length-typed-arrays.js shared-memory
 staging/built-ins/Reflect/preventExtensions/preventExtensions-variable-length-typed-arrays.js shared-memory
 staging/sm/Atomics/cross-compartment.js shared-memory
 # tail-calls: tinyscript run's register bytecode gives a tail call's frame the caller's place, and
-# --target wasm-host compiles a call as call, not return_call, so the engine's stack overflows.
+# --target wasm compiles a call as call, not return_call, so the engine's stack overflows.
 language/expressions/call/tco-call-args.js tail-calls
 language/expressions/call/tco-member-args.js tail-calls
 language/expressions/coalesce/tco-pos-null.js tail-calls

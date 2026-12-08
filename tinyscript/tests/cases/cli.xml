@@ -26,8 +26,8 @@ prints nothing when every FILE compiles.
 Flags:
       --script        compile the entry as a Script, not a module
       --target NAME   the backend: bytecode (the default, for tinyscript's own
-                      runtime), wasm (ahead-of-time WebAssembly) or wasm-host
-                      (for an external WebAssembly host)
+                      runtime) or wasm (WebAssembly for any WebAssembly host,
+                      with tinyscript-runtime.wasm)
       --max-memory N  cap a compile's buffers and the program's heap at N bytes,
                       or with a unit: 512k, 64M, 64MiB, 1gb; default: the
                       machine's memory
@@ -127,13 +127,12 @@ lines.0 = 2
     <command args="checkout.wasm"><stdout>0</stdout></command>
   </case>
   <case id="cli-build-extensions">
-    <description>Bytecode, which only tinyscript runs, is NAME.tsb; WebAssembly, --target wasm or wasm-host, is NAME.wasm.</description>
+    <description>Bytecode, which only tinyscript runs, is NAME.tsb; WebAssembly, --target wasm, is NAME.wasm.</description>
     <file name="checkout.js">export function main() { return 6 * 7; }</file>
     <command args="build -o out/ checkout.js"/>
-    <command args="build --target wasm -o out/ checkout.js"/>
-    <command args="build --target wasm-host --no-link -o host/ checkout.js"/>
+    <command args="build --target wasm --no-link -o host/ checkout.js"/>
     <command args="out/checkout.tsb"><stdout>42</stdout></command>
-    <command args="inspect out/checkout.wasm"><contains line="true">func 0 main</contains></command>
+    <command args="inspect host/checkout.wasm"><contains line="true">func 0 main</contains></command>
     <command args="host/checkout.wasm"><stdout>42</stdout></command>
   </case>
   <case id="cli-build-stdout">
@@ -157,39 +156,39 @@ lines.0 = 2
     <command args="dist/refunds.tsb"><stdout>"refunds"</stdout></command>
   </case>
   <case id="cli-build-matches-compile">
-    <description>build compiles as compile did: the same code, for the default target and for a wasm-host module written alone.</description>
+    <description>build compiles as compile did: the same code, for the default target and for a --target wasm module written alone.</description>
     <file name="host.js">export function main() { return [1, 2].map((n) =&gt; n * 3).join(","); }</file>
     <command args="build -o built.wasm host.js"/>
     <command args="compile --out compiled.wasm host.js"/>
     <same first="built.wasm" second="compiled.wasm" what="code"/>
-    <command args="build --target wasm-host --no-link -o module.wasm host.js"/>
-    <command args="compile --target wasm-host --out legacy.wasm host.js"/>
+    <command args="build --target wasm --no-link -o module.wasm host.js"/>
+    <command args="compile --target wasm --out legacy.wasm host.js"/>
     <same first="module.wasm" second="legacy.wasm" what="code"/>
     <command args="module.wasm"><stdout>"3,6"</stdout></command>
   </case>
   <case id="cli-build-wasm-host-links">
-    <description>build --target wasm-host links with the runtime --runtime names: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm), built into the tool, or a file; a tool built without them, or a file it cannot read, says how to choose.</description>
+    <description>build --target wasm links with the runtime --runtime names: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm), built into the tool, or a file; a tool built without them, or a file it cannot read, says how to choose.</description>
     <file name="host.js">export function main() { return 6 * 7; }</file>
-    <command args="build --target wasm-host host.js">
+    <command args="build --target wasm host.js">
       <exit>any</exit>
       <one-of>
         <expect><exit>success</exit></expect>
         <expect><exit>failure</exit><contains stream="stderr">this tinyscript was built without tinyscript-runtime.wasm to link with (mise run wasm-host:build builds one with it): --runtime names a file, --no-link writes the module alone</contains></expect>
       </one-of>
     </command>
-    <command args="build --target wasm-host --runtime core host.js">
+    <command args="build --target wasm --runtime core host.js">
       <exit>any</exit>
       <one-of>
         <expect><exit>success</exit></expect>
         <expect><exit>failure</exit><contains stream="stderr">this tinyscript was built without tinyscript-runtime-core.wasm to link with</contains></expect>
       </one-of>
     </command>
-    <command args="build --runtime core host.js"><exit>failure</exit><contains stream="stderr">--runtime needs --target wasm-host</contains></command>
-    <command args="build --target wasm-host --runtime missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm: No such file or directory</contains></command>
-    <command args="build --target wasm-host --runtime host.js host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
-    <command args="build --target wasm-host --runtime core --no-link host.js"><exit>failure</exit><contains stream="stderr">--runtime and --no-link both say what to link; give one</contains></command>
-    <command args="build --link tinyscript-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">--link needs --target wasm-host</contains></command>
-    <command args="build --target wasm-host --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm</contains></command>
+    <command args="build --runtime core host.js"><exit>failure</exit><contains stream="stderr">--runtime needs --target wasm</contains></command>
+    <command args="build --target wasm --runtime missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm: No such file or directory</contains></command>
+    <command args="build --target wasm --runtime host.js host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
+    <command args="build --target wasm --runtime core --no-link host.js"><exit>failure</exit><contains stream="stderr">--runtime and --no-link both say what to link; give one</contains></command>
+    <command args="build --link tinyscript-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">--link needs --target wasm</contains></command>
+    <command args="build --target wasm --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm</contains></command>
   </case>
   <case id="cli-build-refusals">
     <description>build takes sources: an image, bytecode or WebAssembly, is refused.</description>
@@ -242,7 +241,7 @@ export function main(args: string[]) { console.log(args.join("+")); }
       <contains line="true">complete -o filenames -F _tinyscript tinyscript</contains>
       <contains>compgen -W 'build check inspect help completions'</contains>
       <contains>build) flags='-o --out -g --debug --target --runtime --no-link</contains>
-      <contains>--target) COMPREPLY=($(compgen -W 'bytecode wasm wasm-host'</contains>
+      <contains>--target) COMPREPLY=($(compgen -W 'bytecode wasm'</contains>
       <matches pattern="disassemble|--entrypoint" absent="true"/>
     </command>
     <command args="completions zsh">
@@ -254,16 +253,16 @@ export function main(args: string[]) { console.log(args.join("+")); }
     <command args="completions fish">
       <contains line="true">complete -c tinyscript -n '__fish_use_subcommand' -a inspect -d 'Disassemble an image, or the image a source compiles to'</contains>
       <contains>-n '__fish_seen_subcommand_from build' -s o -l out -r -F</contains>
-      <contains>-l target -x -a 'bytecode wasm wasm-host'</contains>
+      <contains>-l target -x -a 'bytecode wasm'</contains>
       <contains>-n '__fish_seen_subcommand_from help' -x -a 'build check inspect help completions'</contains>
     </command>
     <command args="completions tcsh"><exit>failure</exit><stderr>tinyscript: completions takes bash, zsh or fish, not tcsh</stderr></command>
     <command args="completions"><exit>failure</exit><contains stream="stderr">tinyscript: completions needs a SHELL</contains></command>
   </case>
   <case id="cli-standalone-module">
-    <description>A standalone module (build --target wasm-host, linked with the runtime) runs and disassembles as the program it carries; a tool built without its runtimes says so.</description>
+    <description>A standalone module (build --target wasm, linked with the runtime) runs and disassembles as the program it carries; a tool built without its runtimes says so.</description>
     <file name="host.js">export function main() { return 6 * 7; }</file>
-    <command args="build --target wasm-host host.js"><exit>any</exit></command>
+    <command args="build --target wasm host.js"><exit>any</exit></command>
     <command args="host.wasm">
       <exit>any</exit>
       <one-of>
@@ -293,8 +292,8 @@ tinyscript: unknown flag --outt (did you mean --out?)
 tinyscript: see tinyscript help build
 </stderr></command>
     <command args="--out x.wasm tests/var.js"><exit>failure</exit><contains stream="stderr">running a file does not take --out (build does)</contains></command>
-    <command args="build --target wasm-hst tests/var.js"><exit>failure</exit><contains stream="stderr">--target takes bytecode, wasm or wasm-host, not wasm-hst</contains></command>
-    <command args="build --target default tests/var.js"><exit>failure</exit><contains stream="stderr">--target takes bytecode, wasm or wasm-host, not default</contains></command>
+    <command args="build --target wasm-hst tests/var.js"><exit>failure</exit><contains stream="stderr">--target takes bytecode or wasm, not wasm-hst</contains></command>
+    <command args="build --target default tests/var.js"><exit>failure</exit><contains stream="stderr">--target takes bytecode or wasm, not default</contains></command>
     <command args="--raw=yes tests/var.js"><exit>failure</exit><contains stream="stderr">--raw takes no value</contains></command>
     <command args="build -o"><exit>failure</exit><contains stream="stderr">--out needs a value</contains></command>
     <command args="--global x tests/var.js"><exit>failure</exit><contains stream="stderr">--global takes NAME=FILE#EXPORT</contains></command>

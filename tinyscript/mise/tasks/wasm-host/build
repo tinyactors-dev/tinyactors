@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Build tinyscript-runtime.wasm and tinyscript-runtime-core.wasm, the runtimes a --target wasm-host module links against on an external WebAssembly engine (docs/wasm-host.md), and the tool with both built in"
+#MISE description="Build tinyscript-runtime.wasm and tinyscript-runtime-core.wasm, the runtimes a --target wasm module links against on an external WebAssembly engine (docs/wasm-host.md), and the tool with both built in"
 #MISE depends=["tools"]
 #USAGE flag "--build <dir>" help="the build directory (default build)"
 # vim:ft=ruby

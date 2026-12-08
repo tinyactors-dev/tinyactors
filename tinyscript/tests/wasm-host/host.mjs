@@ -1,4 +1,4 @@
-// A host for --target wasm-host modules on Node.js's WebAssembly engine (docs/wasm-host.md): it
+// A host for --target wasm modules on Node.js's WebAssembly engine (docs/wasm-host.md): it
 // instantiates tinyscript-runtime.wasm, gives it the module's bytes, instantiates the module against
 // the runtime's exports, and calls the module's exports.
 

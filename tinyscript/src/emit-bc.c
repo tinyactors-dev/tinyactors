@@ -2078,7 +2078,6 @@ static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
 bool ta_bc_series_open(ta_body *body, ta_arena *arena)
 {
     body->bc_series = NULL;
-    if (body->program->target == TA_TINYSCRIPT_TARGET_WASM) return true;
     ta_bc_series *series = ta_allocate(arena, sizeof *series, _Alignof(ta_bc_series));
     uint64_t *constants = ta_allocate(arena, TA_BC_MAX_FRAME * sizeof *constants, _Alignof(uint64_t));
     if (series == NULL || constants == NULL) return false;
@@ -2112,7 +2111,6 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         return false;
     }
     ta_program *program = body->program;
-    if (program->target == TA_TINYSCRIPT_TARGET_WASM) return false;
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;

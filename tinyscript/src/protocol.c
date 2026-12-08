@@ -235,7 +235,7 @@ static uint32_t ta_search_regexp_methods(const ta_search_tree *tree)
     /* The register machine reads memory a word at a time through its stack machine, so its targets run
      * the built-in exec in C instead; a WebAssembly target runs the automaton. */
     uint32_t target = body->program->target;
-    bool automaton = target == TA_TINYSCRIPT_TARGET_WASM || target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+    bool automaton = target == TA_TINYSCRIPT_TARGET_WASM;
     if (automaton) ta_ir_attach(ir, dispatched, ta_search_when(ir, is_builtin, (ta_ir_children){has_automaton, 2}));
     uint32_t matched = ta_search_not(ir, ta_search_nullish(ir, result));
     uint32_t exec_steps[] = {

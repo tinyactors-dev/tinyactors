@@ -408,40 +408,47 @@ static int literal_images(regions memory)
     ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_WASM};
-    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
-    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile record descriptor")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile record descriptor")) return 0;
+    /* The module's listing: every body as the engine runs it and no register code, so prepare decodes
+     * the WebAssembly this edits in place. */
+    uint8_t *halves = memory.compilation;
+    ta_tinyscript_buffer code = {halves, COMPILE_BYTES / 2, 0};
+    ta_tinyscript_runtime_image_request listing = {{compiled.image.data, compiled.image.length},
+        {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 1};
+    if (!check(ta_tinyscript_runtime_image(&listing, &code) == TA_TINYSCRIPT_OK, "list the module")) return 0;
+    ta_tinyscript_prepare_request prepare = {{code.data, code.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     /* Edit specific WASM encodings in a known-good compiler-produced image. */
     ta_bytes section = ta_text("tinyscript.layouts");
-    size_t fields = image_pattern(code.image, section) + section.length;
+    size_t fields = image_pattern(code, section) + section.length;
     static const uint8_t signature[] = {0x60, 4, 0x7f, 0x7e, 0x7e, 0x7e, 1, 0x7f};
-    size_t type = image_pattern(code.image, (ta_bytes){signature, sizeof signature});
+    size_t type = image_pattern(code, (ta_bytes){signature, sizeof signature});
     static const uint8_t first_value[] = {0x41, 0, 0x42}; /* descriptor; first folded i64.const */
-    size_t ordinal = image_pattern(code.image, (ta_bytes){first_value, sizeof first_value});
-    if (!check(fields + 6 <= code.image.length && type < code.image.length && ordinal < code.image.length &&
-               code.image.data[fields] == 1 && code.image.data[fields + 1] == 1 &&
-               code.image.data[fields + 2] == 3, "locate literal ABI and three named keys")) return 0;
+    size_t ordinal = image_pattern(code, (ta_bytes){first_value, sizeof first_value});
+    if (!check(fields + 6 <= code.length && type < code.length && ordinal < code.length &&
+               code.data[fields] == 1 && code.data[fields + 1] == 1 &&
+               code.data[fields + 2] == 3, "locate literal ABI and three named keys")) return 0;
     struct { size_t position; uint8_t byte; } invalid[] = {
         {type + 2, 0x7e}, {type + 5, 0x7c}, {type + 7, 0x7e},
         {fields, 2}, {fields + 2, 0}, {fields + 2, 33}, {fields + 2, 2},
-        {fields + 4, code.image.data[fields + 3]}, {fields + 5, 127}
+        {fields + 4, code.data[fields + 3]}, {fields + 5, 127}
     };
     for (size_t i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
-        uint8_t *at = code.image.data + invalid[i].position;
+        uint8_t *at = code.data + invalid[i].position;
         uint8_t saved = *at;
         *at = invalid[i].byte;
         if (!check(ta_tinyscript_prepare(&prepare, &image) != TA_TINYSCRIPT_OK, "reject malformed literal image")) return 0;
         *at = saved;
     }
-    code.image.data[ordinal + 1] = 1;
+    code.data[ordinal + 1] = 1;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare dynamic layout ordinal")) return 0;
     ta_tinyscript_invoke_request call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state;
     ta_tinyscript_outcome outcome;
-    /* The image has no register code: it prepares, and runs in a WebAssembly host only. */
+    /* A listing has no register code: it prepares, and does not run. */
     return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
-                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a --target wasm image does not run here");
+                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a listing does not run");
 }
 
 static int dual_backend_targets(regions memory)
@@ -486,24 +493,32 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&bad, &compiled) == TA_TINYSCRIPT_INVALID, "refuse unknown compile target")) return 0;
 
-    /* Backend B only (--target=wasm): omits tinyscript.bc, prepares (to be listed), and runs in a
-     * WebAssembly host only. */
+    /* Backend B (--target wasm): a module for a WebAssembly host, which imports the runtime's memory
+     * and carries register code, so it runs here as the runtime prepares it. */
     ta_tinyscript_compile_request wasm_req = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_WASM};
     compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
-    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK, "compile wasm-only target")) return 0;
-    if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) == compiled.image.length,
-               "wasm-only target omits tinyscript.bc")) return 0;
+    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK, "compile wasm target")) return 0;
+    if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) < compiled.image.length,
+               "wasm target carries tinyscript.bc")) return 0;
     ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare wasm-only target")) return 0;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK, "a wasm module is not an image")) return 0;
+    uint8_t *halves = memory.compilation;
+    ta_tinyscript_buffer converted = {halves, COMPILE_BYTES / 2, 0};
+    ta_tinyscript_runtime_image_request conversion = {{compiled.image.data, compiled.image.length},
+        {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 0};
+    prepare.image = (ta_tinyscript_bytes){converted.data, 0};
+    if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK, "convert the wasm module")) return 0;
+    prepare.image.length = converted.length;
     ta_tinyscript_invoke_request invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state = NULL;
     ta_tinyscript_outcome outcome;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED,
-               "wasm-only target does not run here")) return 0;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
+               "a converted wasm module runs its register code here")) return 0;
 
     /* Backend A + B (default): emits tinyscript.bc, preserves fuel stepping and exception positions. */
     ta_tinyscript_compile_request bc_req = {

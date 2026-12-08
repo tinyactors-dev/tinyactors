@@ -5955,8 +5955,8 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
         }
     }
     /* Every function runs on register code. A frame without it is a native driver's or a linked
-     * bridge's (driver.c, linked.c) at its resume; any other belongs to an image for a WebAssembly
-     * host (--target wasm), which the register machine does not run. */
+     * bridge's (driver.c, linked.c) at its resume; any other belongs to an image the register machine
+     * cannot run (one made by hand, or damaged). */
     while (spent < fuel) {
         ta_frame *frame = ta_frame_top(invocation);
         const ta_prepared_function *fn = frame->function;
@@ -5969,8 +5969,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
             if (!ta_unreachable(invocation, &fn->instructions[frame->position++]) &&
                 (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) break;
         } else {
-            ta_unsupported(invocation, "a function without register code: a --target wasm image runs in a WebAssembly host "
-                                       "(build it with --target wasm-host for Node.js or Wasmtime)");
+            ta_unsupported(invocation, "a function without register code: the image has no tinyscript.bc for it");
             break;
         }
         if (invocation->hot.status != TA_TINYSCRIPT_YIELD) break;
