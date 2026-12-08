@@ -962,9 +962,13 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             if (!ta_read_getter(state, actual ? *actual : receiver, &chained)) return false;
             return ta_push_slot(state, (ta_binary64){.bits = chained});
         }
-        unsigned id = ta_member_function(state, owner, &key);
-        if (id) { value = ta_pack_value(TA_NATIVE, id); found = true; }
-        else found = ta_inherited_method(state, (ta_property_reference){owner, &key}, &value);
+        /* A prototype record's chain that lacks the name answers undefined: a method deleted there
+         * is gone (delete Map.prototype.get). */
+        if (ta_tag_kind(ta_parent_ref(state, receiver).bits) != TA_RECORD) {
+            unsigned id = ta_member_function(state, owner, &key);
+            if (id) { value = ta_pack_value(TA_NATIVE, id); found = true; }
+            else found = ta_inherited_method(state, (ta_property_reference){owner, &key}, &value);
+        }
         return has ? ta_push(state, found) : ta_push_slot(state, value);
     }
     if (ta_tag_kind(receiver.bits) == TA_NATIVE && !write) {
