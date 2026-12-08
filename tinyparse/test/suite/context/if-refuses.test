@@ -1,0 +1,9 @@
+# An `if` whose flag is clear fails its pattern: at the top level `on` is
+# clear, so `*` cannot start an Item.
+<<<grammar
+test/gates/context.scm
+<<<input
+- + - * a
+<<<assert
+exit 1
+err-contains parse.syntax

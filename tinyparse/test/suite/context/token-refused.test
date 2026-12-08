@@ -1,0 +1,12 @@
+# A token is matched without the parse's context, so a context form in a token
+# pattern is a fault.
+<<<input SCM
+(grammar g
+  start: S
+  (token T (if on: "x"))
+  (rule S (seq T EOF)))
+<<<cmd
+"$TP" check "$SCM"
+<<<assert
+exit 1
+err-contains with, without, if and unless match in rules, not in token patterns

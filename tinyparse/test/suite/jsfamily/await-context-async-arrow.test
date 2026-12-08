@@ -1,0 +1,11 @@
+# [+Await]: an async arrow reads its parameters with `await` as an operator, so
+# `await/r/g` awaits the regular expression `/r/g`, whatever the code around it.
+<<<grammar
+std.javascript
+<<<input
+function f() { async (a = await/r/g) => {} }
+<<<assert
+exit 0
+out-count 1 operator: kw_await
+out-count 1 argument: regex
+out-absent Div

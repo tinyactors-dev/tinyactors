@@ -1,0 +1,48 @@
+# The 32nd flag takes the word's last bit: it is set and tested like the first.
+<<<input SCM
+(grammar g
+  start: S
+  (token Space (regex "[ \\n]+"))
+  (token W (regex "[a-z]+"))
+  (extras (trivia Space))
+  (rule S (seq (choice
+    (with f1: "1")
+    (with f2: "2")
+    (with f3: "3")
+    (with f4: "4")
+    (with f5: "5")
+    (with f6: "6")
+    (with f7: "7")
+    (with f8: "8")
+    (with f9: "9")
+    (with f10: "10")
+    (with f11: "11")
+    (with f12: "12")
+    (with f13: "13")
+    (with f14: "14")
+    (with f15: "15")
+    (with f16: "16")
+    (with f17: "17")
+    (with f18: "18")
+    (with f19: "19")
+    (with f20: "20")
+    (with f21: "21")
+    (with f22: "22")
+    (with f23: "23")
+    (with f24: "24")
+    (with f25: "25")
+    (with f26: "26")
+    (with f27: "27")
+    (with f28: "28")
+    (with f29: "29")
+    (with f30: "30")
+    (with f31: "31")
+    (seq "!" (with f32: (if f32: W))))
+    (unless f32: W) EOF)))
+<<<input IN
+! a b
+<<<cmd
+"$TP" run "$SCM" --input "$IN" --dump-tree
+<<<assert
+exit 0
+out-count 2 W [

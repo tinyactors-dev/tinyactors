@@ -1780,3 +1780,48 @@ function (JVM caps methods at 65,535 bytecode bytes, ART skips JIT above
   the flat `int32`/`uint8` runtime arrays and the six byte-parity invariants
   shared across every backend.
 
+
+## Parse-time context flags (2026-12)
+
+ECMA-262 parameterizes its grammar: an async function parses its parameters
+and body with `[+Await]`, where `await` is an operator, and any other function
+with `[~Await]`, where it is a name. The difference decides the bytes after
+it: `(a = await/r/g) => {}` divides in a plain function and awaits the regular
+expression `/r/g` in an async one. std.javascript read `await` as an operator
+everywhere, and neither existing mechanism could carry the decision down: a
+`when` parameter is fixed at compile time, and the one active lexical goal is
+replaced by `(goal expr …)` at every primary expression.
+
+- **Scoped flags, not a second goal stack.** `(with F: P)` and
+  `(without F: P)` set and clear a flag while `P` matches and restore it after;
+  `(if F: P)` and `(unless F: P)` test it. One IR op (`TP_OP_CONTEXT`, the
+  mode in `max`, the bit in `min`) and one 32-bit word on the parser state.
+  The VM brackets `with`/`without` with `CONTEXT_PUSH`/`POP` and a save that
+  backtracking unwinds, as `goal` does; `if`/`unless` is one `CONTEXT_TEST`.
+  The generated C and Go parsers save the word in a local (inline code) or on
+  their save stack (around rule calls), and skip the child to a label when a
+  test fails. Rejected: flags that a matched pattern sets for the rest of its
+  rule, which would follow ECMA-262's productions without repeating a method's
+  tail, but would make every rule call save and restore the word in every
+  engine; the grammar repeats two short tails instead.
+- **The memo key holds the flags.** A rule's verdict depends on them, so the
+  rule memo's key is now (program, offset, goal, context, field, alias), in a
+  `tp_rule_key` that `tp_rule_memo_probe` and `tp_rule_memo_store` take
+  instead of their long parameter lists. `test/gates/backtrack.scm` tries one
+  rule at one offset with and without a flag; a key without the flags makes
+  gate:vm-diff fail. Generated parsers have no memo.
+- **Bits are assigned after merging.** A form names its flag; once imports and
+  the base grammar are merged, the compiler numbers flags in the order rules
+  first name them, so files share flags by name. At most 32. A token is
+  matched without the parse's context, so a context form in a token, a `not`
+  guard, or a token-level `not` or `reserved` is a compile fault.
+- **The packed format is version 5.** A version-4 reader cannot run the op.
+- **std.javascript (and std.typescript, std.tsx).** `prefixed_unary_expression`
+  tries `(if await: kw_await)`. The top level sets `await`, because one start
+  rule serves modules (`[+Await]`) and scripts, whose host tells them apart;
+  an async function, method or arrow sets it around its parameters and body,
+  any other function and method clears it, a class static block sets it, and
+  an arrow inherits it into its parameters and body. ECMA-262 reads a plain
+  arrow's body `[~Await]`; inheriting keeps `await` an operator there inside
+  async code, which the compiler refuses either way. An async method's head is
+  the rule `async_method_head`, aliased `method_head`, so trees are unchanged.

@@ -298,8 +298,15 @@
   (token kw_with (not (seq "with" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "with"))
   (token kw_yield (not (seq "yield" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "yield"))
   ; =================================================================== program
+  ; The context flag `await` is ECMA-262's [Await] parameter: set, `await` is a
+  ; unary operator (prefixed_unary_expression); clear, it is an identifier, so
+  ; `await/r/g` divides. An async function, method or arrow sets it around its
+  ; parameters and body, any other function and method clears it, an arrow
+  ; inherits it, and a class static block sets it. The top level sets it: a
+  ; module's top level is [+Await], and the grammar does not know whether it
+  ; parses a module or a script, whose host tells them apart.
   (rule program
-    (seq (optional hash_bang) (repeat statement) EOF))
+    (seq (optional hash_bang) (with await: (repeat statement)) EOF))
 
   ; A statement terminator: `;`, or nothing where automatic semicolon insertion
   ; (12.10) puts one. Every use is written `(not same_line_next semi)`, so it
@@ -626,16 +633,25 @@
     (seq (field name: import_name) (optional (seq kw_as (field alias: import_name)))))
 
   ; =============================================================== functions
+  ; An async function reads its parameters and body with `await` set, any other
+  ; with it clear.
   (rule function_declaration
-    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
-         (field name: identifier) (field parameters: formal_parameters)
-         (field body: statement_block)))
+    (choice
+      (seq kw_async (not line_break_next kw_function) (optional "*")
+           (field name: identifier)
+           (with await: (seq (field parameters: formal_parameters) (field body: statement_block))))
+      (seq kw_function (optional "*")
+           (field name: identifier)
+           (without await: (seq (field parameters: formal_parameters) (field body: statement_block))))))
 
   (rule function_expression
-    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
-         (optional (field name: identifier))
-         (field parameters: formal_parameters)
-         (field body: statement_block)))
+    (choice
+      (seq kw_async (not line_break_next kw_function) (optional "*")
+           (optional (field name: identifier))
+           (with await: (seq (field parameters: formal_parameters) (field body: statement_block))))
+      (seq kw_function (optional "*")
+           (optional (field name: identifier))
+           (without await: (seq (field parameters: formal_parameters) (field body: statement_block))))))
 
   (rule formal_parameters
     (seq "(" (optional (seq formal_parameter (repeat (seq "," (optional formal_parameter))))) ")"))
@@ -661,9 +677,13 @@
   ; the other. A bare `async => …` still parses as an arrow whose parameter is
   ; named `async`: the async branch fails to find a `=>` after consuming `async`
   ; as the keyword, and the choice falls through to the non-async branch.
+  ;
+  ; An async arrow sets `await` around its parameters and body; any other arrow
+  ; inherits it from the code around it, so `(a = await/r/g) => {}` awaits a
+  ; regular expression in an async function and divides in any other.
   (rule arrow_function
     (choice
-      (seq kw_async (not line_break_next (field parameters: (choice formal_parameters identifier))) (not line_break_next (seq "=>" arrow_body)))
+      (seq kw_async (with await: (seq (not line_break_next (field parameters: (choice formal_parameters identifier))) (not line_break_next (seq "=>" arrow_body)))))
       (seq (field parameters: (choice formal_parameters identifier)) (not line_break_next (seq "=>" arrow_body)))))
 
   (rule arrow_body (field body: (choice statement_block assignment_expression)))
@@ -688,27 +708,37 @@
                    field_definition))
          "}"))
 
+  ; A static block's statements are [+Await], where `await` is an operator the
+  ; compiler then refuses (15.7.1).
   (rule class_static_block
-    (seq kw_static (field body: statement_block)))
+    (seq kw_static (with await: (field body: statement_block))))
 
   ; A method definition. `get`, `set`, and `async` are also valid method NAMES
   ; (`{ get() {...} }`), and the engine's ordered choice does not re-enter after a
   ; committed optional, so the accessor/async/generator prefixes are tried as full
   ; alternatives that each end in a name, with a bare name as the final fallback.
+  ;
+  ; An async method reads its parameters and body with `await` set and any other
+  ; method with it clear, so the two are alternatives: the async head is a rule
+  ; of its own, which the tree shows as a method_head. If the async head finds no
+  ; name (a method named `async`, as in `{ async() {} }`), the second alternative
+  ; reads `async` as the name.
   (rule method_definition
     (seq (repeat decorator)
-         (choice (seq kw_static method_head) method_head)
-         (field parameters: formal_parameters)
-         (field body: statement_block)))
+         (choice
+           (seq (choice (seq kw_static (alias method_head: async_method_head))
+                        (alias method_head: async_method_head))
+                (with await: (seq (field parameters: formal_parameters) (field body: statement_block))))
+           (seq (choice (seq kw_static method_head) method_head)
+                (without await: (seq (field parameters: formal_parameters) (field body: statement_block)))))))
 
-  ; LEFT-FACTORED (W14-1): the two `async` forms (`async *m` and `async m`) shared
-  ; their `async` head and re-matched it; they fold into one branch with an
-  ; optional `*`. If the `async` branch fails to find a name (a method literally
-  ; named `async`, as in `{ async() {} }`), the choice falls through to the bare
-  ; name alternative -- the same behaviour as before.
+  ; LEFT-FACTORED (W14-1): the two `async` forms (`async *m` and `async m`) share
+  ; one head with an optional `*`.
+  (rule async_method_head
+    (seq kw_async (not line_break_next (seq (optional "*") (field name: property_key)))))
+
   (rule method_head
     (choice
-      (seq kw_async (not line_break_next (seq (optional "*") (field name: property_key))))
       (seq kw_get (field name: property_key))
       (seq kw_set (field name: property_key))
       (seq "*" (field name: property_key))
@@ -879,7 +909,7 @@
   (hidden (rule unary_expression (choice prefixed_unary_expression update_expression)))
   (hidden
     (rule prefixed_unary_expression
-      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete (if await: kw_await)))
            (field argument: unary_expression)))
   )
 

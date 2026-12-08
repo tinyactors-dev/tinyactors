@@ -392,6 +392,20 @@ S [0-2] [0,0]-[0,2]
   `choice` or `not`; anywhere else it matches the empty string.
 - **Example:** `(choice Identifier Literal (when jsx: JsxElement))`
 
+### with, without, if, unless
+
+- **Syntax:** `(with FLAG: P)`, `(without FLAG: P)`, `(if FLAG: P)`,
+  `(unless FLAG: P)`
+- **Arguments:** `FLAG` is a keyword naming a [context flag](#context-flags).
+- **Produces:** the nodes of `P`. Like `goal`, the forms pass a `field` or
+  `alias` through to `P`'s node.
+- **Effect:** `with` sets the flag while `P` matches and `without` clears it;
+  either restores the flag when `P` ends, matched or not. `if` matches `P` only
+  while the flag is set and `unless` only while it is clear; otherwise the form
+  fails without consuming input.
+- **Example:** `(seq kw_async kw_function (with await: FunctionBody))` and
+  `(choice (if await: AwaitExpression) Identifier)`
+
 ### recover
 
 - **Syntax:** `(recover P (on eof message: "TEXT" [help: "TEXT"] [insert: "KIND"] [(label NAME: "TEXT")]))`
@@ -657,6 +671,53 @@ on the edge cases:
 | A body with no closing line | `HeredocBody` fails, the queued item is dropped without a diagnostic, and the body lines parse as ordinary commands. Exit status 0. |
 | A closing line with no line feed at end of input | The closing pattern requires the line feed, so the parse fails with `parse.syntax`. Exit status 1. |
 
+## Context flags
+
+A context flag carries a decision made by one rule down to every rule its
+pattern calls, at parse time. ECMA-262 writes such decisions as grammar
+parameters, as in `FunctionBody[Yield, Await]`: an `async` function parses
+its body with `[+Await]`, where `await` is an operator, and any other function
+with `[~Await]`, where it is a name. A [`when`](#when) parameter cannot say
+this, because it is fixed for the whole grammar when it is compiled, and a
+[lexical goal](#lexical-goals) cannot either, because the next `goal` form in
+the rules below replaces it.
+
+- **Declaration:** none. A flag exists once a [`with`, `without`, `if` or
+  `unless`](#with-without-if-unless) form names it. Flags share one namespace
+  across the grammar and its imports and base grammars, so `(with await: …)` in
+  one file and `(if await: …)` in another name the same flag.
+- **Scope:** every flag is clear when the start rule begins. A `with` or
+  `without` changes the flag for every rule its pattern calls, until a nested
+  `with` or `without` changes it again, and restores it when its pattern ends.
+  An [injected](#inject) grammar starts with its own flags clear.
+- **Limit:** a grammar names at most 32 flags.
+- **Tokens:** a token is matched without the parse's context, so a context form
+  may sit only in a rule pattern: not in a token, a `not` guard, or a `not` or
+  `reserved` matched as a token expression.
+- **Memo:** the flags are part of the rule memo's key, so a rule tried at one
+  position under two settings of a flag is parsed under each.
+
+This excerpt of
+[`examples/context/async.scm`](../../examples/context/async.scm) reads `await`
+as an operator only inside an `async fn`:
+
+```scheme
+(rule Function
+  (choice
+    (seq "async" "fn" (field name: Name) (with async: Body))
+    (seq "fn" (field name: Name) (without async: Body))))
+
+(rule Term
+  (choice Await Primary))
+
+(rule Await
+  (if async: (seq "await" Term)))
+```
+
+In `fn f { await / r / g; }` the flag is clear, `Await` fails, and `await` is a
+`Name` divided twice; in `async fn f { await /r/g; }` it is an `Await` of the
+regular expression `/r/g`.
+
 ## Composition
 
 A grammar is composed from several files at compile time. The library never
@@ -802,6 +863,9 @@ it as `error: MESSAGE` and exits with status 1). A fault carries no position
 | `reserved expects an inner pattern and word(s)`, `reserved word must be a string or symbol` | Malformed `reserved`. |
 | `goal expects a goal name and one child` | Malformed `goal`. |
 | `when expects PARAM: and one element`, `when parameter must be a keyword` | Malformed `when`. |
+| `with, without, if and unless expect FLAG: and one element` | Malformed [context form](#with-without-if-unless). |
+| `with, without, if and unless match in rules, not in token patterns` | A context form in a token, a `not` guard, or a `not` or `reserved` matched as a token expression. |
+| `a grammar names more than 32 context flags` | The merged grammar, imports included, names a 33rd [context flag](#context-flags). |
 | `recover expects a body and an (on eof ...) clause`, `recover clause must be (on eof ...)`, `recover clause expects keyword: "string" pairs`, `unknown keyword in recover clause`, `malformed label in recover clause`, `recover clause needs a message:` | Malformed `recover`. |
 | `inject expects grammar: NAME content: REGION`, `inject needs grammar: NAME`, `inject needs content: REGION`, `inject could not resolve the embedded grammar`, `inject could not compile the embedded grammar` | Malformed `inject`, or its grammar could not be loaded. |
 | ``extras: on a rule accepts only `none` or `all` `` | A rule's `extras:` has another value. |

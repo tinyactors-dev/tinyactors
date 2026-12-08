@@ -609,6 +609,29 @@ static int tp_parser_subtree_has_recover(const tp_ir *ir)
     return 0;
 }
 
+/* ** Emit the statement a `with' or `without' context form opens with: set or
+** clear its flag's bit in the parse's context word. */
+static void tp_parser_context_change(tp_parser_cursor *c, const tp_ir *ir)
+{
+    tp_parser_text(c, ir->max == TP_CONTEXT_WITH ? "    state->context |= "
+                                                 : "    state->context &= ~");
+    tp_parser_u32(c, ir->min);
+    tp_parser_text(c, "u;\n");
+}
+
+/* ** Emit the test an `if' or `unless' context form opens with: when the flag is
+** not as the form requires, fail and skip the child to the label `ctx_done_N'
+** the caller emits after it. */
+static void tp_parser_context_test(tp_parser_cursor *c, const tp_ir *ir, uint32_t label)
+{
+    tp_parser_text(c, "    if ((state->context & ");
+    tp_parser_u32(c, ir->min);
+    tp_parser_text(c, ir->max == TP_CONTEXT_IF ? "u) == 0u) {\n" : "u) != 0u) {\n");
+    tp_parser_text(c, "        sig = TP_VM_FAIL;\n        goto ctx_done_");
+    tp_parser_u32(c, label);
+    tp_parser_text(c, ";\n    }\n");
+}
+
 /* ** Emit the C expression that, at runtime, is the IR node `node's child[k]:
 ** simply `(<node>)->children[<k>]'. The structural path the emitter walked at emit
 ** time reaches the same node at run time because pack.c round-trips children in
@@ -1372,6 +1395,36 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         break;
     }
 
+    case TP_OP_CONTEXT: {
+        uint32_t my = ctx->label++;
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int scoped = ir->max == TP_CONTEXT_WITH || ir->max == TP_CONTEXT_WITHOUT;
+        char childbuf[256];
+        tp_parser_child_expr(childbuf, site.node, 0);
+        if (scoped) {
+            tp_parser_text(c, "    { uint32_t ictx_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " = state->context;\n");
+            tp_parser_context_change(c, ir);
+        } else {
+            tp_parser_context_test(c, ir, my);
+        }
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            ctx->at_rule_root = at_root;
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        if (scoped) {
+            tp_parser_text(c, "    state->context = ictx_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; }\n");
+        } else {
+            tp_parser_text(c, "    ctx_done_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        }
+        break;
+    }
+
     case TP_OP_NO_EXTRAS: {
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
@@ -2010,6 +2063,39 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         tp_parser_text(c,
             "    state->active_goal = tp_stackless_save_top(&stack)->aux;\n"
             "    tp_stackless_save_pop(&stack);\n");
+        break;
+    }
+
+    case TP_OP_CONTEXT: {
+        uint32_t my = ctx->label++;
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int scoped = ir->max == TP_CONTEXT_WITH || ir->max == TP_CONTEXT_WITHOUT;
+        char childbuf[256];
+        tp_parser_child_expr(childbuf, site.node, 0);
+        if (scoped) {
+            tp_parser_text(c,
+                "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+                "      if (sv == 0) goto rule_oom;\n"
+                "      sv->aux = state->context; }\n");
+            tp_parser_context_change(c, ir);
+        } else {
+            tp_parser_context_test(c, ir, my);
+        }
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            ctx->at_rule_root = at_root;
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        if (scoped) {
+            tp_parser_text(c,
+                "    state->context = tp_stackless_save_top(&stack)->aux;\n"
+                "    tp_stackless_save_pop(&stack);\n");
+        } else {
+            tp_parser_text(c, "    ctx_done_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        }
         break;
     }
 

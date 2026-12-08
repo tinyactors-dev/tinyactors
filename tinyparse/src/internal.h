@@ -255,10 +255,28 @@ typedef enum tp_op {
     TP_OP_PARSE_DEFERRED, /* drain slot. operands: symbol = slot_name; min =  */
                        /* rule_index; max = goal_entry_index (compact param  */
                        /* index). no children                                */
-    TP_OP_PARAM_REF    /* leaf, replaced by TP_OP_LITERAL at instantiation.   */
+    TP_OP_PARAM_REF,   /* leaf, replaced by TP_OP_LITERAL at instantiation.   */
                        /* operand: min = param_index (always 0);             */
                        /* symbol/max unused/zero                             */
+    TP_OP_CONTEXT      /* a parse-time context flag around child[0]:         */
+                       /* symbol = the flag's name, min = its bit (assigned */
+                       /* once the grammar is merged), max = tp_context_mode */
 } tp_op;
+
+/* ** What a TP_OP_CONTEXT node does with its flag. `with' and `without' set and
+** clear the flag while their child matches and restore it after; `if' and
+** `unless' match their child only while the flag is set or clear. The flags of
+** a parse are one 32-bit word, zero at the start rule, and part of the rule
+** memo's key. */
+typedef enum tp_context_mode {
+    TP_CONTEXT_WITH = 0,
+    TP_CONTEXT_WITHOUT,
+    TP_CONTEXT_IF,
+    TP_CONTEXT_UNLESS
+} tp_context_mode;
+
+/* ** The most context flags one grammar names: the bits of the context word. */
+enum { TP_CONTEXT_FLAG_LIMIT = 32 };
 
 /* ** A 256-bit byte class with a negation flag, for regex character classes
 ** like [a-z] or [^()]. */
@@ -492,7 +510,10 @@ typedef enum tp_vm_op {
     TP_VM_DEFER_BEGIN,       /* save cursor + sink count for DEFER `symbol'       */
     TP_VM_DEFER_END,         /* copy span, enqueue onto slot `symbol'             */
     TP_VM_PARSE_DEFERRED,    /* start draining slot `symbol' (done -> target)     */
-    TP_VM_PARSE_DEFERRED_NEXT /* advance drain to next item or finish             */
+    TP_VM_PARSE_DEFERRED_NEXT, /* advance drain to next item or finish            */
+    TP_VM_CONTEXT_PUSH,      /* push context, set (aux2 with) or clear bits aux   */
+    TP_VM_CONTEXT_POP,       /* pop context                                       */
+    TP_VM_CONTEXT_TEST       /* fail unless bits aux are set (aux2 if) or clear   */
 } tp_vm_op;
 
 /* ** Per-instruction flag bits packed into tp_instruction.flags.
@@ -1772,17 +1793,25 @@ tinyparse_result tp_query_run(tinyparse_engine *engine,
 ** tiny subtrees are cheaper to re-parse than to snapshot and copy. */
 #define TP_RULE_MEMO_MIN_SUBTREE 32u
 
+/* ** What a rule body's verdict depends on besides the input: the rule's program,
+** the offset it starts at, the active lexical goal, the context flags, and the
+** field and alias of the call. */
+typedef struct tp_rule_key {
+    uint32_t program;
+    uint32_t offset;
+    uint32_t goal;
+    uint32_t context;
+    uint32_t field;
+    uint32_t alias;
+} tp_rule_key;
+
 /* ** One entry in the rule memo (W67): a cached verdict for a rule body run at a
-** key (program, offset, goal, field, alias). See vm.c for the full rationale.
+** key. See vm.c for the full rationale.
 ** Occupancy lives OUTSIDE the slot, in the memo's `live' column (W15-1) -- the
 ** slot's own fields are read only after `live' says it is occupied, so the slot
 ** data needs no clearing. */
 typedef struct tp_rule_slot {
-    uint32_t program;
-    uint32_t offset;
-    uint32_t goal;
-    uint32_t field;
-    uint32_t alias;
+    tp_rule_key key;
     uint8_t  matched;
     uint32_t end;
     tp_node *snapshot;
@@ -1893,6 +1922,7 @@ typedef struct tp_vm_state {
     int                  recover_fired;
     uint32_t             recover_start;
     uint32_t             active_goal;
+    uint32_t             context;      /* the context flags (tp_context_mode)  */
     int                  no_extras;
     tp_match_memo        memo;
     tp_extras_memo       extras_memo;
@@ -2660,17 +2690,13 @@ int tp_vm_do_inject(tp_vm_state *state, tp_vm_sink *sink, tp_ir *inject,
 ** success, the snapshot subtree); snapshot_subtree copies [root,end_count) into a
 ** fresh base-0 array; replay_success copies a cached snapshot into the builder as
 ** fresh nodes and advances the cursor. See vm.c for the full rationale. */
-tp_rule_slot *tp_rule_memo_probe(tp_rule_memo *memo, uint32_t program,
-                                 uint32_t offset, uint32_t goal,
-                                 uint32_t field, uint32_t alias);
+tp_rule_slot *tp_rule_memo_probe(tp_rule_memo *memo, const tp_rule_key *key);
 /* ** Whether a probed rule slot is occupied -- the memo's `live' column, not a
 ** field in the (raw) slot, so an empty slot's fields are never read (W15-1). A
 ** NULL slot (full table) is not live. */
 int tp_rule_slot_live(const tp_rule_memo *memo, const tp_rule_slot *slot);
 void tp_rule_memo_store(tp_rule_memo *memo, tp_rule_slot *slot,
-                        uint32_t program, uint32_t offset, uint32_t goal,
-                        uint32_t field, uint32_t alias, uint8_t matched,
-                        uint32_t end, tp_node *snapshot, uint32_t snap_count);
+                        const tp_rule_slot *entry);
 tp_node *tp_vm_snapshot_subtree(tp_tree_builder *builder, uint32_t root,
                                 uint32_t end_count, uint32_t *out_count);
 int tp_vm_replay_success(tp_vm_state *state, tp_vm_sink *sink,

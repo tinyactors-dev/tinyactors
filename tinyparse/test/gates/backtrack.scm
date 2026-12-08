@@ -11,6 +11,11 @@
 ; first attempt fails (no closing `/`) and the memo caches the failure; a memo
 ; whose key left out the goal would replay that failure in `op` too.
 ;
+; A Flagged line tries the rule Gated at one offset with and without the
+; context flag `tight', which Gated reads. On `% a .` the first attempt, with
+; the flag, fails and the memo caches the failure; a memo whose key left out
+; the context flags would replay that failure without the flag too.
+;
 ; A Nest line backtracks exponentially: each level tries its inner Nest
 ; three times, so 11 levels make about 177,000 calls, past the threshold at
 ; which the adaptive memo (the default) wakes in the middle of the parse.
@@ -46,7 +51,16 @@
       (seq (field body: List) (field mark: ";"))
       List
       Slashed
+      Flagged
       Nest))
+
+  (rule Flagged
+    (choice
+      (seq (with tight: Gated) "=")
+      (seq Gated ".")))
+
+  (rule Gated
+    (seq "%" (unless tight: Atom)))
 
   (rule Nest
     (choice

@@ -39,6 +39,7 @@ These need only the `tinyparse` command. Each README feeds input to
 | [tcl](tcl/README.md) | nested command substitutions and brace groups, and words joined from several parts |
 | [bindings](bindings/README.md) | a character class whose bytes the host program supplies |
 | [lexgoal](lexgoal/README.md) | one byte, `/`, read as a regular-expression literal or a division depending on the parser's position |
+| [context](context/README.md) | a word that is an operator inside an `async fn` and a name elsewhere, decided by the enclosing function |
 | [import](import/README.md) | a grammar that takes its tokens from another file |
 | [recover](recover/README.md) | a tree and a diagnostic when the input ends inside an open list |
 | [heredoc](heredoc/README.md) | here-documents whose closing line the input chooses, nested inside each other |

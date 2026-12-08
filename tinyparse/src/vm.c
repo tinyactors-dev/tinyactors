@@ -161,16 +161,24 @@ static void tp_rule_memo_init(tp_rule_memo *memo, tp_arena *arena,
 }
 
 /* ** Hash a memo key. */
-static uint32_t tp_rule_memo_hash(uint32_t program, uint32_t offset,
-                                  uint32_t goal, uint32_t field, uint32_t alias)
+static uint32_t tp_rule_memo_hash(const tp_rule_key *key)
 {
     uint32_t h = 2166136261u;
-    h = (h ^ program) * 16777619u;
-    h = (h ^ offset)  * 16777619u;
-    h = (h ^ goal)    * 16777619u;
-    h = (h ^ field)   * 16777619u;
-    h = (h ^ alias)   * 16777619u;
+    h = (h ^ key->program) * 16777619u;
+    h = (h ^ key->offset)  * 16777619u;
+    h = (h ^ key->goal)    * 16777619u;
+    h = (h ^ key->context) * 16777619u;
+    h = (h ^ key->field)   * 16777619u;
+    h = (h ^ key->alias)   * 16777619u;
     return h;
+}
+
+/* ** Whether two memo keys are the same key. */
+static int tp_rule_key_equal(const tp_rule_key *a, const tp_rule_key *b)
+{
+    return a->program == b->program && a->offset == b->offset &&
+           a->goal == b->goal && a->context == b->context &&
+           a->field == b->field && a->alias == b->alias;
 }
 
 /* ** Whether a probed rule slot is occupied. Occupancy is the memo's `live'
@@ -187,19 +195,15 @@ int tp_rule_slot_live(const tp_rule_memo *memo, const tp_rule_slot *slot)
 /* ** Probe for a key: returns the matching occupied slot, the empty slot where
 ** it would be inserted, or NULL when the table is full. Occupancy is read from
 ** the `live' column (tp_rule_slot_live), never from the raw slot. */
-tp_rule_slot *tp_rule_memo_probe(tp_rule_memo *memo, uint32_t program,
-                                 uint32_t offset, uint32_t goal,
-                                 uint32_t field, uint32_t alias)
+tp_rule_slot *tp_rule_memo_probe(tp_rule_memo *memo, const tp_rule_key *key)
 {
-    uint32_t i = tp_rule_memo_hash(program, offset, goal, field, alias)
-                 & memo->mask;
+    uint32_t i = tp_rule_memo_hash(key) & memo->mask;
     uint32_t steps = 0;
     while (steps <= memo->mask) {
         tp_rule_slot *slot = &memo->slots[i];
         if (!memo->live[i])
             return slot;
-        if (slot->program == program && slot->offset == offset &&
-            slot->goal == goal && slot->field == field && slot->alias == alias)
+        if (tp_rule_key_equal(&slot->key, key))
             return slot;
         i = (i + 1) & memo->mask;
         steps++;
@@ -238,8 +242,7 @@ static int tp_rule_memo_grow(tp_rule_memo *memo)
         tp_rule_slot       *slot;
         if (!memo->live[i])
             continue;
-        slot = tp_rule_memo_probe(&grown, old->program, old->offset, old->goal,
-                                  old->field, old->alias);
+        slot = tp_rule_memo_probe(&grown, &old->key);
         *slot = *old;
         grown.live[(uint32_t)(slot - grown.slots)] = 1;
         grown.count++;
@@ -251,41 +254,27 @@ static int tp_rule_memo_grow(tp_rule_memo *memo)
 /* ** Record a verdict at a probed empty slot. Past ~3/4 load the table doubles
 ** (tp_rule_memo_grow) so probe chains stay short and every key is still admitted;
 ** only when the arena cannot supply the larger table does a key go unrecorded.
-** For a success, snapshot/snap_count/end carry the subtree. */
+** `entry' holds the key and the verdict; for a success, its snapshot,
+** snap_count and end carry the subtree. */
 void tp_rule_memo_store(tp_rule_memo *memo, tp_rule_slot *slot,
-                        uint32_t program, uint32_t offset, uint32_t goal,
-                        uint32_t field, uint32_t alias, uint8_t matched,
-                        uint32_t end, tp_node *snapshot,
-                        uint32_t snap_count)
+                        const tp_rule_slot *entry)
 {
     if (slot == 0)
         return;
     if (tp_rule_slot_live(memo, slot)) {
         /* In-place upgrade: a SEEN success becoming a snapshotted SUCCESS. The
         ** key already occupies this slot, so no new insertion and no load check. */
-        if (slot->matched == TP_RULE_SEEN && matched == TP_RULE_SUCCESS) {
-            slot->matched    = TP_RULE_SUCCESS;
-            slot->end        = end;
-            slot->snapshot   = snapshot;
-            slot->snap_count = snap_count;
-        }
+        if (slot->matched == TP_RULE_SEEN && entry->matched == TP_RULE_SUCCESS)
+            *slot = *entry;
         return;
     }
     if (memo->count >= memo->capacity - (memo->capacity >> 2)) {
         if (!tp_rule_memo_grow(memo))
             return;
-        slot = tp_rule_memo_probe(memo, program, offset, goal, field, alias);
+        slot = tp_rule_memo_probe(memo, &entry->key);
     }
-    slot->program    = program;
-    slot->offset     = offset;
-    slot->goal       = goal;
-    slot->field      = field;
-    slot->alias      = alias;
+    *slot = *entry;
     memo->live[(uint32_t)(slot - memo->slots)] = 1;
-    slot->matched    = matched;
-    slot->end        = end;
-    slot->snapshot   = snapshot;
-    slot->snap_count = snap_count;
     memo->count++;
 }
 
@@ -1600,6 +1589,7 @@ typedef enum tp_vm_save_kind {
     TP_SAVE_OPT,
     TP_SAVE_REPEAT,
     TP_SAVE_GOAL,
+    TP_SAVE_CONTEXT,
     TP_SAVE_NO_EXTRAS,
     TP_SAVE_RECOVER,
     TP_SAVE_DEFER,
@@ -2489,9 +2479,9 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                             state->no_extras == 0 && tp_vm_held_pending(state) == 0 &&
                             state->rule_memo.capacity != 0);
                 if (memoable) {
-                    tp_rule_slot *hit = tp_rule_memo_probe(
-                        &state->rule_memo, in->target, memo_pos,
-                        state->active_goal, field, alias);
+                    tp_rule_key key = { in->target, memo_pos, state->active_goal,
+                                        state->context, field, alias };
+                    tp_rule_slot *hit = tp_rule_memo_probe(&state->rule_memo, &key);
                     if (tp_rule_slot_live(&state->rule_memo, hit)) {
                         if (hit->matched == TP_RULE_FAIL)
                             goto fail_seq_check;
@@ -2609,24 +2599,21 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     tp_vm_held_pending(state) == 0 &&
                     state->parser->diagnostics.count == cf->diag_before &&
                     state->parser->builder.count - cf->node >= TP_RULE_MEMO_MIN_SUBTREE) {
-                    tp_rule_slot *slot = tp_rule_memo_probe(
-                        &state->rule_memo, cf->target, cf->memo_pos,
-                        state->active_goal, cf->field, cf->alias);
+                    tp_rule_slot entry = {
+                        { cf->target, cf->memo_pos, state->active_goal,
+                          state->context, cf->field, cf->alias },
+                        TP_RULE_SEEN, 0, 0, 0 };
+                    tp_rule_slot *slot = tp_rule_memo_probe(&state->rule_memo, &entry.key);
                     if ((cf->flags & TP_CALL_SEEN_SUCCESS) != 0) {
-                        uint32_t snap_count = 0;
-                        tp_node *snap = tp_vm_snapshot_subtree(
+                        entry.snapshot = tp_vm_snapshot_subtree(
                             &state->parser->builder, cf->node,
-                            state->parser->builder.count, &snap_count);
-                        if (snap != 0)
-                            tp_rule_memo_store(
-                                &state->rule_memo, slot, cf->target, cf->memo_pos,
-                                state->active_goal, cf->field, cf->alias,
-                                TP_RULE_SUCCESS, state->position, snap, snap_count);
+                            state->parser->builder.count, &entry.snap_count);
+                        entry.matched = TP_RULE_SUCCESS;
+                        entry.end     = state->position;
+                        if (entry.snapshot != 0)
+                            tp_rule_memo_store(&state->rule_memo, slot, &entry);
                     } else {
-                        tp_rule_memo_store(
-                            &state->rule_memo, slot, cf->target, cf->memo_pos,
-                            state->active_goal, cf->field, cf->alias,
-                            TP_RULE_SEEN, 0, 0, 0);
+                        tp_rule_memo_store(&state->rule_memo, slot, &entry);
                     }
                 }
             }
@@ -3084,6 +3071,33 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             continue;
         }
 
+        case TP_VM_CONTEXT_PUSH: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind       = (uint8_t)TP_SAVE_CONTEXT;
+            sv->call_depth = calls.depth;
+            sv->aux        = state->context;
+            state->context = in->aux2 == TP_CONTEXT_WITH ? state->context | in->aux
+                                                         : state->context & ~in->aux;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_CONTEXT_POP: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            state->context = sv->aux;
+            saves.depth--;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_CONTEXT_TEST:
+            if (((state->context & in->aux) != 0) != (in->aux2 == TP_CONTEXT_IF))
+                goto fail;
+            pc++;
+            continue;
+
         case TP_VM_NO_EXTRAS_PUSH: {
             tp_vm_save *sv = tp_vm_save_push(&saves);
             if (sv == 0)
@@ -3365,6 +3379,11 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                         saves.depth--;
                         continue;
 
+                    case TP_SAVE_CONTEXT:
+                        state->context = sv->aux;
+                        saves.depth--;
+                        continue;
+
                     case TP_SAVE_NO_EXTRAS:
                         state->no_extras = (int)sv->aux;
                         saves.depth--;
@@ -3453,13 +3472,13 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 state->content_end = cf->saved_content;
                 if ((cf->flags & TP_CALL_MEMOABLE) != 0 &&
                     state->parser->diagnostics.count == cf->diag_before) {
-                    tp_rule_slot *slot = tp_rule_memo_probe(
-                        &state->rule_memo, cf->target, cf->memo_pos,
-                        state->active_goal, cf->field, cf->alias);
-                    tp_rule_memo_store(
-                        &state->rule_memo, slot, cf->target, cf->memo_pos,
-                        state->active_goal, cf->field, cf->alias,
-                        TP_RULE_FAIL, 0, 0, 0);
+                    tp_rule_slot entry = {
+                        { cf->target, cf->memo_pos, state->active_goal,
+                          state->context, cf->field, cf->alias },
+                        TP_RULE_FAIL, 0, 0, 0 };
+                    tp_rule_memo_store(&state->rule_memo,
+                                       tp_rule_memo_probe(&state->rule_memo, &entry.key),
+                                       &entry);
                 }
                 calls.depth--;
                 cur_sink = parent_sink;
@@ -3515,6 +3534,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->recover_fired = 0;
     state->recover_start = 0;
     state->active_goal   = TP_NO_SYMBOL;
+    state->context       = 0;
     state->no_extras     = 0;
     /* The held `attach: leading' trivia buffer starts empty; it grows lazily from
     ** parser->arena the first time a LEADING comment is scanned. */
@@ -3637,6 +3657,7 @@ void tp_vm_state_reset_retry(tp_vm_state *state, uint32_t root)
     state->recover_fired  = 0;
     state->recover_start  = 0;
     state->active_goal    = TP_NO_SYMBOL;
+    state->context        = 0;
     state->no_extras      = 0;
     state->held_base      = 0;
     state->held_count     = 0;

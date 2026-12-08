@@ -1,0 +1,11 @@
+# [~Await]: in a function that is not async, `await` in an arrow's parameters is
+# an identifier, so `await/r/g` divides it by `r` and then by `g`.
+<<<grammar
+std.javascript
+<<<input
+function f() { (a = await/r/g) => {} }
+<<<assert
+exit 0
+out-count 2 operator: Div
+out-absent kw_await
+out-absent regex

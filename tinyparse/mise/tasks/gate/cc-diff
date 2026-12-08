@@ -17,6 +17,8 @@
 #     packed grammar it carries, with no module resolver at parse time;
 #   - examples/heredoc and std.shell's here-documents: deferred slots, the
 #     parametrized (parse-deferred) drain, several heredocs on one line;
+#   - examples/context and test/gates/context.scm: context flags set,
+#     cleared and tested across rules, inline and around rule calls;
 #   - the family base fixture;
 #   - the suite's shell corpus (two inputs in the fast pass) and, with
 #     --full, every input of the shell, JavaScript and TypeScript corpora,
@@ -52,9 +54,22 @@ SHELL_HEREDOC = [
   "cat <<-EOF\n\thello\n\tEOF\n"
 ].freeze
 
+CONTEXT = [
+  "fn plain { await / r / g; }\nasync fn fetch { await /r/g; fn inner { await / r; } }\n",
+  "async fn a { await await x; }\n",
+  "fn b { await x; }\n",
+  "async fn c { fn d { async fn e { await /x/; } y / z; } }\n"
+].freeze
+
+CONTEXT_FORMS = [
+  "+ * a + # b - / c - # # d <e> [f] w\n", "* a\n", "/ a\n", "# a\n", "+ # # a\n",
+  "+ - * a\n", "- + / a\n", "+ [a]\n", "- <a>\n"
+].freeze
+
 Tinyparse::Gate.run('cc-diff', 'compiled-parser differential: generated parser vs VM') do |gate|
   cases = Tinyparse::Corpus.json_family(gate)
-  { 'std.fence' => FENCE, ROOT.join('examples/heredoc/heredoc.scm') => HEREDOC, 'std.shell' => SHELL_HEREDOC }
+  { 'std.fence' => FENCE, ROOT.join('examples/heredoc/heredoc.scm') => HEREDOC, 'std.shell' => SHELL_HEREDOC,
+    ROOT.join('examples/context/async.scm') => CONTEXT, ROOT.join('test/gates/context.scm') => CONTEXT_FORMS }
     .each do |grammar, inputs|
       inputs.each_with_index do |bytes, index|
         cases << [grammar, gate.write("#{File.basename(grammar.to_s, '.scm')}/#{index + 1}.input", bytes)]

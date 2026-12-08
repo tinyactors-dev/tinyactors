@@ -1,0 +1,15 @@
+# Arrows inherit the context around them, through any depth of parameter lists:
+# in an async function the inner `await/r/g` awaits, in a plain one it divides,
+# and an async arrow in a plain function sets the context for its own nesting.
+<<<grammar
+std.javascript
+<<<input
+async function f() { (a = (b = await/r/g) => {}) => {} }
+function g() { (a = (b = await/r/g) => {}) => {} }
+function h() { (a = async (b = (c = await/r/g) => {}) => {}) => {} }
+<<<assert
+exit 0
+out-count 2 operator: kw_await
+out-count 2 argument: regex
+out-count 2 operator: Div
+out-order operator: kw_await ~ operator: Div ~ operator: Div ~ operator: kw_await

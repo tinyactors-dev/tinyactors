@@ -251,7 +251,7 @@ these inputs:
 - The rule memo: for a grammar that is not factored, the VM's memo wakes when
   the number of rule calls exceeds 32 times the input length plus 65,536. From
   then on, a repeated call of a rule at the same position under the same
-  lexical goal replays the earlier result.
+  lexical goal and context flags replays the earlier result.
   `test/suite/core/rule-memo-grows.test` forces the memo on from the first call
   with `TINYPARSE_RULEMEMO=always`, so it does not exercise the wake rule. It
   checks that the memo table grows: a grammar trying nine rules per nesting

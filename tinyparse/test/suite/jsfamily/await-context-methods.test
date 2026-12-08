@@ -1,0 +1,10 @@
+# Methods follow their head: an async method sets `await`, any other method and
+# accessor clears it, and a static block sets it.
+<<<grammar
+std.javascript
+<<<input
+class C { m() { await / x } async n() { await /x/ } get g() { await / x } static { await /x/ } async() { await / x } }
+<<<assert
+exit 0
+out-count 2 operator: kw_await
+out-count 3 operator: Div

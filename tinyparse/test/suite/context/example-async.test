@@ -1,0 +1,14 @@
+# examples/context: `await` is an operator only inside an `async fn`, where
+# `await /r/g` awaits a regular expression; in a plain `fn`, nested in an async
+# one or not, the same bytes divide a name.
+<<<grammar
+examples/context/async.scm
+<<<input
+fn plain { await / r / g; }
+async fn fetch { await /r/g; fn inner { await / r; } }
+<<<assert
+exit 0
+out-count 3 Div
+out-count 1 Await
+out-count 1 Regex
+out-order name: Name [3-8] ~ Div [17-18] ~ Div [21-22] ~ Await [45-55] ~ Regex [51-55] ~ Div [74-75]

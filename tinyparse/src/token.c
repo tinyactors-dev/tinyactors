@@ -421,6 +421,42 @@ tp_ir *tp_compile_pattern(const tinyparse_engine *engine, tp_arena *arena,
             return ir;
         }
 
+        if (tp_string_equal_c(head->text, "with") ||
+            tp_string_equal_c(head->text, "without") ||
+            tp_string_equal_c(head->text, "if") ||
+            tp_string_equal_c(head->text, "unless")) {
+            /* (with FLAG: X), (without FLAG: X): set or clear the parse-time
+            ** context flag FLAG while X matches. (if FLAG: X), (unless FLAG: X):
+            ** match X only while FLAG is set or clear. FLAG's name rides in the
+            ** IR's symbol and the mode in max; its bit is assigned in min once
+            ** the grammar and its imports are merged (tp_assign_context_flags). */
+            tp_ir *ir;
+            tp_ir *child;
+            tp_context_mode mode =
+                tp_string_equal_c(head->text, "with")    ? TP_CONTEXT_WITH :
+                tp_string_equal_c(head->text, "without") ? TP_CONTEXT_WITHOUT :
+                tp_string_equal_c(head->text, "if")      ? TP_CONTEXT_IF :
+                                                           TP_CONTEXT_UNLESS;
+            if (form->count != 3 || form->items[1]->kind != TP_FORM_KEYWORD) {
+                *error = "with, without, if and unless expect FLAG: and one element";
+                *error_byte = head->start_byte;
+                return 0;
+            }
+            ir = tp_ir_new(arena, TP_OP_CONTEXT);
+            if (ir == 0) { *error = "out of memory"; return 0; }
+            child = tp_compile_pattern(engine, arena, interner, form->items[2],
+                                       error, error_byte);
+            if (child == 0)
+                return 0;
+            ir->symbol = tp_intern(interner, form->items[1]->text);
+            ir->max    = (uint32_t)mode;
+            ir->children = (tp_ir **)tp_alloc(arena, sizeof(tp_ir *));
+            if (ir->children == 0) { *error = "out of memory"; return 0; }
+            ir->children[0] = child;
+            ir->child_count = 1;
+            return ir;
+        }
+
         if (tp_string_equal_c(head->text, "goal")) {
             /* (goal NAME X): select NAME as the active lexical goal while
             ** matching X. A rule combinator, but it may nest inside seq/choice/
@@ -886,6 +922,7 @@ static int tp_first_bytes(const tp_ir *ir, uint8_t out[32])
         return 1;
 
     case TP_OP_GOAL:
+    case TP_OP_CONTEXT:
     case TP_OP_FIELD:
     case TP_OP_ALIAS:
         if (ir->child_count >= 1)
@@ -1227,6 +1264,7 @@ static int tp_first_set(tp_first_ctx *ctx, const tp_ir *ir, uint8_t out[32])
 
     case TP_OP_NOT_KEYWORD:
     case TP_OP_GOAL:
+    case TP_OP_CONTEXT:
     case TP_OP_FIELD:
     case TP_OP_ALIAS:
     case TP_OP_NO_EXTRAS:

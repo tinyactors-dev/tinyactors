@@ -1,0 +1,11 @@
+# [+Await]: in an async function `await /r/g` awaits a regular expression, and
+# a function nested in it reads `await` as an identifier again.
+<<<grammar
+std.javascript
+<<<input
+async function f() { await /r/g; function g() { await /r/g } }
+<<<assert
+exit 0
+out-count 1 operator: kw_await
+out-count 1 argument: regex
+out-count 2 operator: Div

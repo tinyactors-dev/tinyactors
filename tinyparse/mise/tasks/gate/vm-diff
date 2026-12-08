@@ -57,6 +57,8 @@ EXAMPLES = {
   'uri-bare' => [EXAMPLES_DIR.join('uri/uri.scm'), 'http://example.com'],
   'sexpr' => [EXAMPLES_DIR.join('sexpr/sexpr.scm'), '(a (b c) d)'],
   'lexgoal' => [EXAMPLES_DIR.join('lexgoal/mini-js.scm'), 'a = /ab/ ; b = c / d ;'],
+  'context' => [EXAMPLES_DIR.join('context/async.scm'),
+                "fn plain { await / r / g; }\nasync fn fetch { await /r/g; fn inner { await / r; } }\n"],
   'import' => [EXAMPLES_DIR.join('import/main.scm'), 'a b c'],
   'bindings-class' => [EXAMPLES_DIR.join('bindings/ident.scm'), 'foo bar123 x'],
   'jit' => [EXAMPLES_DIR.join('jit/jit.scm'), 'int f(int x){return x*x+1;}'],

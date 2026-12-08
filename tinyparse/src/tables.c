@@ -1183,12 +1183,12 @@ void tp_tables_emit(tp_parser_cursor *cursor, const char *prefix, const tp_table
         "** grammar has no arena, and nothing is loaded, decoded or written at run time.\n"
         "** The generated functions navigate these tables by index. */\n");
     /* The enums the tables spell as numbers, as this tinyparse numbered them. */
-    tp_tables_text(cursor, "_Static_assert(TP_OP_PARAM_REF == ");
-    tp_tables_u32(cursor, (uint32_t)TP_OP_PARAM_REF);
+    tp_tables_text(cursor, "_Static_assert(TP_OP_CONTEXT == ");
+    tp_tables_u32(cursor, (uint32_t)TP_OP_CONTEXT);
     tp_tables_text(cursor, " && TP_TOK_MATCH == ");
     tp_tables_u32(cursor, (uint32_t)TP_TOK_MATCH);
-    tp_tables_text(cursor, " && TP_VM_PARSE_DEFERRED_NEXT == ");
-    tp_tables_u32(cursor, (uint32_t)TP_VM_PARSE_DEFERRED_NEXT);
+    tp_tables_text(cursor, " && TP_VM_CONTEXT_TEST == ");
+    tp_tables_u32(cursor, (uint32_t)TP_VM_CONTEXT_TEST);
     tp_tables_text(cursor, " && TP_EXTRA_ERROR == ");
     tp_tables_u32(cursor, (uint32_t)TP_EXTRA_ERROR);
     tp_tables_text(cursor, " && TP_EXTRA_ATTACH_LEADING == ");

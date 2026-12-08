@@ -166,8 +166,8 @@ the same grammar, resolved by table precedence instead of by the order the
 author wrote.
 
 Left-factoring removes the re-parsing a grammar author can see. For the rest,
-the VM keeps a rule memo that records, per rule, position and lexical goal,
-whether the rule matched and what it produced. Recording every call would slow
+the VM keeps a rule memo that records, per rule, position, lexical goal and
+context flags, whether the rule matched and what it produced. Recording every call would slow
 every clean parse, so the memo starts dormant and wakes when the number of rule
 calls exceeds 32 times the input length plus 65,536, a count a linear parse
 stays below. The memo has a cost a generated parser does not pay: a generated
@@ -220,6 +220,10 @@ In tinyparse these decisions are part of the grammar:
   [deferred slots](../reference/grammar.md#deferred-slots) queue a match and
   parse something for it later. Together they parse nested shell
   here-documents.
+- A [context flag](../reference/grammar.md#context-flags) carries a decision
+  down the rules a pattern calls: std.javascript sets `await` around an async
+  function's parameters and body, so there `await /r/g` awaits a regex, while
+  in any other function it divides a name.
 - A rule marked `extras: none` turns off whitespace and comment skipping for
   everything it parses, and `extras: all` turns it back on inside, which is how
   a template literal's text differs from the expression in its `${ }` hole.

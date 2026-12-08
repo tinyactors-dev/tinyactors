@@ -89,7 +89,7 @@
     (override (rule prefixed_unary_expression
       (choice
         type_assertion
-        (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+        (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete (if await: kw_await)))
              (field argument: unary_expression)))))
   )
   (rule type_assertion
@@ -332,22 +332,38 @@
 
   ; ============================================================ functions
   ; Function/arrow/method heads gain type parameters, parameter type annotations,
-  ; and a return-type annotation. The JS forms are overridden to add them.
+  ; and a return-type annotation. The JS forms are overridden to add them; as
+  ; there, an async function sets the context flag `await` around its parameters
+  ; and body and any other function clears it.
   (override (rule function_declaration
-    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
-         (field name: identifier)
-         (optional (field type_parameters: type_parameters))
-         (field parameters: formal_parameters)
-         (optional (field return_type: return_type_annotation))
-         (field body: statement_block))))
+    (choice
+      (seq kw_async (not line_break_next kw_function) (optional "*")
+           (field name: identifier)
+           (with await: (seq (optional (field type_parameters: type_parameters))
+                             (field parameters: formal_parameters)
+                             (optional (field return_type: return_type_annotation))
+                             (field body: statement_block))))
+      (seq kw_function (optional "*")
+           (field name: identifier)
+           (without await: (seq (optional (field type_parameters: type_parameters))
+                                (field parameters: formal_parameters)
+                                (optional (field return_type: return_type_annotation))
+                                (field body: statement_block)))))))
 
   (override (rule function_expression
-    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
-         (optional (field name: identifier))
-         (optional (field type_parameters: type_parameters))
-         (field parameters: formal_parameters)
-         (optional (field return_type: return_type_annotation))
-         (field body: statement_block))))
+    (choice
+      (seq kw_async (not line_break_next kw_function) (optional "*")
+           (optional (field name: identifier))
+           (with await: (seq (optional (field type_parameters: type_parameters))
+                             (field parameters: formal_parameters)
+                             (optional (field return_type: return_type_annotation))
+                             (field body: statement_block))))
+      (seq kw_function (optional "*")
+           (optional (field name: identifier))
+           (without await: (seq (optional (field type_parameters: type_parameters))
+                                (field parameters: formal_parameters)
+                                (optional (field return_type: return_type_annotation))
+                                (field body: statement_block)))))))
 
   ; A parameter: accessibility/readonly modifiers (parameter properties), a
   ; binding target, optional `?`, optional `: T`, optional `= default`. Rest
@@ -386,15 +402,17 @@
   ; neither re-parses the other. `async => …` (parameter named `async`) still
   ; parses: the async branch finds no `=>` after the keyword and the choice falls
   ; through to the non-async branch.
+  ; An async arrow sets `await` around its head and body, as in std.javascript.
   (override (rule arrow_function
     (choice
       (seq kw_async
-           (not line_break_next (choice
-             (seq (optional (field type_parameters: type_parameters))
-                  (field parameters: formal_parameters)
-                  (optional (field return_type: return_type_annotation)))
-             (field parameters: identifier)))
-           (not line_break_next (seq "=>" arrow_body)))
+           (with await: (seq
+             (not line_break_next (choice
+               (seq (optional (field type_parameters: type_parameters))
+                    (field parameters: formal_parameters)
+                    (optional (field return_type: return_type_annotation)))
+               (field parameters: identifier)))
+             (not line_break_next (seq "=>" arrow_body)))))
       (seq
            (choice
              (seq (optional (field type_parameters: type_parameters))
@@ -482,12 +500,21 @@
          (optional kw_override)
          (optional kw_readonly)
          (optional kw_abstract)
-         method_head
-         (optional "?")
-         (optional (field type_parameters: type_parameters))
-         (field parameters: formal_parameters)
-         (optional (field return_type: return_type_annotation))
-         (field body: statement_block))))
+         ; As in std.javascript, an async method sets `await` around the rest
+         ; of the method and any other method clears it.
+         (choice
+           (seq (alias method_head: async_method_head)
+                (with await: (seq (optional "?")
+                                  (optional (field type_parameters: type_parameters))
+                                  (field parameters: formal_parameters)
+                                  (optional (field return_type: return_type_annotation))
+                                  (field body: statement_block))))
+           (seq method_head
+                (without await: (seq (optional "?")
+                                     (optional (field type_parameters: type_parameters))
+                                     (field parameters: formal_parameters)
+                                     (optional (field return_type: return_type_annotation))
+                                     (field body: statement_block))))))))
 
   ; A method with no body: an overload signature (`total(): number;` before the
   ; implementation, constructors too) or an abstract method. It defines nothing
@@ -499,7 +526,7 @@
          (optional kw_override)
          (optional kw_readonly)
          (optional kw_abstract)
-         method_head
+         (choice (alias method_head: async_method_head) method_head)
          (optional "?")
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)

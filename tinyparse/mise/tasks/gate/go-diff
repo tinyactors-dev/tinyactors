@@ -8,7 +8,8 @@
 # (CGO_ENABLED=0). It must build the exact same tree, diagnostics, and exit
 # status as the C bytecode VM (`tinyparse run`), including multi-grammar
 # injection (std.fence), deferred slots & parametrized lex goals (heredoc,
-# std.shell), recovery, and O(1) Go stack on deeply nested inputs.
+# std.shell), context flags (examples/context, test/gates/context.scm),
+# recovery, and O(1) Go stack on deeply nested inputs.
 
 require_relative '../../lib/gate'
 
@@ -37,9 +38,22 @@ SHELL_HEREDOC = [
   "cat <<-EOF\n\thello\n\tEOF\n"
 ].freeze
 
+CONTEXT = [
+  "fn plain { await / r / g; }\nasync fn fetch { await /r/g; fn inner { await / r; } }\n",
+  "async fn a { await await x; }\n",
+  "fn b { await x; }\n",
+  "async fn c { fn d { async fn e { await /x/; } y / z; } }\n"
+].freeze
+
+CONTEXT_FORMS = [
+  "+ * a + # b - / c - # # d <e> [f] w\n", "* a\n", "/ a\n", "# a\n", "+ # # a\n",
+  "+ - * a\n", "- + / a\n", "+ [a]\n", "- <a>\n"
+].freeze
+
 Tinyparse::Gate.run('go-diff', 'Go AOT differential: generated Go parser vs VM') do |gate|
   cases = Tinyparse::Corpus.json_family(gate).map { |grammar, input| [grammar, input, false] }
-  { 'std.fence' => FENCE, ROOT.join('examples/heredoc/heredoc.scm') => HEREDOC, 'std.shell' => SHELL_HEREDOC }
+  { 'std.fence' => FENCE, ROOT.join('examples/heredoc/heredoc.scm') => HEREDOC, 'std.shell' => SHELL_HEREDOC,
+    ROOT.join('examples/context/async.scm') => CONTEXT, ROOT.join('test/gates/context.scm') => CONTEXT_FORMS }
     .each do |grammar, inputs|
       inputs.each_with_index do |bytes, index|
         cases << [grammar, gate.write("#{File.basename(grammar.to_s, '.scm')}/#{index + 1}.input", bytes), false]

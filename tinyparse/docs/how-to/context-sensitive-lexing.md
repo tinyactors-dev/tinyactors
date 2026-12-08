@@ -32,6 +32,7 @@ grammar form that solves it and shows how to write that form.
 | A word token also matches a keyword, so a repetition of words runs past it | `(reserved P "word" …)` | [Tokens](../reference/grammar.md#tokens) |
 | A keyword literal matches the start of a longer word (`if` in `iffy`) | a keyword token ending in a zero-width `(not …)` | [not](../reference/grammar.md#not) |
 | The same bytes are a different token depending on where the parser is | `(lex-goal …)` and `(goal …)` | [Lexical goals](../reference/grammar.md#lexical-goals), [goal](../reference/grammar.md#goal) |
+| A word is an operator inside one construct and a name elsewhere, however deep the rules between them | `(with FLAG: …)`, `(without FLAG: …)` and `(if FLAG: …)` | [Context flags](../reference/grammar.md#context-flags) |
 | A closing delimiter is chosen by the input, and the body comes after the line that names it | deferred slots and a parametrized goal | [Deferred slots](../reference/grammar.md#deferred-slots), [Parametrized goals](../reference/grammar.md#parametrized-goals) |
 | A repetition of rules must stop before a line that ends it | `(not GUARD RULE)` | [not](../reference/grammar.md#not) |
 
@@ -175,6 +176,43 @@ std.javascript declares the same pair as the goals `expr` and `div` in
 [lexgoal: tell a regex from a division](../../examples/lexgoal/README.md),
 lists the inputs this small grammar rejects.
 
+## Let an enclosing construct decide
+
+A lexical goal holds only until the next `goal` form below it, and a
+JavaScript expression selects `expr` at every primary. So a goal cannot carry
+what an enclosing function decided: in an `async` function `await /r/g;`
+awaits a regular expression, and in any other function the same bytes divide a
+variable named `await` twice. Carry that decision in a context flag instead:
+set it around the construct's contents with `with`, clear it with `without`,
+and test it where it matters with `if`. Every rule in between sees the flag
+without naming it.
+[`examples/context/async.scm`](../../examples/context/async.scm) does this for
+a small language:
+
+```scheme
+(rule Function
+  (choice
+    (seq "async" "fn" (field name: Name) (with async: Body))
+    (seq "fn" (field name: Name) (without async: Body))))
+
+(rule Await
+  (if async: (seq "await" Term)))
+```
+
+Parse a plain function and an async one with a plain one inside it:
+
+```sh
+printf 'fn plain { await / r / g; }\nasync fn fetch { await /r/g; fn inner { await / r; } }\n' > "$WORK/async.txt"
+tinyparse run examples/context/async.scm --input "$WORK/async.txt" --dump-tree
+```
+
+The first and third functions have `Div` leaves where the second has an
+`Await` whose argument is a `Regex`. When `Await` fails because the flag is
+clear, `Term` falls through to `Primary`, which reads `await` as a `Name`, and
+the expression's division rule reads the `/` after it in its own goal.
+std.javascript sets the flag `await` this way around async functions, methods
+and arrows ([Context flags](../reference/grammar.md#context-flags)).
+
 ## Match a closing delimiter the input chose
 
 A shell here-document names its closing line on the command line (`cat <<EOF`),
@@ -289,7 +327,8 @@ reference as the guard never matches ([not](../reference/grammar.md#not)).
 
 ## Check that the grammar survives packing
 
-Goals, deferred slots and parametrized goals are part of a packed grammar.
+Goals, context flags, deferred slots and parametrized goals are part of a
+packed grammar.
 To confirm it for your grammar, pack it and compare the trees:
 
 ```sh

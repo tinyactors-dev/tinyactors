@@ -734,6 +734,64 @@ static int tp_resolve_refs(const tinyparse_grammar *grammar, const tp_ir *ir,
     return 1;
 }
 
+/* ** The context flags a grammar names, in the order its rules first name them;
+** a flag's bit is its index. */
+typedef struct tp_context_flags {
+    uint32_t names[TP_CONTEXT_FLAG_LIMIT];
+    uint32_t count;
+} tp_context_flags;
+
+/* ** Whether `ir' holds a node of operation `op'. */
+static int tp_ir_holds(const tp_ir *ir, tp_op op)
+{
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    if (ir->op == op)
+        return 1;
+    for (i = 0; i < ir->child_count; i++)
+        if (tp_ir_holds(ir->children[i], op))
+            return 1;
+    return 0;
+}
+
+/* ** Give every context form in a rule body its flag's bit, numbering flags in
+** the order they are first met. A token pattern is matched without the parse's
+** context, so a context form inside one -- a `not' guard, a `not' or `reserved'
+** matched as a token expression -- is a fault. Returns 1, or 0 with *error set. */
+static int tp_assign_context_flags(tp_context_flags *flags, tp_ir *ir,
+                                   const char **error)
+{
+    uint32_t i;
+    if (ir == 0)
+        return 1;
+    if (ir->op == TP_OP_NOT_KEYWORD || ir->op == TP_OP_NOT) {
+        int rule_body = ir->op == TP_OP_NOT && ir->child_count == 2 &&
+                        tp_ir_holds(ir->children[1], TP_OP_REF);
+        if (tp_ir_holds(rule_body ? ir->children[0] : ir, TP_OP_CONTEXT)) {
+            *error = "with, without, if and unless match in rules, not in token patterns";
+            return 0;
+        }
+        return rule_body ? tp_assign_context_flags(flags, ir->children[1], error) : 1;
+    }
+    if (ir->op == TP_OP_CONTEXT) {
+        for (i = 0; i < flags->count && flags->names[i] != ir->symbol; i++)
+            ;
+        if (i == flags->count) {
+            if (flags->count == TP_CONTEXT_FLAG_LIMIT) {
+                *error = "a grammar names more than 32 context flags";
+                return 0;
+            }
+            flags->names[flags->count++] = ir->symbol;
+        }
+        ir->min = 1u << i;
+    }
+    for (i = 0; i < ir->child_count; i++)
+        if (!tp_assign_context_flags(flags, ir->children[i], error))
+            return 0;
+    return 1;
+}
+
 /* ** W17-RECLAIM: does this IR body ALWAYS contribute exactly one child to its
 ** parent sink, by every path, with no own operator/literal/second-child? This is
 ** the structural test behind TP_RULE_TRANSPARENT_ALWAYS: a body that can only ever
@@ -747,6 +805,7 @@ static int tp_resolve_refs(const tinyparse_grammar *grammar, const tp_ir *ir,
 **                        when the wrapper collapses, so it does not block it.)
 **   - TP_OP_GOAL      -- sets the lexical goal around its child; transparent to the
 **                        child count, so one child if its child yields one.
+**   - TP_OP_CONTEXT   -- sets or tests a context flag around its child; the same.
 **   - TP_OP_CHOICE    -- yields one child iff EVERY alternative yields exactly one.
 **
 ** Every other op can yield zero, two, or a variable number of children (SEQ,
@@ -765,6 +824,7 @@ static int tp_ir_yields_one_child(const tp_ir *ir)
         return 1;
     case TP_OP_FIELD:
     case TP_OP_GOAL:
+    case TP_OP_CONTEXT:
         return ir->child_count == 1 && tp_ir_yields_one_child(ir->children[0]);
     case TP_OP_CHOICE:
         if (ir->child_count == 0)
@@ -1577,6 +1637,20 @@ tinyparse_result tinyparse_compile_scheme(
     for (i = 0; i < grammar->rule_count; i++)
         if (!tp_resolve_refs(grammar, grammar->rules[i].body, &error))
             return tp_grammar_fail(engine, error);
+
+    /* Number the context flags across the merged rules, imports included, and
+    ** refuse them in token patterns. */
+    {
+        tp_context_flags flags;
+        flags.count = 0;
+        for (i = 0; i < grammar->token_count; i++)
+            if (tp_ir_holds(grammar->tokens[i].pattern, TP_OP_CONTEXT))
+                return tp_grammar_fail(engine,
+                    "with, without, if and unless match in rules, not in token patterns");
+        for (i = 0; i < grammar->rule_count; i++)
+            if (!tp_assign_context_flags(&flags, grammar->rules[i].body, &error))
+                return tp_grammar_fail(engine, error);
+    }
 
     /* Deferred-slot post-pass: compact parametrized goal indices, count per-rule
     ** slots, resolve TP_OP_PARSE_DEFERRED, validate slot declarations. Run after

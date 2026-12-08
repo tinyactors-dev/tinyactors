@@ -1,0 +1,45 @@
+# A grammar has at most 32 context flags, the bits of one word.
+<<<input SCM
+(grammar g
+  start: S
+  (token W (regex "[a-z]+"))
+  (rule S (seq (choice
+    (with f1: W)
+    (with f2: W)
+    (with f3: W)
+    (with f4: W)
+    (with f5: W)
+    (with f6: W)
+    (with f7: W)
+    (with f8: W)
+    (with f9: W)
+    (with f10: W)
+    (with f11: W)
+    (with f12: W)
+    (with f13: W)
+    (with f14: W)
+    (with f15: W)
+    (with f16: W)
+    (with f17: W)
+    (with f18: W)
+    (with f19: W)
+    (with f20: W)
+    (with f21: W)
+    (with f22: W)
+    (with f23: W)
+    (with f24: W)
+    (with f25: W)
+    (with f26: W)
+    (with f27: W)
+    (with f28: W)
+    (with f29: W)
+    (with f30: W)
+    (with f31: W)
+    (with f32: W)
+    (with f33: W)
+    ) EOF)))
+<<<cmd
+"$TP" check "$SCM"
+<<<assert
+exit 1
+err-contains a grammar names more than 32 context flags

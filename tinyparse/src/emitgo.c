@@ -182,6 +182,30 @@ static void tp_go_text(tp_go_cursor *cursor, const char *text)
         tp_go_byte(cursor, *text++);
 }
 
+static void tp_go_u32(tp_go_cursor *cursor, uint32_t value);
+
+/* ** Emit the statement a `with' or `without' context form opens with: set or
+** clear its flag's bit in the parser's context word. */
+static void tp_go_context_change(tp_go_cursor *cursor, const tp_ir *ir)
+{
+    tp_go_text(cursor, ir->max == TP_CONTEXT_WITH ? "\tp.context |= " : "\tp.context &^= ");
+    tp_go_u32(cursor, ir->min);
+    tp_go_text(cursor, "\n");
+}
+
+/* ** Emit the test an `if' or `unless' context form opens with: when the flag is
+** not as the form requires, fail and skip the child to the label `ctxDone_N'
+** the caller emits after it. */
+static void tp_go_context_test(tp_go_cursor *cursor, const tp_ir *ir, uint32_t label)
+{
+    tp_go_text(cursor, "\tif p.context&");
+    tp_go_u32(cursor, ir->min);
+    tp_go_text(cursor, ir->max == TP_CONTEXT_IF ? " == 0 {\n" : " != 0 {\n");
+    tp_go_text(cursor, "\t\tsig = sigFail\n\t\tgoto ctxDone_");
+    tp_go_u32(cursor, label);
+    tp_go_text(cursor, "\n\t}\n");
+}
+
 static void tp_go_u32(tp_go_cursor *cursor, uint32_t value)
 {
     char     digits[TP_GO_MAX_DIGITS];
@@ -2352,6 +2376,29 @@ static void tp_go_emit_inline_ir(tp_go_emit *emit, tp_go_ir_site site)
         break;
     }
 
+    case TP_OP_CONTEXT: {
+        uint32_t my = emit->label_counter++;
+        int scoped = ir->max == TP_CONTEXT_WITH || ir->max == TP_CONTEXT_WITHOUT;
+        if (scoped) {
+            tp_go_text(cursor, "\t{\n\t\tictx_"); tp_go_u32(cursor, my);
+            tp_go_text(cursor, " := p.context\n");
+            tp_go_context_change(cursor, ir);
+        } else {
+            tp_go_context_test(cursor, ir, my);
+        }
+        emit->at_rule_root = at_root;
+        tp_go_emit_inline_ir(emit, (tp_go_ir_site){
+            ir->child_count >= 1u ? ir->children[0] : 0, site.field_symbol, site.alias_symbol
+        });
+        if (scoped) {
+            tp_go_text(cursor, "\t\tp.context = ictx_"); tp_go_u32(cursor, my);
+            tp_go_text(cursor, "\n\t}\n");
+        } else {
+            tp_go_text(cursor, "ctxDone_"); tp_go_u32(cursor, my); tp_go_text(cursor, ":\n\t;\n");
+        }
+        break;
+    }
+
     case TP_OP_NO_EXTRAS: {
         uint32_t my = emit->label_counter++;
         tp_go_text(cursor, "\t{\n\t\tine_"); tp_go_u32(cursor, my);
@@ -2892,6 +2939,29 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
         tp_go_text(cursor, "\tp.activeGoal = p.saves[len(p.saves)-1].aux\n"
             "\tp.saves = p.saves[:len(p.saves)-1]\n");
         break;
+
+    case TP_OP_CONTEXT: {
+        uint32_t my = emit->label_counter++;
+        int scoped = ir->max == TP_CONTEXT_WITH || ir->max == TP_CONTEXT_WITHOUT;
+        if (scoped) {
+            tp_go_text(cursor, "\tp.pushSaveNow(0)\n"
+                "\tp.saves[len(p.saves)-1].aux = int32(p.context)\n");
+            tp_go_context_change(cursor, ir);
+        } else {
+            tp_go_context_test(cursor, ir, my);
+        }
+        emit->at_rule_root = at_root;
+        tp_go_emit_flat_ir(emit, (tp_go_ir_site){
+            ir->child_count >= 1u ? ir->children[0] : 0, site.field_symbol, site.alias_symbol
+        });
+        if (scoped) {
+            tp_go_text(cursor, "\tp.context = uint32(p.saves[len(p.saves)-1].aux)\n"
+                "\tp.saves = p.saves[:len(p.saves)-1]\n");
+        } else {
+            tp_go_text(cursor, "ctxDone_"); tp_go_u32(cursor, my); tp_go_text(cursor, ":\n\t;\n");
+        }
+        break;
+    }
 
     case TP_OP_NO_EXTRAS:
         tp_go_text(cursor, "\tp.pushSaveNow(0)\n"
@@ -3708,6 +3778,7 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tpos          int\n"
         "\tcontentEnd   int\n"
         "\tactiveGoal   int32\n"
+        "\tcontext      uint32\n"
         "\tnoExtras     bool\n"
         "\tfastPeek     bool\n"
         "\tfarthest     int\n"
@@ -4307,6 +4378,7 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tp.pos = 0\n"
         "\tp.contentEnd = 0\n"
         "\tp.activeGoal = noSym\n"
+        "\tp.context = 0\n"
         "\tp.noExtras = false\n"
         "\tp.fastPeek = fastPeek\n"
         "\tp.farthest = 0\n"

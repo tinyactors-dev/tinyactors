@@ -1,0 +1,11 @@
+# `(...await) => {}` binds a rest parameter named `await` in either context; the
+# compiler refuses the name where `await` is reserved.
+<<<grammar
+std.javascript
+<<<input
+function f() { (...await) => {} }
+async function g() { (a, ...await) => {} }
+<<<assert
+exit 0
+out-count 2 rest_pattern
+out-absent kw_await

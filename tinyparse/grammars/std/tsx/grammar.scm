@@ -25,7 +25,7 @@
   ; `satisfies` (from std.typescript) are the cast path here.
   (hidden
     (override (rule prefixed_unary_expression
-      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete (if await: kw_await)))
            (field argument: unary_expression))))
   )
 

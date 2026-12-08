@@ -1,0 +1,11 @@
+# A context form takes a FLAG: keyword and one element.
+<<<input SCM
+(grammar g
+  start: S
+  (token W (regex "[a-z]+"))
+  (rule S (seq (with on W) EOF)))
+<<<cmd
+"$TP" check "$SCM"
+<<<assert
+exit 1
+err-contains expect FLAG: and one element

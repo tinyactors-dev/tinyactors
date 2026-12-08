@@ -1,0 +1,14 @@
+# with and without set and clear a flag for every rule their pattern calls, until
+# a nested form changes it; if and unless test it. `+` sets `on` around the next
+# Item and `-` clears it, so `*` (only while set) and `/` (only while clear)
+# follow the innermost sign.
+<<<grammar
+test/gates/context.scm
+<<<input
++ * a - / b + - / c - + * d + [e] - <f>
+<<<assert
+exit 0
+out-count 2 * [
+out-count 2 / [
+out-count 1 [ [
+out-count 1 < [

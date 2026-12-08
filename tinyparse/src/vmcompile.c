@@ -593,6 +593,27 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         return;
     }
 
+    case TP_OP_CONTEXT: {
+        /* `with' and `without' bracket the child with a push and a pop; `if' and
+        ** `unless' test the flag before it. Neither changes the field or alias the
+        ** child's node takes. */
+        int scoped = ir->max == TP_CONTEXT_WITH || ir->max == TP_CONTEXT_WITHOUT;
+        uint32_t enter_pc = tp_emit(lower, scoped ? TP_VM_CONTEXT_PUSH : TP_VM_CONTEXT_TEST);
+        tp_lower_context child_ctx;
+        if (enter_pc == TP_NO_INDEX) return;
+        lower->program->instructions[enter_pc].aux  = ir->min;
+        lower->program->instructions[enter_pc].aux2 = ir->max;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = ctx.at_rule_root;
+        tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
+        if (!lower->ok || !scoped) return;
+        tp_emit(lower, TP_VM_CONTEXT_POP);
+        return;
+    }
+
     case TP_OP_NO_EXTRAS: {
         uint32_t push_pc = tp_emit(lower, TP_VM_NO_EXTRAS_PUSH);
         tp_lower_context child_ctx;

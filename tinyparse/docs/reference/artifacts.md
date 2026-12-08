@@ -111,7 +111,7 @@ reads. Every integer in it is a 32-bit little-endian value.
 | Offset | Size | Field | Value in tinyparse 0.1.0 |
 |-------:|-----:|-------|--------------------------|
 | 0 | 4 | Magic | The bytes `TPG1` |
-| 4 | 4 | Format version | 4 |
+| 4 | 4 | Format version | 5 |
 | 8 | 4 | ABI tag: the sizes of six internal structures plus three internal enumeration values, each multiplied by a constant | 1985 for 64-bit targets (x86-64, AArch64); 1897 for 32-bit targets (RISC-V 32, wasm32) |
 | 12 | | The grammar | |
 

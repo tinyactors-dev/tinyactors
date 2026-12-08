@@ -76,7 +76,8 @@
 #define TP_PACK_MAGIC1 'P'
 #define TP_PACK_MAGIC2 'G'
 #define TP_PACK_MAGIC3 '1'
-#define TP_PACK_VERSION 4u
+/* 5: an image may hold TP_OP_CONTEXT nodes, which a version-4 reader cannot run. */
+#define TP_PACK_VERSION 5u
 #define TP_PACK_ABI \
     ((uint32_t)(sizeof(tp_ir) + sizeof(tp_class) + sizeof(tp_token_def) + \
                 sizeof(tp_rule_def) + sizeof(tp_extra) + sizeof(tp_lex_goal) + \

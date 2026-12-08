@@ -1,0 +1,11 @@
+# A `not` guard is a token expression, so a context form in one is a fault.
+<<<input SCM
+(grammar g
+  start: S
+  (token W (regex "[a-z]+"))
+  (rule S (seq (not (if on: "x") W) EOF)))
+<<<cmd
+"$TP" check "$SCM"
+<<<assert
+exit 1
+err-contains not in token patterns
