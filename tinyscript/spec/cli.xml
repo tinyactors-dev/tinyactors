@@ -54,7 +54,7 @@
       <summary>name the image's functions and keep their source text</summary>
     </option>
     <option name="runtime" type="path" value="RUNTIME">
-      <summary>the runtime to link into one module: full (tinyscript-runtime.wasm, the default), core (tinyscript-runtime-core.wasm, no compile at run time) or a file; full and core are looked for beside tinyscript</summary>
+      <summary>the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), both built into tinyscript, or a file</summary>
       <requires option="target" value="wasm-host"/>
     </option>
     <option name="link" type="path" value="RUNTIME" hidden="true">

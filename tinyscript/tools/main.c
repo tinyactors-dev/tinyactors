@@ -5,6 +5,7 @@
 #include "number.h"
 #include "json.h"
 #include "agents.h"
+#include "runtimes.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -49,7 +50,6 @@ typedef struct {
     uint32_t operand_count;
     char **program_arguments; /* What follows FILE, for the program's main. */
     uint32_t program_argument_count;
-    const char *tool; /* argv[0]: tinyscript-runtime.wasm is looked for beside it. */
     const char *path; /* The operand at hand: a source, a directory or an image. */
     /* A source given as text (-e, -p, standard input) in place of path, its name, and the bytes a
      * wrapper put before and after what the user wrote, which diagnostics do not count. */
@@ -459,11 +459,10 @@ static int write_image(ta_tinyscript_bytes image, const char *path)
     return good ? 0 : message("cannot write output image");
 }
 
-/* The compiled module and tinyscript-runtime.wasm as one module (ta_tinyscript_merge), in place of
- * the module; 0 when they do not merge. */
-static int link_runtime(const char *runtime_path, ta_tinyscript_bytes *image)
+/* The compiled module and a runtime as one module (ta_tinyscript_merge), in place of the module; 0
+ * when they do not merge. */
+static int link_runtime(ta_tinyscript_bytes runtime, ta_tinyscript_bytes *image)
 {
-    ta_tinyscript_bytes runtime = read_file(runtime_path);
     if (runtime.data == NULL) return 0;
     size_t size = runtime.length * 2 + image->length * 2 + 65536;
     uint8_t *merged = malloc(size), *scratch = malloc(size);
@@ -471,7 +470,6 @@ static int link_runtime(const char *runtime_path, ta_tinyscript_bytes *image)
     ta_tinyscript_merge_request request = {runtime, *image, {scratch, size, 0}};
     int ok = merged && scratch && ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_OK;
     free(scratch);
-    free((void *)runtime.data);
     if (!ok) {
         free(merged);
         return 0;
@@ -1763,7 +1761,6 @@ static const char print_prefix[] = "export function main() { return (";
 static const char print_suffix[] = "\n); }\n";
 static const char eval_name[] = "[eval].ts";
 static const char stdin_name[] = "[stdin].ts";
-static const char runtime_name[] = "tinyscript-runtime.wasm";
 
 static bool given(const command *options, cli_option_name name)
 {
@@ -2059,32 +2056,6 @@ static int read_stream(FILE *stream, ta_tinyscript_bytes *bytes)
     return 1;
 }
 
-/* A file in the directory of the running tool (argv[0], or the PATH entry that holds it); NULL when
- * it is not there. */
-static char *beside_tool(const char *tool, const char *name)
-{
-    char *found = strchr(tool, '/') != NULL ? realpath(tool, NULL) : NULL;
-    for (const char *search = strchr(tool, '/') == NULL ? getenv("PATH") : NULL; search != NULL && found == NULL;) {
-        const char *colon = strchr(search, ':');
-        size_t length = colon != NULL ? (size_t)(colon - search) : strlen(search);
-        char *directory = length ? strndup(search, length) : strdup(".");
-        char *candidate = directory != NULL ? join_path(directory, tool, "/") : NULL;
-        if (candidate != NULL && access(candidate, X_OK) == 0) found = realpath(candidate, NULL);
-        free(candidate);
-        free(directory);
-        search = colon != NULL ? colon + 1 : NULL;
-    }
-    if (found == NULL) return NULL;
-    *strrchr(found, '/') = '\0';
-    char *path = join_path(found, name, "/");
-    free(found);
-    if (path != NULL && access(path, R_OK) != 0) {
-        free(path);
-        return NULL;
-    }
-    return path;
-}
-
 /* An image file as the engine prepares it. A standalone module (build --target wasm-host: the
  * program linked with the runtime) carries the program's own module in its tinyscript.module
  * section, which runs here as it would beside the runtime. */
@@ -2193,38 +2164,41 @@ static int run_action(command *options)
     return code;
 }
 
-/* The runtime a wasm-host build links with: --runtime's full (the default) or core, beside the
- * tool, or its file; --link's file; NULL with --no-link, for compile without --link, and for another
- * target. *found is what to free; 0 when a runtime beside the tool is missing, which it reports. */
-static int build_runtime(const command *options, const char **link, char **found)
+/* The runtime a wasm-host build links with: --runtime's full (the default) or core, built into the
+ * tool, or its file; --link's file. None with --no-link, for compile without --link, and for another
+ * target. *read is a file read, to free; 0 when the runtime is missing, which it reports. */
+static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, ta_tinyscript_bytes *read)
 {
-    *link = options->flags.link;
-    *found = NULL;
-    const char *runtime = options->flags.runtime ? options->flags.runtime : "full";
-    if (options->spec->action != CLI_ACTION_BUILD || options->flags.link != NULL || options->flags.no_link ||
-        options->flags.target != TA_TINYSCRIPT_TARGET_WASM_HOST) return 1;
-    bool core = strcmp(runtime, "core") == 0;
-    if (!core && strcmp(runtime, "full") != 0) {
-        *link = runtime;
+    *runtime = *read = (ta_tinyscript_bytes){0};
+    const char *chosen = options->flags.link ? options->flags.link : options->flags.runtime ? options->flags.runtime : "full";
+    bool building = options->spec->action == CLI_ACTION_BUILD;
+    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM_HOST || (!building && !options->flags.link))
         return 1;
+    bool core = !options->flags.link && strcmp(chosen, "core") == 0, full = !options->flags.link && strcmp(chosen, "full") == 0;
+    if (core || full) {
+        *runtime = core ? runtime_core : runtime_full;
+        if (runtime->length != 0) return 1;
+        fprintf(stderr, "tinyscript: this tinyscript was built without %s to link with (mise run wasm-host:build "
+                "builds one with it): --runtime names a file, --no-link writes the module alone\n",
+                core ? "tinyscript-runtime-core.wasm" : "tinyscript-runtime.wasm");
+        return 0;
     }
-    const char *name = core ? "tinyscript-runtime-core.wasm" : runtime_name;
-    *link = *found = beside_tool(options->tool, name);
-    if (*found != NULL) return 1;
-    fprintf(stderr, "tinyscript: no %s beside tinyscript to link with: --runtime names one, --no-link writes the module alone\n", name);
+    *runtime = *read = read_file(chosen);
+    if (read->data != NULL) return 1;
+    fprintf(stderr, "tinyscript: cannot read the runtime %s: %s\n", chosen, strerror(errno));
     return 0;
 }
 
 /* build and compile: an image written to a file. build names it after FILE, a directory included,
  * and links a wasm-host module with the runtime --runtime chooses unless --no-link; compile names it
  * after the entry and links only with --link. */
-static int build_one(command *options, const char *link)
+static int build_one(command *options, ta_tinyscript_bytes runtime)
 {
     if (image_file(options->path)) return message("an image is built already; build takes a source");
     const char *entry = NULL;
     ta_tinyscript_bytes image = compile(options, &entry);
     int result = 1;
-    if (image.data != NULL && link != NULL && !link_runtime(link, &image)) {
+    if (image.data != NULL && runtime.data != NULL && !link_runtime(runtime, &image)) {
         result = message("cannot link the module with the runtime");
     } else if (image.data != NULL) {
         char *stem = options->spec->action == CLI_ACTION_BUILD ? image_stem(options->path, is_directory(options->path)) :
@@ -2241,15 +2215,14 @@ static int build_one(command *options, const char *link)
 /* Each FILE built on its own: a failure is reported and the others still build. */
 static int build_action(command *options)
 {
-    const char *link = NULL;
-    char *found = NULL;
-    if (!build_runtime(options, &link, &found)) return 1;
+    ta_tinyscript_bytes runtime, read;
+    if (!build_runtime(options, &runtime, &read)) return 1;
     int failed = 0;
     for (uint32_t index = 0; index < options->operand_count; ++index) {
         options->path = options->operands[index];
-        if (build_one(options, link) != 0) failed = 1;
+        if (build_one(options, runtime) != 0) failed = 1;
     }
-    free(found);
+    free((void *)read.data);
     return failed;
 }
 
@@ -2316,7 +2289,7 @@ static int unknown_command(const char *word)
 
 int main(int count, char **arguments)
 {
-    command options = {.tool = arguments[0]};
+    command options = {0};
     options.spec = count > 1 ? find_command(arguments[1]) : NULL;
     options.named = options.spec != NULL;
     if (!options.named) options.spec = &cli_commands[CLI_DEFAULT_COMMAND];

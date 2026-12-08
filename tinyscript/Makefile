@@ -25,7 +25,8 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/unicode.inc \
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts
+.PHONY: all clean test spec lint protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts FORCE
+FORCE:
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
 
@@ -166,8 +167,25 @@ $(BUILD)/builtins-bc.o: $(BUILD)/builtins-bc.inc
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	rm -f $@ && $(AR) rcs $@ $^
 
-# The tool alone uses threads (test262's agents, tools/agents.c); the library calls none.
-$(BUILD)/tinyscript: tools/main.c tools/agents.c tools/agents.h $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
+# The tool alone uses threads (test262's agents, tools/agents.c); the library calls none. Its
+# platform files are the ones PLATFORMS names (tools/clock_linux.c, as mise/lib/platform_files.rb
+# chooses them; the mise tasks pass the host's, and make alone names the OS uname does), and its runtimes, for build --target wasm-host, are
+# tools/runtimes-$(RUNTIMES).c: none, or embedded, which needs the two runtimes built (mise run
+# wasm-host:build passes it).
+PLATFORMS ?= $(subst darwin,macos,$(shell uname -s | tr A-Z a-z)) hosted
+RUNTIMES ?= none
+TOOL_SRC := tools/main.c tools/agents.c $(foreach platform,$(PLATFORMS),$(wildcard tools/*_$(platform).c))
+TOOL_RUNTIMES_none :=
+TOOL_RUNTIMES_embedded := $(BUILD)/tinyscript-runtime.wasm $(BUILD)/tinyscript-runtime-core.wasm
+
+$(BUILD)/runtimes.o: tools/runtimes-$(RUNTIMES).c tools/runtimes.h $(TOOL_RUNTIMES_$(RUNTIMES)) $(BUILD)/runtimes.choice | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -std=c23 --embed-dir=$(BUILD) -c $< -o $@
+
+# Which runtimes file the last build linked: a change of RUNTIMES compiles runtimes.o again.
+$(BUILD)/runtimes.choice: FORCE | $(BUILD)
+	@echo $(RUNTIMES) | cmp -s - $@ || echo $(RUNTIMES) > $@
+
+$(BUILD)/tinyscript: $(TOOL_SRC) tools/agents.h tools/clock.h $(BUILD)/runtimes.o $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -pthread $(filter-out %.inc %.h,$^) -o $@
 
 # The tool's command line (spec/cli.xml): its option and command tables and help texts, and the

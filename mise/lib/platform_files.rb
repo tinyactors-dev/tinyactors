@@ -17,7 +17,7 @@ module PlatformFiles
   # The workspace's platform suffixes. Add one (`linux`, `macos`,
   # `aarch64`, or a pair such as `linux_aarch64`) when the first file needs
   # it.
-  SUFFIXES = %w[wasm hosted].freeze
+  SUFFIXES = %w[wasm hosted linux macos].freeze
 
   module_function
 

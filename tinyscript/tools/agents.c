@@ -11,9 +11,11 @@
  *   own executor; broadcast hands each one a block and a value, and waits until each took it or
  *   ended; reports queue in the order they came.
  *
- * One lock guards it all, and one condition on the monotonic clock says that something changed. */
+ * One lock guards it all, and one condition says that something changed, its timed waits on the
+ * clock deadlines read (tools/clock.h). */
 #define _XOPEN_SOURCE 700
 #include "agents.h"
+#include "clock.h"
 
 #include <errno.h>
 #include <math.h> /* INFINITY */
@@ -89,11 +91,7 @@ static _Thread_local struct { int pending; uint64_t id; } receiving;
 
 static void world_start(void)
 {
-    pthread_condattr_t attributes;
-    pthread_condattr_init(&attributes);
-    pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
-    pthread_cond_init(&world.changed, &attributes);
-    pthread_condattr_destroy(&attributes);
+    clock_condition_init(&world.changed);
 }
 
 static void world_lock(void)
@@ -110,11 +108,11 @@ static void world_unlock(void)
 double agents_now(void)
 {
     struct timespec time;
-    clock_gettime(CLOCK_MONOTONIC, &time);
+    clock_now(&time);
     return (double)time.tv_sec * 1000 + (double)time.tv_nsec / 1e6;
 }
 
-/* Waits on the condition until deadline (milliseconds, monotonic; +Infinity for none). */
+/* Waits on the condition until deadline (milliseconds on agents_now's clock; +Infinity for none). */
 static void world_wait(double deadline)
 {
     if (!(deadline < INFINITY)) {

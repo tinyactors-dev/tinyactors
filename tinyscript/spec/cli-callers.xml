@@ -58,7 +58,7 @@
     <use legacy="run" modern="tinyscript FILE" count="1">command cases</use>
   </caller>
   <caller file="tests/cases/typescript.xml">
-    <use legacy="run" modern="tinyscript FILE" count="62">command cases</use>
+    <use legacy="run" modern="tinyscript FILE" count="63">command cases</use>
     <use legacy="compile" modern="tinyscript build" count="5">command cases</use>
     <use legacy="disassemble" modern="tinyscript inspect" count="1">command cases</use>
   </caller>
@@ -97,11 +97,6 @@
   </caller>
   <caller file="mise/tasks/real-code">
     <use legacy="compile" modern="tinyscript build" count="2">calls the tool</use>
-  </caller>
-  <caller file="mise/tasks/release">
-    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
-    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
-    <use legacy="disassemble" modern="tinyscript inspect" count="2">calls the tool</use>
   </caller>
   <caller file="../website/sites/tinyscript/mise/site.rb">
     <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>

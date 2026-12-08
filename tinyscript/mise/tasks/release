@@ -18,11 +18,15 @@
 #   tinyscript-<version>-<target>.tar.gz   the CLI for each native release
 #                                          target, built with zig cc,
 #                                          static where the C library allows
-#                                          (CRelease::Program)
+#                                          (CRelease::Program), with the two
+#                                          runtimes build --target wasm-host
+#                                          links with built in (--runtime full
+#                                          and core: tools/runtimes-embedded.c)
 #   tinyscript-<version>-src.tar.gz        the library's and the CLI's C
 #                                          sources, with the files the build
 #                                          generates from the grammars and the
-#                                          specification, and tinyparse's
+#                                          specification, the two runtimes the
+#                                          CLI embeds, and tinyparse's
 #                                          engine: two compiler commands
 #                                          (BUILD.md), no sxml or tinyparse
 #   tinyscript-<version>.json              the CLI's manifest
@@ -30,8 +34,8 @@
 #
 # The release builds the source tarball here with the pinned clang and runs
 # the CLI's smoke commands with what it built, so what it ships compiles.
-# The amalgamation, the package of the imports for WebAssembly engines and
-# the engine as WebAssembly (packet p4-release) are not built yet.
+# The amalgamation and the package of the imports for WebAssembly engines
+# (packet p4-release) are not built yet.
 
 require 'c_release'
 require 'fileutils'
@@ -65,7 +69,8 @@ assets = out.join('assets')
 build = 'build/release-host'
 
 # The C files of the CLI, as [file, flags], in the source tree `tree`
-# (the source tarball's layout). tinyparse's sources and the generated
+# (the source tarball's layout): every platform's files, which
+# CRelease.build_program and the host build choose from (PlatformFiles). tinyparse's sources and the generated
 # parsers read tinyparse's internal.h, and tinyscript's src/ has a file of
 # that name, so their include path puts tinyparse/src first.
 SOURCES = lambda do |tree|
@@ -75,7 +80,8 @@ SOURCES = lambda do |tree|
   [*Dir[tree.join('src/*.c').to_s].sort.map { |file| [file, own + freestanding] },
    *Dir[tree.join('tinyparse/src/*.c').to_s].sort.map { |file| [file, parse + freestanding] },
    *%w[javascript-parser.c typescript-parser.c].map { |name| [tree.join('generated', name).to_s, parse + freestanding] },
-   [tree.join('tools/main.c').to_s, own]]
+   *%w[main.c agents.c clock_linux.c clock_macos.c].map { |name| [tree.join('tools', name).to_s, own] },
+   [tree.join('tools/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
 # The source tree a release ships, staged under `dir`: tinyscript's
@@ -87,9 +93,11 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('src'))
   Dir[ROOT.join('src/*.{c,h,inc}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
   FileUtils.mkdir_p(dir.join('tools'))
-  FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
-  %w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
-     builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
+  %w[main.c agents.c agents.h clock.h clock_linux.c clock_macos.c runtimes.h runtimes-embedded.c]
+    .each { |name| FileUtils.cp(ROOT.join('tools', name), dir.join('tools')) }
+  [*%w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
+       builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
+    .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
   FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))
   Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }
@@ -109,28 +117,39 @@ stage_sources = lambda do |dir|
       cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \\
          -c "$f" -o "$(echo "$f" | tr / -).o"
     done
-    cc -std=c11 -O2 -Iinclude -Isrc -Igenerated -Itinyparse/include tools/main.c *.o -o tinyscript
+    cc -std=c23 -O2 -Iinclude --embed-dir=generated -c tools/runtimes-embedded.c -o runtimes.o
+    cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \\
+       tools/main.c tools/agents.c tools/clock_linux.c runtimes.o *.o -o tinyscript
     ```
+
+    On macOS, `tools/clock_macos.c` takes the place of `tools/clock_linux.c`.
+    `tools/runtimes-embedded.c` builds the two runtimes in `generated/` into
+    the tool, for `build --target wasm-host`.
 
     tinyparse's sources and the generated parsers include tinyparse's
     `internal.h`, so `-Itinyparse/src` comes before `-Isrc` for them, as
     above.
     `include/tinyscript.h` is the library's API; the objects other than
-    `tools/main.c`'s are the library. The release's own build compiles
+    `tools/`'s are the library. The release's own build compiles
     each file with the flags of tinyscript/mise/tasks/release.
   TEXT
   dir
 end
 
-# The smoke test: the help, a committed image disassembled, and
-# examples/cli compiled from source and run, straight and as an image
-# (d-release-dev: a CLI that cannot compile its own example is not
-# released).
+# The smoke test, with the commands the help shows: the help, a committed
+# image inspected, and examples/cli run from source, built and run as
+# bytecode, and built as a standalone module with each runtime the CLI
+# embeds and run (d-release-dev: a CLI that cannot compile its own example
+# is not released, and one that cannot link a standalone module is not
+# either).
 SMOKE_IMAGE = ROOT.join('tests/images/native-ids.wasm')
 SMOKE_FILES = { 'native-ids.wasm' => SMOKE_IMAGE.binread, 'index.ts' => ROOT.join('examples/cli/index.ts').read }.freeze
-SMOKE = [%w[help], %w[disassemble native-ids.wasm],
-         %w[run index.ts -- hello world], %w[compile -g --out cli.wasm index.ts], %w[run cli.wasm -- hello world],
-         %w[disassemble cli.wasm]].freeze
+SMOKE = [%w[help], %w[inspect native-ids.wasm],
+         %w[index.ts hello world], %w[build -g -o cli.tsb index.ts], %w[cli.tsb hello world], %w[inspect cli.tsb],
+         %w[build --target wasm-host -o host.wasm index.ts], %w[host.wasm hello world],
+         %w[build --target wasm-host --runtime core -o core.wasm index.ts], %w[core.wasm hello world]].freeze
+# The runtimes the release builds and the CLI embeds.
+RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 
 # The gates every landed commit passed (mise/lib/tinyscript/checks.rb):
 # the acronym rule over tinyscript/, make test-gates (the lint, the build,
@@ -163,10 +182,14 @@ unless build_only
   gates.call if tests
 end
 
-# 2. Generate: the build's generated files, with the pinned host toolchain. The CLI's tables
+# 2. Generate: the build's generated files, with the pinned host toolchain, and the two runtimes
+# with the pinned zig cc for wasm32-freestanding (as mise run wasm-host:build). The CLI's tables
 # carry the version --version prints, so they are written again for this one.
 FileUtils.rm_f(ROOT.join(build, 'cli.inc'))
-Tinyscript.make('all', "TINYSCRIPT_VERSION=#{version}", build: build)
+wasm = Toolchain::Target.release('wasm32-freestanding')
+Tinyscript.make("WASM_CC=#{wasm.compile_command.shelljoin}",
+                "WASM_AS=#{Toolchain::Tool[:clang].command('-target', 'wasm32').shelljoin}",
+                'all', *RUNTIMES.map { |name| "#{build}/#{name}" }, "TINYSCRIPT_VERSION=#{version}", build: build)
 
 notes = out.join('notes.md')
 subject = "release(tinyscript): v#{version}"
@@ -184,8 +207,9 @@ begin
       #{Release::MONOREPO}: not a release, and no section of CHANGELOG.md.
       The compiler is being rebuilt: programs outside what it lowers
       today are refused with "not lowered yet".
-      The CLI's smoke test runs `help`, `disassemble` and `run` on a
-      committed image, and compiles and runs examples/cli, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'};
+      The CLI's smoke test runs `help` and `inspect` on a committed image,
+      and runs, builds and inspects examples/cli, as bytecode and as a
+      standalone WebAssembly module with each runtime it embeds, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'};
       the macOS builds are checked by their symbols and architecture, not run.
     TEXT
   else
@@ -204,7 +228,8 @@ begin
   tree = stage_sources.call(staging.join(base))
   packed = [CRelease.tarball(staging, base, assets.join("#{base}.tar.gz"), epoch)]
   host = Toolchain::Target.host
-  objects = SOURCES.call(tree).each_with_index.map do |(source, flags), index|
+  sources = SOURCES.call(tree).select { |source, _| PlatformFiles.select([source], target: host).any? }
+  objects = sources.each_with_index.map do |(source, flags), index|
     host.compile(source, into: out.join('host', "#{index}-#{File.basename(source, '.c')}.o"),
                          flags: [*%w[-std=c11 -O2], *flags]).to_s
   end

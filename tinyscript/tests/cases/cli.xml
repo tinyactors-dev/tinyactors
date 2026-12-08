@@ -168,27 +168,28 @@ lines.0 = 2
     <command args="module.wasm"><stdout>"3,6"</stdout></command>
   </case>
   <case id="cli-build-wasm-host-links">
-    <description>build --target wasm-host links with the runtime --runtime names: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm) beside the tool, or a file; it says how to choose when the one named is not there.</description>
+    <description>build --target wasm-host links with the runtime --runtime names: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm), built into the tool, or a file; a tool built without them, or a file it cannot read, says how to choose.</description>
     <file name="host.js">export function main() { return 6 * 7; }</file>
     <command args="build --target wasm-host host.js">
       <exit>any</exit>
       <one-of>
         <expect><exit>success</exit></expect>
-        <expect><exit>failure</exit><contains stream="stderr">no tinyscript-runtime.wasm beside tinyscript to link with: --runtime names one, --no-link writes the module alone</contains></expect>
+        <expect><exit>failure</exit><contains stream="stderr">this tinyscript was built without tinyscript-runtime.wasm to link with (mise run wasm-host:build builds one with it): --runtime names a file, --no-link writes the module alone</contains></expect>
       </one-of>
     </command>
     <command args="build --target wasm-host --runtime core host.js">
       <exit>any</exit>
       <one-of>
         <expect><exit>success</exit></expect>
-        <expect><exit>failure</exit><contains stream="stderr">no tinyscript-runtime-core.wasm beside tinyscript to link with: --runtime names one, --no-link writes the module alone</contains></expect>
+        <expect><exit>failure</exit><contains stream="stderr">this tinyscript was built without tinyscript-runtime-core.wasm to link with</contains></expect>
       </one-of>
     </command>
     <command args="build --runtime core host.js"><exit>failure</exit><contains stream="stderr">--runtime needs --target wasm-host</contains></command>
-    <command args="build --target wasm-host --runtime missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
+    <command args="build --target wasm-host --runtime missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm: No such file or directory</contains></command>
+    <command args="build --target wasm-host --runtime host.js host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
     <command args="build --target wasm-host --runtime core --no-link host.js"><exit>failure</exit><contains stream="stderr">--runtime and --no-link both say what to link; give one</contains></command>
     <command args="build --link tinyscript-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">--link needs --target wasm-host</contains></command>
-    <command args="build --target wasm-host --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
+    <command args="build --target wasm-host --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm</contains></command>
   </case>
   <case id="cli-build-refusals">
     <description>build takes sources: an image, bytecode or WebAssembly, is refused.</description>
@@ -260,7 +261,7 @@ export function main(args: string[]) { console.log(args.join("+")); }
     <command args="completions"><exit>failure</exit><contains stream="stderr">tinyscript: completions needs a SHELL</contains></command>
   </case>
   <case id="cli-standalone-module">
-    <description>A standalone module (build --target wasm-host, linked with the runtime) runs and disassembles as the program it carries; without the runtime beside the tool, build says so.</description>
+    <description>A standalone module (build --target wasm-host, linked with the runtime) runs and disassembles as the program it carries; a tool built without its runtimes says so.</description>
     <file name="host.js">export function main() { return 6 * 7; }</file>
     <command args="build --target wasm-host host.js"><exit>any</exit></command>
     <command args="host.wasm">

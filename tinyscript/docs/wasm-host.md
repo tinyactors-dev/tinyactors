@@ -75,8 +75,9 @@ holds the packing build's structure sizes, which a wasm32 load refuses.
 
 The build makes two runtimes, and both are supported targets: a host
 or `build --target wasm-host --runtime full|core|PATH` takes either one,
-and the tests run on both. `--runtime full` (the default) and
-`--runtime core` look for them beside `tinyscript`.
+and the tests run on both. A released `tinyscript`, and one
+`mise run wasm-host:build` built, has both built in: `--runtime full`
+(the default) and `--runtime core` need no file beside it.
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and

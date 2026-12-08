@@ -64,7 +64,7 @@ Compile a program to an image. Writes NAME.tsb in the current directory, bytecod
 | `-o, --out PATH` | write the image to PATH, to standard output when PATH is -, or into PATH when it is a directory or ends in / |
 | `-g, --debug` | name the image's functions and keep their source text |
 | `--target NAME` | the backend: bytecode (the default, for tinyscript's own runtime), wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
-| `--runtime RUNTIME` | the runtime to link into one module: full (tinyscript-runtime.wasm, the default), core (tinyscript-runtime-core.wasm, no compile at run time) or a file; full and core are looked for beside tinyscript (with `--target wasm-host`) |
+| `--runtime RUNTIME` | the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), both built into tinyscript, or a file (with `--target wasm-host`) |
 | `--no-link` | write the wasm-host module alone, for a host that instantiates the runtime beside it (with `--target wasm-host`) |
 | `--script` | compile the entry as a Script, not a module |
 | `--global NAME=FILE#EXPORT` | run the entry as a Script (--script) with the global NAME bound to what the module FILE's EXPORT returns, called before the Script runs |

@@ -3,6 +3,7 @@
 require 'pathname'
 require 'etc'
 require 'toolchain'
+require 'platform_files'
 
 # What Tinyscript's tasks share: the Makefile, run with the pinned toolchain,
 # and the tools they name. A workspace (mise run workspace) and the landing
@@ -35,7 +36,9 @@ module Tinyscript
   def make_variables(build:, workspace: nil)
     environment = Toolchain::Target.host.configure_environment
     variables = ["BUILD=#{build}", "SXML=#{sxml(workspace)}", "CC=#{environment.fetch('CC')}", "AR=#{environment.fetch('AR')}",
-                 "AST_GREP=#{Toolchain::Tool[:ast_grep].path}"]
+                 "AST_GREP=#{Toolchain::Tool[:ast_grep].path}",
+                 # The tool's platform files (mise/lib/platform_files.rb), the host's.
+                 "PLATFORMS=#{PlatformFiles.suffixes_for(Toolchain::Host.current.target).join(' ')}"]
     if workspace
       variables << "CORE_LIB=#{workspace.repository.join('tinyactors-core/build/release/lib')}"
       variables << "W3C_ECMASCRIPT=#{workspace.repository.join('tinyactors-test/build/w3c/ecmascript')}"
