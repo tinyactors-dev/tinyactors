@@ -477,6 +477,11 @@ struct ta_tinyscript_executor {
         struct { const ta_prepared_function *function; uint32_t instruction; } below[TA_ERROR_SITE_FRAMES];
     } thrown;
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
+    /* Where a built-in effect's frame (clock.now, random.next, console.write) is written: the
+     * executor's, so parking a session, which writes above its heap's bump pointer, never overwrites
+     * it. From the executor's workspace or its allocator, doubled as frames need, kept until it
+     * closes; empty for an executor in a realm's workspace, whose frames go in the heap's gap. */
+    ta_buffer effect_packet;
     ta_tinyscript_shared_memory shared; /* SharedArrayBuffer's blocks (d-shared-memory); create NULL: none. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
      * and the executor request's compile_cache_bytes (zero without an allocator). */

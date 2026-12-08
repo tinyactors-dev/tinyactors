@@ -110,6 +110,8 @@ void ta_release_frames(ta_tinyscript_executor *state)
         ta_executor_give(state, state->frame_chunks, state->frame_chunk_capacity * sizeof *state->frame_chunks);
     state->frame_chunks = NULL;
     state->frame_chunk_count = state->frame_chunk_capacity = 0;
+    if (state->effect_packet.data) ta_executor_give(state, state->effect_packet.data, state->effect_packet.capacity);
+    state->effect_packet = (ta_buffer){0};
     state->rest_top = state->rest_base;
     if (state->regexp_stack) state->allocator.release(state->allocator.context, state->regexp_stack, state->regexp_stack_words * sizeof *state->regexp_stack);
     state->regexp_stack = NULL;
@@ -746,10 +748,13 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
             --invocation->next_request;
         }
     }
-    /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
-     * packed session's heap always needs (d-heap-sizing-small). */
+    /* The message is written in the executor's packet, grown from its workspace or allocator as it
+     * needs; an executor with neither (one in a realm's workspace) writes it in the heap's gap, and
+     * past it in a block from the overflow path (d-heap-sizing-small). */
     ta_arena *heap = &invocation->hot.managed;
-    ta_buffer room = {heap->data + heap->used, heap->capacity - heap->used, 0}, message;
+    bool own = invocation->rest_top || invocation->allocator.allocate;
+    ta_buffer room = own ? invocation->effect_packet : (ta_buffer){heap->data + heap->used, heap->capacity - heap->used, 0}, message;
+    room.length = 0;
     for (;;) {
         message = room;
         bool written = true;
@@ -761,6 +766,15 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
             message.length = 0;
         }
         if (written && ta_wire_write_request(&message, &request, join)) break;
+        if (own) {
+            size_t bytes = room.capacity > SIZE_MAX / 4 ? 0 : room.capacity * 2 > 256 ? room.capacity * 2 : 256;
+            uint8_t *data = bytes ? ta_executor_take(invocation, bytes, 8) : NULL;
+            if (data) {
+                if (room.data) ta_executor_give(invocation, room.data, room.capacity);
+                invocation->effect_packet = room = (ta_buffer){data, bytes, 0};
+                continue;
+            }
+        }
         if (!ta_heap_room_grow(heap, &room)) {
             invocation->hot.status = TA_TINYSCRIPT_LIMIT;
             return false;

@@ -1,6 +1,9 @@
 /* Collections and weak references. */
 #include "support.h"
 
+/* What a generator's yield takes when the test does not use it. */
+static const ta_tinyscript_value zero = {.kind = TA_TINYSCRIPT_NUMBER_VALUE};
+
 static int collection(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/heap.ts");
@@ -21,7 +24,7 @@ static int collection(regions memory)
     } while (collected && status == TA_TINYSCRIPT_YIELD);
     if (!check(collected, "collect between generator instructions")) return 0;
     if (!check(status == TA_TINYSCRIPT_SUSPENDED && out.number == 11, "collect suspended generator")) return 0;
-    ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+    ta_tinyscript_resume_request next = {.kind = TA_TINYSCRIPT_NEXT, .request = out.request, .value = &zero};
     if (!check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK, "resume collected generator")) return 0;
     if (!check(ta_tinyscript_run(inv, 10000000, &out) == TA_TINYSCRIPT_EFFECT, "park under allocation pressure")) return 0;
     ta_bytes original = out.message;
@@ -55,7 +58,7 @@ static int collection(regions memory)
                ta_tinyscript_read_result(inv, &storage, &value) == TA_TINYSCRIPT_OK &&
                value.kind == TA_TINYSCRIPT_STRING_VALUE && ta_equal(value.bytes, (ta_bytes){(const uint8_t *)"1\0" "2\0", 4}),
                "suspended tagged yield survives collection")) return 0;
-    next = (ta_tinyscript_resume_request){TA_TINYSCRIPT_NEXT, out.request, 0};
+    next = (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .request = out.request, .value = &zero};
     return check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK && ta_tinyscript_run(inv, 100000, &out) == TA_TINYSCRIPT_DONE &&
                  ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_read_result(inv, &storage, &value) == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_STRING_VALUE &&
@@ -76,7 +79,7 @@ static int weak_collection(regions memory)
     if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK &&
                stats.live_handles >= 23 && stats.live_handles < 40 && stats.after_bytes < stats.before_bytes,
                "release weak key-value cycles while retaining the chain rooted in a generator")) return 0;
-    ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+    ta_tinyscript_resume_request next = {.kind = TA_TINYSCRIPT_NEXT, .request = out.request, .value = &zero};
     return check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_DONE && out.number == 20,
                  "trace a reverse-ordered chain of ephemerons through a suspended key");
@@ -101,7 +104,7 @@ static int weak_reference_jobs(regions memory)
         if (i && !check(ta_tinyscript_end_job(inv) == TA_TINYSCRIPT_OK, "end JavaScript job")) return 0;
         if (i == 2 && !check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK,
                              "clear unreachable targets between jobs")) return 0;
-        ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
+        ta_tinyscript_resume_request next = {.kind = TA_TINYSCRIPT_NEXT, .request = out.request, .value = &zero};
         if (!check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK, "resume weak reference fixture")) return 0;
     }
     return check(ta_tinyscript_run(inv, 1000000, &out) == TA_TINYSCRIPT_DONE && out.number == -1,

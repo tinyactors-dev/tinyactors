@@ -1128,7 +1128,7 @@
     <function name="ta_tinyscript_collect">Trace an invocation between execution slices. Preserve pending host messages and terminal values. Compact live payload allocations, reuse unreachable handle slots and return measured heap usage. Insufficient scratch leaves the invocation intact.</function>
     <function name="ta_tinyscript_run">Execute a bounded instruction slice and produce a terminal result, effect, or yield.</function>
     <function name="ta_tinyscript_run_jobs">Start the promise jobs an export's drain left queued when its fuel ran low, as a call that ta_tinyscript_run drives to DONE; DONE at once when none is queued. Refused while a call is suspended or waits on an effect; a run its fuel stopped is abandoned first.</function>
-    <function name="ta_tinyscript_resume">Inject a next, return or throw completion at a suspended yield. Run again to observe further yields, effects or the terminal outcome.</function>
+    <function name="ta_tinyscript_resume">Inject a next, return or throw completion at a suspended yield, with a value, the value table's CBOR, or undefined, copied before the call returns. Next gives the yield its value; return and throw act where the yield is, through the finally blocks around it, or end the call as DONE or THROWN with the value when no try guards it. Run again to observe further yields, effects or the terminal outcome.</function><function name="ta_tinyscript_cancel">Unwind the call in flight, one its fuel stopped, one paused on an effect or a notification, a module start waiting on async replies, or a suspended generator, as an abandoned run is: no guest code runs, async requests already handed out stay in flight, and a cancelled module start leaves the start failed. OK, changing nothing, between calls.</function>
     <function name="ta_tinyscript_set_host_buffers">Supply separate transport packet and traversal scratch storage for structured host requests. Both buffers are exclusive to the realm until replaced. A request retains its packet until a matching reply succeeds.</function>
     <function name="ta_tinyscript_reply">Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</function>
     <function name="ta_tinyscript_disassemble">Render decoded standard instructions into a caller-owned byte buffer.</function>
@@ -1727,7 +1727,7 @@
     <intrinsic id="2" name="log_arguments" method="console.write" type="bytes-to-void"/>
     <intrinsic id="3" name="clock_now" method="clock.now" type="void-to-number"/>
     <intrinsic id="4" name="random_next" method="random.next" type="void-to-number"/>
-    <intrinsic id="5" name="yield_number" type="number-to-number"/>
+    <intrinsic id="5" name="yield_number" type="number-to-value"/>
     <intrinsic id="6" name="bigint_literal" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="7" name="bigint_add" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="8" name="bigint_subtract" type="pair-to-i32" extension="bigint"/>
@@ -1735,7 +1735,7 @@
     <intrinsic id="10" name="bigint_negate" type="i32-to-i32" extension="bigint"/>
     <intrinsic id="11" name="bigint_compare" type="pair-to-i32" extension="bigint"/>
     <intrinsic id="12" name="bigint_log" method="console.write" type="i32-to-void" extension="bigint"/>
-    <intrinsic id="13" name="yield_guarded" type="number-to-number" extension="completion"/>
+    <intrinsic id="13" name="yield_guarded" type="number-to-value" extension="completion"/>
     <intrinsic id="14" name="resume_kind" type="void-to-i32" extension="completion"/>
     <intrinsic id="15" name="generator_complete" type="number-kind-to-void" extension="completion"/>
     <intrinsic id="16" name="bigint_nonzero" type="i32-to-i32" extension="bigint"/>
@@ -1935,8 +1935,8 @@
     <intrinsic id="210" name="derived_result" type="value-then-handle" extension="object"/>
     <intrinsic id="211" name="construct_bound_frame" type="counted-construction" extension="object"/>
     <intrinsic id="212" name="constructor_original" type="i32-to-i32" extension="object"/>
-    <intrinsic id="213" name="yield_value" type="tagged-to-f64" extension="completion"/>
-    <intrinsic id="214" name="yield_guarded_value" type="tagged-to-f64" extension="completion"/>
+    <intrinsic id="213" name="yield_value" type="tagged-to-tagged" extension="completion"/>
+    <intrinsic id="214" name="yield_guarded_value" type="tagged-to-tagged" extension="completion"/>
     <intrinsic id="215" name="apply_descriptor" type="define-descriptor" extension="object"/>
     <intrinsic id="216" name="shape_literal" type="literal-fields" extension="object" preserves-intrinsics="true"/>
     <intrinsic id="217" name="read_intrinsic_binding" type="handle-to-value" extension="object"/>

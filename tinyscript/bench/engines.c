@@ -32,12 +32,14 @@ static double seconds(void)
 
 enum { CLOSE_AT_YIELD = 10000 };
 
-static ta_tinyscript_resume_request generator_input(uint32_t count, uint64_t request)
+/* What the count-th resume sends: a next with a number, then a return that closes the generator. */
+typedef struct { uint32_t kind; double number; } generator_resume;
+
+static generator_resume generator_input(uint32_t count)
 {
     if (count > CLOSE_AT_YIELD + 1u) exit(1);
-    if (count == CLOSE_AT_YIELD)
-        return (ta_tinyscript_resume_request){TA_TINYSCRIPT_RETURN, request, 73};
-    return (ta_tinyscript_resume_request){TA_TINYSCRIPT_NEXT, request, (double)(count % 7u + 1u)};
+    if (count == CLOSE_AT_YIELD) return (generator_resume){TA_TINYSCRIPT_RETURN, 73};
+    return (generator_resume){TA_TINYSCRIPT_NEXT, (double)(count % 7u + 1u)};
 }
 
 static double collect_tinyscript(ta_tinyscript_invocation *invocation, ta_tinyscript_outcome outcome)
@@ -47,8 +49,10 @@ static double collect_tinyscript(ta_tinyscript_invocation *invocation, ta_tinysc
     ta_tinyscript_status status = TA_TINYSCRIPT_SUSPENDED;
     while (status == TA_TINYSCRIPT_SUSPENDED) {
         sum += outcome.number;
-        ta_tinyscript_resume_request input = generator_input(++count, outcome.request);
-        if (ta_tinyscript_resume(invocation, &input) != TA_TINYSCRIPT_OK) exit(1);
+        generator_resume input = generator_input(++count);
+        const ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = input.number};
+        const ta_tinyscript_resume_request resume = {.kind = input.kind, .request = outcome.request, .value = &value};
+        if (ta_tinyscript_resume(invocation, &resume) != TA_TINYSCRIPT_OK) exit(1);
         status = ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome);
     }
     if (count != CLOSE_AT_YIELD + 1u || status != TA_TINYSCRIPT_DONE || !outcome.has_result) exit(1);
@@ -76,7 +80,7 @@ static double collect_quickjs(JSContext *context, JSValue generator)
         JS_FreeValue(context, result);
         sum += number;
         if (finished) break;
-        ta_tinyscript_resume_request input = generator_input(++count, 0);
+        generator_resume input = generator_input(++count);
         JSValue arg = JS_NewFloat64(context, input.number);
         result = JS_Call(context, input.kind == TA_TINYSCRIPT_RETURN ? close : next, generator, 1, &arg);
         JS_FreeValue(context, arg);

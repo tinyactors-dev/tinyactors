@@ -327,6 +327,9 @@ static bool ta_park(ta_tinyscript_executor *executor)
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         session->well_known[i] = executor->hot.well_known[image->session_well_known[i]];
     session->kept.parked_block = false;
+    /* The outcome's message is a view valid until the next call into the executor, which this is:
+     * the session runs again with it empty, never pointing at bytes another session wrote since. */
+    executor->effect.message = (ta_bytes){0};
     ta_pack_parked(executor);
     if (ta_at_rest(executor)) {
         ta_keep(executor, session);
@@ -806,6 +809,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->realms = 0;
         executor->frame_chunks = NULL;
         executor->rest_base = executor->rest_top = executor->rest_end = NULL;
+        executor->effect_packet = (ta_buffer){0};
         executor->local_chunks = NULL;
         executor->local_chunk_count = executor->local_chunk_capacity = 0;
         executor->regexp_stack = NULL;
@@ -1296,30 +1300,45 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_executor *state, uint8
  * paused is dropped, and a generator whose body was on the stack reads as
  * completed (ta_generator_resume). What the run wrote stays. A stopped
  * module start leaves the start failed (TRAP), as a trap in it does. */
+static void ta_abandon(ta_tinyscript_executor *realm)
+{
+    ta_clear_frames(realm);
+    realm->hot.value_count = 0;
+    realm->hot.pending = 0;
+    realm->hot.pending_error = 0;
+    ta_native_journal_end(realm);
+    realm->promise_draining = false;
+    realm->fuel_credit = 0;
+    realm->module = realm->program;
+    ta_guest_realm_home(realm);
+    realm->effect = (ta_tinyscript_outcome){0};
+    realm->pending_intrinsic = 0;
+    realm->effect_truth_result = false;
+    realm->effect_result = 0;
+    realm->effect_date_result = 0;
+    realm->effect_intl_result = false;
+    realm->effect_atomics = 0;
+    realm->resume_kind = TA_TINYSCRIPT_NEXT;
+    realm->result_type = TA_VOID;
+    realm->result_bits = 0;
+    realm->hot.status = realm->initializing ? TA_TINYSCRIPT_TRAP : TA_TINYSCRIPT_OK;
+}
+
 static bool ta_between_calls(ta_tinyscript_executor *realm)
 {
     /* A run paused on a notification, or a start waiting on async replies, is abandoned as one its fuel stopped is. */
     if (realm && (realm->hot.status == TA_TINYSCRIPT_YIELD || realm->hot.status == TA_TINYSCRIPT_NOTIFY ||
-                  realm->hot.status == TA_TINYSCRIPT_WAITING)) {
-        ta_clear_frames(realm);
-        realm->hot.value_count = 0;
-        realm->hot.pending = 0;
-        realm->hot.pending_error = 0;
-        ta_native_journal_end(realm);
-        realm->promise_draining = false;
-        realm->fuel_credit = 0;
-        realm->module = realm->program;
-        ta_guest_realm_home(realm);
-        realm->effect = (ta_tinyscript_outcome){0};
-        realm->effect_truth_result = false;
-        realm->effect_result = 0;
-        realm->effect_date_result = 0;
-        realm->effect_intl_result = false;
-        realm->resume_kind = TA_TINYSCRIPT_NEXT;
-        realm->hot.status = realm->initializing ? TA_TINYSCRIPT_TRAP : TA_TINYSCRIPT_OK;
-    }
+                  realm->hot.status == TA_TINYSCRIPT_WAITING))
+        ta_abandon(realm);
     return realm && (realm->hot.status == TA_TINYSCRIPT_OK || realm->hot.status == TA_TINYSCRIPT_DONE ||
                      realm->hot.status == TA_TINYSCRIPT_THROWN || realm->hot.status == TA_TINYSCRIPT_TRAP);
+}
+
+/* ta_tinyscript_cancel: any call in flight is abandoned; a session between calls stays as it is. */
+static ta_tinyscript_status ta_executor_cancel(ta_tinyscript_executor *realm)
+{
+    if (realm->hot.status == TA_TINYSCRIPT_EFFECT || realm->hot.status == TA_TINYSCRIPT_SUSPENDED) ta_abandon(realm);
+    return ta_between_calls(realm) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
 }
 
 static ta_tinyscript_status ta_executor_write_slot(ta_tinyscript_executor *realm, uint32_t slot,
@@ -3021,18 +3040,35 @@ static ta_tinyscript_status ta_executor_resume(ta_tinyscript_executor *invocatio
                                          const ta_tinyscript_resume_request *request)
 {
     if (invocation == NULL || request == NULL || invocation->hot.status != TA_TINYSCRIPT_SUSPENDED ||
-        invocation->effect.request != request->request || request->kind > TA_TINYSCRIPT_THROW)
+        invocation->effect.request != request->request || request->kind > TA_TINYSCRIPT_THROW ||
+        (!request->value && request->cbor.length && !request->cbor.data) ||
+        (request->scratch.capacity && !request->scratch.data))
         return TA_TINYSCRIPT_INVALID;
-    if (request->kind == TA_TINYSCRIPT_NEXT || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED || invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE) {
+    /* The value, made in the heap: a value's copy, the CBOR's tree, or undefined. */
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    if (request->value) {
+        ta_tinyscript_status imported = ta_import_value(invocation, TA_DYNAMIC, request->value);
+        if (imported != TA_TINYSCRIPT_OK) return imported == TA_TINYSCRIPT_LIMIT ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
+        value = ta_pop_slot(invocation);
+    } else if (request->cbor.length) {
+        ta_tinyscript_status imported = ta_import_cbor(invocation, (ta_cbor_import){request->cbor, request->scratch}, &value);
+        if (imported != TA_TINYSCRIPT_OK) return imported;
+    }
+    bool guarded = invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED ||
+                   invocation->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE;
+    if (request->kind == TA_TINYSCRIPT_NEXT || guarded) {
+        /* The yield's value, tagged: a guarded yield returns or throws it where it is. */
         invocation->resume_kind = request->kind;
-        if (!ta_push(invocation, request->number)) return TA_TINYSCRIPT_LIMIT;
+        if (!ta_push_slot(invocation, value)) return TA_TINYSCRIPT_LIMIT;
         invocation->effect = (ta_tinyscript_outcome){0};
         invocation->hot.status = TA_TINYSCRIPT_YIELD;
     } else {
         ta_clear_frames(invocation);
         invocation->hot.value_count = 0;
-        invocation->effect = (ta_tinyscript_outcome){.has_result = 1, .number = request->number};
-        invocation->result_type = TA_NUMBER; /* Resume requests carry a numeric completion. */
+        bool number = ta_tag_kind(value.bits) == TA_NUMBER;
+        invocation->result_type = number ? TA_NUMBER : TA_DYNAMIC;
+        invocation->result_bits = value.bits;
+        invocation->effect = (ta_tinyscript_outcome){.has_result = 1, .number = number ? ta_unpack_scalar(value) : 0};
         invocation->hot.status = request->kind == TA_TINYSCRIPT_RETURN ?
             TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_THROWN;
     }
@@ -3237,6 +3273,17 @@ ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *realm, const
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
     return realm->executor->current == realm ? ta_executor_resume(realm->executor, request) : ta_swapped_resume(realm, request);
+}
+
+static __attribute__((noinline)) ta_tinyscript_status ta_swapped_cancel(ta_tinyscript_invocation *realm)
+{
+    return ta_swap_in(realm) ? ta_executor_cancel(realm->executor) : TA_TINYSCRIPT_LIMIT;
+}
+
+ta_tinyscript_status ta_tinyscript_cancel(ta_tinyscript_invocation *realm)
+{
+    if (!realm) return TA_TINYSCRIPT_INVALID;
+    return realm->executor->current == realm ? ta_executor_cancel(realm->executor) : ta_swapped_cancel(realm);
 }
 
 static __attribute__((noinline)) ta_tinyscript_status ta_swapped_run(ta_tinyscript_invocation *realm, uint64_t fuel, ta_tinyscript_outcome *outcome)

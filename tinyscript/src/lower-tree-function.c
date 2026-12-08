@@ -1162,6 +1162,11 @@ static uint32_t ta_tree_resume_kind(ta_tree_lowering *lowering)
 static uint32_t ta_tree_resumed(ta_tree_lowering *lowering, const ta_ir_local_get_fields *value, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
+    /* A host generator's return resume carries any value the host sends: a result typed narrower is
+     * lowered again with a dynamic one, as a return of a tagged value is. */
+    const ta_function *function = lowering->body->function;
+    if (lowering->body->generator == 0 && function->result_type != TA_DYNAMIC && function->result_type != TA_VOID)
+        return ta_tree_widen_result(lowering), 0;
     uint32_t thrown = ta_ir_box(ir, ta_ir_local_get(ir, *value), site);
     lowering->program->exception_tag = true;
     uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
@@ -1367,8 +1372,8 @@ static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, u
     } else {
         uint32_t value = ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){
             .receiver = delegation.inner, .kind = TA_STRING, .key = TA_FIELD_VALUE, .site = site});
-        handed = ta_ir_box(ir, ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_YIELD_GUARDED_VALUE,
-            .type = TA_NUMBER, .site = site, .arguments = {&value, 1}}), site);
+        handed = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_YIELD_GUARDED_VALUE,
+            .type = TA_DYNAMIC, .site = site, .arguments = {&value, 1}});
     }
     uint32_t steps[] = {
         sent,
@@ -1389,7 +1394,7 @@ static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, u
 /* yield value. In a generator's generic entry (a guest's generator object), generator_yield
  * suspends the frame and gives next's caller the value; it resumes with what next, return or
  * throw sent (27.5.3.7). In the body the embedder calls (a host generator), the yield parks the
- * invocation, and the host resumes it with a number; its return or throw ends the invocation,
+ * invocation, and the host resumes it with any value; its return or throw ends the invocation,
  * unless the yield is guarded by a try: then they act where the yield is. */
 static bool ta_tree_yield(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -1455,19 +1460,19 @@ static bool ta_tree_yield(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (tagged) operand = ta_ir_box(ir, operand, site);
     if (!ta_tree_guarded(lowering))
         return ta_tree_push(lowering, ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
-            .intrinsic = tagged ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER, .type = TA_NUMBER, .site = site,
+            .intrinsic = tagged ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER, .type = TA_DYNAMIC, .site = site,
             .arguments = {&operand, 1}}));
-    uint32_t slot = ta_tree_frame_slot(lowering, TA_NUMBER);
+    uint32_t slot = ta_tree_frame_slot(lowering, TA_DYNAMIC);
     if (slot == UINT32_MAX) return false;
-    ta_ir_local_get_fields value = {.local = slot, .type = TA_NUMBER};
+    ta_ir_local_get_fields value = {.local = slot, .type = TA_DYNAMIC};
     uint32_t yielded = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
-        .intrinsic = tagged ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED, .type = TA_NUMBER, .site = site,
+        .intrinsic = tagged ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED, .type = TA_DYNAMIC, .site = site,
         .arguments = {&operand, 1}});
     uint32_t resumed = ta_tree_resumed(lowering, &value, site);
     if (resumed == 0) return false;
-    uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_NUMBER, .value = yielded}),
+    uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = yielded}),
                          resumed, ta_ir_local_get(ir, value)};
-    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {steps, 3}}));
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 3}}));
 }
 
 /* The own body of a function that names arguments, which a call by its name runs (the embedder's,

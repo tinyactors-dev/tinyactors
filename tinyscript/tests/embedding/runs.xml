@@ -6,4 +6,7 @@
   <test function="generator"/>
   <test function="generator_arguments"/>
   <test function="generator_cleanup"/>
+  <test function="resume_values"/>
+  <test function="cancelled_calls"/>
+  <test function="parked_effect_message"/>
 </group>

@@ -552,14 +552,29 @@ typedef enum {
     TA_TINYSCRIPT_THROW,
 } ta_tinyscript_resume_kind;
 
+/* The completion a SUSPENDED run resumes with: kind (ta_tinyscript_resume_kind), the request of the
+ * outcome it suspended with, and the value: value, or with value NULL the value table's CBOR in
+ * cbor (read through scratch), or with neither undefined. NEXT is the value the yield gives. RETURN
+ * and THROW act where the yield is when a try guards it (its finally blocks run, a catch takes the
+ * throw); otherwise they end the call as DONE with the value as its result, or THROWN with it
+ * thrown. Values are copied before this call returns. */
 typedef struct {
     uint32_t kind;
     uint64_t request;
-    double number;
+    const ta_tinyscript_value *value;
+    ta_tinyscript_bytes cbor;
+    ta_tinyscript_buffer scratch;
 } ta_tinyscript_resume_request;
 
 ta_tinyscript_status ta_tinyscript_resume(ta_tinyscript_invocation *invocation,
                                          const ta_tinyscript_resume_request *request);
+/* Unwind the call in flight, as an abandoned run is (ta_tinyscript_run): one its fuel stopped
+ * (YIELD), one paused on an effect (EFFECT, NOTIFY), a module start waiting on async replies
+ * (WAITING), or a suspended generator (SUSPENDED). No guest code runs: no finally block, no
+ * iterator's return. Async requests already handed out stay in flight; their replies are still
+ * taken. A cancelled module start leaves the start failed (TRAP). The session is then between
+ * calls with no result. OK as well, changing nothing, when no call is in flight. */
+ta_tinyscript_status ta_tinyscript_cancel(ta_tinyscript_invocation *invocation);
 /* Configure storage for request(method, args) from "tinyscript:host".
  * The host owns both buffers exclusively until replacement or realm teardown.
  * Keep them disjoint from each other, the realm, and messages supplied to
