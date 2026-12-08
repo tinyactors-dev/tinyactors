@@ -2328,9 +2328,129 @@ static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[call].type, .body = {body, 2}});
 }
 
-/* A call of a top-level function by its name: direct when the arguments fit its signature, else its
- * general entry through the dispatch driver, with undefined as the receiver: other argument types,
- * other counts, defaults or rest, a callee not compiled yet. */
+static bool ta_tree_guardable_type(uint8_t type)
+{
+    return type == TA_NUMBER || type == TA_BOOLEAN || type == TA_STRING || type == TA_ARRAY ||
+           type == TA_SET || type == TA_MAP || type == TA_WEAK_MAP || type == TA_WEAK_SET || type == TA_WEAK_REF;
+}
+
+static uint32_t ta_tree_tag_guard(ta_ir *ir, uint32_t value, uint8_t want)
+{
+    uint64_t mask = want == TA_NUMBER ? UINT64_C(0xffffff0000000000) : UINT64_C(0xffffffff00000000);
+    uint64_t prefix = want == TA_NUMBER ? UINT64_C(0xfff9000000000000) : ta_tag_prefix(want);
+    uint32_t masked = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_OP_I64_AND,
+        .type = TA_DYNAMIC,
+        .left = value,
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = mask, .type = TA_DYNAMIC}),
+    });
+    return ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = want == TA_NUMBER ? TA_OP_I64_NE : TA_OP_I64_EQ,
+        .type = TA_BOOLEAN,
+        .left = masked,
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = prefix, .type = TA_DYNAMIC}),
+    });
+}
+
+static uint32_t ta_tree_unbox_guarded(ta_ir *ir, uint32_t value, uint8_t want)
+{
+    return ta_ir_unary(ir, (ta_ir_unary_fields){
+        .opcode = want == TA_NUMBER ? TA_OP_F64_REINTERPRET_I64 : TA_OP_I32_WRAP_I64,
+        .type = want,
+        .operand = value,
+    });
+}
+
+typedef struct {
+    uint32_t definition;
+    uint32_t site;
+} ta_tree_guarded_site;
+
+/* Calls a top-level typed function directly when dynamic arguments (from shape_read, array_read,
+ * or any) pass a runtime tag guard, falling back to generic dispatch on mismatch. */
+static uint32_t ta_tree_guarded_call(ta_tree_lowering *lowering, const ta_tree_guarded_site *call, ta_ir_children values)
+{
+    ta_program *program = lowering->program;
+    const ta_function *callee = &program->functions[call->definition];
+    ta_ir *ir = &lowering->ir;
+    if (values.count == 0 || values.count != callee->parameter_count || values.count > program->arity ||
+        program->arity + 3 > TA_MAX_OPERANDS || !ta_plain_parameters(callee) || callee->generator || callee->async ||
+        (callee->infer_result && callee->code.data == NULL))
+        return 0;
+    if (!ta_tree_operand(callee->result_type) && callee->result_type != TA_VOID) return 0;
+    bool guarded = false;
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint8_t got = ir->nodes[values.nodes[index]].type, want = callee->parameter_types[index];
+        if (!ta_tree_operand(got)) return 0;
+        if (got == want || want == TA_DYNAMIC) continue;
+        if (got == TA_DYNAMIC && ta_tree_guardable_type(want) &&
+            (index >= 32u || (callee->inferred_parameters & (1u << index)) == 0)) {
+            guarded = true;
+            continue;
+        }
+        return 0;
+    }
+    if (!guarded || !ta_address_definition(program, call->definition)) return 0;
+
+    uint32_t temporaries[TA_MAX_OPERANDS];
+    uint8_t got_types[TA_MAX_OPERANDS];
+    uint32_t steps[TA_MAX_OPERANDS + 1];
+    for (uint32_t index = 0; index < values.count; ++index) {
+        got_types[index] = ir->nodes[values.nodes[index]].type;
+        temporaries[index] = ta_tree_temporary(lowering, got_types[index]);
+        if (temporaries[index] == UINT32_MAX) return 0;
+        steps[index] = ta_ir_local_set(ir, (ta_ir_local_set_fields){
+            .local = temporaries[index], .variable = got_types[index], .value = values.nodes[index]});
+    }
+
+    uint32_t condition = 0;
+    uint32_t fast_arguments[TA_MAX_OPERANDS];
+    uint32_t slow_arguments[TA_MAX_OPERANDS + 3];
+    slow_arguments[0] = ta_tree_undefined(ir);
+    slow_arguments[1] = ta_ir_box(ir, ta_tree_definition_function(lowering, call->definition, call->site), call->site);
+    for (uint32_t index = 0; index < values.count; ++index) {
+        uint8_t got = got_types[index], want = callee->parameter_types[index];
+        uint32_t read_fast = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporaries[index], .type = got});
+        uint32_t read_slow = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporaries[index], .type = got});
+        if (got == TA_DYNAMIC && want != TA_DYNAMIC) {
+            uint32_t check = ta_tree_tag_guard(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){
+                .local = temporaries[index], .type = TA_DYNAMIC}), want);
+            condition = condition == 0 ? check : ta_ir_binary(ir, (ta_ir_binary_fields){
+                .opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = condition, .right = check});
+            fast_arguments[index] = ta_tree_unbox_guarded(ir, read_fast, want);
+        } else {
+            fast_arguments[index] = got == want ? read_fast : ta_ir_box(ir, read_fast, call->site);
+        }
+        slow_arguments[2 + index] = got == TA_DYNAMIC ? read_slow : ta_ir_box(ir, read_slow, call->site);
+    }
+    for (uint32_t index = values.count; index < program->arity; ++index)
+        slow_arguments[2 + index] = ta_tree_undefined(ir);
+    slow_arguments[2 + program->arity] = ta_tree_word(ir, (int32_t)values.count);
+
+    uint32_t fast_call = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{fast_arguments, values.count}, call->site});
+    if (lowering->ir.failed) return 0;
+    if (fast_call == 0) {
+        fast_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = call->definition, .type = callee->result_type, .site = call->site,
+            .arguments = {fast_arguments, values.count}});
+    }
+    if (ir->nodes[fast_call].type != TA_DYNAMIC) fast_call = ta_ir_box(ir, fast_call, call->site);
+    uint32_t slow_call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC, .site = call->site,
+        .arguments = {slow_arguments, program->arity + 3}});
+    steps[values.count] = ta_ir_if(ir, (ta_ir_if_fields){
+        .type = TA_DYNAMIC,
+        .site = call->site,
+        .condition = condition,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&fast_call, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&slow_call, 1}}),
+    });
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, values.count + 1}});
+}
+
+/* A call of a top-level function by its name: direct when the arguments fit its signature, else
+ * guarded direct when dynamic arguments can be tag-checked into its typed entry, else its general
+ * entry through the dispatch driver, with undefined as the receiver. */
 static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t definition)
 {
     ta_program *program = lowering->program;
@@ -2340,6 +2460,11 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
     uint32_t site = ta_tree_site(lowering, &frame->node);
     bool self = callee == lowering->body->function && callee->infer_result;
     if (ta_tree_by_list(lowering, &frame->node) || !ta_tree_direct(lowering, callee, values)) {
+        if (!self && !ta_tree_by_list(lowering, &frame->node)) {
+            uint32_t guarded = ta_tree_guarded_call(lowering, &(ta_tree_guarded_site){definition, site}, values);
+            if (lowering->ir.failed) return false;
+            if (guarded != 0) return ta_tree_push(lowering, ta_tree_callee_zone(lowering, guarded));
+        }
         if (self) lowering->widening->self_called = true;
         if (!ta_address_definition(program, definition)) return false;
         uint32_t function = ta_ir_box(ir, ta_tree_definition_function(lowering, definition, site), site);

@@ -606,5 +606,36 @@ export function main() {
   const lying = ((reordered as unknown) as LineItem).price;
   return [normal, dyn, getterHits, lying].join(",");
 }
-</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case>
+</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case><case id="guarded-typed-calls"><description>Calls to explicitly TypeScript-annotated functions with dynamic arguments (from shape_read or any) tag-guard and dispatch directly to the typed entry (or inline it), falling back to generic dispatch on tag mismatch while evaluating every argument once.</description><file name="guarded.ts">interface Line { price: number; qty: number; }
+interface Basket { items: Line[]; taxRate: number; express: boolean; code: string; }
+
+function sumLines(items: readonly Line[]): number {
+  let s = 0;
+  for (let i = 0; i &lt; items.length; i++) s += items[i].price * items[i].qty;
+  return s;
+}
+function applyTax(amount: number, rate: number, express: boolean): number {
+  return amount * (1 + rate) + (express ? 5 : 0);
+}
+function tagCode(code: string): number {
+  return code.length;
+}
+
+export function main() {
+  const b: Basket = { items: [{ price: 10, qty: 2 }, { price: 4, qty: 3 }], taxRate: 0.1, express: true, code: "VIP" };
+  let evals = 0;
+  function getBasket(): Basket { evals++; return b; }
+  const ok = applyTax(sumLines(getBasket().items), b.taxRate, b.express) + tagCode(b.code);
+
+  let side = 0;
+  function nextVal(v: any): any { side++; return v; }
+  const fakeArr: any = { length: 2, 0: { price: 3, qty: 4 }, 1: { price: 2, qty: 5 } };
+  const dynArr = sumLines(nextVal(fakeArr));
+  const dynNum = applyTax(nextVal("20"), nextVal(0.5), nextVal(1));
+  const dynStr = tagCode(nextVal({ length: 7 }));
+  const proxyArr: any = new Proxy([{ price: 6, qty: 2 }], {});
+  const dynProxy = sumLines(proxyArr);
+  return [Math.round(ok * 10), evals, dynArr, dynNum, dynStr, dynProxy, side].join(",");
+}
+</file><command args="run guarded.ts"><stdout>"432,1,22,35,7,12,5"</stdout></command><command args="inspect guarded.ts"><matches pattern=" call_guest "/></command></case>
 </cases>
