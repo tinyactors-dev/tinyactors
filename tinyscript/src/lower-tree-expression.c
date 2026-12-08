@@ -1081,7 +1081,8 @@ static uint32_t ta_tree_delete_super(ta_tree_lowering *lowering, const tinyparse
         ++tails;
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
     const ta_lexical *lexical = lowering->body->lexical;
-    if (tails != 1 || lexical == NULL || !lexical->home) return 0;
+    /* A method's, or an arrow's in one, which reaches the method's home object through its cell. */
+    if (tails != 1 || lexical == NULL || (!lexical->home && lowering->home_cell == 0)) return 0;
     tinyparse_tree_cursor_storage first = only;
     if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return 0;
     ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);

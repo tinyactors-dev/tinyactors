@@ -1719,6 +1719,8 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     walk.module = true;
     for (uint32_t i = 0; i < compilation->request->script_count; ++i)
         if (compilation->request->scripts[i].source == request->source) walk.module = compilation->wrapped.module_instance;
+    /* Code compiled at run time (eval, Function: its source 0) is a Script's, though it is read as a module. */
+    if (request->source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) walk.module = false;
     out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
     out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
     out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);
