@@ -479,6 +479,12 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state)
     return state->guest_realm;
 }
 
+void ta_realm_array_prototype(const ta_tinyscript_executor *state, ta_array *array)
+{
+    uint32_t prototype = state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
+    if (__builtin_expect(state->guest_realm != 0, 0) && prototype) array->prototype = ta_pack_value(TA_ARRAY, prototype);
+}
+
 /* An error of a kind with a message, made as a value in the running realm. */
 typedef struct { uint32_t kind; const char *message; } ta_error_made;
 

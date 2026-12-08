@@ -49,8 +49,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 100 failing (0 run now: none; 100 not run)
-staging/sm/Array/change-array-by-copy-cross-compartment-create.js
+# staging/sm: 98 failing (0 run now: none; 98 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
 staging/sm/Array/pop-no-has-trap.js
@@ -60,7 +59,6 @@ staging/sm/AsyncGenerators/for-await-of-error.js
 staging/sm/BigInt/property-name.js
 staging/sm/Date/defaultvalue.js
 staging/sm/Date/non-iso.js
-staging/sm/Error/AggregateError.js
 staging/sm/Function/bound-length-and-name.js
 staging/sm/Function/bound-non-constructable.js
 staging/sm/Function/constructor-binding.js

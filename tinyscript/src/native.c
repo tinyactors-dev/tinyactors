@@ -2607,3 +2607,17 @@ bool ta_native_resume(ta_tinyscript_executor *state)
     if (!ta_push_slot(state, result)) return false;
     return !pending.truth_result || ta_boolean_result(state);
 }
+
+/* The privileged intrinsics of the block 576 to 607 (p6-strict-runtime). */
+bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    switch (intrinsic) {
+    case TA_INTRINSIC_P6R_REALM_ARRAY: { /* p6r_realm_array(array): the array, of the running guest realm's Array.prototype. */
+        ta_binary64 value = *ta_peek(state, 0);
+        const ta_object *object = ta_tag_kind(value.bits) == TA_ARRAY ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_ARRAY) : NULL;
+        if (object && !object->value.array->prototype.bits) ta_realm_array_prototype(state, object->value.array);
+        return true;
+    }
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

@@ -222,7 +222,7 @@ function arrClamp(relative: number, length: number): number {
 // ArrayCreate(length)'s RangeError, then the array, empty (its elements are defined after).
 function arrCreate(length: number): any {
     if (length > 4294967295) arr_range_error("Invalid array length");
-    return [];
+    return p6r_realm_array([]);
 }
 
 // Set(O, "length", length, true): a Proxy's through Reflect.set, whose false is a TypeError.

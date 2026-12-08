@@ -714,6 +714,11 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
          * built-ins in bytecode (block 384..447), which only the built-ins call, past every yield's path. */
         --invocation->next_request;
         return ta_arrays_intrinsic(invocation, intrinsic);
+    } else if (intrinsic - TA_STRICT_RUNTIME_INTRINSIC_FIRST < TA_STRICT_RUNTIME_INTRINSIC_COUNT) {
+        /* No effects: the leaves of the bytecode built-ins for realms, Proxy and conversions (block
+         * 576..607), past every yield's path. */
+        --invocation->next_request;
+        return ta_strict_runtime_intrinsic(invocation, intrinsic);
     }
     /* Version 2 sends console.write as a notification, which takes no request id and no reply, and
      * clock.now and random.next as requests. */

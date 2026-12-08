@@ -1034,6 +1034,8 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
 uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 constructor);
 /* realm.c: the running guest realm, 0 for the program's. */
 uint32_t ta_running_realm(const ta_tinyscript_executor *state);
+/* realm.c: gives an array a guest realm makes that realm's Array.prototype in place of zero. */
+void ta_realm_array_prototype(const ta_tinyscript_executor *state, ta_array *array);
 /* realm.c: a guest error of kind thrown by [[Construct]] for a derived constructor's result (10.2.2
  * steps 10 to 12), after the constructor's context is removed: of the caller's realm. */
 bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char *message);
@@ -1451,6 +1453,10 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* promise.c: the privileged intrinsics of the block 512 to 575 (Promise, ShadowRealm and the Web
  * platform's built-ins in bytecode); shadow-realm.c the ShadowRealm's among them. */
 enum { TA_PROMISES_WEB_INTRINSIC_FIRST = 512, TA_PROMISES_WEB_INTRINSIC_COUNT = 64 };
+/* native.c: the privileged intrinsics of the block 576 to 607 (p6-strict-runtime), leaves of the
+ * bytecode built-ins for realms, Proxy and conversions. */
+enum { TA_STRICT_RUNTIME_INTRINSIC_FIRST = 576, TA_STRICT_RUNTIME_INTRINSIC_COUNT = 32 };
+bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_shadow_realm_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* builtin-web.c: the leaves of builtins/web.ts but its dispatch's (ta_events_intrinsic). */
@@ -2314,6 +2320,9 @@ static inline bool ta_store_object(ta_tinyscript_executor *invocation, ta_object
     }
     hot->objects[-(ptrdiff_t)id] = object;
     if (object.kind == TA_OBJECT_RECORD) object.value.ordinary.record->identity = id;
+    /* An array's zero prototype is the running realm's Array.prototype: one a guest realm's built-in
+     * makes names its realm's, so that another realm reads it as an array of that realm (p4-realms). */
+    else if (object.kind == TA_OBJECT_ARRAY && !object.value.array->prototype.bits) ta_realm_array_prototype(invocation, object.value.array);
     double handle = id;
     return ta_push(invocation, (object.kind == TA_OBJECT_STRING || object.kind == TA_OBJECT_CLOSURE || object.kind == TA_OBJECT_BOUND_FUNCTION) ? -handle : handle);
 }

@@ -542,7 +542,7 @@ export function iterConsume(mode: unknown, self: unknown, first: unknown, second
         accumulator = result.value;
         counter = 1;
     }
-    const items: unknown[] = [];
+    const items: unknown[] = p6r_realm_array([]) as unknown[];
     let text = "";
     for (;;) {
         const result = iterStep(iterated) as any;
