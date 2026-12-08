@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// The differential tester: runs generated cases on Node.js and on Tinyscript and reports every
+// case whose output differs, with its program and both outputs. Every case is a function of the
+// seed and its index, so a divergence is reproduced by --seed S --repro ID.
+//
+//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|all] [--seed N]
+//        [--count N] [--full] [--build DIR] [--wasm-host] [--jobs N] [--filter REGEX]
+//        [--repro ID] [--batch N] [--json FILE] [--show N]
+
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { compare, firstDifference, program } from './harness.mjs';
+import { stride } from './prng.mjs';
+import * as proxy from './proxy-sweep.mjs';
+import * as mutations from './object-mutations.mjs';
+import * as builtins from './builtins-matrix.mjs';
+import * as grammar from './grammar.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const SUITES = { proxy, mutations, builtins, grammar };
+// Each suite's share of --count: the smoke pass (~200 cases) and --full (~2,400).
+const SHARE = { proxy: 0.3, mutations: 0.2, builtins: 0.25, grammar: 0.25 };
+
+const { values: options } = parseArgs({
+    options: {
+        suite: { type: 'string', default: 'all' },
+        seed: { type: 'string', default: '1' },
+        count: { type: 'string' },
+        full: { type: 'boolean', default: false },
+        build: { type: 'string', default: 'build' },
+        'wasm-host': { type: 'boolean', default: false },
+        jobs: { type: 'string', default: String(Math.max(1, Math.floor(cpus().length / 2))) },
+        filter: { type: 'string' },
+        repro: { type: 'string' },
+        batch: { type: 'string', default: '25' },
+        json: { type: 'string' },
+        show: { type: 'string', default: '40' },
+    },
+});
+
+const seed = Number(options.seed);
+const build = resolve(ROOT, options.build);
+const tinyscript = join(build, 'tinyscript');
+if (!existsSync(tinyscript)) {
+    console.error(`diff-test: no ${tinyscript}: build it first (mise run build --build ${options.build})`);
+    process.exit(2);
+}
+
+// The cases: one by --repro, else each suite's share of the count, spread over its product.
+function select() {
+    if (options.repro) {
+        const [suite, index] = options.repro.split(':');
+        if (!SUITES[suite]) throw new Error(`--repro ${options.repro}: no suite ${suite}`);
+        return [SUITES[suite].make(Number(index), seed)];
+    }
+    const names = options.suite === 'all' ? Object.keys(SUITES) : options.suite.split(',');
+    const total = Number(options.count ?? (options.full ? 2400 : 200));
+    const filter = options.filter ? new RegExp(options.filter) : null;
+    const cases = [];
+    for (const name of names) {
+        const suite = SUITES[name];
+        if (!suite) throw new Error(`--suite: no suite ${name} (proxy, mutations, builtins, grammar, all)`);
+        const count = names.length === 1 ? total : Math.round(total * SHARE[name]);
+        // The filter sees 'proxy:12 proxy target=array trap=get ...', as the report prints a case.
+        const matches = (c) => !filter || filter.test(`${c.id} ${c.suite} ${Object.entries(c.tags).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+        const size = suite.size();
+        if (Number.isFinite(size)) {
+            // A filter narrows the product first, so the sample is spread over the matching cases.
+            const pool = filter ? Array.from({ length: size }, (_, i) => i).filter((i) => matches(suite.make(i, seed))) : null;
+            for (const at of stride(pool ? pool.length : size, count, seed + ':' + name)) cases.push(suite.make(pool ? pool[at] : at, seed));
+        } else {
+            for (let index = 0, taken = 0; taken < count && index < count * 50; index++) {
+                const c = suite.make(index, seed);
+                if (matches(c)) { cases.push(c); taken++; }
+            }
+        }
+    }
+    return cases;
+}
+
+const cases = select();
+const list = (await import('./harness.mjs')).engines({
+    tinyscript, node: process.execPath, scratch: join(build, 'differential'),
+    runtime: options['wasm-host'] ? { wasm: join(build, 'tinyscript-runtime.wasm'), runner: join(ROOT, 'tests/wasm-host/run.mjs') } : null,
+});
+if (options['wasm-host'] && !existsSync(join(build, 'tinyscript-runtime.wasm'))) {
+    console.error(`diff-test: no ${build}/tinyscript-runtime.wasm: mise run wasm-host:build --build ${options.build}`);
+    process.exit(2);
+}
+
+const started = Date.now();
+const results = await compare(cases, {
+    engines: list, size: options.repro ? 1 : Number(options.batch), jobs: Number(options.jobs),
+    onProgress: (done, all) => { if (process.stderr.isTTY) process.stderr.write(`\r${done}/${all} batches`); },
+});
+if (process.stderr.isTTY) process.stderr.write('\n');
+
+// Divergences: each engine against Node.js.
+const counts = {};
+const divergences = [];
+for (const r of results) {
+    const row = (counts[r.case.suite] ??= { cases: 0, passed: 0, diverged: 0 });
+    row.cases++;
+    const expected = r.outputs.node ?? [];
+    let same = true;
+    for (const engine of Object.keys(list).filter((e) => e !== 'node')) {
+        const actual = r.outputs[engine] ?? [];
+        const difference = firstDifference(expected, actual);
+        if (difference) {
+            same = false;
+            divergences.push({ id: r.case.id, suite: r.case.suite, engine, tags: r.case.tags, difference, expected, actual, case: r.case });
+        }
+    }
+    if (same) row.passed++; else row.diverged++;
+}
+
+const shown = options.repro ? Infinity : Number(options.show);
+divergences.slice(0, shown).forEach((d) => {
+    console.log(`\n== ${d.id} (${d.engine}) ${Object.entries(d.tags).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    console.log(`   line ${d.difference[0]}: node ${d.difference[1]}`);
+    console.log(`   ${' '.repeat(String(d.difference[0]).length + 6)}${d.engine} ${d.difference[2]}`);
+    if (options.repro) {
+        console.log('-- program --');
+        console.log(program([d.case]));
+        console.log('-- node --');
+        console.log(d.expected.join('\n'));
+        console.log(`-- ${d.engine} --`);
+        console.log(d.actual.join('\n'));
+    }
+});
+if (divergences.length > shown) console.log(`\n... and ${divergences.length - shown} more (--json FILE lists them all)`);
+
+console.log(`\ndiff-test: seed ${seed}, ${cases.length} cases, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+for (const [suite, row] of Object.entries(counts)) {
+    console.log(`  ${suite.padEnd(11)} ${String(row.cases).padStart(5)} cases ${String(row.passed).padStart(5)} passed ${String(row.diverged).padStart(5)} diverged`);
+}
+if (divergences.length && !options.repro) console.log(`reproduce one: --seed ${seed} --repro ${divergences[0].id}`);
+
+if (options.json) {
+    mkdirSync(dirname(resolve(options.json)), { recursive: true });
+    writeFileSync(options.json, JSON.stringify({
+        seed, counts,
+        divergences: divergences.map(({ case: c, ...d }) => ({ ...d, code: c.code, lang: c.lang })),
+    }, null, 1));
+}
+process.exit(divergences.length ? 1 : 0);
