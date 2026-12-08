@@ -1558,4 +1558,19 @@ TypeError TypeError TypeError [object Object]
 TypeError TypeError TypeError
 </stdout></command>
   </case>
+  <case id="typed-array-tag-follows-prototype">
+    <description>A typed array's Object.prototype.toString tag is %TypedArray%.prototype's @@toStringTag getter's: an object whose prototype is set to another has the builtin tag Object, as Node gives it.</description>
+    <file name="main.js"><![CDATA[const prices = new Int32Array([120, 80]);
+const tag = (value) => Object.prototype.toString.call(value);
+console.log(tag(prices), tag(new Float64Array(1)), tag(Object.create(prices)));
+Object.setPrototypeOf(prices, { currency: "EUR" });
+console.log(tag(prices), prices.currency);
+Object.setPrototypeOf(prices, Uint8Array.prototype);
+console.log(tag(prices));
+]]></file>
+    <command args="run main.js"><stdout>[object Int32Array] [object Float64Array] [object Object]
+[object Object] EUR
+[object Int32Array]
+</stdout></command>
+  </case>
 </cases>

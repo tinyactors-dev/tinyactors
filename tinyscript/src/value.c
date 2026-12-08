@@ -417,8 +417,7 @@ static const char *ta_builtin_tag(ta_tinyscript_executor *state, ta_binary64 rec
             ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
                 object->value.ordinary.brand == TA_BRAND_ARGUMENTS ? "Arguments" :
-                object->value.ordinary.brand == TA_BRAND_DATE ? "Date" :
-                object->value.ordinary.brand == TA_BRAND_UINT8ARRAY ? ta_typedarray_name(object->value.ordinary.record) : "Object";
+                object->value.ordinary.brand == TA_BRAND_DATE ? "Date" : "Object"; /* A typed array's name is its getter's. */
             if (object->value.ordinary.boxed && object->value.ordinary.brand == TA_BRAND_NONE) {
                 uint8_t primitive = ta_tag_kind(((const ta_boxed_record *)object->value.ordinary.record)->primitive.bits);
                 if (primitive == TA_BOOLEAN) name = "Boolean";
@@ -500,8 +499,8 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
     const char *name = ta_builtin_tag(state, receiver, &custom);
     if (!name) return false;
     if (ta_tag_kind(custom) == TA_ACCESSOR) {
-        /* %TypedArray%.prototype's getter answers a typed array's name, which name already is, and
-         * undefined for any other receiver, whose builtin tag name is: either way, name.
+        /* %TypedArray%.prototype's getter answers a typed array's name, and undefined for any other
+         * receiver, whose builtin tag name is.
          * Iterator.prototype's answers "Iterator" for every receiver. Any other accessor runs its
          * getter on ToObject(this) via replay (20.1.3.6). */
         ta_accessor_descriptor pair;
@@ -511,6 +510,8 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             custom = ta_tag_prefix(TA_VOID);
         } else if (pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG).bits) {
             custom = ta_tag_prefix(TA_VOID);
+            const ta_object *object = kind == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD) : NULL;
+            if (object && object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) name = ta_typedarray_name(object->value.ordinary.record);
         } else {
             ta_binary64 target = receiver;
             if (!ta_object_type(kind)) {
