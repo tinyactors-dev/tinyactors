@@ -471,43 +471,55 @@ static bool ta_clone_buffer(ta_tinyscript_executor *state, ta_clone *clone, ta_b
     return ta_buffer_copy(state, source) && ta_clone_note(state, clone, source);
 }
 
-/* A typed array or a DataView (step 14): its ArrayBuffer cloned (once, through memory), then a view
- * of the same type, offset and length over the copy, length-tracking when it was; a DataCloneError
- * for a view out of its buffer's bounds or of a detached one. */
-static bool ta_clone_view(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+/* A typed array's or a DataView's buffer, constructor, offset and length (HTML 2.7.3, step 14); a
+ * DataCloneError for a view out of its buffer's bounds or of a detached one. */
+typedef struct { ta_binary64 arguments[3]; uint32_t constructor; bool typed, tracking; } ta_view_parts;
+
+static bool ta_view_parts_of(ta_tinyscript_executor *state, ta_binary64 source, ta_view_parts *parts)
 {
     ta_byte_box *typed = ta_byte_array_at(state, source);
-    ta_binary64 buffer, arguments[3];
-    uint32_t constructor = TA_NATIVE_GLOBAL_DATAVIEW, count = 3;
-    bool tracking;
+    parts->typed = typed != NULL;
+    parts->constructor = TA_NATIVE_GLOBAL_DATAVIEW;
     if (typed) {
         if (typed->detached || typed->out_of_bounds)
             return ta_throw_exception(state, "DataCloneError", "A typed array is out of its buffer's bounds and could not be cloned.");
-        tracking = typed->tracking;
-        constructor = ta_typedarray_constructor(typed->type);
+        parts->tracking = typed->tracking;
+        parts->constructor = ta_typedarray_constructor(typed->type);
         static const uint32_t getters[] = {TA_NATIVE_GET_TYPEDARRAY_BUFFER, TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET, TA_NATIVE_GET_TYPEDARRAY_LENGTH};
         for (unsigned i = 0; i < 3; ++i) {
             if (!ta_typedarray_method(state, &(ta_typedarray_call){getters[i], source, {NULL, 0}})) return false;
-            arguments[i] = ta_pop_slot(state);
+            parts->arguments[i] = ta_pop_slot(state);
         }
-        buffer = arguments[0];
-    } else {
-        const ta_object *object = ta_object_at(state, ta_unpack_scalar(source), TA_OBJECT_RECORD);
-        const ta_data_view_box *view = (const ta_data_view_box *)object->value.ordinary.record;
-        buffer = ta_pack_value(TA_RECORD, view->buffer);
-        const ta_buffer_box *bytes = ta_clone_buffer_box(state, buffer);
-        tracking = view->tracking;
-        if (!bytes || bytes->detached || view->offset > bytes->length || (!tracking && view->offset + view->length > bytes->length))
-            return ta_throw_exception(state, "DataCloneError", "A DataView is out of its buffer's bounds and could not be cloned.");
-        arguments[1] = ta_pack_value(TA_NUMBER, view->offset);
-        arguments[2] = ta_pack_value(TA_NUMBER, view->length);
+        return true;
     }
-    if (!ta_clone_value(state, clone, buffer)) return false;
-    arguments[0] = ta_pop_slot(state);
-    if (tracking) count = 2;
-    ta_typedarray_call make = {constructor, ta_pack_value(TA_NATIVE, constructor), {arguments, count}};
-    bool made = typed ? ta_typedarray_construct(state, &make) : ta_dataview_construct(state, &make);
-    return made && ta_clone_note(state, clone, source);
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(source), TA_OBJECT_RECORD);
+    const ta_data_view_box *view = (const ta_data_view_box *)object->value.ordinary.record;
+    parts->arguments[0] = ta_pack_value(TA_RECORD, view->buffer);
+    const ta_buffer_box *bytes = ta_clone_buffer_box(state, parts->arguments[0]);
+    parts->tracking = view->tracking;
+    if (!bytes || bytes->detached || view->offset > bytes->length || (!parts->tracking && view->offset + view->length > bytes->length))
+        return ta_throw_exception(state, "DataCloneError", "A DataView is out of its buffer's bounds and could not be cloned.");
+    parts->arguments[1] = ta_pack_value(TA_NUMBER, view->offset);
+    parts->arguments[2] = ta_pack_value(TA_NUMBER, view->length);
+    return true;
+}
+
+/* A view of the parts' type, offset and length over buffer, length-tracking when it was; pushed. */
+static bool ta_view_make(ta_tinyscript_executor *state, ta_view_parts *parts, ta_binary64 buffer)
+{
+    parts->arguments[0] = buffer;
+    ta_typedarray_call make = {parts->constructor, ta_pack_value(TA_NATIVE, parts->constructor), {parts->arguments, parts->tracking ? 2u : 3u}};
+    return parts->typed ? ta_typedarray_construct(state, &make) : ta_dataview_construct(state, &make);
+}
+
+/* A typed array or a DataView: its ArrayBuffer cloned (once, through memory), then a view over the
+ * copy. */
+static bool ta_clone_view(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    ta_view_parts parts;
+    if (!ta_view_parts_of(state, source, &parts) || !ta_clone_value(state, clone, parts.arguments[0])) return false;
+    ta_binary64 buffer = ta_pop_slot(state);
+    return ta_view_make(state, &parts, buffer) && ta_clone_note(state, clone, source);
 }
 
 /* An object of a record kind: a wrapper, a Date, a RegExp, an error, or an ordinary object, which
@@ -642,4 +654,270 @@ bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call)
     if (id != TA_NATIVE_GLOBAL_ATOB && id != TA_NATIVE_GLOBAL_BTOA) return ta_exception_getter(state, id, call->receiver);
     if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "1 argument required, but only 0 present.");
     return id == TA_NATIVE_GLOBAL_ATOB ? ta_atob(state, args.values[0]) : ta_btoa(state, args.values[0]);
+}
+
+/* The value's kind for builtins/web.ts's structuredClone walk (webClone): 0 a primitive; 2 an
+ * ordinary object and 3 an array, whose members it reads; 4 an error; 5 a Map and 6 a Set; 8 an
+ * ArrayBuffer; 9 a typed array or a DataView; 7 anything else, cloned by C alone or refused
+ * (web_clone_single). */
+enum { TA_WEB_CLONE_PRIMITIVE, TA_WEB_CLONE_OBJECT = 2, TA_WEB_CLONE_ARRAY, TA_WEB_CLONE_ERROR, TA_WEB_CLONE_MAP, TA_WEB_CLONE_SET,
+       TA_WEB_CLONE_SINGLE, TA_WEB_CLONE_BUFFER, TA_WEB_CLONE_VIEW };
+
+static unsigned ta_web_clone_kind(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_SYMBOL) return TA_WEB_CLONE_SINGLE;
+    if (!ta_object_type(kind)) return TA_WEB_CLONE_PRIMITIVE;
+    if (ta_proxy_object(state, value)) return TA_WEB_CLONE_SINGLE;
+    if (kind == TA_ARRAY) return TA_WEB_CLONE_ARRAY;
+    if (kind == TA_MAP) return TA_WEB_CLONE_MAP;
+    if (kind == TA_SET) return TA_WEB_CLONE_SET;
+    const ta_object *object = kind == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
+    if (!object) return TA_WEB_CLONE_SINGLE;
+    uint8_t brand = object->value.ordinary.brand;
+    if (brand == TA_BRAND_COLLECTION) {
+        uint8_t inner = ta_tag_kind(ta_collection_value(state, value).bits);
+        return inner == TA_MAP ? TA_WEB_CLONE_MAP : inner == TA_SET ? TA_WEB_CLONE_SET : TA_WEB_CLONE_SINGLE;
+    }
+    if (brand == TA_BRAND_ARRAYBUFFER) return ta_clone_buffer_box(state, value)->shared ? TA_WEB_CLONE_SINGLE : TA_WEB_CLONE_BUFFER;
+    if (brand == TA_BRAND_UINT8ARRAY || brand == TA_BRAND_DATAVIEW) return TA_WEB_CLONE_VIEW;
+    if (brand == TA_BRAND_DATE || brand == TA_BRAND_DOMEXCEPTION || object->value.ordinary.regexp) return TA_WEB_CLONE_SINGLE;
+    if (object->value.ordinary.error) return TA_WEB_CLONE_ERROR;
+    if ((brand == TA_BRAND_NONE || brand == TA_BRAND_ARGUMENTS) && !object->value.ordinary.boxed) return TA_WEB_CLONE_OBJECT;
+    return TA_WEB_CLONE_SINGLE;
+}
+
+/* The Map or Set a value is or boxes, its kind into *kind. */
+static const ta_ordered_table *ta_web_table(ta_tinyscript_executor *state, ta_binary64 value, uint8_t *kind)
+{
+    ta_binary64 table = ta_collection_value(state, value);
+    *kind = ta_tag_kind(table.bits);
+    return *kind == TA_MAP || *kind == TA_SET ? ta_table_at(state, ta_unpack_scalar(table), *kind) : NULL;
+}
+
+/* value appended to the internal array on top of the stack. */
+static bool ta_web_append(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(*ta_peek(state, 0)));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, *ta_peek(state, 0)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, array->length)) ||
+        !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* A table's entries as a new array, pushed: its keys, each followed by its value for a Map. */
+static bool ta_web_entries(ta_tinyscript_executor *state, ta_binary64 source)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)))) return false;
+    for (uint32_t slot = 0;; ++slot) {
+        uint8_t kind;
+        const ta_ordered_table *table = ta_web_table(state, source, &kind);
+        if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (slot >= (table->dense ? table->size : table->used)) return true;
+        ta_binary64 key = ta_pack_value(TA_NUMBER, slot);
+        if (!table->dense) {
+            if (!table->entries[slot].key.type) continue;
+            key = ta_pack_value(table->entries[slot].key.type, table->entries[slot].key.value);
+        }
+        ta_binary64 value = table->mapped ? (ta_binary64){.bits = table->values[slot]} : ta_pack_value(TA_VOID, 0);
+        if (!ta_web_append(state, key) || (table->mapped && !ta_web_append(state, value))) return false;
+    }
+}
+
+/* web_clone_table(source, entries): with no entries, a new empty Map or Set of source's kind;
+ * else the copy source filled with the entries, keys and values in turn for a Map. */
+static bool ta_web_clone_table(ta_tinyscript_executor *state)
+{
+    ta_binary64 source = *ta_peek(state, 1), entries = *ta_peek(state, 0);
+    uint8_t kind;
+    if (!ta_web_table(state, source, &kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_tag_kind(entries.bits) == TA_VOID) {
+        if (!ta_construct_table(state, kind == TA_MAP ? TA_INTRINSIC_MAP_NEW : TA_INTRINSIC_SET_NEW)) return false;
+        ta_binary64 copy = ta_pack_value(kind, ta_pop(state));
+        ta_drop(state, 2);
+        return ta_push_slot(state, copy);
+    }
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(entries));
+    uint32_t length = list ? list->length : 0, step = kind == TA_MAP ? 2 : 1;
+    for (uint32_t i = 0; i + step <= length; i += step) {
+        list = ta_array_at(state, ta_unpack_scalar(entries));
+        ta_binary64 key = {.bits = ta_array_element(state, list, i)};
+        uint64_t value = kind == TA_MAP ? ta_array_element(state, list, i + 1) : ta_tag_prefix(TA_VOID);
+        ta_key entry = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)};
+        if (!ta_make_key(state, &entry)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_ordered_table *target = ta_table_at(state, ta_unpack_scalar(source), kind);
+        bool put = kind == TA_MAP ? ta_map_put(target, &(ta_map_pair){entry, value}, ta_heap_arena(state)) :
+            ta_set_add(target, &entry, ta_heap_arena(state));
+        if (!put) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_drop(state, 2);
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+/* The memory of a clone (web_memo, web_memo_put): a Map from a source object to its copy. */
+typedef struct { ta_binary64 memory, source; ta_key *key; } ta_web_memo_entry;
+
+static ta_ordered_table *ta_web_memory(ta_tinyscript_executor *state, const ta_web_memo_entry *entry)
+{
+    *entry->key = (ta_key){.type = ta_tag_kind(entry->source.bits), .value = ta_unpack_scalar(entry->source)};
+    if (ta_tag_kind(entry->memory.bits) != TA_MAP || !ta_make_key(state, entry->key)) return NULL;
+    return ta_table_at(state, ta_unpack_scalar(entry->memory), TA_MAP);
+}
+
+/* web_error(name, message): a new error of the class name names (Error for another), with message
+ * when it is a string. */
+static bool ta_web_error(ta_tinyscript_executor *state)
+{
+    ta_binary64 name = *ta_peek(state, 1), text = *ta_peek(state, 0);
+    unsigned kind = TA_ERROR_ERROR;
+    ta_string_view view;
+    if (ta_tag_kind(name.bits) == TA_STRING && ta_string_view_at(state, ta_unpack_scalar(name), &view))
+        for (unsigned k = TA_ERROR_ERROR; k <= TA_ERROR_URIERROR; ++k)
+            if (ta_equal(view.units, (ta_bytes){ta_error_names[k].units, ta_error_names[k].length})) kind = k;
+    bool has_message = ta_tag_kind(text.bits) == TA_STRING;
+    if (!ta_invoke_error(state, &(ta_error_construction){kind, {&text, has_message}, ta_pack_value(TA_VOID, 0)})) return false;
+    ta_binary64 error = ta_pop_slot(state);
+    ta_drop(state, 2);
+    return ta_push_slot(state, error);
+}
+
+/* web_call(native, receiver, arguments, newTarget): the native called over the converted arguments,
+ * or constructed when newTarget is not undefined; C reads them without a call. */
+static bool ta_web_call_native(ta_tinyscript_executor *state)
+{
+    ta_binary64 native = *ta_peek(state, 3), receiver = *ta_peek(state, 2), list = *ta_peek(state, 1), new_target = *ta_peek(state, 0);
+    const ta_array *array = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
+    if (!array || ta_tag_kind(native.bits) != TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t first = ta_stack_depth(state), count = array->length, id = (uint32_t)native.bits;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_element(state, ta_array_at(state, ta_unpack_scalar(list)), i)})) return false;
+    ta_native_arguments args = {ta_stack_at(state, first), count};
+    ta_web_call call = {id, receiver, args};
+    bool ok;
+    if (ta_tag_kind(new_target.bits) != TA_VOID)
+        ok = ta_invoke_native_constructor(state, &(ta_native_invocation){new_target, native, args});
+    else if (id == TA_NATIVE_PROTO_TEXTDECODER_DECODE)
+        ok = ta_encoding_method(state, &call);
+    else if (id == TA_NATIVE_STATIC_ABORTSIGNAL_ANY)
+        ok = ta_abort_method(state, &call);
+    else if (id == TA_NATIVE_PROTO_EVENTTARGET_ADDEVENTLISTENER || id == TA_NATIVE_PROTO_EVENTTARGET_REMOVEEVENTLISTENER)
+        ok = ta_events_method(state, &call);
+    else
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ok) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    ta_drop(state, ta_stack_depth(state) - first + 4);
+    return ta_push_slot(state, result);
+}
+
+/* web_brand(value): 1 for a Headers, 2 for a URLSearchParams, else 0. */
+static unsigned ta_web_brand(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_object *object = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
+    if (!object) return 0;
+    return object->value.ordinary.brand == TA_BRAND_HEADERS ? 1 : object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS ? 2 : 0;
+}
+
+/* The leaves of builtins/web.ts but its dispatch's (events.c): each keeps its operands on the stack
+ * until it answers. */
+bool ta_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    switch (intrinsic) {
+    case TA_INTRINSIC_WEB_CALL: return ta_web_call_native(state);
+    case TA_INTRINSIC_WEB_PAIR: { /* web_pair(list, index): [name, value] of the pair at index as the list is now, or undefined. */
+        ta_params_pair pair = {.index = (uint32_t)ta_peek(state, 0)->number};
+        if (ta_tag_kind(ta_peek(state, 0)->bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_params_entry(state, *ta_peek(state, 1), &pair)) return false;
+        ta_binary64 result = undefined;
+        if (pair.present) {
+            const ta_binary64 fields[2] = {pair.name, pair.value};
+            if (!ta_array_from_arguments(state, (ta_native_arguments){fields, 2}, false)) return false;
+            result = ta_pop_slot(state);
+        }
+        ta_drop(state, 2);
+        return ta_push_slot(state, result);
+    }
+    case TA_INTRINSIC_WEB_RESPONSE_JSON: { /* web_response_json(text, init). */
+        if (!ta_response_json(state, *ta_peek(state, 1), *ta_peek(state, 0))) return false;
+        ta_binary64 response = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, response);
+    }
+    case TA_INTRINSIC_WEB_CLONE_KIND: {
+        unsigned kind = ta_web_clone_kind(state, ta_pop_slot(state));
+        return ta_push_slot(state, ta_pack_value(TA_NUMBER, kind));
+    }
+    case TA_INTRINSIC_WEB_CLONE_ENTRIES: { /* web_clone_entries(table). */
+        if (!ta_web_entries(state, *ta_peek(state, 0))) return false;
+        ta_binary64 entries = ta_pop_slot(state);
+        ta_drop(state, 1);
+        return ta_push_slot(state, entries);
+    }
+    case TA_INTRINSIC_WEB_CLONE_TABLE: return ta_web_clone_table(state);
+    case TA_INTRINSIC_WEB_ERROR: return ta_web_error(state);
+    case TA_INTRINSIC_WEB_MEMO: { /* web_memo(memory, source): source's copy or undefined; a new memory for none. */
+        ta_binary64 memory = *ta_peek(state, 1), source = *ta_peek(state, 0), result = undefined;
+        if (ta_tag_kind(memory.bits) == TA_VOID) {
+            if (!ta_construct_table(state, TA_INTRINSIC_MAP_NEW)) return false;
+            result = ta_pack_value(TA_MAP, ta_pop(state));
+        } else {
+            ta_key key;
+            uint64_t found;
+            const ta_ordered_table *table = ta_web_memory(state, &(ta_web_memo_entry){memory, source, &key});
+            if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_map_get(table, &key, &found)) result.bits = found;
+        }
+        ta_drop(state, 2);
+        return ta_push_slot(state, result);
+    }
+    case TA_INTRINSIC_WEB_MEMO_PUT: { /* web_memo_put(memory, source, copy). */
+        ta_key key;
+        ta_ordered_table *table = ta_web_memory(state, &(ta_web_memo_entry){*ta_peek(state, 2), *ta_peek(state, 1), &key});
+        if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_map_put(table, &(ta_map_pair){key, ta_peek(state, 0)->bits}, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_drop(state, 3);
+        return ta_push_slot(state, undefined);
+    }
+    case TA_INTRINSIC_WEB_CLONE_SINGLE: { /* web_clone_single(value): C's clone of a value with no members to read, or its DataCloneError. */
+        ta_clone clone = {.memory = {.mapped = true}};
+        if (!ta_clone_value(state, &clone, *ta_peek(state, 0))) return false;
+        ta_binary64 copy = ta_pop_slot(state);
+        ta_drop(state, 1);
+        return ta_push_slot(state, copy);
+    }
+    case TA_INTRINSIC_WEB_VIEW_BUFFER: { /* web_view_buffer(view): its ArrayBuffer, the view in bounds. */
+        ta_view_parts parts;
+        if (!ta_view_parts_of(state, *ta_peek(state, 0), &parts)) return false;
+        ta_drop(state, 1);
+        return ta_push_slot(state, parts.arguments[0]);
+    }
+    case TA_INTRINSIC_WEB_VIEW_MAKE: { /* web_view_make(view, buffer): a view like view over buffer. */
+        ta_view_parts parts;
+        if (!ta_view_parts_of(state, *ta_peek(state, 1), &parts) || !ta_view_make(state, &parts, *ta_peek(state, 0))) return false;
+        ta_binary64 copy = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, copy);
+    }
+    case TA_INTRINSIC_WEB_DETACH: { /* web_detach(buffer): transferToFixedLength(0), which copies nothing. */
+        ta_binary64 zero = ta_pack_value(TA_NUMBER, 0);
+        if (!ta_arraybuffer_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, *ta_peek(state, 0), {&zero, 1}}))
+            return false;
+        ta_drop(state, 2);
+        return ta_push_slot(state, undefined);
+    }
+    case TA_INTRINSIC_WEB_EXCEPTION: { /* web_exception(name, message): a new DOMException. */
+        const ta_binary64 fields[2] = {*ta_peek(state, 0), *ta_peek(state, 1)};
+        if (!ta_exception_construct(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION), (ta_native_arguments){fields, 2})) return false;
+        ta_binary64 exception = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, exception);
+    }
+    case TA_INTRINSIC_WEB_BRAND: {
+        unsigned brand = ta_web_brand(state, ta_pop_slot(state));
+        return ta_push_slot(state, ta_pack_value(TA_NUMBER, brand));
+    }
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
 }

@@ -1445,6 +1445,8 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 enum { TA_PROMISES_WEB_INTRINSIC_FIRST = 512, TA_PROMISES_WEB_INTRINSIC_COUNT = 64 };
 bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_shadow_realm_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* builtin-web.c: the leaves of builtins/web.ts but its dispatch's (ta_events_intrinsic). */
+bool ta_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* Where an error is made, recorded for its uncaught report (interpreter.c). */
 void ta_error_site(ta_tinyscript_executor *state, uint64_t bits);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
@@ -1588,6 +1590,8 @@ bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call);
 bool ta_fetch_prototype(ta_tinyscript_executor *state, uint32_t native);
 /* new Request(input, init) and new Response(body, init); the call's receiver is the new target. */
 bool ta_fetch_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* Response.json's response from its data's JSON text and its init (builtins/web.ts), pushed. */
+bool ta_response_json(ta_tinyscript_executor *state, ta_binary64 text, ta_binary64 init);
 /* Request's and Response's members and statics, and a call of either without new: the natives from
  * TA_NATIVE_GLOBAL_REQUEST to TA_NATIVE_PROTO_RESPONSE_TEXT. */
 bool ta_fetch_method(ta_tinyscript_executor *state, const ta_web_call *call);

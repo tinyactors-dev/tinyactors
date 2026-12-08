@@ -2051,11 +2051,7 @@ elements_route:
         return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH || id == TA_NATIVE_PROTO_HEADERS_FOREACH) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
-        ta_params_pair probe = {.index = UINT32_MAX}; /* Headers.prototype.forEach's TypeError for another receiver. */
-        if (id == TA_NATIVE_PROTO_HEADERS_FOREACH && !ta_headers_pair(state, frame[0], &probe)) return false;
-        return ta_visit_params_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
-            0, base, count > 1, truth_result, false});
+        return ta_web_start(state, &(ta_web_request){{id, frame, count, base, truth_result}, false}); /* builtins/web.ts */
     }
     if (!construct && (id == TA_NATIVE_PROTO_DISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE ||
                        id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
@@ -2579,6 +2575,13 @@ invoke:;
             state->hot.status = running;
             return ta_elements_restart(state, &(ta_iterator_method){id, frame, count, base, truth_result});
         }
+    }
+    /* A Web native that met guest code reading an argument: the argument converted in bytecode, then
+     * the native over it (builtins/web.ts). */
+    if (!ok && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error && !state->hot.pending &&
+        ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_web_kind(id, construct) >= 0) {
+        state->hot.status = running;
+        return ta_web_start(state, &(ta_web_request){{id, frame, count, base, truth_result}, construct});
     }
     if (ok && ta_tag_kind(date_invoke.bits) != TA_VOID) {
         const ta_binary64 operands[] = {date_invoke, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_DATE_TOISOSTRING)};

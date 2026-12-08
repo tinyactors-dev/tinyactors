@@ -1,6 +1,5 @@
-/* Web-platform built-ins of the DOM standard: EventTarget and Event (2.2, 2.7), and the events
- * driver TA_DRIVER_EVENTS (docs/native-drivers.md), which dispatches an event at a target by calling
- * its listeners, each call a request.
+/* Web-platform built-ins of the DOM standard: EventTarget and Event (2.2, 2.7), and the leaves of
+ * an event's dispatch at a target, whose listeners builtins/web.ts calls (webDispatch, webAbort).
  *
  * An EventTarget is a boxed record of brand TA_BRAND_EVENTTARGET whose primitive is the array of its
  * state: its listener list (TA_TARGET_LISTENERS), undefined while it has none; an AbortSignal's
@@ -20,8 +19,8 @@
  * entangled port (undefined once closed), the message events waiting for start() and its flags. A
  * MessageEvent is an Event whose fields hold its data, origin, last event ID, source and ports
  * after Event's. postMessage queues a promise job that dispatches the message event at the
- * entangled port with EventTarget.prototype.dispatchEvent, so the listeners run on the events
- * driver; a session has no event loop of its own to queue a task in. */
+ * entangled port with EventTarget.prototype.dispatchEvent, so the listeners run in bytecode; a
+ * session has no event loop of its own to queue a task in. */
 #include "runtime.h"
 
 enum { TA_EVENT_TYPE, TA_EVENT_TARGET, TA_EVENT_CURRENT, TA_EVENT_FLAGS, TA_EVENT_STAMP, TA_EVENT_WIDTH };
@@ -43,15 +42,6 @@ enum { TA_LISTENER_TYPE, TA_LISTENER_CALLBACK, TA_LISTENER_FLAGS, TA_LISTENER_SI
 /* A listener's flags: its options, whether it was removed, and whether it is an event handler (an
  * onabort), whose callback the handler's setter replaces. */
 enum { TA_LISTENER_CAPTURE = 1, TA_LISTENER_ONCE = 2, TA_LISTENER_PASSIVE = 4, TA_LISTENER_REMOVED = 8, TA_LISTENER_HANDLER = 16 };
-/* The driver's operands: the target, the event, the list it dispatches over, the next listener's
- * index, the mode, an abort's queue (the signals aborted, each dispatched an abort event in turn),
- * and the first error a listener threw. */
-enum { TA_EVENTS_TARGET = 1, TA_EVENTS_EVENT, TA_EVENTS_LIST, TA_EVENTS_INDEX, TA_EVENTS_MODE, TA_EVENTS_QUEUE, TA_EVENTS_ERROR };
-/* The mode: the pass over the non-capture listeners (after the capture ones), an abort's dispatch,
- * which returns undefined, and whether a listener threw; above them, the position in the queue. */
-enum { TA_EVENTS_SECOND_PASS = 1, TA_EVENTS_ABORT = 2, TA_EVENTS_THREW = 4, TA_EVENTS_QUEUED = 8 };
-/* The steps: the next listener, a listener object's handleEvent read, a listener's call returned. */
-enum { TA_EVENTS_NEXT, TA_EVENTS_HANDLE_READ, TA_EVENTS_CALLED };
 
 static ta_binary64 ta_events_undefined(void)
 {
@@ -298,16 +288,6 @@ bool ta_signal_abort(ta_tinyscript_executor *state, const ta_signal_abortion *ab
         if (!ta_signal_hold(state, ta_events_read(state, queue, i), false)) return false;
     if (abortion->queue) *abortion->queue = queue;
     return true;
-}
-
-/* The first position from start in an abort's queue whose signal has listeners, or its length. */
-static uint32_t ta_abort_next(const ta_tinyscript_executor *state, ta_binary64 queue, uint32_t start)
-{
-    uint32_t length = ta_events_length(state, queue);
-    for (; start < length; ++start)
-        if (ta_tag_kind(ta_events_read(state, ta_target_state(state, ta_events_read(state, queue, start)), TA_TARGET_LISTENERS).bits) != TA_VOID)
-            break;
-    return start;
 }
 
 /* The target's list replaced by a new one: its live listeners but dropped, then added unless it is
@@ -694,177 +674,115 @@ static bool ta_abort_event(ta_tinyscript_executor *state, ta_binary64 *event)
 }
 
 /* dispatchEvent(event) and AbortController.prototype.abort(reason) where guest code can run: the
- * listeners, if any, called on the events driver. An abort aborts the signal and its dependents
- * first (nothing once it is aborted already), then dispatches a trusted abort event at each of them
- * that has listeners, the signal first. */
+ * receiver and the event checked, then the listeners called by builtins/web.ts (webDispatch,
+ * webAbort). A target with no listener answers here. */
 bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
     ta_binary64 undefined = ta_events_undefined(), receiver = call->frame[0];
-    ta_binary64 first = call->count ? call->frame[2] : undefined, target = receiver, event = first, queue = undefined;
-    unsigned mode = 0;
+    ta_binary64 first = call->count ? call->frame[2] : undefined;
+    const ta_binary64 operands[2] = {receiver, first};
     if (call->id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) {
-        target = ta_events_primitive(state, &(ta_events_branded){receiver, TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTCONTROLLER});
-        if (ta_tag_kind(target.bits) != TA_RECORD) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an AbortController");
-        if (!ta_signal_abort(state, &(ta_signal_abortion){target, first, &queue})) return false;
-        uint32_t position = ta_abort_next(state, queue, 0);
-        if (position >= ta_events_length(state, queue)) return ta_events_answer(state, call, undefined);
-        if (!ta_abort_event(state, &event)) return false;
-        target = ta_events_read(state, queue, position);
-        mode = TA_EVENTS_ABORT | position * TA_EVENTS_QUEUED;
-    } else {
-        if (ta_tag_kind(ta_target_state(state, receiver).bits) != TA_ARRAY)
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an EventTarget");
-        if (ta_tag_kind(ta_event_fields(state, first).bits) != TA_ARRAY)
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "dispatchEvent: parameter 1 is not of type 'Event'");
+        state->hot.value_count = call->base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_WEB_ABORT, operands, 2, call->truth_result, TA_RETURN_PLAIN});
     }
-    if (!ta_event_begin(state, &(ta_event_dispatch){target, event, (mode & TA_EVENTS_ABORT) != 0})) return false;
-    ta_binary64 list = ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS);
-    if (ta_tag_kind(list.bits) == TA_VOID) {
+    if (ta_tag_kind(ta_target_state(state, receiver).bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an EventTarget");
+    if (ta_tag_kind(ta_event_fields(state, first).bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "dispatchEvent: parameter 1 is not of type 'Event'");
+    if (ta_tag_kind(ta_events_read(state, ta_target_state(state, receiver), TA_TARGET_LISTENERS).bits) == TA_VOID) {
         bool result;
-        if (!ta_event_end(state, event, &result)) return false;
+        if (!ta_event_begin(state, &(ta_event_dispatch){receiver, first, false}) || !ta_event_end(state, first, &result)) return false;
         return ta_events_answer(state, call, ta_pack_value(TA_BOOLEAN, result));
     }
-    const ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {target, event, list, ta_pack_value(TA_NUMBER, 0), ta_pack_value(TA_NUMBER, mode),
-        queue, undefined};
     state->hot.value_count = call->base;
-    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_EVENTS, .operands = operands,
-            .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
-    ta_driver_continue(ta_frame_top(state), TA_EVENTS_NEXT);
-    return true;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_WEB_DISPATCH, operands, 2, call->truth_result, TA_RETURN_PLAIN});
 }
 
-/* The dispatch's end: an abort's next signal in its queue that has listeners dispatched a new abort
- * event; else the first error a listener threw, or the result. */
-static bool ta_events_finish(ta_tinyscript_executor *state, ta_frame *driver)
+/* web_listener(event, target, listener, second): one step of the inner invoke (DOM 2.10) for the
+ * pass over the capture listeners or, when second, the others: 1 when stopImmediatePropagation was
+ * called, 0 for a listener this pass skips (removed, its signal aborted, of another type), else 2,
+ * a once listener removed first and the event's passive flag set for a passive one. */
+static bool ta_events_listener(ta_tinyscript_executor *state)
 {
-    ta_binary64 *locals = driver->locals;
-    bool result;
-    if (!ta_event_end(state, locals[TA_EVENTS_EVENT], &result)) return false;
-    unsigned mode = (unsigned)locals[TA_EVENTS_MODE].number;
-    if (mode & TA_EVENTS_ABORT) {
-        uint32_t position = ta_abort_next(state, locals[TA_EVENTS_QUEUE], mode / TA_EVENTS_QUEUED + 1);
-        if (position < ta_events_length(state, locals[TA_EVENTS_QUEUE])) {
-            ta_binary64 event, target = ta_events_read(state, locals[TA_EVENTS_QUEUE], position);
-            if (!ta_abort_event(state, &event) || !ta_event_begin(state, &(ta_event_dispatch){target, event, true})) return false;
-            locals = driver->locals;
-            locals[TA_EVENTS_TARGET] = target;
-            locals[TA_EVENTS_EVENT] = event;
-            locals[TA_EVENTS_LIST] = ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS);
-            locals[TA_EVENTS_INDEX].number = 0;
-            locals[TA_EVENTS_MODE].number = (mode & (TA_EVENTS_ABORT | TA_EVENTS_THREW)) | position * TA_EVENTS_QUEUED;
-            ta_driver_continue(driver, TA_EVENTS_NEXT);
-            return true;
-        }
-    }
-    if (mode & TA_EVENTS_THREW) return ta_driver_throw(state, driver, locals[TA_EVENTS_ERROR]);
-    return ta_driver_return(state, driver, mode & TA_EVENTS_ABORT ? ta_events_undefined() : ta_pack_value(TA_BOOLEAN, result));
-}
-
-/* The listener the last step took. */
-static ta_binary64 ta_events_current(const ta_tinyscript_executor *state, const ta_frame *driver)
-{
-    return ta_events_read(state, driver->locals[TA_EVENTS_LIST], (uint32_t)driver->locals[TA_EVENTS_INDEX].number - 1);
-}
-
-/* A listener's error, the first kept (DOM 2.10, inner invoke, step 10: reported). */
-static void ta_events_caught(ta_frame *driver, ta_binary64 error)
-{
-    unsigned mode = (unsigned)driver->locals[TA_EVENTS_MODE].number;
-    if (mode & TA_EVENTS_THREW) return;
-    driver->locals[TA_EVENTS_MODE].number = mode | TA_EVENTS_THREW;
-    driver->locals[TA_EVENTS_ERROR] = error;
-}
-
-/* The listener's callback called with the event, this the target; a listener object's handleEvent
- * read first, a request when it is a getter. */
-static bool ta_events_call(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 listener)
-{
-    ta_binary64 callback = ta_events_read(state, listener, TA_LISTENER_CALLBACK), event = driver->locals[TA_EVENTS_EVENT];
-    if (ta_callable(callback))
-        return ta_driver_call(state, driver, &(ta_driver_call_spec){callback, driver->locals[TA_EVENTS_TARGET], &event, 1, TA_EVENTS_CALLED});
-    if (ta_events_flags(state, listener, TA_LISTENER_FLAGS) & TA_LISTENER_HANDLER) { /* A handler that is not callable is skipped. */
-        ta_driver_continue(driver, TA_EVENTS_NEXT);
-        return true;
-    }
-    if (!ta_ascii_value(state, ta_text("handleEvent"))) return false;
-    ta_binary64 key = ta_pop_slot(state), method;
-    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){callback, key, TA_EVENTS_HANDLE_READ, &method});
-    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
-    if (!ta_callable(method)) {
-        if (!ta_ascii_value(state, ta_text("The listener's handleEvent is not a function"))) return false;
-        ta_binary64 message = ta_pop_slot(state);
-        if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_TYPEERROR, {&message, 1}, ta_events_undefined()})) return false;
-        ta_events_caught(driver, ta_pop_slot(state));
-        ta_driver_continue(driver, TA_EVENTS_NEXT);
-        return true;
-    }
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){method, callback, &event, 1, TA_EVENTS_CALLED});
-}
-
-/* The next listener of the event's type for this pass (DOM 2.10, inner invoke), or the next pass,
- * or the end: none is left, or stopImmediatePropagation was called. */
-static bool ta_events_next(ta_tinyscript_executor *state, ta_frame *driver)
-{
-    ta_binary64 *locals = driver->locals, fields = ta_event_fields(state, locals[TA_EVENTS_EVENT]);
-    ta_binary64 type = ta_events_read(state, fields, TA_EVENT_TYPE);
-    for (;;) {
-        if (ta_events_flags(state, fields, TA_EVENT_FLAGS) & TA_EVENT_STOP_IMMEDIATE) return ta_events_finish(state, driver);
-        uint32_t index = (uint32_t)locals[TA_EVENTS_INDEX].number;
-        unsigned mode = (unsigned)locals[TA_EVENTS_MODE].number;
-        if (index >= ta_events_length(state, locals[TA_EVENTS_LIST])) {
-            if (mode & TA_EVENTS_SECOND_PASS) return ta_events_finish(state, driver);
-            locals[TA_EVENTS_MODE].number = mode | TA_EVENTS_SECOND_PASS;
-            locals[TA_EVENTS_INDEX].number = 0;
-            continue;
-        }
-        locals[TA_EVENTS_INDEX].number = index + 1;
-        ta_binary64 listener = ta_events_read(state, locals[TA_EVENTS_LIST], index);
-        unsigned flags = ta_events_flags(state, listener, TA_LISTENER_FLAGS);
+    ta_binary64 event = *ta_peek(state, 3), target = *ta_peek(state, 2), listener = *ta_peek(state, 1);
+    bool second = ta_peek(state, 0)->bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+    ta_binary64 fields = ta_event_fields(state, event);
+    unsigned status = 0, flags = ta_events_flags(state, listener, TA_LISTENER_FLAGS);
+    if (ta_tag_kind(fields.bits) != TA_ARRAY || ta_tag_kind(listener.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_events_flags(state, fields, TA_EVENT_FLAGS) & TA_EVENT_STOP_IMMEDIATE) {
+        status = 1;
+    } else if (ta_listener_live(state, listener) && !(flags & TA_LISTENER_CAPTURE) == second) {
         bool same;
-        if (!ta_listener_live(state, listener) || !(flags & TA_LISTENER_CAPTURE) != !!(mode & TA_EVENTS_SECOND_PASS)) continue;
-        if (!ta_events_same(state, &(ta_events_comparison){ta_events_read(state, listener, TA_LISTENER_TYPE), type, &same})) return false;
-        if (!same) continue;
-        if (flags & TA_LISTENER_ONCE && !ta_listener_remove(state, locals[TA_EVENTS_TARGET], listener)) return false;
-        if (flags & TA_LISTENER_PASSIVE) {
-            unsigned event_flags = ta_events_flags(state, fields, TA_EVENT_FLAGS) | TA_EVENT_PASSIVE;
-            if (!ta_events_store(state, &(ta_events_write){fields, TA_EVENT_FLAGS, ta_pack_value(TA_NUMBER, event_flags)})) return false;
-        }
-        return ta_events_call(state, driver, listener);
-    }
-}
-
-/* A listener's call done: its error kept; a handler's false cancels the event (HTML 8.1.8.1, the
- * event handler processing algorithm); the passive flag cleared. */
-static bool ta_events_called(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
-{
-    ta_binary64 fields = ta_event_fields(state, driver->locals[TA_EVENTS_EVENT]);
-    unsigned flags = ta_events_flags(state, fields, TA_EVENT_FLAGS);
-    if (input->how == TA_DRIVER_INPUT_THREW) ta_events_caught(driver, input->value);
-    else if (input->value.bits == ta_pack_value(TA_BOOLEAN, 0).bits && input->step == TA_EVENTS_CALLED &&
-             ta_events_flags(state, ta_events_current(state, driver), TA_LISTENER_FLAGS) & TA_LISTENER_HANDLER &&
-             (flags & (TA_EVENT_CANCELABLE | TA_EVENT_PASSIVE)) == TA_EVENT_CANCELABLE) flags |= TA_EVENT_CANCELED;
-    flags &= ~(unsigned)TA_EVENT_PASSIVE;
-    return ta_events_store(state, &(ta_events_write){fields, TA_EVENT_FLAGS, ta_pack_value(TA_NUMBER, flags)}) && ta_events_next(state, driver);
-}
-
-bool ta_events_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
-{
-    switch (input->step) {
-        case TA_EVENTS_NEXT: return ta_events_next(state, driver);
-        case TA_EVENTS_HANDLE_READ: {
-            if (input->how == TA_DRIVER_INPUT_THREW) return ta_events_called(state, driver, input);
-            ta_binary64 listener = ta_events_current(state, driver), callback = ta_events_read(state, listener, TA_LISTENER_CALLBACK);
-            ta_binary64 event = driver->locals[TA_EVENTS_EVENT];
-            if (!ta_callable(input->value)) {
-                if (!ta_ascii_value(state, ta_text("The listener's handleEvent is not a function"))) return false;
-                ta_binary64 message = ta_pop_slot(state);
-                if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_TYPEERROR, {&message, 1}, ta_events_undefined()})) return false;
-                return ta_events_called(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_THREW, TA_EVENTS_HANDLE_READ, ta_pop_slot(state)});
+        if (!ta_events_same(state, &(ta_events_comparison){ta_events_read(state, listener, TA_LISTENER_TYPE),
+                ta_events_read(state, fields, TA_EVENT_TYPE), &same})) return false;
+        if (same) {
+            if (flags & TA_LISTENER_ONCE && !ta_listener_remove(state, target, listener)) return false;
+            if (flags & TA_LISTENER_PASSIVE) {
+                unsigned event_flags = ta_events_flags(state, fields, TA_EVENT_FLAGS) | TA_EVENT_PASSIVE;
+                if (!ta_events_store(state, &(ta_events_write){fields, TA_EVENT_FLAGS, ta_pack_value(TA_NUMBER, event_flags)})) return false;
             }
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){input->value, callback, &event, 1, TA_EVENTS_CALLED});
+            status = 2;
         }
-        case TA_EVENTS_CALLED: return ta_events_called(state, driver, input);
-        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    ta_drop(state, 4);
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, status));
+}
+
+/* web_called(event, cancel): a listener's call done; an event handler's false cancels the event
+ * (HTML 8.1.8.1, the event handler processing algorithm) unless it is not cancelable or the listener
+ * was passive; the passive flag cleared. */
+static bool ta_events_called(ta_tinyscript_executor *state)
+{
+    ta_binary64 fields = ta_event_fields(state, *ta_peek(state, 1));
+    if (ta_tag_kind(fields.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned flags = ta_events_flags(state, fields, TA_EVENT_FLAGS);
+    if (ta_peek(state, 0)->bits == ta_pack_value(TA_BOOLEAN, 1).bits && (flags & (TA_EVENT_CANCELABLE | TA_EVENT_PASSIVE)) == TA_EVENT_CANCELABLE)
+        flags |= TA_EVENT_CANCELED;
+    flags &= ~(unsigned)TA_EVENT_PASSIVE;
+    if (!ta_events_store(state, &(ta_events_write){fields, TA_EVENT_FLAGS, ta_pack_value(TA_NUMBER, flags)})) return false;
+    ta_drop(state, 2);
+    return ta_push_slot(state, ta_events_undefined());
+}
+
+/* The leaves of builtins/web.ts's dispatch (web_event_begin to web_abort_event), each with its
+ * operands on the stack until it answers. */
+bool ta_events_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    switch (intrinsic) {
+    case TA_INTRINSIC_WEB_EVENT_BEGIN: { /* web_event_begin(target, event, trusted): the listener list, or undefined. */
+        ta_binary64 target = *ta_peek(state, 2), event = *ta_peek(state, 1);
+        bool trusted = ta_peek(state, 0)->bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+        if (ta_tag_kind(ta_event_fields(state, event).bits) != TA_ARRAY || ta_tag_kind(ta_target_state(state, target).bits) != TA_ARRAY)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_event_begin(state, &(ta_event_dispatch){target, event, trusted})) return false;
+        ta_binary64 list = ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS);
+        ta_drop(state, 3);
+        return ta_push_slot(state, list);
+    }
+    case TA_INTRINSIC_WEB_EVENT_END: { /* web_event_end(event): whether it was not cancelled. */
+        bool result;
+        if (ta_tag_kind(ta_event_fields(state, *ta_peek(state, 0)).bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_event_end(state, *ta_peek(state, 0), &result)) return false;
+        ta_drop(state, 1);
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, result));
+    }
+    case TA_INTRINSIC_WEB_LISTENER: return ta_events_listener(state);
+    case TA_INTRINSIC_WEB_CALLED: return ta_events_called(state);
+    case TA_INTRINSIC_WEB_ABORT: { /* web_abort(controller, reason): the signals aborted, the signal first; undefined once aborted. */
+        ta_binary64 signal = ta_events_primitive(state, &(ta_events_branded){*ta_peek(state, 1), TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTCONTROLLER});
+        if (ta_tag_kind(signal.bits) != TA_RECORD) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an AbortController");
+        ta_binary64 queue;
+        if (!ta_signal_abort(state, &(ta_signal_abortion){signal, *ta_peek(state, 0), &queue})) return false;
+        ta_drop(state, 2);
+        return ta_push_slot(state, queue);
+    }
+    case TA_INTRINSIC_WEB_ABORT_EVENT: { /* web_abort_event(_): a new abort event, dispatched as trusted. */
+        ta_binary64 event;
+        if (!ta_abort_event(state, &event)) return false;
+        ta_drop(state, 1);
+        return ta_push_slot(state, event);
+    }
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
 
@@ -1166,4 +1084,59 @@ bool ta_events_prototype(ta_tinyscript_executor *state, uint32_t native)
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     if (native == TA_NATIVE_GLOBAL_EVENT && !ta_event_constants_on(state, ta_new_record_at(state, handle))) return false;
     return ta_push(state, handle);
+}
+
+/* The Web natives builtins/web.ts converts the arguments of where C met guest code reading them, by
+ * the kind webNormalize takes; forEach, dispatchEvent and abort, which it runs, are TA_WEB_RUN. */
+enum { TA_WEB_RUN = 13 };
+
+int ta_web_kind(uint32_t id, bool construct)
+{
+    if (construct) {
+        switch (id) {
+            case TA_NATIVE_GLOBAL_HEADERS: return 0;
+            case TA_NATIVE_GLOBAL_URLSEARCHPARAMS: return 1;
+            case TA_NATIVE_GLOBAL_EVENT: return 2;
+            case TA_NATIVE_GLOBAL_MESSAGEEVENT: return 3;
+            case TA_NATIVE_GLOBAL_REQUEST: return 4;
+            case TA_NATIVE_GLOBAL_RESPONSE: return 5;
+            case TA_NATIVE_GLOBAL_TEXTDECODER: return 6;
+            default: return -1;
+        }
+    }
+    switch (id) {
+        case TA_NATIVE_PROTO_TEXTDECODER_DECODE: return 7;
+        case TA_NATIVE_PROTO_EVENTTARGET_ADDEVENTLISTENER: return 8;
+        case TA_NATIVE_PROTO_EVENTTARGET_REMOVEEVENTLISTENER: return 9;
+        case TA_NATIVE_STATIC_ABORTSIGNAL_ANY: return 10;
+        case TA_NATIVE_GLOBAL_STRUCTUREDCLONE: return 11;
+        case TA_NATIVE_STATIC_RESPONSE_JSON: return 12;
+        case TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT: case TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT:
+        case TA_NATIVE_PROTO_HEADERS_FOREACH: case TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH: return TA_WEB_RUN;
+        default: return -1;
+    }
+}
+
+bool ta_web_start(ta_tinyscript_executor *state, const ta_web_request *request)
+{
+    const ta_iterator_method *call = &request->call;
+    const ta_binary64 *frame = call->frame, undefined = ta_pack_value(TA_VOID, 0);
+    uint32_t id = call->id;
+    int kind = ta_web_kind(id, request->construct);
+    if (kind < 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (id == TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT || id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) return ta_events_start(state, call);
+    if (kind == TA_WEB_RUN) { /* forEach: the receiver's TypeError first, then the callback's (builtins/web.ts). */
+        ta_params_pair probe = {.index = UINT32_MAX};
+        if (!(id == TA_NATIVE_PROTO_HEADERS_FOREACH ? ta_headers_pair(state, frame[0], &probe) : ta_params_entry(state, frame[0], &probe)))
+            return false;
+        const ta_binary64 operands[3] = {frame[0], call->count ? frame[2] : undefined, call->count > 1 ? frame[3] : undefined};
+        state->hot.value_count = call->base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_WEB_FOR_EACH, operands, 3, call->truth_result, TA_RETURN_PLAIN});
+    }
+    if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2, call->count}, false)) return false;
+    ta_binary64 list = ta_pop_slot(state);
+    const ta_binary64 operands[5] = {ta_pack_value(TA_NUMBER, kind), ta_pack_value(TA_NATIVE, id), request->construct ? undefined : frame[0], list,
+        request->construct ? frame[0] : undefined};
+    state->hot.value_count = call->base;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_WEB_NORMALIZE, operands, 5, call->truth_result, TA_RETURN_PLAIN});
 }

@@ -1926,6 +1926,8 @@ static bool ta_promise_finally_intrinsic(ta_tinyscript_executor *state)
 bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic >= TA_INTRINSIC_SR_EVAL && intrinsic <= TA_INTRINSIC_SR_HAS_EXPORT) return ta_shadow_realm_intrinsic(state, intrinsic);
+    if (intrinsic >= TA_INTRINSIC_WEB_EVENT_BEGIN && intrinsic <= TA_INTRINSIC_WEB_ABORT_EVENT) return ta_events_intrinsic(state, intrinsic);
+    if (intrinsic >= TA_INTRINSIC_WEB_CALL && intrinsic <= TA_INTRINSIC_WEB_BRAND) return ta_web_intrinsic(state, intrinsic);
     switch (intrinsic) {
     case TA_INTRINSIC_PROM_STATIC: { /* prom_static(path): the static built-in function at path, as "Reflect.apply". */
         ta_string_view path;

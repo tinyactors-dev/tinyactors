@@ -964,7 +964,7 @@ typedef enum {
     TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT /* retired: arrSort */, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
     TA_DRIVER_VISIT_ARRAYLIKE, /* Retired: an Array method on a receiver C reads only as an array-like is arrVisit (builtins/array.ts). */
     TA_DRIVER_LISTING,
-    TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
+    TA_DRIVER_EVENTS, /* Retired: builtins/web.ts, webDispatch and webAbort. */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
     TA_DRIVER_ARRAY_STEP, /* Retired: builtins/array.ts, arrIterStep. */
     TA_DRIVER_REGEXP, /* Retired: the RegExp protocol runs in bytecode (builtins/regexp-protocol.ts); its ordinal is kept. */
@@ -1144,10 +1144,17 @@ bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, co
  * frame and count as ta_iterator_method's: the receiver checked, then builtins/shadow-realm.ts. */
 bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* events.c: EventTarget.prototype.dispatchEvent and AbortController.prototype.abort, the frame and
- * count as ta_iterator_method's: answered at once when the target has no listener, else on the
- * driver TA_DRIVER_EVENTS, which calls each listener as a request. */
+ * count as ta_iterator_method's: answered at once when the target has no listener, else in
+ * builtins/web.ts (webDispatch, webAbort), whose leaves are ta_events_intrinsic's. */
 bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_events_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_events_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* events.c: a Web platform native whose arguments builtins/web.ts converts where C met guest
+ * code reading them (ta_web_kind gives its kind, or -1), and forEach, dispatchEvent and abort,
+ * which builtins/web.ts runs: the call's frame and count as ta_iterator_method's, and whether it
+ * constructs (its new target is frame[0]). */
+typedef struct { ta_iterator_method call; bool construct; } ta_web_request;
+int ta_web_kind(uint32_t id, bool construct);
+bool ta_web_start(ta_tinyscript_executor *state, const ta_web_request *request);
 /* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
  * is called and a proxy or an exotic object is read through Reflect.get, each a request whose
  * outcome step takes (REQUESTED); FAILED with an error pending. */

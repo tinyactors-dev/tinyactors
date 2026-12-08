@@ -542,32 +542,42 @@ Reflect native whose receiver, argument or argument's chain is a Proxy runs its 
 `builtins/object.ts` instead (`ta_builtin_routes` in `native.c`); for an object that is not a Proxy
 the native's C answers as before.
 
-## The events driver
+## The Web platform's built-ins in bytecode
 
-The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for
-`EventTarget.prototype.dispatchEvent`, and for `AbortController.prototype.abort`, which aborts the
-signal and its dependent signals (`AbortSignal.any`) and dispatches a new trusted abort event at
-each of them that has listeners, the signal first, one dispatch after another. A target's state is an internal array whose
-first element is its listener list, each listener an array of its type, callback, flags and signal.
-The list is replaced, never changed in place, so the list the driver holds is the DOM standard's
-clone: a listener added during the dispatch is not called, and one removed carries the removed
-flag, which the driver checks. A listener whose signal is aborted counts as removed.
+`EventTarget.prototype.dispatchEvent` and `AbortController.prototype.abort` run their listeners in
+`builtins/web.ts` (`webDispatch`, `webAbort`); the kind `TA_DRIVER_EVENTS` is retired. An abort aborts
+the signal and its dependent signals (`AbortSignal.any`) in C (`web_abort`), then dispatches a new
+trusted abort event at each, the signal first. A target's state is an internal array whose first
+element is its listener list, each listener an array of its type, callback, flags and signal. The
+list is replaced, never changed in place, so the list a dispatch holds is the DOM standard's clone:
+a listener added during the dispatch is not called, and one removed carries the removed flag.
 
-- The start checks the receiver and the event (an InvalidStateError DOMException for an event being
-  dispatched or not initialized), sets the event's target, current target and phase, and answers
-  at once when the target has no listener.
-- Each step takes the next live listener of the event's type: the capture listeners in a first
-  pass, the others in a second. A `once` listener is removed before its call. A function is called
-  with the target as this; for an object, `handleEvent` is read with `ta_driver_get` and called
-  with the object as this. An event handler (`onabort`) whose call returns false cancels the event.
-- `stopImmediatePropagation` ends the dispatch after the call that set it. At the end the event's
-  phase and current target are cleared and dispatchEvent returns whether it was not cancelled.
-- A listener's exception does not stop the dispatch: the first is kept and thrown at the end, since
-  no host reports it.
+- `src/events.c` checks the receiver and the event, and answers at once when the target has no
+  listener. `web_event_begin` sets the event's target, current target and phase (an
+  InvalidStateError DOMException for an event being dispatched or not initialized) and hands out the
+  list; `web_event_end` clears them and answers whether the event was not cancelled.
+- `web_listener` decides each listener's step for the pass over the capture listeners, then the
+  others: skip it (removed, its signal aborted, another type), stop (`stopImmediatePropagation`), or
+  call it, a `once` listener removed first. A function is called with the target as this; an
+  object's `handleEvent` is read and called with the object as this. `web_called` cancels the event
+  for an event handler (`onabort`) that returned false, and clears the passive flag.
+- A listener's exception does not stop the dispatch: the first is thrown at the end, since no host
+  reports it.
 
-Its operands: the target, the event, the list it holds, the next listener's index, the mode (the
-second pass; an abort's dispatch, which returns undefined; whether a listener threw; the position
-in the abort's queue), the abort's queue of signals, and the first error a listener threw.
+`Headers.prototype.forEach` and `URLSearchParams.prototype.forEach` call back from `webForEach`, which
+reads each pair as the list is at that step (`web_pair`).
+
+A Web native that meets guest code while it reads an argument (a dictionary member that is a getter,
+a record with an accessor, an iterable other than an array, a Proxy) refuses in C; the run loop then
+enters `webNormalize` with the call's kind (`ta_web_kind` in `src/events.c`), which converts that
+argument as WebIDL does (a dictionary into an object of data properties, a sequence or a record into
+an array of pairs) and calls the native again over it (`web_call`). These are new Headers, new
+URLSearchParams, new Event and MessageEvent, new Request and Response, new TextDecoder and its
+decode's options, addEventListener's and removeEventListener's options, and `AbortSignal.any`.
+`Response.json` serializes its data with `JSON.stringify` there, so a `toJSON` or a getter runs.
+`structuredClone` walks the value in `webClone`, reading an object's members with Get; C clones what
+has no members to read (`web_clone_single`) and keeps the transfer list's copies in the walk's memory.
+Blob, FormData, ReadableStream and IDNA stay refused.
 
 ## ShadowRealm in bytecode
 

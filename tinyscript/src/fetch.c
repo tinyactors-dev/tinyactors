@@ -612,6 +612,11 @@ static bool ta_response_static(ta_tinyscript_executor *state, const ta_web_call 
     return ta_response_initialize(state, &(ta_response_input){text, second, ta_pack_value(TA_VOID, 0), true});
 }
 
+bool ta_response_json(ta_tinyscript_executor *state, ta_binary64 text, ta_binary64 init)
+{
+    return ta_response_initialize(state, &(ta_response_input){text, init, ta_pack_value(TA_VOID, 0), true});
+}
+
 bool ta_fetch_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_REQUEST) return ta_request_construct(state, call);
