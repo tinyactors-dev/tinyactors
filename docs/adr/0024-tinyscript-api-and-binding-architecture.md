@@ -1,6 +1,6 @@
 # ADR 0024: Tinyscript's unified embedding API and spec-driven binding architecture
 
-**Status:** Proposed (2026-12-08). Drafted after auditing
+**Status:** Accepted (2026-12-08, maintainer decision). Drafted after auditing
 `tinyscript/include/tinyscript.h` and stress-testing both the API design
 and full FFI code generation against this repository's history
 ([ADR 0009](0009-one-host-two-queues.md), `tinyactors-core/docs/boundary.md`).
@@ -305,19 +305,25 @@ Every managed-language binding exposes the same four nouns in two tiers:
 | **External IDL (WIT / UniFFI / SWIG)** | Community tooling exists for their target ecosystems. | WIT targets WASM Component Model rather than freestanding C11 arenas and native JNI/Swift; UniFFI requires a Rust toolchain; SWIG produces unidiomatic C-shaped APIs and cannot model fuel loops or CBOR value semantics. |
 | **No `api.xml` (purely hand-written bindings & docs)** | Zero upfront spec work. | Guarantees API, error, CBOR, and documentation drift across four ecosystems as the API evolves pre-1.0. |
 
-## Open questions to settle before implementation
+## How the open questions were settled
 
-1. **Raw-WASM / `TA_TINYSCRIPT_I64_VALUE` path:** Fold raw-WASM module
-   execution (today served by `invoke` / `invoke_values` in
-   `tests/embedding/wasm.c:126-138`) into `Session` by relaxing
-   `open_realm`'s `explicit_abi` check, or keep a small internal test
-   entry point outside `include/tinyscript.h`?
-2. **Android Gradle consumption vs `d-distribution`:** `d-distribution`
-   specifies `"GitHub releases (no Maven)"`. Keep raw `.aar` files on
-   GitHub Releases with a documented Gradle snippet, or publish static
-   Maven metadata alongside the `.aar` on GitHub Pages/Releases for
-   one-line Gradle dependency resolution?
-3. **Sequencing:** Land the `ta_park` fix, v1 removal, `spec/api.xml` +
-   `api.xsd`, and `include/tinyscript.h` consolidation as one dedicated
-   pre-`p4-release` packet, or ship `spec/api.xml` first and migrate
-   `tinyscript`'s internal callers in smaller commits?
+1. **Raw-WASM / `TA_TINYSCRIPT_I64_VALUE` path:** `include/tinyscript.h`
+   carries no i64 value kind. A session opens on any program; an image
+   without tinyscript's export ABI takes its arguments only as `values`,
+   and the i64 kind stays an internal constant (`src/internal.h`) that
+   `tests/embedding/wasm.c` uses.
+2. **Android Gradle consumption:** out of scope for the API change; it
+   belongs to the `p4-release` bindings work.
+3. **Sequencing:** landed on `main` in small commits: the `ta_park` fix,
+   `cancel` and value resume; host protocol v1 removed; `spec/api.xml`
+   with its schema, lint and generated tables; then the header
+   consolidated and every in-repo caller migrated.
+
+Settled while implementing: a program opens through
+`ta_tinyscript_program_open` from a fixed workspace or an allocator (the
+library sizes the block from the image, so callers have no retry loop);
+there is no one-shot invoke helper (`session_open`, `call`, `run`); every
+session names an engine; and `collect`, the CBOR slot calls,
+`read_result_cbor`, the globals calls and `resume` use the engine's
+`host_scratch` instead of a scratch argument. `compile_with` is gone: a
+compile request names an optional `compiler`.
