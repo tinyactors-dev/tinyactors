@@ -134,7 +134,7 @@ true false false true
 0</stdout></command>
   </case>
   <case id="create-realm-builtin-text">
-    <description>Another realm's built-ins convert to text as the built-ins do, from the program's code and the realm's own: String, a template, join and Function.prototype.toString name them in NativeFunction text. The expected text is Node 26's, whose vm contexts are realms.</description>
+    <description>Another realm's built-ins convert to text as the built-ins do, from the program's code and the realm's own: String, a template, join and Function.prototype.toString name them in NativeFunction text. An object of the realm converts by the realm's Object.prototype.toString even in a native that runs no guest code (JSON.rawJSON), which throws its own realm's SyntaxError. The expected text is Node 26's, whose vm contexts are realms.</description>
     <file name="text.js">import { createRealm } from "tinyscript:compiler";
 export function main() {
   const g = createRealm().global;
@@ -142,11 +142,14 @@ export function main() {
   console.log(String(g.Array), Function.prototype.toString.call(g.Map), `${g.Object}` === String(g.Object));
   console.log(report());
   console.log([g.Array, g.Promise].join(), g.Array + "");
+  const check = (f) => { try { return String(f()); } catch (error) { return (error.constructor === g[error.name] ? "realm " : "program ") + error.name; } };
+  console.log(check(() => JSON.rawJSON(g.eval("({ sku: 7 })"))), check(() => g.JSON.rawJSON(g.eval("({})"))), check(() => JSON.rawJSON(g.eval("[42]")).rawJSON));
   return 0;
 }</file>
     <command args="run text.js"><stdout>function Array() { [native code] } function Map() { [native code] } true
 function Array() { [native code] } | function get() { [native code] } | function Array() { [native code] },function Object() { [native code] }
 function Array() { [native code] },function Promise() { [native code] } function Array() { [native code] }
+program SyntaxError realm SyntaxError 42
 0</stdout></command>
   </case>
   <case id="run-global">

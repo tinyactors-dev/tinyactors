@@ -287,12 +287,23 @@ static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 *va
     return ta_primitive_replayed(state, &(ta_replayed_conversion){*value, hint, exotic_method}, value);
 }
 
+/* A guest realm's function object for a built-in conversion method, as the built-in where running it
+ * here is not observable: in the running realm, or Object.prototype's toString and valueOf, which
+ * throw nothing on an object. Any other method word as it is. */
+static uint64_t ta_conversion_native(const ta_tinyscript_executor *state, uint64_t method)
+{
+    ta_binary64 found = {.bits = method}, target = ta_realm_native_target(state, found);
+    if (target.bits == method) return method;
+    bool generic = target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_TOSTRING).bits || target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_VALUEOF).bits;
+    return generic || ta_running_native(state, found).bits == target.bits ? target.bits : method;
+}
+
 /* ToPrimitive by @@toPrimitive (exotic) or, else, OrdinaryToPrimitive, when the methods are natives. */
 static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_call call)
 {
     const ta_record *record = call.record;
     ta_primitive_hint hint = call.hint;
-    uint64_t method = call.method;
+    uint64_t method = ta_conversion_native(state, call.method);
     ta_binary64 *result = call.result;
     bool exotic = method != ta_tag_prefix(TA_VOID) && method != ta_tag_prefix(TA_NULL);
     if (exotic && method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOPRIMITIVE).bits) {
@@ -305,6 +316,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             unsigned id = ((hint == TA_HINT_STRING) != (attempt != 0)) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF;
             ta_key name = ta_native_key(id);
             if (!ta_record_lookup(state, (ta_record_key){record, &name}, &method)) continue;
+            method = ta_conversion_native(state, method);
             /* A guest method is called on a guest frame: a native conversion that skipped it would
              * answer without the object's own valueOf or toString, so it is refused instead. */
             if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
