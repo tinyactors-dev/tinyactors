@@ -150,6 +150,7 @@ uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *na
         return ta_tree_script_binding(lowering, name->index) ? ta_tree_script_environment(lowering, name->index, TA_ENV_READ) : 0;
     ta_ir *ir = &lowering->ir;
     uint32_t read = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = module->index, .type = module->type});
+    if (!module->writable) ta_ir_fix_global(ir, module->index);
     if (!module->flag) return read;
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = module->type, .body = {(uint32_t[]){
         ta_tree_module_check(ir, module, 0), read}, 2}});

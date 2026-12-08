@@ -820,6 +820,7 @@ static bool ta_ir_copyable(uint8_t kind)
     switch (kind) {
     case TA_IR_I32_CONST: case TA_IR_I64_CONST: case TA_IR_F64_CONST: case TA_IR_LOCAL_GET: case TA_IR_GLOBAL_GET:
     case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_CALL_INTRINSIC:
+    case TA_IR_SEQUENCE: /* A module binding's read: sequence(check, global.get). */
         return true;
     default:
         return false;
@@ -957,6 +958,7 @@ typedef struct {
     ta_ir_box_entry entries[TA_IR_CSE_ENTRIES];
     uint32_t count, kills[TA_IR_CSE_KILLS], killed, temporaries;
     uint32_t first_temporary; /* The first slot this pass appends: a tee of one only names its value. */
+    uint32_t fixed[TA_IR_FIXED_GLOBALS], fixed_count; /* ir->fixed less the globals the tree writes. */
     uint32_t forgets; /* How many times it forgot: a then that forgot leaves its else nothing to restore. */
     bool overflow; /* The kill log filled: an else can no longer be restored, so it forgets. */
 } ta_ir_boxes;
@@ -989,28 +991,89 @@ static uint32_t ta_ir_box_temporary(ta_ir_boxes *boxes, ta_ir_box_entry *entry)
     return entry->temporary = slot + 1;
 }
 
-/* What the expression at node costs, or 0 when it is not one to number: an operator or a box
- * (value_number) whose subtree, of at most TA_IR_CSE_NODES nodes, holds only constants, local
- * reads, tees of this pass's temporaries and non-trapping operators, and reads at least one local.
- * The cost counts its operators, a box as two (a call). */
+/* Whether node reads a fixed global: a const binding's, which this tree does not write. */
+static bool ta_ir_fixed_read(const ta_ir_boxes *boxes, uint32_t node)
+{
+    const ta_ir_node *entry = &boxes->ir->nodes[node];
+    if (entry->kind != TA_IR_GLOBAL_GET) return false;
+    for (uint32_t at = 0; at < boxes->fixed_count; ++at)
+        if (boxes->fixed[at] == entry->index) return true;
+    return false;
+}
+
+/* Whether node is the check that a module binding is initialized, module_initialized(global.get
+ * flag). The flag is set once and never cleared, so once one check of it passes, every later one
+ * does. */
+static bool ta_ir_initialized_check(const ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *entry = &ir->nodes[node];
+    return entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_MODULE_INITIALIZED && entry->first != 0 &&
+        ir->nodes[entry->first].next == 0 && ir->nodes[entry->first].kind == TA_IR_GLOBAL_GET;
+}
+
+/* The kind of the node that uses node's value: its parent's, or past a sequence it ends, the
+ * sequence's user's (a module binding's read is sequence(check, global.get)). */
+static uint8_t ta_ir_consumer(const ta_ir *ir, uint32_t node)
+{
+    uint32_t parent = ir->nodes[node].parent;
+    while (parent != 0 && ir->nodes[parent].kind == TA_IR_SEQUENCE && ir->nodes[parent].last == node) {
+        node = parent;
+        parent = ir->nodes[node].parent;
+    }
+    return parent == 0 ? TA_IR_NONE : ir->nodes[parent].kind;
+}
+
+/* Leaves the globals a tree writes out of the fixed ones: the module's start initializes them. */
+static void ta_ir_fixed_globals(ta_ir_boxes *boxes, uint32_t root)
+{
+    const ta_ir *ir = boxes->ir;
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT], depth = 0;
+    boxes->fixed_count = ir->fixed_count;
+    for (uint32_t at = 0; at < ir->fixed_count; ++at) boxes->fixed[at] = ir->fixed[at];
+    stack[depth++] = root;
+    while (depth > 0 && boxes->fixed_count != 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (entry->kind == TA_IR_GLOBAL_SET)
+            for (uint32_t at = 0; at < boxes->fixed_count; ++at)
+                if (boxes->fixed[at] == entry->index) boxes->fixed[at--] = boxes->fixed[--boxes->fixed_count];
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth == TA_IR_OPT_STACK_LIMIT) {
+                boxes->fixed_count = 0;
+                return;
+            }
+            stack[depth++] = child;
+        }
+    }
+}
+
+/* What the expression at node costs, or 0 when it is not one to number: an operator, a box
+ * (value_number) or a fixed global's read whose subtree, of at most TA_IR_CSE_NODES nodes, holds
+ * only constants, local reads, fixed globals' reads, tees of this pass's temporaries and
+ * non-trapping operators, and reads at least one local or fixed global. The cost counts its
+ * operators and reads of globals, a box as two (a call). */
 static uint32_t ta_ir_shareable(const ta_ir_boxes *boxes, uint32_t node)
 {
     const ta_ir *ir = boxes->ir;
     const ta_ir_node *top = &ir->nodes[node];
-    if (top->kind != TA_IR_UNARY && top->kind != TA_IR_BINARY &&
+    if (top->kind != TA_IR_UNARY && top->kind != TA_IR_BINARY && !ta_ir_fixed_read(boxes, node) &&
         !(top->kind == TA_IR_CALL_INTRINSIC && top->index == TA_INTRINSIC_VALUE_NUMBER)) return 0;
     uint32_t stack[TA_IR_CSE_NODES], depth = 0, seen = 0, cost = 0;
     bool reads = false;
     stack[depth++] = node;
     while (depth > 0) {
-        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        uint32_t at = stack[--depth];
+        const ta_ir_node *entry = &ir->nodes[at];
         if (++seen > TA_IR_CSE_NODES) return 0;
         if (entry->kind == TA_IR_UNARY || entry->kind == TA_IR_BINARY) {
             if (ta_ir_traps(entry->opcode)) return 0;
             cost += 1;
         } else if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER) cost += 2;
         else if (entry->kind == TA_IR_LOCAL_GET) reads = true;
-        else if (entry->kind == TA_IR_LOCAL_TEE) {
+        else if (entry->kind == TA_IR_GLOBAL_GET) {
+            if (!ta_ir_fixed_read(boxes, at)) return 0;
+            reads = true;
+            cost += 1;
+        } else if (entry->kind == TA_IR_LOCAL_TEE) {
             if (entry->index < boxes->first_temporary) return 0;
             reads = true;
         } else if (!ta_ir_is_const_kind(entry->kind)) return 0;
@@ -1094,6 +1157,17 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
         ta_ir_boxes_kill(boxes, entry->index, boxes->count);
         return;
     }
+    if (ta_ir_initialized_check(ir, node)) {
+        /* A check of a flag an earlier one checked on every path here passes: it goes. */
+        for (uint32_t at = 0; at < boxes->count; ++at) {
+            if (!boxes->entries[at].valid || !ta_ir_same_value(ir, boxes->entries[at].node, node)) continue;
+            uint32_t passed = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+            if (passed != 0) ta_ir_replace_link(ir, node, passed);
+            return;
+        }
+        if (boxes->count < TA_IR_CSE_ENTRIES) boxes->entries[boxes->count++] = (ta_ir_box_entry){.node = node, .valid = true};
+        return;
+    }
     uint8_t type = entry->type; /* Read before a temporary's tee may move the nodes. */
     /* The extend of a handle's box is matched with the box, never alone: the emitter fuses the two
      * into one instruction (pack_word). */
@@ -1104,7 +1178,7 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
     if (cost == 0) return;
     /* One operator read again costs what computing it does where its value is moved into a local
      * or returned; read as another operator's operand, the read is free. */
-    uint8_t consumer = entry->parent == 0 ? TA_IR_NONE : ir->nodes[entry->parent].kind;
+    uint8_t consumer = ta_ir_consumer(ir, node);
     bool reuse = cost > 1 || consumer == TA_IR_UNARY || consumer == TA_IR_BINARY || consumer == TA_IR_CALL_INTRINSIC;
     for (uint32_t at = 0; at < boxes->count; ++at) {
         ta_ir_box_entry *box = &boxes->entries[at];
@@ -1130,6 +1204,7 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
 {
     if (ir->failed || ir->function == NULL || root == 0) return;
     ta_ir_boxes boxes = {.ir = ir, .first_temporary = ir->function->parameter_count + ir->function->local_count};
+    ta_ir_fixed_globals(&boxes, root);
     ta_ir_cse_frame stack[TA_IR_OPT_STACK_LIMIT];
     uint32_t depth = 0;
     stack[depth++] = (ta_ir_cse_frame){.node = root, .child = ir->nodes[root].first};

@@ -7,6 +7,9 @@
 
 #include "compiler-internal.h"
 
+/* The globals a tree may treat as fixed, at most this many: more are not optimized, never wrong. */
+enum { TA_IR_FIXED_GLOBALS = 32 };
+
 /* Index 0 is no node: a link that is 0 ends a list, a child that is 0 is absent. */
 typedef struct {
     uint64_t bits; /* An i32, i64 or f64 constant. */
@@ -30,6 +33,10 @@ typedef struct {
      * arena above). ta_tree_attempt sets it; a module's steps share the start function with code
      * written around them. */
     ta_function *function;
+    /* Globals of the module's const bindings the tree reads (ta_ir_fix_global): written once, by
+     * the module's start before its flag is set, so a read after its check, or of one with no
+     * check, always gives the same value. */
+    uint32_t fixed[TA_IR_FIXED_GLOBALS], fixed_count;
     bool failed;
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;
@@ -117,6 +124,9 @@ uint32_t ta_ir_add(ta_ir *ir, ta_ir_node node);
 /* Appends child to parent's children; a 0 child is an absent optional one. */
 void ta_ir_attach(ta_ir *ir, uint32_t parent, uint32_t child);
 void ta_ir_attach_all(ta_ir *ir, uint32_t parent, ta_ir_children children);
+/* Records that global holds a module const binding's value (ir->fixed); once the table is full,
+ * the global is left out. */
+void ta_ir_fix_global(ta_ir *ir, uint32_t global);
 /* A value boxed into a tagged word by its type (ta_box_value): the box fragment it needs. */
 uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
 /* Mid-level IR optimization (src/ir-opt.c, build/ir-rewrite.inc): analysis plus spec-generated

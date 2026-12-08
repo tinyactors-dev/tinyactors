@@ -59,6 +59,26 @@ console.log(f(5, 1), f(5, 2), f(0.5, -3));
     <command args="build --target wasm-host --no-link -o host.wasm shared.ts"/>
     <command args="host.wasm"><stdout>4,8,5,10,5,15,66,2,3,true 4,8,6,20,60,246,17,18,true -0.5,-1,-3.5,-7,-3.5,-10.5,-36,-6.5,-5.5,true</stdout></command>
   </case>
+  <case id="hoisted-module-constants">
+    <description>A loop whose condition reads a module const reads it, after its check, once before the loop: its reads in the body and the back edge's check go (11 reads of globals where there were 13). A call in the const's dead zone still throws, and a module let a call in the loop changes is read again each time. From source and from an image of either target.</description>
+    <file name="hoist.js">
+const log = [];
+function sum(n) { let s = 0; for (let i = 0; i &lt; table.length; i++) s += i &lt; n ? table[i] * table.length + table[0] : 0; return s; }
+function bump() { counter++; return counter; }
+function watch(n) { let seen = 0; for (let i = 0; i &lt; n; i++) seen += counter + bump() * 0; return seen; }
+try { sum(0); log.push('zero ok'); sum(2); } catch (e) { log.push(e.constructor.name); }
+const table = [1, 2, 3, 4];
+let counter = 0;
+log.push(sum(3), sum(9), watch(3), counter);
+console.log(log.join(' '));
+    </file>
+    <command args="run hoist.js"><stdout>ReferenceError 27 44 3 3</stdout></command>
+    <command args="inspect hoist.js"><matches pattern=" global_get | global_init_get " count="11"/></command>
+    <command args="build -o hoist.wasm hoist.js"/>
+    <command args="hoist.wasm"><stdout>ReferenceError 27 44 3 3</stdout></command>
+    <command args="build --target wasm-host --no-link -o host.wasm hoist.js"/>
+    <command args="host.wasm"><stdout>ReferenceError 27 44 3 3</stdout></command>
+  </case>
   <case id="max-memory">
     <description>A compile that runs out of its workspace or image buffer compiles again with it doubled, up to --max-memory (bytes, or K, M or G) or the machine's memory.</description>
     <command args="run --max-memory 64M tests/conversions.js"><stdout>0</stdout></command>

@@ -427,6 +427,7 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
 static uint32_t ta_tree_module_read(ta_ir *ir, const ta_module_binding *binding, uint32_t site)
 {
     uint32_t read = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = binding->type});
+    if (!binding->writable) ta_ir_fix_global(ir, binding->index);
     if (!binding->flag) return read;
     uint32_t flag = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->flag - 1, .type = TA_BOOLEAN});
     uint32_t check = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MODULE_INITIALIZED,

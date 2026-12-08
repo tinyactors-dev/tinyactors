@@ -9,6 +9,13 @@ void ta_ir_begin(ta_ir *ir, ta_arena *arena)
     *ir = (ta_ir){.arena = arena, .saved = arena->capacity, .top = arena->capacity, .result = TA_VOID};
 }
 
+void ta_ir_fix_global(ta_ir *ir, uint32_t global)
+{
+    for (uint32_t at = 0; at < ir->fixed_count; ++at)
+        if (ir->fixed[at] == global) return;
+    if (ir->fixed_count < TA_IR_FIXED_GLOBALS) ir->fixed[ir->fixed_count++] = global;
+}
+
 void ta_ir_end(ta_ir *ir)
 {
     /* Every block the array took lies between the top it left and the top before it began. */
