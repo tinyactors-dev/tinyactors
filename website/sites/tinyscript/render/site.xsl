@@ -1696,8 +1696,35 @@ node protocol/harness.mjs --side=engine \
           </div>
         </section>
       </xsl:when>
+      <xsl:when test="@id = 'fit'">
+        <section id="{@id}" class="section home-section zine-band zine-band--vellum zine-fit" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <header class="section__head zine-fit__head">
+              <h2 id="{@id}-heading">
+                <a class="section__anchor" href="#{@id}">
+                  <xsl:apply-templates select="s:heading/node()"/>
+                </a>
+              </h2>
+            </header>
+            <div class="zine-fit__grid">
+              <div class="zine-fit__col zine-fit__col--yes">
+                <h3 class="zine-fit__colhead">
+                  <xsl:apply-templates select="s:p[1]/node()"/>
+                </h3>
+                <xsl:apply-templates select="s:list[1]"/>
+              </div>
+              <div class="zine-fit__col zine-fit__col--no">
+                <h3 class="zine-fit__colhead">
+                  <xsl:apply-templates select="s:p[2]/node()"/>
+                </h3>
+                <xsl:apply-templates select="s:list[2]"/>
+              </div>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
       <xsl:when test="exists(s:comparison)">
-        <section id="{@id}" class="section home-section home-section--split home-section--chart zine-band {if (@id = 'wasm-aot') then 'zine-band--vellum' else 'zine-band--sand'}" aria-labelledby="{@id}-heading">
+        <section id="{@id}" class="section home-section home-section--split home-section--chart zine-band {if (@id = 'wasm-aot') then 'zine-band--sand' else 'zine-band--vellum'}" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <div class="home-split">
               <div class="home-split__copy">
@@ -1760,7 +1787,7 @@ node protocol/harness.mjs --side=engine \
         </section>
       </xsl:when>
       <xsl:when test="exists(s:claims | s:progress)">
-        <section id="{@id}" class="section home-section home-section--split {if (@id = 'fuel') then 'home-section--flip zine-band--vellum' else if (@id = 'typescript') then 'zine-band--vellum' else 'zine-band--sand'} zine-band" aria-labelledby="{@id}-heading">
+        <section id="{@id}" class="section home-section home-section--split {if (@id = 'fuel') then 'home-section--flip zine-band--sand' else 'zine-band--vellum'} zine-band" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <div class="home-split">
               <div class="home-split__copy">

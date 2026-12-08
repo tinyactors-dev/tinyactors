@@ -2641,6 +2641,87 @@ main:has(ta-playground) #run .section__body > .prose {
   justify-content: flex-end;
 }
 
+/* Two-column runtime-profile decision matrix (#fit) */
+.zine-fit__head {
+  margin-bottom: clamp(1.5rem, 3vw, 2.25rem);
+}
+.zine-fit__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.25rem, 2.8vw, 2rem);
+  align-items: stretch;
+}
+.zine-fit__col {
+  background: #ffffff;
+  border: 1.5px solid rgba(18, 13, 9, 0.22);
+  border-radius: 3px;
+  padding: clamp(1.35rem, 2.8vw, 2rem);
+  display: grid;
+  gap: 1.1rem;
+  align-content: start;
+}
+.zine-fit__col--yes {
+  border-top: 4px solid #194d3d;
+}
+.zine-fit__col--no {
+  background: #f6efe2;
+  border-top: 4px solid #94650f;
+}
+.zine-fit__colhead {
+  margin: 0;
+  padding-bottom: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 1.9vw, 1.5rem);
+  font-weight: 600;
+  color: #120d09;
+}
+.zine-fit__col--yes .zine-fit__colhead {
+  color: #194d3d;
+}
+.zine-fit__col .items {
+  margin: 0;
+  display: grid;
+  gap: 0;
+}
+.zine-fit__col .items--terms li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.28rem;
+  padding: 0.95rem 0 0.95rem 1.35rem;
+  position: relative;
+}
+.zine-fit__col .items--terms li:last-child {
+  padding-bottom: 0;
+}
+.zine-fit__col .items--terms li::before {
+  position: absolute;
+  left: 0;
+  top: 0.96rem;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+.zine-fit__col--yes .items--terms li::before {
+  content: "+";
+  color: #194d3d;
+}
+.zine-fit__col--no .items--terms li::before {
+  content: "→";
+  color: #94650f;
+}
+.zine-fit__col .items__term {
+  font-family: var(--font-sans);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #120d09;
+}
+.zine-fit__col .items__text {
+  font-size: 0.92rem;
+  line-height: 1.52;
+  color: #3a342e;
+}
+
 /* Deep Umber Conformance Monument */
 .zine-conf-head {
   display: grid;
@@ -2913,9 +2994,39 @@ main:has(ta-playground) #run .section__body > .prose {
   border-left-color: #5fae8f;
 }
 
+[data-theme="dark"] .zine-fit__col {
+  background: #120d09;
+  border-color: rgba(241, 230, 210, 0.18);
+}
+[data-theme="dark"] .zine-fit__col--yes {
+  border-top-color: #5fae8f;
+}
+[data-theme="dark"] .zine-fit__col--no {
+  background: #1a130e;
+  border-top-color: #d8a64e;
+}
+[data-theme="dark"] .zine-fit__colhead {
+  color: #faf6ee;
+  border-bottom-color: rgba(241, 230, 210, 0.14);
+}
+[data-theme="dark"] .zine-fit__col--yes .zine-fit__colhead,
+[data-theme="dark"] .zine-fit__col--yes .items--terms li::before {
+  color: #5fae8f;
+}
+[data-theme="dark"] .zine-fit__col--no .items--terms li::before {
+  color: #d8a64e;
+}
+[data-theme="dark"] .zine-fit__col .items__term {
+  color: #faf6ee;
+}
+[data-theme="dark"] .zine-fit__col .items__text {
+  color: #cbbba2;
+}
+
 /* Responsive layout + keep floating ant button out of content */
 @media (max-width: 960px) {
   .zine-hero__grid,
+  .zine-fit__grid,
   .zine-conf-head,
   .zine-closing-band__inner {
     grid-template-columns: minmax(0, 1fr);

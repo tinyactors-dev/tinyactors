@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
   <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
   <description>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
@@ -18,6 +19,51 @@
       <description>An interactive hot-seat chess match running unmodified XState v6, hono/jsx, and Valibot inside a live sandboxed tinyscript session in your browser, with per-move latency, fuel spent, live heap after garbage collection, and CBOR effect frames.</description>
     </playground>
   </section>
+  <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="fit" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
+    <s:heading>When tinyscript fits, and when it does not</s:heading>
+    <s:p>tinyscript is right for you when:</s:p>
+    <s:list>
+      <s:item>
+        <s:term>Thousands of idle sessions share one process</s:term>
+        <s:text>One 37 KB prepared image serves ~1 KB parked sessions in caller buffers, with pure-CBOR hibernation and zero pinned C stacks.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Guest code is untrusted and must stay bounded</s:term>
+        <s:text>Scripts own zero OS access, every I/O call crosses a typed CBOR effect buffer, and fuel stops infinite loops or ReDoS deterministically.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Your platform forbids a JIT or 30 MB of ICU</s:term>
+        <s:text>Zero-JIT C11 runs on iOS and locked-down servers, with 99.9% strict test262 and host-supplied Temporal and Intl.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>You want TypeScript compiled ahead of time to WASM</s:term>
+        <s:text>Single-module <s:code>--target wasm-host</s:code> output runs on Node.js, Wasmtime, or browsers with zero WASI, up to 3.1× faster than quickjs-wasi.</s:text>
+      </s:item>
+    </s:list>
+    <s:p>Use another runtime instead when:</s:p>
+    <s:list>
+      <s:item>
+        <s:term>Use V8 isolates for peak JIT throughput</s:term>
+        <s:text>Long-running CPU-heavy trusted code wins with a 4-tier JIT when megabytes per isolate and writable executable memory are acceptable. <s:link to="compare-isolates">Compare V8 isolates</s:link>.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Use QuickJS-ng for a few simple C scripts</s:term>
+        <s:text>If you only embed a handful of synchronous contexts and do not need fuel parking, ~1 KB hibernation, or Temporal and Intl, QuickJS-ng is mature and tiny.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Use quickjs-wasi for an existing WASI drop-in</s:term>
+        <s:text>Pick it when you already wrap QuickJS inside WASI in Node.js and do not need Temporal, Intl, or native C11 speed. <s:link to="compare-quickjs-wasi">Compare quickjs-wasi</s:link>.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Use Duktape for 8- or 16-bit microcontrollers</s:term>
+        <s:text>Bare-metal C89 targets with kilobytes of flash fit ES5.1 better than full ES2025. <s:link to="compare-duktape">Compare Duktape</s:link>.</s:text>
+      </s:item>
+      <s:item>
+        <s:term>Use scriptc or AssemblyScript for static numeric compute</s:term>
+        <s:text>Trusted, ahead-of-time typed kernels that never need dynamic <s:code>eval</s:code> or unmodified npm packages compile directly to native or raw WASM. <s:link to="compare-scriptc">Compare scriptc</s:link>.</s:text>
+      </s:item>
+    </s:list>
+  </s:section>
   <section id="wasm-aot" answers="embedder.standard platform.per-request">
     <heading>Real npm libraries, native or WebAssembly</heading>
     <p>Unmodified React 19.3.1 SSR, Zod v4, Valibot, Preact 11 SSR, Marked, Hono JSX, XState v6, Semver, jsdiff, YAML, and Acorn compile and match Node.js V8 byte for byte.</p>
@@ -31,7 +77,18 @@ tinyscript checkout.wasm   # or Node.js / Wasmtime</code>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in ms on unmodified npm packages at <code>0882661e</code> (shorter is faster). React 19.3.1 SSR (10.1 ms native, 18.6 ms wasm-host on 20 order tables) also matches Node.js V8; quickjs-wasi lacked <code>TextEncoder</code> or <code>console</code> on React 19, Hono JSX, XState v6, and Acorn.</caption>
     </comparison>
-    <claims><claim><statement>One file, dynamic compile optional</statement><p><code>tinyscript build --target wasm-host</code> links your code with <code>tinyscript-runtime.wasm</code> (supporting runtime <code>compile</code>, <code>eval</code>, and <code>ShadowRealm</code>, as in <code>order-pricing.ts</code>) or compiler-free <code>tinyscript-runtime-core.wasm</code>, which refuses dynamic compilation cleanly.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/tests/wasm-host/dynamic/order-pricing.ts">tinyscript, <code>tests/wasm-host/dynamic/order-pricing.ts</code></source></claim><claim><statement>99% Node.js WASM parity</statement><p>On Node.js, <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> (<metric src="../../data/parity.xml" row="test262-parity" as="percent"/>) passing test262 programs match native output while generators and async functions suspend on the bundled runtime loop.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source></claim></claims>
+    <claims>
+      <claim>
+        <statement>One file, dynamic compile optional</statement>
+        <p><code>tinyscript build --target wasm-host</code> links your code with <code>tinyscript-runtime.wasm</code> (supporting runtime <code>compile</code>, <code>eval</code>, and <code>ShadowRealm</code>, as in <code>order-pricing.ts</code>) or compiler-free <code>tinyscript-runtime-core.wasm</code>, which refuses dynamic compilation cleanly.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/tests/wasm-host/dynamic/order-pricing.ts">tinyscript, <code>tests/wasm-host/dynamic/order-pricing.ts</code></source>
+      </claim>
+      <claim>
+        <statement>99% Node.js WASM parity</statement>
+        <p>On Node.js, <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> (<metric src="../../data/parity.xml" row="test262-parity" as="percent"/>) passing test262 programs match native output while generators and async functions suspend on the bundled runtime loop.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source>
+      </claim>
+    </claims>
   </section>
   <section id="effects" answers="embedder.no-io agent-builder.sandbox platform.tenants">
     <heading>Safe by construction, not by blocklist</heading>
