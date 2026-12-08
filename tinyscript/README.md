@@ -614,11 +614,11 @@ the plan, so update both in one commit):
 | p4-shared-memory | done (b9285761) | SharedArrayBuffer, Atomics and test262's $262.agent |
 | p5-wide-intrinsics | done (fc252296a2f3) | Widen intrinsic ids from uint8_t (256 full) to uint16_t |
 | p5-bc-builtins-core | done (6216807f2f597601be140590c66c0b9f96361580) | Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot |
-| p5-bc-proxy | doing | Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode |
-| p5-bc-arrays | doing | Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode |
-| p5-bc-regexp-json | doing | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
-| p5-bc-promises-web | doing | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
-| p5-bc-cleanup | todo | Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification |
+| p5-bc-proxy | done (cf28a9f4bd1921ed73e7dcf3fdd54dea2885fa25) | Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode |
+| p5-bc-arrays | done (872d3fc7ef66dec93df14eb364c0264bb45b5368) | Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode |
+| p5-bc-regexp-json | done (f813b328a82d61140c1deaa95ed4c6e99b8abdd2) | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
+| p5-bc-promises-web | done (d7f568e55c5697ef701f83c24b8bb3854483c75b) | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
+| p5-bc-cleanup | doing | Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
 writes `spec/tiers.xml`: each feature's and member's share of files, the
