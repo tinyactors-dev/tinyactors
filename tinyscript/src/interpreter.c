@@ -2779,14 +2779,18 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
  * static name or well-known symbol), answered by the lookup the general path makes for a record,
  * ta_record_lookup, without its operand stack; then the caches are filled as after that path: a
  * named field read (TA_BC_VALUE_READ_FIELD, its name a string) as ta_read_field fills them. False
- * when the general path must answer: an accessor, a raw getter, a typed array's numeric key. */
+ * when the general path must answer: an accessor, a raw getter, a typed array's numeric key. A
+ * symbol of a handle is ta_bc_symbol_read's. */
+static __attribute__((noinline)) bool ta_bc_symbol_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read);
+
 static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
 {
     const ta_record *record = ta_record_at(invocation, (double)(uint32_t)read->first.bits);
     /* A shaped record's layout lists every own key, so an inherited read cached for its layout, its
      * prototype and the name answers before the key is made: the name is none of its own. */
     if (record != NULL && record->field_count == TA_RECORD_SHAPED && record->indices == TA_INDICES_NONE &&
-        ta_tag_kind(record->prototype.bits) == TA_RECORD && (uint32_t)record->prototype.bits != 0) {
+        ta_tag_kind(record->prototype.bits) == TA_RECORD && (uint32_t)record->prototype.bits != 0 &&
+        ((int32_t)read->second.bits < 0 || ta_tag_kind(read->second.bits) == TA_STRING)) { /* A handle's symbol shares no entry. */
         uint32_t layout = record->compact.shape->identity, parent = (uint32_t)record->prototype.bits;
         int32_t name = (int32_t)read->second.bits;
         const ta_inherited_read *inherited =
@@ -2807,8 +2811,10 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
      * symbol's name (-64 to -1) is no static string's, so it is cached as a name is. */
     int32_t name = (int32_t)read->second.bits;
     bool cacheable = key.type == TA_STRING || (key.type == TA_SYMBOL && name < 0 && name >= -64);
+    if (__builtin_expect(!cacheable && key.type == TA_SYMBOL, 0)) return ta_bc_symbol_read(invocation, read); /* A handle's. */
     uint32_t parent = (uint32_t)record->prototype.bits, layout = UINT32_MAX;
     const uint64_t *own = NULL; /* The record's own field of the name, when it is found here. */
+    uint64_t table_value;
     bool shaped = record->field_count == TA_RECORD_SHAPED;
     if (shaped) {
         uint32_t slot = ta_shape_find(record->compact.shape, &key);
@@ -2818,6 +2824,10 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         for (uint32_t i = 0; i < record->field_count; ++i)
             if (ta_same_property(&ta_record_pairs(record)[i].key, &key)) own = &ta_record_pairs(record)[i].value;
         if (!own) layout = 0;
+    } else if (ta_map_get(record->table, &key, &table_value)) {
+        own = &table_value;
+    } else {
+        layout = 0; /* A table of fields lacks the name too: its chain answers as a small record's. */
     }
     if (record->indices != TA_INDICES_NONE || !cacheable || ta_tag_kind(record->prototype.bits) != TA_RECORD || parent == 0)
         layout = UINT32_MAX;
@@ -2855,12 +2865,39 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
     return true;
 }
 
+/* A record's field named by a symbol of a handle (Symbol.for's, Symbol()'s; read's second): its own
+ * or inherited data field, as ta_bc_record_read finds a name's, uncached. False for the general
+ * path: a private name (a TypeError when the record lacks it), an accessor or a Proxy's chain. */
+static __attribute__((noinline)) bool ta_bc_symbol_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
+{
+    const ta_record *record = ta_record_at(invocation, (double)(uint32_t)read->first.bits);
+    ta_key key;
+    if (record == NULL || ta_private_symbol(invocation, read->second) || !ta_property_key(invocation, read->second, &key))
+        return false;
+    uint64_t value = ta_tag_prefix(TA_VOID);
+    bool found = ta_record_lookup(invocation, (ta_record_key){record, &key}, &value);
+    if ((!found && __builtin_expect(invocation->hot.has_proxies, 0)) || ta_tag_kind(value) == TA_ACCESSOR ||
+        value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
+    read->result.bits = value;
+    return true;
+}
+
 /* HasProperty of an ordinary record (the in operator) for a string or symbol key, by the lookup a
  * record read makes: 1 or 0, or -1 for the general path. That path answers while any Proxy exists
- * (a chain may reach its has trap), and for a record with exotic indices or a global's bindings. */
+ * (a chain may reach its has trap), and for a record with exotic indices or a global's bindings.
+ * An array answers 1 for its own element at an integer index (k in O, as the Array methods ask for
+ * each index), whatever its chain holds; any other key of an array takes the general path. */
 static __attribute__((noinline)) int ta_bc_record_has(ta_tinyscript_executor *invocation, ta_binary64 receiver, ta_binary64 key_value)
 {
     uint8_t kind = ta_tag_kind(key_value.bits);
+    if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
+        const ta_array *array = kind == TA_NUMBER ? ta_array_at(invocation, (double)(uint32_t)receiver.bits) : NULL;
+        double d = key_value.number;
+        if (array == NULL || !(d >= 0 && d < (double)array->elements.used)) return -1;
+        uint32_t index = (uint32_t)d;
+        return (double)index == d && (array->elements.dense ? index < array->elements.size :
+            (array->elements.entries[index].key.type == TA_NUMBER && array->elements.entries[index].key.value == d)) ? 1 : -1;
+    }
     if ((kind != TA_STRING && kind != TA_SYMBOL) || invocation->hot.has_proxies) return -1;
     const ta_record *record = ta_record_at(invocation, (double)(uint32_t)receiver.bits);
     ta_key key;
@@ -4808,7 +4845,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     }
                 }
                 if (rkind == TA_RECORD && (kkind == TA_STRING ? ta_bc_static_string((int32_t)key.bits)
-                                                              : kkind == TA_SYMBOL && (int32_t)key.bits < 0 && (int32_t)key.bits >= -64)) {
+                                                              : kkind == TA_SYMBOL && (int32_t)key.bits >= -64)) {
                     ta_bc_cache_outcome read = {.opcode = TA_BC_PROPERTY_READ, .first = receiver, .second = key};
                     if (ta_bc_record_read(invocation, &read)) {
                         locals[ip->dst] = read.result;
@@ -4952,7 +4989,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         }
                     }
                 }
-                if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                if (ta_tag_kind(receiver.bits) == TA_RECORD || ta_tag_kind(receiver.bits) == TA_ARRAY) {
                     int has = ta_bc_record_has(invocation, receiver, key);
                     if (has >= 0) {
                         locals[ip->dst].number = has;
