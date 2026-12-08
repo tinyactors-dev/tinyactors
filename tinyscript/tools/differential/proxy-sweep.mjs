@@ -110,6 +110,10 @@ export const REGIMES = [['cold', 1], ['warm', 50]];
 const LISTS = [TARGETS, TRAPS, SHAPES, PLACES, DEEDS, REGIMES];
 export const size = () => productSize(LISTS);
 
+// V1: EnumerateObjectProperties (ECMA-262 14.7.5.9) leaves when for-in reads the prototype to the
+// implementation: V8 calls getPrototypeOf before it tests the first key, Tinyscript after the last.
+// A for-in's log prints its getPrototypeOf entries apart, after " | "; every other trap keeps its
+// order and its count, so a key's getOwnPropertyDescriptor called twice still shows.
 export function make(index) {
     const [[target, targetCode], trap, [shape, handler], [place, setup, expression], [deed, deedCode], [regime, times]] = productAt(LISTS, index);
     const act = expression === null
@@ -130,7 +134,7 @@ for (let i = 0; i < ${times}; i++) {
   log.length = 0;
   try { result = ${act}; } catch (e) { result = "ERR:" + (e && e.name); }
 }
-print(log.join(","));
+print(${deed === 'for-in' ? 'log.filter((e) => !e.includes("getPrototypeOf")).join(",") + " | " + log.filter((e) => e.includes("getPrototypeOf")).join(",")' : 'log.join(",")'});
 print(result);`;
     return {
         id: `proxy:${index}`, suite: 'proxy', lang: 'js', code,

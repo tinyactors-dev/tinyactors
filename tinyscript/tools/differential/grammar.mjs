@@ -219,3 +219,20 @@ export function make(index, seed) {
         tags: { fragments: names.join('+') },
     };
 }
+
+// Exponentiation is implementation-approximated (ECMA-262 6.1.6.1.3, Number::exponentiate): an
+// engine may answer either neighbour of the exact power. The arithmetic fragment's "**" checkpoint
+// ("**" result comparison imul sum) is the one line compared with a tolerance: its result within one
+// unit in the last place of the oracle's, every other token exactly. V8 rounds 7 ** 255 and
+// 2 ** -2.25 correctly, Tinyscript's fdlibm pow one ulp off.
+const f64 = new Float64Array(1), u64 = new BigUint64Array(f64.buffer);
+const ordered = (x) => { f64[0] = x; const bits = u64[0]; return bits >> 63n ? -(bits & 0x7fffffffffffffffn) : bits; };
+export function same(expected, actual) {
+    if (!expected.startsWith('"**" ') || !actual.startsWith('"**" ')) return false;
+    const [, want, ...wantRest] = expected.split(' '), [, got, ...gotRest] = actual.split(' ');
+    if (wantRest.join(' ') !== gotRest.join(' ')) return false;
+    const x = Number(want), y = Number(got);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || want === '-0' || got === '-0') return false;
+    const ulps = ordered(x) - ordered(y);
+    return ulps === 1n || ulps === -1n;
+}

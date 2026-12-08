@@ -110,12 +110,45 @@ export const CALLS = [
 const LISTS = [VALUES, CALLS];
 export const size = () => productSize(LISTS);
 
+// What ECMA-262 leaves to the implementation, compared only as far as it is defined:
+// - V3: Date.parse of a string in neither of its formats (21.4.3.2: "implementation-specific
+//   heuristics"), here String([3, 1, 2]) and String(new Uint8Array([1, 2, 250])), which V8 reads
+//   as dates: only that the time value is a number.
+// - V4: an Error's own "stack", which no edition of ECMA-262 defines: left out of its own keys.
+// - F5: btoa of a Date's text, whose time zone name is implementation-defined (21.4.4.41.3): decoded
+//   again, so normalizeOracle can drop the name.
+const DEFINED_AS_FAR_AS = {
+    'array Date': 'typeof new Date(V).getTime()',
+    'typed-array Date': 'typeof new Date(V).getTime()',
+    'error Reflect.ownKeys': 'Reflect.ownKeys(V).filter((k) => k !== "stack")',
+    'date btoa': 'atob(btoa(V))',
+};
+
 export function make(index) {
     const [[value, valueCode], [call, callCode]] = productAt(LISTS, index);
+    const expression = DEFINED_AS_FAR_AS[`${value} ${call}`] ?? callCode;
     // An await in the call is a top-level await inside the case's try, so cases keep their order.
-    const code = `const value = ${valueCode};\nprint(${callCode.replaceAll('V', 'value')});`;
+    const code = `const value = ${valueCode};\nprint(${expression.replaceAll('V', 'value')});`;
     return {
         id: `builtins:${index}`, suite: 'builtins', lang: 'js', code,
         tags: { value, call },
     };
 }
+
+// TimeZoneString's name (ECMA-262 21.4.4.41.3) is implementation-defined and may be empty: Node.js
+// writes "GMT+0000 (Coordinated Universal Time)", Tinyscript, which keeps no zone names, "GMT+0000".
+// The name after an offset is dropped from the oracle's line, as text and percent-encoded; the offset
+// stays compared.
+export function normalizeOracle(line) {
+    return line.replace(/(GMT(?:[+-]|%2B)\d{4})(?: |%20)\((?:[^()%]|%20)*\)/g, '$1');
+}
+
+// Globals this oracle may lack: their cases would compare a ReferenceError of the oracle's.
+export const oracleDefects = [
+    ['disposable-stack', 'DisposableStack'],
+    ['duration', 'Temporal'],
+].map(([value, global]) => ({
+    probe: `typeof ${global} === "undefined"`,
+    applies: (c) => c.tags.value === value,
+    why: `has no ${global}`,
+}));

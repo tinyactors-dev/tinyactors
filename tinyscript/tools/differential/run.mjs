@@ -3,10 +3,11 @@
 // case whose output differs, with its program and both outputs. Every case is a function of the
 // seed and its index, so a divergence is reproduced by --seed S --repro ID.
 //
-//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|all] [--seed N]
+//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|grammar-js|grammar-ts|all] [--seed N]
 //        [--count N] [--full] [--build DIR] [--wasm-host] [--jobs N] [--filter REGEX]
 //        [--repro ID] [--batch N] [--json FILE] [--show N]
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -61,11 +62,13 @@ function select() {
     const filter = options.filter ? new RegExp(options.filter) : null;
     const cases = [];
     for (const name of names) {
-        const suite = SUITES[name];
-        if (!suite) throw new Error(`--suite: no suite ${name} (proxy, mutations, builtins, grammar, all)`);
-        const count = names.length === 1 ? total : Math.round(total * SHARE[name]);
+        // grammar-js and grammar-ts are the grammar suite's cases of one language.
+        const suite = SUITES[name] ?? (/^grammar-(js|ts)$/.test(name) ? SUITES.grammar : null);
+        if (!suite) throw new Error(`--suite: no suite ${name} (proxy, mutations, builtins, grammar, grammar-js, grammar-ts, all)`);
+        const count = names.length === 1 ? total : Math.round(total * (SHARE[name] ?? SHARE.grammar / 2));
         // The filter sees 'proxy:12 proxy target=array trap=get ...', as the report prints a case.
-        const matches = (c) => !filter || filter.test(`${c.id} ${c.suite} ${Object.entries(c.tags).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+        const matches = (c) => (!SUITES[name] ? c.suite === name : true) &&
+            (!filter || filter.test(`${c.id} ${c.suite} ${Object.entries(c.tags).map(([k, v]) => `${k}=${v}`).join(' ')}`));
         const size = suite.size();
         if (Number.isFinite(size)) {
             // A filter narrows the product first, so the sample is spread over the matching cases.
@@ -81,7 +84,21 @@ function select() {
     return cases;
 }
 
-const cases = select();
+// The oracle's known defects (each suite's oracleDefects): a probe, run once on this Node.js, says
+// whether this oracle has the defect; the cases a present defect applies to are skipped and counted,
+// never compared, so the tester reports no false divergence and skips nothing once Node.js is fixed.
+const suiteOf = (c) => SUITES[c.id.split(':')[0]];
+const defects = Object.values(SUITES).flatMap((suite) => suite.oracleDefects ?? []);
+const probed = defects.length ? JSON.parse(execFileSync(process.execPath,
+    ['--no-warnings', '-e', `console.log(JSON.stringify([${defects.map((d) => `(() => { try { return !!(${d.probe}); } catch { return false; } })()`).join(', ')}]))`],
+    { encoding: 'utf8' })) : [];
+const present = defects.filter((_, i) => probed[i]);
+const skipped = new Map(); // reason -> count
+const cases = select().filter((c) => {
+    const defect = present.find((d) => d.applies(c));
+    if (defect) skipped.set(defect.why, (skipped.get(defect.why) ?? 0) + 1);
+    return !defect;
+});
 const list = (await import('./harness.mjs')).engines({
     tinyscript, node: process.execPath, scratch: join(build, 'differential'),
     runtime: options['wasm-host'] ? { wasm: join(build, 'tinyscript-runtime.wasm'), runner: join(ROOT, 'tests/wasm-host/run.mjs') } : null,
@@ -104,11 +121,14 @@ const divergences = [];
 for (const r of results) {
     const row = (counts[r.case.suite] ??= { cases: 0, passed: 0, diverged: 0 });
     row.cases++;
-    const expected = r.outputs.node ?? [];
+    // A suite may normalize what ECMA-262 leaves to the implementation in the oracle's lines, and
+    // compare a line with a tolerance it documents (suite.normalizeOracle, suite.same).
+    const suite = suiteOf(r.case);
+    const expected = (r.outputs.node ?? []).map((line) => suite.normalizeOracle ? suite.normalizeOracle(line) : line);
     let same = true;
     for (const engine of Object.keys(list).filter((e) => e !== 'node')) {
         const actual = r.outputs[engine] ?? [];
-        const difference = firstDifference(expected, actual);
+        const difference = firstDifference(expected, actual, suite.same);
         if (difference) {
             same = false;
             divergences.push({ id: r.case.id, suite: r.case.suite, engine, tags: r.case.tags, difference, expected, actual, case: r.case });
@@ -137,12 +157,13 @@ console.log(`\ndiff-test: seed ${seed}, ${cases.length} cases, ${((Date.now() - 
 for (const [suite, row] of Object.entries(counts)) {
     console.log(`  ${suite.padEnd(11)} ${String(row.cases).padStart(5)} cases ${String(row.passed).padStart(5)} passed ${String(row.diverged).padStart(5)} diverged`);
 }
+for (const [why, count] of skipped) console.log(`  skipped ${count} case(s): this Node.js ${process.version} ${why}`);
 if (divergences.length && !options.repro) console.log(`reproduce one: --seed ${seed} --repro ${divergences[0].id}`);
 
 if (options.json) {
     mkdirSync(dirname(resolve(options.json)), { recursive: true });
     writeFileSync(options.json, JSON.stringify({
-        seed, counts,
+        seed, counts, skipped: Object.fromEntries(skipped),
         divergences: divergences.map(({ case: c, ...d }) => ({ ...d, code: c.code, lang: c.lang })),
     }, null, 1));
 }

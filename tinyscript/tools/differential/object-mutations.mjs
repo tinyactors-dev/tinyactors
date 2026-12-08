@@ -82,7 +82,12 @@ try {
   if (${mutation === 'array-proto-accessor' ? 'true' : 'false'}) delete (Array.prototype${t(' as any')})[0];
 }
 print(trace.join(" "));
-print(sum, Object.keys(o).join(","), Object.isFrozen(o), Object.isSealed(o), Object.isExtensible(o));
+// TestIntegrityLevel (ECMA-262 7.3.16) from the descriptors, then whether isFrozen and isSealed agree with it.
+const descriptors = Reflect.ownKeys(o).map((k) => Reflect.getOwnPropertyDescriptor(o, k)${t('!')});
+const sealed = !Object.isExtensible(o) && descriptors.every((d) => !d.configurable);
+const frozen = sealed && descriptors.every((d) => !("value" in d) || !d.writable);
+print(sum, Object.keys(o).join(","), frozen, sealed, Object.isExtensible(o));
+print(Object.isFrozen(o) === frozen && Object.isSealed(o) === sealed ? "integrity agrees with descriptors" : "integrity disagrees with descriptors");
 print(o);
 print(typeof (o${t(' as any')}).m === "function" ? (o${t(' as any')}).m() : "no m");`;
     return {
@@ -90,3 +95,24 @@ print(typeof (o${t(' as any')}).m === "function" ? (o${t(' as any')}).m() : "no 
         tags: { holder, integrity, mutation, lang },
     };
 }
+
+// V8's Object.isSealed contradicts its own descriptors for a non-extensible typed array, whose elements
+// are configurable (V2). Only the oracle saying "disagrees" where the engine says "agrees" is
+// accepted: the engine's line is then ECMA-262's.
+export function same(expected, actual) {
+    return expected === '"integrity disagrees with descriptors"' && actual === '"integrity agrees with descriptors"';
+}
+
+// Object.seal of a typed array with elements must throw (its elements cannot become non-configurable,
+// 10.4.5.3); Node.js 22 seals it, so the whole trace after differs.
+export const oracleDefects = [{
+    probe: '(() => { try { Object.seal(new Int32Array(1)); return true; } catch { return false; } })()',
+    applies: (c) => c.tags.holder === 'int32array' && c.tags.integrity === 'seal',
+    why: 'seals a typed array with elements, which ECMA-262 makes a TypeError (10.4.5.3)',
+}, {
+    // Making one element of a sealed array read-only makes V8 report its other elements configurable
+    // again, so the descriptors, Object.keys's line and isSealed all differ from ECMA-262's.
+    probe: '(() => { const a = [1, 2]; Object.seal(a); Object.defineProperty(a, 1, { writable: false }); return Reflect.getOwnPropertyDescriptor(a, 0).configurable; })()',
+    applies: (c) => c.tags.holder === 'array' && c.tags.integrity === 'seal' && c.tags.mutation === 'read-only',
+    why: 'makes the other elements of a sealed array configurable when one is made read-only',
+}];

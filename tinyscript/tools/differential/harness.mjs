@@ -178,10 +178,13 @@ async function runGroup(name, run, group, results) {
 }
 
 // The first line where two outputs differ: [index, expected, actual], or null when they agree.
-export function firstDifference(expected, actual) {
+// same(expected, actual), when given, decides lines that are not identical (a suite's tolerance).
+export function firstDifference(expected, actual, same) {
     const n = Math.max(expected.length, actual.length);
     for (let i = 0; i < n; i++) {
-        if (expected[i] !== actual[i]) return [i, expected[i] ?? '<no line>', actual[i] ?? '<no line>'];
+        if (expected[i] === actual[i]) continue;
+        if (!(same && expected[i] !== undefined && actual[i] !== undefined && same(expected[i], actual[i])))
+            return [i, expected[i] ?? '<no line>', actual[i] ?? '<no line>'];
     }
     return null;
 }
