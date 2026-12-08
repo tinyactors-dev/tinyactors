@@ -1982,3 +1982,80 @@ bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call)
         default: return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     }
 }
+
+/* The text with each match replaced (RegExp.prototype[@@replace]'s steps 15 and 16): parts holds a
+ * position, a matched length and a replacement per match; a match that starts before the end of the
+ * previous one is skipped. */
+static bool ta_regexp_compose(ta_tinyscript_executor *state, ta_binary64 text, ta_binary64 parts)
+{
+    const ta_array *list = ta_tag_kind(parts.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(parts)) : NULL;
+    ta_string_view input, replacement;
+    if (!list || ta_tag_kind(text.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(text), &input))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t length = input.units.length / 2, next = 0;
+    ta_json_output out = {.arena = ta_heap_arena(state)};
+    for (uint32_t i = 0; i + 2 < list->length; i += 3) {
+        ta_binary64 position = {.bits = ta_array_element(state, list, i)}, matched = {.bits = ta_array_element(state, list, i + 1)};
+        ta_binary64 piece = {.bits = ta_array_element(state, list, i + 2)};
+        if (ta_tag_kind(piece.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(piece), &replacement) ||
+            !ta_string_view_at(state, ta_unpack_scalar(text), &input)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        double at = position.number;
+        size_t first = !(at > 0) ? 0 : at > (double)length ? length : (size_t)at;
+        if (first < next) continue;
+        if (!ta_json_units(&out, (ta_bytes){input.units.data + 2 * next, 2 * (first - next)}) || !ta_json_units(&out, replacement.units))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        double width = matched.number;
+        next = width > (double)(length - first) ? length : first + (size_t)width;
+    }
+    if (!ta_string_view_at(state, ta_unpack_scalar(text), &input)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (next < length && !ta_json_units(&out, (ta_bytes){input.units.data + 2 * next, 2 * (length - next)}))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (out.text.length <= 2 || !out.text.data) {
+        uint8_t units[2] = {0};
+        if (out.text.length) ta_copy(units, out.text.data, out.text.length);
+        return ta_push_slot(state, ta_pack_value(TA_STRING, out.text.length ? (double)INT32_MIN + 1 + units[0] + ((uint32_t)units[1] << 8) : INT32_MIN));
+    }
+    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *storage = out.text;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+bool ta_regexp_leaf(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    switch (intrinsic) {
+        case TA_INTRINSIC_REGEXP_COMPOSE: {
+            ta_binary64 parts = ta_pop_slot(state), text = *ta_peek(state, 0);
+            if (!ta_push_slot(state, parts) || !ta_regexp_compose(state, text, parts)) return false;
+            ta_binary64 result = ta_pop_slot(state);
+            ta_drop(state, 2);
+            return ta_push_slot(state, result);
+        }
+        case TA_INTRINSIC_REGEXP_SUBSTRING: case TA_INTRINSIC_REGEXP_CODE_UNIT: {
+            /* A string's code units from start to end (clamped), or its unit at index (-1 past its
+             * ends): String.prototype's slice and charCodeAt, which a program cannot replace here. */
+            bool substring = intrinsic == TA_INTRINSIC_REGEXP_SUBSTRING;
+            ta_binary64 end = substring ? ta_pop_slot(state) : ta_pack_value(TA_VOID, 0), start = ta_pop_slot(state);
+            ta_binary64 text = *ta_peek(state, 0);
+            ta_string_view view;
+            if (ta_tag_kind(text.bits) != TA_STRING || ta_tag_kind(start.bits) != TA_NUMBER ||
+                !ta_string_view_at(state, ta_unpack_scalar(text), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            double length = (double)(view.units.length / 2), first = start.number;
+            if (!substring) {
+                ta_drop(state, 1);
+                if (!(first >= 0 && first < length)) return ta_push_slot(state, ta_pack_value(TA_NUMBER, -1));
+                size_t at = 2 * (size_t)first;
+                return ta_push_slot(state, ta_pack_value(TA_NUMBER, view.units.data[at] | view.units.data[at + 1] << 8));
+            }
+            double last = ta_tag_kind(end.bits) == TA_NUMBER ? end.number : length;
+            first = !(first > 0) ? 0 : first > length ? length : first;
+            last = !(last > 0) ? 0 : last > length ? length : last;
+            if (!ta_regexp_substring(state, &(ta_regexp_range){ta_unpack_scalar(text), (uint32_t)first, (uint32_t)last})) return false;
+            ta_binary64 result = ta_pop_slot(state);
+            ta_drop(state, 1);
+            return ta_push_slot(state, result);
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

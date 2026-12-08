@@ -393,55 +393,35 @@ the range is computed in C, the result made by TypedArraySpeciesCreate as for `m
 elements read and set one by one (a TypeError when the receiver's buffer was detached meanwhile).
 With the intrinsic species the native copies the bytes.
 
-## The JSON driver
+## JSON in bytecode
 
-The kind `TA_DRIVER_JSON` (`src/visit.c`) is `JSON.parse(text, reviver)` with a callable reviver. The
-text is parsed in C as without one, the root put in a holder `{ "": root }`, and InternalizeJSONProperty
-runs as an explicit walk: a frame per level holds the holder and name it revives, the node read from
-them, the node's keys (none for an array, whose names are its indices), how many and the next. A
-node is read with `ta_driver_get`; a plain record is listed and a plain array measured in C, and the
-reviver's call with the holder as `this` and `(name, node)` is a request. Its value is written back to
-the holder in C, deleted when it is `undefined`, a refusal of either ignored. A proxy the reviver puts
-in place is tested by `Array.isArray`, measured by `Reflect.get` and `Number`, and listed by
-`Object.keys`, each a request; its children are written back by `Reflect.deleteProperty` and
-`Reflect.defineProperty`, which refuse a proxy today.
+`JSON.stringify` and `JSON.parse` with a reviver run in bytecode (`builtins/json.ts`, see Built-ins
+in bytecode) once they meet guest code. The native serializer answers first and gives up, having run
+nothing, at a replacer function, a toJSON, an accessor, a BigInt, a proxy, a replacer array it does
+not read as dense, or a Number or String object as the space; `jsonStringify` then follows
+SerializeJSONProperty, its getters, traps, toJSON and replacer calls ordinary calls. A callable
+reviver sends `JSON.parse` to `jsonParse`: the text is parsed in C with a snapshot of each value's
+source text, and InternalizeJSONProperty runs in bytecode, writing each child back with
+`Reflect.defineProperty` and `Reflect.deleteProperty` and giving the reviver a `context.source` for
+a primitive that is still the one parsed. A program's JSON call whose member was replaced by an
+accessor reads the member by Get, its getter a call, and calls what it answers (`jsonCallLive`).
 
-The operands: the reviver, the frames (an internal array of six values a level) and the depth.
+Its leaf intrinsics, which run no guest code: `json_quote` (QuoteJSONString), `json_parse_source`
+(the value and its snapshot), `json_wrapper` (a Number, String, Boolean or BigInt object's
+primitive), `json_is_raw` (a raw JSON object's text) and `json_native` (a built-in function no
+program can replace, such as `Reflect.apply`).
 
-`JSON.stringify` takes the same kind, at steps after the reviver's, once the native serializer has
-met guest code (a replacer function, a toJSON, an accessor, a BigInt or a proxy, a replacer array it
-does not read as dense, a Number or String object as the space) and answered nothing. The driver
-prepares first: a replacer function is kept; a plain dense array of strings and numbers is listed in
-C; any other array is listed by its steps, a proxy's IsArray a request (a TypeError once revoked),
-its length by LengthOfArrayLike and each element by `ta_driver_get`, a Number or String object
-among them converted by `String` as a request. Then a Number or String object as the space is
-converted by `Number` or `String`, a request. SerializeJSONProperty runs as an explicit walk: the value is read with `ta_driver_get`, its `toJSON`
-read and called, the replacer called with the holder as `this`, and a Number or String object
-converted by `Number` or `String`, each a request where it can be guest code. An object opens a frame
-(its node, keys, how many, the next, the texts of its members and the key it was reached by); one
-that needs none of these is serialized whole by the native serializer, its newlines indented to its
-depth. A frame's text is composed in C once its members are done.
+## Replacement functions in bytecode
 
-Its operands: the replacer function, the property list, the gap, the frames (frame 0 holds the key
-`"toJSON"`, the frame past the top the value in flight), the depth, the holder and the key. While
-it prepares: the replacer, the list being made, the space, the value, the next element's index, the
-replacer's length and the element read.
-
-## The replace driver
-
-The kind `TA_DRIVER_REPLACE` (`src/visit.c`) is `String.prototype.replace` and `replaceAll` and
-`RegExp.prototype[@@replace]` with a callable replacement over a string. The matches are found in C
-first, as @@replace collects its results before it calls anything: a string pattern's positions
-(`ta_string_replace_matches`, `builtin-string.c`), or a RegExp's matches by its built-in exec
-(`ta_regexp_replace_matches`, `builtin-regexp.c`), each kept as the call's arguments (the match, its
-captures, the position, the string and, for named groups, the groups object). Each call is then a
-request through `Function.prototype.apply`, its value converted by ToString (`String` for an object,
-a request), and the text is composed in C once every replacement is known. A receiver that is no
-string, a Symbol pattern, or an object pattern other than a RegExp whose exec, flags and @@replace
-are the built-in ones keeps the guest body.
-
-Its operands: the function, the string, the calls' arguments, the replacements so far, the next call
-and the position's index among a call's arguments.
+`String.prototype.replace` and `replaceAll` and `RegExp.prototype[@@replace]` with a callable
+replacement over a string find the matches in C first, as @@replace collects its results before it
+calls anything: a string pattern's positions (`ta_string_replace_matches`, `builtin-string.c`), or a
+RegExp's matches by its built-in exec (`ta_regexp_replace_matches`, `builtin-regexp.c`), each kept
+as the call's arguments (the match, its captures, the position, the string and, for named groups,
+the groups object). `rxReplaceFound` (`builtins/regexp-protocol.ts`) then calls the function with
+each, converts its value with ToString, and `regexp_compose` writes the text once in C. A receiver
+that is no string, a Symbol pattern, or an object pattern other than a RegExp whose exec, flags and
+@@replace are the built-in ones keeps the guest body.
 
 ## The replay driver
 

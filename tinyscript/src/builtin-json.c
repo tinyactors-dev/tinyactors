@@ -800,3 +800,73 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
     ta_object_at(state, handle, TA_OBJECT_RECORD)->value.ordinary.raw_json = true;
     return ta_integrity_level(state, ta_pack_value(TA_RECORD, handle), TA_NATIVE_STATIC_OBJECT_FREEZE);
 }
+
+/* An internal array of the values, pushed. */
+static bool ta_json_pair(ta_tinyscript_executor *state, const ta_binary64 values[2])
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 array = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, array)) return false;
+    for (uint32_t index = 0; index < 2; ++index) {
+        if (!ta_push_slot(state, array) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, index)) || !ta_push_slot(state, values[index]) ||
+            !ta_define_array_result(state)) return false;
+        ta_drop(state, 1);
+    }
+    return true;
+}
+
+/* The JSON built-ins' leaf intrinsics (builtins/json.ts, d-bc-builtins): none runs guest code. */
+bool ta_json_leaf(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    ta_binary64 value = ta_pop_slot(state), undefined = ta_pack_value(TA_VOID, 0);
+    switch (intrinsic) {
+        case TA_INTRINSIC_JSON_QUOTE: { /* QuoteJSONString (25.5.2.3) of a string. */
+            ta_string_view text;
+            if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &text))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_json_output out = {.arena = ta_heap_arena(state)};
+            ta_buffer *storage = NULL;
+            if (!ta_push_slot(state, value) || !ta_json_quote(&out, text.units) ||
+                !(storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer))))
+                return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            *storage = out.text;
+            ta_drop(state, 1);
+            if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
+            return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+        }
+        case TA_INTRINSIC_JSON_PARSE_SOURCE: { /* [value, the parse's snapshot] of a string, for a reviver's context. */
+            ta_binary64 snapshot = undefined;
+            if (!ta_push_slot(state, value) || !ta_push_slot(state, undefined) || !ta_parse_json_source(state, &snapshot) ||
+                !ta_push_slot(state, snapshot)) return false;
+            const ta_binary64 pair[2] = {*ta_peek(state, 1), snapshot};
+            if (!ta_json_pair(state, pair)) return false;
+            ta_binary64 result = ta_pop_slot(state);
+            ta_drop(state, 2);
+            return ta_push_slot(state, result);
+        }
+        case TA_INTRINSIC_JSON_WRAPPER: { /* A Number, String, Boolean or BigInt object's primitive, else undefined. */
+            const ta_binary64 *boxed = ta_object_type(ta_tag_kind(value.bits)) ? ta_boxed_primitive(state, value) : NULL;
+            uint8_t kind = boxed ? ta_tag_kind(boxed->bits) : TA_VOID;
+            bool data = kind == TA_NUMBER || kind == TA_STRING || kind == TA_BOOLEAN || kind == TA_BIGINT;
+            return ta_push_slot(state, data ? *boxed : undefined);
+        }
+        case TA_INTRINSIC_JSON_IS_RAW: { /* A raw JSON object's text (JSON.rawJSON), else undefined. */
+            const ta_record *raw = ta_json_raw_record(state, value);
+            ta_key key = ta_native_key(TA_NATIVE_STATIC_JSON_RAWJSON);
+            uint64_t text = undefined.bits;
+            if (raw) ta_record_lookup(state, (ta_record_key){raw, &key}, &text);
+            return ta_push_slot(state, (ta_binary64){.bits = text});
+        }
+        case TA_INTRINSIC_JSON_NATIVE: { /* The built-in function a path names (RegExp, Reflect.apply), never the program's. */
+            ta_string_view path;
+            if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &path))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_equals_ascii(path.units, ta_text("RegExp"))) return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP));
+            for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
+                if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
+                    return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

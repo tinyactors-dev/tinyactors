@@ -230,11 +230,15 @@ bool ta_call_unary(ta_tinyscript_executor *state)
 
 /* A JSON.parse or JSON.stringify intrinsic whose member was replaced (d-patched-builtins): the live
  * property is called instead, with JSON as its receiver and the intrinsic's arguments, trailing
- * undefined ones left out, through the image's dispatch, as ta_call_unary calls. An accessor stops. */
+ * undefined ones left out, through the image's dispatch, as ta_call_unary calls; an accessor is read by Get first (builtins/json.ts). */
 bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call)
 {
-    if (ta_tag_kind(call.live[1]) == TA_ACCESSOR)
-        return ta_unsupported(state, "a JSON member replaced by an accessor");
+    if (ta_tag_kind(call.live[1]) == TA_ACCESSOR) { /* Get(JSON, key) runs the getter (builtins/json.ts). */
+        ta_binary64 operands[6] = {{.bits = call.live[0]}, ta_pack_value(TA_STRING, (double)TA_NATIVE_NAME_REFERENCE + call.id),
+            ta_pack_value(TA_VOID, 0), ta_pack_value(TA_VOID, 0), ta_pack_value(TA_VOID, 0), ta_pack_value(TA_NUMBER, call.written)};
+        for (unsigned i = call.count; i > 0; --i) operands[1 + i] = state->hot.values[--state->hot.value_count];
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_JSON_CALL_LIVE, operands, 6, false, TA_RETURN_PLAIN});
+    }
     if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
     if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);

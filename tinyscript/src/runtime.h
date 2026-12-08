@@ -1198,25 +1198,6 @@ typedef struct { ta_iterator_method call; bool construct; } ta_regexp_guest_requ
 bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_regexp_guest_request *request);
 bool ta_regexp_guest_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-/* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,
- * TA_DRIVER_JSON: the text parsed, then InternalizeJSONProperty's walk, each reviver call a request.
- * The call's base and truth conversion as a frame's. */
-typedef struct { ta_binary64 text, reviver; uint32_t base; bool truth_result; } ta_json_revive;
-bool ta_json_revive_start(ta_tinyscript_executor *state, const ta_json_revive *request);
-bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* JSON.stringify(value, replacer, space) on the same driver once the native serializer met guest code
- * (a replacer function, a toJSON, an accessor, a proxy, a replacer array to read by Get, a Number or
- * String object as the space). */
-typedef struct { ta_binary64 value, replacer, space; uint32_t base; bool truth_result; } ta_json_stringify;
-bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request);
-
-/* visit.c: String.prototype.replace and replaceAll and RegExp.prototype[@@replace] whose replacement
- * is callable, on the replace driver, TA_DRIVER_REPLACE: the native's id, its frame (receiver,
- * callee, arguments) and count, the call's base and truth conversion. Not started (*started false)
- * where guest code would find the matches (ta_replace_matches). */
-typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_replace_request;
-bool ta_replace_start(ta_tinyscript_executor *state, const ta_replace_request *request, bool *started);
-bool ta_replace_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* native.c: the replay driver, which converts what a restartable native asked for on guest frames
  * and calls it again (d-native-coercion-replay). */
 bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);

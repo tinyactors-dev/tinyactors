@@ -1418,6 +1418,10 @@ bool ta_parse_json_source(ta_tinyscript_executor *state, ta_binary64 *snapshot);
 bool ta_stringify_json(ta_tinyscript_executor *state);
 bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *result);
 bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);
+/* json_quote, json_parse_source, json_wrapper, json_is_raw and json_native, privileged leaf
+ * intrinsics of builtins/json.ts and builtins/regexp-protocol.ts (d-bc-builtins): the argument on
+ * top of the stack, replaced by the answer. */
+bool ta_json_leaf(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* builtin-date.c */
 /* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object,
@@ -1918,6 +1922,9 @@ bool ta_regexp_legacy(ta_tinyscript_executor *state, const ta_method_call *call)
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
 /* A RegExp method by native id, and String.prototype.search. */
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call);
+/* The privileged leaf intrinsics of builtins/regexp-protocol.ts (d-bc-builtins): regexp_compose and
+ * the RegExp protocol's own, their arguments on top of the stack, replaced by the answer. */
+bool ta_regexp_leaf(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* A replace with a replacement function, for the replace driver (visit.c): the text S (a string,
  * given) and an internal array of each call's arguments, found in C and both left on the stack;
  * position_at is the position's index among a call's arguments. all is replaceAll's. Not started
@@ -2038,10 +2045,11 @@ typedef struct {
     uint32_t id;
 } ta_static_member;
 bool ta_static_live(const ta_tinyscript_executor *state, ta_static_member member, uint64_t live[2]);
-/* A replaced static's call: the live owner and value, the intrinsic's argument count on the stack,
- * and how many of them the call wrote (the rest are padding). */
+/* A replaced static's call: the live owner and value, the native it replaced, the intrinsic's
+ * argument count on the stack, and how many of them the call wrote (the rest are padding). */
 typedef struct {
     uint64_t live[2];
+    uint32_t id;
     unsigned count;
     unsigned written;
 } ta_static_call;

@@ -1791,9 +1791,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
         }
-        /* The JSON driver serializes it, calling what it meets (visit.c). */
-        return ta_json_stringify_start(state, &(ta_json_stringify){count ? frame[2] : undefined, count > 1 ? frame[3] : undefined,
-            count > 2 ? frame[4] : undefined, base, truth_result});
+        /* JSON.stringify in bytecode serializes it, calling what it meets (builtins/json.ts). */
+        const ta_binary64 operands[] = {count ? frame[2] : undefined, count > 1 ? frame[3] : undefined, count > 2 ? frame[4] : undefined};
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_JSON_STRINGIFY, operands, 3, truth_result, TA_RETURN_PLAIN});
     }
 regexp_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
@@ -1818,14 +1819,25 @@ regexp_route:
 replace_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
         (id == TA_NATIVE_PROTO_STRING_REPLACE || id == TA_NATIVE_PROTO_STRING_REPLACEALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE)) {
-        bool driven; /* A replacement function runs on the replace driver (visit.c). */
-        if (!ta_replace_start(state, &(ta_replace_request){id, frame, count, base, truth_result}, &driven)) return false;
-        if (driven) return true;
+        /* The matches are found in C, as @@replace collects its results before it calls anything; the
+         * replacement function's calls run in bytecode (builtins/regexp-protocol.ts). The call's frame
+         * stays on the stack, rooted, while the matches are found above it. */
+        ta_replace_matches matches = {.text = frame[2], .all = id == TA_NATIVE_PROTO_STRING_REPLACEALL};
+        if (id == TA_NATIVE_PROTO_REGEXP_REPLACE ? !ta_regexp_replace_matches(state, frame[0], &matches) :
+            !ta_string_replace_matches(state, &(ta_method_call){id, frame[0], frame[2], frame[3]}, &matches)) return false;
+        if (matches.started) {
+            const ta_binary64 operands[] = {frame[3], matches.text, matches.calls, ta_pack_value(TA_NUMBER, matches.position_at)};
+            state->hot.value_count = base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_RX_REPLACE_FOUND, operands, 4, truth_result, TA_RETURN_PLAIN});
+        }
     }
     if (entry == TA_ENTRY_REPLACE) goto invoke;
     if (entry == TA_ENTRY_REGEXP_VISITOR || entry == TA_ENTRY_REPLACE_VISITOR) goto visitor;
-    if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
-        return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
+    if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3])) {
+        const ta_binary64 operands[] = {frame[2], frame[3]};
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_JSON_PARSE, operands, 2, truth_result, TA_RETURN_PLAIN}); /* builtins/json.ts */
+    }
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_callable(frame[0]) &&
         frame[0].bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits &&
         (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
@@ -2518,7 +2530,7 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
 bool ta_json_call(ta_tinyscript_executor *state, uint16_t intrinsic)
 {
     bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
-    ta_static_call call = {.count = parse ? 2u : 3u,
+    ta_static_call call = {.id = parse ? TA_NATIVE_STATIC_JSON_PARSE : TA_NATIVE_STATIC_JSON_STRINGIFY, .count = parse ? 2u : 3u,
         .written = intrinsic == TA_INTRINSIC_JSON_STRINGIFY_THREE ? 3u :
             intrinsic == TA_INTRINSIC_JSON_PARSE_TWO || intrinsic == TA_INTRINSIC_JSON_STRINGIFY_TWO ? 2u : 1u};
     if (!ta_static_live(state, (ta_static_member){'J', parse ? TA_NATIVE_STATIC_JSON_PARSE : TA_NATIVE_STATIC_JSON_STRINGIFY}, call.live))
