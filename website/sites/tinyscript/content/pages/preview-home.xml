@@ -21,48 +21,42 @@
   </section>
   <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="fit" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
     <s:heading>When tinyscript fits, and when it does not</s:heading>
-    <s:p>tinyscript is right for you when:</s:p>
+    <s:p>tinyscript is right for you when</s:p>
     <s:list>
       <s:item>
-        <s:term>Thousands of idle sessions share one process</s:term>
-        <s:text>One 37 KB prepared image serves ~1 KB parked sessions in caller buffers, with pure-CBOR hibernation and zero pinned C stacks.</s:text>
+        <s:text><s:strong>Thousands of idle sessions</s:strong> share one process, parked at ~1 KB with pure-CBOR hibernation.</s:text>
       </s:item>
       <s:item>
-        <s:term>Guest code is untrusted and must stay bounded</s:term>
-        <s:text>Scripts own zero OS access, every I/O call crosses a typed CBOR effect buffer, and fuel stops infinite loops or ReDoS deterministically.</s:text>
+        <s:text><s:strong>Guest code is untrusted</s:strong> and needs zero OS access plus fuel limits that stop loops and ReDoS.</s:text>
       </s:item>
       <s:item>
-        <s:term>Your platform forbids a JIT or 30 MB of ICU</s:term>
-        <s:text>Zero-JIT C11 runs on iOS and locked-down servers, with 99.9% strict test262 and host-supplied Temporal and Intl.</s:text>
+        <s:text><s:strong>Your platform forbids a JIT</s:strong> (like iOS) or a 30 MB ICU and tzdata bundle.</s:text>
       </s:item>
       <s:item>
-        <s:term>You want TypeScript compiled ahead of time to WASM</s:term>
-        <s:text>Single-module <s:code>--target wasm-host</s:code> output runs on Node.js, Wasmtime, or browsers with zero WASI, up to 3.1× faster than quickjs-wasi.</s:text>
+        <s:text><s:strong>You compile TypeScript ahead of time</s:strong> to one standalone WebAssembly module with zero WASI.</s:text>
       </s:item>
     </s:list>
-    <s:p>Use another runtime instead when:</s:p>
+    <s:p>Use another engine when</s:p>
     <s:list>
       <s:item>
-        <s:term>Use V8 isolates for peak JIT throughput</s:term>
-        <s:text>Long-running CPU-heavy trusted code wins with a 4-tier JIT when megabytes per isolate and writable executable memory are acceptable. <s:link to="compare-isolates">Compare V8 isolates</s:link>.</s:text>
+        <s:text><s:link to="compare-isolates">V8 isolates</s:link> — long-running trusted workloads that need peak 4-tier JIT speed.</s:text>
       </s:item>
       <s:item>
-        <s:term>Use QuickJS-ng for a few simple C scripts</s:term>
-        <s:text>If you only embed a handful of synchronous contexts and do not need fuel parking, ~1 KB hibernation, or Temporal and Intl, QuickJS-ng is mature and tiny.</s:text>
+        <s:text><s:strong>QuickJS-ng</s:strong> — a handful of synchronous C scripts that do not need fuel parking or Temporal.</s:text>
       </s:item>
       <s:item>
-        <s:term>Use quickjs-wasi for an existing WASI drop-in</s:term>
-        <s:text>Pick it when you already wrap QuickJS inside WASI in Node.js and do not need Temporal, Intl, or native C11 speed. <s:link to="compare-quickjs-wasi">Compare quickjs-wasi</s:link>.</s:text>
+        <s:text><s:link to="compare-quickjs-wasi">quickjs-wasi</s:link> — an existing WASI wrapper in Node.js without Intl, Temporal, or native C11.</s:text>
       </s:item>
       <s:item>
-        <s:term>Use Duktape for 8- or 16-bit microcontrollers</s:term>
-        <s:text>Bare-metal C89 targets with kilobytes of flash fit ES5.1 better than full ES2025. <s:link to="compare-duktape">Compare Duktape</s:link>.</s:text>
+        <s:text><s:link to="compare-duktape">Duktape</s:link> — 8- or 16-bit C89 microcontrollers where only ES5.1 fits.</s:text>
       </s:item>
       <s:item>
-        <s:term>Use scriptc or AssemblyScript for static numeric compute</s:term>
-        <s:text>Trusted, ahead-of-time typed kernels that never need dynamic <s:code>eval</s:code> or unmodified npm packages compile directly to native or raw WASM. <s:link to="compare-scriptc">Compare scriptc</s:link>.</s:text>
+        <s:text><s:link to="compare-scriptc">scriptc</s:link> or <s:link to="compare-assemblyscript">AssemblyScript</s:link> — trusted static numeric compute with no dynamic JS or npm packages.</s:text>
       </s:item>
     </s:list>
+    <s:actions>
+      <s:action to="compare">Compare every engine</s:action>
+    </s:actions>
   </s:section>
   <section id="wasm-aot" answers="embedder.standard platform.per-request">
     <heading>Real npm libraries, native or WebAssembly</heading>
@@ -176,39 +170,6 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
     </features>
     <actions>
       <action to="playground">Open the playground</action>
-    </actions>
-  </section>
-  <section id="compare" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
-    <heading>How tinyscript compares</heading>
-    <p>Every engine makes a real architectural bet. Each comparison states what the other runtime does best and where tinyscript diverges.</p>
-    <features>
-      <feature to="compare-quickjs-wasi">
-        <name>quickjs-wasi</name>
-        <text>QuickJS-ng inside WASI vs native C11 up to 3.1× faster, with built-in TextEncoder, Intl, and Temporal.</text>
-      </feature>
-      <feature to="compare-djs">
-        <name>djs</name>
-        <text>Rust in WebAssembly with 512 KiB throwaway sandboxes, vs ~1 KB sessions and 10,000+ more test262 passes.</text>
-      </feature>
-      <feature to="compare-isolates">
-        <name>V8 isolates</name>
-        <text>Peak 4-tier JIT speed for trusted or multi-process hosts, vs caller-owned C11 sandboxes.</text>
-      </feature>
-      <feature to="compare-psychoscript">
-        <name>Psychoscript</name>
-        <text>Resumable TypeScript VM for a confined JS subset, vs standalone C11 and 99.9% strict test262.</text>
-      </feature>
-      <feature to="compare-scriptc">
-        <name>scriptc</name>
-        <text>LLVM-compiled native binaries for trusted TypeScript, vs sandboxed multi-tenant code with eval.</text>
-      </feature>
-      <feature to="compare-duktape">
-        <name>Duktape</name>
-        <text>ES5.1 for tiny C89 microcontrollers, vs modern strict JS, TypeScript, and WebAssembly.</text>
-      </feature>
-    </features>
-    <actions>
-      <action to="compare">Compare every engine</action>
     </actions>
   </section>
   <section id="questions">

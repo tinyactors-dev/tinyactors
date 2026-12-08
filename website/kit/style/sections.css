@@ -129,14 +129,15 @@ ol.items .items__term::before { counter-increment: item; content: counter(item) 
   line-height: inherit;
   text-align: inherit;
   cursor: pointer;
-  text-decoration: underline dotted var(--accent-fg, currentColor);
-  text-underline-offset: 0.22em;
-  text-decoration-thickness: 1.5px;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 38%, transparent);
+  text-underline-offset: 0.24em;
+  text-decoration-thickness: 1px;
   transition: color var(--dur-fast), text-decoration-color var(--dur-fast);
 }
 .glossary-trigger:hover,
 .glossary-trigger[aria-expanded="true"] {
   color: var(--accent-fg);
+  text-decoration-color: var(--accent-fg);
   text-decoration-style: solid;
 }
 .glossary-trigger:focus-visible {

@@ -1699,13 +1699,14 @@ node protocol/harness.mjs --side=engine \
       <xsl:when test="@id = 'fit'">
         <section id="{@id}" class="section home-section zine-band zine-band--vellum zine-fit" aria-labelledby="{@id}-heading">
           <div class="wrap">
-            <header class="section__head zine-fit__head">
+            <div class="zine-fit__top">
               <h2 id="{@id}-heading">
                 <a class="section__anchor" href="#{@id}">
                   <xsl:apply-templates select="s:heading/node()"/>
                 </a>
               </h2>
-            </header>
+              <xsl:apply-templates select="s:actions"/>
+            </div>
             <div class="zine-fit__grid">
               <div class="zine-fit__col zine-fit__col--yes">
                 <h3 class="zine-fit__colhead">

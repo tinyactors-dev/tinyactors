@@ -74,6 +74,7 @@ const SKIP_ANCESTORS = [
   'a', 'button', 'summary', 'dt',
   'pre', 'code', 'kbd', 'samp', 'script', 'style', 'svg',
   'nav', 'header', 'footer',
+  '.hero', '.items__term',
   '.glossary', '.glossary-trigger', '.glossary-panel',
   '.proof-card', '.chess-demo', 'ta-source', 'ta-search',
   '.hero-cmd', '.conformance-card', '.progress', '.comparison',
