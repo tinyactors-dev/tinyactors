@@ -1697,6 +1697,9 @@ void ta_load_native_routes(ta_tinyscript_executor *state)
     /* RegExp.prototype[Symbol.replace], which both tests name. */
     if (ta_visitor_modes[TA_NATIVE_PROTO_REGEXP_REPLACE] && !ta_tabled_route(TA_NATIVE_PROTO_REGEXP_REPLACE))
         ta_set_entry(entries, TA_NATIVE_PROTO_REGEXP_REPLACE, TA_ENTRY_REGEXP_VISITOR);
+    /* The answers natives and constructions remember start empty with the executor. */
+    ta_zero(state->hot.function_prototypes, sizeof state->hot.function_prototypes);
+    state->hot.descriptor_root.root = 0;
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)

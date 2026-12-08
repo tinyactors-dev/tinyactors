@@ -616,9 +616,28 @@ bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descr
     if (record) {
         uint64_t found[TA_DESC_COUNT];
         unsigned present = 0;
+        /* A descriptor that inherits from Object.prototype, as a literal does, reads its own fields
+         * only, while Object.prototype is known to hold none of the six names. */
+        ta_hot_state *hot = ta_hot(state);
+        bool own_only = false;
+        if (hot->root != NULL && record->prototype.bits == ta_record_ref(hot->root).bits) {
+            if (hot->descriptor_root.root != hot->root->identity || hot->descriptor_root.epoch != hot->field_epoch) {
+                bool clean = true;
+                for (unsigned field = 0; field < TA_DESC_COUNT && clean; ++field) {
+                    ta_key key = ta_fixed_key(names[field]);
+                    uint64_t unused;
+                    clean = !ta_record_lookup(state, (ta_record_key){hot->root, &key}, &unused);
+                }
+                ta_mark_prototype(state, ta_record_ref(hot->root)); /* So a write there moves field_epoch. */
+                hot->descriptor_root.root = clean ? hot->root->identity : 0;
+                hot->descriptor_root.epoch = hot->field_epoch;
+            }
+            own_only = hot->descriptor_root.root == hot->root->identity;
+        }
         for (unsigned field = 0; field < TA_DESC_COUNT; ++field) {
             ta_key key = ta_fixed_key(names[field]);
-            if (!ta_record_lookup(state, (ta_record_key){record, &key}, &found[field])) continue;
+            if (own_only ? !ta_record_own(record, &key, &found[field]) :
+                !ta_record_lookup(state, (ta_record_key){record, &key}, &found[field])) continue;
             if (ta_tag_kind(found[field]) == TA_ACCESSOR) { present = UINT32_MAX; break; }
             present |= 1u << field;
         }

@@ -664,9 +664,13 @@ typedef struct {
     ta_plain_add plain_adds[TA_PLAIN_ADD_CACHE_SIZE];
     /* A guest function's prototype property, an object, by the function (a generator's by its value,
      * a constructor's by ta_construct_key's), while no prototype has been written and nothing
-     * collected since (field_epoch): ta_generator_prototype and ta_construct_prototype mark the
+     * collected since (field_epoch): ta_generator_prototype and CONSTRUCT_WITH_TARGET mark the
      * function's record a prototype, so a write to it moves field_epoch. */
     ta_function_prototype_read function_prototypes[32];
+    /* Object.prototype (root's identity) found to hold none of a property descriptor's six names,
+     * while no prototype has been written since (field_epoch): a descriptor that inherits from it
+     * reads only its own fields (ta_to_descriptor). */
+    struct { uint32_t root, epoch; } descriptor_root;
     /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
      * layouts are collected and their handles reused. */
     ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
@@ -2776,6 +2780,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->collection_fields, sizeof hot->collection_fields);
         ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
         hot->keyless.prototype = 0;
+        hot->descriptor_root.root = 0;
         hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;
         hot->array_methods.parent = 0;
