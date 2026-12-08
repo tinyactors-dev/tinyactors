@@ -641,6 +641,45 @@ typedef struct {
 } ta_ucd_string_property;
 #define TA_UNICODE_PROPERTIES
 #include "unicode.inc"
+/* And the identifier classes (ta_ucd_id_start, ta_ucd_id_continue), searchable as the properties
+ * above are not. */
+#undef TA_UNICODE_PROPERTIES
+#include "unicode.inc"
+
+enum { TA_ID_START = 1, TA_ID_CONTINUE, TA_OTHER };
+
+static bool ta_in_unicode_property(const uint32_t *bounds, size_t count, uint32_t point)
+{
+    size_t low = 0;
+    while (low < count) {
+        size_t mid = low + (count - low) / 2;
+        if (bounds[mid] <= point) low = mid + 1;
+        else count = mid;
+    }
+    return low % 2 != 0;
+}
+
+static uint8_t ta_identifier_class(uint32_t point)
+{
+    if (point < 0x80) {
+        if ((point >= 'a' && point <= 'z') || (point >= 'A' && point <= 'Z') ||
+            point == '_' || point == '$') return TA_ID_START;
+        return point >= '0' && point <= '9' ? TA_ID_CONTINUE : TA_OTHER;
+    }
+    if (ta_in_unicode_property(ta_ucd_id_start, sizeof ta_ucd_id_start / sizeof(uint32_t), point))
+        return TA_ID_START;
+    if (ta_in_unicode_property(ta_ucd_id_continue, sizeof ta_ucd_id_continue / sizeof(uint32_t), point))
+        return TA_ID_CONTINUE;
+    return TA_OTHER;
+}
+
+/* ID_Start, or with start false ID_Start or ID_Continue: for the group names of regular expressions
+ * and for the identifiers the compiler checks (source.c). */
+bool ta_unicode_identifier(uint32_t point, bool start)
+{
+    uint8_t kind = ta_identifier_class(point);
+    return kind == TA_ID_START || (!start && kind == TA_ID_CONTINUE);
+}
 
 enum { TA_STRING_PROPERTIES = sizeof ta_ucd_string_properties / sizeof *ta_ucd_string_properties };
 

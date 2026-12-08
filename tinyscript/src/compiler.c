@@ -1039,9 +1039,17 @@ ta_tinyscript_status ta_compile_resolved(const ta_compile_call *compile)
     return ta_compile_module(compile);
 }
 
+/* The runtime's one way into the compiler (tools/wasm-runtime/no-compiler.c replaces it). */
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)
 {
-    return ta_compile_module(compile);
+    if (compile->cached == NULL) return ta_compile_module(compile);
+    if (*compile->cached == NULL && ta_tinyscript_compiler_init(compile->cached_space, compile->cached) != TA_TINYSCRIPT_OK) {
+        *compile->cached = NULL;
+        return TA_TINYSCRIPT_LIMIT;
+    }
+    ta_compile_call call = *compile;
+    call.compiler = *compile->cached;
+    return ta_compile_module(&call);
 }
 
 ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,

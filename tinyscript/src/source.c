@@ -1,7 +1,7 @@
 #include "resolve.h"
 #include "lower-tree.h"
 #include "number.h"
-#include "unicode.inc"
+#include "regexp.h"
 #include "tinyparse.h"
 #include "grammar-symbols.h"
 #include "grammar-tables.inc"
@@ -10,40 +10,6 @@ tinyparse_result javascript_load(tinyparse_engine *engine, tinyparse_grammar **g
 tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result typescript_run(tinyparse_parser *parser);
-
-enum { TA_ID_START = 1, TA_ID_CONTINUE, TA_OTHER };
-
-static bool ta_in_unicode_property(const uint32_t *bounds, size_t count, uint32_t point)
-{
-    size_t low = 0;
-    while (low < count) {
-        size_t mid = low + (count - low) / 2;
-        if (bounds[mid] <= point) low = mid + 1;
-        else count = mid;
-    }
-    return low % 2 != 0;
-}
-
-static uint8_t ta_identifier_class(uint32_t point)
-{
-    if (point < 0x80) {
-        if ((point >= 'a' && point <= 'z') || (point >= 'A' && point <= 'Z') ||
-            point == '_' || point == '$') return TA_ID_START;
-        return point >= '0' && point <= '9' ? TA_ID_CONTINUE : TA_OTHER;
-    }
-    if (ta_in_unicode_property(ta_ucd_id_start, sizeof ta_ucd_id_start / sizeof(uint32_t), point))
-        return TA_ID_START;
-    if (ta_in_unicode_property(ta_ucd_id_continue, sizeof ta_ucd_id_continue / sizeof(uint32_t), point))
-        return TA_ID_CONTINUE;
-    return TA_OTHER;
-}
-
-/* ID_Start or ID_Continue, for the group names of regular expressions (regexp-compile.c). */
-bool ta_unicode_identifier(uint32_t point, bool start)
-{
-    uint8_t kind = ta_identifier_class(point);
-    return kind == TA_ID_START || (!start && kind == TA_ID_CONTINUE);
-}
 
 /* The names strict code reserves (ECMA-262 13.1.1, 12.7.2) that the std grammars read as
  * identifiers: an IdentifierReference, BindingIdentifier or LabelIdentifier spelled so is a
@@ -125,8 +91,7 @@ static bool ta_valid_name(ta_bytes raw, bool binding)
     while (pos < raw.length) {
         uint32_t point;
         if (!ta_identifier_point(raw, &pos, &point)) return false;
-        uint8_t kind = ta_identifier_class(point);
-        if (kind != TA_ID_START && (count == 0 || kind != TA_ID_CONTINUE)) return false;
+        if (!ta_unicode_identifier(point, count == 0)) return false;
         if (count < sizeof spelling) spelling[count] = point < 0x80 ? (uint8_t)point : 0;
         ++count;
     }

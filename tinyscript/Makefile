@@ -25,9 +25,9 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/unicode.inc \
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts FORCE
+.PHONY: all clean test spec lint aot-server-test protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts FORCE
 FORCE:
-all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
+all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a $(BUILD)/libtinyscript-runtime.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
 
 $(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
@@ -167,6 +167,32 @@ $(BUILD)/builtins-bc.o: $(BUILD)/builtins-bc.inc
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	rm -f $@ && $(AR) rcs $@ $^
 
+# The library without the compiler, for hosts that run code built ahead of time (docs/compiler.md,
+# "Running ahead-of-time code without the compiler"): the objects below and the parsers stay out, and
+# tools/wasm-runtime/no-compiler.c refuses eval, new Function and evaluateScript (UNSUPPORTED), as
+# in tinyscript-runtime-core.wasm. It needs nothing from the C library but memcpy and memset.
+COMPILE_NAMES := binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt \
+	literal place protocol resolve shadow source $(patsubst src/%.c,%,$(wildcard src/lower-tree*.c))
+RUNTIME_OBJ := $(filter-out $(COMPILE_NAMES:%=$(BUILD)/%.o),$(OBJ)) $(BUILD)/no-compiler.o
+
+$(BUILD)/no-compiler.o: tools/wasm-runtime/no-compiler.c | $(BUILD) $(GENERATED)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
+
+$(BUILD)/libtinyscript-runtime.a: $(RUNTIME_OBJ)
+	rm -f $@ && $(AR) rcs $@ $^
+
+# examples/aot-server, linked as its comment says (the archive and no flag), runs a build of
+# order-total.ts; the archive holds no compiler.
+$(BUILD)/aot-server: examples/aot-server/server.c $(BUILD)/libtinyscript-runtime.a
+	$(CC) -Iinclude $(CFLAGS) $(WARN) $^ -o $@
+
+$(BUILD)/order-total.tsb: examples/aot-server/order-total.ts $(BUILD)/tinyscript
+	./$(BUILD)/tinyscript build -o $@ $<
+
+aot-server-test: $(BUILD)/aot-server $(BUILD)/order-total.tsb
+	! $(AR) t $(BUILD)/libtinyscript-runtime.a | grep -qx compiler.o
+	test "$$(printf '3 1999 10\n1 250 0\n' | ./$(BUILD)/aot-server $(BUILD)/order-total.tsb | tr '\n' ' ')" = '5397 250 '
+
 # The tool alone uses threads (test262's agents, tools/agents.c); the library calls none. Its
 # platform files are the ones PLATFORMS names (tools/clock_linux.c, as mise/lib/platform_files.rb
 # chooses them; the mise tasks pass the host's, and make alone names the OS uname does), and its runtimes, for build --target wasm-host, are
@@ -267,7 +293,7 @@ protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vec
 	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
 	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-v2-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 
-test: lint all spec $(BUILD)/embedding-test $(BUILD)/intl-host-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
+test: lint all spec aot-server-test $(BUILD)/embedding-test $(BUILD)/intl-host-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
 	SXML=$(SXML) ruby mise/tasks/cases --binary ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/intl-host-test
@@ -278,7 +304,7 @@ test: lint all spec $(BUILD)/embedding-test $(BUILD)/intl-host-test $(BUILD)/reg
 
 # The ratchet (mise/lib/tinyscript/checks.rb): land requires test-gates to pass,
 # and counts the counted suites, whose counts may not get worse (tests/counts.txt).
-test-gates: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test $(BUILD)/scxml-test $(BUILD)/datamodel-test
+test-gates: lint all spec aot-server-test $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test $(BUILD)/scxml-test $(BUILD)/datamodel-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
 	./$(BUILD)/ir-test
 	sh tests/ir-spec.sh $(SXML)

@@ -764,6 +764,27 @@ is a *linked image*: it is prepared beside the program that made it, sees
 that program's session variables, and is cached in the executor by its
 text, so the same code is compiled once.
 
+### Running ahead-of-time code without the compiler
+
+A server that runs only images built ahead of time, by `tinyscript
+build`, links `libtinyscript-runtime.a` in place of `libtinyscript.a`. It
+holds preparation, the interpreter and the built-ins, and leaves out the
+compiler and both parsers. Compiling at run time (`eval`, `new Function`,
+`evaluateScript`, `tinyscript:compiler`) ends with `UNSUPPORTED`, as in
+`tinyscript-runtime-core.wasm`. The archive needs nothing from the C
+library but `memcpy` and `memset`, so it links with no flags:
+
+```sh
+tinyscript build order-total.ts          # writes order-total.tsb
+cc -Iinclude server.c libtinyscript-runtime.a -o server
+```
+
+`examples/aot-server/` is such a server: it prepares an image once and
+answers one call per line of input. Linked this way it is 4.3 MB
+stripped on x86-64 Linux; linked with `libtinyscript.a` it is 6.3 MB,
+because the run-time compile pulls in the compiler. `make
+aot-server-test`, part of `make test`, builds it and checks its answers.
+
 ## Memory while compiling
 
 The compiler allocates nothing of its own. Everything comes from the

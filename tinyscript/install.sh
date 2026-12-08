@@ -5,22 +5,28 @@
 # Usage:
 #   curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 #   sh install.sh [--prefix DIR] [--version VER] [--repo OWNER/REPO]
-#                 [--from-file TARBALL]
+#                 [--from-file TARBALL] [--skip-verify]
 #
 #   --prefix DIR      install root (default: $TINYSCRIPT_INSTALL, else $HOME/.local)
 #   --version VER     release version (default: $TINYSCRIPT_VERSION, else the
 #                     newest release, development snapshots included)
 #   --repo OWNER/REPO GitHub repository (default: tinyactors-dev/tinyscript)
 #   --from-file FILE  install from a local tarball, without the network
+#   --skip-verify     install a download whose checksum cannot be checked
+#                     (default: $TINYSCRIPT_SKIP_VERIFY=1, else refuse)
 #
 # It installs <prefix>/bin/tinyscript, with the runtimes build --target
-# wasm-host links with built in (--runtime full and core).
+# wasm-host links with built in (--runtime full and core). A download is
+# checked against the release's SHA256SUMS with sha256sum or shasum; when
+# that list cannot be fetched, does not name the archive, or neither tool
+# exists, nothing is installed unless --skip-verify is given.
 set -eu
 
 PREFIX="${TINYSCRIPT_INSTALL:-${HOME:-}/.local}"
 VERSION="${TINYSCRIPT_VERSION:-}"
 REPO="tinyactors-dev/tinyscript"
 FROM_FILE=""
+SKIP_VERIFY="${TINYSCRIPT_SKIP_VERIFY:-}"
 
 die() { printf 'tinyscript-install: %s\n' "$*" >&2; exit 1; }
 log() { printf 'tinyscript-install: %s\n' "$*" >&2; }
@@ -36,7 +42,8 @@ while [ $# -gt 0 ]; do
     --repo=*)      REPO="${1#--repo=}"; shift ;;
     --from-file)   [ $# -ge 2 ] || die "--from-file needs an argument"; FROM_FILE="$2"; shift 2 ;;
     --from-file=*) FROM_FILE="${1#--from-file=}"; shift ;;
-    -h|--help)     sed -n '2,17p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --skip-verify) SKIP_VERIFY=1; shift ;;
+    -h|--help)     sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -96,15 +103,25 @@ else
   log "downloading $ARCHIVE ($TAG)"
   fetch "$BASE/$ARCHIVE" "$TARBALL" || die "download failed (is the release published?): $BASE/$ARCHIVE"
   [ -s "$TARBALL" ] || die "downloaded an empty file from $BASE/$ARCHIVE"
-  if fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" 2>/dev/null; then
+  # Unverifiable is refused like a mismatch, unless --skip-verify; a mismatch always is.
+  unverified() {
+    [ "$SKIP_VERIFY" = 1 ] || die "$1; not installing an unverified download (--skip-verify to install it anyway)"
+    log "$1; installing unverified (--skip-verify)"
+  }
+  EXPECTED=""
+  ACTUAL=""
+  if ! fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" 2>/dev/null; then
+    unverified "could not download $BASE/SHA256SUMS"
+  else
     EXPECTED="$(awk -v f="$ARCHIVE" '$2 == f || $2 == "*" f { print $1 }' "$TMP/SHA256SUMS")"
-    ACTUAL=""
-    if have sha256sum; then ACTUAL="$(sha256sum "$TARBALL" | awk '{ print $1 }')"
+    if [ -z "$EXPECTED" ]; then unverified "SHA256SUMS does not list $ARCHIVE"
+    elif have sha256sum; then ACTUAL="$(sha256sum "$TARBALL" | awk '{ print $1 }')"
     elif have shasum; then ACTUAL="$(shasum -a 256 "$TARBALL" | awk '{ print $1 }')"
+    else unverified "neither sha256sum nor shasum is installed"
     fi
-    if [ -n "$EXPECTED" ] && [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
-      die "checksum mismatch for $ARCHIVE (expected $EXPECTED, got $ACTUAL)"
-    fi
+  fi
+  if [ -n "$ACTUAL" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
+    die "checksum mismatch for $ARCHIVE (expected $EXPECTED, got $ACTUAL)"
   fi
 fi
 

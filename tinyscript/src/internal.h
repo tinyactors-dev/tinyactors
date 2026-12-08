@@ -611,6 +611,10 @@ typedef struct {
     bool builtins; /* The built-ins' sources, compiled by tools/compile-builtins.c (d-bc-builtins). */
     ta_wrapped_function wrapped;
     ta_lookup_table *lookup; /* A resumable compile's answers (d-compile-rounds), or NULL. */
+    /* A linked compile's cached compiler (an executor's), made in cached_space by ta_compile_linked
+     * when *cached is NULL; NULL: compiler, or one in the workspace. */
+    ta_tinyscript_compiler **cached;
+    ta_tinyscript_buffer cached_space;
 } ta_compile_call;
 /* A compile of the call's request over its lookup table: what ta_tinyscript_compile does. */
 ta_tinyscript_status ta_compile_resolved(const ta_compile_call *call);

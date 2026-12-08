@@ -1018,24 +1018,14 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     for (bool cached_attempt = use_cached; bytes <= largest;
          bytes = cached_attempt ? TA_LINKED_WORKSPACE : bytes * 4, cached_attempt = false) {
         if (text_bytes > bytes / 8) continue;
-        ta_tinyscript_compiler *compiler = NULL;
         uint8_t *scratch = NULL;
         if (cached_attempt) {
-            if (!cache->compiler) {
+            /* The executor's compiler, which ta_compile_linked makes in this space at its first use. */
+            if (!cache->compiler_space) {
                 cache->compiler_space = ta_linked_allocate(state, TA_LINKED_COMPILER_BYTES);
-                if (cache->compiler_space) {
-                    cache->compiler_bytes = TA_LINKED_COMPILER_BYTES;
-                    if (ta_tinyscript_compiler_init((ta_tinyscript_buffer){cache->compiler_space, TA_LINKED_COMPILER_BYTES, 0},
-                                                    &cache->compiler) != TA_TINYSCRIPT_OK) {
-                        ta_linked_release(state, cache->compiler_space, cache->compiler_bytes);
-                        cache->compiler_space = NULL;
-                        cache->compiler_bytes = 0;
-                        cache->compiler = NULL;
-                    }
-                }
+                cache->compiler_bytes = cache->compiler_space ? TA_LINKED_COMPILER_BYTES : 0;
             }
-            if (!cache->compiler) continue;
-            compiler = cache->compiler;
+            if (!cache->compiler_space) continue;
             scratch = ta_linked_allocate(state, bytes);
             if (!scratch) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
         } else {
@@ -1131,7 +1121,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};
         ta_tinyscript_compile_result compiled = {.image = image};
         ta_tinyscript_status status = !encoded ? TA_TINYSCRIPT_INVALID : ta_compile_linked(&(ta_compile_call){
-            .compiler = compiler,
+            .cached = cached_attempt ? &cache->compiler : NULL,
+            .cached_space = {cache->compiler_space, cache->compiler_bytes, 0},
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
                 .session_variables = variables, .session_variable_count = variable_count,
