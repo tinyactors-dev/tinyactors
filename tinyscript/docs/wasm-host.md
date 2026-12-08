@@ -240,8 +240,15 @@ engine.
 
 ## Callbacks: the engine runs them
 
-When a native calls one of the module's functions (a callback a driver
-calls, `call` and `apply`, a JSON replacer), the executor asks its
+The runtime carries the reentrant built-ins as the native build does: the
+read-only register bytecode of `builtins/*.ts`, compiled at build time
+(`static const ta_builtins_module`), runs on the runtime's interpreter, and
+its privileged intrinsics are not among the runtime's exports, so a
+module can neither import nor call them.
+
+When a native or a built-in in bytecode calls one of the module's
+functions (an array callback, `call` and `apply`, a JSON replacer, a
+getter), the executor asks its
 `external_call` hook first, with the generic entry's window laid out on
 the value stack: receiver, arguments up to the width, callee,
 `new.target`, count. The runtime's hook runs the function on the engine,
@@ -275,7 +282,7 @@ the runtime keeps one host frame per entry from the engine:
 The loops that call a callback element after element (`forEach`, `map`,
 `filter`, `reduce` and the other dense-array and typed-array visits, a
 Map's and a Set's `forEach`, and `sort`'s comparator) call the hook
-themselves, without the driver's round trip per element: natively they
+themselves, without a bytecode frame per element: natively they
 run a single pure register block inline on the interpreter
 (`ta_run_fast_function`), and on the wasm host they run any of the
 module's functions on the engine that way, except a bound function or a

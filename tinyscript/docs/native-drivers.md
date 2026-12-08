@@ -3,19 +3,35 @@
 A built-in that has to call arbitrary guest code (a promise reaction's handler, an array callback, a getter,
 a reviver) cannot call it from C and continue (`d-native-reentry`). Guest code runs in the interpreter's run loop, which
 returns to the host whenever a run's fuel is spent, an effect needs the host, or a generator
-yields, and no C frame may stay below a guest frame across those returns. A native driver is how
-such a built-in is written in C anyway: a state machine whose state is a frame's locals on the
-interpreter's explicit `ta_frame` stack. A step returns to the interpreter with the request it
-needs, and the interpreter resumes the driver with the request's result or exception at a later
-step of its run loop.
+yields, and no C frame may stay below a guest frame across those returns.
 
-For hot callback loops whose guest callback is a simple loop-free `fast_entry` function, a driver
-may also pair a transactional fast path (`ta_visit_fast` in `src/visit.c`) that executes the
-callback synchronously with `ta_cell_undo_log` rollback and bails cleanly to the resumable driver
-at the exact same index on throw, fuel exhaustion, or bailout.
+Such a built-in is written in TypeScript under `builtins/*.ts`. The build compiles those files ahead
+of time (`tools/compile-builtins.c`) into one read-only register-bytecode module, the
+`static const ta_builtins_module`, and a native whose fast path in C meets guest code (a Proxy, a
+getter or setter, a species or callback of the program's, a conversion that runs a `valueOf`) enters
+one of its exported functions with `ta_call_builtin_bc`. The built-in then runs as ordinary frames on
+the interpreter's `ta_frame` stack, so its calls back into the program are ordinary calls (see
+"Built-ins in bytecode" below). The C natives keep the plain cases: dense arrays, primitive
+arguments, built-in collections, and the leaf work of Temporal, Intl, URL, RegExp and the rest.
 
-The mechanism is in `src/driver.c`; its first user is the promise job loop (`ta_promise_jobs` in
-`src/promise.c`).
+For hot callback loops whose callback is a simple loop-free `fast_entry` function, a native may run
+the callback synchronously in C (`ta_visit_fast` in `src/visit-fast.c`) with `ta_cell_undo_log`
+rollback, and hand the rest of the loop to bytecode at the exact same index on a throw, low fuel or
+a bailout.
+
+A native driver is the mechanism under the scheduler: a state machine in C whose state is a frame's
+locals. A step returns to the interpreter with the request it needs, and the interpreter resumes
+the driver with the request's result or exception at a later step of its run loop. The mechanism
+is in `src/driver.c`, and six kinds use it (`enum ta_driver_kind`, `ta_driver_kinds`):
+
+| Kind | What it runs |
+|---|---|
+| `TA_DRIVER_JOBS` | the promise job loop (`src/promise.c`) |
+| `TA_DRIVER_RESOLVE` | a promise resolved with an object: its `then` read and called |
+| `TA_DRIVER_ASYNC` | an async function's body |
+| `TA_DRIVER_AWAIT` | an await on a thenable |
+| `TA_DRIVER_ASYNC_GENERATOR` | an async generator's request queue |
+| `TA_DRIVER_REPLAY` | a restartable native whose conversion ran guest code, started again (`src/native.c`) |
 
 ## The driver frame
 
@@ -172,10 +188,9 @@ through `Reflect.get`.
 ## Array's callback methods
 
 `forEach`, `map`, `filter`, `some`, `every`, `find`, `findLast`, `findIndex`, `findLastIndex`,
-`reduce` and `reduceRight` have no driver kind of their own (`TA_DRIVER_VISIT` is retired; its
-entry in `ta_driver_kinds` is `NULL`). Over an array receiver, or an ordinary object whose `length`
+`reduce` and `reduceRight` start in C. Over an array receiver, or an ordinary object whose `length`
 is a data property holding a primitive, read and converted in C, with `map`'s and `filter`'s
-species plainly `%Array%`, the native starts the loop in C (`ta_visit_start`, `src/visit.c`): the
+species plainly `%Array%`, the native starts the loop in C (`ta_visit_start`, `src/visit-fast.c`): the
 result is an array made in C (`map` past 2^32 - 1 elements is a RangeError, after the callback's
 check), and while the receiver is a dense array and the callback a pure register block, each call
 runs transactionally in the native (`ta_run_fast_function`), with no frame of its own, its cost
@@ -236,7 +251,7 @@ A built-in that takes an iterable is a function of `builtins/iterator.ts`, `buil
 `builtins/typed-array.ts`, whose GetIterator, IteratorStep and IteratorClose (`iterOpen`,
 `iterStep`, `iterClose`, `iterCloseThrow`) read and call through the built-in's frame, so a getter, a
 proxy's trap or an iterator of the program's may call back into a built-in, yield its fuel or wait
-for its host. The kind `TA_DRIVER_ITERATE` is retired (its entry in `ta_driver_kinds` is `NULL`).
+for its host.
 
 - Iterator.prototype's `forEach`, `some`, `every`, `find`, `reduce`, `toArray`, `includes` and
   `join` are `iterConsume`; `map`, `filter`, `take`, `drop`, `flatMap`, `chunks` and `windows` are
@@ -271,7 +286,7 @@ for its host. The kind `TA_DRIVER_ITERATE` is retired (its entry in `ta_driver_k
 `toSorted` with one or over a receiver whose reads, writes or ToString meet guest code (a Proxy, an
 object that is no array, an element that is an accessor or an object, an index accessor on a sparse
 array's chain), are `arrSort` in `builtins/array.ts`; every other call sorts in the native.
-`ta_sort_start` (`src/visit.c`) decides, validates a typed receiver and makes a typed `toSorted`'s
+`ta_sort_start` (`src/visit-fast.c`) decides, validates a typed receiver and makes a typed `toSorted`'s
 result. `arrSort` is SortIndexedProperties: it reads the elements with HasProperty and Get (sort
 skips holes, undefined sorts last uncompared), merges bottom up, stably, each comparison a call of
 the comparator whose answer is ToNumber (NaN is +0) or the two values' strings' order, and writes
@@ -311,8 +326,10 @@ that is no string, a Symbol pattern, or an object pattern other than a RegExp wh
 
 The kind `TA_DRIVER_REPLAY` (`src/native.c`) converts the arguments, options and property-bag fields
 of a restartable native: one whose `native-abi` entry is `restartable="true"`
-(`ta_native_restartable`), as Date's constructor and setters, the RegExp methods and every Temporal
-native are. While such a native's C call runs, `state->replay` points to its journal. A conversion
+(`ta_native_restartable`), as Date's constructor and setters, the RegExp methods, the Math functions
+that convert their arguments, `parseInt`, `isNaN`, `atob`, `btoa`, `URL`, `TextEncoder`'s `encode`
+and every Temporal native are. Any native constructor restarts this way when its new target is a
+Proxy, whose get trap reads the prototype (`ta_constructor_prototype`). While such a native's C call runs, `state->replay` points to its journal. A conversion
 that needs guest code (`ta_primitive_by_methods`: a valueOf, toString or @@toPrimitive of the
 program's, or a getter for one) takes the primitive the journal logged at its cursor, or, past the
 last, asks for the next and unwinds the native, which has changed nothing yet. `ta_call_native` then
@@ -320,7 +337,9 @@ starts the driver, which runs ToPrimitive on guest frames, logs the object and i
 calls the native again from the start; the journal answers its conversions in order, so the same
 object passed twice converts twice, and a throw stops the conversions after it. A retry that asks for
 another conversion continues the same driver. A native marked restartable must make no observable
-change before its last conversion.
+change before its last conversion. The driver finds an object's conversion methods by ordinary
+lookups, so it converts no Proxy: a Proxy argument meets the Proxy gate first (`ta_native_proxy`),
+where a native with a route in bytecode takes it and any other refuses.
 
 Its operands: an array holding the call's `frame[0]`, its callee, its arguments and then the
 journal's (object, primitive) pairs; the argument count; whether the call constructs; the object to
@@ -431,13 +450,18 @@ sets the helper's generator state (`iter_helper_state`) and answers through `ite
 
 ## Built-ins in bytecode
 
-A reentrant built-in can instead be written in TypeScript under `builtins/NAME.ts`. The build
-compiles every such file ahead of time (`tools/compile-builtins.c`) into one read-only module,
-`ta_builtins_module`, and a native enters one of its exported functions with
-`ta_call_builtin_bc`: a bridge frame keeps the running module and realm, and the built-in runs as
-an ordinary frame of register code, so its getters, traps and callbacks are ordinary calls, and
-fuel, host effects, collections and hibernation work in it as in any guest code. Its sources call
-privileged intrinsics by name and read no global (they cannot see a program's replaced members).
+A reentrant built-in is written in strict TypeScript under `builtins/NAME.ts`. The build compiles
+every such file ahead of time (`tools/compile-builtins.c`) into one read-only module of register
+bytecode, `static const ta_builtins_module` (`build/builtins-bc.inc`), with an id per exported
+function (`TA_BUILTIN_BC_*`). A native enters one with `ta_call_builtin_bc`, through a starter
+function of `src/builtins.c` when the native lives in a `src/builtin-*.c` file: a bridge frame keeps
+the running module and realm, and the built-in runs as an ordinary frame of register code, so its
+getters, traps and callbacks are ordinary calls, and fuel, host effects, collections and
+hibernation work in it as in any guest code. Nothing is compiled at run time and an idle session
+holds no byte of it. Its sources call privileged intrinsics by name, which a program's module may
+not, and read no global (they cannot see a program's replaced members). Its string literals sit in a
+range of their own (from `TA_BUILTINS_LITERAL_BASE`), and its closures carry their own flag and the
+guest realm that made them.
 
 `builtins/invoke.ts` holds Invoke(V, P) with no arguments (`Object.prototype.toLocaleString`'s
 Invoke(this, "toString") and `Date.prototype.toJSON`'s Invoke(O, "toISOString")),
@@ -482,7 +506,7 @@ an array's `length` is given an object, whose ArraySetLength converts it twice.
 ## The Web platform's built-ins in bytecode
 
 `EventTarget.prototype.dispatchEvent` and `AbortController.prototype.abort` run their listeners in
-`builtins/web.ts` (`webDispatch`, `webAbort`); the kind `TA_DRIVER_EVENTS` is retired. An abort aborts
+`builtins/web.ts` (`webDispatch`, `webAbort`). An abort aborts
 the signal and its dependent signals (`AbortSignal.any`) in C (`web_abort`), then dispatches a new
 trusted abort event at each, the signal first. A target's state is an internal array whose first
 element is its listener list, each listener an array of its type, callback, flags and signal. The

@@ -86,8 +86,15 @@ in `build/ir-rewrite.inc`), and emits either or both backends:
       ▼                                         ▼
  Native C11 Register VM (ta_run_bc)             External WASM host / inspection / AOT
    zero JIT, runs everywhere (incl. iOS)          V8, Wasmtime, wasm-tools, disassemble
-   + native C drivers (src/driver.c)
+   + precompiled built-ins (builtins/*.ts)
+   + scheduler drivers (src/driver.c)
 ```
+
+The register VM also runs the reentrant built-ins. `tools/compile-builtins.c`
+compiles the strict TypeScript of `builtins/*.ts` with this same pipeline at
+build time into one read-only module, `static const ta_builtins_module`, which
+a native enters with `ta_call_builtin_bc` once its fast path in C meets guest
+code; see [`docs/native-drivers.md`](native-drivers.md).
 
 Each stage hands the next one a data structure: the tree, the side tables,
 the optimized IR. Only the chosen backend writes bytes. See
@@ -739,8 +746,9 @@ The compiler's job ends with the image. Two steps run it:
    in that session's *realm*: its globals and heap.
    - A function with register code runs in the register loop
      (`ta_run_bc`), or as a transactional fast call
-     (`ta_run_fast_function`) when it is small and loop-free. Native
-     drivers and linked bridges resume in the same loop.
+     (`ta_run_fast_function`) when it is small and loop-free. The
+     built-ins in bytecode (`ta_builtins_module`), the scheduler's native
+     drivers and linked bridges run and resume in the same loop.
    - A function without register code (a `--target=wasm` image, or one
      the prepare workspace had no room for) runs on the WebAssembly stack
      machine (`ta_step`, under `ta_executor_run`).
@@ -1002,8 +1010,13 @@ Common audit commands (powered by `sxml`, run from `tinyscript/`):
 - **intrinsic**: a function of the Tinyscript library that compiled code
   imports and calls, such as reading a property.
 - **driver**: either a protocol function the compiler adds to an image, or a
-  resumable C state machine (`src/driver.c`) that runs a built-in across
-  guest callbacks without holding a C stack frame below guest code.
+  resumable C state machine (`src/driver.c`) of the scheduler (the promise
+  jobs, async functions and generators, awaits, and the replay of a
+  restartable native's conversions) that runs without holding a C stack
+  frame below guest code.
+- **built-in in bytecode**: a function of `builtins/*.ts`, compiled at build
+  time into `ta_builtins_module`, that a native enters when its work calls
+  guest code.
 - **fragment**: a short, fixed instruction sequence declared once and
   generated.
 - **summary**: what a function's callers need from it: its parameters'

@@ -371,13 +371,17 @@ The dual-backend architecture is tracked directly in `spec/tinyscript.xml`'s
    re-lifter, the prepare-time register blocks and the mixed register/stack
    transitions are gone, and the stack machine runs only images without
    register code.
-3. **`p2-native-builtins` — native C drivers for hot and everyday callbacks:**
-   move remaining hot/everyday callback built-ins (`Array.sort`/`toSorted`/
-   `flatMap`/`from`, `%TypedArray%` callbacks, `URLSearchParams.forEach`,
-   custom iterables, `JSON` reviver/replacer, `String.replace` callback) onto
-   `src/driver.c` (with `ta_visit_fast`-style transactional fast paths where
-   hot) and stop linking dead guest visitors when `TA_DRIVER_VISIT` handles
-   the call.
+3. **Reentrant built-ins in precompiled bytecode (landed):** every built-in
+   that calls back into guest code (the Array and `%TypedArray%` callback
+   methods, sorting, iteration, `JSON`'s reviver and replacer, the RegExp
+   protocol, Proxy's internal methods, promises' combinators, the Web
+   platform's listeners) is strict TypeScript under `builtins/*.ts`, which
+   `tools/compile-builtins.c` lowers through this IR and Backend A at build
+   time into `static const ta_builtins_module`. Natives keep their plain
+   fast paths in C (`ta_visit_fast` in `src/visit-fast.c` for pure
+   callbacks over dense arrays) and enter the bytecode with
+   `ta_call_builtin_bc`; `src/driver.c` keeps only the scheduler's kinds
+   (jobs, resolve, async, await, async generators and replay).
 4. **`p4-compiler-refactor` — IR optimization & typehint specialization:**
    expand `src/ir-opt.c` and `<rewrites>` with semantic JS IR nodes, guarded
    unboxed shape/array specialization, loop-invariant hoisting, and
