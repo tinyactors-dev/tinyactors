@@ -147,7 +147,13 @@ end
 commit, = capture('git', 'rev-parse', 'HEAD')
 commit = commit.strip
 commit = workspace.base if workspace && !commit.match?(/\A\h{40}\z/)
-status, = capture('git', 'status', '--porcelain', '--', '.')
+# Changes to the tree, apart from the report this task writes. A workspace is no git checkout, so its change
+# is what differs from its base.
+dirty = if workspace
+          !workspace.change.except('tinyscript/bench/report.xml').empty?
+        else
+          !capture('git', 'status', '--porcelain', '--', '.', ':!bench/report.xml').first.strip.empty?
+        end
 hardware = Toolchain::Host.current.hardware
 compiler = "clang #{Toolchain::Tool[:clang].identity[/\d+\.\d+\.\d+/]}, -O2"
 ng = root.join('../tinyactors-core/third_party/quickjs-ng/quickjs.h').read
@@ -155,7 +161,7 @@ ng_version = %w[MAJOR MINOR PATCH].map { |part| ng[/QJS_VERSION_#{part} (\d+)/, 
 wasi_version = JSON.parse(peer.join('node_modules/quickjs-wasi/package.json').read)['version']
 node_version, = capture('node', '--version')
 data = {
-  date: Date.today.iso8601, commit: commit, dirty: !status.strip.empty?,
+  date: Date.today.iso8601, commit: commit, dirty: dirty,
   machine: { cpu: hardware['cpu'], cores: hardware['cores'], system: "#{hardware['os']}, #{hardware['arch']}" },
   measurements: MEASUREMENTS,
   method: "Each engine compiles the workload once, then main() is called once for its result and #{MEASUREMENTS} more times, " \
