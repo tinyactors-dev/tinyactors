@@ -1660,4 +1660,42 @@ console.log(keys.join(","), log.join(","));
     <command args="run main.js"><stdout>sku,price ownKeys,describe sku,describe price
 </stdout></command>
   </case>
+  <case id="collection-methods-replaced">
+    <description>A call of a Map's or Set's method on a collection the compiler knows (new Map().has(k), a local Set's add) runs the method its prototype or the collection itself holds once one is replaced, as Node does: a replaced Map.prototype.has, set and clear, an own get, a replaced Set.prototype.add and delete, and a method replaced by no function, which throws a TypeError.</description>
+    <file name="main.js"><![CDATA[function checkout() {
+    const out = [];
+    let calls = 0;
+    const has = Map.prototype.has;
+    Map.prototype.has = function (sku) { calls++; return has.call(this, sku); };
+    out.push(new Map([["A-1", 2]]).has("A-1"), new Map().has("A-1"), calls);
+    Map.prototype.has = has;
+    const prices = new Map([["A-1", 12]]);
+    prices.get = (sku) => "own " + sku;
+    out.push(prices.get("A-1"), new Map([["A-1", 12]]).get("A-1"));
+    const add = Set.prototype.add;
+    Set.prototype.add = function (sku) { calls++; return add.call(this, sku + "!"); };
+    const cart = new Set();
+    cart.add("B-2");
+    out.push(cart.has("B-2!"), cart.size, calls);
+    Set.prototype.add = add;
+    const set = Map.prototype.set;
+    Map.prototype.set = function (sku, quantity) { return set.call(this, sku, quantity + 1); };
+    out.push(new Map().set("C-3", 1).get("C-3"));
+    Map.prototype.set = set;
+    let cleared = 0;
+    Map.prototype.clear = function () { cleared++; return "ignored"; };
+    const totals = new Map([["A-1", 2]]);
+    totals.clear();
+    out.push(cleared, totals.size);
+    Set.prototype.delete = () => false;
+    out.push(new Set(["A-1"]).delete("A-1"));
+    Map.prototype.get = 7;
+    try { new Map().get("A-1"); out.push("called"); } catch (error) { out.push(error instanceof TypeError); }
+    return out.join(",");
+}
+console.log(checkout());
+]]></file>
+    <command args="run main.js"><stdout>true,false,2,own A-1,12,true,1,3,2,1,1,false,true
+</stdout></command>
+  </case>
 </cases>

@@ -785,6 +785,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         ta_zero(executor->hot.typed_lengths, sizeof executor->hot.typed_lengths);
         executor->hot.keyless.prototype = 0;
         executor->hot.regexp_exec_epoch = 0;
+        executor->hot.collection_plain[0] = executor->hot.collection_plain[1] = 0;
         executor->hot.plain_chain.parent = 0;
         executor->hot.array_methods.parent = 0;
         ta_zero(executor->hot.inherited, sizeof executor->hot.inherited);

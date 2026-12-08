@@ -1702,6 +1702,7 @@ void ta_load_native_routes(ta_tinyscript_executor *state)
     ta_zero(state->hot.site_reads, sizeof state->hot.site_reads);
     state->hot.descriptor_root.root = 0;
     state->hot.regexp_match_epoch = 0;
+    state->hot.collection_plain[0] = state->hot.collection_plain[1] = 0;
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)

@@ -514,6 +514,11 @@ __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *stat
     }
     if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */
         return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (mode == TA_RETURN_TABLE) { /* A live Map.prototype.set or Set.prototype.add a compiled call made (ta_collection_call). */
+        uint8_t kind = ta_tag_kind(value.bits);
+        return kind == TA_MAP || kind == TA_SET ? ta_push(state, ta_unpack_scalar(value)) :
+            ta_unsupported(state, "a replaced Map.prototype.set or Set.prototype.add that returns no collection, where its call's result is typed");
+    }
     if (mode == TA_RETURN_CONSTRUCTED) {
         ta_binary64 receiver = ta_pop_slot(state); /* Saved below the frame. */
         return ta_push_slot(state, ta_object_type(ta_tag_kind(value.bits)) ? value : receiver);

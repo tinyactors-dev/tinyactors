@@ -661,6 +661,10 @@ typedef struct {
     /* The field_epoch at which RegExp.prototype's @@match, exec, flags getter and flag getters were
      * last found to be the built-in ones (ta_regexp_string_match). */
     uint32_t regexp_match_epoch;
+    /* For Maps, then Sets: the field_epoch at which the methods a compiled call of a collection's
+     * method runs as its intrinsic were last found to be the built-in ones on the prototype of a
+     * collection without own properties (ta_collection_plain, ta_collection_call). */
+    uint32_t collection_plain[2];
     /* A prototype whose chain holds no index accessor and no Proxy, while no prototype has been
      * written since (field_epoch): an array that inherits from it and has no accessor of its own
      * runs Array.prototype's element methods in the native (ta_elements_plain). */
@@ -774,10 +778,13 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * TA_RETURN_OWNED and TA_RETURN_ENUMERABLE: Object.getOwnPropertyDescriptor of a proxy answering, as a
  * raw truth, whether the key is its own (hasOwn), or its own and enumerable (for-in).
  * TA_RETURN_CONSTRUCTED: a constructor Reflect.construct called through a value started, whose result
- * is an object it returns or else the receiver saved below the frame, as a construct site's (28.1.2). */
+ * is an object it returns or else the receiver saved below the frame, as a construct site's (28.1.2).
+ * TA_RETURN_TABLE: a replaced Map.prototype.set or Set.prototype.add a compiled call ran
+ * (ta_collection_call), whose result is the collection's handle. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_DISCARD, TA_RETURN_OWNED,
-       TA_RETURN_ENUMERABLE, TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_CONSTRUCTED };
+       TA_RETURN_ENUMERABLE, TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_CONSTRUCTED,
+       TA_RETURN_TABLE };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
@@ -1278,8 +1285,13 @@ bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invoc
 bool ta_collection_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double scalar);
-bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
-bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* A Set's or a Map's operation on the stack. A compiled call of a method (compiled) runs the
+ * intrinsic only while ta_collection_plain holds, and otherwise ta_collection_call. */
+bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic, bool compiled);
+bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic, bool compiled);
+/* A compiled call of a Map's or a Set's method that ta_collection_plain refused, its operands on the
+ * stack: the live method, or the intrinsic once the methods are found to be the built-in ones. */
+bool ta_collection_call(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_weak_ref_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_call *call);
@@ -2427,6 +2439,15 @@ static inline ta_ordered_table *ta_table_at(const ta_tinyscript_executor *state,
         table->mapped == (type == TA_MAP || type == TA_WEAK_MAP) ? table : NULL;
 }
 
+/* Whether a compiled call of a method of the Map or Set (kind TA_MAP or TA_SET) may run its intrinsic:
+ * the table has no own properties, and its prototype's methods were found to be the built-in ones
+ * since the last prototype write (ta_collection_call). */
+static inline bool ta_collection_plain(const ta_tinyscript_executor *state, const ta_ordered_table *table, uint8_t kind)
+{
+    const ta_hot_state *hot = ta_hot_view(state);
+    return table->properties == 0 && hot->collection_plain[kind == TA_SET] == hot->field_epoch;
+}
+
 /* Where a Map's, a Set's, a WeakMap's, a WeakSet's or a WeakRef's properties record is named (0 for
  * none yet, ta_collection_properties): its table's field or its handle's; NULL for another value. */
 static inline uint32_t *ta_side_properties(const ta_tinyscript_executor *state, ta_binary64 object)
@@ -2804,6 +2825,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         hot->keyless.prototype = 0;
         hot->descriptor_root.root = 0;
         hot->regexp_exec_epoch = hot->regexp_match_epoch = 0;
+        hot->collection_plain[0] = hot->collection_plain[1] = 0;
         hot->plain_chain.parent = 0;
         hot->array_methods.parent = 0;
         hot->field_epoch = 1;

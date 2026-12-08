@@ -130,7 +130,7 @@ bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     bool map = call->id == TA_NATIVE_STATIC_MAP_GROUPBY;
-    if (map ? !ta_map_instruction(state, TA_INTRINSIC_MAP_NEW) : !ta_new_record(state, NULL, NULL)) return false;
+    if (map ? !ta_map_instruction(state, TA_INTRINSIC_MAP_NEW, false) : !ta_new_record(state, NULL, NULL)) return false;
     const ta_binary64 operands[] = {call->count ? call->frame[2] : undefined, call->count > 1 ? call->frame[3] : undefined,
         ta_pack_value(map ? TA_MAP : TA_RECORD, ta_pop(state)), ta_pack_value(TA_BOOLEAN, !map)};
     return ta_iterator_bytecode(state, call, (ta_builtin_bc_call){.id = TA_BUILTIN_BC_ITER_GROUP_BY, .args = operands, .count = 4});

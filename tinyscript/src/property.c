@@ -218,6 +218,80 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
     return true;
 }
 
+/* A compiled call of a collection's method (m.get(k), s.add(v), ...) runs its intrinsic only while
+ * the method it names is the built-in one (ta_collection_plain); otherwise it calls the method
+ * Get(collection, name) finds, through the dispatch function, its result converted to the
+ * intrinsic's: a truth for has and delete, nothing for clear, the table's handle for set and add. */
+typedef struct { uint16_t intrinsic, native; uint8_t kind, arity, mode; } ta_collection_method;
+static const ta_collection_method ta_collection_methods[] = {
+    {TA_INTRINSIC_MAP_SET, TA_NATIVE_MAP_SET, TA_MAP, 2, TA_RETURN_TABLE},
+    {TA_INTRINSIC_MAP_GET, TA_NATIVE_MAP_GET, TA_MAP, 1, TA_RETURN_PLAIN},
+    {TA_INTRINSIC_MAP_HAS, TA_NATIVE_MAP_HAS, TA_MAP, 1, TA_TRAP_HAS},
+    {TA_INTRINSIC_MAP_DELETE, TA_NATIVE_MAP_DELETE, TA_MAP, 1, TA_TRAP_HAS},
+    {TA_INTRINSIC_MAP_CLEAR, TA_NATIVE_MAP_CLEAR, TA_MAP, 0, TA_RETURN_DISCARD},
+    {TA_INTRINSIC_SET_ADD_VALUE, TA_NATIVE_SET_ADD, TA_SET, 1, TA_RETURN_TABLE},
+    {TA_INTRINSIC_SET_HAS_VALUE, TA_NATIVE_SET_HAS, TA_SET, 1, TA_TRAP_HAS},
+    {TA_INTRINSIC_SET_DELETE_VALUE, TA_NATIVE_SET_DELETE, TA_SET, 1, TA_TRAP_HAS},
+    {TA_INTRINSIC_SET_CLEAR, TA_NATIVE_SET_CLEAR, TA_SET, 0, TA_RETURN_DISCARD},
+};
+
+/* Whether every method of the kind's prototype a compiled call names is the built-in one, which the
+ * prototype of a collection without own properties holds; remembered until a prototype is written. */
+static bool ta_collection_methods_builtin(ta_tinyscript_executor *state, ta_binary64 collection)
+{
+    uint8_t kind = ta_tag_kind(collection.bits);
+    ta_binary64 prototype = ta_parent_ref(state, collection);
+    for (size_t row = 0; row < sizeof ta_collection_methods / sizeof ta_collection_methods[0]; ++row) {
+        if (ta_collection_methods[row].kind != kind) continue;
+        ta_key key = ta_native_key(ta_collection_methods[row].native);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (!ta_chain_lookup(state, (ta_key_query){prototype, &key}, &method) ||
+            method != ta_pack_value(TA_NATIVE, ta_collection_methods[row].native).bits) return false;
+    }
+    ta_hot_state *hot = ta_hot(state);
+    hot->collection_plain[kind == TA_SET] = hot->field_epoch;
+    return true;
+}
+
+static bool ta_collection_live(ta_tinyscript_executor *state, const ta_collection_method *row)
+{
+    ta_binary64 arguments[2];
+    for (unsigned i = row->arity; i > 0; --i) arguments[i - 1] = ta_pop_slot(state);
+    ta_binary64 receiver = ta_pack_value(row->kind, ta_pop(state));
+    ta_key key = ta_native_key(row->native);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method);
+    if (ta_tag_kind(method) == TA_ACCESSOR || method == ta_proxy_on_chain())
+        return ta_unsupported(state, "a collection method that a getter or a Proxy gives");
+    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (fn->type->count < 3u + row->arity) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
+    if (!ta_push_slot(state, receiver) || !ta_push_slot(state, (ta_binary64){.bits = method})) return false;
+    for (unsigned i = 0; i < fn->type->count - 3u; ++i)
+        if (!ta_push_slot(state, i < row->arity ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+    if (!ta_push(state, row->arity) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_frame_top(state)->return_mode = row->mode;
+    return true;
+}
+
+bool ta_collection_call(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    bool map = intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR;
+    /* The built-ins' own bodies use the collections' internal methods, never the live ones. */
+    if (state->module != &ta_builtins_module)
+        for (size_t row = 0; row < sizeof ta_collection_methods / sizeof ta_collection_methods[0]; ++row) {
+            if (ta_collection_methods[row].intrinsic != intrinsic) continue;
+            ta_binary64 handle = state->hot.values[state->hot.value_count - 1u - ta_collection_methods[row].arity];
+            uint8_t kind = ta_collection_methods[row].kind;
+            const ta_ordered_table *table = ta_table_at(state, handle.number, kind);
+            if (table != NULL && !ta_collection_plain(state, table, kind) &&
+                (table->properties || !ta_collection_methods_builtin(state, ta_pack_value(kind, handle.number))))
+                return ta_collection_live(state, &ta_collection_methods[row]);
+            break;
+        }
+    return map ? ta_map_instruction(state, intrinsic, false) : ta_set_instruction(state, intrinsic, false);
+}
+
 bool ta_call_unary(ta_tinyscript_executor *state)
 {
     ta_binary64 arg = state->hot.values[--state->hot.value_count];

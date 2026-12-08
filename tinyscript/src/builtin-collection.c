@@ -243,10 +243,11 @@ bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double
     }
 }
 
-bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
+bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic, bool compiled)
 {
     if (intrinsic == TA_INTRINSIC_SET_NEW || intrinsic == TA_INTRINSIC_SET_FROM_SET || intrinsic == TA_INTRINSIC_SET_FROM_STRING)
         return ta_construct_table(state, intrinsic);
+    uint32_t called = intrinsic, depth = ta_hot_view(state)->value_count;
     ta_key key;
     if (intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE) {
         ta_binary64 value = ta_pop_slot(state);
@@ -261,6 +262,10 @@ bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     double receiver = ta_pop(state);
     ta_ordered_table *set = ta_table_at(state, receiver, TA_SET);
     if (set == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (compiled && __builtin_expect(!ta_collection_plain(state, set, TA_SET), 0)) {
+        ta_hot(state)->value_count = depth; /* The operands, popped but not overwritten. */
+        return ta_collection_call(state, called);
+    }
     switch (intrinsic) {
         case TA_INTRINSIC_SET_ADD:
             if (!ta_set_add(set, &key, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -275,10 +280,11 @@ bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     }
 }
 
-bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
+bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic, bool compiled)
 {
     if (intrinsic == TA_INTRINSIC_MAP_NEW || intrinsic == TA_INTRINSIC_MAP_FROM_MAP)
         return ta_construct_table(state, intrinsic);
+    uint32_t depth = ta_hot_view(state)->value_count;
     ta_map_pair pair = {0};
     if (intrinsic == TA_INTRINSIC_MAP_SET) pair.value = ta_pop_slot(state).bits;
     if (intrinsic >= TA_INTRINSIC_MAP_SET && intrinsic <= TA_INTRINSIC_MAP_DELETE) {
@@ -289,6 +295,10 @@ bool ta_map_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     double handle = ta_pop(state);
     ta_ordered_table *map = ta_table_at(state, handle, TA_MAP);
     if (map == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (compiled && __builtin_expect(!ta_collection_plain(state, map, TA_MAP), 0)) {
+        ta_hot(state)->value_count = depth; /* The operands, popped but not overwritten. */
+        return ta_collection_call(state, intrinsic);
+    }
     switch (intrinsic) {
         case TA_INTRINSIC_MAP_SIZE: return ta_push(state, map->size);
         case TA_INTRINSIC_MAP_CLEAR: ta_set_clear(map); return true;
@@ -385,10 +395,10 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_
     if ((arity && !ta_push_slot(state, first)) || (arity == 2 && !ta_push_slot(state, second))) return false;
     uint32_t op = ta_native_method_at(id)->intrinsic;
     bool ok;
-    if (owner == TA_MAP) ok = ta_map_instruction(state, op);
+    if (owner == TA_MAP) ok = ta_map_instruction(state, op, false);
     else if (owner == TA_SET) {
         if (arity) op = TA_INTRINSIC_SET_ADD_VALUE + (op - TA_INTRINSIC_SET_ADD);
-        ok = ta_set_instruction(state, op);
+        ok = ta_set_instruction(state, op, false);
     } else if (owner == TA_WEAK_REF) ok = ta_weak_ref_instruction(state, op);
     else ok = ta_weak_instruction(state, op);
     uint8_t result = ta_native_method_at(id)->result;

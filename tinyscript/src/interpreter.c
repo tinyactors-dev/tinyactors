@@ -1421,6 +1421,16 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_GENERATOR_YIELD: return ta_generator_yield(invocation);
     case TA_INTRINSIC_GENERATOR_RETURN: return ta_generator_return(invocation);
     case TA_INTRINSIC_GENERATOR_DELEGATE: return ta_generator_delegate(invocation);
+    /* A compiled call of a collection's method: its intrinsic while the method is the built-in one. */
+    case TA_INTRINSIC_MAP_SET: return ta_map_instruction(invocation, TA_INTRINSIC_MAP_SET, true);
+    case TA_INTRINSIC_MAP_GET: return ta_map_instruction(invocation, TA_INTRINSIC_MAP_GET, true);
+    case TA_INTRINSIC_MAP_HAS: return ta_map_instruction(invocation, TA_INTRINSIC_MAP_HAS, true);
+    case TA_INTRINSIC_MAP_DELETE: return ta_map_instruction(invocation, TA_INTRINSIC_MAP_DELETE, true);
+    case TA_INTRINSIC_MAP_CLEAR: return ta_map_instruction(invocation, TA_INTRINSIC_MAP_CLEAR, true);
+    case TA_INTRINSIC_SET_ADD_VALUE: return ta_set_instruction(invocation, TA_INTRINSIC_SET_ADD_VALUE, true);
+    case TA_INTRINSIC_SET_HAS_VALUE: return ta_set_instruction(invocation, TA_INTRINSIC_SET_HAS_VALUE, true);
+    case TA_INTRINSIC_SET_DELETE_VALUE: return ta_set_instruction(invocation, TA_INTRINSIC_SET_DELETE_VALUE, true);
+    case TA_INTRINSIC_SET_CLEAR: return ta_set_instruction(invocation, TA_INTRINSIC_SET_CLEAR, true);
     case TA_INTRINSIC_VALUE_NUMBER: {
         ta_binary64 *slot = &invocation->hot.values[invocation->hot.value_count - 1];
         *slot = ta_pack_value(TA_NUMBER, slot->number);
@@ -1824,10 +1834,10 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     if (intrinsic >= TA_INTRINSIC_OBJECT_CREATE && intrinsic <= TA_INTRINSIC_OBJECT_SET_PROTOTYPE)
         return ta_record_operation(invocation, intrinsic);
     if (intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR)
-        return ta_map_instruction(invocation, intrinsic);
+        return ta_map_instruction(invocation, intrinsic, false);
     if ((intrinsic >= TA_INTRINSIC_SET_ADD_VALUE && intrinsic <= TA_INTRINSIC_SET_DELETE_VALUE) ||
         (intrinsic >= TA_INTRINSIC_SET_NEW && intrinsic <= TA_INTRINSIC_SET_FROM_STRING))
-        return ta_set_instruction(invocation, intrinsic);
+        return ta_set_instruction(invocation, intrinsic, false);
     if ((intrinsic >= TA_INTRINSIC_STRING_REPEAT && intrinsic <= TA_INTRINSIC_STRING_PAD_END) ||
         (intrinsic >= TA_INTRINSIC_STRING_AT && intrinsic <= TA_INTRINSIC_STRING_TO_WELL_FORMED) ||
         intrinsic == TA_INTRINSIC_STRING_CHAR_AT || intrinsic == TA_INTRINSIC_STRING_CHAR_CODE_AT)
@@ -2306,7 +2316,7 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
                 const ta_ordered_table *map = ta_table_at(state, locals[ip->a].number, TA_MAP);
                 ta_binary64 tagged = locals[ip->b];
                 ta_key key = {.type = ta_tag_kind(tagged.bits), .value = ta_unpack_scalar(tagged)};
-                if (!map || !ta_make_key(state, &key)) goto bail;
+                if (!map || !ta_collection_plain(state, map, TA_MAP) || !ta_make_key(state, &key)) goto bail;
                 uint64_t value = ta_tag_prefix(TA_VOID);
                 bool present = ta_map_get(map, &key, &value);
                 if (ip->opcode == TA_BC_MAP_HAS) locals[ip->dst].number = present;
@@ -5217,7 +5227,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             case TA_BC_MAP_GET:
             case TA_BC_MAP_HAS: {
                 const ta_ordered_table *map = ta_table_at(invocation, locals[ip->a].number, TA_MAP);
-                if (map != NULL) {
+                if (map != NULL && ta_collection_plain(invocation, map, TA_MAP)) {
                     ta_binary64 tagged = locals[ip->b];
                     ta_key key = {.type = ta_tag_kind(tagged.bits), .value = ta_unpack_scalar(tagged)};
                     if (ta_make_key(invocation, &key)) {
