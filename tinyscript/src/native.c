@@ -1151,6 +1151,14 @@ bool ta_replay_journaling(const ta_tinyscript_executor *state)
     return replay != NULL && (!replay->closed || replay->cursor < replay->logged);
 }
 
+bool ta_replay_logged(const ta_tinyscript_executor *state, ta_binary64 object)
+{
+    const ta_replay *replay = state->replay;
+    if (replay == NULL || replay->cursor >= replay->logged) return false;
+    const ta_array *journal = ta_array_at(state, replay->journal);
+    return journal != NULL && journal->elements.values[replay->first + 2u * replay->cursor] == object.bits;
+}
+
 bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value)
 {
     if (state->replay && state->replay->cursor >= state->replay->logged) state->replay->trap = true;

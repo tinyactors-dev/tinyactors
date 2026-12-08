@@ -460,8 +460,10 @@ static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap,
 
 bool ta_proxy_get_checked(ta_tinyscript_executor *state, ta_property_query query, ta_binary64 *value)
 {
-    ta_binary64 parts[2];
-    if (!ta_proxy_parts(state, query.receiver, parts) || !ta_push_slot(state, parts[0]) || !ta_push_slot(state, query.name) ||
+    /* The target the trap was given (10.5.8 step 8): revoking keeps it, and the trap may have revoked the proxy. */
+    const ta_object *proxy = ta_proxy_at(state, query.receiver);
+    if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, proxy->value.proxy.target) || !ta_push_slot(state, query.name) ||
         !ta_checked_trap_return(state, TA_TRAP_GET, *value)) return false;
     *value = ta_pop_slot(state);
     return true;

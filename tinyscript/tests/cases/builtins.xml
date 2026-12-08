@@ -1595,4 +1595,20 @@ ERR:SyntaxError ERR:SyntaxError ERR:SyntaxError ERR:InvalidCharacterError
 https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGUvb3JkZXJzP2lkPTcjdG90YWw=
 </stdout></command>
   </case>
+  <case id="new-proxy-revoked-by-prototype-read">
+    <description>new on a Proxy whose get trap revokes it while its target reads the prototype constructs the target, as Node does: the replay reads the trap's answer from its journal instead of asking the revoked proxy again.</description>
+    <file name="main.js"><![CDATA[function Order(id) { this.id = id; }
+function Receipt(id) { return { receipt: id }; }
+const revocable = (target) => {
+    let revoke;
+    const made = Proxy.revocable(target, { get(t, key) { revoke(); return Reflect.get(t, key); } });
+    revoke = made.revoke;
+    return made.proxy;
+};
+const order = new (revocable(Order))(3);
+console.log(JSON.stringify(order), order instanceof Order, JSON.stringify(new (revocable(Receipt))(4)));
+]]></file>
+    <command args="run main.js"><stdout>{"id":3} true {"receipt":4}
+</stdout></command>
+  </case>
 </cases>

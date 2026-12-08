@@ -853,8 +853,9 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     const ta_object *proxy;
     *prototype = ta_pack_value(TA_VOID, 0);
     while ((proxy = ta_proxy_object(state, new_target)) != NULL) {
-        bool untrapped;
-        if (!ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
+        bool untrapped = false;
+        /* A replay reads the trap's answer from the journal: the trap may have revoked the proxy. */
+        if (!ta_replay_logged(state, new_target) && !ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
         if (!untrapped) {
             if (!ta_ascii_value(state, ta_text("prototype")) ||
                 !ta_replay_trap_get(state, &(ta_trap_read){new_target, ta_pop_slot(state), reason}, prototype)) return false;

@@ -1409,6 +1409,9 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
 /* Whether ta_replay_invoke would journal or read a call now: in a restartable native that has not
  * closed its journal, or still has logged calls to read. native.c. */
 bool ta_replay_journaling(const ta_tinyscript_executor *state);
+/* Whether the journal's next logged read is object's: a replay reads it from there, where the object
+ * (a Proxy its own trap revoked) may no longer answer. */
+bool ta_replay_logged(const ta_tinyscript_executor *state, ta_binary64 object);
 /* Get(proxy, key) through the proxy's get trap, with the proxy as receiver, journaled as a getter
  * is, its value then checked against the target's own property (10.5.8, steps 9 to 11); the key is
  * a String or a Symbol. */
