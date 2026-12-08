@@ -437,6 +437,54 @@ typedef struct {
     bool script; /* A classic Script's top level, not a module's. */
 } ta_module_walk;
 
+/* The script's declared names, each once: names[] holds its first binding, modes[] what it
+ * declares, count of them; slots is a hash set over names[] by the name's bytes, mask + 1 entries
+ * of TA_RESOLVE_NONE or an index in names[]. */
+typedef struct { uint32_t *names; uint8_t *modes; uint32_t *slots; uint32_t mask; uint32_t count; } ta_script_names;
+/* The script's tree and its top scope. */
+typedef struct { const tinyparse_tree_cursor_storage *program; uint32_t top; } ta_script_scope;
+
+static uint32_t ta_script_name_slot(const ta_script_names *set, const ta_resolved_source *resolved, ta_bytes name)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t at = 0; at < name.length; ++at) hash = (hash ^ name.data[at]) * 16777619u;
+    uint32_t slot = (hash ^ (hash >> 15)) & set->mask;
+    while (set->slots[slot] != TA_RESOLVE_NONE && !ta_equal(resolved->bindings[set->names[set->slots[slot]]].name, name))
+        slot = (slot + 1) & set->mask;
+    return slot;
+}
+
+/* The declarations of the top scope into set, in the order its bindings list them. False with the
+ * refusal made. */
+static bool ta_script_name_list(ta_tree_lowering *lowering, ta_script_scope scope, ta_script_names *set)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const tinyparse_tree_cursor_storage *program = scope.program;
+    for (uint32_t binding = resolved->scopes[scope.top].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        uint8_t mode = entry->kind == TA_BIND_VAR ? TA_ENV_CHECK_VAR : entry->kind == TA_BIND_FUNCTION ? TA_ENV_CHECK_FUNCTION :
+            entry->kind == TA_BIND_CONST ? TA_ENV_CHECK_CONST : entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CLASS ?
+            TA_ENV_CHECK_LET : 0;
+        if (mode == 0) continue;
+        ta_binding session;
+        if (ta_session_binding(lowering->place, entry->name, &session)) {
+            if (mode != TA_ENV_CHECK_VAR) return ta_tree_unsupported(lowering, program, "declaration of a session variable");
+            continue; /* var declares nothing: the session's slot is the binding. */
+        }
+        uint32_t slot = ta_script_name_slot(set, resolved, entry->name), same = set->slots[slot];
+        if (same != TA_RESOLVE_NONE) {
+            if (mode >= TA_ENV_CHECK_LET || set->modes[same] >= TA_ENV_CHECK_LET)
+                return ta_tree_early_error(lowering, program, "duplicate script lexical declaration");
+            if (mode == TA_ENV_CHECK_FUNCTION) set->modes[same] = mode;
+            continue;
+        }
+        set->slots[slot] = set->count;
+        set->names[set->count] = binding;
+        set->modes[set->count++] = mode;
+    }
+    return true;
+}
+
 /* The script's declarations, before any of its statements run (16.1.7): every top-level name
  * checked, then created, a var's and a function's declared on the global object, then each
  * function declaration's closure stored. Two declarations of a name where either is lexical are an
@@ -453,28 +501,18 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
     uint32_t *names = ta_allocate(&lowering->compilation->arena, (size_t)resolved->binding_count * sizeof *names + 1, 4);
     uint8_t *modes = ta_allocate(&lowering->compilation->arena, (size_t)resolved->binding_count + 1, 1);
     if (names == NULL || modes == NULL) return lowering->ir.exhausted = true, false;
-    for (uint32_t binding = resolved->scopes[top].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
-        const ta_resolved_binding *entry = &resolved->bindings[binding];
-        uint8_t mode = entry->kind == TA_BIND_VAR ? TA_ENV_CHECK_VAR : entry->kind == TA_BIND_FUNCTION ? TA_ENV_CHECK_FUNCTION :
-            entry->kind == TA_BIND_CONST ? TA_ENV_CHECK_CONST : entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CLASS ?
-            TA_ENV_CHECK_LET : 0;
-        if (mode == 0) continue;
-        ta_binding session;
-        if (ta_session_binding(lowering->place, entry->name, &session)) {
-            if (mode != TA_ENV_CHECK_VAR) return ta_tree_unsupported(lowering, program, "declaration of a session variable");
-            continue; /* var declares nothing: the session's slot is the binding. */
-        }
-        uint32_t same = 0;
-        while (same < count && !ta_equal(resolved->bindings[names[same]].name, entry->name)) ++same;
-        if (same < count) {
-            if (mode >= TA_ENV_CHECK_LET || modes[same] >= TA_ENV_CHECK_LET)
-                return ta_tree_early_error(lowering, program, "duplicate script lexical declaration");
-            if (mode == TA_ENV_CHECK_FUNCTION) modes[same] = mode;
-            continue;
-        }
-        names[count] = binding;
-        modes[count++] = mode;
-    }
+    /* The set's slots, at least twice as many as the bindings, from the arena's top for the list. */
+    ta_arena *arena = &lowering->compilation->arena;
+    size_t restore = arena->capacity;
+    uint32_t slot_count = 16;
+    while (slot_count < resolved->binding_count * 2u && slot_count < (UINT32_C(1) << 31)) slot_count *= 2;
+    ta_script_names set = {names, modes, ta_take_top(arena, (size_t)slot_count * sizeof(uint32_t)), slot_count - 1, 0};
+    if (set.slots == NULL) return lowering->ir.exhausted = true, false;
+    for (uint32_t i = 0; i < slot_count; ++i) set.slots[i] = TA_RESOLVE_NONE;
+    bool listed = ta_script_name_list(lowering, (ta_script_scope){program, top}, &set);
+    if (arena->capacity == restore - (size_t)slot_count * sizeof(uint32_t)) arena->capacity = restore;
+    if (!listed) return false;
+    count = set.count;
     uint32_t list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     for (uint32_t pass = 0; pass < 2; ++pass)
         for (uint32_t i = 0; i < count; ++i) {

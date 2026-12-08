@@ -45,6 +45,11 @@ typedef struct {
     ta_type_declaration *types;        /* The declare walk's, for the resolve walk's shapes. */
     uint32_t type_count, shape_capacity;
     bool module; /* Module code, where await is reserved (16.2.1.1); a script's await is an identifier. */
+    /* The bindings by scope and name (ta_name_bucket), so that a lookup reads only the bindings of
+     * its name: each bucket's first binding, then each one's chain[] to the next, the latest first
+     * as in a scope's list. Above the frames, given back with them. */
+    uint32_t *buckets, *chain;
+    uint32_t bucket_mask;
 } ta_resolve_walk;
 
 static tinyparse_tree_cursor *ta_walk_cursor(ta_resolve_walk *walk)
@@ -994,6 +999,24 @@ static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uin
 
 typedef struct { uint8_t kind; uint32_t scope; } ta_declared;
 
+/* The bucket of a name in a scope: a hash of the name's code points, escapes decoded as
+ * ta_resolve_same_name decodes them, so names it finds the same share it. A name that does not
+ * decode hashes its bytes: it is the same only as names equal to it byte for byte. */
+static uint32_t ta_name_bucket(const ta_resolve_walk *walk, ta_bytes name, uint32_t scope)
+{
+    uint32_t hash = 2166136261u ^ scope;
+    for (size_t at = 0; at < name.length;) {
+        uint32_t point;
+        if (!ta_identifier_point(name, &at, &point)) {
+            hash = 2166136261u ^ scope;
+            for (size_t byte = 0; byte < name.length; ++byte) hash = (hash ^ name.data[byte]) * 16777619u;
+            break;
+        }
+        hash = (hash ^ point) * 16777619u;
+    }
+    return (hash ^ (hash >> 15)) & walk->bucket_mask;
+}
+
 static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_declared declared)
 {
     uint8_t kind = declared.kind;
@@ -1010,6 +1033,9 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
         .pattern = view->parent == TA_GRAMMAR_pattern_property || frame->pattern, .enumeration = enumeration};
     if (!out->bindings[index].pattern) out->bindings[index].shape = ta_binding_shape(walk, view);
     out->scopes[scope].first_binding = index;
+    uint32_t bucket = ta_name_bucket(walk, out->bindings[index].name, scope);
+    walk->chain[index] = walk->buckets[bucket];
+    walk->buckets[bucket] = index;
 }
 
 /* for (using of of ...): [lookahead != using of] (14.7.5) means the name `using` iterated over
@@ -1176,8 +1202,9 @@ static uint32_t ta_lookup(const ta_resolve_walk *walk, ta_bytes name, uint32_t a
             out->functions[entry->function].scope == scope && out->functions[entry->function].parameters != 0 &&
             at >= out->functions[entry->function].parameters && at < out->functions[entry->function].parameters_end;
         bool in_catch = entry->kind == TA_SCOPE_CATCH && walk->frames[walk->depth].catch_parameter == scope;
-        for (uint32_t b = entry->first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
-            if (ta_resolve_same_name(out->bindings[b].name, name) &&
+        if (entry->first_binding == TA_RESOLVE_NONE) continue;
+        for (uint32_t b = walk->buckets[ta_name_bucket(walk, name, scope)]; b != TA_RESOLVE_NONE; b = walk->chain[b])
+            if (out->bindings[b].scope == scope && ta_resolve_same_name(out->bindings[b].name, name) &&
                 (!in_parameters || out->bindings[b].kind == TA_BIND_PARAMETER || out->bindings[b].kind == TA_BIND_SELF) &&
                 (!in_catch || out->bindings[b].kind == TA_BIND_CATCH)) return b;
     }
@@ -1835,10 +1862,18 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     out->shapes = ta_table(compilation, walk.shape_capacity, sizeof *out->shapes);
     out->members = ta_table(compilation, counts.names, sizeof *out->members);
     walk.types = ta_table(compilation, counts.types, sizeof *walk.types);
-    /* The frames last, above the tables, so they are given back when the walks end. */
+    /* The frames and the name index last, above the tables, so they are given back when the walks end. */
     size_t frame_bytes = (size_t)walk.frame_capacity * sizeof *walk.frames + 1;
     walk.frames = ta_table(compilation, walk.frame_capacity, sizeof *walk.frames);
-    if (!walk.frames || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
+    /* Twice as many buckets as names, at least 16, a power of two. */
+    uint32_t buckets = 16;
+    while (buckets < counts.names && buckets < (UINT32_C(1) << 30)) buckets *= 2;
+    walk.bucket_mask = buckets * 2 - 1;
+    size_t index_bytes = ((size_t)buckets * 2 + counts.names) * sizeof(uint32_t) + 1;
+    walk.buckets = ta_table(compilation, buckets * 2 + counts.names, sizeof(uint32_t));
+    walk.chain = walk.buckets ? walk.buckets + (size_t)buckets * 2 : NULL;
+    if (walk.buckets) for (uint32_t i = 0; i < buckets * 2; ++i) walk.buckets[i] = TA_RESOLVE_NONE;
+    if (!walk.frames || !walk.buckets || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
         !out->references || !out->calls || !out->shapes || !out->members || !walk.types) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
@@ -1847,6 +1882,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     bool good = ta_walk(&walk);
     walk.phase = TA_WALK_RESOLVE;
     good = good && ta_walk(&walk);
+    ta_arena_trim(&compilation->arena, (const uint8_t *)walk.buckets + index_bytes, index_bytes);
     ta_arena_trim(&compilation->arena, (const uint8_t *)walk.frames + frame_bytes, frame_bytes);
     return good;
 }
