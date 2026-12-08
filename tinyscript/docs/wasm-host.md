@@ -77,7 +77,10 @@ The build makes two runtimes, and both are supported targets: a host
 or `build --target wasm-host --runtime full|core|PATH` takes either one,
 and the tests run on both. A released `tinyscript`, and one
 `mise run wasm-host:build` built, has both built in: `--runtime full`
-(the default) and `--runtime core` need no file beside it.
+(the default) and `--runtime core` need no file beside it. Each release
+also ships `tinyscript-no-wasm` (`install.sh --no-wasm`), the same tool
+without them, a 3.8 MB download instead of 6.4 MB on x86-64 Linux; there
+`build --target wasm-host` needs `--runtime PATH` or `--no-link`.
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and

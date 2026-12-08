@@ -21,7 +21,12 @@
 #                                          (CRelease::Program), with the two
 #                                          runtimes build --target wasm-host
 #                                          links with built in (--runtime full
-#                                          and core: tools/runtimes-embedded.c)
+#                                          and core: tools/runtimes-embedded.c),
+#                                          and lib/libtinyscript-runtime.a with
+#                                          include/tinyscript.h
+#   tinyscript-no-wasm-<version>-<target>.tar.gz
+#                                          the same without the runtimes
+#                                          (tools/runtimes-none.c)
 #   tinyscript-<version>-src.tar.gz        the library's and the CLI's C
 #                                          sources, with the files the build
 #                                          generates from the grammars and the
@@ -84,6 +89,29 @@ SOURCES = lambda do |tree|
    [tree.join('tools/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
+# The CLI without the runtimes (asset tinyscript-no-wasm): build --target wasm-host links only with
+# --runtime PATH, and the tool is about 5 MB smaller.
+SOURCES_NO_WASM = lambda do |tree|
+  own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
+  [*SOURCES.call(tree).reject { |source, _| source.end_with?('runtimes-embedded.c') },
+   [tree.join('tools/runtimes-none.c').to_s, own]]
+end
+
+# libtinyscript-runtime.a, in each CLI tarball as lib/ and include/: the library's objects but the
+# compiler's and the parsers', with tools/wasm-runtime/no-compiler.c (the Makefile's RUNTIME_OBJ).
+COMPILE_NAMES = %w[binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt
+                   literal place protocol resolve shadow source].freeze
+RUNTIME_LIBRARY = lambda do |tree|
+  own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
+  freestanding = %w[-ffreestanding -fno-builtin]
+  runtime = SOURCES.call(tree).select do |source, _|
+    name = File.basename(source, '.c')
+    source.start_with?(tree.join('src').to_s) && !COMPILE_NAMES.include?(name) && !name.start_with?('lower-tree')
+  end
+  { name: 'libtinyscript-runtime.a', headers: [tree.join('include/tinyscript.h')], undefined: %w[memcpy memset],
+    sources: [*runtime, [tree.join('tools/wasm-runtime/no-compiler.c').to_s, own + freestanding]] }
+end
+
 # The source tree a release ships, staged under `dir`: tinyscript's
 # sources, what the build generates, tinyparse's engine (not its CLI).
 stage_sources = lambda do |dir|
@@ -93,8 +121,9 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('src'))
   Dir[ROOT.join('src/*.{c,h,inc}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
   FileUtils.mkdir_p(dir.join('tools'))
-  %w[main.c agents.c agents.h clock.h clock_linux.c clock_macos.c runtimes.h runtimes-embedded.c]
-    .each { |name| FileUtils.cp(ROOT.join('tools', name), dir.join('tools')) }
+  %w[main.c agents.c agents.h clock.h clock_linux.c clock_macos.c runtimes.h runtimes-embedded.c runtimes-none.c
+     wasm-runtime/no-compiler.c]
+    .each { |name| FileUtils.mkdir_p(dir.join('tools', File.dirname(name))); FileUtils.cp(ROOT.join('tools', name), dir.join('tools', name)) }
   [*%w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
        builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
     .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
@@ -124,7 +153,15 @@ stage_sources = lambda do |dir|
 
     On macOS, `tools/clock_macos.c` takes the place of `tools/clock_linux.c`.
     `tools/runtimes-embedded.c` builds the two runtimes in `generated/` into
-    the tool, for `build --target wasm-host`.
+    the tool, for `build --target wasm-host`; `tools/runtimes-none.c` in its
+    place (no `-std=c23`) leaves them out, and that target then needs
+    `--runtime PATH`.
+
+    `libtinyscript-runtime.a`, for hosts that only run images built ahead of
+    time, is the objects of `src/` without the compiler's (compiler, binding,
+    discovery, emit, emit-bc, estree, hints, imports, ir, ir-opt, literal,
+    place, protocol, resolve, shadow, source, commonjs, code, lower-tree*)
+    and without tinyparse's, plus `tools/wasm-runtime/no-compiler.c`.
 
     tinyparse's sources and the generated parsers include tinyparse's
     `internal.h`, so `-Itinyparse/src` comes before `-Isrc` for them, as
@@ -148,6 +185,8 @@ SMOKE = [%w[help], %w[inspect native-ids.wasm],
          %w[index.ts hello world], %w[build -g -o cli.tsb index.ts], %w[cli.tsb hello world], %w[inspect cli.tsb],
          %w[build --target wasm-host -o host.wasm index.ts], %w[host.wasm hello world],
          %w[build --target wasm-host --runtime core -o core.wasm index.ts], %w[core.wasm hello world]].freeze
+# The no-wasm CLI's: the same, but build --target wasm-host, which needs --runtime PATH there.
+SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm-host') }.freeze
 # The runtimes the release builds and the CLI embeds.
 RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 
@@ -242,10 +281,16 @@ begin
   puts "release: the source tarball builds with #{host.name}'s clang; #{SMOKE.size} commands ran"
 
   # 4. The CLI per native target.
-  program = CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree),
-                                  includes: [], smoke: SMOKE, files: SMOKE_FILES)
-  packed += CRelease.release_program(program, version: version, out: out, containers: containers,
-                                              readme: ROOT.join('README.md'), assets: assets, commit: commit, epoch: epoch)
+  programs = [
+    CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree), includes: [],
+                          smoke: SMOKE, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree)),
+    CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript-no-wasm', sources: SOURCES_NO_WASM.call(tree),
+                          includes: [], smoke: SMOKE_NO_WASM, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree))
+  ]
+  programs.each do |program|
+    packed += CRelease.release_program(program, version: version, out: out, containers: containers,
+                                                readme: ROOT.join('README.md'), assets: assets, commit: commit, epoch: epoch)
+  end
   FileUtils.rm_rf([staging, assets.join('staging')])
   sums = Release.write_sha256sums(packed.map(&:to_s), assets.join('SHA256SUMS'))
   files = [*packed, Pathname.new(sums)]

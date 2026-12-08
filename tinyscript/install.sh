@@ -5,18 +5,23 @@
 # Usage:
 #   curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 #   sh install.sh [--prefix DIR] [--version VER] [--repo OWNER/REPO]
-#                 [--from-file TARBALL] [--skip-verify]
+#                 [--from-file TARBALL] [--skip-verify] [--no-wasm]
 #
 #   --prefix DIR      install root (default: $TINYSCRIPT_INSTALL, else $HOME/.local)
 #   --version VER     release version (default: $TINYSCRIPT_VERSION, else the
 #                     newest release, development snapshots included)
 #   --repo OWNER/REPO GitHub repository (default: tinyactors-dev/tinyscript)
 #   --from-file FILE  install from a local tarball, without the network
+#   --no-wasm         the CLI without the two WebAssembly runtimes, about
+#                     5 MB smaller: build --target wasm-host then needs
+#                     --runtime PATH (default: $TINYSCRIPT_NO_WASM=1)
 #   --skip-verify     install a download whose checksum cannot be checked
 #                     (default: $TINYSCRIPT_SKIP_VERIFY=1, else refuse)
 #
 # It installs <prefix>/bin/tinyscript, with the runtimes build --target
-# wasm-host links with built in (--runtime full and core). A download is
+# wasm-host links with built in (--runtime full and core), and
+# <prefix>/lib/libtinyscript-runtime.a with <prefix>/include/tinyscript.h for
+# hosts that run images built ahead of time. A download is
 # checked against the release's SHA256SUMS with sha256sum or shasum; when
 # that list cannot be fetched, does not name the archive, or neither tool
 # exists, nothing is installed unless --skip-verify is given.
@@ -27,6 +32,7 @@ VERSION="${TINYSCRIPT_VERSION:-}"
 REPO="tinyactors-dev/tinyscript"
 FROM_FILE=""
 SKIP_VERIFY="${TINYSCRIPT_SKIP_VERIFY:-}"
+NO_WASM="${TINYSCRIPT_NO_WASM:-}"
 
 die() { printf 'tinyscript-install: %s\n' "$*" >&2; exit 1; }
 log() { printf 'tinyscript-install: %s\n' "$*" >&2; }
@@ -43,7 +49,8 @@ while [ $# -gt 0 ]; do
     --from-file)   [ $# -ge 2 ] || die "--from-file needs an argument"; FROM_FILE="$2"; shift 2 ;;
     --from-file=*) FROM_FILE="${1#--from-file=}"; shift ;;
     --skip-verify) SKIP_VERIFY=1; shift ;;
-    -h|--help)     sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --no-wasm)     NO_WASM=1; shift ;;
+    -h|--help)     sed -n '2,27p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             die "unknown argument: $1 (try --help)" ;;
   esac
 done
@@ -82,6 +89,10 @@ else
     *)             die "unsupported architecture: $(uname -m)" ;;
   esac
   TARGET="$ARCH-$OS"
+  # tinyscript-<version>-<target>.tar.gz, or tinyscript-no-wasm-<version>-<target>.tar.gz; a version
+  # starts with a digit, so neither pattern matches the other's archive.
+  ASSET=tinyscript
+  [ "$NO_WASM" = 1 ] && ASSET=tinyscript-no-wasm
   if [ -n "$VERSION" ]; then
     VERSION="${VERSION#v}"
     TAG="v$VERSION"
@@ -91,13 +102,13 @@ else
     RELEASES="$(fetch "https://api.github.com/repos/$REPO/releases?per_page=10")" \
       || die "could not query the releases of $REPO"
     URL="$(printf '%s\n' "$RELEASES" \
-      | sed -n "s/.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\([^\"]*-$TARGET\.tar\.gz\)\".*/\1/p" \
+      | sed -n "s/.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\([^\"]*\/$ASSET-[0-9][^\"\/]*-$TARGET\.tar\.gz\)\".*/\1/p" \
       | head -n 1)"
     [ -n "$URL" ] || die "no release archive for $TARGET in $REPO"
     TAG="$(printf '%s\n' "$URL" | sed -n 's#.*/download/\([^/]*\)/.*#\1#p')"
     VERSION="${TAG#v}"
   fi
-  ARCHIVE="tinyscript-$VERSION-$TARGET.tar.gz"
+  ARCHIVE="$ASSET-$VERSION-$TARGET.tar.gz"
   BASE="https://github.com/$REPO/releases/download/$TAG"
   TARBALL="$TMP/$ARCHIVE"
   log "downloading $ARCHIVE ($TAG)"
@@ -140,6 +151,11 @@ done
 mkdir -p "$BIN_DIR" || die "could not create $BIN_DIR"
 cp "$TOP/bin/tinyscript" "$BIN_DIR/tinyscript" || die "could not copy tinyscript into $BIN_DIR"
 chmod +x "$BIN_DIR/tinyscript"
+# The library for hosts that run code built ahead of time, and its header, where the tarball has them.
+for part in lib/libtinyscript-runtime.a include/tinyscript.h; do
+  [ -f "$TOP/$part" ] || continue
+  mkdir -p "$PREFIX/${part%/*}" && cp "$TOP/$part" "$PREFIX/$part" || die "could not copy $part into $PREFIX"
+done
 
 log "installed tinyscript ${VERSION:-from $TARBALL} into $BIN_DIR/tinyscript"
 case ":${PATH:-}:" in

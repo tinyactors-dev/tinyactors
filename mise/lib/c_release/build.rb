@@ -574,30 +574,49 @@ module CRelease
   # path, or a path and the flags it compiles with besides the program's
   # (a vendored library's own, such as QuickJS's). A target builds the
   # portable sources and its own platform files (PlatformFiles: `clock_macos.c`
-  # only for macOS).
-  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files)
+  # only for macOS). A `library` ({name:, sources:, headers:, undefined:}),
+  # when given, is a static archive built beside it for each target, from
+  # sources given as the program's are (reusing the program's objects for
+  # the same entries), that may leave undefined only `undefined` and the
+  # platform's runtime; the tarball holds it as lib/<name> and its headers
+  # in include/.
+  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files, :library) do
+    def initialize(library: nil, **fields) = super(library: library, **fields)
+  end
 
   def build_program(program, target_name, out)
     target = Toolchain::Target.release(target_name)
     dir = out.join(target_name)
     FileUtils.rm_rf(dir)
     flags = %w[-std=c11 -O2 -g0]
-    sources = program.sources.select { |entry| PlatformFiles.select([Array(entry).first], target: target).any? }
-    objects = sources.each_with_index.map do |entry, index|
-      source, own = entry.is_a?(Array) ? entry : [entry, []]
-      object = dir.join('work', "#{index}-#{File.basename(source, '.c')}.o")
-      target.compile(source, into: object, includes: program.includes, flags: flags + own)
-      object.to_s
+    compiled = {}
+    compile = lambda do |entries|
+      entries.select { |entry| PlatformFiles.select([Array(entry).first], target: target).any? }.map do |entry|
+        compiled[entry] ||= begin
+          source, own = entry.is_a?(Array) ? entry : [entry, []]
+          object = dir.join('work', "#{compiled.size}-#{File.basename(source, '.c')}.o")
+          target.compile(source, into: object, includes: program.includes, flags: flags + own)
+          object.to_s
+        end
+      end
     end
     binary = dir.join('bin', program.name)
-    target.program(objects, into: binary, flags: %w[-O2 -g0 -s]) # -s: no symbols or debug information
+    target.program(compile.call(program.sources), into: binary, flags: %w[-O2 -g0 -s]) # -s: no symbols or debug information
+    library = program.library && target.archive(compile.call(program.library[:sources]),
+                                                into: dir.join('lib', program.library[:name]).to_s)
     FileUtils.rm_rf(dir.join('work'))
-    { target: target, dir: dir, binary: binary }
+    { target: target, dir: dir, binary: binary, library: library }
   end
 
   def verify_program!(program, build)
     Toolchain::Binary.new(build[:binary]).must_be_for!(build[:target]).must_load_only!([])
     puts "release: #{build[:target].name}: #{program.name} loads nothing but the platform's runtime; architecture right"
+    return unless (library = build[:library])
+
+    # An archive's members name each other's symbols as undefined; what none of them defines is what it needs.
+    needed = library.undefined - library.defined - program.library[:undefined] - library.format.runtime_undefined(shared: false)
+    release_fail!("#{library.basename} for #{build[:target].name} leaves undefined: #{needed}") unless needed.empty?
+    puts "release: #{build[:target].name}: #{library.basename} needs no more than #{program.library[:undefined].join(', ')}"
   end
 
   def smoke_directory(program, build)
@@ -637,6 +656,11 @@ module CRelease
       staged = staging.join("#{base}-#{build[:target].name}")
       FileUtils.mkdir_p(staged.join('bin'))
       FileUtils.cp(build[:binary], staged.join('bin'))
+      if build[:library]
+        FileUtils.cp_r(build[:dir].join('lib'), staged)
+        FileUtils.mkdir_p(staged.join('include'))
+        program.library[:headers].each { |header| FileUtils.cp(header, staged.join('include')) }
+      end
       FileUtils.cp(Release::REPO.join('LICENSE'), staged)
       FileUtils.cp(readme, staged.join('README.md'))
       packed << tarball(staging, staged.basename, assets.join("#{staged.basename}.tar.gz"), epoch)
