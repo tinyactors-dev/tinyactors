@@ -1790,8 +1790,8 @@ static bool ta_walk(ta_resolve_walk *walk)
 }
 
 /* The counts the tables need: identifier-like nodes (a binding, a reference and a call each at
- * most), nodes that may open something, and the tree's depth. */
-typedef struct { uint32_t names, owners, types, depth; } ta_resolve_counts;
+ * most), the scopes, functions, classes and class elements the nodes may open, and the tree's depth. */
+typedef struct { uint32_t names, scopes, functions, classes, elements, types, depth; } ta_resolve_counts;
 
 static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *out)
 {
@@ -1811,11 +1811,21 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await ||
             symbol == TA_GRAMMAR_kw_using || symbol == TA_GRAMMAR_kw_of || symbol == TA_GRAMMAR_import_expression) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
-        else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
-                 symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||
-                 symbol == TA_GRAMMAR_switch_body || symbol == TA_GRAMMAR_catch_clause ||
-                 symbol == TA_GRAMMAR_class_static_block || symbol == TA_GRAMMAR_field_definition)
-            counts.owners += 2; /* A field definition's value opens a function besides its element. */
+        else {
+            /* What ta_opens and ta_open add for the node, at most: a field definition's value opens a
+             * function and its scope besides the element, the program a ShadowRealm evaluation's
+             * scope besides its own. */
+            bool function = ta_function_symbol(symbol) || symbol == TA_GRAMMAR_class_static_block ||
+                symbol == TA_GRAMMAR_field_definition;
+            bool element = symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_field_definition ||
+                symbol == TA_GRAMMAR_class_static_block;
+            counts.functions += function;
+            counts.classes += ta_class_symbol(symbol);
+            counts.elements += element;
+            counts.scopes += symbol == TA_GRAMMAR_program ? 2u : function || ta_class_symbol(symbol) ||
+                symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||
+                symbol == TA_GRAMMAR_switch_body || symbol == TA_GRAMMAR_catch_clause;
+        }
         if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_abstract_class_declaration)
             ++counts.names; /* Its name's inner binding. */
         if (depth + 1 > counts.depth) counts.depth = depth + 1;
@@ -1850,10 +1860,10 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     ta_resolve_walk walk = {.request = request, .out = out, .text = compilation->sources[request->source].text,
         .frame_capacity = counts.depth + 1};
     walk.module = ta_source_module(compilation, request->source);
-    out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
-    out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
-    out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);
-    out->elements = ta_table(compilation, counts.owners, sizeof *out->elements);
+    out->scopes = ta_table(compilation, counts.scopes, sizeof *out->scopes);
+    out->functions = ta_table(compilation, counts.functions, sizeof *out->functions);
+    out->classes = ta_table(compilation, counts.classes, sizeof *out->classes);
+    out->elements = ta_table(compilation, counts.elements, sizeof *out->elements);
     out->bindings = ta_table(compilation, counts.names, sizeof *out->bindings);
     out->references = ta_table(compilation, counts.names, sizeof *out->references);
     out->calls = ta_table(compilation, counts.names, sizeof *out->calls);
