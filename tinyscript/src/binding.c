@@ -613,17 +613,16 @@ static bool ta_close_comment_starts_line(ta_bytes text, size_t at)
     return true;
 }
 
-static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
+/* The leaves' room: bound entries at the arena's top, for one source's reading. */
+typedef struct { ta_leaf *leaves; uint32_t bound; } ta_leaf_room;
+
+static bool ta_read_leaf_list(const ta_source_tree *tree, ta_source_scan *scan, ta_leaf_room room)
 {
     ta_compilation *compilation = scan->compilation;
     ta_syntax_node root = ta_root(tree);
     ta_node_walk walk;
-    uint32_t count = 0, bound = tree->facts->tree_facts->resolved.leaf_bound;
-    ta_leaf *leaves = ta_allocate(&compilation->arena, (size_t)bound * sizeof *leaves + 1, _Alignof(ta_leaf));
-    if (!leaves) {
-        ta_place place = ta_tree_place(compilation, tree, 0);
-        return ta_limit(&place, "source exceeds compilation workspace");
-    }
+    ta_leaf *leaves = room.leaves;
+    uint32_t count = 0, bound = room.bound;
     ta_walk_begin(&walk, &root);
     /* HTML-like comments (<!-- and a line's -->) are Annex B's, for Script code only (B.1.1): in a
      * module they are a SyntaxError. */
@@ -649,9 +648,6 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
         }
         leaves[count++] = (ta_leaf){ta_node_start(&walk.node), ta_node_end(&walk.node), (uint16_t)symbol};
     }
-    /* What is left above the leaves goes back to the arena. */
-    ta_arena_trim(&compilation->arena, (const uint8_t *)leaves + (size_t)bound * sizeof *leaves + 1,
-        (size_t)(bound - count) * sizeof *leaves);
     ta_leaf_list list = {tree, leaves, count};
     /* A legacy octal (07) or a leading-zero decimal (08) is sloppy code's; all code here is strict,
      * where either is an early error (ECMA-262 12.9.3.1). */
@@ -688,6 +684,24 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
     ta_note_visitors(scan->program, &list);
     ta_note_async(&list, tree->facts);
     return ta_note_patterns(compilation, &list, tree->facts);
+}
+
+/* The source's leaves are read from the arena's top, and given back after: nothing keeps them. */
+static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
+{
+    ta_arena *arena = &scan->compilation->arena;
+    uint32_t bound = tree->facts->tree_facts->resolved.leaf_bound;
+    size_t top = arena->capacity;
+    ta_leaf *leaves = ta_take_top(arena, (size_t)bound * sizeof *leaves + 1);
+    if (!leaves) {
+        ta_place place = ta_tree_place(scan->compilation, tree, 0);
+        return ta_limit(&place, "source exceeds compilation workspace");
+    }
+    size_t taken = arena->capacity;
+    bool read = ta_read_leaf_list(tree, scan, (ta_leaf_room){leaves, bound});
+    /* Given back unless a table grew at the top meanwhile (ta_grow_table); then it stays below it. */
+    if (arena->capacity == taken) arena->capacity = top;
+    return read;
 }
 
 /* ---- Functions and classes ---- */
