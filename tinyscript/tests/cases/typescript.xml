@@ -491,25 +491,25 @@ export function main() {
   </case>
   <case id="typed-collection-array-hints">
     <description>Typed array annotations (Entry[], Array&lt;Entry&gt;, ReadonlyArray&lt;Entry&gt;, readonly number[], tuples) specialize to array_length and array_read for direct array callers while preserving dynamic JS fallback for non-array callers and keeping indexed access types (Entry["score"]) dynamic.</description>
-    <file name="collections.ts"><![CDATA[interface Entry { alpha: number; score: number; }
+    <file name="collections.ts">interface Entry { alpha: number; score: number; }
 function sumEntries(items: Entry[]): number {
   let s = 0;
-  for (let i = 0; i < items.length; i++) s += items[i].score;
+  for (let i = 0; i &lt; items.length; i++) s += items[i].score;
   return s;
 }
-function sumGeneric(items: Array<Entry>): number {
+function sumGeneric(items: Array&lt;Entry&gt;): number {
   let s = 0;
-  for (let i = 0; i < items.length; i++) s += items[i].score;
+  for (let i = 0; i &lt; items.length; i++) s += items[i].score;
   return s;
 }
 function sumReadonly(items: readonly number[]): number {
   let s = 0;
-  for (let i = 0; i < items.length; i++) s += items[i];
+  for (let i = 0; i &lt; items.length; i++) s += items[i];
   return s;
 }
-function sumReadonlyArray(items: ReadonlyArray<number>): number {
+function sumReadonlyArray(items: ReadonlyArray&lt;number&gt;): number {
   let s = 0;
-  for (let i = 0; i < items.length; i++) s += items[i];
+  for (let i = 0; i &lt; items.length; i++) s += items[i];
   return s;
 }
 function sumPair(pair: [number, number]): number {
@@ -535,8 +535,76 @@ export function main() {
     sumReadonly(fakeNums),
   ].join(',');
 }
-]]></file>
+</file>
     <command args="run collections.ts"><stdout>"35,35,12,12,15,42,15,300"</stdout></command>
     <command args="inspect collections.ts"><matches pattern=" array_read "/><matches pattern=" array_length "/></command>
-  </case>
+  </case><case id="shape-propagation-boundaries"><description>Object shapes propagate across function return types, local initializers, typed array/tuple/Record indexing, for-of iterables, method return types, nullable unions, and type assertions, emitting guarded shape_read/shape_write while staying sound under reordered fields, getters, Proxies, prototype lookup, deleted fields, and class instances.</description><file name="shapes.ts">interface LineItem { sku: string; price: number; qty: number; }
+interface Order { id: number; items: readonly LineItem[]; shipping: number; }
+interface Store { fetch(id: number): Order | undefined; }
+class Ledger { balance = 50; }
+
+function createOrder(id: number): Order {
+  return { id, items: [{ sku: "A", price: 10, qty: 2 }, { sku: "B", price: 5, qty: 3 }], shipping: 4 };
+}
+function openLedger(): Ledger { return new Ledger(); }
+
+function totalLines(items: readonly LineItem[]): number {
+  let sum = 0;
+  for (let i = 0; i &lt; items.length; i++) sum += items[i].price * items[i].qty;
+  return sum;
+}
+
+function runBoundaries(
+  orders: Order[],
+  grid: LineItem[][],
+  pair: [LineItem, { note: string; bonus: number }],
+  byKey: Record&lt;string, LineItem&gt;,
+  store: Store,
+  raw: unknown,
+): number {
+  let total = 0;
+  total += createOrder(1).shipping;
+  const first = orders[0];
+  total += totalLines(first.items) + first.shipping;
+  total += grid[0][0].price;
+  total += pair[0].qty + pair[1].bonus;
+  total += byKey["top"].price;
+  const fetched = store.fetch(1);
+  if (fetched) total += fetched.shipping;
+  total += store.fetch(1)!.shipping;
+  total += (raw as LineItem).price;
+  for (const item of first.items) total += item.qty;
+  grid[0][0].price = 12;
+  total += grid[0][0].price;
+  total += openLedger().balance;
+  return total;
+}
+
+export function main() {
+  const o = createOrder(1);
+  const item: LineItem = { sku: "C", price: 7, qty: 2 };
+  const normal = runBoundaries(
+    [o],
+    [[item]],
+    [item, { note: "ok", bonus: 6 }],
+    { top: item },
+    { fetch: () =&gt; o },
+    { sku: "R", price: 8, qty: 1 },
+  );
+  const reordered: any = { qty: 4, price: 3, sku: "X" };
+  let getterHits = 0;
+  const withGetter: any = { sku: "G", qty: 2 };
+  Object.defineProperty(withGetter, "price", { get() { getterHits++; return 11; } });
+  const proxied: any = new Proxy({ sku: "P", price: 9, qty: 1 }, {
+    get(target, prop) { return prop === "price" ? 20 : (target as any)[prop]; },
+  });
+  const proto = { price: 15, qty: 1 };
+  const inherited: any = Object.create(proto);
+  const mutated: any = { sku: "M", price: 6, qty: 3 };
+  delete mutated.sku;
+  const dyn = totalLines([reordered, withGetter, proxied, inherited, mutated]);
+  const lying = ((reordered as unknown) as LineItem).price;
+  return [normal, dyn, getterHits, lying].join(",");
+}
+</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case>
 </cases>

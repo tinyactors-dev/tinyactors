@@ -2,6 +2,7 @@
  * operators, assignment and update of the function's locals, and direct calls of top-level functions.
  * What a case does not know how to lower it refuses, and the function is a compile error. */
 #include "lower-tree.h"
+#include "hints.h"
 #include "regexp.h"
 #include "number.h"
 
@@ -1603,28 +1604,40 @@ static bool ta_tree_logical_name(ta_tree_lowering *lowering, const ta_tree_logic
 
 /* The slot the resolve pass predicts for the property at node (the members table: its receiver's
  * shape lists the name), or -1. */
-static int32_t ta_tree_predicted_slot(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *property)
+typedef struct {
+    const tinyparse_tree_cursor_storage *chain;
+    const tinyparse_tree_cursor_storage *tail;
+    const tinyparse_tree_cursor_storage *property;
+} ta_tree_shape_site;
+
+static int32_t ta_tree_predicted_slot(const ta_tree_lowering *lowering, const ta_tree_shape_site *site)
 {
-    const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t member = ta_resolve_find((ta_resolve_table){resolved->members, resolved->member_count, sizeof *resolved->members},
-        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)property));
-    return member == TA_RESOLVE_NONE ? -1 : (int32_t)resolved->members[member].ordinal;
+    ta_hint_field field = ta_hint_member_field(&(ta_hint_member_query){
+        .syntax = lowering->syntax,
+        .resolved = lowering->resolved,
+        .text = lowering->text,
+        .chain = site->chain,
+        .tail = site->tail,
+        .property = site->property,
+    });
+    return field.slot == UINT32_MAX ? -1 : (int32_t)field.slot;
 }
 
-/* The slot the resolve pass predicts for a member target's last property (o.a.p: p), or -1. */
+/* The slot predicted for a member target's last property (o.a.p: p, items[i].p: p), or -1. */
 static int32_t ta_tree_target_slot(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *left)
 {
-    tinyparse_tree_cursor_storage tail = *left, last = {0};
+    tinyparse_tree_cursor_storage tail = *left, last_tail = {0};
     bool found = false;
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return -1;
     do {
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
-        last = tail;
+        last_tail = tail;
         found = true;
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    tinyparse_tree_cursor_storage last = last_tail;
     if (!found || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &last) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&last) != TA_GRAMMAR_identifier_name) return -1;
-    return ta_tree_predicted_slot(lowering, &last);
+    return ta_tree_predicted_slot(lowering, &(ta_tree_shape_site){left, &last_tail, &last});
 }
 
 /* A member target's key for a read and a write of the same reference (o[k]++, o[k] += v, o[k] ||= v):
@@ -3151,7 +3164,7 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         }
         return ta_tree_member(lowering, frame, (ta_tree_member_key){
             ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}),
-            ta_tree_predicted_slot(lowering, &property)});
+            ta_tree_predicted_slot(lowering, &(ta_tree_shape_site){&chain->node, &frame->node, &property})});
     }
     case TA_GRAMMAR_TOKEN_LEFT_BRACKET:
         frame->visit = TA_TREE_FIELD;
