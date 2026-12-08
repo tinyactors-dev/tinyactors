@@ -141,9 +141,11 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
 static bool ta_chain_native(const ta_tinyscript_executor *state, ta_binary64 value, unsigned id)
 {
     ta_key key = ta_native_key(id);
-    uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, (ta_key_query){value, &key}, &raw);
-    return raw == ta_pack_value(TA_NATIVE, id).bits;
+    ta_binary64 raw = {.bits = ta_tag_prefix(TA_VOID)};
+    ta_chain_lookup(state, (ta_key_query){value, &key}, &raw.bits);
+    /* A guest realm's toString, valueOf or join is the built-in: on a callable or an array it throws
+     * nothing, so it answers the same in any realm. */
+    return ta_realm_native_target(state, raw).bits == ta_pack_value(TA_NATIVE, id).bits;
 }
 
 /* Whether ToPrimitive of an array or a function runs only the built-in methods this file answers
@@ -540,6 +542,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
 static bool ta_write_callable_text(ta_tinyscript_executor *state, ta_binary64 receiver, ta_writer *writer)
 {
     ta_bytes name = {0};
+    receiver = ta_realm_native_target(state, receiver); /* A guest realm's built-in reads as the built-in. */
     if (ta_tag_kind(receiver.bits) == TA_NATIVE) {
         uint32_t id = (uint32_t)receiver.bits;
         if (!id || id >= TA_NATIVE_COUNT) return false;

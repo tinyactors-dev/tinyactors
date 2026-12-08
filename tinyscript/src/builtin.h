@@ -2589,6 +2589,14 @@ static inline ta_binary64 ta_running_native(const ta_tinyscript_executor *state,
     return bound && ta_realm_native(bound) && ta_realm_native(bound) == ta_running_realm(state) ? bound->target : value;
 }
 
+/* The native a guest realm's function object for a built-in stands for, of whichever realm; any
+ * other value as it is. */
+static inline ta_binary64 ta_realm_native_target(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_bound_function *bound = ta_tag_kind(value.bits) == TA_FUNCTION ? ta_bound_at(state, value) : NULL;
+    return bound && ta_realm_native(bound) ? bound->target : value;
+}
+
 /* Whether a constructor is another guest realm's %Array%, which ArraySpeciesCreate takes as undefined
  * (ECMA-262 10.4.2.3 step 5.c): the program's Array seen from a guest realm, or a guest realm's
  * function object for Array seen from any other. */
