@@ -446,7 +446,9 @@ return
       $native-abi[@name=upper-case($m/@name)]/@id != $m/@id))
     then error((), 'Native image identifiers must ascend, be unique and cover every declared callable')
   else if (some $index in 1 to count($intrinsics) satisfies
-    (xs:integer($intrinsics[$index]/@id) != $index - 1 or
+    (: Ascending and unique from 0; a gap is an id a packet's block (d-id-blocks) has not used yet. :)
+    (xs:integer($intrinsics[$index]/@id) != (if ($index = 1) then 0 else xs:integer($intrinsics[$index]/@id)) or
+     ($index gt 1 and xs:integer($intrinsics[$index]/@id) le xs:integer($intrinsics[$index - 1]/@id)) or
      not(matches($intrinsics[$index]/@name, '^[a-z][a-z0-9_]*$'))))
     then error((), 'Invalid intrinsic identifier')
   else if (exists($builtin-methods[not(@member = $claims/@path) or not(@result-kind = ('map','set','weak_map','weak_set','void','boolean','number','dynamic','string'))]) or

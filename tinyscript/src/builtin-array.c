@@ -1676,3 +1676,17 @@ bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op)
     return true;
 }
 
+
+/* The privileged intrinsics of the block 384 to 447, the leaves of the Array, TypedArray, Iterator,
+ * collection and DisposableStack built-ins in bytecode (builtins/NAME.ts), each named in the
+ * specification's wasm-intrinsics. */
+bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    switch (intrinsic) {
+    case TA_INTRINSIC_DISP_LIST: return ta_disposable_list_intrinsic(state);
+    case TA_INTRINSIC_DISP_SUPPRESSED: return ta_disposable_suppressed_intrinsic(state);
+    case TA_INTRINSIC_ARR_SYMBOL: /* arr_symbol(id): the well-known symbol whose id (ta_well_known_id) is given. */
+        return ta_push_slot(state, ta_pack_value(TA_SYMBOL, (int32_t)ta_pop_slot(state).number));
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

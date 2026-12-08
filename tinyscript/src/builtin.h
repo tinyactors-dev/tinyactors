@@ -1394,6 +1394,10 @@ bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction 
 /* type_error(message), a privileged intrinsic of the built-ins' bytecode (d-bc-builtins): throws a
  * TypeError of the current realm with message, a string. */
 bool ta_type_error_intrinsic(ta_tinyscript_executor *state);
+/* The privileged intrinsics of the block 384 to 447 (d-id-blocks, p5-bc-arrays): the leaves of
+ * builtins/array.ts, typed-array.ts, iterator.ts, collections.ts and disposable.ts (builtin-array.c). */
+enum { TA_ARRAYS_INTRINSIC_FIRST = 384, TA_ARRAYS_INTRINSIC_COUNT = 64 };
+bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* Where an error is made, recorded for its uncaught report (interpreter.c). */
 void ta_error_site(ta_tinyscript_executor *state, uint64_t bits);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
@@ -1658,12 +1662,16 @@ typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } 
 bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_finalization_prototype(ta_tinyscript_executor *state);
-/* disposable.c: DisposableStack and AsyncDisposableStack, constructed (receiver: new.target), their
- * methods but use, dispose and disposeAsync (ta_disposable_start), their disposed getters, and the
- * prototype of the one native names, pushed. */
+/* builtin-disposable.c: DisposableStack and AsyncDisposableStack, constructed (receiver: new.target),
+ * their methods but use, dispose and disposeAsync (builtins/disposable.ts), their disposed getters,
+ * and the prototype of the one native names, pushed. */
 bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_disposable_method(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_disposable_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* The leaves of builtins/disposable.ts, privileged intrinsics: disp_list(stack, mode), a stack's
+ * resources (taken when the mode says so), and disp_suppressed(error, suppressed). */
+bool ta_disposable_list_intrinsic(ta_tinyscript_executor *state);
+bool ta_disposable_suppressed_intrinsic(ta_tinyscript_executor *state);
 /* shadow-realm.c: ShadowRealm, constructed (receiver: new.target), its importValue, and its prototype,
  * pushed; evaluate and a WrappedFunction's call run on its driver (ta_shadow_realm_start). */
 bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_call *call);

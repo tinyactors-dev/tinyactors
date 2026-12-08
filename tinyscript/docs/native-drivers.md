@@ -447,31 +447,18 @@ journal's (object, primitive) pairs; the argument count; whether the call constr
 convert; its hint, with `TA_REPLAY_EXOTIC` when its @@toPrimitive is the program's;
 OrdinaryToPrimitive's attempt; and how many pairs the journal holds.
 
-## The dispose driver
+## DisposableStack in bytecode
 
-The kind `TA_DRIVER_DISPOSE` (`src/disposable.c`) runs DisposableStack.prototype's `use` and `dispose`.
-A stack is a boxed record whose primitive is an internal array of its resources, three values each
-(the value, the method, and whether the method is called on the value, with it, or with nothing),
-or undefined once disposed; `adopt`, `defer`, `move` and the `disposed` getter run in C.
-
-- `use(value)` answers null and undefined at once; for an object it reads `value[@@dispose]` with
-  `ta_driver_get` (a getter or a proxy is a request), refuses a method that is not callable, pushes
-  the resource and returns the value.
-- `dispose()` answers at once when the stack is disposed or holds nothing. Otherwise it marks the
-  stack disposed first, then calls each resource's method, the last pushed first, one request a
-  step. The first error is kept; each later one becomes `new SuppressedError(later, kept)`, made
-  in C. Past the last resource the kept error is thrown, or undefined returned.
-
-AsyncDisposableStack takes the same kind. Its `use` reads `@@asyncDispose`, then `@@dispose` when that
-is undefined; null and undefined push a resource with no method. `disposeAsync()` returns a promise:
-rejected with a TypeError for another receiver, fulfilled at once when there is nothing to dispose.
-Otherwise the driver calls each method and awaits its result (a `@@dispose`'s result is not awaited;
-undefined is, as its wrapper's promise would be), and settles the promise at the end. An await ends
-the driver's run: `ta_promise_await_driver` (`src/promise.c`) gives the awaited promise a reaction
-whose handlers are two internal closures holding the driver's operands, and the job that calls one
-starts the driver again at the step for how the promise settled, with the settled value as its last
-operand. A resource with no method owes one await, paid at the end when nothing else awaited. The
-call's run returns the promise; a job's run returns undefined.
+DisposableStack.prototype's `use` and `dispose` and AsyncDisposableStack.prototype's `use` and
+`disposeAsync` are built-ins in bytecode (`builtins/disposable.ts`); `adopt`, `defer`, `move` and the
+`disposed` getter run in C (`src/builtin-disposable.c`). A stack is a boxed record whose primitive is
+an internal array of its resources, three values each (the value, the method, and how the method is
+called), or undefined once disposed. The bytecode reads the array through the privileged intrinsic
+`disp_list` (which checks the brand, throws the ReferenceError of a disposed stack and takes the
+array when disposing), reads a dispose method as any property read, so a getter or a proxy's trap is
+a call of its frame, calls each method with `invokeCallback`, and wraps a later error with the kept
+one through `disp_suppressed`. `disposeAsync` is an async function: its awaits are the async
+function's, and the promise it returns is the call's result.
 
 Its operands: the stack (`disposeAsync`: its promise), the resources taken by `dispose`, the next
 resource (counting down), whether an error is kept and which, `use`'s value (`disposeAsync`: its

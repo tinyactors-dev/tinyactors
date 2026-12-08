@@ -329,10 +329,11 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:value-of select="'enum { TA_BASE_SIGNATURES = ' || count(wasm-signatures/signature[not(@extension)]) ||                           ', TA_ALL_SIGNATURES = ' || count(wasm-signatures/signature) ||                           ', TA_BASE_INTRINSICS = ' || count(wasm-intrinsics/intrinsic[not(@extension)]) ||                           ', TA_ALL_INTRINSICS = ' || count(wasm-intrinsics/intrinsic) || ' };&#xA;'"/>
+    <xsl:value-of select="'enum { TA_BASE_SIGNATURES = ' || count(wasm-signatures/signature[not(@extension)]) ||                           ', TA_ALL_SIGNATURES = ' || count(wasm-signatures/signature) ||                           ', TA_BASE_INTRINSICS = ' || count(wasm-intrinsics/intrinsic[not(@extension)]) ||                           ', TA_ALL_INTRINSICS = ' || (max(wasm-intrinsics/intrinsic/@id ! xs:integer(.)) + 1) || ' };&#xA;'"/>
     <xsl:text>static const struct { const char *name; const char *method; uint8_t type, native; bool preserves_intrinsics; uint8_t coerce_mask, coerce_hint[3]; } ta_intrinsics[] = {
 </xsl:text>
-    <xsl:for-each select="wasm-intrinsics/intrinsic">
+    <xsl:for-each select="wasm-intrinsics/intrinsic"><xsl:for-each select="(xs:integer((preceding-sibling::intrinsic[1]/@id, -1)[1]) + 1) to (xs:integer(@id) - 1)"><xsl:text>    { "", "", 0, 0, false, 0, {0} }, /* An id no packet's block has used yet (d-id-blocks). */
+</xsl:text></xsl:for-each>
       <xsl:value-of select="'    { &quot;' || @name || '&quot;, &quot;' || @method || '&quot;, TA_INTRINSIC_' || upper-case(translate(@type, '-', '_')) || ', ' || (if (@function-length) then 'TA_NATIVE_' || upper-case(@name) else '0') || ', ' || (if (@preserves-intrinsics='true' and not(@coerce-hint)) then 'true' else 'false') || ', ' || (if (@coerce-hint) then @coerce-mask || ', {' || string-join(for $i in 1 to 3 return (let $mask := xs:integer(@coerce-mask), $hints := tokenize(@coerce-hint), $bit := (1, 2, 4)[$i] return if ($mask idiv $bit mod 2 = 1) then 'TA_HINT_' || upper-case(if (count($hints) = 1) then $hints else $hints[count((1, 2, 4)[position() lt $i][$mask idiv . mod 2 = 1]) + 1]) else '0'), ', ') || '}' else '0, {0}') || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};

@@ -1917,8 +1917,16 @@ elements_route:
     }
     if (!construct && (id == TA_NATIVE_PROTO_DISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE ||
                        id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
-        ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_disposable_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* disposable.c */
+        ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        /* A dispose method's read and every call are guest code (builtins/disposable.ts). */
+        const ta_binary64 operands[] = {frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0)};
+        uint32_t entry_point = id == TA_NATIVE_PROTO_DISPOSABLESTACK_USE ? TA_BUILTIN_BC_DISP_USE :
+            id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE ? TA_BUILTIN_BC_DISP_USE_ASYNC :
+            id == TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE ? TA_BUILTIN_BC_DISP_DISPOSE : TA_BUILTIN_BC_DISP_DISPOSE_ASYNC;
+        bool use = entry_point == TA_BUILTIN_BC_DISP_USE || entry_point == TA_BUILTIN_BC_DISP_USE_ASYNC;
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){entry_point, operands, use ? 2u : 1u, truth_result, TA_RETURN_PLAIN});
+    }
     if (!construct && (id == TA_NATIVE_PROTO_SHADOWREALM_EVALUATE || id == TA_NATIVE_PROTO_SHADOWREALM_IMPORTVALUE ||
                        id == TA_NATIVE_WRAPPED_FUNCTION_CALL) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
