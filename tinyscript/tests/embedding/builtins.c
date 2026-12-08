@@ -51,14 +51,14 @@ static const char orders_source[] =
     "}\n"
     "export function disposedLog(): string { return disposal; }\n";
 
-static const ta_tinyscript_module *orders_module(regions memory)
+static const ta_tinyscript_program *orders_module(regions memory)
 {
     return prepare_source(memory, (ta_tinyscript_source){ta_text("orders.ts"),
         {(const uint8_t *)orders_source, sizeof orders_source - 1}});
 }
 
 /* A string result in UTF-16, against its ASCII text. */
-static bool string_result(ta_tinyscript_invocation *realm, const char *wanted)
+static bool string_result(ta_tinyscript_session *realm, const char *wanted)
 {
     uint8_t units[256];
     ta_tinyscript_buffer room = {units, sizeof units, 0};
@@ -71,25 +71,25 @@ static bool string_result(ta_tinyscript_invocation *realm, const char *wanted)
     return true;
 }
 
-static ta_tinyscript_invocation *open_orders(const ta_tinyscript_module *module, ta_tinyscript_executor *on, ta_buffer workspace)
+static ta_tinyscript_session *open_orders(const ta_tinyscript_program *module, ta_tinyscript_engine *on, ta_buffer workspace)
 {
-    ta_tinyscript_invocation *realm = NULL;
-    if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = on,
-            .module = module, .workspace = workspace, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK) return NULL;
+    ta_tinyscript_session *realm = NULL;
+    if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = on,
+            .program = module, .workspace = workspace, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK) return NULL;
     return realm;
 }
 
 /* User -> built-in -> user -> built-in -> user -> built-in -> user, with no C frame between. */
 static int nested_reentry(regions memory)
 {
-    const ta_tinyscript_module *module = orders_module(memory);
-    ta_tinyscript_invocation *realm = module ? open_orders(module, executor(), (ta_buffer){memory.frames, RUN_BYTES, 0}) : NULL;
-    ta_tinyscript_outcome out;
+    const ta_tinyscript_program *module = orders_module(memory);
+    ta_tinyscript_session *realm = module ? open_orders(module, executor(), (ta_buffer){memory.frames, RUN_BYTES, 0}) : NULL;
+    ta_tinyscript_step out;
     int ok = check(realm && run_export(realm, (export_call){.name = "nested"}, &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "order:shipped:line-3"), "a built-in's guest call calls built-ins again, three deep");
     ok = ok && check(run_export(realm, (export_call){.name = "recursive"}, &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "RangeError"), "built-ins that call themselves through guest code end in a RangeError");
-    if (realm) ta_tinyscript_close_realm(realm);
+    if (realm) ta_tinyscript_session_close(realm);
     return ok;
 }
 
@@ -97,11 +97,11 @@ static int nested_reentry(regions memory)
  * this one parks; it resumes where it stopped. */
 static int suspended_builtin(regions memory)
 {
-    const ta_tinyscript_module *module = orders_module(memory);
+    const ta_tinyscript_program *module = orders_module(memory);
     if (!module) return 0;
-    ta_tinyscript_invocation *realm = open_orders(module, executor(), (ta_buffer){memory.frames, RUN_BYTES, 0});
-    ta_tinyscript_invocation *other = open_orders(module, executor(), (ta_buffer){memory.other_frames, RUN_BYTES, 0});
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *realm = open_orders(module, executor(), (ta_buffer){memory.frames, RUN_BYTES, 0});
+    ta_tinyscript_session *other = open_orders(module, executor(), (ta_buffer){memory.other_frames, RUN_BYTES, 0});
+    ta_tinyscript_step out;
     int ok = check(realm && other && run_export(realm, (export_call){.name = "stamped"}, &out) == TA_TINYSCRIPT_EFFECT &&
         check_request(out, "clock.now", (ta_wire_reply){.id = 1}), "a built-in's guest call asks its host");
     ok = ok && check(run_export(other, (export_call){.name = "nested"}, &out) == TA_TINYSCRIPT_DONE &&
@@ -119,28 +119,28 @@ static int suspended_builtin(regions memory)
     }
     ok = ok && check(status == TA_TINYSCRIPT_DONE && out.number == 1999000 && yields > 10,
         "a built-in's guest call yields its fuel many times, parked between slices, and finishes");
-    if (realm) ta_tinyscript_close_realm(realm);
-    if (other) ta_tinyscript_close_realm(other);
+    if (realm) ta_tinyscript_session_close(realm);
+    if (other) ta_tinyscript_session_close(other);
     return ok;
 }
 
 /* Collections while a built-in's frame holds its operands: its receiver and method stay alive. */
 static int collected_builtin(regions memory)
 {
-    const ta_tinyscript_module *module = orders_module(memory);
+    const ta_tinyscript_program *module = orders_module(memory);
     heap_count count = {0};
-    ta_tinyscript_executor *own = NULL;
-    if (!module || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *own = NULL;
+    if (!module || ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
             .allocator = {&count, counted_allocate, counted_release}}, &own) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realm = NULL;
-    ta_tinyscript_outcome out;
-    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = own,
-            .module = module, .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+    ta_tinyscript_session *realm = NULL;
+    ta_tinyscript_step out;
+    int ok = check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = own,
+            .program = module, .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "churn", .fuel = 100000000}, &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "0,10000,20000,30000,3") && count.allocations > 1,
         "a built-in's operands survive the collections its guest call makes");
-    if (realm) ta_tinyscript_close_realm(realm);
-    ta_tinyscript_close_executor(own);
+    if (realm) ta_tinyscript_session_close(realm);
+    ta_tinyscript_engine_close(own);
     return check(ok && count.blocks == 0, "the session's heap gives back every block it took");
 }
 
@@ -148,14 +148,14 @@ static int collected_builtin(regions memory)
  * ShadowRealm's evaluate compiles at run time, so the executor has a compile cache. */
 static int realm_builtins(regions memory)
 {
-    const ta_tinyscript_module *module = orders_module(memory);
+    const ta_tinyscript_program *module = orders_module(memory);
     heap_count count = {0};
-    ta_tinyscript_executor *own = NULL;
-    if (!module || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *own = NULL;
+    if (!module || ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
             .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 16u << 20}, &own) != TA_TINYSCRIPT_OK)
         return 0;
-    ta_tinyscript_invocation *realm = open_orders(module, own, (ta_buffer){NULL, 16u << 20, 0});
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *realm = open_orders(module, own, (ta_buffer){NULL, 16u << 20, 0});
+    ta_tinyscript_step out;
     int ok = check(realm && run_whole(realm, "shadowed", &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "refund|true:true|true"), "a built-in throws its caller's realm's TypeError");
     ok = ok && check(run_export(realm, (export_call){.name = "disposed"}, &out) == TA_TINYSCRIPT_EFFECT &&
@@ -164,8 +164,8 @@ static int realm_builtins(regions memory)
         ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_run_jobs(realm) == TA_TINYSCRIPT_DONE &&
         run_export(realm, (export_call){.name = "disposedLog"}, &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "closed 42,undefined"), "an async built-in's guest call waits for its host, and its promise settles");
-    if (realm) ta_tinyscript_close_realm(realm);
-    ta_tinyscript_close_executor(own);
+    if (realm) ta_tinyscript_session_close(realm);
+    ta_tinyscript_engine_close(own);
     return ok;
 }
 

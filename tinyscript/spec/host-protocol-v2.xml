@@ -182,7 +182,7 @@
       <arguments>[number | bigint | bytes]</arguments>
       <result>none (one-way notification)</result>
       <constraints>Emitted as frame kind 4 ([4, "console.write", [value]]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0. Expects no reply; calling ta_tinyscript_reply returns INVALID. The guest call evaluates to undefined immediately upon resuming via ta_tinyscript_run.</constraints>
-      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <buffers>Encoded into the session heap gap (or overflow block); needs no host packet.</buffers>
       <description>Emitted by console.log, console.warn and console.error. Eliminates a reply round-trip on every log line.</description>
     </method><method name="timer.set" kind="built-in" mode="async-request" thrown-reply="false" wire="timer.set" frame="async-request" arguments-min="1" arguments-max="1"><arguments>[delay: number], milliseconds, finite and at least 0</arguments><result>undefined, once delay milliseconds have passed on the host's clock</result><constraints>Emitted as frame kind 1 ([1, requestID, "timer.set", [delay]]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = requestID, only under protocol version 2. The requestID is the timer's handle, which setTimeout returns. The host answers [2, requestID, undefined] once delay milliseconds have passed on its clock, in the order of the timers' deadlines (timers with equal deadlines in the order they were set), and runs the realm's jobs (ta_tinyscript_run_jobs) after each answer before it answers the next. A reply for a timer that timer.cancel cancelled is refused with INVALID and runs nothing. A thrown reply [3, requestID, error] runs nothing.</constraints><buffers>Encoded into host_packet using host_scratch; the timer's entry is held in pending_requests until its reply or its timer.cancel, so a session with a pending timer is not at rest and refuses hibernation, as one with any async request in flight does.</buffers><description>Emitted by setTimeout(handler, timeout, ...arguments). The reply's job calls the handler, with the extra arguments before the reply's value; an exception it throws is not reported, as a promise job's is not.</description></method><method name="timer.cancel" kind="built-in" mode="notification" thrown-reply="false" wire="timer.cancel" frame="notification" arguments-min="1" arguments-max="1"><arguments>[requestID: number], the handle of a pending timer</arguments><result>none (one-way notification)</result><constraints>Emitted as frame kind 4 ([4, "timer.cancel", [requestID]]) with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0, only for a timer still pending: its entry has already been dropped, so the host drops the timer and sends no reply. Expects no reply.</constraints><buffers>Encoded into host_packet using host_scratch.</buffers><description>Emitted by clearTimeout(id) for a pending timer; clearTimeout of anything else does nothing and emits nothing.</description></method>
 
@@ -190,7 +190,7 @@
       <arguments>[]</arguments>
       <result>number (integral epoch milliseconds)</result>
       <constraints>Emitted as frame kind 0 ([0, requestID, "clock.now", []]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID. Reply must be [2, requestID, ms] where ms is an integral Number in [-8640000000000000, 8640000000000000]. Fractional, out-of-range, non-numeric, [1, ...] or thrown [3, ...] replies return INVALID.</constraints>
-      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <buffers>Encoded into the session heap gap (or overflow block); needs no host packet.</buffers>
       <description>Emitted by Date.now(), new Date() and Date() with no arguments. Must be synchronous because JavaScript returns the timestamp immediately.</description>
     </method>
 
@@ -198,14 +198,14 @@
       <arguments>[]</arguments>
       <result>number in [0, 1)</result>
       <constraints>Emitted as frame kind 0 ([0, requestID, "random.next", []]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID. Reply must be [2, requestID, n] with 0 &lt;= n &lt; 1 (finite; -0 normalized to +0). Values &gt;= 1, negative, NaN, [1, ...] or thrown [3, ...] replies return INVALID.</constraints>
-      <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
+      <buffers>Encoded into the session heap gap (or overflow block); needs no host packet.</buffers>
       <description>Emitted by Math.random().</description>
     </method>
 
     <method name="intl.localeData" kind="built-in" mode="request" thrown-reply="true" wire="intl.localeData" frame="request" arguments-min="1" arguments-max="1">
       <arguments>[tag: text], a canonical Unicode BCP 47 locale identifier without extensions or private use; "en" itself only for the zones' names, never a tag starting "en-"</arguments>
       <result>a map, the locale's data, or null when the host has none</result>
-      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.localeData", [tag]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 with host buffers set (ta_tinyscript_set_host_buffers), and at most once per tag in a session: the answer, null included, is cached for the session. The reply [2, requestID, data] gives a map whose text key "locale" names the locale the data is for (the tag or a less specific one, such as "de" for "de-DE"), and whose other keys are sections ("number", "plural", ...), each a map from a dotted key ("pattern.decimal", "currency.EUR.symbol") to a text value; a section or key left out takes the built-in "en" value. [2, requestID, null], any reply that is not a map, and a thrown reply [3, requestID, error] mean the locale has no data, and the call falls back to the built-in "en".</constraints>
+      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.localeData", [tag]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 on an engine with a host packet (ta_tinyscript_engine_request.host_packet), and at most once per tag in a session: the answer, null included, is cached for the session. The reply [2, requestID, data] gives a map whose text key "locale" names the locale the data is for (the tag or a less specific one, such as "de" for "de-DE"), and whose other keys are sections ("number", "plural", ...), each a map from a dotted key ("pattern.decimal", "currency.EUR.symbol") to a text value; a section or key left out takes the built-in "en" value. [2, requestID, null], any reply that is not a map, and a thrown reply [3, requestID, error] mean the locale has no data, and the call falls back to the built-in "en".</constraints>
       <buffers>Encoded into the caller-supplied host_packet buffer; without host buffers, no request is made and every locale but "en" has no data.</buffers>
       <description>Emitted by an Intl constructor, supportedLocalesOf or a locale-sensitive method when the program asks for a locale other than "en" that the session has not looked up. The call is parked and made again with the answer. tools/intl-locale-data.mjs writes a locale's data in this form from CLDR's JSON; the CLI answers from the files of --locale-data DIR. The built-in "en" leaves out the zones' names (the "date" section's zone.&lt;metazone or zone&gt;.&lt;long|short&gt;.&lt;generic|standard|daylight&gt;, which intl.timeZone's "metazones" name): Intl.DateTimeFormat asks for "en" itself, once a session, only when the locale's data is the built-in "en" and a format may show a named zone's name (a timeZoneName option, a full or long timeStyle, a ZonedDateTime's toLocaleString); without them the name is the GMT format.</description>
     </method>
@@ -213,13 +213,13 @@
     <method name="intl.timeZone" kind="built-in" mode="request" thrown-reply="true" wire="intl.timeZone" frame="request" arguments-min="1" arguments-max="1">
       <arguments>[name: text or null], an IANA time zone name as the program gave it (ASCII letters, digits, '_', '+', '-' and '/'), never UTC or one of its aliases or an offset such as +01:00; null asks for the host's default time zone</arguments>
       <result>a map, the zone's rules, or null when the host does not know the zone</result>
-      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.timeZone", [name]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 with host buffers set (ta_tinyscript_set_host_buffers), and at most once per name in a session: the answer, null included, is cached for the session. The reply [2, requestID, rules] gives a map {"id": text, "primary": text, "initialOffset": number, "transitions": [[instant, offset], ...]}: the zone's name as the host canonicalizes it (resolvedOptions().timeZone; a UTC alias is reported as "UTC"), its primary identifier when the name is a Link (the zone it names; "id" when absent, and Temporal compares zones by it), its offset before the first transition, and from each transition's instant on the offset that holds, all in milliseconds (an offset is how far local time is ahead of UTC), instants ascending, the shape of ta_tinyscript_time_zone. A map may also give "metazones": [[instant, metazone], ...], CLDR's metazone (text, such as "Europe_Central") from each instant on, instants ascending, whose names intl.localeData's zone keys give; without it a zone's name is the GMT format. [2, requestID, null], a reply that is not a map or has no text "id", and a thrown reply [3, requestID, error] mean the host does not know the zone: a name is then a RangeError, and the default time zone is UTC.</constraints>
+      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.timeZone", [name]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 on an engine with a host packet (ta_tinyscript_engine_request.host_packet), and at most once per name in a session: the answer, null included, is cached for the session. The reply [2, requestID, rules] gives a map {"id": text, "primary": text, "initialOffset": number, "transitions": [[instant, offset], ...]}: the zone's name as the host canonicalizes it (resolvedOptions().timeZone; a UTC alias is reported as "UTC"), its primary identifier when the name is a Link (the zone it names; "id" when absent, and Temporal compares zones by it), its offset before the first transition, and from each transition's instant on the offset that holds, all in milliseconds (an offset is how far local time is ahead of UTC), instants ascending, the shape of ta_tinyscript_time_zone. A map may also give "metazones": [[instant, metazone], ...], CLDR's metazone (text, such as "Europe_Central") from each instant on, instants ascending, whose names intl.localeData's zone keys give; without it a zone's name is the GMT format. [2, requestID, null], a reply that is not a map or has no text "id", and a thrown reply [3, requestID, error] mean the host does not know the zone: a name is then a RangeError, and the default time zone is UTC.</constraints>
       <buffers>Encoded into the caller-supplied host_packet buffer; without host buffers, no request is made: only UTC, its aliases and offsets are time zones, and the default time zone is UTC.</buffers>
       <description>Emitted by the Intl.DateTimeFormat constructor, and by Temporal (a ZonedDateTime, a relativeTo or a time zone argument), when the program names a time zone the session has not looked up, or names none (the default time zone). The call is parked and made again with the answer. tools/intl-time-zone-data.mjs writes a zone's rules in this form; the CLI answers from the files of --time-zone-data DIR (DIR/America/New_York.json) and answers null for the default time zone.</description>
     </method><method name="intl.calendarData" kind="built-in" mode="request" thrown-reply="true" wire="intl.calendarData" frame="request" arguments-min="1" arguments-max="1">
       <arguments>[calendar: text], the identifier of a calendar whose years ICU reads from a table: "chinese", "dangi" or "islamic-umalqura"</arguments>
       <result>a map, the calendar's table of years, or null when the host has none</result>
-      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.calendarData", [calendar]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 with host buffers set (ta_tinyscript_set_host_buffers), and at most once per calendar in a session: the answer, null included, is cached for the session. The reply [2, requestID, table] gives a map {"calendar": text, "firstYear": number, "firstDay": number, "years": [number, ...]}: the calendar's identifier, the first year of the table (the year Temporal's year getter gives), that year's first day in days from 1970-01-01, and for each year from firstYear on, one whole number below 2^17 whose bit i is set when month i + 1 of the year (by ordinal) has 30 days rather than 29, and whose bits 13 to 16 hold the ordinal of the year's leap month (0 when it has none). [2, requestID, null], a map whose fields do not have these types, and a thrown reply [3, requestID, error] mean the host has no table: the calendar's dates are then computed by an arithmetic approximation, as they are for years outside the table (islamic-umalqura by islamic-civil's rules; chinese and dangi by mean lunations and solar terms, which can differ from ICU by a day at a month's start).</constraints>
+      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.calendarData", [calendar]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 on an engine with a host packet (ta_tinyscript_engine_request.host_packet), and at most once per calendar in a session: the answer, null included, is cached for the session. The reply [2, requestID, table] gives a map {"calendar": text, "firstYear": number, "firstDay": number, "years": [number, ...]}: the calendar's identifier, the first year of the table (the year Temporal's year getter gives), that year's first day in days from 1970-01-01, and for each year from firstYear on, one whole number below 2^17 whose bit i is set when month i + 1 of the year (by ordinal) has 30 days rather than 29, and whose bits 13 to 16 hold the ordinal of the year's leap month (0 when it has none). [2, requestID, null], a map whose fields do not have these types, and a thrown reply [3, requestID, error] mean the host has no table: the calendar's dates are then computed by an arithmetic approximation, as they are for years outside the table (islamic-umalqura by islamic-civil's rules; chinese and dangi by mean lunations and solar terms, which can differ from ICU by a day at a month's start).</constraints>
       <buffers>Encoded into the caller-supplied host_packet buffer; without host buffers, no request is made and every year of these calendars is approximated.</buffers>
       <description>Emitted by Temporal when the program names the chinese, dangi or islamic-umalqura calendar (a calendar argument, a calendar property or an ISO string's annotation) and the session has not looked it up. The call is parked and made again with the answer. tools/intl-calendar-data.mjs writes a calendar's table in this form from the ICU of the Node that runs it; the CLI answers with the file DIR/calendars/&lt;calendar&gt;.cbor under --locale-data DIR, written as it is.</description>
     </method><method name="atomics.wait" kind="built-in" mode="request" thrown-reply="true" wire="atomics.wait" frame="request" arguments-min="5" arguments-max="5"><arguments>[block: shared, index: number, size: number, expected: number or bigint, timeout: number]: index the byte index in the block (the view's offset plus the element index times size), size 4 (Int32Array) or 8 (BigInt64Array), expected the converted value, timeout milliseconds at least 0 (+Infinity as a float)</arguments><result>"ok", "not-equal" or "timed-out"</result><constraints>Emitted as frame kind 0 ([0, requestID, "atomics.wait", [block, index, size, expected, timeout]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only for a view over a SharedArrayBuffer and after every conversion and validation Atomics.wait makes. Under its waiter table's lock the host loads size bytes at the index (sequentially consistent) and compares them with expected: not equal answers [2, requestID, "not-equal"]; equal adds a waiter at the end of the location's list, holding a reference to the block, and answers "ok" when an atomics.notify removes it or "timed-out" when the timeout passes first. An agent that cannot suspend (AgentCanSuspend false: a host thread that runs more than one realm, or a host's choice) answers [3, requestID, {"name": "TypeError", "message": ...}] without comparing. Any other reply is INVALID.</constraints><buffers>Encoded into host_packet using host_scratch.</buffers><description>Emitted by Atomics.wait(typedArray, index, value, timeout). The host's thread for the realm blocks on its own primitive; no other call enters the realm until the reply.</description></method><method name="atomics.waitAsync" kind="built-in" mode="request" thrown-reply="false" wire="atomics.waitAsync" frame="request" arguments-min="6" arguments-max="6"><arguments>[block: shared, index: number, size: number, expected: number or bigint, timeout: number, async: number]: as atomics.wait's, and async the requestID of the async request whose reply settles the promise</arguments><result>"not-equal", "timed-out" or "async"; after "async", a later [2, async, "ok" or "timed-out"]</result><constraints>Emitted as frame kind 0 ([0, requestID, "atomics.waitAsync", [block, index, size, expected, timeout, async]]) with status TA_TINYSCRIPT_EFFECT, only when the guest's own sequentially consistent load found expected and timeout is above 0 (otherwise waitAsync answers {async: false, value: "not-equal" or "timed-out"} with no frame). Before emitting it, the engine records a pending promise under async in pending_requests. Under its lock the host compares as for atomics.wait: not equal answers [2, requestID, "not-equal"]; equal adds an async waiter holding a reference to the block and answers [2, requestID, "async"], then later, between calls, [2, async, "ok"] when a notify removes it or [2, async, "timed-out"], after which the host runs the realm's jobs (ta_tinyscript_run_jobs). A timeout of +Infinity never times out. A "not-equal" or "timed-out" answer drops async's entry.</constraints><buffers>Encoded into host_packet using host_scratch; async's entry in pending_requests keeps the session from rest, so it refuses hibernation as any async request in flight does.</buffers><description>Emitted by Atomics.waitAsync(typedArray, index, value, timeout).</description></method><method name="atomics.notify" kind="built-in" mode="request" thrown-reply="false" wire="atomics.notify" frame="request" arguments-min="3" arguments-max="3"><arguments>[block: shared, index: number, count: number]: count an integer at least 1, or +Infinity as a float for all</arguments><result>number, the waiters woken</result><constraints>Emitted as frame kind 0 ([0, requestID, "atomics.notify", [block, index, count]]) with status TA_TINYSCRIPT_EFFECT, only for a view over a SharedArrayBuffer and a count above 0 (otherwise notify answers 0 with no frame). Under its lock the host removes up to count waiters from the front of the location's list, wakes each (a sync waiter's thread, or an async waiter's realm, which gets its reply on its own thread between calls), and answers [2, requestID, woken]. The notifying thread never calls into another realm. Any other reply is INVALID.</constraints><buffers>Encoded into host_packet using host_scratch.</buffers><description>Emitted by Atomics.notify(typedArray, index, count).</description></method>
@@ -228,7 +228,7 @@
       <arguments>[...structured CBOR values including Uint8Array]</arguments>
       <result>any structured CBOR value, or thrown Error/DOMException</result>
       <constraints>method must be a non-empty string and args an Array; otherwise throws a guest TypeError before emission. Emitted as frame kind 0 with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID. Accepts [2, requestID, value] or [3, requestID, error].</constraints>
-      <buffers>Encoded into the caller-supplied host_packet buffer using host_scratch; returns TA_TINYSCRIPT_LIMIT if ta_tinyscript_set_host_buffers was not called or the buffer is too small.</buffers>
+      <buffers>Encoded into the engine's host_packet using its host_scratch; returns TA_TINYSCRIPT_LIMIT if the engine has no host packet or it is too small.</buffers>
       <description>Synchronous blocking embedder capability channel for APIs whose JavaScript contract is synchronous (fs.readFileSync, crypto.getRandomValues, synchronous host lookups).</description>
     </method>
 
@@ -276,7 +276,7 @@
 
     <buffer id="compile-scratch" sharing="per-compile">
       <name>Compile scratch &amp; output image</name>
-      <api>ta_tinyscript_compile / ta_tinyscript_compile_with</api>
+      <api>ta_tinyscript_compile</api>
       <owner>Caller-owned; temporary for the call (image output stays caller's).</owner>
       <lifetime>workspace scratch is discarded on return. image bytes are independent once compile returns.</lifetime>
       <disjoint-from>workspace, source inputs and output image must not overlap.</disjoint-from>
@@ -285,69 +285,69 @@
     </buffer>
 
     <buffer id="module-workspace" sharing="shared-across-realms">
-      <name>Prepared module workspace</name>
-      <api>ta_tinyscript_prepare(&amp;request, &amp;result)</api>
-      <owner>Caller-owned; retained and read-only after prepare returns.</owner>
-      <lifetime>Both request.image and request.workspace must outlive every realm and invocation created from the prepared module.</lifetime>
-      <disjoint-from>Disjoint from executor and realm workspaces.</disjoint-from>
+      <name>Program workspace</name>
+      <api>ta_tinyscript_program_open(&amp;request, &amp;program, &amp;diagnostic)</api>
+      <owner>Caller-owned and retained, read-only once the program is open; or, with no data, a block from request.allocator that ta_tinyscript_program_close gives back.</owner>
+      <lifetime>request.image and the workspace must outlive every session of the program, until ta_tinyscript_program_close.</lifetime>
+      <disjoint-from>Disjoint from engine and session workspaces.</disjoint-from>
       <sizing>Holds decoded bytecode plus the shared immutable image heap (~37 KB kept, ~80 KB peak during prepare).</sizing>
-      <on-limit>Returns TA_TINYSCRIPT_LIMIT with diagnostic; retry with a larger workspace.</on-limit>
+      <on-limit>A caller's workspace too small: TA_TINYSCRIPT_LIMIT with a diagnostic; retry with a larger one. An allocator-backed program sizes its block from the image.</on-limit>
     </buffer>
 
     <buffer id="executor-workspace" sharing="per-host-thread">
-      <name>Executor workspace</name>
-      <api>ta_tinyscript_open_executor(&amp;request, &amp;executor)</api>
-      <owner>Caller-owned; one per host thread, shared across all realms on that thread.</owner>
-      <lifetime>Retained until ta_tinyscript_close_executor, which requires all realms on the executor to be closed first.</lifetime>
-      <disjoint-from>Disjoint from module workspaces, realm workspaces, host packet/scratch and GC scratch.</disjoint-from>
+      <name>Engine workspace</name>
+      <api>ta_tinyscript_engine_open(&amp;request, &amp;engine)</api>
+      <owner>Caller-owned; one per host thread, shared by every session on that thread.</owner>
+      <lifetime>Retained until ta_tinyscript_engine_close, which requires every session on the engine to be closed first.</lifetime>
+      <disjoint-from>Disjoint from program workspaces, session workspaces and the engine's host packet and scratch.</disjoint-from>
       <sizing>Fixed ~384 KiB (value stack, 128 frames of 256 locals, field/key/layout caches, regex backtrack scratch).</sizing>
-      <on-limit>Returns TA_TINYSCRIPT_LIMIT during open_executor; cannot run realms without it.</on-limit>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT from ta_tinyscript_engine_open; no session runs without an engine.</on-limit>
     </buffer>
 
     <buffer id="realm-workspace" sharing="per-realm">
-      <name>Realm workspace (or allocator ceiling)</name>
-      <api>ta_tinyscript_open_realm / ta_tinyscript_invoke</api>
-      <owner>Either exclusive caller-owned fixed buffer, or dynamic heap via executor allocator capped at workspace.capacity.</owner>
-      <lifetime>Outlives every call until ta_tinyscript_close_realm. Allocator-backed realms pack to live bytes when parked at rest (~652 B idle).</lifetime>
-      <disjoint-from>Disjoint from executor workspace, host_packet, host_scratch and collect scratch.</disjoint-from>
+      <name>Session workspace (or allocator ceiling)</name>
+      <api>ta_tinyscript_session_open(&amp;request, &amp;session)</api>
+      <owner>Either an exclusive caller-owned fixed buffer, or a heap from the engine's allocator capped at workspace.capacity.</owner>
+      <lifetime>Outlives every call until ta_tinyscript_session_close. Allocator-backed sessions pack to live bytes when parked at rest (~652 B idle).</lifetime>
+      <disjoint-from>Disjoint from the engine workspace and the engine's host packet and scratch: ta_tinyscript_session_open refuses an overlap with TA_TINYSCRIPT_INVALID.</disjoint-from>
       <sizing>Fixed realms size to workload; allocator-backed realms open at 1 KiB and grow/shrink dynamically up to capacity.</sizing>
       <on-limit>Returns TA_TINYSCRIPT_LIMIT; the realm remains intact and can be collected or closed.</on-limit>
     </buffer>
 
-    <buffer id="host-packet" sharing="per-realm">
+    <buffer id="host-packet" sharing="per-host-thread">
       <name>Host packet buffer</name>
-      <api>ta_tinyscript_set_host_buffers(realm, packet, scratch)</api>
-      <owner>Caller-owned; configured once per realm (replaceable whenever not parked on EFFECT; decoupled from ta_at_rest so idle realms still pack to 120 B kept state).</owner>
-      <lifetime>Holds outgoing CBOR frames for tinyscript:host request(), requestAsync() and notify(). While status is TA_TINYSCRIPT_EFFECT or TA_TINYSCRIPT_NOTIFY, outcome.message borrows bytes inside this buffer until ta_tinyscript_reply, the next ta_tinyscript_run, or any executor call including ta_tinyscript_collect.</lifetime>
-      <disjoint-from>Must be strictly disjoint from host_scratch, realm workspace, executor workspace and any message slice passed to ta_tinyscript_reply.</disjoint-from>
+      <api>ta_tinyscript_engine_open: request.host_packet</api>
+      <owner>The engine's, given once at ta_tinyscript_engine_open: the caller's buffer, retained, or with no data a block of its capacity from the engine's allocator, kept until ta_tinyscript_engine_close. Every session on the engine writes its frames here; a session at rest holds no reference to it.</owner>
+      <lifetime>Holds outgoing CBOR frames for tinyscript:host request(), requestAsync() and notify(). While status is TA_TINYSCRIPT_EFFECT or TA_TINYSCRIPT_NOTIFY, outcome.message borrows bytes inside this buffer until ta_tinyscript_reply, the next ta_tinyscript_run, or any call into the engine, ta_tinyscript_collect included.</lifetime>
+      <disjoint-from>Disjoint from host_scratch and the engine workspace (ta_tinyscript_engine_open refuses an overlap), from every session workspace (ta_tinyscript_session_open refuses one), and from any message passed to ta_tinyscript_reply.</disjoint-from>
       <sizing>Must hold the largest single encoded CBOR request/notification frame (typically 16 KiB to 1 MiB).</sizing>
       <on-limit>Returns TA_TINYSCRIPT_LIMIT if absent or too small; the frame is not emitted and the call does not park.</on-limit>
     </buffer>
 
-    <buffer id="host-scratch" sharing="per-realm">
-      <name>Host traversal scratch buffer</name>
-      <api>ta_tinyscript_set_host_buffers(realm, packet, scratch)</api>
-      <owner>Caller-owned; exclusive to the realm for iterative CBOR export/import traversal stacks.</owner>
-      <lifetime>Used transiently during tinyscript:host request/async/notify export and ta_tinyscript_reply import. Contents are discarded after each operation.</lifetime>
-      <disjoint-from>Must be strictly disjoint from host_packet, realm workspace, executor workspace and reply input bytes.</disjoint-from>
+    <buffer id="host-scratch" sharing="per-host-thread">
+      <name>Host scratch buffer</name>
+      <api>ta_tinyscript_engine_open: request.host_scratch</api>
+      <owner>The engine's, given as host_packet is; lent to one call at a time for CBOR traversal and layout.</owner>
+      <lifetime>Used during tinyscript:host request, requestAsync and notify export, ta_tinyscript_reply and ta_tinyscript_resume import, ta_tinyscript_collect, read_result_cbor, read/write_cbor_slot and read/write_globals. Contents are discarded after each call.</lifetime>
+      <disjoint-from>Disjoint from host_packet, the engine workspace and every session workspace, as host_packet is.</disjoint-from>
       <sizing>Linear in CBOR nesting depth (~48 bytes per nested array/object level; 4 KiB handles ~80 levels).</sizing>
-      <on-limit>Returns TA_TINYSCRIPT_LIMIT on deep nesting; heap allocations during import unwind atomically.</on-limit>
+      <on-limit>Returns TA_TINYSCRIPT_LIMIT when absent, on deep nesting or a value too large for it; heap allocations during import unwind atomically.</on-limit>
     </buffer>
 
     <buffer id="call-scratch" sharing="per-call">
-      <name>Per-call scratch &amp; output buffers</name>
-      <api>ta_tinyscript_collect, write/read_cbor_slot, read/write_globals, read_result, read_exception</api>
+      <name>Per-call output buffers</name>
+      <api>ta_tinyscript_read_result, read_result_cbor, read_cbor_slot, read_exception, read_globals</api>
       <owner>Caller-owned; borrowed only for the duration of the single API call.</owner>
       <lifetime>Immediate: caller may reuse or free the buffer as soon as the function returns.</lifetime>
-      <disjoint-from>Must not overlap the realm workspace, executor workspace, or each other.</disjoint-from>
-      <sizing>collect scratch matches live heap size; read_* output buffers report required size in output.length on LIMIT.</sizing>
+      <disjoint-from>Must not overlap the session workspace, the engine workspace, or each other.</disjoint-from>
+      <sizing>Each output buffer reports the size it needs in output.length on LIMIT.</sizing>
       <on-limit>Returns TA_TINYSCRIPT_LIMIT without mutating state (writes output.length where applicable); retry with a larger buffer.</on-limit>
     </buffer>
 
     <invariant id="borrowed-view" name="Borrowed outcome.message lifetime (strict invalidation on collect)">outcome.message is valid ONLY until ta_tinyscript_reply, the next ta_tinyscript_run, or the next call into the executor, ta_tinyscript_collect included. ta_tinyscript_collect explicitly clears state-&gt;effect.message so a subsequent run never returns a dangling pointer into compacted or freed heap memory. Hosts must read or copy outcome.message before collecting or running another realm on the same executor.</invariant>
-    <invariant id="no-aliasing" name="Strict buffer disjointness">ta_tinyscript_set_host_buffers and ta_tinyscript_collect validate address ranges and reject overlapping buffers with TA_TINYSCRIPT_INVALID before writing a byte.</invariant>
+    <invariant id="no-aliasing" name="Strict buffer disjointness">ta_tinyscript_engine_open and ta_tinyscript_session_open validate address ranges and reject a host packet or scratch overlapping each other, the engine workspace or a session workspace with TA_TINYSCRIPT_INVALID before writing a byte.</invariant>
     <invariant id="atomic-import" name="Atomic CBOR import rollback">If ta_tinyscript_reply or ta_tinyscript_write_cbor_slot fails with INVALID, UNSUPPORTED or LIMIT mid-decode, all partial heap allocations and free-list entries unwind atomically; the pending request or existing slot value stays intact.</invariant>
-    <invariant id="at-rest-buffers" name="Host buffers do not defeat rest packing">Configuring host_packet and host_scratch must not prevent an idle realm (zero frames, zero queued jobs, zero pending_requests) from taking the compact ta_at_rest / ta_session_kept park path.</invariant>
+    <invariant id="at-rest-buffers" name="Host buffers do not defeat rest packing">An engine's host_packet and host_scratch must not prevent an idle session (zero frames, zero queued jobs, zero pending_requests) from taking the compact ta_at_rest / ta_session_kept park path.</invariant>
     <invariant id="no-reentry" name="No host callbacks mid-execution">The engine never calls into host code during ta_tinyscript_run. All external I/O crosses the boundary solely through explicit EFFECT / NOTIFY pauses and ta_tinyscript_reply.</invariant>
   </buffers>
 
@@ -802,11 +802,11 @@ export function main(): void {
 
     <buffer-checks>
       
-      <check id="overlap-packet-scratch" expect="INVALID">ta_tinyscript_set_host_buffers rejects identical or overlapping packet and scratch buffers.</check>
-      <check id="overlap-packet-workspace" expect="INVALID">ta_tinyscript_set_host_buffers rejects a packet buffer overlapping the realm workspace.</check>
-      <check id="replace-while-effect" expect="INVALID">ta_tinyscript_set_host_buffers rejects buffer replacement while status is TA_TINYSCRIPT_EFFECT.</check>
+      <check id="overlap-packet-scratch" expect="INVALID">ta_tinyscript_engine_open rejects identical or overlapping host packet and scratch buffers.</check>
+      <check id="overlap-packet-workspace" expect="INVALID">ta_tinyscript_session_open rejects a workspace overlapping the engine's host packet.</check>
+      
       <check id="collect-clears-effect-message" expect="OK">ta_tinyscript_collect during TA_TINYSCRIPT_EFFECT clears state-&gt;effect.message so a subsequent run never returns a dangling pointer.</check>
-      <check id="at-rest-with-host-buffers" expect="OK">An idle realm with host buffers attached (and zero pending requests/jobs) still takes the compact ta_at_rest park path.</check>
+      <check id="at-rest-with-host-buffers" expect="OK">An idle session on an engine with host buffers (and zero pending requests/jobs) still takes the compact ta_at_rest park path.</check>
       <check id="hibernation-refused-in-flight" expect="INVALID">ta_tinyscript_read_globals refuses a realm with an async request in flight: its promise is no state a snapshot can carry.</check>
       
     </buffer-checks>

@@ -33,7 +33,7 @@ typedef struct {
     session session;
     const replay *replay;
     ta_tinyscript_source *sources;
-    ta_tinyscript_invocation *invocation;
+    ta_tinyscript_session *invocation;
 } driver;
 
 static ta_tinyscript_bytes engine_bytes(replay_bytes bytes)
@@ -93,7 +93,7 @@ static ta_tinyscript_status resolve_source(void *context, ta_tinyscript_bytes na
     return TA_TINYSCRIPT_OK;
 }
 
-static ta_tinyscript_module *prepare(driver *state)
+static ta_tinyscript_program *prepare(driver *state)
 {
     const replay *data = state->replay;
     /* The entry alone, by its path: the compiler resolves the rest (resolve_source). */
@@ -128,15 +128,15 @@ static ta_tinyscript_module *prepare(driver *state)
     }
     free(request.workspace.data);
     size_t size = compiled.image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */
-    ta_tinyscript_prepare_request preparation = {{compiled.image.data, compiled.image.length},
-                                                 {replay_allocate(size), size, 0}};
-    ta_tinyscript_prepare_result prepared = {0};
-    if (ta_tinyscript_prepare(&preparation, &prepared) != TA_TINYSCRIPT_OK) {
-        fprintf(stderr, "prepare: image byte %u: %s\n", prepared.diagnostic.offset,
-                prepared.diagnostic.message ? prepared.diagnostic.message : "invalid image");
+    ta_tinyscript_program_request preparation = {.image = {compiled.image.data, compiled.image.length}, .workspace = {replay_allocate(size), size, 0}};
+    ta_tinyscript_program *program;
+    ta_tinyscript_diagnostic diagnostic = {0};
+    if (ta_tinyscript_program_open(&preparation, &program, &diagnostic) != TA_TINYSCRIPT_OK) {
+        fprintf(stderr, "prepare: image byte %u: %s\n", diagnostic.offset,
+                diagnostic.message ? diagnostic.message : "invalid image");
         return NULL;
     }
-    return prepared.module;
+    return program;
 }
 
 static void write_head(text *output, uint8_t major, uint64_t argument)
@@ -287,13 +287,6 @@ static bool read_value(const driver *state, value *result)
         result->bytes = (replay_bytes){magnitude, read.bytes.length};
         break;
     }
-    case TA_TINYSCRIPT_I64_VALUE: {
-        uint64_t bits = 0;
-        for (unsigned index = 0; index < 8; ++index) bits |= (uint64_t)read.bytes.data[index] << (8 * index);
-        result->kind = VALUE_NUMBER;
-        result->number = (double)(int64_t)bits;
-        break;
-    }
     }
     return true;
 }
@@ -314,36 +307,31 @@ static void executor_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
-static int run(driver *state, const ta_tinyscript_module *module)
+static int run(driver *state, const ta_tinyscript_program *module)
 {
     const replay *data = state->replay;
     /* An executor with an allocator and a compile cache, as the CLI runs a program: calls go as
      * deep as its max_call_depth, not only as deep as its inline frames, and source compiled at run
      * time (new Function, zod's JIT) runs. */
-    ta_tinyscript_executor *executor = NULL;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    ta_tinyscript_engine *executor = NULL;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
             .workspace = {replay_allocate(EXECUTOR_BYTES), EXECUTOR_BYTES, 0},
             .allocator = {NULL, executor_allocate, executor_release},
-            .compile_cache_bytes = (size_t)32 << 20}, &executor) != TA_TINYSCRIPT_OK) {
+            .compile_cache_bytes = (size_t)32 << 20,
+            .host_packet = {NULL, PACKET_BYTES, 0}, .host_scratch = {NULL, PACKET_BYTES, 0}}, &executor) != TA_TINYSCRIPT_OK) {
         session_fail(&state->session, "could not open the executor");
         return 2;
     }
-    ta_tinyscript_invoke_request request = {
-        .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0},
-        /* The program's heap grows from the executor's allocator, as the CLI's does, up to RUN_CEILING. */
-        .workspace = {NULL, RUN_CEILING, 0},
-        .executor = executor,
-        
-    };
-    if (ta_tinyscript_start_program(module, &request, &state->invocation) != TA_TINYSCRIPT_OK ||
-        ta_tinyscript_set_host_buffers(state->invocation,
-            (ta_tinyscript_buffer){replay_allocate(PACKET_BYTES), PACKET_BYTES, 0},
-            (ta_tinyscript_buffer){replay_allocate(PACKET_BYTES), PACKET_BYTES, 0}) != TA_TINYSCRIPT_OK) {
+    /* The program's heap grows from the executor's allocator, as the CLI's does, up to RUN_CEILING. */
+    if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = module, .engine = executor,
+            .workspace = {NULL, RUN_CEILING, 0}}, &state->invocation) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_call(state->invocation, &(ta_tinyscript_call_request){
+            .name = data->has_export ? engine_bytes(data->export_name) : (ta_tinyscript_bytes){0}}) != TA_TINYSCRIPT_OK) {
         session_fail(&state->session, "could not start the program");
         return 2;
     }
     ta_tinyscript_status status;
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_step outcome;
     for (unsigned slices = 0;;) {
         status = ta_tinyscript_run(state->invocation, SLICE, &outcome);
         if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
@@ -426,7 +414,7 @@ int main(int count, char **arguments)
     }
     driver state = {.replay = &data};
     session_start(&state.session, &data);
-    ta_tinyscript_module *module = prepare(&state);
+    ta_tinyscript_program *module = prepare(&state);
     if (module == NULL) {
         session_fail(&state.session, "the program did not compile");
         return 1;

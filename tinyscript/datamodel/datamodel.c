@@ -15,7 +15,6 @@
 
 enum {
     IMAGE_SPACE = 512 * 1024,
-    PREPARED_SPACE = IMAGE_SPACE + 96 * 1024, /* and the image heap, built at prepare */
     REALM_SPACE = 512 * 1024,                 /* a realm's ceiling, and the CBOR exchange's scratch */
     EXECUTOR_SPACE = 384 * 1024,
     COMPILE_SPACE = 16 * 1024 * 1024,
@@ -84,8 +83,8 @@ struct ta_adapter_chart {
     uint32_t variable_count;
     uint32_t chart, expressions, states, slot_count;
     uint32_t loop_base, loop_count; /* The slots of nested <foreach> copies. */
-    ta_tinyscript_buffer wasm, prepared;
-    ta_tinyscript_module *module;
+    ta_tinyscript_buffer wasm;
+    ta_tinyscript_program *module;
     char (*script_names)[NAME_SPACE];
     char (*declare_names)[NAME_SPACE]; /* A chart-level script's declare entry, made again on a wake. */
     bool uses_in, uses_processors; /* The chart's code names In or _ioprocessors. */
@@ -94,7 +93,7 @@ struct ta_adapter_chart {
 typedef struct {
     ta_adapter_chart *code;
     bool has_initial_data, has_dom, has_event;
-    ta_tinyscript_invocation *realm;
+    ta_tinyscript_session *realm;
     uint8_t *old_variables; /* After the deserialize of another chart's blob: its "v", until migrate. */
     size_t old_size;
     uint8_t *membership; /* code->states bytes, when the chart names In. */
@@ -114,10 +113,10 @@ struct ta_tinyscript_datamodel {
     ta_table payloads; /* Rows: ta_adapter_payload *. */
     ta_adapter_chart **charts; /* Attached, for a restore to find by segment and chart. */
     uint32_t chart_count, chart_capacity;
-    /* What every session shares: the executor its realms run on, and the scratch of their CBOR
-     * exchange (lent to one call at a time). */
-    ta_tinyscript_executor *executor;
-    ta_tinyscript_buffer executor_memory, scratch;
+    /* What every session shares: the engine its realms run on, which holds their CBOR exchange's
+     * scratch. */
+    ta_tinyscript_engine *executor;
+    ta_tinyscript_buffer executor_memory;
     ta_growable_arena xml; /* txml's blocks, above a mark released after each parse. */
     ta_adapter_output output; /* serialize, to_wire, payload_serialize, a snapshot: until the next call. */
     ta_adapter_output text;   /* A <log>'s or a string's UTF-8: until the next call. */
@@ -245,13 +244,6 @@ static ta_tinyscript_datamodel *ta_adapter_of(const ta_adapter_session *instance
 
 static ta_tinyscript_bytes ta_adapter_text(const char *s) {
     return (ta_tinyscript_bytes){(const uint8_t *)s, ta_adapter_length(s)};
-}
-
-/* The CBOR exchange's scratch, lent to one call. */
-static ta_tinyscript_buffer ta_adapter_scratch(const ta_adapter_session *instance) {
-    ta_tinyscript_buffer scratch = ta_adapter_of(instance)->scratch;
-    scratch.length = 0;
-    return scratch;
 }
 
 static int ta_adapter_same(ta_string_view s, const char *name) {
@@ -620,7 +612,7 @@ static void ta_adapter_detach(void *context, void *attached) {
     if (!code) return;
     for (uint32_t i = 0; i < datamodel->chart_count; ++i)
         if (datamodel->charts[i] == code) datamodel->charts[i] = datamodel->charts[--datamodel->chart_count];
-    ta_adapter_give_back(datamodel, code->prepared.data, code->prepared.capacity);
+    if (code->module) ta_tinyscript_program_close(code->module);
     ta_adapter_give_back(datamodel, code->wasm.data, code->wasm.capacity);
     ta_growable_arena_free(&code->arena);
     ta_adapter_give_back(datamodel, code, sizeof *code);
@@ -657,10 +649,11 @@ static ta_status ta_adapter_compile_chart(const ta_adapter_module *module) {
     ta_tinyscript_compile_request request = {
         .sources = scripts->sources, .source_count = scripts->count + 1,
         .scripts = scripts->exports, .script_count = scripts->count, .workspace = scratch,
-        .session_variables = scripts->variables, .session_variable_count = scripts->variable_count};
+        .session_variables = scripts->variables, .session_variable_count = scripts->variable_count,
+        .compiler = module->compiler};
     ta_tinyscript_compile_result compiled = {.image = code->wasm};
     ta_status status = TA_ERROR_UNSUPPORTED;
-    if (ta_tinyscript_compile_with(module->compiler, &request, &compiled) != TA_TINYSCRIPT_OK) {
+    if (ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK) {
         ta_adapter_output *error = &datamodel->error;
         error->length = 0;
         ta_adapter_put(error, "chart source ");
@@ -670,27 +663,21 @@ static ta_status ta_adapter_compile_chart(const ta_adapter_module *module) {
         ta_adapter_put(error, ": ");
         ta_adapter_put(error, compiled.diagnostic.message ? compiled.diagnostic.message : "compilation failed");
     } else {
-        ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length}, code->prepared};
-        ta_tinyscript_prepare_result prepared;
-        ta_tinyscript_status result;
-        /* A chart that uses promises carries the promise driver: its image needs a larger workspace. */
-        while ((result = ta_tinyscript_prepare(&prepare, &prepared)) == TA_TINYSCRIPT_LIMIT &&
-               code->prepared.capacity < COMPILE_SPACE) {
-            ta_adapter_give_back(datamodel, code->prepared.data, code->prepared.capacity);
-            code->prepared = prepare.workspace = ta_adapter_region(datamodel, 2 * code->prepared.capacity);
-            if (!code->prepared.data) break;
-        }
-        if (!code->prepared.data) status = TA_ERROR_NO_MEMORY;
-        else if (result == TA_TINYSCRIPT_OK) {
-            code->module = prepared.module;
-            status = TA_OK;
-        } else {
+        /* The program's storage comes from the environment's allocator, sized from the image. */
+        ta_allocator allocator = datamodel->allocator;
+        ta_tinyscript_program_request open = {.image = {compiled.image.data, compiled.image.length},
+            .allocator = {allocator.context, allocator.alloc, allocator.free}};
+        ta_tinyscript_diagnostic diagnostic = {0};
+        ta_tinyscript_status result = ta_tinyscript_program_open(&open, &code->module, &diagnostic);
+        if (result == TA_TINYSCRIPT_OK) status = TA_OK;
+        else if (result == TA_TINYSCRIPT_LIMIT) status = TA_ERROR_NO_MEMORY;
+        else {
             ta_adapter_output *error = &datamodel->error;
             error->length = 0;
             ta_adapter_put(error, "chart image byte ");
-            ta_adapter_number(error, prepared.diagnostic.offset);
+            ta_adapter_number(error, diagnostic.offset);
             ta_adapter_put(error, ": ");
-            ta_adapter_put(error, prepared.diagnostic.message ? prepared.diagnostic.message : "prepare failed");
+            ta_adapter_put(error, diagnostic.message ? diagnostic.message : "prepare failed");
         }
     }
     ta_adapter_give_back(datamodel, scratch.data, scratch.capacity);
@@ -737,8 +724,7 @@ static ta_status ta_adapter_attach(void *context, const ta_datamodel_chart *char
     code->states = ta_image_state_count(code->image, code->chart);
     code->expressions = ta_image_expression_count(code->image, code->chart);
     code->wasm = ta_adapter_region(datamodel, IMAGE_SPACE);
-    code->prepared = ta_adapter_region(datamodel, PREPARED_SPACE);
-    if (!parser.data || !code->wasm.data || !code->prepared.data || !ta_adapter_chart_tables(code, &scripts) ||
+    if (!parser.data || !code->wasm.data || !ta_adapter_chart_tables(code, &scripts) ||
         ta_tinyscript_compiler_init(parser, &compiler) != TA_TINYSCRIPT_OK)
         goto done;
     ta_adapter_module module = {code, &scripts, compiler, &source};
@@ -780,8 +766,9 @@ typedef struct {
 } ta_adapter_call;
 
 static ta_tinyscript_status ta_adapter_run_status(ta_adapter_session *instance, const ta_adapter_call *call) {
-    ta_tinyscript_call_request request = {ta_adapter_text(call->name), call->slots, call->count};
-    ta_tinyscript_outcome result;
+    ta_tinyscript_call_request request = {.name = ta_adapter_text(call->name), .slots = call->slots,
+                                          .argument_count = call->count};
+    ta_tinyscript_step result;
     ta_tinyscript_status status = ta_tinyscript_call(instance->realm, &request);
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(instance->realm, FUEL, &result) : status;
 }
@@ -798,7 +785,7 @@ static bool ta_adapter_run_jobs(ta_adapter_session *instance) {
     for (unsigned run = 0; run < JOB_RUNS; ++run) {
         ta_tinyscript_status status = ta_tinyscript_run_jobs(instance->realm);
         if (status == TA_TINYSCRIPT_DONE) return true;
-        ta_tinyscript_outcome result;
+        ta_tinyscript_step result;
         if (status != TA_TINYSCRIPT_OK || ta_tinyscript_run(instance->realm, FUEL, &result) != TA_TINYSCRIPT_DONE)
             return false;
     }
@@ -865,15 +852,12 @@ static bool ta_adapter_ensure_dom(ta_adapter_session *instance) {
 
 static bool ta_adapter_import_payload(ta_adapter_session *instance, uint32_t slot, const ta_adapter_payload *message) {
     if (!message) return ta_tinyscript_write_slot(instance->realm, slot, NULL) == TA_TINYSCRIPT_OK;
-    if (ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-            .slot = slot, .message = {message->bytes, message->size}, .scratch = ta_adapter_scratch(instance)}) !=
+    if (ta_tinyscript_write_cbor_slot(instance->realm, slot, (ta_tinyscript_bytes){message->bytes, message->size}) !=
         TA_TINYSCRIPT_OK)
         return false;
     if (!message->dom_size) return true;
     const uint32_t args[] = {DOM, slot, DOM_METADATA};
-    return ta_adapter_ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-               .slot = DOM_METADATA, .message = {message->bytes + message->size, message->dom_size},
-               .scratch = ta_adapter_scratch(instance)}) == TA_TINYSCRIPT_OK &&
+    return ta_adapter_ensure_dom(instance) && ta_tinyscript_write_cbor_slot(instance->realm, DOM_METADATA, (ta_tinyscript_bytes){message->bytes + message->size, message->dom_size}) == TA_TINYSCRIPT_OK &&
            ta_adapter_run(instance, &(ta_adapter_call){"unpackDocuments", args, 3}) &&
            ta_tinyscript_save_result(instance->realm, slot) == TA_TINYSCRIPT_OK;
 }
@@ -921,7 +905,7 @@ static ta_payload ta_adapter_payload_new(ta_tinyscript_datamodel *datamodel, con
 
 static void ta_adapter_instance_close(ta_adapter_session *instance) {
     ta_tinyscript_datamodel *datamodel = ta_adapter_of(instance);
-    if (instance->realm) ta_tinyscript_close_realm(instance->realm);
+    if (instance->realm) ta_tinyscript_session_close(instance->realm);
     ta_adapter_give_back(datamodel, instance->old_variables, instance->old_size);
     ta_adapter_give_back(datamodel, instance->membership, instance->code->uses_in ? instance->code->states : 0);
     ta_adapter_give_back(datamodel, instance, sizeof *instance);
@@ -935,9 +919,9 @@ static ta_adapter_session *ta_adapter_instance_open(ta_adapter_chart *code, cons
     instance->code = code;
     if (code->uses_in) instance->membership = ta_adapter_zeroed(datamodel, code->states);
     if ((code->uses_in && code->states && !instance->membership) ||
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
-            .module = code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = code->slot_count,
-            .executor = datamodel->executor}, &instance->realm) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){
+            .program = code->module, .engine = datamodel->executor, .workspace = {NULL, REALM_SPACE, 0},
+            .slot_count = code->slot_count}, &instance->realm) != TA_TINYSCRIPT_OK ||
         !(system ? ta_adapter_initialize_system(instance, system) : ta_adapter_initialize_membership(instance))) {
         ta_adapter_instance_close(instance);
         return NULL;
@@ -1119,8 +1103,7 @@ static ta_status ta_adapter_read_xml(ta_adapter_session *instance, ta_string_vie
     if (status == TA_OK) status = ta_cbor_writer_bytes(&writer, &wire);
     const uint32_t args[] = {DOM, DOM_WIRE};
     if (status == TA_OK && (!ta_adapter_ensure_dom(instance) ||
-        ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-            .slot = DOM_WIRE, .message = {wire.pointer, wire.length}, .scratch = ta_adapter_scratch(instance)}) !=
+        ta_tinyscript_write_cbor_slot(instance->realm, DOM_WIRE, (ta_tinyscript_bytes){wire.pointer, wire.length}) !=
             TA_TINYSCRIPT_OK ||
         !ta_adapter_run(instance, &(ta_adapter_call){"readDocument", args, 2}))) status = TA_ERROR_EXECUTION;
     ta_cbor_writer_free(&writer);
@@ -1427,13 +1410,11 @@ static ta_status ta_adapter_capture(const ta_datamodel_call *call, const ta_data
         if (!ta_adapter_reserve(out, capacity)) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {out->data, out->capacity, 0};
         ta_tinyscript_status status =
-            ta_tinyscript_read_cbor_slot(instance->realm,
-                &(ta_tinyscript_cbor_read){.slot = CAPTURE, .scratch = ta_adapter_scratch(instance)}, &bytes);
+            ta_tinyscript_read_cbor_slot(instance->realm, CAPTURE, &bytes);
         size_t dom_size = 0;
         if (status == TA_TINYSCRIPT_OK && instance->has_dom) {
             ta_tinyscript_buffer meta = {out->data + bytes.length, out->capacity - bytes.length, 0};
-            status = ta_tinyscript_read_cbor_slot(instance->realm,
-                &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = ta_adapter_scratch(instance)}, &meta);
+            status = ta_tinyscript_read_cbor_slot(instance->realm, DOM_METADATA, &meta);
             /* The empty CBOR array has a one-byte encoding. Its side table
              * adds nothing to a plain payload, even in a realm that read XML. */
             if (meta.length > 1) dom_size = meta.length;
@@ -1512,8 +1493,7 @@ static ta_tinyscript_status ta_adapter_output_slot(ta_adapter_output *out, ta_ad
     for (size_t room = 256; room <= MAX_VALUE_BYTES; room *= 2) {
         if (!ta_adapter_reserve(out, room)) return TA_TINYSCRIPT_LIMIT;
         ta_tinyscript_buffer bytes = {out->data + out->length, out->capacity - out->length, 0};
-        ta_tinyscript_status status = ta_tinyscript_read_cbor_slot(instance->realm,
-            &(ta_tinyscript_cbor_read){.slot = slot, .scratch = ta_adapter_scratch(instance)}, &bytes);
+        ta_tinyscript_status status = ta_tinyscript_read_cbor_slot(instance->realm, slot, &bytes);
         if (status == TA_TINYSCRIPT_OK) {
             out->length += bytes.length;
             return status;
@@ -1545,8 +1525,7 @@ static bool ta_adapter_holds_document(ta_adapter_session *instance, uint32_t slo
         return false;
     uint8_t empty[1];
     ta_tinyscript_buffer side = {empty, sizeof empty, 0};
-    return ta_tinyscript_read_cbor_slot(instance->realm,
-               &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = ta_adapter_scratch(instance)}, &side) ==
+    return ta_tinyscript_read_cbor_slot(instance->realm, DOM_METADATA, &side) ==
            TA_TINYSCRIPT_LIMIT;
 }
 
@@ -1582,8 +1561,7 @@ static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, t
     for (size_t room = 256; room <= MAX_VALUE_BYTES; room *= 2) {
         if (!ta_adapter_reserve(out, room)) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {out->data + out->length, out->capacity - out->length, 0};
-        ta_tinyscript_status status = ta_tinyscript_read_globals(instance->realm,
-            &(ta_tinyscript_globals_read){.scratch = ta_adapter_scratch(instance), .refused = &refused}, &bytes);
+        ta_tinyscript_status status = ta_tinyscript_read_globals(instance->realm, &bytes, &refused);
         if (status == TA_TINYSCRIPT_OK) {
             if (!bytes.length || bytes.data[0] < (CBOR_MAP_MAJOR << 5 | 2) || bytes.data[0] > (CBOR_MAP_MAJOR << 5 | GLOBAL_PARTS))
                 return TA_ERROR_INVALID;
@@ -1707,8 +1685,7 @@ static bool ta_adapter_read_blob(ta_bytes bytes, ta_adapter_blob *blob) {
 }
 
 static bool ta_adapter_write_value(ta_adapter_session *instance, uint32_t slot, ta_bytes value) {
-    return ta_tinyscript_write_cbor_slot(instance->realm, &(ta_tinyscript_cbor_write){
-               .slot = slot, .message = {value.pointer, value.length}, .scratch = ta_adapter_scratch(instance)}) ==
+    return ta_tinyscript_write_cbor_slot(instance->realm, slot, (ta_tinyscript_bytes){value.pointer, value.length}) ==
            TA_TINYSCRIPT_OK;
 }
 
@@ -1741,8 +1718,7 @@ static ta_status ta_adapter_restore_globals(ta_adapter_session *instance, const 
         ta_adapter_copy(at + 2, parts[i].pointer, parts[i].length);
         at += 2 + parts[i].length;
     }
-    ta_tinyscript_status status = ta_tinyscript_write_globals(instance->realm, &(ta_tinyscript_globals_write){
-        .message = {message, size}, .scratch = ta_adapter_scratch(instance)});
+    ta_tinyscript_status status = ta_tinyscript_write_globals(instance->realm, (ta_tinyscript_bytes){message, size});
     return status == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_INVALID;
 }
 
@@ -2078,9 +2054,8 @@ static void ta_adapter_close(ta_tinyscript_datamodel *datamodel) {
     }
     ta_table_free(&datamodel->sessions);
     ta_table_free(&datamodel->payloads);
-    if (datamodel->executor) ta_tinyscript_close_executor(datamodel->executor);
+    if (datamodel->executor) ta_tinyscript_engine_close(datamodel->executor);
     ta_adapter_give_back(datamodel, datamodel->executor_memory.data, datamodel->executor_memory.capacity);
-    ta_adapter_give_back(datamodel, datamodel->scratch.data, datamodel->scratch.capacity);
     ta_adapter_give_back(datamodel, datamodel->charts, datamodel->chart_capacity * sizeof *datamodel->charts);
     ta_growable_arena_free(&datamodel->xml);
     ta_adapter_output_free(&datamodel->output);
@@ -2105,13 +2080,13 @@ ta_status ta_tinyscript_datamodel_new(const ta_tinyscript_datamodel_config *conf
     ta_table_init(&datamodel->payloads, &(ta_table_config){sizeof(ta_table_config), sizeof(ta_adapter_payload *), own});
     ta_growable_arena_init(&datamodel->xml, &(ta_growable_arena_config){sizeof(ta_growable_arena_config), 0, 0, own});
     datamodel->executor_memory = (ta_tinyscript_buffer){ta_adapter_alloc(datamodel, EXECUTOR_SPACE), EXECUTOR_SPACE, 0};
-    datamodel->scratch = (ta_tinyscript_buffer){ta_adapter_alloc(datamodel, REALM_SPACE), REALM_SPACE, 0};
     ta_status status = TA_OK;
-    if (!datamodel->executor_memory.data || !datamodel->scratch.data) status = TA_ERROR_NO_MEMORY;
-    /* Realms' heaps grow and shrink in the environment's allocator, passed through. */
-    else if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    if (!datamodel->executor_memory.data) status = TA_ERROR_NO_MEMORY;
+    /* Realms' heaps, and the CBOR exchange's scratch, come from the environment's allocator. */
+    else if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
                  .workspace = datamodel->executor_memory,
-                 .allocator = {allocator.context, allocator.alloc, allocator.free}}, &datamodel->executor) != TA_TINYSCRIPT_OK)
+                 .allocator = {allocator.context, allocator.alloc, allocator.free},
+                 .host_scratch = {NULL, REALM_SPACE, 0}}, &datamodel->executor) != TA_TINYSCRIPT_OK)
         status = TA_ERROR_NO_MEMORY;
     if (status != TA_OK) {
         ta_adapter_close(datamodel);
@@ -2146,7 +2121,7 @@ ta_bytes ta_tinyscript_datamodel_payload_bytes(const ta_tinyscript_datamodel *da
     return message ? (ta_bytes){message->bytes, message->size} : (ta_bytes){0};
 }
 
-ta_tinyscript_invocation *ta_tinyscript_datamodel_realm(const ta_tinyscript_datamodel *datamodel, uint64_t instance) {
+ta_tinyscript_session *ta_tinyscript_datamodel_session(const ta_tinyscript_datamodel *datamodel, uint64_t instance) {
     ta_adapter_session *const *row = ta_table_get(&datamodel->sessions, instance);
     return row && *row ? (*row)->realm : NULL;
 }

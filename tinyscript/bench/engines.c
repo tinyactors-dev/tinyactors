@@ -14,7 +14,8 @@
 enum { COMPILE_BYTES = 16 * 1024 * 1024, RUN_BYTES = 512 * 1024, MEASUREMENTS = 11 };
 
 typedef struct {
-    ta_tinyscript_module *module;
+    ta_tinyscript_program *module;
+    ta_tinyscript_engine *engine;
     ta_tinyscript_buffer workspace;
 } tinyscript;
 
@@ -42,7 +43,7 @@ static generator_resume generator_input(uint32_t count)
     return (generator_resume){TA_TINYSCRIPT_NEXT, (double)(count % 7u + 1u)};
 }
 
-static double collect_tinyscript(ta_tinyscript_invocation *invocation, ta_tinyscript_outcome outcome)
+static double collect_tinyscript(ta_tinyscript_session *invocation, ta_tinyscript_step outcome)
 {
     uint32_t count = 0;
     double sum = 0;
@@ -96,20 +97,25 @@ static double collect_quickjs(JSContext *context, JSValue generator)
 __attribute__((noinline)) static double run_tinyscript(tinyscript *engine)
 {
     static const uint8_t main_name[] = "main";
-    ta_tinyscript_invoke_request request = {
-        .name = {main_name, sizeof main_name - 1}, .workspace = engine->workspace,
-    };
-    ta_tinyscript_invocation *invocation;
-    if (ta_tinyscript_invoke_values(engine->module, &request, &invocation) != TA_TINYSCRIPT_OK) exit(1);
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_session *invocation;
+    if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = engine->module,
+            .engine = engine->engine, .workspace = engine->workspace}, &invocation) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){.name = {main_name, sizeof main_name - 1}}) !=
+            TA_TINYSCRIPT_OK) exit(1);
+    ta_tinyscript_step outcome;
     ta_tinyscript_status status = ta_tinyscript_run(invocation, UINT64_C(100000000), &outcome);
-    if (status == TA_TINYSCRIPT_SUSPENDED) return collect_tinyscript(invocation, outcome);
-    if (status != TA_TINYSCRIPT_DONE) exit(1);
-    ta_tinyscript_buffer storage = {0};
-    ta_tinyscript_value value;
-    if (ta_tinyscript_read_result(invocation, &storage, &value) != TA_TINYSCRIPT_OK ||
-        value.kind != TA_TINYSCRIPT_NUMBER_VALUE) exit(1);
-    return value.number;
+    double result;
+    if (status == TA_TINYSCRIPT_SUSPENDED) result = collect_tinyscript(invocation, outcome);
+    else {
+        if (status != TA_TINYSCRIPT_DONE) exit(1);
+        ta_tinyscript_buffer storage = {0};
+        ta_tinyscript_value value;
+        if (ta_tinyscript_read_result(invocation, &storage, &value) != TA_TINYSCRIPT_OK ||
+            value.kind != TA_TINYSCRIPT_NUMBER_VALUE) exit(1);
+        result = value.number;
+    }
+    ta_tinyscript_session_close(invocation);
+    return result;
 }
 
 __attribute__((noinline)) static double run_quickjs(quickjs *engine)
@@ -184,16 +190,18 @@ int main(int count, char **arguments)
     ta_tinyscript_status status = ta_tinyscript_compile(&request, &compiled);
     double tinyscript_compile = (seconds() - begin) * 1000;
     double tinyscript_prepare = 0;
-    tinyscript engine = {NULL, {invocation_memory, RUN_BYTES, 0}};
+    tinyscript engine = {.workspace = {invocation_memory, RUN_BYTES, 0}};
     if (status == TA_TINYSCRIPT_OK) {
-        ta_tinyscript_prepare_request prepare = {
-            {image, compiled.image.length}, {module_memory, RUN_BYTES, 0},
+        ta_tinyscript_program_request prepare = {
+            .image = {image, compiled.image.length}, .workspace = {module_memory, RUN_BYTES, 0},
         };
-        ta_tinyscript_prepare_result prepared;
         begin = seconds();
-        status = ta_tinyscript_prepare(&prepare, &prepared);
+        status = ta_tinyscript_program_open(&prepare, &engine.module, NULL);
         tinyscript_prepare = (seconds() - begin) * 1000;
-        engine.module = prepared.module;
+        static uint8_t engine_memory[RUN_BYTES];
+        if (status == TA_TINYSCRIPT_OK)
+            status = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
+                .workspace = {engine_memory, sizeof engine_memory, 0}}, &engine.engine);
     }
 
     JSRuntime *runtime = JS_NewRuntime();

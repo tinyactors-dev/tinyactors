@@ -4,11 +4,11 @@
 /* A compile costs more fuel than a run of 1000 has: the first run pauses before the compile takes
  * its operands, taking no workspace, and ends spent; the next compiles anyway and ends spent too;
  * the program then finishes. A cache hit costs its key and pauses nothing. */
-static int paced_compile(ta_tinyscript_invocation *realm, const heap_count *count)
+static int paced_compile(ta_tinyscript_session *realm, const heap_count *count)
 {
     uint32_t slot = 0;
-    ta_tinyscript_outcome out;
-    ta_tinyscript_call_request call = {ta_text("paced"), &slot, 1};
+    ta_tinyscript_step out;
+    ta_tinyscript_call_request call = {.name = ta_text("paced"), .slots = &slot, .argument_count = 1};
     size_t before = count->taken;
     int passed = check(ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1000 && count->taken == before,
@@ -30,20 +30,20 @@ static int paced_compile(ta_tinyscript_invocation *realm, const heap_count *coun
  * releases the last reference evicts it (d-linked-images). */
 static int runtime_compiler(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/compile-runtime.ts");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/compile-runtime.ts");
     if (!module) return 0;
     int passed = 1;
     for (unsigned round = 0; round < 2; ++round) {
         heap_count count = {0};
-        ta_tinyscript_executor *executor;
-        if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        ta_tinyscript_engine *executor;
+        if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
             .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = round ? 1 : 4u << 20}, &executor) == TA_TINYSCRIPT_OK,
             "an executor with a compile cache")) return 0;
-        ta_tinyscript_invocation *realm = NULL;
-        ta_tinyscript_outcome out;
+        ta_tinyscript_session *realm = NULL;
+        ta_tinyscript_step out;
         ta_tinyscript_collection gc;
         const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
-        if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for compiled code")) return 0;
         size_t before = count.taken;
@@ -53,13 +53,13 @@ static int runtime_compiler(regions memory)
         before = count.taken;
         passed = passed && check(run_to_end(realm, (slot_call){.name = "again", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 43 &&
             count.taken == before && count.blocks == entry, "the same source again is the cache's");
-        passed = passed && check(ta_tinyscript_collect(realm, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        passed = passed && check(ta_tinyscript_collect(realm, &gc) == TA_TINYSCRIPT_OK &&
             count.blocks == entry, "a collection keeps the code a session still reaches");
         passed = passed && check(run_to_end(realm, (slot_call){.name = "drop", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
-            ta_tinyscript_collect(realm, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_collect(realm, &gc) == TA_TINYSCRIPT_OK &&
             count.blocks < entry, "a collection after the last reference lets the code go: a number retains none");
         passed = passed && check(run_to_end(realm, (slot_call){.name = "keepText", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
-            ta_tinyscript_collect(realm, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_collect(realm, &gc) == TA_TINYSCRIPT_OK &&
             run_to_end(realm, (slot_call){.name = "readText", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a collection keeps the code whose literal strings and keys a session holds");
         size_t released = count.blocks;
@@ -72,12 +72,12 @@ static int runtime_compiler(regions memory)
         passed = passed && check(run_to_end(realm, (slot_call){.name = "invalid", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
             "a body that does not parse, or parameters and a body valid only together, throw a SyntaxError");
         /* A realm at rest while another ran (parked, not current) still holds compiled code. */
-        ta_tinyscript_invocation *other = NULL;
-        passed = passed && check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        ta_tinyscript_session *other = NULL;
+        passed = passed && check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, RUN_BYTES, 0}, .slot_count = 1}, &other) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(other, 0, &seed) == TA_TINYSCRIPT_OK &&
-            run_to_end(other, (slot_call){.name = "holds", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_close_realm(other) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_INVALID,
+            run_to_end(other, (slot_call){.name = "holds", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_session_close(other) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_engine_close(executor) == TA_TINYSCRIPT_INVALID,
             "an executor with a realm open is not closed");
         passed = passed && check(run_to_end(realm, (slot_call){.name = "again", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
             "the refused close leaves the realm's compiled code");
@@ -92,37 +92,37 @@ static int runtime_compiler(regions memory)
         /* UNSUPPORTED ends the realm: one such case a round. */
         passed = passed && check(run_to_end(realm, (slot_call){.name = "imports", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED,
             "a body a linked image cannot hold is UNSUPPORTED");
-        ta_tinyscript_close_realm(realm);
-        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
+        ta_tinyscript_session_close(realm);
+        passed = passed && check(ta_tinyscript_engine_close(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
             "closing the executor gives back its compile cache");
     }
     /* A cache whose next base passed its range's end (an image with no data at the end would put it
      * 8 past) refuses every compile; a compile there must not wrap the room left. Reaching the end
      * in a test would take some 500 MB of compiled literals, so the test moves it. */
-    ta_tinyscript_executor *spent;
+    ta_tinyscript_engine *spent;
     heap_count spent_count = {0};
-    ta_tinyscript_invocation *realm = NULL;
-    ta_tinyscript_outcome out;
-    passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_session *realm = NULL;
+    ta_tinyscript_step out;
+    passed = passed && check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
             .allocator = {&spent_count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &spent) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = spent, .module = module,
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = spent, .program = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_DONE, "an executor whose literal range is spent");
     if (passed) spent->linked->next_base = TA_LINKED_RANGE_END + 8;
     passed = passed && check(run_to_end(realm, (slot_call){.name = "spent", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED,
         "a compile past the end of the literal range is UNSUPPORTED");
-    if (realm) ta_tinyscript_close_realm(realm);
-    if (passed) ta_tinyscript_close_executor(spent);
+    if (realm) ta_tinyscript_session_close(realm);
+    if (passed) ta_tinyscript_engine_close(spent);
     realm = NULL;
     /* Without compile_cache_bytes an executor compiles nothing at run time. */
-    ta_tinyscript_executor *plain;
-    passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = plain, .module = module,
+    ta_tinyscript_engine *plain;
+    passed = passed && check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = plain, .program = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED, "compiling at run time needs a compile cache");
-    if (realm) ta_tinyscript_close_realm(realm);
+    if (realm) ta_tinyscript_session_close(realm);
     return passed;
 }
 
@@ -130,7 +130,7 @@ static int runtime_compiler(regions memory)
  * built-ins' bytecode: with or without a compile cache, and compiling nothing at run time. */
 static int computed_members(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/computed-members.ts");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/computed-members.ts");
     if (!module) return 0;
     const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
     static const char *const names[] = {"primitive", "concatenated", "searched", "padded", "fromCodes", "raw", "largest",
@@ -138,20 +138,20 @@ static int computed_members(regions memory)
     int passed = 1;
     for (unsigned cached = 0; cached < 2; ++cached) {
         heap_count count = {0};
-        ta_tinyscript_executor *executor;
-        ta_tinyscript_invocation *realm = NULL;
-        ta_tinyscript_outcome out;
-        if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        ta_tinyscript_engine *executor;
+        ta_tinyscript_session *realm = NULL;
+        ta_tinyscript_step out;
+        if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
                 .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = cached ? 16u << 20 : 0}, &executor) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for computed members")) return 0;
         for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i)
             passed = passed && check(run_to_end(realm, (slot_call){.name = names[i], .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
                 cached ? "a computed member converts its object arguments with a compile cache" : "a computed member converts its object arguments without a compile cache");
         passed = passed && check(count.taken == 0, "a computed member compiles nothing at run time");
-        ta_tinyscript_close_realm(realm);
-        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK, "the executor closes");
+        ta_tinyscript_session_close(realm);
+        passed = passed && check(ta_tinyscript_engine_close(executor) == TA_TINYSCRIPT_OK, "the executor closes");
     }
     return passed;
 }
@@ -251,13 +251,13 @@ static int request_files(regions memory)
     request.file_count = 4;
     compiled = (ta_tinyscript_compile_result){.image = {image, sizeof image, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with the request's files")) return 0;
-    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module, sizeof module, 0}};
+    ta_tinyscript_program_request prepare = {.image = {image, compiled.image.length}, .workspace = {module, sizeof module, 0}};
     ta_tinyscript_prepare_result prepared;
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(),
-                   .module = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+                   .program = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE, "run the program the files make")) return 0;
     uint8_t storage[256], text[64];
     ta_tinyscript_buffer buffer = {storage, sizeof storage, 0}, utf8 = {text, sizeof text, 0};
@@ -267,7 +267,7 @@ static int request_files(regions memory)
                    ta_tinyscript_encode_utf8(settled.value.bytes, &utf8) == TA_TINYSCRIPT_OK &&
                    ta_equal((ta_bytes){utf8.data, utf8.length}, ta_text("25.00 EUR rejected till-3")),
                    "imports read the request's files, and a name they lack is missing");
-    ta_tinyscript_close_realm(realm);
+    ta_tinyscript_session_close(realm);
     return ok;
 }
 
@@ -333,10 +333,10 @@ static int resumable_compile(regions memory)
     request.file_count = 0;
     ta_tinyscript_compilation *compilation;
     ta_tinyscript_compile_start start = {&request, {discovery, sizeof discovery, 0}};
-    if (!check(ta_tinyscript_compile_begin(NULL, &start, &compilation) == TA_TINYSCRIPT_OK, "begin a compile that asks for its files"))
+    if (!check(ta_tinyscript_compile_begin(&start, &compilation) == TA_TINYSCRIPT_OK, "begin a compile that asks for its files"))
         return 0;
     ta_tinyscript_compile_result result = {.image = {asked, sizeof asked, 0}};
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_step outcome;
     ta_tinyscript_status status;
     uint32_t rounds = 0, requests = 0;
     int ok = 1;
@@ -378,7 +378,7 @@ static int resumable_compile(regions memory)
                      result.diagnostic.message ? result.diagnostic.message : "");
     ta_tinyscript_compile_close(compilation);
     ta_tinyscript_compile_start small = {&request, {discovery, 1024, 0}};
-    ok = ok && check(ta_tinyscript_compile_begin(NULL, &small, &compilation) == TA_TINYSCRIPT_LIMIT && compilation == NULL,
+    ok = ok && check(ta_tinyscript_compile_begin(&small, &compilation) == TA_TINYSCRIPT_LIMIT && compilation == NULL,
                      "a discovery workspace too small to begin is a limit");
     if (!ok) return 0;
     /* A host error other than NotFoundError ends the compile with its message; an unknown id is refused. */
@@ -387,7 +387,7 @@ static int resumable_compile(regions memory)
     static const uint8_t unknown[] = {0x83,2,99,0x40};
     start.workspace.length = 0;
     result = (ta_tinyscript_compile_result){.image = {asked, sizeof asked, 0}};
-    ok = check(ta_tinyscript_compile_begin(NULL, &start, &compilation) == TA_TINYSCRIPT_OK &&
+    ok = check(ta_tinyscript_compile_begin(&start, &compilation) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_compile_run(compilation, &result, &outcome) == TA_TINYSCRIPT_NOTIFY && outcome.request == 1,
                "a compile's first request has id 1");
     while (ok && (status = ta_tinyscript_compile_run(compilation, &result, &outcome)) == TA_TINYSCRIPT_NOTIFY) {}
@@ -417,7 +417,7 @@ static int literal_images(regions memory)
     ta_tinyscript_runtime_image_request listing = {{compiled.image.data, compiled.image.length},
         {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 1};
     if (!check(ta_tinyscript_runtime_image(&listing, &code) == TA_TINYSCRIPT_OK, "list the module")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.data, code.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {code.data, code.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     /* Edit specific WASM encodings in a known-good compiler-produced image. */
     ta_bytes section = ta_text("tinyscript.layouts");
@@ -438,16 +438,16 @@ static int literal_images(regions memory)
         uint8_t *at = code.data + invalid[i].position;
         uint8_t saved = *at;
         *at = invalid[i].byte;
-        if (!check(ta_tinyscript_prepare(&prepare, &image) != TA_TINYSCRIPT_OK, "reject malformed literal image")) return 0;
+        if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) != TA_TINYSCRIPT_OK, "reject malformed literal image")) return 0;
         *at = saved;
     }
     code.data[ordinal + 1] = 1;
-    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare dynamic layout ordinal")) return 0;
-    ta_tinyscript_invoke_request call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
-    ta_tinyscript_invocation *state;
-    ta_tinyscript_outcome outcome;
+    if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) == TA_TINYSCRIPT_OK, "prepare dynamic layout ordinal")) return 0;
+    call_start call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_session *state;
+    ta_tinyscript_step outcome;
     /* A listing has no register code: it prepares, and does not run. */
-    return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+    return check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a listing does not run");
 }
 
@@ -502,9 +502,9 @@ static int dual_backend_targets(regions memory)
     if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK, "compile wasm target")) return 0;
     if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) < compiled.image.length,
                "wasm target carries tinyscript.bc")) return 0;
-    ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK, "a wasm module is not an image")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) != TA_TINYSCRIPT_OK, "a wasm module is not an image")) return 0;
     uint8_t *halves = memory.compilation;
     ta_tinyscript_buffer converted = {halves, COMPILE_BYTES / 2, 0};
     ta_tinyscript_runtime_image_request conversion = {{compiled.image.data, compiled.image.length},
@@ -512,11 +512,11 @@ static int dual_backend_targets(regions memory)
     prepare.image = (ta_tinyscript_bytes){converted.data, 0};
     if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK, "convert the wasm module")) return 0;
     prepare.image.length = converted.length;
-    ta_tinyscript_invoke_request invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
-    ta_tinyscript_invocation *state = NULL;
-    ta_tinyscript_outcome outcome;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
+    call_start invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_session *state = NULL;
+    ta_tinyscript_step outcome;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+               open_call(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
                "a converted wasm module runs its register code here")) return 0;
 
@@ -528,31 +528,31 @@ static int dual_backend_targets(regions memory)
     if (!check(ta_tinyscript_compile(&bc_req, &compiled) == TA_TINYSCRIPT_OK, "compile bytecode target")) return 0;
     size_t bc_at = image_pattern(compiled.image, ta_text("tinyscript.bc"));
     if (!check(bc_at < compiled.image.length, "bytecode target emits tinyscript.bc")) return 0;
-    prepare = (ta_tinyscript_prepare_request){{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare bytecode target")) return 0;
+    prepare = (ta_tinyscript_program_request){.image = {compiled.image.data, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare bytecode target")) return 0;
     /* A workspace too small for any step is LIMIT, never a malformed image; the smallest that prepares
      * runs main on its register code, whose stub bodies never run. */
     size_t smallest = 0;
     for (size_t size = 1024; size <= MODULE_BYTES && !smallest; size += size / 16 + 64) {
         prepare.workspace = (ta_tinyscript_buffer){memory.module, size, 0};
-        ta_tinyscript_status status = ta_tinyscript_prepare(&prepare, &prepared);
+        ta_tinyscript_status status = ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic);
         if (!check(status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_LIMIT, "a small prepare workspace is LIMIT"))
             return 0;
         if (status == TA_TINYSCRIPT_OK) smallest = size;
     }
-    if (!check(smallest && ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
+    if (!check(smallest && open_call(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
                "the smallest workspace that prepares runs register code")) return 0;
     prepare.workspace = (ta_tinyscript_buffer){memory.module, MODULE_BYTES, 0};
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare bytecode target again")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare bytecode target again")) return 0;
     for (uint64_t budget = 1; budget <= 32; ++budget) {
-        if (ta_tinyscript_invoke(prepared.module, &invoke, &state) != TA_TINYSCRIPT_OK) return 0;
+        if (open_call(prepared.module, &invoke, &state) != TA_TINYSCRIPT_OK) return 0;
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
         while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(state, budget, &outcome);
         if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "register code matches across fuel budgets")) return 0;
     }
-    ta_tinyscript_invoke_request boom_call = {.name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
-    if (!check(ta_tinyscript_invoke(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
+    call_start boom_call = {.name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    if (!check(open_call(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "register code throws on null read")) return 0;
     uint8_t error_bytes[256];
     ta_buffer error_storage = {error_bytes, sizeof error_bytes, 0};
@@ -565,13 +565,13 @@ static int dual_backend_targets(regions memory)
     size_t version_pos = bc_at + ta_text("tinyscript.bc").length;
     uint8_t saved = compiled.image.data[version_pos];
     compiled.image.data[version_pos] = 99;
-    int rejected = check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_INVALID,
+    int rejected = check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_INVALID,
                          "reject malformed tinyscript.bc section");
     compiled.image.data[version_pos] = saved;
     return rejected;
 }
 
-static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
+static int dynamic_roundtrip(const ta_tinyscript_program *module, regions memory)
 {
     const uint8_t lone_surrogate[] = {0, 0xd8};
     const uint8_t magnitude[] = {1, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -583,14 +583,14 @@ static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
         {.kind = TA_TINYSCRIPT_BOOLEAN_VALUE, .number = 1},
         {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}, {.kind = TA_TINYSCRIPT_NULL_VALUE}
     };
-    ta_tinyscript_invoke_request request = { 
+    call_start request = { 
         .name = ta_text("delayed"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        ta_tinyscript_invocation *state;
-        ta_tinyscript_outcome event;
+        ta_tinyscript_session *state;
+        ta_tinyscript_step event;
         request.values = &cases[i];
-        if (!check(ta_tinyscript_invoke_values(module, &request, &state) == TA_TINYSCRIPT_OK &&
+        if (!check(open_call(module, &request, &state) == TA_TINYSCRIPT_OK &&
                    ta_tinyscript_run(state, 64, &event) == TA_TINYSCRIPT_EFFECT &&
                    reply(state, (ta_wire_reply){1, {TA_WIRE_NUMBER, 0, {0}}}) == TA_TINYSCRIPT_OK &&
                    ta_tinyscript_run(state, 64, &event) == TA_TINYSCRIPT_DONE, "carry tagged input through effect")) return 0;
@@ -620,27 +620,28 @@ static int export_parameter_widening(regions memory)
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile exports with unannotated parameters")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {code.image.data, code.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
-    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare exports with unannotated parameters")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) == TA_TINYSCRIPT_OK, "prepare exports with unannotated parameters")) return 0;
     const uint8_t units[] = {'a', 0, 'b', 0, 'c', 0, 'a', 0};
     ta_tinyscript_value skus = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
-    ta_tinyscript_invoke_request call = {.name = ta_text("distinct"), .argument_count = 1,
+    call_start call = {.name = ta_text("distinct"), .argument_count = 1,
                                          .workspace = {memory.frames, RUN_BYTES, 0}, .values = &skus};
-    ta_tinyscript_invocation *state;
-    ta_tinyscript_outcome outcome;
-    if (!check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+    ta_tinyscript_session *state;
+    ta_tinyscript_step outcome;
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 3,
                "a parameter passed to new Set takes the host's string as it is")) return 0;
     double total = 12.345;
-    call = (ta_tinyscript_invoke_request){.name = ta_text("cents"), .argument_count = 1,
+    call = (call_start){.name = ta_text("cents"), .argument_count = 1,
                                           .workspace = {memory.frames, RUN_BYTES, 0}, .arguments = &total};
-    if (!check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 1235,
                "a parameter only arithmetic and Math read stays a number a raw double reaches")) return 0;
     call.name = ta_text("distinct");
-    return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_UNSUPPORTED,
-                 "a widened parameter is no scalar entry point");
+    return check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_THROWN,
+                 "a number reaches a widened parameter as a value: new Set(12.345) throws");
 }
 
 static int typed_exports(regions memory)
@@ -654,24 +655,24 @@ static int typed_exports(regions memory)
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile managed exports")) return 0;
-    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {code.image.data, code.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
-    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
     if (!dynamic_roundtrip(image.module, memory)) return 0;
-    ta_tinyscript_invoke_request call = {.name = ta_text("append"), .argument_count = 1,
+    call_start call = {.name = ta_text("append"), .argument_count = 1,
                                          .workspace = {memory.frames, RUN_BYTES, 0}};
-    ta_tinyscript_invocation *state;
+    ta_tinyscript_session *state;
     double raw_handle = 0;
     call.arguments = &raw_handle;
-    if (!check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_UNSUPPORTED && state == NULL,
-               "raw handles cannot cross scalar entry point")) return 0;
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_INVALID && state == NULL,
+               "reject number for string")) return 0;
     call.arguments = NULL;
     uint8_t units[] = {0, 0xd8, 0, 0};
     ta_tinyscript_value argument = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
     call.values = &argument;
-    if (!check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_OK, "pass UTF-16LE")) return 0;
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK, "pass UTF-16LE")) return 0;
     units[0] = 45;
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_step outcome;
     if (!check(ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_EFFECT, "suspend with string argument")) return 0;
     ta_buffer storage = {0};
     ta_tinyscript_value value;
@@ -688,19 +689,19 @@ static int typed_exports(regions memory)
                value.kind == TA_TINYSCRIPT_STRING_VALUE && ta_equal(value.bytes, (ta_bytes){wanted, sizeof wanted}),
                "copied argument and lone surrogate survive effect and caller mutation")) return 0;
     call.name = ta_text("twice");
-    if (!check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_INVALID &&
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_INVALID &&
                state == NULL, "reject string for BigInt")) return 0;
     const uint8_t magnitude[] = {1, 0, 0, 0, 0, 0, 0, 0, 0};
     argument = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE, .bytes = {magnitude, sizeof magnitude}};
     const uint8_t doubled[] = {2, 0, 0, 0, 0, 0, 0, 0, 1};
-    if (!check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+    if (!check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
                value.kind == TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE && ta_equal(value.bytes, (ta_bytes){doubled, sizeof doubled}),
                "negative bignum round trip beyond 64 bits")) return 0;
     call.name = ta_text("passthrough");
     argument = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_NULL_VALUE};
-    return check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+    return check(open_call(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_run(state, 100, &outcome) == TA_TINYSCRIPT_DONE &&
                  ta_tinyscript_read_result(state, &storage, &value) == TA_TINYSCRIPT_OK &&
                  value.kind == TA_TINYSCRIPT_NULL_VALUE, "null round trip");

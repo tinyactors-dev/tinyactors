@@ -104,8 +104,8 @@ static void read_events(inputs *in, const char *path)
 /* ---- Tinyscript: an image prepared once, a realm per session on one executor ---- */
 
 typedef struct {
-    const ta_tinyscript_module *module;
-    ta_tinyscript_executor *executor;
+    ta_tinyscript_program *module;
+    ta_tinyscript_engine *executor;
     uint16_t *units; /* an event's text as UTF-16LE */
     size_t unit_capacity;
 } tinyscript;
@@ -143,11 +143,10 @@ static void tinyscript_load(tinyscript *engine, const inputs *in)
                 compiled.diagnostic.offset, compiled.diagnostic.message ? compiled.diagnostic.message : "no message");
         exit(1);
     }
-    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module, MODULE_BYTES, 0}};
-    ta_tinyscript_prepare_result prepared;
-    if (ta_tinyscript_prepare(&prepare, &prepared) != TA_TINYSCRIPT_OK) fail("tinyscript: the image does not prepare");
-    engine->module = prepared.module;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    if (ta_tinyscript_program_open(&(ta_tinyscript_program_request){.image = {image, compiled.image.length},
+            .workspace = {module, MODULE_BYTES, 0}}, &engine->module, NULL) != TA_TINYSCRIPT_OK)
+        fail("tinyscript: the image does not prepare");
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
             .workspace = {executor, EXECUTOR_BYTES, 0},
             .allocator = {NULL, heap_allocate, heap_release},
             .compile_cache_bytes = COMPILE_CACHE_BYTES}, &engine->executor) != TA_TINYSCRIPT_OK)
@@ -156,13 +155,13 @@ static void tinyscript_load(tinyscript *engine, const inputs *in)
 
 static void tinyscript_unload(tinyscript *engine)
 {
-    if (ta_tinyscript_close_executor(engine->executor) != TA_TINYSCRIPT_OK) fail("tinyscript: the executor does not close");
+    if (ta_tinyscript_engine_close(engine->executor) != TA_TINYSCRIPT_OK) fail("tinyscript: the executor does not close");
 }
 
-static ta_tinyscript_invocation *tinyscript_open(const tinyscript *engine)
+static ta_tinyscript_session *tinyscript_open(const tinyscript *engine)
 {
-    ta_tinyscript_invocation *realm;
-    if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = engine->module, .executor = engine->executor,
+    ta_tinyscript_session *realm;
+    if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = engine->module, .engine = engine->executor,
             .workspace = {NULL, SESSION_CEILING, 0}, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK)
         fail("tinyscript: no session");
     return realm;
@@ -170,11 +169,11 @@ static ta_tinyscript_invocation *tinyscript_open(const tinyscript *engine)
 
 /* A call of an export with the realm's slot 0 as its argument, or none, run to its end, then
  * the promise jobs it left. Returns its result, a Number. */
-static double tinyscript_call(ta_tinyscript_invocation *realm, const char *name, uint32_t arguments)
+static double tinyscript_call(ta_tinyscript_session *realm, const char *name, uint32_t arguments)
 {
     static const uint32_t slot = 0;
     ta_tinyscript_call_request call = {{(const uint8_t *)name, strlen(name)}, &slot, arguments};
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_step outcome;
     ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
     if (status != TA_TINYSCRIPT_OK) fail("tinyscript: a call is refused");
     while ((status = ta_tinyscript_run(realm, FUEL, &outcome)) == TA_TINYSCRIPT_YIELD) {}
@@ -192,14 +191,14 @@ static double tinyscript_call(ta_tinyscript_invocation *realm, const char *name,
     return result;
 }
 
-static double tinyscript_number(ta_tinyscript_invocation *realm, const char *name, double number)
+static double tinyscript_number(ta_tinyscript_session *realm, const char *name, double number)
 {
     const ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = number};
     if (ta_tinyscript_write_slot(realm, 0, &value) != TA_TINYSCRIPT_OK) fail("tinyscript: a slot is refused");
     return tinyscript_call(realm, name, 1);
 }
 
-static double tinyscript_text(tinyscript *engine, ta_tinyscript_invocation *realm, const event *e)
+static double tinyscript_text(tinyscript *engine, ta_tinyscript_session *realm, const event *e)
 {
     if (e->length > engine->unit_capacity) {
         free(engine->units);
@@ -220,19 +219,19 @@ static double tinyscript_profile(const inputs *in, profile which)
     tinyscript_load(&engine, in);
     double sum = 0;
     if (which == PROFILE_ONCE || which == PROFILE_REPEATED) {
-        ta_tinyscript_invocation *realm = tinyscript_open(&engine);
+        ta_tinyscript_session *realm = tinyscript_open(&engine);
         for (int seed = 1; seed <= (which == PROFILE_ONCE ? 1 : CALLS); ++seed) {
             tinyscript_number(realm, "main", seed);
             sum += tinyscript_call(realm, "summary", 0);
         }
-        ta_tinyscript_close_realm(realm);
+        ta_tinyscript_session_close(realm);
     } else {
-        ta_tinyscript_invocation *realms[SESSIONS];
+        ta_tinyscript_session *realms[SESSIONS];
         for (int i = 0; i < SESSIONS; ++i) realms[i] = tinyscript_open(&engine);
         for (size_t i = 0; i < in->event_count; ++i) tinyscript_text(&engine, realms[in->events[i].session], &in->events[i]);
         for (int i = 0; i < SESSIONS; ++i) {
             sum += tinyscript_call(realms[i], "summary", 0);
-            ta_tinyscript_close_realm(realms[i]);
+            ta_tinyscript_session_close(realms[i]);
         }
     }
     tinyscript_unload(&engine);

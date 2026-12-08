@@ -27,19 +27,18 @@ static int check(int truth, const char *description)
     return truth;
 }
 
-/* A realm of the module and its host buffers. */
+/* A session of the module. */
 typedef struct {
-    ta_tinyscript_invocation *realm;
-    uint8_t packet[4096], scratch[4096];
+    ta_tinyscript_session *realm;
 } intl_host;
 
 /* Runs an export, or the parked call after a reply, to the next pause or the end. */
 typedef struct { intl_host *session; const char *name; } export_run;
 
-static ta_tinyscript_status run(const export_run *call, ta_tinyscript_outcome *out)
+static ta_tinyscript_status run(const export_run *call, ta_tinyscript_step *out)
 {
     if (call->name) {
-        ta_tinyscript_status status = ta_tinyscript_call(call->session->realm, &(ta_tinyscript_call_request){ta_text(call->name), NULL, 0});
+        ta_tinyscript_status status = ta_tinyscript_call(call->session->realm, &(ta_tinyscript_call_request){.name = ta_text(call->name), .slots = NULL, .argument_count = 0});
         if (status != TA_TINYSCRIPT_OK) return status;
     }
     ta_tinyscript_status status;
@@ -59,7 +58,7 @@ static int result_is(intl_host *session, const char *expected)
 }
 
 /* The request the run paused on: intl.localeData for the tag; its id. */
-static int locale_request(ta_tinyscript_outcome out, const char *tag, uint64_t *id)
+static int locale_request(ta_tinyscript_step out, const char *tag, uint64_t *id)
 {
     ta_wire_frame frame;
     ta_bytes arguments, text;
@@ -88,26 +87,30 @@ static ta_tinyscript_status reply(intl_host *session, const host_reply *answer)
 int main(void)
 {
     uint8_t *compilation = malloc(COMPILE_BYTES), *image = malloc(IMAGE_BYTES), *module_memory = malloc(MODULE_BYTES);
-    uint8_t *executor_memory = malloc(RUN_BYTES), *workspaces[2] = {malloc(RUN_BYTES), malloc(RUN_BYTES)};
+    uint8_t *engine_memory[2] = {malloc(RUN_BYTES), malloc(RUN_BYTES)}, *workspaces[2] = {malloc(RUN_BYTES), malloc(RUN_BYTES)};
+    static uint8_t packet[4096], scratch[4096];
     intl_host *hosts = malloc(2 * sizeof *hosts);
-    if (!compilation || !image || !module_memory || !executor_memory || !workspaces[0] || !workspaces[1] || !hosts) return 1;
+    if (!compilation || !image || !module_memory || !engine_memory[0] || !engine_memory[1] || !workspaces[0] ||
+        !workspaces[1] || !hosts) return 1;
     ta_tinyscript_source unit = {ta_text("intl-host.js"), ta_text(source)};
     ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
-    ta_tinyscript_prepare_result prepared;
-    ta_tinyscript_executor *executor;
+    ta_tinyscript_program *program;
+    ta_tinyscript_engine *bare_engine, *host_engine;
     if (!check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .workspace = {compilation, COMPILE_BYTES, 0}},
                                      &compiled) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_prepare(&(ta_tinyscript_prepare_request){{image, compiled.image.length}, {module_memory, MODULE_BYTES, 0}}, &prepared) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {executor_memory, RUN_BYTES, 0}}, &executor) == TA_TINYSCRIPT_OK,
-               "compile and prepare the module")) return 1;
+               ta_tinyscript_program_open(&(ta_tinyscript_program_request){.image = {image, compiled.image.length},
+                   .workspace = {module_memory, MODULE_BYTES, 0}}, &program, NULL) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {engine_memory[0], RUN_BYTES, 0}}, &bare_engine) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {engine_memory[1], RUN_BYTES, 0},
+                   .host_packet = {packet, sizeof packet, 0}, .host_scratch = {scratch, sizeof scratch, 0}}, &host_engine) == TA_TINYSCRIPT_OK,
+               "compile and open the program, an engine without host buffers and one with them")) return 1;
     intl_host *bare = &hosts[0], *host = &hosts[1];
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = prepared.module,
+    if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = bare_engine, .program = program,
                    .workspace = {workspaces[0], RUN_BYTES, 0}}, &bare->realm) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = prepared.module,
-                   .workspace = {workspaces[1], RUN_BYTES, 0}}, &host->realm) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_set_host_buffers(host->realm, (ta_buffer){host->packet, sizeof host->packet, 0}, (ta_buffer){host->scratch, sizeof host->scratch, 0}) == TA_TINYSCRIPT_OK,
-               "open a realm without host buffers and one with them")) return 1;
-    ta_tinyscript_outcome out;
+               ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = host_engine, .program = program,
+                   .workspace = {workspaces[1], RUN_BYTES, 0}}, &host->realm) == TA_TINYSCRIPT_OK,
+               "open a session on each engine")) return 1;
+    ta_tinyscript_step out;
     if (!check(run(&(export_run){bare, "de"}, &out) == TA_TINYSCRIPT_DONE && result_is(bare, "1,234.5|2.00|"),
                "without host buffers it asks nothing: every locale but en formats as en and none is supported")) return 1;
     uint64_t id;
@@ -132,8 +135,8 @@ int main(void)
                "the host's symbols format de-DE; a thrown reply is no data for fr")) return 1;
     if (!check(run(&(export_run){host, "de"}, &out) == TA_TINYSCRIPT_DONE && result_is(host, "1.234,5|2,00|de-DE"),
                "a second call asks nothing: answers, the negative one included, are cached for the session")) return 1;
-    ta_tinyscript_close_realm(bare->realm);
-    ta_tinyscript_close_realm(host->realm);
+    ta_tinyscript_session_close(bare->realm);
+    ta_tinyscript_session_close(host->realm);
     printf("intl-host: %u checks passed\n", checks_passed);
     return 0;
 }

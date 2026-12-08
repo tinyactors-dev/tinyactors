@@ -160,8 +160,7 @@ static ta_tinyscript_status ta_discover_pass(ta_tinyscript_compilation *c, bool 
     return c->exhausted ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
-ta_tinyscript_status ta_tinyscript_compile_begin(ta_tinyscript_compiler *compiler,
-                                                const ta_tinyscript_compile_start *start,
+ta_tinyscript_status ta_tinyscript_compile_begin(const ta_tinyscript_compile_start *start,
                                                 ta_tinyscript_compilation **compilation)
 {
     if (compilation == NULL) return TA_TINYSCRIPT_INVALID;
@@ -175,7 +174,7 @@ ta_tinyscript_status ta_tinyscript_compile_begin(ta_tinyscript_compiler *compile
     if (c == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(c, sizeof *c);
     c->request = request;
-    c->compiler = compiler;
+    c->compiler = request->compiler;
     c->discovery = (ta_compilation){.request = request, .source_count = request->source_count, .diagnostic = &c->diagnostic,
         .arena = arena, .lookup = &c->table};
     c->table = (ta_lookup_table){.arena = &c->discovery.arena, .recording = true};

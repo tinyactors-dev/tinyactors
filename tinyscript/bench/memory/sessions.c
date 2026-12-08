@@ -50,7 +50,7 @@ enum {
 };
 static const char *const memory_entry_names[MEMORY_ENTRIES] = {
     "create", "init_data", "bind_event", "evaluate", "capture", "release", "other"};
-enum { MEMORY_MAX_FIELDS = 8, MEMORY_MAX_PROCESSORS = 8, MEMORY_BATCH = 4096, MEMORY_SCRATCH = 512 * 1024 };
+enum { MEMORY_MAX_FIELDS = 8, MEMORY_MAX_PROCESSORS = 8, MEMORY_BATCH = 4096 };
 
 typedef struct {
     int64_t engine, heap;
@@ -73,15 +73,15 @@ static memory_measure measured;
 /* The adapter whose sessions are measured (Tinyscript only). */
 static ta_tinyscript_datamodel *measured_adapter;
 
-static struct ta_tinyscript_invocation *memory_realm(uint64_t instance) {
-    return ta_tinyscript_datamodel_realm(measured_adapter, instance);
+static struct ta_tinyscript_session *memory_realm(uint64_t instance) {
+    return ta_tinyscript_datamodel_session(measured_adapter, instance);
 }
 
 static int64_t memory_engine(uint64_t instance) {
     if (measured.engine == MEMORY_QUICKJS)
         return (int64_t)(ta_datamodel_ecmascript_heap_bytes(measured.ecmascript) +
                          2 * sizeof(size_t) * ta_datamodel_ecmascript_heap_blocks(measured.ecmascript));
-    const struct ta_tinyscript_invocation *realm = instance ? memory_realm(instance) : NULL;
+    const struct ta_tinyscript_session *realm = instance ? memory_realm(instance) : NULL;
     return realm ? (int64_t)ta_memory_realm_bytes(realm) : 0;
 }
 
@@ -509,19 +509,16 @@ int main(int argc, char **argv) {
     ta_chart_stats chart_stats = {.size = sizeof chart_stats};
     ta_system_chart_stats_get(host.system, 0, &chart_stats);
 
-    /* Collected: QuickJS's cycle collector, each realm's mark-compact. The
-     * collection's scratch is the adapter's, one per thread. */
+    /* Collected: QuickJS's cycle collector, each realm's mark-compact, its
+     * scratch from the engine. */
     int64_t collected = 0, collected_before = 0;
     if (options.engine == MEMORY_QUICKJS) {
         JS_RunGC(ta_datamodel_ecmascript_js_runtime(measured.ecmascript));
         collected = memory_engine(0) - baseline.engine;
     } else {
-        ta_tinyscript_buffer scratch = {malloc(MEMORY_SCRATCH), MEMORY_SCRATCH, 0};
-        if (!scratch.data) return 1;
         for (size_t i = 0; i < measured.instance_count; ++i) {
             ta_tinyscript_collection result;
-            scratch.length = 0;
-            if (ta_tinyscript_collect(memory_realm(measured.instances[i]), scratch, &result) != TA_TINYSCRIPT_OK)
+            if (ta_tinyscript_collect(memory_realm(measured.instances[i]), &result) != TA_TINYSCRIPT_OK)
                 return 1;
             collected_before += (int64_t)result.before_bytes;
             collected += (int64_t)result.after_bytes;

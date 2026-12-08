@@ -10,7 +10,7 @@
 #include <tinyactors/datamodel.h>
 
 typedef struct ta_tinyscript_datamodel ta_tinyscript_datamodel;
-struct ta_tinyscript_invocation;
+struct ta_tinyscript_session;
 
 typedef struct {
     uint32_t size;          /* sizeof(ta_tinyscript_datamodel_config) */
@@ -37,9 +37,10 @@ ta_tinyscript_datamodel_observation *ta_tinyscript_datamodel_observe(ta_tinyscri
 ta_string_view ta_tinyscript_datamodel_error(const ta_tinyscript_datamodel *datamodel);
 /* A payload's data as the value table's CBOR, a view valid until the payload's release. */
 ta_bytes ta_tinyscript_datamodel_payload_bytes(const ta_tinyscript_datamodel *datamodel, ta_payload payload);
-/* The realm of a resident session (create's handle), or NULL: what bench/memory measures. */
-struct ta_tinyscript_invocation *ta_tinyscript_datamodel_realm(const ta_tinyscript_datamodel *datamodel,
-                                                               uint64_t instance);
+/* The Tinyscript session of a resident session (create's handle), or NULL: what bench/memory
+ * measures. */
+struct ta_tinyscript_session *ta_tinyscript_datamodel_session(const ta_tinyscript_datamodel *datamodel,
+                                                              uint64_t instance);
 /* Every session and payload, for a host snapshot (ta_host_snapshot_pack's datamodel state), into
  * out: TA_ERROR_NO_MEMORY with out->length the room it needs; TA_ERROR_UNSUPPORTED when a session
  * holds a value outside the value table. */

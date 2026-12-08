@@ -111,13 +111,14 @@ static int fuel(regions memory)
         "for (const n of records.values()) { if (n === 1) records.set(2,3); sum += Number(n); } return sum; }";
     static const uint8_t name[] = "main";
     const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
-    const ta_tinyscript_compile_request request = {
+    ta_tinyscript_compile_request request = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     ta_tinyscript_compiler *compiler;
     if (!check(ta_tinyscript_compiler_init((ta_tinyscript_buffer){memory.compiler, COMPILE_BYTES, 0},
                                         &compiler) == TA_TINYSCRIPT_OK, "initialize reusable compiler")) return 0;
+    request.compiler = compiler;
     if (!lexical_boundaries(compiler)) return 0;
     const char *fragments[] = {"123", "({x:1}).x", "x => x", "1, 2", "/ok/.test('ok') // trailing",
                                "", "return", "1; 2", "a) + (b", "a); (b", "1 +"};
@@ -138,33 +139,33 @@ static int fuel(regions memory)
                ta_tinyscript_check_syntax(compiler, &(ta_tinyscript_syntax_request){.source = &empty, .goal = TA_TINYSCRIPT_PROGRAM_SYNTAX}, &syntax) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_check_syntax(compiler, &(ta_tinyscript_syntax_request){.source = &control, .goal = TA_TINYSCRIPT_PROGRAM_SYNTAX}, &syntax) == TA_TINYSCRIPT_OK,
                "JS and TS syntax goals")) return 0;
-    if (!check(ta_tinyscript_compile_with(compiler, &request, &compiled) == TA_TINYSCRIPT_OK,
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK,
                "compile with retained grammar")) return 0;
     ta_tinyscript_compile_result repeated = {.image = {memory.other_frames, IMAGE_BYTES, 0}};
-    if (!check(ta_tinyscript_compile_with(compiler, &request, &repeated) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_compile(&request, &repeated) == TA_TINYSCRIPT_OK &&
                repeated.image.length == compiled.image.length, "compile again with retained grammar")) return 0;
     /* One check, not one per byte: a count per byte would move with the image's size (the ratchet,
      * tests/counts.txt). */
     bool same = true;
     for (size_t byte = 0; same && byte < compiled.image.length; ++byte) same = compiled.image.data[byte] == repeated.image.data[byte];
     if (!check(same, "deterministic compiler output")) return 0;
-    const ta_tinyscript_prepare_request prepare = {
-        {memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0},
+    const ta_tinyscript_program_request prepare = {
+        .image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0},
     };
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare loop")) return 0;
-    ta_tinyscript_invoke_request invoke = {.name = {name, sizeof name - 1}, .workspace = {memory.frames, RUN_BYTES, 0}};
-    ta_tinyscript_invocation *first;
-    ta_tinyscript_invocation *second;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start whole loop")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare loop")) return 0;
+    call_start invoke = {.name = {name, sizeof name - 1}, .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_session *first;
+    ta_tinyscript_session *second;
+    if (!check(open_call(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start whole loop")) return 0;
     invoke.workspace.data = memory.other_frames;
-    ta_tinyscript_outcome whole;
+    ta_tinyscript_step whole;
     if (!check(ta_tinyscript_run(first, 2000, &whole) == TA_TINYSCRIPT_DONE && whole.number == 2867,
                "whole loop result")) return 0;
     for (uint64_t budget = 1; budget <= 80; ++budget) {
-        if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
+        if (!check(open_call(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
         uint64_t remaining = whole.instructions;
-        ta_tinyscript_outcome step;
+        ta_tinyscript_step step;
         /* One check per budget, not per slice: a count that grew with the slices would rise when
          * the engine got slower (the ratchet, tests/counts.txt). */
         bool preserved = true;

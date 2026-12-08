@@ -62,9 +62,9 @@ static int many_functions(regions memory)
     memcpy(body.data + body.length, main_code, code.length);
     body.length += code.length;
     wasm_section(&out, 10, &body);
-    ta_tinyscript_prepare_request prepare = {{image, out.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {image, out.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK,
+    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
                  "an image of more than 256 functions prepares");
 }
 
@@ -80,13 +80,13 @@ static int wasm_globals(regions memory)
         7,8,1,4,'s','t','e','p',0,0,
         10,14,1,12,0,35,0,35,1,106,36,1,35,1,183,11
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {bytes, sizeof bytes}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK, "WASM globals prepare")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK, "WASM globals prepare")) return 0;
     bytes[sizeof bytes - 5] = 0; /* global.set immutable */
-    if (!check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "immutable global write rejected")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) != TA_TINYSCRIPT_OK, "immutable global write rejected")) return 0;
     bytes[sizeof bytes - 5] = 2;
-    return check(ta_tinyscript_prepare(&prepare, &module) != TA_TINYSCRIPT_OK, "unknown global index rejected");
+    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) != TA_TINYSCRIPT_OK, "unknown global index rejected");
 }
 
 /* An image section of Tinyscript's that this runtime does not know is refused with its name, since
@@ -101,17 +101,17 @@ static int image_sections(regions memory)
         7,8,1,4,'m','a','i','n',0,0,
         10,13,1,11,0,68,0,0,0,0,0,0,69,64,11
     };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {bytes, sizeof bytes}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_INVALID && module.diagnostic.message &&
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_INVALID && module.diagnostic.message &&
                strcmp(module.diagnostic.message, "unknown image section tinyscript.future") == 0,
                "an unknown tinyscript section is refused with its name")) return 0;
     memcpy(bytes + 30, "othertools", 10); /* Another tool's section: othertools.future. */
-    return check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK,
+    return check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK,
                  "a custom section of another tool is skipped");
 }
 
-/* (param i64) (result i64): an i64 argument needs the typed boundary and all eight bytes. */
+/* (param i64) (result i64): an i64 argument is an I64 value of all eight bytes. */
 static int exact_wasm_words(regions memory)
 {
     static const uint8_t module[] = {
@@ -120,22 +120,22 @@ static int exact_wasm_words(regions memory)
         10,28,2,4,0,32,0,11,
         21,1,1,126,32,0,16,0,33,1,2,126,66,42,32,1,191,189,12,0,11,11
     };
-    ta_tinyscript_prepare_request prepare = {{module, sizeof module}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {module, sizeof module}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
-    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two i64 functions")) return 0;
-    ta_tinyscript_invoke_request request = { 
+    if (!check(ta_tinyscript_program_open(&prepare, &image.module, &image.diagnostic) == TA_TINYSCRIPT_OK, "prepare two i64 functions")) return 0;
+    call_start request = { 
         .name = ta_text("main"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
     };
-    ta_tinyscript_invocation *state;
+    ta_tinyscript_session *state;
     double zero = 0;
     request.arguments = &zero;
-    if (!check(ta_tinyscript_invoke(image.module, &request, &state) == TA_TINYSCRIPT_UNSUPPORTED,
-               "i64 requires the typed boundary")) return 0;
+    if (!check(open_call(image.module, &request, &state) == TA_TINYSCRIPT_INVALID && state == NULL,
+               "an i64 lane refuses a number value")) return 0;
     request.arguments = NULL;
     uint8_t payload[] = {1,0,0,0,0,0,0xf0,0x7f};
     ta_tinyscript_value argument = {.kind = TA_TINYSCRIPT_I64_VALUE, .bytes = {payload, 7}};
     request.values = &argument;
-    if (!check(ta_tinyscript_invoke_values(image.module, &request, &state) == TA_TINYSCRIPT_INVALID,
+    if (!check(open_call(image.module, &request, &state) == TA_TINYSCRIPT_INVALID,
                "reject truncated i64 argument")) return 0;
     return 1;
 }

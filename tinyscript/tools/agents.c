@@ -205,14 +205,14 @@ static void reply_start(reply_frame *frame, uint64_t kind, uint64_t id)
     ta_wire_prefix(&frame->writer, &(ta_wire_head){3, kind, id});
 }
 
-static int reply_send(ta_tinyscript_invocation *invocation, reply_frame *frame)
+static int reply_send(ta_tinyscript_session *invocation, reply_frame *frame)
 {
     return !frame->writer.failed &&
         ta_tinyscript_reply(invocation, (ta_bytes){frame->output.data, frame->output.length}) == TA_TINYSCRIPT_OK;
 }
 
 /* [2, id, value]; undefined for a NULL value. */
-static int reply_value(ta_tinyscript_invocation *invocation, uint64_t id, const ta_wire_value *value)
+static int reply_value(ta_tinyscript_session *invocation, uint64_t id, const ta_wire_value *value)
 {
     reply_frame frame;
     reply_start(&frame, TA_WIRE_REPLY, id);
@@ -221,13 +221,13 @@ static int reply_value(ta_tinyscript_invocation *invocation, uint64_t id, const 
     return reply_send(invocation, &frame);
 }
 
-static int reply_text(ta_tinyscript_invocation *invocation, uint64_t id, const char *answer)
+static int reply_text(ta_tinyscript_session *invocation, uint64_t id, const char *answer)
 {
     return reply_value(invocation, id, &(ta_wire_value){.kind = TA_WIRE_TEXT, .bytes = {(const uint8_t *)answer, strlen(answer)}});
 }
 
 /* [3, id, {name, message}]: the TypeError of an agent that cannot suspend (AgentCanSuspend). */
-static int reply_cannot_suspend(ta_tinyscript_invocation *invocation, uint64_t id)
+static int reply_cannot_suspend(ta_tinyscript_session *invocation, uint64_t id)
 {
     static const char name[] = "TypeError", text[] = "Atomics.wait cannot suspend this agent";
     reply_frame frame;
@@ -241,7 +241,7 @@ static int reply_cannot_suspend(ta_tinyscript_invocation *invocation, uint64_t i
 }
 
 /* [2, id, [shared [block], value]]: a broadcast, for receiveBroadcast's promise. */
-static int reply_broadcast(ta_tinyscript_invocation *invocation, uint64_t id, const broadcast *message)
+static int reply_broadcast(ta_tinyscript_session *invocation, uint64_t id, const broadcast *message)
 {
     reply_frame frame;
     reply_start(&frame, TA_WIRE_REPLY, id);
@@ -310,7 +310,7 @@ static void waiter_remove(const waiter *removed)
 
 /* atomics.notify [shared [block], index, count]: wakes the first count waiters at the index, in the
  * order they came; answers how many. */
-static int atomics_notify(ta_tinyscript_invocation *invocation, uint64_t id, const atomics_arguments *read)
+static int atomics_notify(ta_tinyscript_session *invocation, uint64_t id, const atomics_arguments *read)
 {
     if (read->count != 2 || read->values[1].kind != TA_WIRE_NUMBER) return 0;
     double wake = read->values[1].number, woken = 0;
@@ -343,7 +343,7 @@ static int element_equals(const agent_block *block, const atomics_arguments *rea
 /* atomics.wait [shared [block], index, size, value, timeout] and atomics.waitAsync (its async
  * request's id after them). A sync wait parks this thread until a notify or its timeout; a
  * waitAsync joins the list and answers "async", its own answer coming from agents_next. */
-static int atomics_wait(ta_tinyscript_invocation *invocation, const ta_wire_frame *frame, const atomics_arguments *read)
+static int atomics_wait(ta_tinyscript_session *invocation, const ta_wire_frame *frame, const atomics_arguments *read)
 {
     int queued = ta_equal(frame->method, ta_text("atomics.waitAsync"));
     if (read->count != (queued ? 5u : 4u) || read->values[3].kind != TA_WIRE_NUMBER) return 0;
@@ -467,7 +467,7 @@ static int agent_report(const ta_wire_value *text)
 }
 
 /* agent.getReport []: the first report not taken yet, or null. */
-static int agent_get_report(ta_tinyscript_invocation *invocation, uint64_t id)
+static int agent_get_report(ta_tinyscript_session *invocation, uint64_t id)
 {
     world_lock();
     report *taken = world.reports;
@@ -491,7 +491,7 @@ static void agent_sleep(double milliseconds)
     while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {}
 }
 
-static int agent_frame(ta_tinyscript_invocation *invocation, const ta_wire_frame *frame)
+static int agent_frame(ta_tinyscript_session *invocation, const ta_wire_frame *frame)
 {
     uint64_t count;
     ta_bytes arguments = frame->arguments;
@@ -523,7 +523,7 @@ static int agent_frame(ta_tinyscript_invocation *invocation, const ta_wire_frame
     return 0;
 }
 
-int agents_frame(ta_tinyscript_invocation *invocation, const ta_wire_frame *frame)
+int agents_frame(ta_tinyscript_session *invocation, const ta_wire_frame *frame)
 {
     if (frame->method.length > 6 && ta_equal((ta_bytes){frame->method.data, 6}, ta_text("agent.")))
         return agent_frame(invocation, frame);
@@ -569,7 +569,7 @@ static int answer_due(due_answer *due)
     return 0;
 }
 
-int agents_next(ta_tinyscript_invocation *invocation, double deadline)
+int agents_next(ta_tinyscript_session *invocation, double deadline)
 {
     due_answer due = {0};
     world_lock();

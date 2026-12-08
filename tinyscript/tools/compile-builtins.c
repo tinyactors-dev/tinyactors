@@ -100,7 +100,7 @@ static void emit_record(const char *module_name, const char *field, ta_bytes byt
 /* The operand bytes each function's register code takes, read from the image's tinyscript.bc. */
 static uint32_t bc_arg_counts[1 << 16];
 
-static int read_arg_counts(const ta_tinyscript_module *module)
+static int read_arg_counts(const ta_tinyscript_program *module)
 {
     ta_input input = {module->bc_records, 0, false};
     uint32_t entries = ta_unsigned(&input);
@@ -120,12 +120,12 @@ static int read_arg_counts(const ta_tinyscript_module *module)
     return !input.failed;
 }
 
-static uint32_t type_index(const ta_tinyscript_module *module, const ta_type *type)
+static uint32_t type_index(const ta_tinyscript_program *module, const ta_type *type)
 {
     return (uint32_t)(type - module->types);
 }
 
-static int emit_module(const ta_tinyscript_module *module)
+static int emit_module(const ta_tinyscript_program *module)
 {
     if (module->global_count || module->regexp_count || module->namespace_count || module->layout_count ||
         module->start_function || module->segment_count > 1 ||
@@ -273,7 +273,7 @@ int main(int argc, char **argv)
         .workspace = {prepared, PREPARE_BYTES, 0}}, .result = &(ta_tinyscript_prepare_result){0}, .linked = true, .builtins = true};
     if (ta_prepare_module(&call) != TA_TINYSCRIPT_OK)
         return fail("the built-ins' image does not prepare", call.result->diagnostic.message);
-    ta_tinyscript_module *module = call.result->module;
+    ta_tinyscript_program *module = call.result->module;
     ta_link_imports(module);
     char temporary[4096];
     snprintf(temporary, sizeof temporary, "%s.tmp", argv[3]);

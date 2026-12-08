@@ -7,6 +7,28 @@
 typedef ta_tinyscript_bytes ta_bytes;
 typedef ta_tinyscript_buffer ta_buffer;
 
+/* The embedding API's nouns by the names the engine's own code gives them: a program prepared from
+ * an image is a module, the engine an executor, a session an invocation, a step an outcome. */
+typedef ta_tinyscript_program ta_tinyscript_module;
+typedef ta_tinyscript_engine ta_tinyscript_executor;
+typedef ta_tinyscript_session ta_tinyscript_invocation;
+typedef ta_tinyscript_step ta_tinyscript_outcome;
+
+/* A raw WebAssembly i64 lane as a value, eight little-endian bytes: what a module without
+ * tinyscript's export ABI takes and returns. Not a JavaScript value, so not in the public value
+ * table; the engine's tools and tests use it. */
+enum { TA_TINYSCRIPT_I64_VALUE = TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE + 1 };
+
+/* A prepare (wasm.c), which ta_tinyscript_program_open and the linked cache make. */
+typedef struct {
+    ta_bytes image;     /* Borrowed by the prepared module. */
+    ta_buffer workspace; /* Retained by the prepared module. */
+} ta_tinyscript_prepare_request;
+typedef struct {
+    ta_tinyscript_module *module;
+    ta_tinyscript_diagnostic diagnostic;
+} ta_tinyscript_prepare_result;
+
 /* A bump arena. A session heap's main arena has a spill: an allocation that does not fit takes an
  * overflow block from the host allocator there (realm.c); every other arena has none. */
 typedef struct ta_arena_spill ta_arena_spill;

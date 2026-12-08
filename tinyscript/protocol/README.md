@@ -59,7 +59,7 @@ and replies with one JSON line on `stdout`:
   - `{"status":"EFFECT","requestID":1,"instructions":...,"messageHex":"<hex>"}`
   - `{"status":"DONE"|"THROWN"|"LIMIT"|"TRAP"|"UNSUPPORTED","instructions":...,"result":"..."}`
 - `{"op":"reply","replyHex":"<hex>"}` -> `{"status":"OK"|"INVALID"|"LIMIT"|"UNSUPPORTED"}`
-- `{"op":"bufferCheck","id":"overlap-packet-scratch"|"overlap-workspace"|"replace-while-effect"|"run-while-effect-zero-fuel"}` -> `{"status":"INVALID"|"EFFECT"}`
+- `{"op":"bufferCheck","id":"overlap-packet-scratch"|"overlap-workspace"|"run-while-effect-zero-fuel"|...}` -> `{"status":"OK"|"INVALID"|"EFFECT"}`
 
 Run the harness against your engine adapter:
 

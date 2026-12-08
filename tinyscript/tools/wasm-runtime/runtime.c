@@ -121,9 +121,9 @@ enum {
 };
 
 static struct {
-    ta_tinyscript_executor *executor;
-    ta_tinyscript_invocation *realm;
-    const ta_tinyscript_module *module;
+    ta_tinyscript_engine *executor;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_program *module;
     uint8_t *image; /* The runtime's form of the module (ta_tinyscript_runtime_image). */
     /* The module's import of each intrinsic, and of a shape literal of each field count. */
     uint16_t slots[TA_ALL_INTRINSICS];
@@ -189,14 +189,14 @@ __attribute__((export_name("ta_wasm_host_reason_length"))) uint32_t ta_wasm_host
 /* The executor's state while the engine runs the module's code: no frames, nothing on the stack,
  * and no collection of the executor's own, which could not see the handles the engine holds: the
  * runtime collects at an intrinsic's entry instead (ta_host_poll). */
-static ta_tinyscript_executor *ta_host_state(void)
+static ta_tinyscript_engine *ta_host_state(void)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     state->collect_below = 0;
     return state;
 }
 
-static void ta_host_enter(ta_tinyscript_executor *state)
+static void ta_host_enter(ta_tinyscript_engine *state)
 {
     ta_clear_frames(state);
     state->hot.value_count = 0;
@@ -207,7 +207,7 @@ static void ta_host_enter(ta_tinyscript_executor *state)
     state->hot.status = TA_TINYSCRIPT_YIELD;
     state->result_type = TA_DYNAMIC;
     state->result_bits = 0;
-    state->effect = (ta_tinyscript_outcome){0};
+    state->effect = (ta_tinyscript_step){0};
     state->resume_kind = TA_TINYSCRIPT_NEXT;
     state->started = true;
     state->collect_below = 0;
@@ -217,19 +217,6 @@ static void ta_host_enter(ta_tinyscript_executor *state)
     state->native.journal.fuel = UINT64_MAX / 2;
     ta_host.home = ta_host.base = 0;
     ta_host.stack = ta_wasm_stack_top();
-}
-
-/* An image prepared in a workspace of about 32 bytes per byte of it, retried twice as large while
- * it is short (a small image's tables can need more). */
-static ta_tinyscript_status ta_host_prepare(ta_bytes image, ta_tinyscript_prepare_result *prepared)
-{
-    for (size_t workspace = image.length * 32 + 131072 + 98304;; workspace *= 2) {
-        uint8_t *memory = ta_host_allocate(NULL, workspace, 8);
-        if (!memory) return TA_TINYSCRIPT_LIMIT;
-        ta_tinyscript_status status = ta_tinyscript_prepare(&(ta_tinyscript_prepare_request){image, {memory, workspace, 0}}, prepared);
-        if (status != TA_TINYSCRIPT_LIMIT || workspace > ((size_t)1 << 30)) return status;
-        ta_host_release(NULL, memory, workspace);
-    }
 }
 
 /* Prepares the module's bytes (a --target wasm module) and opens its realm, ready for the
@@ -273,25 +260,23 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
         ta_host_release(NULL, ta_host.image, size);
     }
     if (status != TA_TINYSCRIPT_OK) return status;
-    ta_tinyscript_prepare_result prepared = {0};
-    status = ta_host_prepare((ta_bytes){image.data, image.length}, &prepared);
+    status = ta_tinyscript_program_open(&(ta_tinyscript_program_request){.image = {image.data, image.length},
+        .allocator = ta_host_allocator}, &ta_host.module, NULL);
     if (status != TA_TINYSCRIPT_OK) return status;
-    ta_host.module = prepared.module;
-    status = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    status = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
         .workspace = {ta_host_allocate(NULL, TA_HOST_EXECUTOR_BYTES, 8), TA_HOST_EXECUTOR_BYTES, 0},
-        .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20}, &ta_host.executor);
+        .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20,
+        .host_packet = {NULL, TA_HOST_TRANSPORT_BYTES, 0}, .host_scratch = {NULL, TA_HOST_TRANSPORT_BYTES, 0}},
+        &ta_host.executor);
     if (status != TA_TINYSCRIPT_OK) return status;
-    status = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = prepared.module,
-        .workspace = {ta_host_allocate(NULL, TA_HOST_HEAP_BYTES, 8), TA_HOST_HEAP_BYTES, 0}, .slot_count = 1, .executor = ta_host.executor}, &ta_host.realm);
-    if (status != TA_TINYSCRIPT_OK) return status;
-    status = ta_tinyscript_set_host_buffers(ta_host.realm,
-        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0},
-        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0});
+    status = ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = ta_host.module,
+        .engine = ta_host.executor, .workspace = {ta_host_allocate(NULL, TA_HOST_HEAP_BYTES, 8), TA_HOST_HEAP_BYTES, 0},
+        .slot_count = 1}, &ta_host.realm);
     if (status != TA_TINYSCRIPT_OK) return status;
     if (!ta_swap_in(ta_host.realm)) return TA_TINYSCRIPT_LIMIT;
     for (uint32_t i = 0; i < TA_ALL_INTRINSICS; ++i) ta_host.slots[i] = TA_HOST_NO_SLOT;
     for (uint32_t i = 0; i < TA_LITERAL_FIELDS + 2; ++i) ta_host.literals[i] = TA_HOST_NO_SLOT;
-    const ta_tinyscript_module *loaded = ta_host.module;
+    const ta_tinyscript_program *loaded = ta_host.module;
     for (uint32_t slot = 0; slot < loaded->import_count; ++slot) {
         uint32_t intrinsic = loaded->imports[slot];
         if (intrinsic == TA_INTRINSIC_SHAPE_LITERAL) {
@@ -320,7 +305,7 @@ static void ta_host_globals_placeholder(ta_binary64 *globals)
     ta_host_trap(TA_TINYSCRIPT_INVALID);
 }
 
-static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t function);
+static bool ta_host_external_call(ta_tinyscript_engine *state, uint32_t function);
 
 static uint32_t ta_host_call_placeholder(uint32_t slot, uint64_t *window)
 {
@@ -346,7 +331,7 @@ __attribute__((export_name("ta_wasm_host_globals_slot"))) uint32_t ta_wasm_host_
  * bindings (docs/wasm-host.md, globals). */
 __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(void)
 {
-    const ta_tinyscript_module *module = ta_host.module;
+    const ta_tinyscript_program *module = ta_host.module;
     if (!ta_host.executor->globals) return TA_TINYSCRIPT_INVALID;
     /* Through the table entry, which holds the module's function now: never a direct call. */
     void (*volatile give)(ta_binary64 *globals) = ta_host_globals_placeholder;
@@ -368,7 +353,7 @@ __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(voi
 
 /* A collection with the heap's gap for scratch; the next is due once the heap grew past twice
  * what it kept (and at least TA_HOST_COLLECT_BYTES). */
-static void ta_host_collect_paused(ta_tinyscript_executor *state)
+static void ta_host_collect_paused(ta_tinyscript_engine *state)
 {
     size_t gap = state->hot.managed.capacity - state->hot.managed.used;
     ta_tinyscript_collection result;
@@ -381,9 +366,9 @@ static void ta_host_collect_paused(ta_tinyscript_executor *state)
 /* The module's mutable globals that may hold a handle (an i64 lane's value, an i32 lane's handle as
  * a number), pushed as roots: the collector roots the globals of only an image with an explicit ABI.
  * False when the stack is full. */
-static bool ta_host_push_globals(ta_tinyscript_executor *state)
+static bool ta_host_push_globals(ta_tinyscript_engine *state)
 {
-    const ta_tinyscript_module *module = ta_host.module;
+    const ta_tinyscript_program *module = ta_host.module;
     for (uint32_t g = 0; g < module->global_count; ++g) {
         const ta_global *global = &module->globals[g];
         /* The shadow pointer and the globals' address are the module's own, not values. */
@@ -397,7 +382,7 @@ static bool ta_host_push_globals(ta_tinyscript_executor *state)
  * (and at least TA_HOST_COLLECT_BYTES): the engine then holds handles only in the module's globals,
  * which go on the stack as roots. A collection moves payloads but keeps each value's handle, so the
  * globals stay as they are. */
-static void ta_host_collect(ta_tinyscript_executor *state)
+static void ta_host_collect(ta_tinyscript_engine *state)
 {
     if (state->hot.managed.used < ta_host.collect_at || !state->globals) return;
     ta_clear_frames(state);
@@ -408,14 +393,14 @@ static void ta_host_collect(ta_tinyscript_executor *state)
 
 /* The shadow pointer's slot in the module's globals: an i32, which the module's code reads and
  * writes as such (not as a number), in the slot's low four bytes. */
-static uint32_t *ta_host_shadow_slot(ta_tinyscript_executor *state)
+static uint32_t *ta_host_shadow_slot(ta_tinyscript_engine *state)
 {
     return (uint32_t *)(void *)&state->globals[ta_host.module->globals[ta_host.shadow_global - 1].slot - 1];
 }
 
 /* The module's frames start at the region's base: before each call of an export, whose run has no
  * frame of the module below it. */
-static void ta_host_shadow_reset(ta_tinyscript_executor *state)
+static void ta_host_shadow_reset(ta_tinyscript_engine *state)
 {
     if (ta_host.shadow_global) *ta_host_shadow_slot(state) = (uint32_t)(uintptr_t)ta_host.shadow_base;
 }
@@ -423,7 +408,7 @@ static void ta_host_shadow_reset(ta_tinyscript_executor *state)
 /* Collects at an intrinsic's entry, its operands on the run loop's stack, once the heap has grown to
  * the next collection's size: the module's frames below have written their references to the
  * shadow stack up to its pointer, and the module's globals are roots too. */
-static __attribute__((noinline, cold)) void ta_host_poll_collect(ta_tinyscript_executor *state)
+static __attribute__((noinline, cold)) void ta_host_poll_collect(ta_tinyscript_engine *state)
 {
     if (!ta_host.shadow_global) return;
     bool stressed = ta_host.stress && ++ta_host.stress_count % ta_host.stress == 0;
@@ -445,7 +430,7 @@ static __attribute__((noinline, cold)) void ta_host_poll_collect(ta_tinyscript_e
 }
 
 /* The test of every intrinsic's entry, the collection itself out of line. */
-static inline void ta_host_poll(ta_tinyscript_executor *state)
+static inline void ta_host_poll(ta_tinyscript_engine *state)
 {
     if (__builtin_expect(state->hot.managed.used >= ta_host.collect_at || ta_host.stress, 0)) ta_host_poll_collect(state);
 }
@@ -460,7 +445,7 @@ __attribute__((export_name("ta_wasm_host_stress"))) void ta_wasm_host_stress(uin
 /* Ready for the engine's call of an export: the run before it left nothing behind. */
 __attribute__((export_name("ta_wasm_host_enter"))) void ta_wasm_host_enter(void)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_engine *state = ta_host_state();
     ta_host.draining = false; /* After a trap out of a drain or a callback, no run is left inside. */
     ta_host.external_depth = 0;
     ta_host_collect(state);
@@ -487,7 +472,7 @@ static _Noreturn void ta_host_trap(uint32_t status)
 /* Back to the innermost host frame, before a throw to the engine: an export's call starts over
  * (ta_host_enter); a native's call of a module function keeps the frames beneath its host frame,
  * whose run goes on once the throw reaches tinyscript.call (ta_host_external_call). */
-static void ta_host_unwind(ta_tinyscript_executor *state)
+static void ta_host_unwind(ta_tinyscript_engine *state)
 {
     if (ta_host.home == 0) {
         ta_host_enter(state);
@@ -501,7 +486,7 @@ static void ta_host_unwind(ta_tinyscript_executor *state)
 
 /* A run the intrinsic stopped: a thrown value leaves as tinyscript.exception; anything else traps,
  * with its status for the host. */
-static _Noreturn void ta_host_stopped(ta_tinyscript_executor *state)
+static _Noreturn void ta_host_stopped(ta_tinyscript_engine *state)
 {
     uint32_t status = state->hot.status;
     ta_host.reason = status == TA_TINYSCRIPT_UNSUPPORTED ? state->effect.message : (ta_bytes){0};
@@ -546,7 +531,7 @@ __attribute__((import_module("tinyscript_host"), import_name("service"))) void t
 enum { TA_HOST_REPLY_BYTES = 64 * 1024 };
 
 /* Answers the request or notification the run stopped at; the next run goes on from it. */
-static void ta_host_answer(ta_tinyscript_executor *state)
+static void ta_host_answer(ta_tinyscript_engine *state)
 {
     static uint8_t reply[TA_HOST_REPLY_BYTES];
     uint32_t status = state->hot.status;
@@ -562,7 +547,7 @@ static void ta_host_answer(ta_tinyscript_executor *state)
 /* The error an intrinsic left pending, thrown as the run loop throws it (ta_dispatch_error,
  * src/interpreter.c): a value a native threw as it is, any other kind as a new error of the kind. A
  * native that paused within its steps is left to the next run, and a promise job taken goes on there. */
-static bool ta_host_raise(ta_tinyscript_executor *state)
+static bool ta_host_raise(ta_tinyscript_engine *state)
 {
     unsigned kind = state->hot.pending_error;
     if (kind == TA_ERROR_PAUSED) return false;
@@ -593,7 +578,7 @@ static ta_binary64 ta_host_interpret(const ta_host_call *call);
 
 static ta_binary64 ta_host_run(const ta_host_call *call)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     state->collect_below = 0;
     if (call->function) return ta_host_interpret(call);
     uint32_t slot = call->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ?
@@ -616,7 +601,7 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
  * loop's import lookup and dispatch (ta_step_intrinsic); a limit or trap settles as ta_host_run's. */
 static ta_binary64 ta_host_literal(const ta_host_call *call)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     state->collect_below = 0;
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
@@ -634,7 +619,7 @@ static ta_binary64 ta_host_literal(const ta_host_call *call)
  * runtime's run loop until it returns to the host frame. */
 static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     uint32_t depth = ta_host.home;
     if (!ok && state->hot.pending_error) ok = ta_host_raise(state);
     bool ran = false;
@@ -656,7 +641,7 @@ static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
             if (state->hot.status != TA_TINYSCRIPT_NOTIFY && state->hot.status != TA_TINYSCRIPT_EFFECT) ta_host_stopped(state);
             ta_host_answer(state);
         }
-        ta_tinyscript_outcome outcome;
+        ta_tinyscript_step outcome;
         ta_executor_run(state, UINT64_MAX / 2, &outcome);
         ran = true;
         ok = false;
@@ -678,7 +663,7 @@ static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
  * intrinsics the function calls run and settle above it (ta_host_run), and a value thrown out of
  * them unwinds only to it (ta_host_unwind). The result, or what the function threw, comes back over
  * the window's receiver: a throw goes on as a native's pending throw. */
-static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t function)
+static bool ta_host_external_call(ta_tinyscript_engine *state, uint32_t function)
 {
     uint32_t slot = ta_host.function_slots[function];
     uint32_t width = ta_host.module->functions[function].type->count;
@@ -696,7 +681,7 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
     ++ta_host.external_depth;
     /* The call may come from a built-in's frame (ta_builtins_module): the function's intrinsics run
      * in the module's own, and the caller's comes back with its result. */
-    const ta_tinyscript_module *caller = state->module;
+    const ta_tinyscript_program *caller = state->module;
     state->module = ta_host.module;
     uint32_t thrown = ta_host.call(slot, &state->hot.values[window].bits);
     state->module = caller;
@@ -717,8 +702,8 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
  * and resume (docs/wasm-host.md, suspension). Its result, in the run loop's lane, is the call's. */
 static ta_binary64 ta_host_interpret(const ta_host_call *call)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
-    const ta_tinyscript_module *module = ta_host.module;
+    ta_tinyscript_engine *state = ta_host.executor;
+    const ta_tinyscript_program *module = ta_host.module;
     uint32_t index = call->function - 1;
     if (index < module->import_count || index >= module->function_count || call->count != module->functions[index].type->count)
         ta_host_trap(TA_TINYSCRIPT_INVALID);
@@ -749,7 +734,7 @@ __attribute__((export_name("ta_wasm_host_keep"))) void ta_wasm_host_keep(int64_t
  * calls of exports (ta_host_collect), and the driver starts again. */
 __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_engine *state = ta_host_state();
     ta_host.draining = true;
     ta_host.external_depth = 0;
     while (state->promise_jobs) {
@@ -762,7 +747,7 @@ __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
         state->hot.status = TA_TINYSCRIPT_YIELD;
         if (!ta_promise_drain(state, &(ta_promise_outcome){.value = ta_pack_value(TA_VOID, 0)})) ta_host_stopped(state);
         for (;;) {
-            ta_tinyscript_outcome outcome;
+            ta_tinyscript_step outcome;
             ta_executor_run(state, UINT64_MAX / 2, &outcome);
             uint32_t status = state->hot.status;
             if (status == TA_TINYSCRIPT_DONE) break;
@@ -877,7 +862,7 @@ __attribute__((export_name("call_unary"))) int64_t ta_direct_call_unary(int64_t 
  * fills it, with a built-in found while no getter or Proxy can answer. */
 static __attribute__((noinline)) int64_t ta_host_array_field(int64_t receiver, int32_t name)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     uint32_t slot = ta_array_cache_index(name);
     ta_hot_state *hot = ta_hot(state);
     if (hot->array_fields[slot].epoch == hot->field_epoch && hot->array_fields[slot].name == name &&
@@ -915,7 +900,7 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
  * prototypes, which then hold data only). */
 __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t reference, double index)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     const ta_array *array = state->hot.has_guest_accessors ? NULL : ta_array_at(state, reference);
     return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
 }
@@ -925,7 +910,7 @@ __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t 
  * other write takes the general form. */
 __attribute__((export_name("array_write"))) int64_t ta_direct_array_write(int32_t reference, double index, int64_t value)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     const ta_array *existing = state->hot.has_guest_accessors || state->hot.has_read_only_index ? NULL : ta_array_at(state, reference);
     ta_array *array = existing && existing->elements.dense && index >= 0 && (double)(uint32_t)index == index ?
         ta_writable_array(state, existing, (uint32_t)reference) : NULL;
@@ -961,7 +946,7 @@ __attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t 
  * write takes the general form. */
 __attribute__((export_name("property_write"))) int64_t ta_direct_property_write(int64_t receiver, int64_t name, int64_t value)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     state->collect_below = 0;
     ta_record_write write = {{.bits = (uint64_t)receiver}, {.bits = (uint64_t)name}, {.bits = (uint64_t)value}, false};
     bool ok = ta_record_write_plain(state, &write);
@@ -1037,7 +1022,7 @@ __attribute__((export_name("value_typeof"))) int32_t ta_direct_value_typeof(int6
  * loop's stack while a collection may run (ta_host_poll). */
 __attribute__((export_name("cell_new"))) int32_t ta_direct_cell_new(int64_t value)
 {
-    ta_tinyscript_executor *state = ta_host.executor;
+    ta_tinyscript_engine *state = ta_host.executor;
     uint32_t count = state->hot.value_count;
     if (!ta_push_slot(state, (ta_binary64){.bits = (uint64_t)value})) {
         state->hot.value_count = count;
@@ -1116,21 +1101,19 @@ __attribute__((export_name("ordinary_instance"))) int32_t ta_direct_ordinary_ins
  * ta_wasm_host_result_length bytes); a status otherwise. */
 __attribute__((export_name("ta_wasm_host_result"))) uint32_t ta_wasm_host_result(int64_t bits)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_engine *state = ta_host_state();
     state->result_bits = (uint64_t)bits;
     state->result_type = TA_DYNAMIC;
-    state->effect = (ta_tinyscript_outcome){.has_result = 1};
+    state->effect = (ta_tinyscript_step){.has_result = 1};
     state->hot.status = TA_TINYSCRIPT_DONE;
     ta_tinyscript_status status;
     size_t size = 4096;
     do {
         ta_host_release(NULL, ta_host.output.data, ta_host.output.capacity);
         ta_host.output = (ta_buffer){ta_host_allocate(NULL, size, 8), size, 0};
-        uint8_t *scratch = ta_host_allocate(NULL, size, 8);
-        status = ta_host.output.data && scratch ?
-            ta_tinyscript_read_result_cbor(ta_host.realm, (ta_buffer){scratch, size, 0}, &ta_host.output) : TA_TINYSCRIPT_LIMIT;
-        ta_host_release(NULL, scratch, size);
-        size *= 2;
+        status = ta_host.output.data ? ta_tinyscript_read_result_cbor(ta_host.realm, &ta_host.output) : TA_TINYSCRIPT_LIMIT;
+        if (status == TA_TINYSCRIPT_LIMIT && ta_host.output.length > size) size = ta_host.output.length;
+        else size *= 2;
     } while (status == TA_TINYSCRIPT_LIMIT && size <= ((size_t)1 << 30));
     ta_host_enter(state);
     return status;
@@ -1166,7 +1149,7 @@ __attribute__((export_name("ta_wasm_host_box"))) int64_t ta_wasm_host_box(uint32
  * as ta_wasm_host_result gives a value; a status when its conversion would run guest code or fails. */
 __attribute__((export_name("ta_wasm_host_describe"))) uint32_t ta_wasm_host_describe(int64_t bits)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_engine *state = ta_host_state();
     uint32_t depth = state->frame_count, base = state->hot.value_count;
     if (!ta_value_string(state, (ta_binary64){.bits = (uint64_t)bits}) || state->frame_count != depth) {
         ta_host_enter(state);
@@ -1184,7 +1167,7 @@ __attribute__((export_name("ta_wasm_host_describe"))) uint32_t ta_wasm_host_desc
  * runs at the host's next ta_wasm_host_drain. A status: INVALID for an id not in flight. */
 __attribute__((export_name("ta_wasm_host_reply"))) uint32_t ta_wasm_host_reply(const uint8_t *frame, uint32_t length)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_engine *state = ta_host_state();
     ta_tinyscript_status status = ta_tinyscript_reply(ta_host.realm, (ta_bytes){frame, length});
     ta_host_enter(state);
     return status;
@@ -1216,8 +1199,8 @@ __attribute__((export_name("ta_wasm_host_settled_value"))) int64_t ta_wasm_host_
  * (ta_wasm_run_message) with ta_wasm_run_reply, or a pending async request's reply once its work
  * finished, then steps again; after DONE, ta_wasm_run_jobs runs the jobs a late reply queued. */
 static struct {
-    ta_tinyscript_invocation *invocation;
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_session *invocation;
+    ta_tinyscript_step outcome;
 } ta_run;
 
 static const size_t TA_RUN_HEAP_CAP = (size_t)2 << 30;
@@ -1225,21 +1208,23 @@ static const uint64_t TA_RUN_SLICE = UINT64_C(1000000000);
 
 __attribute__((export_name("ta_wasm_run_open"))) uint32_t ta_wasm_run_open(const uint8_t *image, uint32_t length)
 {
-    ta_tinyscript_prepare_result prepared = {0};
-    ta_tinyscript_status status = ta_host_prepare((ta_bytes){image, length}, &prepared);
+    ta_tinyscript_program *program = NULL;
+    ta_tinyscript_status status = ta_tinyscript_program_open(&(ta_tinyscript_program_request){
+        .image = {image, length}, .allocator = ta_host_allocator}, &program, NULL);
     if (status != TA_TINYSCRIPT_OK) return status;
-    ta_tinyscript_executor *executor = NULL;
-    status = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    ta_tinyscript_engine *executor = NULL;
+    status = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
         .workspace = {ta_host_allocate(NULL, TA_HOST_EXECUTOR_BYTES, 8), TA_HOST_EXECUTOR_BYTES, 0},
-        .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20}, &executor);
+        .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20,
+        .host_packet = {NULL, TA_HOST_TRANSPORT_BYTES, 0}, .host_scratch = {NULL, TA_HOST_TRANSPORT_BYTES, 0}},
+        &executor);
     if (status != TA_TINYSCRIPT_OK) return status;
-    status = ta_tinyscript_start_program(prepared.module, &(ta_tinyscript_invoke_request){
-        .name = {(const uint8_t *)"main", 4}, .workspace = {NULL, TA_RUN_HEAP_CAP, 0}, .executor = executor,
-        }, &ta_run.invocation);
+    status = ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = executor,
+        .workspace = {NULL, TA_RUN_HEAP_CAP, 0}}, &ta_run.invocation);
     if (status != TA_TINYSCRIPT_OK) return status;
-    return ta_tinyscript_set_host_buffers(ta_run.invocation,
-        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0},
-        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0});
+    /* The top level, then main; a program without main runs its top level alone. */
+    status = ta_tinyscript_call(ta_run.invocation, &(ta_tinyscript_call_request){.name = {(const uint8_t *)"main", 4}});
+    return status == TA_TINYSCRIPT_INVALID ? ta_tinyscript_call(ta_run.invocation, &(ta_tinyscript_call_request){0}) : status;
 }
 
 __attribute__((export_name("ta_wasm_run_step"))) uint32_t ta_wasm_run_step(void)
@@ -1281,11 +1266,9 @@ __attribute__((export_name("ta_wasm_run_result"))) uint32_t ta_wasm_run_result(v
     do {
         ta_host_release(NULL, ta_host.output.data, ta_host.output.capacity);
         ta_host.output = (ta_buffer){ta_host_allocate(NULL, size, 8), size, 0};
-        uint8_t *scratch = ta_host_allocate(NULL, size, 8);
-        status = ta_host.output.data && scratch ?
-            ta_tinyscript_read_result_cbor(ta_run.invocation, (ta_buffer){scratch, size, 0}, &ta_host.output) : TA_TINYSCRIPT_LIMIT;
-        ta_host_release(NULL, scratch, size);
-        size *= 2;
+        status = ta_host.output.data ? ta_tinyscript_read_result_cbor(ta_run.invocation, &ta_host.output) : TA_TINYSCRIPT_LIMIT;
+        if (status == TA_TINYSCRIPT_LIMIT && ta_host.output.length > size) size = ta_host.output.length;
+        else size *= 2;
     } while (status == TA_TINYSCRIPT_LIMIT && size <= ((size_t)1 << 30));
     return status;
 }
@@ -1316,7 +1299,7 @@ __attribute__((export_name("ta_wasm_run_exception"))) uint32_t ta_wasm_run_excep
 
 /* A string field of a thrown object (its name or message, found on it or its prototypes) as UTF-16LE;
  * empty for a primitive or a field that is no string. */
-static ta_bytes ta_host_error_field(const ta_tinyscript_executor *state, ta_binary64 thrown, int32_t field)
+static ta_bytes ta_host_error_field(const ta_tinyscript_engine *state, ta_binary64 thrown, int32_t field)
 {
     ta_key key = ta_fixed_key(field);
     ta_binary64 value;
@@ -1331,7 +1314,7 @@ static ta_bytes ta_host_error_field(const ta_tinyscript_executor *state, ta_bina
  * them, without running guest code: for a host to report a value ta_wasm_host_describe cannot. */
 __attribute__((export_name("ta_wasm_host_error"))) uint32_t ta_wasm_host_error(int64_t bits)
 {
-    const ta_tinyscript_executor *state = ta_host_state();
+    const ta_tinyscript_engine *state = ta_host_state();
     ta_binary64 thrown = {.bits = (uint64_t)bits};
     ta_bytes name = ta_host_error_field(state, thrown, TA_FIELD_NAME), message = ta_host_error_field(state, thrown, TA_FIELD_MESSAGE);
     size_t size = 4 + name.length + message.length;

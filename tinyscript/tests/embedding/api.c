@@ -31,9 +31,9 @@ enum { API_BUFFER_BYTES = 4096 };
 
 /* A scenario's realm, the outcome of its last run, and the buffers its steps lend. */
 typedef struct {
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome outcome;
-    uint8_t packet[API_BUFFER_BYTES], scratch[API_BUFFER_BYTES], values[API_BUFFER_BYTES], output[API_BUFFER_BYTES];
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step outcome;
+    uint8_t values[API_BUFFER_BYTES], output[API_BUFFER_BYTES];
 } api_session;
 
 static ta_tinyscript_status api_take(api_session *session, const api_step *step)
@@ -47,7 +47,7 @@ static ta_tinyscript_status api_take(api_session *session, const api_step *step)
             return ta_tinyscript_reply(session->realm, step->bytes);
         case API_RESUME:
             return ta_tinyscript_resume(session->realm, &(ta_tinyscript_resume_request){.kind = step->kind,
-                .request = session->outcome.request, .cbor = step->bytes, .scratch = {session->values, sizeof session->values, 0}});
+                .request = session->outcome.request, .cbor = step->bytes});
         case API_CANCEL:
             return ta_tinyscript_cancel(session->realm);
     }
@@ -60,8 +60,8 @@ static bool api_gave(api_session *session, const api_step *step)
     if (step->step != API_RUN) return true;
     if (step->result) {
         ta_tinyscript_buffer output = {session->output, sizeof session->output, 0};
-        return ta_tinyscript_read_result_cbor(session->realm, (ta_tinyscript_buffer){session->values, sizeof session->values, 0},
-                   &output) == TA_TINYSCRIPT_OK && ta_equal((ta_bytes){output.data, output.length}, step->bytes);
+        return ta_tinyscript_read_result_cbor(session->realm, &output) == TA_TINYSCRIPT_OK &&
+            ta_equal((ta_bytes){output.data, output.length}, step->bytes);
     }
     if (step->text) {
         /* The exception's name is UTF-16LE, as every string the API hands out. */
@@ -78,13 +78,11 @@ static bool api_gave(api_session *session, const api_step *step)
 static int api_run(regions memory, const api_scenario *scenario, api_session *session)
 {
     char description[160];
-    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("scenario.ts"), ta_text(scenario->source)});
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("scenario.ts"), ta_text(scenario->source)});
     session->realm = NULL;
     snprintf(description, sizeof description, "scenario %s: open its realm", scenario->id);
-    if (!check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
-                   .workspace = {memory.frames, RUN_BYTES, 0}}, &session->realm) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_set_host_buffers(session->realm, (ta_tinyscript_buffer){session->packet, sizeof session->packet, 0},
-                   (ta_tinyscript_buffer){session->scratch, sizeof session->scratch, 0}) == TA_TINYSCRIPT_OK, description)) return 0;
+    if (!check(module && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module,
+                   .workspace = {memory.frames, RUN_BYTES, 0}}, &session->realm) == TA_TINYSCRIPT_OK, description)) return 0;
     for (size_t i = 0; i < scenario->count; ++i) {
         const api_step *step = &scenario->steps[i];
         ta_tinyscript_status status = api_take(session, step);
@@ -94,7 +92,7 @@ static int api_run(regions memory, const api_scenario *scenario, api_session *se
         snprintf(description, sizeof description, "scenario %s, step %zu: what the run gave", scenario->id, i + 1);
         if (!check(api_gave(session, step), description)) return 0;
     }
-    return check(ta_tinyscript_close_realm(session->realm) == TA_TINYSCRIPT_OK, "close a scenario's realm");
+    return check(ta_tinyscript_session_close(session->realm) == TA_TINYSCRIPT_OK, "close a scenario's realm");
 }
 
 static int scenarios(regions memory)

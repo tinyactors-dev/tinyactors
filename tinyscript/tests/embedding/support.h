@@ -55,20 +55,32 @@ typedef struct {
     uint32_t slot;
 } slot_call;
 
-ta_tinyscript_executor *executor(void);
+/* A new session of a program, opened in workspace on engine (NULL: the suite's), with an export
+ * called: its arguments as numbers (arguments), or as values. */
+typedef struct {
+    ta_tinyscript_bytes name;
+    const double *arguments;
+    uint32_t argument_count;
+    ta_tinyscript_buffer workspace;
+    const ta_tinyscript_value *values;
+    ta_tinyscript_engine *engine;
+} call_start;
+
+ta_tinyscript_engine *executor(void);
+ta_tinyscript_status open_call(const ta_tinyscript_program *program, const call_start *start, ta_tinyscript_session **session);
 int check(int truth, const char *description);
 bool effect_status(ta_tinyscript_status status);
-bool take_log(const ta_tinyscript_outcome *out);
+bool take_log(const ta_tinyscript_step *out);
 bool read_request(ta_bytes message, ta_wire_request *request);
-ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply response);
-int check_request(ta_tinyscript_outcome outcome, const char *method, ta_wire_reply wanted);
-const ta_tinyscript_module *prepare_source(regions memory, ta_tinyscript_source input);
-const ta_tinyscript_module *prepare_fixture(regions memory, const char *path);
-ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, export_call export, ta_tinyscript_outcome *out);
+ta_tinyscript_status reply(ta_tinyscript_session *invocation, ta_wire_reply response);
+int check_request(ta_tinyscript_step outcome, const char *method, ta_wire_reply wanted);
+const ta_tinyscript_program *prepare_source(regions memory, ta_tinyscript_source input);
+const ta_tinyscript_program *prepare_fixture(regions memory, const char *path);
+ta_tinyscript_status run_export(ta_tinyscript_session *realm, export_call export, ta_tinyscript_step *out);
 void *counted_allocate(void *context, size_t size, size_t align);
 void counted_release(void *context, void *pointer, size_t size);
-ta_tinyscript_status run_to_end(ta_tinyscript_invocation *realm, slot_call export, ta_tinyscript_outcome *out);
-ta_tinyscript_status run_whole(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out);
+ta_tinyscript_status run_to_end(ta_tinyscript_session *realm, slot_call export, ta_tinyscript_step *out);
+ta_tinyscript_status run_whole(ta_tinyscript_session *realm, const char *name, ta_tinyscript_step *out);
 size_t image_pattern(ta_buffer image, ta_bytes pattern);
 
 #endif

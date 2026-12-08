@@ -1037,7 +1037,8 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result)
 {
-    return ta_compile_module(&(ta_compile_call){.request = request, .result = result});
+    return ta_compile_module(&(ta_compile_call){.compiler = request ? request->compiler : NULL, .request = request,
+        .result = result});
 }
 
 ta_tinyscript_status ta_compile_resolved(const ta_compile_call *compile)
@@ -1056,14 +1057,6 @@ ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)
     ta_compile_call call = *compile;
     call.compiler = *compile->cached;
     return ta_compile_module(&call);
-}
-
-ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
-                                                const ta_tinyscript_compile_request *request,
-                                                ta_tinyscript_compile_result *result)
-{
-    if (compiler == NULL) return TA_TINYSCRIPT_INVALID;
-    return ta_compile_module(&(ta_compile_call){.compiler = compiler, .request = request, .result = result});
 }
 
 bool ta_address_definition(ta_program *program, uint32_t definition)

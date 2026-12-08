@@ -729,7 +729,7 @@ could express those choices would be C written in XML.
 
 The compiler's job ends with the image. Two steps run it:
 
-1. **Preparation** (`ta_tinyscript_prepare`) runs once per image.
+1. **Preparation** (`ta_tinyscript_program_open`) runs once per image.
    - It validates the WebAssembly module and decodes the stack
      instructions of each function without register code into
      `fn->instructions`.

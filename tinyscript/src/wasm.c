@@ -1579,10 +1579,52 @@ static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_
     return !input.failed && input.position == input.bytes.length ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
 }
 
-ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
-                                          ta_tinyscript_prepare_result *result)
+/* A program in a block of the request's allocator: sized from the image, and up to twice four times
+ * that when the image's tables need more. The block is kept whole, since the module points into it. */
+static ta_tinyscript_status ta_prepare_owned(const ta_tinyscript_program_request *request, ta_tinyscript_prepare_result *result)
 {
-    return ta_prepare_module(&(ta_prepare_call){.request = request, .result = result});
+    ta_tinyscript_allocator allocator = request->allocator;
+    if (request->image.length > (SIZE_MAX - 262144) / 1024) return TA_TINYSCRIPT_LIMIT;
+    size_t bytes = request->image.length * 32 + 262144;
+    ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
+    for (unsigned attempt = 0; attempt < 3 && status == TA_TINYSCRIPT_LIMIT; ++attempt, bytes *= 4) {
+        uint8_t *block = allocator.allocate(allocator.context, bytes, 8);
+        if (!block) return TA_TINYSCRIPT_LIMIT;
+        status = ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, {block, bytes, 0}},
+            .result = result});
+        if (status == TA_TINYSCRIPT_OK) {
+            result->module->owner = allocator;
+            result->module->owned_bytes = bytes;
+            return status;
+        }
+        allocator.release(allocator.context, block, bytes);
+    }
+    return status;
+}
+
+ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_request *request,
+                                                ta_tinyscript_program **program,
+                                                ta_tinyscript_diagnostic *diagnostic)
+{
+    if (!program) return TA_TINYSCRIPT_INVALID;
+    *program = NULL;
+    if (!request || !request->image.data ||
+        (!request->workspace.data && (!request->allocator.allocate || !request->allocator.release)))
+        return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_prepare_result result = {0};
+    ta_tinyscript_status status = request->workspace.data ?
+        ta_prepare_module(&(ta_prepare_call){.request = &(ta_tinyscript_prepare_request){request->image, request->workspace},
+            .result = &result}) :
+        ta_prepare_owned(request, &result);
+    if (diagnostic) *diagnostic = result.diagnostic;
+    if (status == TA_TINYSCRIPT_OK) *program = result.module;
+    return status;
+}
+
+void ta_tinyscript_program_close(ta_tinyscript_program *program)
+{
+    /* The module is the block's first allocation, at its start. */
+    if (program && program->owned_bytes) program->owner.release(program->owner.context, program, program->owned_bytes);
 }
 
 ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)

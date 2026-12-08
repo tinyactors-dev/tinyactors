@@ -93,14 +93,15 @@ The compilation becomes an object from `compile_begin` to `compile_close`:
 ## The API (each call takes at most three parameters)
 
 ```c
-/* Starts a compile; discovery's workspace and the request are borrowed until compile_close. */
-ta_tinyscript_status ta_tinyscript_compile_begin(ta_tinyscript_compiler *compiler,
-    const ta_tinyscript_compile_start *start, ta_tinyscript_compilation **compilation);
-/* Goes on: NOTIFY with each request frame (outcome.request its id, outcome.message the frame,
+/* Starts a compile; discovery's workspace and the request are borrowed until compile_close. A
+ * compiler the request names is reused. */
+ta_tinyscript_status ta_tinyscript_compile_begin(const ta_tinyscript_compile_start *start,
+    ta_tinyscript_compilation **compilation);
+/* Goes on: NOTIFY with each request frame (step.request its id, step.message the frame,
  * borrowed until the next call); WAITING when every request of the round is out and some is not
  * answered; DONE with the image in result; INVALID, LIMIT or UNSUPPORTED with a diagnostic. */
 ta_tinyscript_status ta_tinyscript_compile_run(ta_tinyscript_compilation *compilation,
-    ta_tinyscript_compile_result *result, ta_tinyscript_outcome *outcome);
+    ta_tinyscript_compile_result *result, ta_tinyscript_step *step);
 /* A [2, id, bytes] or [3, id, error] for a request in flight, borrowed until compile_close.
  * INVALID while the compile is paused on NOTIFY (run it first), for an unknown or answered id, or
  * for a malformed frame, as a realm's reply is. */
@@ -113,10 +114,9 @@ EFFECT means parked on one sync request. Its transitions: WAITING compile_reply 
 answer taken), compile_run → WAITING while answers are missing, and the round's next step once all
 are in.
 
-`ta_tinyscript_compile` and `ta_tinyscript_compile_with` stay for a closed world: every file is
-in the request, supplied sources and other files alike (a `package.json` is given as a request
-entry that is not a program source), and a name the request does not hold is missing. They drive
-the same two phases without stopping.
+`ta_tinyscript_compile` stays for a closed world: every file is in the request, supplied sources
+and other files alike (a `package.json` is given as a request entry that is not a program source),
+and a name the request does not hold is missing. It drives the same two phases without stopping.
 
 ## import() with a computed specifier (the packet's fifth step)
 

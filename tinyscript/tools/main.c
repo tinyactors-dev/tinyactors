@@ -854,7 +854,7 @@ static int write_result(result_writer *writer, ta_bytes cbor)
 static int value_cbor(ta_tinyscript_value value, ta_buffer *cbor)
 {
     ta_writer writer = {cbor, false};
-    switch (value.kind) {
+    switch ((uint32_t)value.kind) {
         case TA_TINYSCRIPT_STRING_VALUE: {
             size_t units = value.bytes.length / 2;
             ta_buffer utf8 = {.capacity = units * 3};
@@ -922,7 +922,7 @@ static int print_value(const command *options, ta_tinyscript_value value)
 }
 
 /* Reads into a buffer from malloc, again with the size a short one reports; NULL data when that fails. */
-static ta_tinyscript_status read_settled(ta_tinyscript_invocation *invocation, ta_buffer *storage, ta_tinyscript_settled *settled)
+static ta_tinyscript_status read_settled(ta_tinyscript_session *invocation, ta_buffer *storage, ta_tinyscript_settled *settled)
 {
     ta_tinyscript_status status = ta_tinyscript_read_settled(invocation, storage, settled);
     if (status == TA_TINYSCRIPT_LIMIT && storage->length != 0) {
@@ -939,7 +939,7 @@ static ta_tinyscript_status read_settled(ta_tinyscript_invocation *invocation, t
  * failures (RESULT_FAILED). Any other object is said, not printed. */
 enum { RESULT_FAILED = 2 };
 
-static int print_promise(const command *options, ta_tinyscript_invocation *invocation)
+static int print_promise(const command *options, ta_tinyscript_session *invocation)
 {
     ta_tinyscript_settled settled;
     ta_buffer storage = {0};
@@ -984,7 +984,7 @@ static int print_promise(const command *options, ta_tinyscript_invocation *invoc
     return outcome;
 }
 
-static int print_result(const command *options, ta_tinyscript_invocation *invocation)
+static int print_result(const command *options, ta_tinyscript_session *invocation)
 {
     ta_tinyscript_value value;
     ta_buffer storage = {0};
@@ -998,16 +998,14 @@ static int print_result(const command *options, ta_tinyscript_invocation *invoca
     /* An object: as the value table's CBOR, or a promise's settlement, or refused. */
     if (status == TA_TINYSCRIPT_UNSUPPORTED) {
         free(storage.data);
-        ta_buffer cbor = {0}, scratch = {0};
+        ta_buffer cbor = {0};
         size_t size = 64 * 1024;
         do {
-            free(cbor.data), free(scratch.data);
+            free(cbor.data);
             cbor = (ta_buffer){malloc(size), size, 0};
-            scratch = (ta_buffer){malloc(size), size, 0};
-            status = cbor.data && scratch.data ? ta_tinyscript_read_result_cbor(invocation, scratch, &cbor) : TA_TINYSCRIPT_LIMIT;
+            status = cbor.data ? ta_tinyscript_read_result_cbor(invocation, &cbor) : TA_TINYSCRIPT_LIMIT;
             size *= 2;
-        } while (status == TA_TINYSCRIPT_LIMIT && cbor.data && scratch.data && size <= ((size_t)1 << 31));
-        free(scratch.data);
+        } while (status == TA_TINYSCRIPT_LIMIT && cbor.data && size <= ((size_t)1 << 31));
         int printed = status == TA_TINYSCRIPT_OK ? print_cbor_result(options, (ta_bytes){cbor.data, cbor.length}) :
             status == TA_TINYSCRIPT_UNSUPPORTED ? print_promise(options, invocation) : 0;
         free(cbor.data);
@@ -1283,7 +1281,7 @@ static size_t timer_next(void)
 /* The program's next event, answered: this thread's next agent answer (a broadcast, a waitAsync's)
  * or its next timer, whichever comes first, the timer's reply [2, id, undefined]. 1 once one is
  * answered, 0 when the program waits for nothing more, -1 when the reply failed. */
-static int next_event(ta_tinyscript_invocation *invocation)
+static int next_event(ta_tinyscript_session *invocation)
 {
     size_t next = timer_next();
     int answered = agents_next(invocation, next < timers.count ? timers.items[next].deadline : INFINITY);
@@ -1322,7 +1320,7 @@ static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t 
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
  * intl.timeZone request with the zone's rules, another request, with --host-replies, from its file, and
  * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */
-static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
+static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
 {
     ta_wire_frame frame;
     uint64_t count;
@@ -1331,19 +1329,12 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
     if (ta_equal(frame.method, text("timer.set")) || ta_equal(frame.method, text("timer.cancel")))
         return timer_frame(&frame, arguments, count);
-    /* gc.collect: test262's $262.gc (host-262.js) collects while the request is parked, with
-     * scratch grown until it fits, and is answered null. The collection drops the message, which
-     * only the frame's id is still needed from. */
+    /* gc.collect: test262's $262.gc (host-262.js) collects while the request is parked, and is
+     * answered null. The collection drops the message, which only the frame's id is still needed from. */
     if (frame.kind == TA_WIRE_REQUEST && count == 0 && ta_equal(frame.method, text("gc.collect"))) {
         uint64_t id = frame.id;
         ta_tinyscript_collection collection;
-        ta_tinyscript_status collected = TA_TINYSCRIPT_LIMIT;
-        for (size_t size = (size_t)1 << 20; collected == TA_TINYSCRIPT_LIMIT && size <= (size_t)1 << 32; size *= 2) {
-            void *scratch = malloc(size);
-            if (!scratch) return 0;
-            collected = ta_tinyscript_collect(invocation, (ta_tinyscript_buffer){scratch, size, 0}, &collection);
-            free(scratch);
-        }
+        ta_tinyscript_status collected = ta_tinyscript_collect(invocation, &collection);
         uint8_t bytes[TA_WIRE_REPLY_BYTES];
         ta_buffer output = {bytes, sizeof bytes, 0};
         ta_writer writer = {&output, false};
@@ -1414,7 +1405,7 @@ static int print_units(ta_bytes units)
 
 /* "uncaught exception", then the error's name and message, a thrown string or number, and where it
  * was thrown when the image says. */
-static int uncaught(ta_tinyscript_invocation *invocation)
+static int uncaught(ta_tinyscript_session *invocation)
 {
     ta_tinyscript_exception exception;
     ta_buffer storage = {0};
@@ -1460,12 +1451,12 @@ static int uncaught(ta_tinyscript_invocation *invocation)
 }
 
 typedef struct {
-    const ta_tinyscript_module *module;
-    ta_tinyscript_executor *executor;
+    const ta_tinyscript_program *module;
+    ta_tinyscript_engine *executor;
 } program_run;
 
 /* Runs the realm's current call to its end, answering its effects; DONE, or the status it stopped at. */
-static ta_tinyscript_status run_call(ta_tinyscript_invocation *invocation, uint64_t *remaining, ta_tinyscript_outcome *outcome)
+static ta_tinyscript_status run_call(ta_tinyscript_session *invocation, uint64_t *remaining, ta_tinyscript_step *outcome)
 {
     for (;;) {
         ta_tinyscript_status status = ta_tinyscript_run(invocation, *remaining, outcome);
@@ -1477,52 +1468,48 @@ static ta_tinyscript_status run_call(ta_tinyscript_invocation *invocation, uint6
 
 /* --global: the module's export called and run, its result bound as the realm's global by name
  * (slot 0 the name, slot 1 the value), then the Script's main called. */
-static int bind_host_global(const command *options, ta_tinyscript_invocation *invocation, uint64_t *remaining)
+static int bind_host_global(const command *options, ta_tinyscript_session *invocation, uint64_t *remaining)
 {
     host_global global;
     if (!host_global_parts(options->flags.global, &global)) return 0;
     uint8_t *units = malloc(2 * global.name.length);
     if (!units) return 0;
     for (size_t i = 0; i < global.name.length; ++i) units[2 * i] = global.name.data[i], units[2 * i + 1] = 0;
-    ta_tinyscript_outcome outcome = {0};
+    ta_tinyscript_step outcome = {0};
     const ta_tinyscript_value name = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, 2 * global.name.length}};
-    int bound = ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){global.export_name, NULL, 0}) == TA_TINYSCRIPT_OK &&
+    int bound = ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){.name = global.export_name}) == TA_TINYSCRIPT_OK &&
         run_call(invocation, remaining, &outcome) == TA_TINYSCRIPT_DONE &&
         ta_tinyscript_save_result(invocation, 1) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(invocation, 0, &name) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_bind_global(invocation, 0, 1) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){text("main"), NULL, 0}) == TA_TINYSCRIPT_OK;
+        ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){.name = text("main")}) == TA_TINYSCRIPT_OK;
     free(units);
     return bound;
 }
 
 static int run_program(const command *options, const program_run *run)
 {
-    const ta_tinyscript_module *module = run->module;
     uint32_t count = options->program_argument_count;
     ta_bytes *arguments = count == 0 ? NULL : calloc(count, sizeof *arguments);
     if (count != 0 && arguments == NULL) return message("could not allocate invocation arguments");
     for (uint32_t index = 0; index < count; ++index)
         arguments[index] = text(options->program_arguments[index]);
-    /* The program's heap grows from the executor's allocator up to the cap: the machine's memory, or
-     * --max-memory (d-no-arbitrary-limits). */
-    void *workspace = NULL;
+    /* The program's heap grows from the engine's allocator up to the cap: the machine's memory, or
+     * --max-memory (d-no-arbitrary-limits). With --global, the session has the slots the binding takes,
+     * and the CLI makes its calls itself (the command line refused arguments for it). */
     size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
-    ta_tinyscript_invoke_request request = {
-        .name = text("main"), .workspace = {NULL, cap, 0},
-        .cli_arguments = arguments, .cli_argument_count = count,
-        .input = count == 0 ? (ta_bytes){0} : arguments[0], .executor = run->executor,
-        
-    };
-    ta_tinyscript_invocation *invocation = NULL;
-    /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself (the
-     * command line refused arguments for it). */
-    ta_tinyscript_status status = options->flags.global ?
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = module, .workspace = {NULL, cap, 0}, .slot_count = 2,
-            .executor = run->executor}, &invocation) :
-        ta_tinyscript_start_program(module, &request, &invocation);
+    ta_tinyscript_session *invocation = NULL;
+    ta_tinyscript_status status = ta_tinyscript_session_open(&(ta_tinyscript_session_request){
+        .program = run->module, .engine = run->executor, .workspace = {NULL, cap, 0},
+        .slot_count = options->flags.global ? 2 : 0, .input = count == 0 ? (ta_bytes){0} : arguments[0],
+        .cli_arguments = arguments, .cli_argument_count = count}, &invocation);
+    /* The module start, then main when the program exports it. */
+    if (status == TA_TINYSCRIPT_OK && !options->flags.global) {
+        status = ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){.name = text("main")});
+        if (status == TA_TINYSCRIPT_INVALID) status = ta_tinyscript_call(invocation, &(ta_tinyscript_call_request){0});
+        if (status != TA_TINYSCRIPT_OK) ta_tinyscript_session_close(invocation);
+    }
     if (status != TA_TINYSCRIPT_OK) {
-        free(workspace);
         free(arguments);
         if (status == TA_TINYSCRIPT_LIMIT) {
             fprintf(stderr, "tinyscript: could not start the program within the memory cap of %zu bytes (--max-memory raises it)\n", cap);
@@ -1530,24 +1517,13 @@ static int run_program(const command *options, const program_run *run)
         }
         return message("could not start the program");
     }
-    /* Each thread runs one program. These pages are first touched by an
-     * actual structured request. Embedders supply their own transport. */
-    static _Thread_local uint8_t packet[64 * 1024], traversal[64 * 1024];
-    if (ta_tinyscript_set_host_buffers(invocation, (ta_buffer){packet, sizeof packet, 0},
-        (ta_buffer){traversal, sizeof traversal, 0}) != TA_TINYSCRIPT_OK) {
-        ta_tinyscript_close_realm(invocation);
-        free(workspace);
-        free(arguments);
-        return message("could not initialize host transport");
-    }
     uint64_t remaining = UINT64_C(1000000000);
     if (options->flags.global && !bind_host_global(options, invocation, &remaining)) {
-        ta_tinyscript_close_realm(invocation);
-        free(workspace);
+        ta_tinyscript_session_close(invocation);
         free(arguments);
         return message("could not bind the --global");
     }
-    ta_tinyscript_outcome outcome = {0};
+    ta_tinyscript_step outcome = {0};
     for (;;) {
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
@@ -1564,8 +1540,7 @@ static int run_program(const command *options, const program_run *run)
             }
             int printed = outcome.has_result ? print_result(options, invocation) : 1;
             if (printed == RESULT_FAILED) {
-                ta_tinyscript_close_realm(invocation);
-                free(workspace);
+                ta_tinyscript_session_close(invocation);
                 free(arguments);
                 return 1;
             }
@@ -1582,8 +1557,7 @@ static int run_program(const command *options, const program_run *run)
     }
     if (status == TA_TINYSCRIPT_THROWN) {
         int code = uncaught(invocation);
-        ta_tinyscript_close_realm(invocation);
-        free(workspace);
+        ta_tinyscript_session_close(invocation);
         free(arguments);
         return code;
     }
@@ -1591,13 +1565,11 @@ static int run_program(const command *options, const program_run *run)
         /* The reason is borrowed from the invocation, which the workspace holds. */
         fprintf(stderr, "tinyscript: unsupported runtime operation: %.*s\n", (int)outcome.message.length,
                 (const char *)outcome.message.data);
-        ta_tinyscript_close_realm(invocation);
-        free(workspace);
+        ta_tinyscript_session_close(invocation);
         free(arguments);
         return 1;
     }
-    ta_tinyscript_close_realm(invocation);
-    free(workspace);
+    ta_tinyscript_session_close(invocation);
     free(arguments);
     if (status == TA_TINYSCRIPT_DONE) return 0;
     if (status == TA_TINYSCRIPT_YIELD) return message("instruction budget exhausted");
@@ -1622,19 +1594,20 @@ static void cli_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
-static int execute(const command *options, const ta_tinyscript_module *module)
+static int execute(const command *options, const ta_tinyscript_program *module)
 {
     void *storage = malloc(EXECUTOR_BYTES);
-    ta_tinyscript_executor *executor = NULL;
-    if (!storage || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+    ta_tinyscript_engine *executor = NULL;
+    if (!storage || ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
             .workspace = {storage, EXECUTOR_BYTES, 0}, .allocator = {NULL, cli_allocate, cli_release},
             .shared = agents_shared_memory,
-            .compile_cache_bytes = COMPILE_CACHE_BYTES}, &executor) != TA_TINYSCRIPT_OK) {
+            .compile_cache_bytes = COMPILE_CACHE_BYTES, .host_packet = {NULL, 64 * 1024, 0},
+            .host_scratch = {NULL, 16 << 20, 0}}, &executor) != TA_TINYSCRIPT_OK) {
         free(storage);
         return message("could not open the executor");
     }
     int code = run_program(options, &(program_run){module, executor});
-    ta_tinyscript_close_executor(executor);
+    ta_tinyscript_engine_close(executor);
     free(storage);
     return code;
 }
@@ -1699,54 +1672,39 @@ static ta_tinyscript_bytes custom_section(ta_tinyscript_bytes binary, section_qu
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
     uint8_t *converted = runtime_image(&image, disassemble);
-    /* The image heap: about 260 KB while it is built for a standalone module, which builds every family. */
-    size_t size = image.length * 32 + 131072 + 262144;
-    /* A workspace too small is a LIMIT: prepare again with it doubled, up to the cap (the machine's
-     * memory, or --max-memory), so a larger image or more built-ins never trip this first guess. */
-    size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
-    void *workspace = NULL;
-    ta_tinyscript_prepare_result result = {0};
-    ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
-    for (; status == TA_TINYSCRIPT_LIMIT; size *= 2) {
-        free(workspace);
-        workspace = malloc(size);
-        if (workspace == NULL) break;
-        ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
-        result = (ta_tinyscript_prepare_result){0};
-        status = ta_tinyscript_prepare(&request, &result);
-        if (status == TA_TINYSCRIPT_OK || size > cap / 2) break;
-    }
+    ta_tinyscript_program *program = NULL;
+    ta_tinyscript_diagnostic diagnostic = {0};
+    ta_tinyscript_status status = ta_tinyscript_program_open(&(ta_tinyscript_program_request){
+        .image = image, .allocator = {NULL, cli_allocate, cli_release}}, &program, &diagnostic);
     if (status != TA_TINYSCRIPT_OK) {
-        if (status == TA_TINYSCRIPT_LIMIT)
-            fprintf(stderr, "tinyscript: preparing the image needs more than %zu MiB (--max-memory raises the cap)\n", size >> 20);
-        if (result.diagnostic.message != NULL)
-            fprintf(stderr, "tinyscript: image byte %u: %s\n", result.diagnostic.offset, result.diagnostic.message);
+        if (status == TA_TINYSCRIPT_LIMIT) fputs("tinyscript: out of memory preparing the image\n", stderr);
+        if (diagnostic.message != NULL)
+            fprintf(stderr, "tinyscript: image byte %u: %s\n", diagnostic.offset, diagnostic.message);
         /* WebAssembly without any of tinyscript's sections is some other compiler's module. */
         if (image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0 &&
             custom_section(image, (section_query){"tinyscript.", true}).data == NULL)
             fputs("tinyscript: this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime "
                   "or another WebAssembly host\n", stderr);
-        free(workspace);
         free(converted);
         return 1;
     }
     int code;
     if (disassemble) {
-        /* The listing's buffer grows the same way. */
-        ta_tinyscript_buffer output = {NULL, size, 0};
+        /* The listing's buffer doubles until it fits. */
+        ta_tinyscript_buffer output = {NULL, image.length * 32 + 65536, 0};
         for (status = TA_TINYSCRIPT_LIMIT; status == TA_TINYSCRIPT_LIMIT && output.capacity <= SIZE_MAX / 2; output.capacity *= 2) {
             free(output.data);
             output = (ta_tinyscript_buffer){malloc(output.capacity), output.capacity, 0};
-            status = output.data != NULL ? ta_tinyscript_disassemble(result.module, &output) : TA_TINYSCRIPT_INVALID;
+            status = output.data != NULL ? ta_tinyscript_disassemble(program, &output) : TA_TINYSCRIPT_INVALID;
             if (status != TA_TINYSCRIPT_LIMIT) break;
         }
         code = status == TA_TINYSCRIPT_OK && print_text((ta_tinyscript_bytes){output.data, output.length}) ?
             0 : message("could not disassemble image");
         free(output.data);
     } else {
-        code = execute(options, result.module);
+        code = execute(options, program);
     }
-    free(workspace);
+    ta_tinyscript_program_close(program);
     free(converted);
     return code;
 }

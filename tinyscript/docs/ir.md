@@ -307,7 +307,7 @@ encoding, decoding, and stack re-lifting.
      and source-site / handler metadata) into a compact **`tinyscript.bc`**
      section in the image.
    - Backend A emits every function, including `try_table` handlers, fuel
-     yields at register PCs and generator frame saves. `ta_tinyscript_prepare`
+     yields at register PCs and generator frame saves. `ta_tinyscript_program_open`
      (`src/wasm.c`) loads each function's `tinyscript.bc` records in one
      linear validation pass, and `ta_run_bc` runs them.
    - A function without `tinyscript.bc` code does not run on the native VM

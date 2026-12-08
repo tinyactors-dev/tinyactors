@@ -155,7 +155,11 @@ typedef struct {
 
 typedef struct { const ta_namespace_entry *exports; uint32_t count; } ta_namespace_descriptor;
 
-struct ta_tinyscript_module {
+struct ta_tinyscript_program {
+    /* The block ta_tinyscript_program_open took from the program request's allocator, which the
+     * program lives in; owned_bytes 0 for a program in the caller's workspace. */
+    ta_tinyscript_allocator owner;
+    size_t owned_bytes;
     const ta_global *globals;
     uint32_t global_count, mutable_globals;
     const ta_funcref_table *tables;
@@ -361,7 +365,7 @@ typedef struct {
  * it; one parked mid-run keeps the whole part, with its live values and frames, in its own heap. The
  * rest (the field, key and layout caches, the value stack and the frames) is the executor's, lent
  * to whichever session runs. */
-struct ta_tinyscript_executor {
+struct ta_tinyscript_engine {
     ta_hot_state hot;
     /* The code running now: program, a linked instance beside it, or the built-ins' module. */
     const ta_tinyscript_module *module;
@@ -378,13 +382,13 @@ struct ta_tinyscript_executor {
     uint64_t next_request;
     ta_bytes input;
     ta_wire_join cli_arguments;
-    ta_buffer host_packet, host_scratch;
     uint8_t *workspace_start, *workspace_end; /* The session's workspace. */
     uint32_t pages;
     size_t collect_below;
     uint32_t kept_head;
     bool host_globals;
     bool started;
+    bool fresh; /* Opened, no call made: its first call keeps the session request's input. */
     uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
@@ -417,9 +421,6 @@ struct ta_tinyscript_executor {
     /* A map handle: each in-flight async host request's id -> its promise's [resolve, reject]
      * (host protocol version 2); zero when none is in flight. A session holding one parks whole. */
     uint32_t pending_requests;
-    /* A Uint8Array handle holding the host buffers ta_tinyscript_set_host_buffers gave, so a session
-     * at rest keeps them; zero when none were given. */
-    uint32_t host_buffers;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
@@ -481,6 +482,11 @@ struct ta_tinyscript_executor {
      * it. From the executor's workspace or its allocator, doubled as frames need, kept until it
      * closes; empty for an executor in a realm's workspace, whose frames go in the heap's gap. */
     ta_buffer effect_packet;
+    /* The engine request's host packet and scratch, which every session on it writes request
+     * frames and lays out CBOR in; a block of the allocator's when host_owned says so (bit 0 the
+     * packet's, bit 1 the scratch's), released when the engine closes. */
+    ta_buffer host_packet, host_scratch;
+    uint8_t host_owned;
     ta_tinyscript_shared_memory shared; /* SharedArrayBuffer's blocks (d-shared-memory); create NULL: none. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
      * and the executor request's compile_cache_bytes (zero without an allocator). */
@@ -633,8 +639,7 @@ typedef struct {
     double result_number;
     uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
-    /* No intrinsic pends at rest (its readers need EFFECT or SUSPENDED): host_buffers takes its place. */
-    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides, layout_head, read_only_mask;
+    uint32_t nonextensible_natives, iterator_result_layout, overrides, layout_head, read_only_mask;
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
@@ -649,7 +654,7 @@ typedef struct {
  * frames to parked_at: above its heap's bump pointer, or a block of its own when they do not fit
  * there, until it runs again; nothing allocates there meanwhile, since every call swaps the session
  * in first. A session never moves: its heap's blocks do. */
-struct ta_tinyscript_invocation {
+struct ta_tinyscript_session {
     ta_tinyscript_executor *executor;
     uint8_t *parked_at;
     const ta_tinyscript_time_zone *time_zone; /* The realm request's, borrowed; NULL: UTC. */

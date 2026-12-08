@@ -8,15 +8,15 @@
  * sanitizers, before and after session 1 runs. */
 static int current_session_calls(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/growing-heap.ts");
     if (!module) return 0;
     heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, 16u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     const ta_tinyscript_value rows = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 300};
     const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
@@ -32,7 +32,7 @@ static int current_session_calls(regions memory)
     for (size_t i = 0; i < length; ++i) { units[2 * i] = (uint8_t)text[i]; units[2 * i + 1] = 0; }
     const ta_tinyscript_value response = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, length * 2}};
     const double parsed = (double)CHOICES * (CHOICES - 1) / 2 + (double)CHOICES;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     int ok = 1;
     for (int round = 0; round < 2 && ok; ++round) {
         ok = ta_tinyscript_write_slot(realms[0], 0, &rows) == TA_TINYSCRIPT_OK &&
@@ -58,7 +58,7 @@ static int current_session_calls(regions memory)
             ta_tinyscript_run_jobs(realms[1]) == TA_TINYSCRIPT_DONE &&
             ta_tinyscript_run_jobs(realms[1]) == TA_TINYSCRIPT_DONE;
     }
-    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    for (int i = 0; i < 2; ++i) ta_tinyscript_session_close(realms[i]);
     return check(ok && count.blocks == 0, "calls on the current session, twice in a row, leave it as it is");
 }
 
@@ -69,20 +69,20 @@ static int current_session_calls(regions memory)
  * once more before it is closed, still current. */
 static int closed_while_current(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/growing-heap.ts");
     if (!module) return 0;
     heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     static uint8_t units[2 * 600];
     for (size_t i = 0; i < sizeof units; i += 2) { units[i] = 'x'; units[i + 1] = 0; }
     const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     int ok = ta_tinyscript_write_slot(realms[0], 0, &id) == TA_TINYSCRIPT_OK &&
         run_to_end(realms[0], (slot_call){.name = "makeOrder", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
         ta_tinyscript_save_result(realms[0], 1) == TA_TINYSCRIPT_OK;
@@ -91,23 +91,22 @@ static int closed_while_current(regions memory)
         ok = ta_tinyscript_write_slot(realms[1], 0, &id) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(realms[0], 0, &text) == TA_TINYSCRIPT_OK;
     }
-    ta_tinyscript_close_realm(realms[0]);
-    ta_tinyscript_close_realm(realms[1]);
+    ta_tinyscript_session_close(realms[0]);
+    ta_tinyscript_session_close(realms[1]);
     return check(ok && count.blocks == 0, "a session closed while current gives back the blocks it took since its park");
 }
 
 static int global_environment(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/global-object.js");
-    ta_tinyscript_invocation *a, *b;
-    ta_tinyscript_outcome out;
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/global-object.js");
+    ta_tinyscript_session *a, *b;
+    ta_tinyscript_step out;
     ta_tinyscript_collection gc;
     ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
-    ta_buffer scratch = {memory.compilation, COMPILE_BYTES, 0};
-    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
+    return check(module && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
         run_export(a, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
-        ta_tinyscript_collect(a, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(a, &gc) == TA_TINYSCRIPT_OK &&
         run_export(b, (export_call){.name = "publishedSize"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         run_export(a, (export_call){.name = "publishedSize"}, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
         "global properties survive collection between calls and stay private to their realm");
@@ -136,19 +135,18 @@ static int image_isolation(regions memory)
         "    try { Math.PI = 3; return 5; } catch (e) { if (!(e instanceof TypeError) || Math.PI === 3) return 6; }\n"
         "    return Object.getPrototypeOf(globalThis) === Object.prototype ? 0 : 4;\n"
         "}\n";
-    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("image-isolation.js"), {(const uint8_t *)source, sizeof source - 1}});
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("image-isolation.js"), {(const uint8_t *)source, sizeof source - 1}});
     uint8_t *prepared = malloc(MODULE_BYTES);
     if (!module || !prepared) return check(0, "image isolation: prepare");
     memcpy(prepared, memory.module, MODULE_BYTES);
-    ta_tinyscript_invocation *a, *b;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *a, *b;
+    ta_tinyscript_step out;
     ta_tinyscript_collection gc;
     ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
-    ta_buffer scratch = {memory.compilation, COMPILE_BYTES, 0};
-    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
+    int ok = check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
         run_export(a, (export_call){.name = "patch"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
-        ta_tinyscript_collect(a, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(a, &gc) == TA_TINYSCRIPT_OK &&
         run_export(a, (export_call){.name = "patched"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         run_export(b, (export_call){.name = "pristine"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         memcmp(prepared, memory.module, MODULE_BYTES) == 0,
@@ -195,12 +193,12 @@ static int supplied_layouts(regions memory)
             image_imports(compiled.image, "shape_read") == (hints != 0) &&
             image_imports(compiled.image, "shape_write") == (hints != 0),
             "host layout facts specialize plain JavaScript")) return 0;
-        ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+        ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
         ta_tinyscript_prepare_result module;
-        ta_tinyscript_invocation *realm;
-        ta_tinyscript_outcome out;
-        if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session *realm;
+        ta_tinyscript_step out;
+        if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
             run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
             "supplied layouts preserve prototype, receiver and descriptor behavior")) return 0;
     }
@@ -211,18 +209,18 @@ static int supplied_layouts(regions memory)
 
 static int retained_session_records(regions memory, const char *build, const char *inspect)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/record-layouts.js");
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/record-layouts.js");
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
     ta_tinyscript_collection gc;
-    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0};
     const uint32_t slot = 0;
     const ta_tinyscript_value count = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 256};
-    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+    return check(module && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = workspace, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, slot, &count) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = build, .slots = &slot, .count = 1}, &out) == TA_TINYSCRIPT_DONE &&
         ta_tinyscript_save_result(realm, slot) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_collect(realm, scratch, &gc) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, &gc) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = inspect, .slots = &slot, .count = 1}, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
         "retained records share a layout while each keeps its own values and prototype after collection");
 }
@@ -246,12 +244,12 @@ static int script_units(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK,
                "compile independent script entry points")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "inspect"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         run_export(realm, (export_call){.name = "begin"}, &out) == TA_TINYSCRIPT_DONE &&
         run_export(realm, (export_call){.name = "work"}, &out) == TA_TINYSCRIPT_DONE &&
@@ -323,16 +321,16 @@ static int session_variables(regions memory)
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with session variables")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
     uint16_t units[32];
     ta_tinyscript_buffer text_storage = {(uint8_t *)units, sizeof units, 0};
     ta_tinyscript_value fixed = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {(const uint8_t *)u"fixed", 10}};
     ta_tinyscript_value value;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module,
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module,
             .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &fixed) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "setup"}, &out) == TA_TINYSCRIPT_DONE &&
@@ -350,7 +348,7 @@ static int session_variables(regions memory)
         ta_tinyscript_read_result(realm, &text_storage, &value) == TA_TINYSCRIPT_OK &&
         ta_equal(value.bytes, (ta_bytes){(const uint8_t *)u"string/undefined/0/string", 50}),
         "the host writes a session variable through its slot")) return 0;
-    ta_tinyscript_close_realm(realm);
+    ta_tinyscript_session_close(realm);
     sources[1].text = ta_text("let count = 1;");
     if (!check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                "a script's lexical declaration of a session variable is a compile error")) return 0;
@@ -369,15 +367,15 @@ static int session_variables(regions memory)
  * same text in a program whose variables lie in other slots is compiled for that program. The realms'
  * heaps come from the executor's allocator: a session packed with no handles of its own takes its
  * first handle after a payload filled its main block (its string, its compiled function). */
-static const ta_tinyscript_module *prepare_with_variables(uint8_t *image, uint8_t *module_storage,
+static const ta_tinyscript_program *prepare_with_variables(uint8_t *image, uint8_t *module_storage,
                                                           const ta_tinyscript_compile_request *request)
 {
     ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(request, &compiled) == TA_TINYSCRIPT_OK, "compile a program with session variables"))
         return NULL;
-    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module_storage, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {image, compiled.image.length}, .workspace = {module_storage, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare a program with session variables"))
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare a program with session variables"))
         return NULL;
     return prepared.module;
 }
@@ -398,7 +396,7 @@ static int compiled_session_variables(regions memory)
     ta_tinyscript_session_variable second[] = {{ta_text("count"), 0, 0}};
     uint8_t *storage = malloc(2 * (IMAGE_BYTES + MODULE_BYTES));
     if (!storage) return 0;
-    const ta_tinyscript_module *programs[2] = {
+    const ta_tinyscript_program *programs[2] = {
         prepare_with_variables(storage, storage + IMAGE_BYTES, &(ta_tinyscript_compile_request){
             .sources = &source, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
             .session_variables = first, .session_variable_count = 2}),
@@ -408,18 +406,18 @@ static int compiled_session_variables(regions memory)
     };
     int ok = programs[0] && programs[1];
     heap_count count = {0};
-    ta_tinyscript_executor *executor = NULL;
-    ok = ok && ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor = NULL;
+    ok = ok && ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 8u << 20}, &executor) == TA_TINYSCRIPT_OK;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2 && ok; ++i)
-        ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = programs[i],
+        ok = ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = programs[i],
             .workspace = {NULL, 16u << 20, 0},
             .slot_count = 2 - (uint32_t)i}, &realms[i]) == TA_TINYSCRIPT_OK;
     const ta_tinyscript_value three = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
     const ta_tinyscript_value ten = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 10};
     const ta_tinyscript_value hundred = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 100};
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     ok = ok && ta_tinyscript_write_slot(realms[0], 0, &three) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realms[0], 1, &ten) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realms[1], 0, &hundred) == TA_TINYSCRIPT_OK;
@@ -436,7 +434,7 @@ static int compiled_session_variables(regions memory)
     ok = check(ok && run_whole(realms[1], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 105 &&
         run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 25,
         "the same text in a program with other slots is that program's") && ok;
-    for (int i = 0; i < 2; ++i) if (realms[i]) ta_tinyscript_close_realm(realms[i]);
+    for (int i = 0; i < 2; ++i) if (realms[i]) ta_tinyscript_session_close(realms[i]);
     free(storage);
     return ok;
 }
@@ -459,16 +457,16 @@ static int library_ignores_session_variables(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with a session variable named TypeError"))
         return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
-    bool good = ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(),
-            .module = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
+    bool good = ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+            .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK;
     if (!check(good && run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 1,
                "a library body throws the realm's TypeError whatever a session variable of that name holds")) return 0;
-    ta_tinyscript_close_realm(realm);
+    ta_tinyscript_session_close(realm);
     return 1;
 }
 
@@ -494,18 +492,18 @@ static int script_lexicals(regions memory)
         .workspace={memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result image = {.image={memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile script lexical declarations")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, image.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
     ta_tinyscript_collection gc;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         run_export(realm, (export_call){.name = "setup"}, &out) == TA_TINYSCRIPT_DONE &&
         run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 8 &&
         run_export(realm, (export_call){.name = "declare"}, &out) == TA_TINYSCRIPT_DONE &&
-        ta_tinyscript_collect(realm, (ta_buffer){memory.other_frames, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_collect(realm, &gc) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "later"}, &out) == TA_TINYSCRIPT_DONE &&
         run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 13,
         "closures and modules see global lexicals independently of same-name object properties")) return 0;
@@ -547,61 +545,60 @@ static int stored_globals(regions memory)
         .workspace = {memory.compilation, COMPILE_BYTES, 0}};
     ta_tinyscript_compile_result image = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &image) == TA_TINYSCRIPT_OK, "compile a script with a declare entry")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, image.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, image.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
-    if (!check(ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK, "prepare a script with a declare entry")) return 0;
-    static uint8_t stored[4096], scratch[65536], name[8];
+    if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK, "prepare a script with a declare entry")) return 0;
+    static uint8_t stored[4096], name[8];
     ta_buffer state = {stored, sizeof stored, 0}, refused = {name, sizeof name, 0};
-    ta_tinyscript_globals_read read = {.scratch = {scratch, sizeof scratch, 0}, .refused = &refused};
-    ta_tinyscript_realm_request open = {.executor = executor(), .module = module.module,
+    ta_tinyscript_session_request open = {.engine = executor(), .program = module.module,
                                         .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1};
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
-    if (!check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
+    if (!check(ta_tinyscript_session_open(&open, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "chart"}, &out) == TA_TINYSCRIPT_DONE &&
                run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
-               ta_tinyscript_read_globals(realm, &read, &state) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+               ta_tinyscript_read_globals(realm, &state, &refused) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
                "read a session's globals as values")) return 0;
-    ta_tinyscript_globals_write write = {.message = {stored, state.length}, .scratch = {scratch, sizeof scratch, 0}};
-    if (!check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+    ta_bytes write = {stored, state.length};
+    if (!check(ta_tinyscript_session_open(&open, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "chartDeclare"}, &out) == TA_TINYSCRIPT_DONE &&
-               ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_write_globals(realm, write) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
                "the declare entry and the stored values make the globals again, no statement run")) return 0;
     /* A declared function's name given a value: the value is state, and comes back over the function. */
     static uint8_t other[4096];
     state = (ta_buffer){stored, sizeof stored, 0};
-    if (!check(ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_INVALID &&
+    if (!check(ta_tinyscript_write_globals(realm, write) == TA_TINYSCRIPT_INVALID &&
                run_export(realm, (export_call){.name = "rename"}, &out) == TA_TINYSCRIPT_DONE &&
-               ta_tinyscript_read_globals(realm, &read, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_read_globals(realm, &state, &refused) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "leak"}, &out) == TA_TINYSCRIPT_DONE &&
-               ta_tinyscript_read_globals(realm, &read, &(ta_buffer){other, sizeof other, 0}) == TA_TINYSCRIPT_UNSUPPORTED &&
+               ta_tinyscript_read_globals(realm, &(ta_buffer){other, sizeof other, 0}, &refused) == TA_TINYSCRIPT_UNSUPPORTED &&
                refused.length == 8 && memcmp(name, "callback", 8) == 0 &&
-               ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+               ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
                "a global holding another function refuses the read with its name")) return 0;
-    write.message = (ta_bytes){stored, state.length};
-    return check(ta_tinyscript_open_realm(&open, &realm) == TA_TINYSCRIPT_OK &&
+    write = (ta_bytes){stored, state.length};
+    return check(ta_tinyscript_session_open(&open, &realm) == TA_TINYSCRIPT_OK &&
                  run_export(realm, (export_call){.name = "chartDeclare"}, &out) == TA_TINYSCRIPT_DONE &&
-                 ta_tinyscript_write_globals(realm, &write) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_write_globals(realm, write) == TA_TINYSCRIPT_OK &&
                  run_export(realm, (export_call){.name = "renamed"}, &out) == TA_TINYSCRIPT_DONE && out.number == 7 &&
-                 ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+                 ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
                  "a value given to a declared function's name comes back over the function");
 }
 
 static int retained_realm(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/realm.ts");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/realm.ts");
     if (!module) return 0;
     ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0}, empty = {0};
-    ta_tinyscript_invocation *realm;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
     ta_tinyscript_value value, instant = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
     ta_tinyscript_collection before, after;
     const uint32_t inputs[] = {0, 1};
     for (size_t i = 0; i < workspace.capacity; ++i) workspace.data[i] = 0xa5;
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = UINT32_MAX}, &realm) == TA_TINYSCRIPT_LIMIT && !realm &&
-               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = 4}, &realm) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = workspace, .slot_count = UINT32_MAX}, &realm) == TA_TINYSCRIPT_LIMIT && !realm &&
+               ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = workspace, .slot_count = 4}, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "initialize"}, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK,
@@ -612,11 +609,11 @@ static int retained_realm(regions memory)
                ta_tinyscript_save_result(realm, 2) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "subscribe"}, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_save_result(realm, 3) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_collect(realm, scratch, &before) == TA_TINYSCRIPT_OK,
+               ta_tinyscript_collect(realm, &before) == TA_TINYSCRIPT_OK,
                "preserve a guest closure, map and action state through compaction")) return 0;
-    ta_tinyscript_invocation *other;
+    ta_tinyscript_session *other;
     ta_tinyscript_value bad = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {NULL, 2}};
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = scratch, .slot_count = 2}, &other) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = scratch, .slot_count = 2}, &other) == TA_TINYSCRIPT_OK &&
                run_export(other, (export_call){.name = "initialize"}, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_save_result(other, 0) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_write_slot(other, 1, &instant) == TA_TINYSCRIPT_OK &&
@@ -640,7 +637,7 @@ static int retained_realm(regions memory)
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 21,
                "slot type checking preserves the preceding result on a rejected call")) return 0;
     if (!check(ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "inspect", .slots = &closure, .count = 1}, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 1,
                "a saved closure retains its record after the original host slot is cleared")) return 0;
@@ -657,7 +654,7 @@ static int retained_realm(regions memory)
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "failAfterClock", .slots = inputs, .count = 1}, &out) == TA_TINYSCRIPT_EFFECT &&
                check_request(out, "clock.now", (ta_wire_reply){.id = 3}) &&
-               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                reply(realm, (ta_wire_reply){3, {TA_WIRE_NUMBER, 74, {0}}}) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(realm, 10000, &out) == TA_TINYSCRIPT_THROWN &&
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
@@ -668,7 +665,7 @@ static int retained_realm(regions memory)
     ta_tinyscript_buffer small = {text, 8, 0}, room = {text, sizeof text, 0};
     ta_tinyscript_exception thrown;
     if (!check(run_export(realm, (export_call){.name = "failWithType"}, &out) == TA_TINYSCRIPT_THROWN &&
-               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_read_exception(realm, &small, &thrown) == TA_TINYSCRIPT_LIMIT && small.length == 42 &&
                ta_tinyscript_read_exception(realm, &room, &thrown) == TA_TINYSCRIPT_OK &&
                ta_equal(thrown.name, (ta_bytes){(const uint8_t *)u"TypeError", 18}) &&
@@ -676,13 +673,13 @@ static int retained_realm(regions memory)
                ta_equal(thrown.file, ta_text("tests/realm.ts")) && thrown.line == 29 && thrown.column == 40,
                "an uncaught error reads as its name, message, file, line and column")) return 0;
     if (!check(run_export(realm, (export_call){.name = "failWithType"}, &out) == TA_TINYSCRIPT_THROWN &&
-               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "inspectError", .slots = inputs, .count = 1}, &out) == TA_TINYSCRIPT_DONE &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_OK && value.number == 1,
                "error brand, message and realm prototypes survive compaction")) return 0;
     if (!check(run_export(realm, (export_call){.name = "failWithRecord"}, &out) == TA_TINYSCRIPT_THROWN &&
-               ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_read_exception(realm, &room, &thrown) == TA_TINYSCRIPT_OK && room.length == 0 &&
                thrown.name.length == 0 && thrown.message.length == 0 && thrown.line == 22 && thrown.column == 36 &&
                ta_tinyscript_read_result(realm, &empty, &value) == TA_TINYSCRIPT_UNSUPPORTED &&
@@ -692,10 +689,10 @@ static int retained_realm(regions memory)
                ta_tinyscript_write_slot(realm, 0, NULL) == TA_TINYSCRIPT_OK,
                "an uncaught value survives collection and can enter a later call by identity")) return 0;
     /* Compare both collections after the lazily materialized Error constructors have been used. */
-    return check(ta_tinyscript_collect(realm, scratch, &before) == TA_TINYSCRIPT_OK &&
+    return check(ta_tinyscript_collect(realm, &before) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_write_slot(realm, 2, NULL) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_write_slot(realm, 3, NULL) == TA_TINYSCRIPT_OK &&
-                 ta_tinyscript_collect(realm, scratch, &after) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_collect(realm, &after) == TA_TINYSCRIPT_OK &&
                  after.live_handles < before.live_handles,
                  "clearing the final host roots reclaims the closure, payload and cycle");
 }

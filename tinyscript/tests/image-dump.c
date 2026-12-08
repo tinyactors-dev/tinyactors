@@ -21,6 +21,12 @@ ta_tinyscript_status ta_image_dump_compile(const ta_tinyscript_compile_request *
 ta_tinyscript_status ta_image_dump_compile_with(ta_tinyscript_compiler *compiler,
                                                 const ta_tinyscript_compile_request *request,
                                                 ta_tinyscript_compile_result *result);
+/* A base commit's library before ADR 0024 has ta_tinyscript_compile_with, which its drivers call; a
+ * later one has none (its compile takes the compiler in the request), and its drivers do not call
+ * ta_image_dump_compile_with. Weak, so this file links against both. */
+__attribute__((weak)) ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler,
+                                                                     const ta_tinyscript_compile_request *request,
+                                                                     ta_tinyscript_compile_result *result);
 
 static const char *const status_names[] = {"OK", "INVALID", "UNSUPPORTED", "LIMIT"};
 
@@ -93,5 +99,6 @@ ta_tinyscript_status ta_image_dump_compile_with(ta_tinyscript_compiler *compiler
                                                 const ta_tinyscript_compile_request *request,
                                                 ta_tinyscript_compile_result *result)
 {
+    if (!ta_tinyscript_compile_with) return TA_TINYSCRIPT_UNSUPPORTED;
     return dump(ta_tinyscript_compile_with(compiler, request, result), result);
 }

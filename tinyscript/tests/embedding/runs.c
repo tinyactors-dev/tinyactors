@@ -6,7 +6,7 @@
  * next; while it waits for the reply, it is collected and the other session runs, which packs its
  * heap. The suspended frame, its entries and the generator object survive both. The log is a
  * notification: no reply, the next run goes on. */
-static int answer_log(ta_tinyscript_invocation *realm, ta_tinyscript_outcome *out)
+static int answer_log(ta_tinyscript_session *realm, ta_tinyscript_step *out)
 {
     ta_tinyscript_status status;
     do status = ta_tinyscript_run(realm, 1000000, out);
@@ -16,19 +16,18 @@ static int answer_log(ta_tinyscript_invocation *realm, ta_tinyscript_outcome *ou
 
 static int next_driven_generators(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generators.js");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/generators.js");
     if (!module) return 0;
     heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
-    ta_buffer scratch = {memory.frames, RUN_BYTES, 0};
     ta_tinyscript_collection gc;
-    ta_tinyscript_outcome out[2];
+    ta_tinyscript_step out[2];
     int ok = 1;
     const ta_tinyscript_value first = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
     for (int i = 0; i < 2 && ok; ++i)
@@ -41,12 +40,12 @@ static int next_driven_generators(regions memory)
             ok = ta_tinyscript_write_slot(realms[i], 0, &added) == TA_TINYSCRIPT_OK &&
                 effect_status(run_to_end(realms[i], (slot_call){.name = "advance", .slot = 0}, &out[i])) &&
                 out[i].message.length > 3 &&
-                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK;
+                ta_tinyscript_collect(realms[i], &gc) == TA_TINYSCRIPT_OK;
         for (int i = 0; i < 2 && ok; ++i)
             ok = answer_log(realms[i], &out[i]) && out[i].number == (step == 4 ? 0 + 1 + 2 + 3 : step + 1) &&
-                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK;
+                ta_tinyscript_collect(realms[i], &gc) == TA_TINYSCRIPT_OK;
     }
-    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    for (int i = 0; i < 2; ++i) ta_tinyscript_session_close(realms[i]);
     return check(ok && count.blocks == 0, "generators driven by next survive a host effect, a collection and a park");
 }
 
@@ -56,29 +55,28 @@ static int next_driven_generators(regions memory)
  * other runs its matches over the same engine workspace; its resume object, a heap array its
  * pending handle roots, survives both. With fuel to spare the checks take one run; on the small
  * fuel the engine's steps, about 8.6 million, take each session more than 1000 runs. */
-static ta_tinyscript_status paused_check(ta_tinyscript_invocation *realm, uint64_t fuel, ta_tinyscript_outcome *out)
+static ta_tinyscript_status paused_check(ta_tinyscript_session *realm, uint64_t fuel, ta_tinyscript_step *out)
 {
     uint32_t slot = 0;
-    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text("check"), &slot, 1});
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){.name = ta_text("check"), .slots = &slot, .argument_count = 1});
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, fuel, out) : status;
 }
 
 static int paused_matches(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/regexp-resume.js");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/regexp-resume.js");
     if (!module) return 0;
     heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     const ta_tinyscript_value length = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 14};
-    ta_buffer scratch = {memory.frames, RUN_BYTES, 0};
     ta_tinyscript_collection gc;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     const uint64_t spare = UINT64_C(1) << 40, small = 4000;
     int ok = ta_tinyscript_write_slot(realms[0], 0, &length) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realms[1], 0, &length) == TA_TINYSCRIPT_OK &&
@@ -91,12 +89,12 @@ static int paused_matches(regions memory)
             status[i] = runs[i] ? ta_tinyscript_run(realms[i], small, &out) : paused_check(realms[i], small, &out);
             ++runs[i];
             ok = out.instructions <= small &&
-                (status[i] == TA_TINYSCRIPT_YIELD ? ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK :
+                (status[i] == TA_TINYSCRIPT_YIELD ? ta_tinyscript_collect(realms[i], &gc) == TA_TINYSCRIPT_OK :
                                                     status[i] == TA_TINYSCRIPT_DONE && out.number == 0);
         }
     }
     ok = ok && runs[0] > 1000 && runs[1] > 1000;
-    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    for (int i = 0; i < 2; ++i) ta_tinyscript_session_close(realms[i]);
     return check(ok && count.blocks == 0, "matches past a run's fuel pause and resume across parks and collections");
 }
 
@@ -106,19 +104,18 @@ static int paused_matches(regions memory)
  * the next call's own. Each reaches the outcome a run with fuel to spare reaches. */
 static int paced_jobs(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/job-loop.js");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/job-loop.js");
     if (!module) return 0;
     heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+    ta_tinyscript_engine *executor;
+    if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
-    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    ta_tinyscript_session *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
-    ta_buffer scratch = {memory.frames, RUN_BYTES, 0};
     ta_tinyscript_collection gc;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     const uint64_t spare = UINT64_C(1) << 40, small = 300;
     int ok = run_export(realms[0], (export_call){.name = "check", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE &&
         run_export(realms[0], (export_call){.name = "summary", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE;
@@ -147,13 +144,13 @@ static int paced_jobs(regions memory)
             }
             ++runs[i];
             ok = ok && out.instructions <= small && (status[i] == TA_TINYSCRIPT_YIELD ?
-                ta_tinyscript_collect(realms[i], scratch, &gc) == TA_TINYSCRIPT_OK : status[i] == TA_TINYSCRIPT_DONE);
+                ta_tinyscript_collect(realms[i], &gc) == TA_TINYSCRIPT_OK : status[i] == TA_TINYSCRIPT_DONE);
         }
     }
     for (int i = 0; i < 2 && ok; ++i)
         ok = run_export(realms[i], (export_call){.name = "summary", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE && out.number == expected;
     ok = ok && expected > 20000000 && runs[0] > 20 && runs[1] > 20;
-    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    for (int i = 0; i < 2; ++i) ta_tinyscript_session_close(realms[i]);
     return check(ok && count.blocks == 0, "the native job loop pauses between jobs, parks and collects, and reaches the same outcome");
 }
 
@@ -174,21 +171,19 @@ static int generator(regions memory)
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile generator")) return 0;
-    ta_tinyscript_prepare_request prepare = {
-        {memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0},
-    };
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare generator")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare generator")) return 0;
 
     double start = 10;
-    ta_tinyscript_invoke_request invoke = { 
+    call_start invoke = { 
         .name = {name, sizeof name - 1}, .arguments = &start, .argument_count = 1,
         .workspace = {memory.frames, RUN_BYTES, 0},
     };
-    ta_tinyscript_invocation *first;
-    ta_tinyscript_invocation *second;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start first generator")) return 0;
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_session *first;
+    ta_tinyscript_session *second;
+    if (!check(open_call(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start first generator")) return 0;
+    ta_tinyscript_step outcome;
     if (!check(ta_tinyscript_run(first, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
                outcome.number == 11 && outcome.request == 1, "first yield includes its arithmetic operand")) return 0;
 
@@ -197,10 +192,10 @@ static int generator(regions memory)
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile replacement while parked")) return 0;
     prepare.image = (ta_bytes){compiled.image.data, compiled.image.length};
     prepare.workspace = (ta_buffer){(uint8_t *)memory.compiler + IMAGE_BYTES, RUN_BYTES, 0};
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare replacement while parked")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare replacement while parked")) return 0;
     invoke.workspace.data = memory.other_frames;
     start = 20;
-    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start replacement generator")) return 0;
+    if (!check(open_call(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start replacement generator")) return 0;
     if (!check(ta_tinyscript_run(second, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED &&
                outcome.number == 121 && outcome.request == 1, "new invocation uses the replacement image")) return 0;
     ta_tinyscript_value sent = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 5};
@@ -238,17 +233,17 @@ static int generator_arguments(regions memory)
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile host generator with arguments")) return 0;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare host generator with arguments")) return 0;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, "prepare host generator with arguments")) return 0;
     const ta_tinyscript_value values[2] = {{.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 9}, {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}};
-    ta_tinyscript_invoke_request invoke = { 
+    call_start invoke = { 
         .name = {name, sizeof name - 1}, .argument_count = 2, .values = values, .workspace = {memory.frames, RUN_BYTES, 0},
     };
-    ta_tinyscript_invocation *invocation;
-    if (!check(ta_tinyscript_invoke_values(prepared.module, &invoke, &invocation) == TA_TINYSCRIPT_OK, "start host generator with arguments"))
+    ta_tinyscript_session *invocation;
+    if (!check(open_call(prepared.module, &invoke, &invocation) == TA_TINYSCRIPT_OK, "start host generator with arguments"))
         return 0;
-    ta_tinyscript_outcome outcome;
+    ta_tinyscript_step outcome;
     if (!check(ta_tinyscript_run(invocation, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED && outcome.number == 2,
                "a host generator's arguments count its parameters")) return 0;
     const ta_tinyscript_value sent = {.kind = TA_TINYSCRIPT_NUMBER_VALUE};
@@ -271,14 +266,14 @@ typedef struct {
     size_t count;
 } generator_case;
 
-static int run_generator_case(const ta_tinyscript_module *module, regions memory, generator_case test)
+static int run_generator_case(const ta_tinyscript_program *module, regions memory, generator_case test)
 {
-    ta_tinyscript_invoke_request request = { 
+    call_start request = { 
         .name = ta_text(test.name), .workspace = {memory.frames, RUN_BYTES, 0},
     };
-    ta_tinyscript_invocation *invocation;
-    if (!check(ta_tinyscript_invoke(module, &request, &invocation) == TA_TINYSCRIPT_OK, test.name)) return 0;
-    ta_tinyscript_outcome outcome = {0};
+    ta_tinyscript_session *invocation;
+    if (!check(open_call(module, &request, &invocation) == TA_TINYSCRIPT_OK, test.name)) return 0;
+    ta_tinyscript_step outcome = {0};
     for (size_t index = 0; index < test.count; ++index) {
         generator_step step = test.steps[index];
         if (index != 0 && test.steps[index - 1].status == TA_TINYSCRIPT_EFFECT) {
@@ -307,7 +302,7 @@ static int run_generator_case(const ta_tinyscript_module *module, regions memory
 
 static int generator_cleanup(regions memory)
 {
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/generator-cleanup.js");
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/generator-cleanup.js");
     if (!module) return 0;
     static const generator_step nested[] = {
         {0, 0, TA_TINYSCRIPT_SUSPENDED, 11}, {TA_TINYSCRIPT_RETURN, 40, TA_TINYSCRIPT_SUSPENDED, 22},
@@ -405,24 +400,24 @@ static const char checkout_source[] =
     "export function wasReleased() { return released; }\n"
     "export function now() { return Date.now() + 1; }\n";
 
-static ta_tinyscript_invocation *open_checkout(regions memory, void *workspace)
+static ta_tinyscript_session *open_checkout(regions memory, void *workspace)
 {
-    const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("checkout.js"), ta_text(checkout_source)});
-    ta_tinyscript_invocation *realm = NULL;
-    if (!module || ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(),
-            .module = module, .workspace = {workspace, RUN_BYTES, 0}}, &realm) != TA_TINYSCRIPT_OK) return NULL;
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("checkout.js"), ta_text(checkout_source)});
+    ta_tinyscript_session *realm = NULL;
+    if (!module || ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+            .program = module, .workspace = {workspace, RUN_BYTES, 0}}, &realm) != TA_TINYSCRIPT_OK) return NULL;
     return realm;
 }
 
 /* Cancels the generator a test left suspended, then calls an export with no arguments. */
-static ta_tinyscript_status start(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out)
+static ta_tinyscript_status start(ta_tinyscript_session *realm, const char *name, ta_tinyscript_step *out)
 {
     ta_tinyscript_status status = ta_tinyscript_cancel(realm);
     return status == TA_TINYSCRIPT_OK ? run_whole(realm, name, out) : status;
 }
 
 /* Resumes the suspended call with request and runs it to its next stop. */
-static ta_tinyscript_status resume_with(ta_tinyscript_invocation *realm, ta_tinyscript_resume_request request, ta_tinyscript_outcome *out)
+static ta_tinyscript_status resume_with(ta_tinyscript_session *realm, ta_tinyscript_resume_request request, ta_tinyscript_step *out)
 {
     request.request = out->request;
     ta_tinyscript_status status = ta_tinyscript_resume(realm, &request);
@@ -437,9 +432,9 @@ static ta_tinyscript_status resume_with(ta_tinyscript_invocation *realm, ta_tiny
  * finally block, and a string for a return or a throw no try guards. */
 static int resume_values(regions memory)
 {
-    ta_tinyscript_invocation *realm = open_checkout(memory, memory.frames);
+    ta_tinyscript_session *realm = open_checkout(memory, memory.frames);
     if (!check(realm != NULL, "open the checkout realm")) return 0;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     static const uint8_t name_units[] = {'g', 0, 'i', 0, 'f', 0, 't', 0};
     const ta_tinyscript_value name = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {name_units, sizeof name_units}};
     if (!check(start(realm, "label", &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 1 &&
@@ -447,23 +442,18 @@ static int resume_values(regions memory)
                out.number == 4, "next resumes a yield with a string")) return 0;
     /* {"lines": [1, 2], "total": 5} */
     static const uint8_t order[] = {0xa2, 0x65, 'l', 'i', 'n', 'e', 's', 0x82, 1, 2, 0x65, 't', 'o', 't', 'a', 'l', 5};
-    uint8_t scratch[256];
     if (!check(start(realm, "total", &out) == TA_TINYSCRIPT_SUSPENDED &&
-               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {order, sizeof order},
-                   .scratch = {scratch, sizeof scratch, 0}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 25,
+               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {order, sizeof order}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 25,
                "next resumes a yield with an object from CBOR")) return 0;
     static const uint8_t malformed[] = {0xa1, 0x65, 'l'};
     if (!check(start(realm, "total", &out) == TA_TINYSCRIPT_SUSPENDED &&
-               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {malformed, sizeof malformed},
-                   .scratch = {scratch, sizeof scratch, 0}}, &out) == TA_TINYSCRIPT_INVALID &&
-               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {order, sizeof order},
-                   .scratch = {scratch, sizeof scratch, 0}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 25,
+               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {malformed, sizeof malformed}}, &out) == TA_TINYSCRIPT_INVALID &&
+               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .cbor = {order, sizeof order}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 25,
                "a malformed CBOR resume is refused and the yield stays suspended")) return 0;
     /* {"message": "declined"} */
     static const uint8_t declined[] = {0xa1, 0x67, 'm', 'e', 's', 's', 'a', 'g', 'e', 0x68, 'd', 'e', 'c', 'l', 'i', 'n', 'e', 'd'};
     if (!check(start(realm, "payment", &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 3 &&
-               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_THROW, .cbor = {declined, sizeof declined},
-                   .scratch = {scratch, sizeof scratch, 0}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 7,
+               resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_THROW, .cbor = {declined, sizeof declined}}, &out) == TA_TINYSCRIPT_SUSPENDED && out.number == 7,
                "a throw resume's object reaches the catch around the yield")) return 0;
     uint8_t storage[64];
     ta_tinyscript_buffer text = {storage, sizeof storage, 0};
@@ -488,7 +478,7 @@ static int resume_values(regions memory)
                "an unguarded throw resume's string is thrown")) return 0;
     return check(start(realm, "plain", &out) == TA_TINYSCRIPT_SUSPENDED &&
                  resume_with(realm, (ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT}, &out) == TA_TINYSCRIPT_SUSPENDED &&
-                 out.number == 6 && ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+                 out.number == 6 && ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
                  "a resume with no value sends undefined");
 }
 
@@ -496,9 +486,9 @@ static int resume_values(regions memory)
  * whose reply is then refused; between calls it changes nothing. The session takes calls after. */
 static int cancelled_calls(regions memory)
 {
-    ta_tinyscript_invocation *realm = open_checkout(memory, memory.frames);
+    ta_tinyscript_session *realm = open_checkout(memory, memory.frames);
     if (!check(realm != NULL, "open the checkout realm to cancel")) return 0;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     if (!check(run_whole(realm, "reservation", &out) == TA_TINYSCRIPT_SUSPENDED &&
                ta_tinyscript_cancel(realm) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_resume(realm, &(ta_tinyscript_resume_request){.kind = TA_TINYSCRIPT_NEXT, .request = out.request}) == TA_TINYSCRIPT_INVALID &&
@@ -509,7 +499,7 @@ static int cancelled_calls(regions memory)
                ta_tinyscript_cancel(realm) == TA_TINYSCRIPT_OK &&
                reply(realm, (ta_wire_reply){effect.id, {TA_WIRE_NUMBER, 1733300000000.0, {0}}}) == TA_TINYSCRIPT_INVALID,
                "cancel unwinds a call paused on an effect, and its reply is refused")) return 0;
-    if (!check(ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text("plain"), NULL, 0}) == TA_TINYSCRIPT_OK &&
+    if (!check(ta_tinyscript_call(realm, &(ta_tinyscript_call_request){.name = ta_text("plain"), .slots = NULL, .argument_count = 0}) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(realm, 1, &out) == TA_TINYSCRIPT_YIELD && ta_tinyscript_cancel(realm) == TA_TINYSCRIPT_OK,
                "cancel unwinds a run its fuel stopped")) return 0;
     if (!check(run_whole(realm, "wasReleased", &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_cancel(realm) == TA_TINYSCRIPT_OK &&
@@ -520,7 +510,7 @@ static int cancelled_calls(regions memory)
     ta_tinyscript_value result;
     return check(run_whole(realm, "wasReleased", &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_cancel(realm) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_read_result(realm, &text, &result) == TA_TINYSCRIPT_OK && result.number == 0 &&
-                 ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+                 ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
                  "cancel between calls keeps the preceding result");
 }
 
@@ -530,10 +520,10 @@ static int cancelled_calls(regions memory)
  * reply still answers the request. */
 static int parked_effect_message(regions memory)
 {
-    ta_tinyscript_invocation *first = open_checkout(memory, memory.frames);
-    ta_tinyscript_invocation *second = first ? open_checkout(memory, memory.other_frames) : NULL;
+    ta_tinyscript_session *first = open_checkout(memory, memory.frames);
+    ta_tinyscript_session *second = first ? open_checkout(memory, memory.other_frames) : NULL;
     if (!check(second != NULL, "open two checkout realms")) return 0;
-    ta_tinyscript_outcome out;
+    ta_tinyscript_step out;
     ta_wire_request effect;
     if (!check(run_whole(first, "now", &out) == TA_TINYSCRIPT_EFFECT && read_request(out.message, &effect) &&
                ta_equal(effect.method, ta_text("clock.now")), "the first session parks on clock.now")) return 0;
@@ -541,7 +531,7 @@ static int parked_effect_message(regions memory)
     if (!check(out.message.length <= sizeof copy, "the clock request fits")) return 0;
     size_t length = out.message.length;
     memcpy(copy, out.message.data, length);
-    ta_tinyscript_outcome other;
+    ta_tinyscript_step other;
     if (!check(run_whole(second, "label", &other) == TA_TINYSCRIPT_SUSPENDED, "the second session runs and parks the first")) return 0;
     if (!check(ta_tinyscript_run(first, 1000000, &out) == TA_TINYSCRIPT_EFFECT &&
                (out.message.length == 0 || ta_equal(out.message, (ta_bytes){copy, length})),
@@ -549,7 +539,7 @@ static int parked_effect_message(regions memory)
     ta_tinyscript_status status = reply(first, (ta_wire_reply){effect.id, {TA_WIRE_NUMBER, 1733300000000.0, {0}}});
     while (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(first, 1000000, &out);
     return check(status == TA_TINYSCRIPT_DONE && out.number == 1733300000001.0 &&
-                 ta_tinyscript_close_realm(first) == TA_TINYSCRIPT_OK && ta_tinyscript_close_realm(second) == TA_TINYSCRIPT_OK,
+                 ta_tinyscript_session_close(first) == TA_TINYSCRIPT_OK && ta_tinyscript_session_close(second) == TA_TINYSCRIPT_OK,
                  "the reply answers the parked request");
 }
 

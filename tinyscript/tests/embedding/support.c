@@ -3,17 +3,41 @@
 
 /* The one executor every realm of the tests runs on, as a host thread's would be: a new one for
  * each pass of the suite (run_all), whose realms outlive the pass's memory. */
-static ta_tinyscript_executor *shared;
+static ta_tinyscript_engine *shared;
 
-ta_tinyscript_executor *executor(void)
+ta_tinyscript_engine *executor(void)
 {
     static void *memory;
+    static uint8_t packet[64 * 1024], scratch[RUN_BYTES];
     if (!shared) {
         memory = malloc(RUN_BYTES);
-        if (!memory || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory, RUN_BYTES, 0}}, &shared) != TA_TINYSCRIPT_OK)
+        if (!memory || ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory, RUN_BYTES, 0},
+                .host_packet = {packet, sizeof packet, 0}, .host_scratch = {scratch, sizeof scratch, 0}}, &shared) != TA_TINYSCRIPT_OK)
             exit(1);
     }
     return shared;
+}
+
+ta_tinyscript_status open_call(const ta_tinyscript_program *program, const call_start *start, ta_tinyscript_session **session)
+{
+    ta_tinyscript_status status = ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program,
+        .engine = start->engine ? start->engine : executor(), .workspace = start->workspace}, session);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    ta_tinyscript_value numbers[8];
+    const ta_tinyscript_value *values = start->values;
+    if (start->arguments) {
+        if (start->argument_count > 8) return TA_TINYSCRIPT_INVALID;
+        for (uint32_t i = 0; i < start->argument_count; ++i)
+            numbers[i] = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = start->arguments[i]};
+        values = numbers;
+    }
+    status = ta_tinyscript_call(*session, &(ta_tinyscript_call_request){.name = start->name,
+        .argument_count = start->argument_count, .values = start->argument_count ? values : NULL});
+    if (status != TA_TINYSCRIPT_OK) {
+        ta_tinyscript_session_close(*session);
+        *session = NULL;
+    }
+    return status;
 }
 
 /* How many checks passed: land counts them (the ratchet, tests/counts.txt). */
@@ -26,7 +50,7 @@ bool effect_status(ta_tinyscript_status status)
 }
 
 /* Takes the console.write the run paused on: a notification, which takes no reply. */
-bool take_log(const ta_tinyscript_outcome *out)
+bool take_log(const ta_tinyscript_step *out)
 {
     return out->message.length > 2 && out->message.data[1] == TA_WIRE_NOTIFICATION;
 }
@@ -52,7 +76,7 @@ int check(int truth, const char *description)
 
 /* Answers the request the run paused on with [2, id, value]. console.write is a notification, which
  * takes no reply: its null "reply" is nothing to send, and the next run goes on. */
-ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply response)
+ta_tinyscript_status reply(ta_tinyscript_session *invocation, ta_wire_reply response)
 {
     if (response.value.kind == TA_WIRE_NULL) return TA_TINYSCRIPT_OK;
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
@@ -65,7 +89,7 @@ ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply r
 }
 
 
-int check_request(ta_tinyscript_outcome outcome, const char *method, ta_wire_reply wanted)
+int check_request(ta_tinyscript_step outcome, const char *method, ta_wire_reply wanted)
 {
     ta_wire_request request;
     return read_request(outcome.message, &request) && ta_equal(request.method, ta_text(method)) &&
@@ -75,7 +99,7 @@ int check_request(ta_tinyscript_outcome outcome, const char *method, ta_wire_rep
             request.argument.number == wanted.value.number);
 }
 
-const ta_tinyscript_module *prepare_fixture(regions memory, const char *path)
+const ta_tinyscript_program *prepare_fixture(regions memory, const char *path)
 {
     FILE *fixture = fopen(path, "rb");
     if (fixture == NULL) return NULL;
@@ -87,7 +111,7 @@ const ta_tinyscript_module *prepare_fixture(regions memory, const char *path)
     return prepare_source(memory, (ta_tinyscript_source){ta_text(path), {source, length}});
 }
 
-const ta_tinyscript_module *prepare_source(regions memory, ta_tinyscript_source input)
+const ta_tinyscript_program *prepare_source(regions memory, ta_tinyscript_source input)
 {
     const char *path = (const char *)input.name.data;
     ta_tinyscript_compile_request request = {
@@ -95,15 +119,15 @@ const ta_tinyscript_module *prepare_source(regions memory, ta_tinyscript_source 
     };
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, path)) return NULL;
-    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
-    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, path)) return NULL;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK, path)) return NULL;
     return prepared.module;
 }
 
-ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, export_call export, ta_tinyscript_outcome *out)
+ta_tinyscript_status run_export(ta_tinyscript_session *realm, export_call export, ta_tinyscript_step *out)
 {
-    ta_tinyscript_call_request call = {ta_text(export.name), export.slots, export.count};
+    ta_tinyscript_call_request call = {.name = ta_text(export.name), .slots = export.slots, .argument_count = export.count};
     ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
     return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, export.fuel ? export.fuel : 100000, out) : status;
 }
@@ -132,9 +156,9 @@ void counted_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
-ta_tinyscript_status run_to_end(ta_tinyscript_invocation *realm, slot_call export, ta_tinyscript_outcome *out)
+ta_tinyscript_status run_to_end(ta_tinyscript_session *realm, slot_call export, ta_tinyscript_step *out)
 {
-    ta_tinyscript_call_request call = {ta_text(export.name), &export.slot, 1};
+    ta_tinyscript_call_request call = {.name = ta_text(export.name), .slots = &export.slot, .argument_count = 1};
     ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
     if (status != TA_TINYSCRIPT_OK) return status;
     do status = ta_tinyscript_run(realm, 1000000, out);
@@ -143,9 +167,9 @@ ta_tinyscript_status run_to_end(ta_tinyscript_invocation *realm, slot_call expor
 }
 
 /* An export called with no arguments, run until it ends. */
-ta_tinyscript_status run_whole(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out)
+ta_tinyscript_status run_whole(ta_tinyscript_session *realm, const char *name, ta_tinyscript_step *out)
 {
-    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){.name = ta_text(name), .slots = NULL, .argument_count = 0});
     if (status != TA_TINYSCRIPT_OK) return status;
     do status = ta_tinyscript_run(realm, 1000000, out);
     while (status == TA_TINYSCRIPT_YIELD);

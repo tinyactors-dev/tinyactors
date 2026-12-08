@@ -334,8 +334,8 @@ Finalization callbacks remain in scope.
 
 ## Keep guest state across calls
 
-A host can prepare one image and open a separate realm for each session.
-`ta_tinyscript_open_realm` takes a `ta_tinyscript_realm_request`: the prepared module, caller-owned memory and a slot count. Each
+A host can open one program and a separate session of it for each of its own sessions.
+`ta_tinyscript_session_open` takes a `ta_tinyscript_session_request`: the program, the engine it runs on, caller-owned memory and a slot count. Each
 slot starts as `undefined`. A slot can retain any JavaScript value,
 including an object graph, a symbol, a map, or a closure. The collector
 traces these values until the host overwrites or clears the slot.
@@ -360,7 +360,7 @@ embedder's next stable point (`TA_TINYSCRIPT_DONE` at once when none is
 queued). A realm with jobs queued parks whole.
 A failed argument check preserves the preceding result. Clearing a slot sets it to `undefined`; ending a JavaScript job
 releases WeakRef keep-alives independently. All slot indices refer to the
-realm supplied on that call.
+session supplied on that call.
 
 ## Unicode lexical data
 
@@ -417,36 +417,40 @@ sxml xquery --param=data=/path/to/data.json --force --output=spec/mdn-surface.xm
 
 ## Embed
 
-See [the public C header](include/tinyscript.h). The compiler consumes
-named source bytes and a scratch region and writes a caller-owned WASM
-image. Hosts that compile repeatedly can retain the parsed grammar with
-`ta_tinyscript_compiler_init` and `ta_tinyscript_compile_with`. Prepare borrows
-the image and retains its separate workspace.
-The host can supply all source bytes in the request or provide a resolver
-for missing imports. A resolver returns immutable bytes that remain valid
-until compilation returns. The compiler asks once per reachable module.
-Each invocation has its own execution workspace and can share a prepared
-module. An invoke request may instead give a workspace with no data when its
-executor has an allocator: the heap grows from the allocator as needed;
+See [the public C header](include/tinyscript.h). Its nouns are a compiler,
+a program, an engine, a session and a step. The compiler consumes named
+source bytes and a scratch region and writes a caller-owned WASM image.
+Hosts that compile repeatedly can retain the parsed grammar with
+`ta_tinyscript_compiler_init` and name it in the compile request.
+`ta_tinyscript_program_open` borrows the image and opens it as a program,
+in a workspace it retains or in a block from an allocator sized from the
+image. The host can supply all source bytes in the request or provide a
+resolver for missing imports. A resolver returns immutable bytes that
+remain valid until compilation returns. The compiler asks once per
+reachable module.
+
+An engine holds the stacks every session on one host thread runs on, and
+the host packet and scratch those sessions exchange CBOR through. Each
+session has its own workspace and can share a program with others. A
+session request may instead give a workspace with no data when its
+engine has an allocator: the heap grows from the allocator as needed;
 capacity 0 sets no cap, any other capacity is the embedder's cap, a
-collection's move included. Fuel counts decoded
-WASM operations.
+collection's move included. Fuel counts decoded WASM operations.
 
 For an export such as `append(s: string): string`, call
-`ta_tinyscript_invoke_values` with the request's `values` pointing to a `TA_TINYSCRIPT_STRING_VALUE` containing
+`ta_tinyscript_call` with the request's `values` pointing to a `TA_TINYSCRIPT_STRING_VALUE` containing
 UTF-16LE bytes. Arguments are copied before the call returns. After
 `ta_tinyscript_run` reports `TA_TINYSCRIPT_DONE`, use
 `ta_tinyscript_read_result`. A zero-capacity buffer reports the required
 byte count for a string or BigInt. Repeat the read with that capacity to
 take ownership of a copy. BigInts use the unsigned magnitude conventions
-of CBOR tags 2 and 3. The scalar invocation API remains available for
-existing modules. Images with managed exports declare their source types
+of CBOR tags 2 and 3. Images with managed exports declare their source types
 in version 2 of the `tinyscript.abi` custom section.
 
-An invocation that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
-in `outcome.message`. A request is `[1, requestID, method, arguments]`.
-Respond using `ta_tinyscript_reply` with `[1, requestID, result]` on the same
-invocation. The host chooses how to transport and authorize these calls.
+A session that returns `TA_TINYSCRIPT_EFFECT` exposes a CBOR message
+in `step.message`. A request is `[0, requestID, method, arguments]`.
+Respond using `ta_tinyscript_reply` with `[2, requestID, result]` on the same
+session. The host chooses how to transport and authorize these calls.
 The request bytes remain valid until a matching reply succeeds.
 Invalid or stale replies leave it parked. The protocol and admitted payload
 types are listed in the [specification](spec/tinyscript.xml).
@@ -461,8 +465,8 @@ export function nextBatch(queue, cursor) {
 }
 ```
 
-The C host calls `ta_tinyscript_set_host_buffers` with exclusive packet and
-scratch buffers before running this module. The request names the operation
+The C host opens the engine with exclusive packet and scratch buffers
+(`host_packet` and `host_scratch` of its request) before running this module. The request names the operation
 and carries the whole argument array as CBOR. A reply can carry a record,
 an array, a string, a Number, a BigInt, a Boolean, null or undefined.
 The call resumes at the same expression with that value. A malformed reply
@@ -666,8 +670,8 @@ A JavaScript function with mixed returns, or a TypeScript parameter annotated
 with `unknown`, `any`, or a union of supported primitive types, can carry its
 actual type through calls and suspension. For example, `return ready ? 200 :
 "pending"` returns a Number on one path and a string on the other. The C
-embedder uses `ta_tinyscript_invoke_values` and `ta_tinyscript_read_result` to
-pass and receive the concrete kinds. An embedder can open a realm and save results in slots. Passing a slot to another export preserves guest object identity across calls and collections.
+embedder uses the `values` of `ta_tinyscript_call` and `ta_tinyscript_read_result` to
+pass and receive the concrete kinds. An embedder can open a session and save results in slots. Passing a slot to another export preserves guest object identity across calls and collections.
 
 ## SCXML host integration
 

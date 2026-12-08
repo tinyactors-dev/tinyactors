@@ -43,8 +43,7 @@ export const api = {
       "TA_TINYSCRIPT_NULL_VALUE": 3,
       "TA_TINYSCRIPT_STRING_VALUE": 4,
       "TA_TINYSCRIPT_BIGINT_POSITIVE_VALUE": 5,
-      "TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE": 6,
-      "TA_TINYSCRIPT_I64_VALUE": 7
+      "TA_TINYSCRIPT_BIGINT_NEGATIVE_VALUE": 6
     }
   },
   "objects": [
@@ -71,43 +70,42 @@ export const api = {
       "outlivedBy": []
     },
     {
-      "name": "module",
-      "type": "ta_tinyscript_module",
+      "name": "program",
+      "type": "ta_tinyscript_program",
       "threading": "shared",
       "opens": [
-        "ta_tinyscript_prepare"
+        "ta_tinyscript_program_open"
       ],
-      "closes": [],
+      "closes": [
+        "ta_tinyscript_program_close"
+      ],
       "outlivedBy": [
-        "realm"
+        "session"
       ]
     },
     {
-      "name": "executor",
-      "type": "ta_tinyscript_executor",
+      "name": "engine",
+      "type": "ta_tinyscript_engine",
       "threading": "serialized",
       "opens": [
-        "ta_tinyscript_open_executor"
+        "ta_tinyscript_engine_open"
       ],
       "closes": [
-        "ta_tinyscript_close_executor"
+        "ta_tinyscript_engine_close"
       ],
       "outlivedBy": [
-        "realm"
+        "session"
       ]
     },
     {
-      "name": "realm",
-      "type": "ta_tinyscript_invocation",
+      "name": "session",
+      "type": "ta_tinyscript_session",
       "threading": "serialized",
       "opens": [
-        "ta_tinyscript_open_realm",
-        "ta_tinyscript_invoke",
-        "ta_tinyscript_invoke_values",
-        "ta_tinyscript_start_program"
+        "ta_tinyscript_session_open"
       ],
       "closes": [
-        "ta_tinyscript_close_realm"
+        "ta_tinyscript_session_close"
       ],
       "outlivedBy": []
     }
@@ -119,8 +117,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -137,7 +135,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_call",
@@ -145,8 +143,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -157,7 +155,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_call"
     },
     {
@@ -166,13 +164,13 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_cancel"
     },
     {
@@ -202,47 +200,13 @@ export const api = {
       "receiver": "compiler"
     },
     {
-      "name": "ta_tinyscript_close_executor",
-      "tier": "core",
-      "returns": "ta_tinyscript_status",
-      "params": [
-        {
-          "name": "executor",
-          "type": "ta_tinyscript_executor *",
-          "direction": "in",
-          "lifetime": "for-call"
-        }
-      ],
-      "receiver": "executor"
-    },
-    {
-      "name": "ta_tinyscript_close_realm",
-      "tier": "core",
-      "returns": "ta_tinyscript_status",
-      "params": [
-        {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
-          "direction": "in",
-          "lifetime": "for-call"
-        }
-      ],
-      "receiver": "realm"
-    },
-    {
       "name": "ta_tinyscript_collect",
       "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "scratch",
-          "type": "ta_tinyscript_buffer",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -253,7 +217,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_collect"
     },
     {
@@ -281,12 +245,6 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "compiler",
-          "type": "ta_tinyscript_compiler *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
           "name": "start",
           "type": "const ta_tinyscript_compile_start *",
           "direction": "in",
@@ -298,8 +256,7 @@ export const api = {
           "direction": "out",
           "lifetime": "for-call"
         }
-      ],
-      "receiver": "compiler"
+      ]
     },
     {
       "name": "ta_tinyscript_compile_close",
@@ -354,40 +311,14 @@ export const api = {
           "lifetime": "for-call"
         },
         {
-          "name": "outcome",
-          "type": "ta_tinyscript_outcome *",
+          "name": "step",
+          "type": "ta_tinyscript_step *",
           "direction": "out",
           "lifetime": "for-call"
         }
       ],
       "receiver": "compilation",
       "call": "ta_tinyscript_compile_run"
-    },
-    {
-      "name": "ta_tinyscript_compile_with",
-      "tier": "c-low-level",
-      "returns": "ta_tinyscript_status",
-      "params": [
-        {
-          "name": "compiler",
-          "type": "ta_tinyscript_compiler *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "request",
-          "type": "const ta_tinyscript_compile_request *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "result",
-          "type": "ta_tinyscript_compile_result *",
-          "direction": "out",
-          "lifetime": "for-call"
-        }
-      ],
-      "receiver": "compiler"
     },
     {
       "name": "ta_tinyscript_compiler_init",
@@ -433,8 +364,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "module",
-          "type": "const ta_tinyscript_module *",
+          "name": "program",
+          "type": "const ta_tinyscript_program *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -445,7 +376,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "module"
+      "receiver": "program"
     },
     {
       "name": "ta_tinyscript_encode_utf8",
@@ -472,65 +403,46 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
-      "name": "ta_tinyscript_invoke",
-      "tier": "c-low-level",
+      "name": "ta_tinyscript_engine_close",
+      "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "module",
-          "type": "const ta_tinyscript_module *",
+          "name": "engine",
+          "type": "ta_tinyscript_engine *",
           "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "request",
-          "type": "const ta_tinyscript_invoke_request *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation **",
-          "direction": "out",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "module"
+      "receiver": "engine"
     },
     {
-      "name": "ta_tinyscript_invoke_values",
-      "tier": "c-low-level",
+      "name": "ta_tinyscript_engine_open",
+      "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "module",
-          "type": "const ta_tinyscript_module *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
           "name": "request",
-          "type": "const ta_tinyscript_invoke_request *",
+          "type": "const ta_tinyscript_engine_request *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation **",
+          "name": "engine",
+          "type": "ta_tinyscript_engine **",
           "direction": "out",
           "lifetime": "for-call"
         }
-      ],
-      "receiver": "module"
+      ]
     },
     {
       "name": "ta_tinyscript_merge",
@@ -552,57 +464,39 @@ export const api = {
       ]
     },
     {
-      "name": "ta_tinyscript_open_executor",
+      "name": "ta_tinyscript_program_close",
       "tier": "core",
-      "returns": "ta_tinyscript_status",
+      "returns": "void",
       "params": [
         {
-          "name": "request",
-          "type": "const ta_tinyscript_executor_request *",
+          "name": "program",
+          "type": "ta_tinyscript_program *",
           "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "executor",
-          "type": "ta_tinyscript_executor **",
-          "direction": "out",
           "lifetime": "for-call"
         }
-      ]
+      ],
+      "receiver": "program"
     },
     {
-      "name": "ta_tinyscript_open_realm",
+      "name": "ta_tinyscript_program_open",
       "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
           "name": "request",
-          "type": "const ta_tinyscript_realm_request *",
+          "type": "const ta_tinyscript_program_request *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation **",
+          "name": "program",
+          "type": "ta_tinyscript_program **",
           "direction": "out",
           "lifetime": "for-call"
-        }
-      ]
-    },
-    {
-      "name": "ta_tinyscript_prepare",
-      "tier": "core",
-      "returns": "ta_tinyscript_status",
-      "params": [
-        {
-          "name": "request",
-          "type": "const ta_tinyscript_prepare_request *",
-          "direction": "in",
-          "lifetime": "for-call"
         },
         {
-          "name": "result",
-          "type": "ta_tinyscript_prepare_result *",
+          "name": "diagnostic",
+          "type": "ta_tinyscript_diagnostic *",
           "direction": "out",
           "lifetime": "for-call"
         }
@@ -614,14 +508,14 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "request",
-          "type": "const ta_tinyscript_cbor_read *",
+          "name": "slot",
+          "type": "uint32_t",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -632,7 +526,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_read_exception",
@@ -640,8 +534,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "const ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "const ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -658,7 +552,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_read_globals",
@@ -666,14 +560,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "request",
-          "type": "const ta_tinyscript_globals_read *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -682,9 +570,15 @@ export const api = {
           "type": "ta_tinyscript_buffer *",
           "direction": "out",
           "lifetime": "for-call"
+        },
+        {
+          "name": "refused",
+          "type": "ta_tinyscript_buffer *",
+          "direction": "out",
+          "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_read_result",
@@ -692,8 +586,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "const ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "const ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -710,7 +604,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_read_result_cbor",
@@ -718,14 +612,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "scratch",
-          "type": "ta_tinyscript_buffer",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -736,7 +624,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_read_settled",
@@ -744,8 +632,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "const ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "const ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -762,7 +650,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_reply",
@@ -770,8 +658,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -782,7 +670,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_reply"
     },
     {
@@ -791,8 +679,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -803,7 +691,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_resume"
     },
     {
@@ -812,8 +700,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -824,13 +712,13 @@ export const api = {
           "lifetime": "for-call"
         },
         {
-          "name": "outcome",
-          "type": "ta_tinyscript_outcome *",
+          "name": "step",
+          "type": "ta_tinyscript_step *",
           "direction": "out",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_run"
     },
     {
@@ -839,13 +727,13 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm",
+      "receiver": "session",
       "call": "ta_tinyscript_run_jobs"
     },
     {
@@ -873,8 +761,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -885,59 +773,40 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
-      "name": "ta_tinyscript_set_host_buffers",
-      "tier": "c-low-level",
+      "name": "ta_tinyscript_session_close",
+      "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "packet",
-          "type": "ta_tinyscript_buffer",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "scratch",
-          "type": "ta_tinyscript_buffer",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
-      "name": "ta_tinyscript_start_program",
-      "tier": "c-low-level",
+      "name": "ta_tinyscript_session_open",
+      "tier": "core",
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "module",
-          "type": "const ta_tinyscript_module *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
           "name": "request",
-          "type": "const ta_tinyscript_invoke_request *",
+          "type": "const ta_tinyscript_session_request *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "invocation",
-          "type": "ta_tinyscript_invocation **",
+          "name": "session",
+          "type": "ta_tinyscript_session **",
           "direction": "out",
           "lifetime": "for-call"
         }
-      ],
-      "receiver": "module"
+      ]
     },
     {
       "name": "ta_tinyscript_write_cbor_slot",
@@ -945,19 +814,25 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "request",
-          "type": "const ta_tinyscript_cbor_write *",
+          "name": "slot",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "message",
+          "type": "ta_tinyscript_bytes",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_write_globals",
@@ -965,19 +840,19 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
         {
-          "name": "request",
-          "type": "const ta_tinyscript_globals_write *",
+          "name": "message",
+          "type": "ta_tinyscript_bytes",
           "direction": "in",
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_write_slot",
@@ -985,8 +860,8 @@ export const api = {
       "returns": "ta_tinyscript_status",
       "params": [
         {
-          "name": "realm",
-          "type": "ta_tinyscript_invocation *",
+          "name": "session",
+          "type": "ta_tinyscript_session *",
           "direction": "in",
           "lifetime": "for-call"
         },
@@ -1003,7 +878,7 @@ export const api = {
           "lifetime": "for-call"
         }
       ],
-      "receiver": "realm"
+      "receiver": "session"
     },
     {
       "name": "ta_tinyscript_datamodel_binding",
@@ -1102,26 +977,6 @@ export const api = {
       "header": "datamodel/datamodel.h"
     },
     {
-      "name": "ta_tinyscript_datamodel_realm",
-      "tier": "c-low-level",
-      "returns": "struct ta_tinyscript_invocation *",
-      "params": [
-        {
-          "name": "datamodel",
-          "type": "const ta_tinyscript_datamodel *",
-          "direction": "in",
-          "lifetime": "for-call"
-        },
-        {
-          "name": "instance",
-          "type": "uint64_t",
-          "direction": "in",
-          "lifetime": "for-call"
-        }
-      ],
-      "header": "datamodel/datamodel.h"
-    },
-    {
       "name": "ta_tinyscript_datamodel_restore",
       "tier": "c-low-level",
       "returns": "ta_status",
@@ -1135,6 +990,26 @@ export const api = {
         {
           "name": "state",
           "type": "ta_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ],
+      "header": "datamodel/datamodel.h"
+    },
+    {
+      "name": "ta_tinyscript_datamodel_session",
+      "tier": "c-low-level",
+      "returns": "struct ta_tinyscript_session *",
+      "params": [
+        {
+          "name": "datamodel",
+          "type": "const ta_tinyscript_datamodel *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "instance",
+          "type": "uint64_t",
           "direction": "in",
           "lifetime": "for-call"
         }
