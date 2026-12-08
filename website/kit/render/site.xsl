@@ -84,6 +84,7 @@
        (f:site-pages), each valid against the content's schema, as a page
        written by hand is (mise run validate). -->
   <xsl:variable name="site-pages" as="element(s:page)*" select="f:site-pages() ! f:valid-page(.)"/>
+  <xsl:variable name="docs-preview-base" as="xs:string" select="''"/>
   <!-- ===================================================== the site -->
   <xsl:template match="/">
     <xsl:call-template name="check"/>
@@ -104,6 +105,20 @@
         <xsl:sequence select="f:page-md($page)"/>
       </xsl:result-document>
     </xsl:for-each>
+    <xsl:if test="$docs-preview-base != ''">
+      <xsl:for-each select="$pages[@id = f:docs-page-ids()]">
+        <xsl:variable name="preview-path" select="f:docs-preview-path(., $docs-preview-base)"/>
+        <xsl:result-document href="{f:file($preview-path)}" method="html" html-version="5">
+          <xsl:apply-templates select=".">
+            <xsl:with-param name="preview-path" select="$preview-path"/>
+            <xsl:with-param name="docs-base" select="$docs-preview-base" tunnel="yes"/>
+          </xsl:apply-templates>
+        </xsl:result-document>
+        <xsl:result-document href="{f:md-file($preview-path)}" method="text">
+          <xsl:sequence select="f:page-md(.)"/>
+        </xsl:result-document>
+      </xsl:for-each>
+    </xsl:if>
     <xsl:result-document href="sitemap.xml" method="xml" indent="yes">
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <xsl:for-each select="$pages[not(@path = '/404') and not(@preview = ('true', '1'))]">
@@ -203,6 +218,7 @@
   <!-- ===================================================== a page -->
   <xsl:template match="s:page">
     <xsl:param name="preview-path" as="xs:string" select="''"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <html lang="en">
       <head>
         <meta charset="utf-8"/>
@@ -254,6 +270,9 @@
         <script type="module" src="/assets/components/search.mjs?v={$version}"/>
         <xsl:if test="exists($pages[.//s:glossary])">
           <script type="module" src="/assets/components/glossary.mjs?v={$version}" data-glossary="{$pages[.//s:glossary][1]/@path}"/>
+        </xsl:if>
+        <xsl:if test="f:is-docs-page(.) or $docs-base != ''">
+          <script type="module" src="/assets/components/docs-toc.mjs?v={$version}"/>
         </xsl:if>
         <xsl:apply-templates select="." mode="head-after-styles"/>
         <xsl:if test="$site/s:build/s:vendor">
@@ -329,6 +348,7 @@
     </html>
   </xsl:template>
   <xsl:template match="s:page" mode="main-content">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <xsl:choose>
       <xsl:when test="s:command-nav">
         <xsl:apply-templates select="s:hero"/>
@@ -340,10 +360,255 @@
           </div>
         </div>
       </xsl:when>
+      <xsl:when test="f:is-docs-page(.) or $docs-base != ''">
+        <xsl:call-template name="docs-layout"/>
+      </xsl:when>
       <xsl:otherwise>
         <xsl:apply-templates select="s:hero, s:section, s:reference, s:app"/>
       </xsl:otherwise>
     </xsl:choose>
+  </xsl:template>
+  <xsl:template name="docs-layout">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
+    <xsl:variable name="current" select="."/>
+    <xsl:variable name="current-path" select="if ($docs-base != '' and @id = f:docs-page-ids()) then f:docs-preview-path(., $docs-base) else string(@path)"/>
+    <xsl:variable name="groups" select="f:docs-nav-groups()"/>
+    <xsl:variable name="active-link" select="($groups//s:link[@to = $current/@id])[1]"/>
+    <xsl:variable name="crumb-groups" select="$active-link/ancestor::s:group"/>
+    <xsl:variable name="pager-group" select="($active-link/parent::s:group, $groups[1])[1]"/>
+    <xsl:variable name="pager-links" select="$pager-group/s:link[@to]"/>
+    <xsl:variable name="pager-pos" select="index-of($pager-links/@to, string($current/@id))[1]"/>
+    <xsl:variable name="prev-link" select="if (exists($pager-pos) and $pager-pos gt 1) then $pager-links[$pager-pos - 1] else ()"/>
+    <xsl:variable name="next-link" select="if (exists($pager-pos) and $pager-pos lt count($pager-links)) then $pager-links[$pager-pos + 1] else ()"/>
+    <xsl:variable name="toc" select="f:page-toc($current)"/>
+    <xsl:variable name="is-wide" select="exists(s:reference | .//s:board | .//s:playground | s:app)"/>
+    <div class="docs-local-bar">
+      <div class="docs-local-bar__inner">
+        <details class="docs-mobile-disclosure docs-mobile-disclosure--menu">
+          <summary class="docs-mobile-disclosure__trigger">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6"/>
+              <line x1="4" x2="20" y1="12" y2="12"/>
+              <line x1="4" x2="14" y1="18" y2="18"/>
+            </svg>
+            <span>Menu</span>
+          </summary>
+          <div class="docs-mobile-disclosure__panel">
+            <xsl:call-template name="docs-sidebar-nav">
+              <xsl:with-param name="current" select="$current"/>
+              <xsl:with-param name="groups" select="$groups"/>
+            </xsl:call-template>
+          </div>
+        </details>
+        <xsl:if test="exists($toc)">
+          <details class="docs-mobile-disclosure docs-mobile-disclosure--toc">
+            <summary class="docs-mobile-disclosure__trigger">
+              <span>On this page</span>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </summary>
+            <div class="docs-mobile-disclosure__panel">
+              <nav class="docs-toc__nav" aria-label="On this page">
+                <xsl:call-template name="docs-toc-list">
+                  <xsl:with-param name="items" select="$toc"/>
+                </xsl:call-template>
+              </nav>
+            </div>
+          </details>
+        </xsl:if>
+      </div>
+    </div>
+    <div class="docs-shell{if (empty($toc)) then ' docs-shell--no-toc' else ''}">
+      <aside class="docs-sidebar" aria-label="Documentation">
+        <div class="docs-sidebar__inner">
+          <xsl:call-template name="docs-sidebar-nav">
+            <xsl:with-param name="current" select="$current"/>
+            <xsl:with-param name="groups" select="$groups"/>
+          </xsl:call-template>
+        </div>
+      </aside>
+      <article class="docs-article{if ($is-wide) then ' docs-article--wide' else ''}" aria-labelledby="title">
+        <div class="docs-article__inner">
+          <xsl:if test="exists($crumb-groups)">
+            <nav class="docs-crumbs" aria-label="Breadcrumb">
+              <xsl:for-each select="$crumb-groups">
+                <xsl:if test="position() gt 1">
+                  <span class="docs-crumbs__sep" aria-hidden="true">/</span>
+                </xsl:if>
+                <xsl:choose>
+                  <xsl:when test="exists(s:link[1])">
+                    <a href="{f:href(s:link[1], $docs-base)}">
+                      <xsl:value-of select="normalize-space(@label)"/>
+                    </a>
+                  </xsl:when>
+                  <xsl:otherwise>
+                    <span>
+                      <xsl:value-of select="normalize-space(@label)"/>
+                    </span>
+                  </xsl:otherwise>
+                </xsl:choose>
+              </xsl:for-each>
+              <span class="docs-crumbs__sep" aria-hidden="true">/</span>
+              <span class="docs-crumbs__current" aria-current="page">
+                <xsl:value-of select="if (exists($active-link)) then normalize-space($active-link) else normalize-space(s:title)"/>
+              </span>
+            </nav>
+          </xsl:if>
+          <xsl:if test="exists(s:hero) and empty(s:reference)">
+            <header class="docs-header">
+              <h1 id="title" class="docs-header__title">
+                <xsl:apply-templates select="s:hero/s:headline/node()"/>
+              </h1>
+              <xsl:if test="exists(s:hero/s:lede)">
+                <p class="docs-header__lede">
+                  <xsl:apply-templates select="s:hero/s:lede/node()"/>
+                </p>
+              </xsl:if>
+            </header>
+          </xsl:if>
+          <div class="docs-content">
+            <xsl:apply-templates select="s:reference, s:section, s:app"/>
+          </div>
+          <footer class="docs-article__foot">
+            <div class="docs-article__meta">
+              <a class="docs-meta-link" href="{f:md-path($current-path)}">View as Markdown</a>
+            </div>
+            <xsl:if test="exists($prev-link) or exists($next-link)">
+              <nav class="docs-pager" aria-label="Page navigation">
+                <div class="docs-pager__slot">
+                  <xsl:if test="exists($prev-link)">
+                    <a class="docs-pager__link docs-pager__link--prev" href="{f:href($prev-link, $docs-base)}">
+                      <span class="docs-pager__dir">← Previous</span>
+                      <span class="docs-pager__title">
+                        <xsl:value-of select="normalize-space($prev-link)"/>
+                      </span>
+                    </a>
+                  </xsl:if>
+                </div>
+                <div class="docs-pager__slot docs-pager__slot--next">
+                  <xsl:if test="exists($next-link)">
+                    <a class="docs-pager__link docs-pager__link--next" href="{f:href($next-link, $docs-base)}">
+                      <span class="docs-pager__dir">Next →</span>
+                      <span class="docs-pager__title">
+                        <xsl:value-of select="normalize-space($next-link)"/>
+                      </span>
+                    </a>
+                  </xsl:if>
+                </div>
+              </nav>
+            </xsl:if>
+          </footer>
+        </div>
+      </article>
+      <xsl:if test="exists($toc)">
+        <aside class="docs-toc" aria-label="On this page">
+          <div class="docs-toc__inner">
+            <p class="docs-toc__title">On this page</p>
+            <nav class="docs-toc__nav" aria-label="Table of contents">
+              <xsl:call-template name="docs-toc-list">
+                <xsl:with-param name="items" select="$toc"/>
+              </xsl:call-template>
+            </nav>
+            <div class="docs-toc__util">
+              <a href="{f:md-path($current-path)}">View as Markdown</a>
+              <a href="#main">Back to top ↑</a>
+            </div>
+          </div>
+        </aside>
+      </xsl:if>
+    </div>
+  </xsl:template>
+  <xsl:template name="docs-toc-list">
+    <xsl:param name="items" as="map(*)*"/>
+    <ul class="docs-toc__list" role="list">
+      <xsl:for-each select="$items">
+        <xsl:variable name="entry" select="."/>
+        <li>
+          <a class="docs-toc__link" href="#{$entry?id}">
+            <xsl:value-of select="$entry?label"/>
+          </a>
+          <xsl:for-each select="$entry?children">
+            <a class="docs-toc__link docs-toc__link--sub" href="#{.?id}">
+              <xsl:value-of select=".?label"/>
+            </a>
+          </xsl:for-each>
+        </li>
+      </xsl:for-each>
+    </ul>
+  </xsl:template>
+  <xsl:template name="docs-sidebar-nav">
+    <xsl:param name="current" as="element(s:page)"/>
+    <xsl:param name="groups" as="element(s:group)*"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
+    <nav class="docs-nav" aria-label="Documentation sections">
+      <xsl:for-each select="$groups">
+        <xsl:variable name="is-first" select="position() = 1"/>
+        <xsl:variable name="has-active" select="exists(.//s:link[@to = $current/@id])"/>
+        <xsl:choose>
+          <xsl:when test="$is-first">
+            <div class="docs-nav__group">
+              <p class="docs-nav__heading">
+                <xsl:value-of select="normalize-space(@label)"/>
+              </p>
+              <xsl:call-template name="docs-sidebar-items">
+                <xsl:with-param name="items" select="*"/>
+                <xsl:with-param name="current" select="$current"/>
+              </xsl:call-template>
+            </div>
+          </xsl:when>
+          <xsl:otherwise>
+            <details class="docs-nav__details">
+              <xsl:if test="$has-active">
+                <xsl:attribute name="open">open</xsl:attribute>
+              </xsl:if>
+              <summary class="docs-nav__summary">
+                <xsl:value-of select="normalize-space(@label)"/>
+              </summary>
+              <xsl:call-template name="docs-sidebar-items">
+                <xsl:with-param name="items" select="*"/>
+                <xsl:with-param name="current" select="$current"/>
+              </xsl:call-template>
+            </details>
+          </xsl:otherwise>
+        </xsl:choose>
+      </xsl:for-each>
+    </nav>
+  </xsl:template>
+  <xsl:template name="docs-sidebar-items">
+    <xsl:param name="items" as="element()*"/>
+    <xsl:param name="current" as="element(s:page)"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
+    <xsl:if test="exists($items[self::s:link])">
+      <ul class="docs-nav__list" role="list">
+        <xsl:for-each select="$items[self::s:link]">
+          <xsl:variable name="active" select="@to = $current/@id"/>
+          <li>
+            <a class="docs-nav__link{if ($active) then ' docs-nav__link--active' else ''}" href="{f:href(., $docs-base)}">
+              <xsl:if test="$active">
+                <xsl:attribute name="aria-current">page</xsl:attribute>
+              </xsl:if>
+              <xsl:apply-templates select="." mode="text"/>
+            </a>
+          </li>
+        </xsl:for-each>
+      </ul>
+    </xsl:if>
+    <xsl:for-each select="$items[self::s:group]">
+      <xsl:variable name="sub-active" select="exists(.//s:link[@to = $current/@id])"/>
+      <details class="docs-nav__details docs-nav__details--nested">
+        <xsl:if test="$sub-active or @label = 'Reference'">
+          <xsl:attribute name="open">open</xsl:attribute>
+        </xsl:if>
+        <summary class="docs-nav__summary">
+          <xsl:value-of select="normalize-space(@label)"/>
+        </summary>
+        <xsl:call-template name="docs-sidebar-items">
+          <xsl:with-param name="items" select="*"/>
+          <xsl:with-param name="current" select="$current"/>
+        </xsl:call-template>
+      </details>
+    </xsl:for-each>
   </xsl:template>
   <!-- ===================================================== a site's hooks
 
@@ -436,6 +701,7 @@
     <xsl:param name="current" as="element(s:page)"/>
     <xsl:param name="menu" as="xs:boolean" select="true()"/>
     <xsl:param name="toc" as="xs:boolean" select="false()"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <xsl:for-each select="$items">
       <xsl:choose>
         <xsl:when test="self::s:link">
@@ -445,7 +711,7 @@
           </xsl:call-template>
         </xsl:when>
         <xsl:when test="not($menu)">
-          <a href="{f:href(s:link[1])}">
+          <a href="{f:href(s:link[1], $docs-base)}">
             <xsl:if test="f:in-group(., $current)">
               <xsl:attribute name="aria-current">page</xsl:attribute>
             </xsl:if>
@@ -458,7 +724,7 @@
               <xsl:attribute name="open" select="'open'"/>
             </xsl:if>
             <summary>
-              <a class="nav-group__label" href="{f:href(s:link[1])}">
+              <a class="nav-group__label" href="{f:href(s:link[1], $docs-base)}">
               <xsl:if test="f:in-group(., $current)"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{normalize-space(@label)}</a>
             </summary>
             <div class="nav-group__links">
@@ -505,6 +771,7 @@
   <xsl:template name="nav-link">
     <xsl:param name="current" as="element(s:page)"/>
     <xsl:param name="toc" as="xs:boolean" select="false()"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <xsl:variable name="target" select="if (@to) then $pages[@id = current()/@to][1] else ()"/>
     <xsl:variable name="posts" select="if ($toc and exists($target) and exists($target//s:news)) then f:posts() else ()"/>
     <xsl:choose>
@@ -514,7 +781,7 @@
             <xsl:attribute name="open" select="'open'"/>
           </xsl:if>
           <summary>
-            <a class="nav-group__label" href="{f:href(.)}">
+            <a class="nav-group__label" href="{f:href(., $docs-base)}">
               <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id">
                 <xsl:attribute name="aria-current" select="'page'"/>
               </xsl:if>
@@ -540,14 +807,14 @@
         </xsl:variable>
         <xsl:call-template name="nav-page-entry">
           <xsl:with-param name="page" select="$target"/>
-          <xsl:with-param name="href" select="f:href(.)"/>
+          <xsl:with-param name="href" select="f:href(., $docs-base)"/>
           <xsl:with-param name="label" select="normalize-space(string($label))"/>
           <xsl:with-param name="current" select="$current"/>
           <xsl:with-param name="toc" select="true()"/>
         </xsl:call-template>
       </xsl:when>
       <xsl:otherwise>
-        <a href="{f:href(.)}">
+        <a href="{f:href(., $docs-base)}">
           <xsl:if test="@to = $current/@id">
             <xsl:attribute name="aria-current">page</xsl:attribute>
           </xsl:if>
@@ -869,6 +1136,7 @@
   <!-- The numbers behind the hero's claim: each value large, its label
        under it, linking to where it was measured. -->
   <xsl:template match="s:stats">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <dl class="stats">
       <xsl:for-each select="s:stat">
         <div class="stats__item">
@@ -876,7 +1144,7 @@
             <xsl:apply-templates select="s:value/node()"/>
           </dt>
           <dd class="stats__label">
-            <a href="{f:href(.)}">{normalize-space(s:label)}</a>
+            <a href="{f:href(., $docs-base)}">{normalize-space(s:label)}</a>
           </dd>
         </div>
       </xsl:for-each>
@@ -885,11 +1153,12 @@
   <!-- Claims of equal weight, side by side as cards: the name links to
        the proof, and the whole card follows it. -->
   <xsl:template match="s:features">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <ul class="features features--{count(s:feature)}" role="list">
       <xsl:for-each select="s:feature">
         <li class="feature">
           <h3 class="feature__name">
-            <a class="feature__link" href="{f:href(.)}">
+            <a class="feature__link" href="{f:href(., $docs-base)}">
               <xsl:apply-templates select="s:name/node()"/>
             </a>
           </h3>
@@ -1988,6 +2257,7 @@
   </xsl:template>
   <!-- Claims: each a card with its statement, why, and where to check it. -->
   <xsl:template match="s:claims">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <div class="claims">
       <xsl:for-each select="s:claim">
         <article class="ta-card claim">
@@ -2006,7 +2276,7 @@
                 <xsl:if test="position() gt 1">
                   <span class="claim__sep" aria-hidden="true"> · </span>
                 </xsl:if>
-                <a href="{f:href(.)}">
+                <a href="{f:href(., $docs-base)}">
                   <xsl:apply-templates/>
                 </a>
               </xsl:for-each>
@@ -2126,9 +2396,10 @@
   <!-- The first action is the one the page wants taken: the primary button. -->
   <xsl:template match="s:actions">
     <xsl:param name="exclude" as="element(s:action)*" select="()"/>
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <p class="actions">
       <xsl:for-each select="s:action except $exclude">
-        <a class="ta-btn ta-btn--lg {if (position() = 1) then 'ta-btn--primary' else 'ta-btn--secondary'}" href="{f:href(.)}">
+        <a class="ta-btn ta-btn--lg {if (position() = 1) then 'ta-btn--primary' else 'ta-btn--secondary'}" href="{f:href(., $docs-base)}">
           <xsl:apply-templates select="." mode="text"/>
         </a>
       </xsl:for-each>
@@ -2151,8 +2422,9 @@
     </code>
   </xsl:template>
   <xsl:template match="s:link">
+    <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <xsl:variable name="glossary-target" select="$pages[@id = current()/@to][.//s:glossary/s:term[@id = current()/@section]]"/>
-    <a href="{f:href(.)}">
+    <a href="{f:href(., $docs-base)}">
       <xsl:if test="exists($glossary-target)">
         <xsl:attribute name="class" select="'glossary-trigger'"/>
         <xsl:attribute name="data-glossary-term" select="@section"/>
@@ -2181,9 +2453,41 @@
     <xsl:param name="src" as="xs:string"/>
     <xsl:sequence select="replace($src, '^.*?examples/', '/examples/')"/>
   </xsl:function>
+  <xsl:function name="f:docs-nav-groups" as="element(s:group)*">
+    <xsl:sequence select="$site/s:nav/s:group[@label = ('Docs', 'Guides', 'CLI', 'Reference', 'Compare')]"/>
+  </xsl:function>
+  <xsl:function name="f:docs-page-ids" as="xs:string*">
+    <xsl:sequence select="distinct-values(f:docs-nav-groups()//s:link/@to ! string())"/>
+  </xsl:function>
+  <xsl:function name="f:is-docs-page" as="xs:boolean">
+    <xsl:param name="page" as="element(s:page)"/>
+    <xsl:sequence select="$page/@id = f:docs-page-ids() and empty($page/s:command-nav) and empty($page/s:app)"/>
+  </xsl:function>
+  <xsl:function name="f:docs-preview-path" as="xs:string">
+    <xsl:param name="page" as="element(s:page)"/>
+    <xsl:param name="base" as="xs:string"/>
+    <xsl:variable name="clean-base" select="replace($base, '/+$', '')"/>
+    <xsl:variable name="entry-id" select="string(($site/s:nav/s:group[@label = 'Docs']/s:link[1]/@to)[1])"/>
+    <xsl:variable name="path" select="string($page/@path)"/>
+    <xsl:sequence select="if ($page/@id = $entry-id) then $clean-base || '/' else if (starts-with($path, '/docs/')) then $clean-base || '/' || substring-after($path, '/docs/') else $clean-base || $path"/>
+  </xsl:function>
   <xsl:function name="f:href" as="xs:string">
     <xsl:param name="link" as="element()"/>
-    <xsl:sequence select="if ($link/@href) then string($link/@href)                           else $pages[@id = $link/@to]/@path || (if ($link/@section) then '#' || $link/@section else '')"/>
+    <xsl:sequence select="f:href($link, '')"/>
+  </xsl:function>
+  <xsl:function name="f:href" as="xs:string">
+    <xsl:param name="link" as="element()"/>
+    <xsl:param name="docs-base" as="xs:string"/>
+    <xsl:choose>
+      <xsl:when test="$link/@href">
+        <xsl:sequence select="string($link/@href)"/>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:variable name="target" select="$pages[@id = $link/@to][1]"/>
+        <xsl:variable name="base-path" select="if ($docs-base != '' and exists($target) and $target/@id = f:docs-page-ids()) then f:docs-preview-path($target, $docs-base) else string($target/@path)"/>
+        <xsl:sequence select="$base-path || (if ($link/@section) then '#' || $link/@section else '')"/>
+      </xsl:otherwise>
+    </xsl:choose>
   </xsl:function>
   <!-- A code block's text: the file `src` names, or its own text with the
        blank first and last lines and the common indentation removed. -->

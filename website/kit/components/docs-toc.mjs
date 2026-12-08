@@ -1,4 +1,4 @@
-// Active-heading scroll-spy for the tripartite docs "On this page" rail.
+// Active-heading scroll-spy for the kit's tripartite docs "On this page" rail.
 const tocNavs = [...document.querySelectorAll('.docs-toc__nav')];
 if (tocNavs.length > 0) {
   const linkMap = new Map();
@@ -14,7 +14,7 @@ if (tocNavs.length > 0) {
     }
   }
 
-  const sections = [...linkMap.keys()]
+  const targets = [...linkMap.keys()]
     .map((id) => document.getElementById(id))
     .filter(Boolean);
 
@@ -32,18 +32,18 @@ if (tocNavs.length > 0) {
   };
 
   const updateFromScroll = () => {
-    if (sections.length === 0) return;
+    if (targets.length === 0) return;
     const atBottom =
       window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24;
     if (atBottom) {
-      setActive(sections[sections.length - 1].id);
+      setActive(targets[targets.length - 1].id);
       return;
     }
     const threshold = 180;
-    let chosen = sections[0].id;
-    for (const sec of sections) {
-      if (sec.getBoundingClientRect().top <= threshold) {
-        chosen = sec.id;
+    let chosen = targets[0].id;
+    for (const el of targets) {
+      if (el.getBoundingClientRect().top <= threshold) {
+        chosen = el.id;
       } else {
         break;
       }

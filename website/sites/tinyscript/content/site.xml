@@ -183,7 +183,6 @@
   <pages>
     <page src="pages/home.xml"/>
     <page src="pages/preview-home.xml"/>
-    <page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/preview-docs.xml"/>
     <page src="pages/why.xml"/>
     <page src="pages/compare-djs.xml"/>
     <page src="pages/compare-psychoscript.xml"/>

@@ -98,7 +98,7 @@ module Kit
 
         failures << "#{html.relative_path_from(out)}: names no Markdown alternate" unless pages[html].include?(%(type="text/markdown" href="/#{name}"))
         path = "/#{name}".sub(%r{(?<=/)index\.md\z|\.md\z}, '')
-        preview = preview_paths.include?(path)
+        preview = preview_paths.include?(path) || path.start_with?('/preview/')
         noindex = pages[html].include?('<meta name="robots" content="noindex"')
         failures << "#{name}: robots noindex must match the preview flag" if preview != noindex
         count = llms.scan("](#{origin}/#{name})").size
