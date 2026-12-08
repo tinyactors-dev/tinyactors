@@ -949,6 +949,43 @@ static size_t ta_linked_utf8_bound(ta_bytes units)
     return bytes;
 }
 
+/* A dynamic function's parameters (UTF-8) with each SingleLineHTMLCloseComment (Annex B.1.1: -->
+ * after a line terminator, white space and comments) made a line comment of the same length, //>:
+ * the grammar reads --> only where a statement may begin. Strings, templates and comments are
+ * skipped, so no --> of theirs changes. */
+static void ta_linked_close_comments(ta_buffer *text)
+{
+    uint8_t *data = text->data;
+    size_t length = text->length;
+    bool line_start = false;
+    for (size_t at = 0; at < length;) {
+        uint8_t byte = data[at];
+        bool separator = byte == 0xE2 && at + 2 < length && data[at + 1] == 0x80 && (data[at + 2] == 0xA8 || data[at + 2] == 0xA9);
+        if (byte == '\n' || byte == '\r' || separator) {
+            line_start = true;
+            at += separator ? 3 : 1;
+        } else if (byte == ' ' || byte == '\t' || byte == '\v' || byte == '\f') ++at;
+        else if (line_start && byte == '-' && at + 2 < length && data[at + 1] == '-' && data[at + 2] == '>') {
+            data[at] = data[at + 1] = '/';
+            line_start = false;
+        } else if (byte == '/' && at + 1 < length && data[at + 1] == '/') {
+            while (at < length && data[at] != '\n' && data[at] != '\r') ++at;
+        } else if (byte == '/' && at + 1 < length && data[at + 1] == '*') {
+            for (at += 2; at < length && !(data[at] == '*' && at + 1 < length && data[at + 1] == '/'); ++at)
+                if (data[at] == '\n' || data[at] == '\r') line_start = true;
+            at += 2;
+        } else if (byte == '"' || byte == '\'' || byte == '`') {
+            for (++at; at < length && data[at] != byte; ++at)
+                if (data[at] == '\\') ++at;
+            ++at;
+            line_start = false;
+        } else {
+            ++at;
+            line_start = false;
+        }
+    }
+}
+
 static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_linked_source *source)
 {
     ta_linked_cache *cache = state->linked;
@@ -1052,6 +1089,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             wrapped.parameters_open = (uint32_t)text.length - 1;
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->parameters, &part) == TA_TINYSCRIPT_OK;
+            if (encoded) ta_linked_close_comments(&part);
             text.length += part.length;
             wrapped.parameters_close = (uint32_t)text.length + 1;
             wrapped.body_open = (uint32_t)text.length + 3;

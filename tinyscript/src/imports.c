@@ -1737,6 +1737,10 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
      * a type that differs. */
     ta_module_request request = {.offset = place.offset};
     if (count > 1) ta_literal_import_type(reader, &arguments, &request);
+    /* Options the compilation cannot read, of a .json source: only type "json" loads it, which the
+     * helper checks when the import() runs. */
+    if (count > 1 && !request.typed && ta_json_name(reader->compilation->sources[source].name))
+        request.type = ta_text("json"), request.typed = true;
     source = ta_requested_module(reader, source, &request);
     if (source == UINT32_MAX || !ta_import_helper(reader)) return false;
     uint32_t namespace = ta_namespace_module(reader, source);
