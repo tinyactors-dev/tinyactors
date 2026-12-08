@@ -87,8 +87,8 @@ typedef struct { unsigned mode; ta_binary64 receiver; } ta_elements_on;
 
 /* Whether a step of the method can meet a getter: a length getter, or an index accessor on the
  * receiver or its chain (push reads only its chain's: the indices it writes are past the
- * receiver's). Looked for only once the program has defined an accessor. An object that inherits
- * from a Proxy stays the native's, which refuses it. */
+ * receiver's). Looked for only once the program has defined an accessor, as a Proxy made a
+ * prototype marks one: an object that inherits from a Proxy reads it by its traps, here too. */
 static bool ta_elements_accessors(ta_tinyscript_executor *state, ta_elements_on on, bool *guest)
 {
     ta_binary64 receiver = on.receiver;
@@ -100,8 +100,7 @@ static bool ta_elements_accessors(ta_tinyscript_executor *state, ta_elements_on 
         return false;
     ta_elements_chain chain;
     if (!ta_elements_chain_of(state, ta_parent_ref(state, receiver), &chain)) return false;
-    if (chain.proxy) return true;
-    *guest = own || chain.accessor;
+    *guest = own || chain.accessor || chain.proxy;
     if (*guest || kind == TA_ARRAY) return true;
     ta_key length = ta_fixed_key(TA_FIELD_LENGTH);
     uint64_t raw = ta_tag_prefix(TA_VOID);
@@ -149,8 +148,13 @@ static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_m
     ta_binary64 receiver = call->frame[0];
     uint8_t kind = ta_tag_kind(receiver.bits);
     *guest = ta_proxy_object(state, receiver) != NULL;
-    /* pop replays a getter it meets in its native (ta_list_read): only a Proxy runs here. */
-    if (*guest || mode == TA_ELEMENTS_POP || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
+    if (*guest || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
+    if (mode == TA_ELEMENTS_POP) { /* pop replays a getter it meets in its native (ta_list_read): a Proxy runs here. */
+        ta_elements_chain chain;
+        if (!ta_elements_chain_of(state, ta_parent_ref(state, receiver), &chain)) return false;
+        *guest = chain.proxy;
+        return true;
+    }
     /* fill of a typed array with an object: each Set converts it, which may be guest code. */
     *guest = mode == TA_ELEMENTS_FILL && call->count && ta_object_type(ta_tag_kind(call->frame[2].bits)) && ta_elements_typed(state, receiver);
     if (*guest) return true;
@@ -230,8 +234,9 @@ static bool ta_species_guest_value(ta_tinyscript_executor *state, uint64_t raw)
 static bool ta_species_guest_read(ta_tinyscript_executor *state, ta_binary64 item, bool concat)
 {
     uint8_t kind = ta_tag_kind(item.bits);
-    if (!ta_object_type(kind) || ta_callable(item)) return false;
-    if (ta_proxy_object(state, item)) return true;
+    if (!ta_object_type(kind)) return false;
+    if (ta_proxy_object(state, item)) return true; /* A callable one too: its length is read by its traps. */
+    if (ta_callable(item)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
     if (kind != TA_ARRAY) {
         ta_key length = ta_fixed_key(TA_FIELD_LENGTH);

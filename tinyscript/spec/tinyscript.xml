@@ -1299,7 +1299,7 @@
     <entry id="85" name="STATIC_OBJECT_HASOWN" restartable="true" proxy="own"/>
     <entry id="86" name="STATIC_STRING_FROMCHARCODE"/>
     <entry id="87" name="STATIC_STRING_FROMCODEPOINT"/>
-    <entry id="88" name="STATIC_ARRAY_OF"/>
+    <entry id="88" name="STATIC_ARRAY_OF" proxy="keep"/>
     <entry id="89" name="STATIC_ARRAY_ISARRAY"/>
     <entry id="90" name="PROTO_NUMBER_TOFIXED"/>
     <entry id="91" name="PROTO_NUMBER_TOPRECISION"/>

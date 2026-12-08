@@ -1521,4 +1521,24 @@ bound chargeCard 2
 order withdrawn
 </stdout></command>
   </case>
+  <case id="builtins-meet-proxies">
+    <description>Built-ins given a Proxy, or an object inheriting from one, run its traps or throw a catchable error as Node does: join, pop, spread and conversions of an inheriting object; a Proxy of a Date converted or stringified (TypeError from the brand check); a Proxy of a typed array's tag; callable Proxies in concat and slice; Array.of, Map, Set and JSON.parse given a Proxy, revoked or not.</description>
+    <file name="main.js"><![CDATA[const order = Object.create(new Proxy(["sku-1", "sku-2"], {}));
+const placed = new Proxy(new Date(0), {});
+const totals = new Proxy(new Int32Array([5]), {});
+const check = (f) => { try { return f(); } catch (e) { return e.name; } };
+console.log(Array.prototype.join.call(order, "+"), Array.prototype.pop.call(Object.create(new Proxy({}, {}))), +Object.create(new Proxy({}, {})), `${order}`, [...order].length);
+console.log(check(() => String(placed)), check(() => +placed), check(() => JSON.stringify(placed)), Object.prototype.toString.call(totals));
+console.log(JSON.stringify([0].concat(new Proxy(function () {}, {}))), Array.prototype.slice.call(new Proxy(function (a, b) {}, {}), 1).length);
+console.log(Array.of(new Proxy({}, {})).length, check(() => new Map(new Proxy({}, {}))), check(() => new Set(order).size), check(() => JSON.parse(new Proxy({}, {}))));
+const revoked = Proxy.revocable({}, {}); revoked.revoke();
+console.log(check(() => new Set(revoked.proxy)), check(() => JSON.parse(revoked.proxy)), check(() => String(Object.create(new Proxy(function () {}, {})))));
+]]></file>
+    <command args="run main.js"><stdout>sku-1+sku-2 undefined NaN sku-1,sku-2 2
+TypeError TypeError TypeError [object Object]
+[0,null] 1
+1 TypeError 2 SyntaxError
+TypeError TypeError TypeError
+</stdout></command>
+  </case>
 </cases>

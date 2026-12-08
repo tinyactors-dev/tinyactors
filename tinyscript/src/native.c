@@ -636,6 +636,10 @@ static bool ta_native_converts_proxy(const ta_tinyscript_executor *state, const 
         /* new URL(url, base) converts both to strings; a NumberFormat's bound format, its value to a number. */
         case TA_NATIVE_GLOBAL_URL: case TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT:
             break;
+        /* JSON.parse converts its text; a reviver it calls is another matter (builtins/json.ts). */
+        case TA_NATIVE_STATIC_JSON_PARSE:
+            if (invocation->args.count > 1 && ta_proxy_reached(state, invocation->args.values[1])) return false;
+            break;
         default: return false;
     }
     if (ta_proxy_reached(state, invocation->receiver)) return false;
@@ -766,9 +770,14 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(value.bits) == TA_ARRAY));
     }
-    /* Function.prototype.toString of a proxy that is not callable throws before it reads anything (20.2.3.5 step 4). */
-    if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && receiver && !ta_callable(invocation->receiver))
+    /* %TypedArray%.prototype[@@toStringTag] reads only its this value's slot: a Proxy has none (undefined). */
+    if (id == TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG && !construct)
+        return receiver ? ta_push_slot(state, ta_pack_value(TA_VOID, 0)) : ta_invoke_native(state, invocation);
+    /* Function.prototype.toString of a this value that is not callable throws before it reads anything (20.2.3.5 step 4). */
+    if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && !construct && !ta_callable(invocation->receiver))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Function.toString requires a callable");
+    /* A function's text reads nothing of a Proxy on its chain. */
+    if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && !construct && !receiver) return ta_invoke_native(state, invocation);
     if (!construct && ta_slot_native(id)) { /* Its this value's slot is checked first, without a trap. */
         if (receiver) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy has none of the built-in's internal slots");
         bool reached = false; /* A proxy only on the receiver's chain: the native reads its own slots. */
@@ -794,7 +803,8 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     own = own || (!construct && !receiver && id == TA_NATIVE_STATIC_REFLECT_SET && args.count > 3 &&
         !ta_proxy_reached(state, args.values[0]) && !ta_proxy_reached(state, args.values[1]) && !ta_proxy_reached(state, args.values[2]));
     keeper = own || (keeper && !ta_proxy_reached(state, invocation->receiver)); /* A keeper reads its receiver's chain. */
-    if (receiver ? !iterator : !keeper) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
+    /* An array iterator of an object that only inherits from a Proxy keeps it too: its steps read it by Get. */
+    if (receiver ? !iterator : !(keeper || iterator)) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }
 
@@ -836,6 +846,8 @@ static const struct { uint16_t native, builtin; uint8_t shape; } ta_builtin_rout
     {TA_NATIVE_SET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_SET, TA_ROUTE_RECEIVER},
     {TA_NATIVE_PROTO_FUNCTION_HASINSTANCE, TA_BUILTIN_BC_OBJ_HAS_INSTANCE, TA_ROUTE_RECEIVER},
     {TA_NATIVE_ERROR_TOSTRING, TA_BUILTIN_BC_OBJ_ERROR_TO_STRING, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_PROTO_DATE_TOPRIMITIVE, TA_BUILTIN_BC_OBJ_DATE_TO_PRIMITIVE, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_PROTO_DATE_TOJSON, TA_BUILTIN_BC_OBJ_DATE_TO_JSON, TA_ROUTE_RECEIVER},
     {TA_NATIVE_STATIC_OBJECT_FROMENTRIES, TA_BUILTIN_BC_ITER_FROM_ENTRIES, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DELETE_PROPERTY, TA_ROUTE_ARGUMENTS},
@@ -2304,13 +2316,14 @@ invoke:;
         if (row >= 0 && !(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_bound_at(state, frame[0])))
             return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     }
+    /* Object.prototype.valueOf is ToObject(this), which reads nothing of a Proxy, on it or on its chain: it answers it. */
+    if (__builtin_expect(state->hot.has_proxies, 0) && !construct && id == TA_NATIVE_VALUEOF && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        ta_object_type(ta_tag_kind(frame[0].bits))) {
+        ta_binary64 object = frame[0];
+        state->hot.value_count = base;
+        return ta_push_slot(state, object) && (!truth_result || ta_boolean_result(state));
+    }
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[0])) {
-        /* Object.prototype.valueOf is ToObject(this), which reads nothing of a Proxy: it answers it. */
-        if (id == TA_NATIVE_VALUEOF) {
-            ta_binary64 proxy = frame[0];
-            state->hot.value_count = base;
-            return ta_push_slot(state, proxy) && (!truth_result || ta_boolean_result(state));
-        }
         /* Function.prototype.bind of a callable Proxy reads its prototype, length and name by its traps (p6rBind). */
         if (id == TA_NATIVE_PROTO_FUNCTION_BIND && ta_callable(frame[0])) {
             return ta_bind_start(state, &(ta_bind_request){frame[0], args, base, truth_result});
@@ -2332,6 +2345,8 @@ invoke:;
         !(id == TA_NATIVE_PROTO_TYPEDARRAY_SET && !construct && count && ta_proxy_object(state, args.values[0]) &&
           !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
+        /* A collection made from a Proxy, or from an object that inherits from one, iterates it in collFill. */
+        !(construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET) &&
         !ta_native_converts_proxy(state, &(ta_native_invocation){construct ? ta_pack_value(TA_VOID, 0) : frame[0], frame[1], args}) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         /* A Web native given a Proxy: its arguments converted by their traps in bytecode, then the
@@ -2477,7 +2492,7 @@ invoke:;
         }
         ta_collection_source probe = {source, map, false};
         if (collects && !ta_collection_getters(state, &probe)) return false;
-        if (collects && (probe.guest || ta_collection_iterates(state, &construction))) {
+        if (collects && (probe.guest || ta_proxy_reached(state, source) || ta_collection_iterates(state, &construction))) {
             if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;
             ta_binary64 collection = ta_pop_slot(state);
             state->hot.value_count = base;

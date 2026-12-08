@@ -55,6 +55,11 @@ function objToPrimitive(input: unknown, hint: unknown): unknown {
         if (objIsObject(result)) type_error("Cannot convert object to primitive value");
         return result;
     }
+    return objOrdinaryToPrimitive(input, hint);
+}
+
+// OrdinaryToPrimitive(O, hint) (7.1.1.1): toString first for the string hint, else valueOf first.
+function objOrdinaryToPrimitive(input: unknown, hint: unknown): unknown {
     const first = hint === "string" ? "toString" : "valueOf", second = hint === "string" ? "valueOf" : "toString";
     const method = (input as any)[first];
     if (typeof method === "function") {
@@ -686,6 +691,23 @@ export function objReflectSetPrototypeOf(target: unknown, prototype: unknown): u
 // its traps run here as guest code, and the replay driver logs the result in the native's journal.
 export function p6rToPrimitive(input: unknown, hint: unknown): unknown {
     return objToPrimitive(input, hint);
+}
+
+// Date.prototype[@@toPrimitive](hint) (21.4.4.45) and Date.prototype.toJSON(key) (21.4.4.37) of a this
+// value that is a Proxy or inherits from one: generic methods, whose Gets run its traps here.
+export function objDateToPrimitive(receiver: unknown, hint: unknown): unknown {
+    if (!objIsObject(receiver)) type_error("Date.prototype[Symbol.toPrimitive] called on a non-object");
+    if (hint !== "string" && hint !== "default" && hint !== "number") type_error("Invalid hint");
+    return objOrdinaryToPrimitive(receiver, hint === "number" ? "number" : "string");
+}
+
+export function objDateToJSON(receiver: unknown, key: unknown): unknown {
+    const object = receiver as any; // Routed here only for an object (ta_builtin_routes).
+    const value = objToPrimitive(object, "number");
+    if (typeof value === "number" && (value !== value || value === 1 / 0 || value === -1 / 0)) return null;
+    const method = object.toISOString;
+    requireCallable(method);
+    return invokeCallback(object, method);
 }
 
 // ClassDefinitionEvaluation's Get(superclass, "prototype") (15.7.14 step 8.d) when it runs guest code
