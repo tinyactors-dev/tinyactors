@@ -979,10 +979,9 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     } else {
         written = written && ta_ir_emit(&lowering->ir, body, root);
     }
-    written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
+    written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (written && !script && body->bc_series) (void)ta_ir_emit_bc(&lowering->ir, body, root);
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK; /* A workspace too small for its register code. */
-    lowering->image_full = body->writer.failed;
     body->place = saved;
     ta_ir_end(&lowering->ir);
     if (arena->capacity == bottom || arena->capacity == lowering->grown_low) arena->capacity = top;
@@ -1038,7 +1037,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &program);
-        if (lowering.image_full) { /* The image's buffer ran out: a LIMIT, which compiler.c names, as for a function. */
+        if (body->program->output_full) { /* The code ran out of room: a LIMIT, which compiler.c names, as for a function. */
             compilation->status = TA_TINYSCRIPT_LIMIT;
             return false;
         }
@@ -1226,7 +1225,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
             ta_write_byte(&body->writer, TA_OP_END);
             (void)ta_bc_series_close(body);
-            return !body->writer.failed;
+            return ta_body_written(body);
         }
         if (async) {
             ta_function *fn = body->function;
@@ -1337,7 +1336,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     if (!ta_start_write(&tree, root)) return false;
     ta_write_byte(&body->writer, TA_OP_END);
     (void)ta_bc_series_close(body);
-    return !body->writer.failed;
+    return ta_body_written(body);
 }
 
 /* A definition as a value: its one closure (ta_tree_function_value's). */

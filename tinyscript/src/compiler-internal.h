@@ -314,6 +314,9 @@ typedef struct {
     const ta_image_layout *layouts, *layout_buckets[64];
     ta_buffer data;
     ta_buffer code;
+    /* A write into code or data found no room: a LIMIT then names the image's buffer when it bounded
+     * them (ta_compile_module), else the workspace. */
+    bool output_full;
 } ta_program;
 
 typedef struct {
@@ -582,9 +585,14 @@ void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
 void ta_call_definition(ta_body *body, uint32_t function);
 /* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
-void ta_definition_call(ta_body *body, uint32_t function);
-/* The instruction emitted next is a throw site, at byte offset of the body's source. */
-void ta_mark_token(ta_body *body, uint32_t offset);
+/* False when the workspace has no room for the call site: the body's writer is left as it was. */
+bool ta_definition_call(ta_body *body, uint32_t function);
+/* The instruction emitted next is a throw site, at byte offset of the body's source. False when the
+ * workspace has no room for the site. */
+bool ta_mark_token(ta_body *body, uint32_t offset);
+/* Whether the body's code is all written. Only a write that found the code full fails its writer;
+ * the program remembers it (output_full). */
+bool ta_body_written(ta_body *body);
 void ta_load(ta_writer *writer, uint8_t opcode);
 void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);

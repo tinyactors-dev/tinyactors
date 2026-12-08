@@ -215,6 +215,7 @@ static bool ta_collect_pattern(ta_emitter at, ta_literal literal)
     for (unsigned i = 0; i < sizeof fields / sizeof fields[0]; ++i)
         for (unsigned shift = 0; shift < 32; shift += 8)
             ta_write_byte(&writer, (uint8_t)(fields[i] >> shift));
+    if (writer.failed) body->program->output_full = true;
     return !writer.failed && data->length <= TA_INPUT_ADDRESS;
 }
 

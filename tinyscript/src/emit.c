@@ -743,14 +743,14 @@ static void ta_module_texts(ta_writer *module, ta_writer *body, const ta_image *
     ta_section(module, 0, body);
 }
 
-bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
+ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     /* A wasm-host module's shares: the globals' functions' scratch, and its shadow stack pass. */
     size_t available = (arena->capacity - arena->used) / (1u + (image->debug ? 1u : 0u) + (ta_host_abi(image) ? 2u : 0u));
     size_t capacity = available < output->capacity ? available : output->capacity;
     uint8_t *storage = ta_allocate(arena, capacity, 1);
-    if (storage == NULL) return false;
+    if (storage == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_buffer section = {storage, capacity, 0};
     ta_writer body = {&section, false};
     ta_writer module = {output, false};
@@ -851,7 +851,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_shadow_plan shadow = {.module = {.image = image, .call_type = ta_shadow_call_type, .indirect_type = ta_shadow_indirect_type},
                              .types = &types};
     shadow.module.context = &shadow;
-    if (ta_host_abi(image) && !ta_shadow_plan_open(&shadow, arena)) return false;
+    if (ta_host_abi(image) && !ta_shadow_plan_open(&shadow, arena)) return TA_EMIT_WORKSPACE_EXHAUSTED;
     if (image->import_count != 0 || ta_host_abi(image)) {
         ta_imports(&body, image, &types);
         ta_section(&module, 2, &body);
@@ -939,7 +939,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     if (ta_host_abi(image)) {
         /* The globals' functions are written in the arena's other half, beside the code section. */
         uint8_t *globals = ta_allocate(arena, capacity, 1);
-        if (globals == NULL) return false;
+        if (globals == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
         ta_buffer scratch = {globals, capacity, 0};
         ta_bodies(&body, image, (ta_body_parts){&scratch, ta_interpreted_types(image, &types), &shadow, arena});
     } else {
@@ -1017,10 +1017,13 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_module_texts(&module, &body, image);
     if (image->debug) {
         uint8_t *names = ta_allocate(arena, capacity, 1);
-        if (names == NULL) return false;
+        if (names == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
         ta_buffer scratch = {names, capacity, 0};
         ta_names(&body, image, &scratch);
         ta_section(&module, 0, &body);
     }
-    return !module.failed;
+    if (!module.failed) return TA_EMITTED;
+    /* A section that outgrew its room ran out of the workspace when the workspace, not the image's
+     * buffer, bounded that room. */
+    return body.failed && capacity < output->capacity ? TA_EMIT_WORKSPACE_EXHAUSTED : TA_EMIT_IMAGE_FULL;
 }

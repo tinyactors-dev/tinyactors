@@ -814,7 +814,10 @@ void ta_scanner_stop_growing(ta_tinyscript_compiler *scanner);
  * parser of it is alive. */
 bool ta_scanner_reset(ta_tinyscript_compiler *scanner);
 bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request);
-bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
+/* What ta_emit did: wrote the image, or wrote none because the image's buffer or the workspace ran
+ * out first. */
+typedef enum { TA_EMITTED, TA_EMIT_IMAGE_FULL, TA_EMIT_WORKSPACE_EXHAUSTED } ta_emit_outcome;
+ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena);
 
 typedef struct {
     uint32_t classes, transitions, accepting, width;

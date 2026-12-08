@@ -1278,10 +1278,9 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     body->function->bc_only = false;
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK && ta_ir_emit_code(&lowering->ir, body, root);
     if (written) ta_write_byte(&body->writer, TA_OP_END);
-    written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
+    written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (!written) body->function->inline_nodes = NULL;
     body->place = saved;
-    lowering->image_full = body->writer.failed;
     ta_ir_end(&lowering->ir);
     /* The stacks went first at the top; given back when nothing but the walk's values took it since. */
     if (arena->capacity == bottom || arena->capacity == lowering->grown_low) arena->capacity = top;
@@ -1303,7 +1302,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
         if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
         ta_write_byte(&body->writer, TA_OP_END);
-        return !body->writer.failed;
+        return ta_body_written(body);
     }
     /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). Its generic
      * entry is only the code slot of a direct eval's environment closure there, never called. */
@@ -1313,7 +1312,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
         if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
         ta_write_byte(&body->writer, TA_OP_END);
-        return !body->writer.failed;
+        return ta_body_written(body);
     }
     const ta_source_facts *facts = reader->source;
     if (facts->tree_facts == NULL || !ta_tree_hold(unit, source->source))
@@ -1375,7 +1374,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &declaration);
-        if (lowering.image_full) { /* The image's buffer ran out: a LIMIT too, which compiler.c names. */
+        if (body->program->output_full) { /* The code ran out of room: a LIMIT too, which compiler.c names. */
             compilation->status = TA_TINYSCRIPT_LIMIT;
             return false;
         }

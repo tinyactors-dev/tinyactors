@@ -345,7 +345,7 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, body, root);
     (void)ta_ir_emit_bc(ir, body, written ? root : 0);
     ta_ir_end(ir);
-    return written && !body->writer.failed;
+    return ta_body_written(body) && written;
 }
 
 
@@ -446,7 +446,7 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     ta_ir_end(ir);
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
-    return emitted && !body.writer.failed;
+    return ta_body_written(&body) && emitted;
 }
 
 /* ToPrimitive for the native intrinsics that convert their arguments: the coercion driver (in the
@@ -590,5 +590,5 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
                 .width = program->arity + 3u, .arity = program->arity, .window = program->arity + 1u, .count = program->arity + 2u, .table = table}))
             return false;
     }
-    return !body.writer.failed;
+    return ta_body_written(&body);
 }

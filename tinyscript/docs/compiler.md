@@ -999,9 +999,7 @@ TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
    widen the native interpreter's speed lead without adding any JIT.
 2. **Typehint-driven specialization with guarded unboxing.** Today object
    shapes predict only slot ordinals (dropping primitive field types),
-   `TA_INTRINSIC_SHAPE_READ` is omitted from `wasm.c`'s register-block
-   table (so adding an object type annotation kicks property reads out of
-   register blocks), shapes stop at call/return/index boundaries, and local
+   shapes stop at call/return/index boundaries, and local
    primitive annotations are erased. Extending shapes to carry predicted
    field value types (`number`, `boolean`, `string`, nested shape),
    propagating shapes and scalar hints through function summaries, return

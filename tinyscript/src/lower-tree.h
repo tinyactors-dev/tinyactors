@@ -206,7 +206,6 @@ struct ta_tree_lowering {
     uint32_t definite_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
-    bool image_full; /* The last attempt's code found its writer full: a LIMIT (ta_tree_function). */
     ta_tree_slots spare; /* Frame slots no pattern, scope or statement uses any more (ta_tree_slot). */
     /* The frame slots every spread of an iterable of the function shares for the iterator protocol
      * (ta_tree_spread): that code runs no expression of the frame, so two never overlap. */

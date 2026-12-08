@@ -244,7 +244,8 @@ static uint64_t ta_ir_operand_value(const ta_ir_node *node, uint8_t operand)
     }
 }
 
-/* One step of a node's bytes; false when the node is wrong (a label it is not inside). */
+/* One step of a node's bytes; false when the node is wrong (a label it is not inside), or when the
+ * workspace has no room for a call or throw site (exhausted: a LIMIT, not a full image). */
 static bool ta_ir_write_step(ta_ir *ir, ta_body *body, uint32_t at)
 {
     const ta_ir_node *node = &ir->nodes[at];
@@ -261,9 +262,11 @@ static bool ta_ir_write_step(ta_ir *ir, ta_body *body, uint32_t at)
         case TA_IR_STEP_DOUBLE: ta_write_double(writer, ((ta_binary64){.bits = value}).number); return true;
         case TA_IR_STEP_BYTE: ta_write_byte(writer, step->argument); return true;
         case TA_IR_STEP_CALL_INTRINSIC: ta_intrinsic_call(body, node->index); return true;
-        case TA_IR_STEP_CALL_DEFINITION: ta_definition_call(body, node->index); return true;
+        case TA_IR_STEP_CALL_DEFINITION:
+            if (!ta_definition_call(body, node->index)) return ir->exhausted = true, false;
+            return true;
         case TA_IR_STEP_MARK:
-            if (node->site != 0) ta_mark_token(body, node->site - 1u);
+            if (node->site != 0 && !ta_mark_token(body, node->site - 1u)) return ir->exhausted = true, false;
             return true;
         case TA_IR_STEP_DEPTH: {
             uint32_t depth = ta_ir_depth(ir, at, (uint32_t)value);
@@ -291,7 +294,10 @@ bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
         for (uint32_t step = 0; step < kind->step_count; ++step) {
             uint8_t action = ta_ir_steps[kind->first_step + step].action;
             if (action == TA_IR_STEP_CALL_INTRINSIC) ta_intrinsic_call(body, node->index);
-            else if (action == TA_IR_STEP_CALL_DEFINITION) ta_definition_call(body, node->index);
+            else if (action == TA_IR_STEP_CALL_DEFINITION && !ta_definition_call(body, node->index)) {
+                body->calls_only = false;
+                return ir->failed = ir->exhausted = true, false;
+            }
         }
         if (node->first != 0) {
             at = node->first;

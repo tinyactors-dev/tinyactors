@@ -191,9 +191,12 @@ static int small_image_module(regions memory)
  * failed. The grammar takes no room (the generated parser reads its static tables in place): 16 KiB's
  * half for the parser is too small for the parse itself, 32 KiB is enough. */
 /* A compile whose workspace runs out while a function is lowered is a LIMIT, which a caller meets
- * with a larger workspace, never a refusal ("not lowered yet"): every size from too small to enough. */
+ * with a larger workspace, never a refusal ("not lowered yet"), nor one that blames the image's
+ * buffer, far larger than the image (once the workspace is big enough for that buffer to bound the
+ * code and data, the image was blamed): every size from too small to enough. */
 static int lowering_workspace(regions memory)
 {
+    static const char full[] = "the image exceeds its output buffer";
     static const uint8_t filename[] = "queue.js";
     char source[4096];
     size_t length = (size_t)snprintf(source, sizeof source, "export function drain(queue, events) {\n  const done = [];\n");
@@ -207,7 +210,9 @@ static int lowering_workspace(regions memory)
         ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
         ta_tinyscript_status status = ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
             .workspace = {memory.compilation, size, 0}}, &compiled);
-        if (!check(status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_LIMIT, "a lowering short of workspace is LIMIT, not a refusal"))
+        if (!check(status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_LIMIT, "a lowering short of workspace is LIMIT, not a refusal") ||
+            !check(status == TA_TINYSCRIPT_OK || (compiled.diagnostic.message && strcmp(compiled.diagnostic.message, full) != 0),
+                "a lowering short of workspace names the workspace, not the image's buffer"))
             return 0;
         compiled_once = compiled_once || status == TA_TINYSCRIPT_OK;
     }

@@ -288,7 +288,7 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
             ta_body body = {.function = function, .owner = entry->index, .program = program, .library = program->builtins, .writer = {&program->code, false}};
             size_t start = program->code.length;
             if (function->generator && function->result_type == TA_VOID) {
-                /* A host generator's return at a yield completes with the number it resumed with. */
+                /* A host generator's return at a yield completes with the value a RETURN resume sends, of any type. */
                 function->result_type = TA_DYNAMIC;
                 function->infer_result = false;
             }
@@ -320,7 +320,7 @@ bool ta_start_write(ta_start_tree *tree, uint32_t root)
     bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, tree->body, root);
     (void)ta_ir_emit_bc(ir, tree->body, written ? root : 0);
     ta_ir_end(ir);
-    return written && !tree->body->writer.failed;
+    return ta_body_written(tree->body) && written;
 }
 
 static uint32_t ta_start_undefined(ta_ir *ir)
@@ -539,7 +539,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
     (void)ta_bc_series_close(&body);
-    return !body.writer.failed;
+    return ta_body_written(&body);
 }
 
 static bool ta_valid_layout_name(ta_bytes name)
@@ -830,6 +830,9 @@ static ta_tinyscript_status ta_invalid_request(ta_tinyscript_compile_result *res
     return TA_TINYSCRIPT_INVALID;
 }
 
+/* The LIMIT a host meets with a larger image buffer, not a larger workspace. */
+static const char ta_image_full[] = "the image exceeds its output buffer";
+
 static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta_program **made, ta_tree_trees *trees)
 {
     ta_tinyscript_compiler *compiler = compile->compiler;
@@ -995,11 +998,12 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
             request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
-    if (!ta_emit(&image, &result->image, &compilation.arena)) {
-        result->image.length = 0;
-        return TA_TINYSCRIPT_LIMIT;
-    }
-    return TA_TINYSCRIPT_OK;
+    ta_emit_outcome emitted = ta_emit(&image, &result->image, &compilation.arena);
+    if (emitted == TA_EMITTED) return TA_TINYSCRIPT_OK;
+    result->image.length = 0;
+    if (emitted == TA_EMIT_IMAGE_FULL)
+        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){ta_image_full, request->entry_source, 0, {0}});
+    return TA_TINYSCRIPT_LIMIT;
 }
 
 
@@ -1019,11 +1023,11 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     ta_program *program = NULL;
     ta_tinyscript_status status = ta_compile_program(compile, &program);
     ta_tinyscript_diagnostic *diagnostic = &compile->result->diagnostic;
-    /* A limit names what ran out (d-no-arbitrary-limits): the image's buffer when it bounded the
-     * code and data the program is written into, else the compilation's workspace. */
+    /* A limit names what ran out (d-no-arbitrary-limits): the image's buffer when a write into the
+     * code or data found them full and that buffer bounded them, else the compilation's workspace. */
     if (status == TA_TINYSCRIPT_LIMIT && diagnostic->message == NULL) {
-        bool image = program != NULL && program->code.data != NULL && program->code.capacity == compile->result->image.capacity;
-        *diagnostic = (ta_tinyscript_diagnostic){image ? "the image exceeds its output buffer" : "compilation workspace exhausted",
+        bool image = program != NULL && program->output_full && program->code.capacity == compile->result->image.capacity;
+        *diagnostic = (ta_tinyscript_diagnostic){image ? ta_image_full : "compilation workspace exhausted",
             compile->request->entry_source, 0, {0}};
     }
     if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&

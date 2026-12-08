@@ -15,23 +15,27 @@ void ta_integer(ta_writer *writer, uint32_t number)
 
 /* The instruction emitted next is a throw site, at byte offset of the body's source. A site at the
  * same byte as the one before says nothing new and is not kept. */
-void ta_mark_token(ta_body *body, uint32_t offset)
+bool ta_mark_token(ta_body *body, uint32_t offset)
 {
     const ta_place *place = body->place;
-    if (place == NULL || body->library || body->writer.failed) return;
+    if (place == NULL || body->library || body->writer.failed) return true;
     ta_program *program = body->program;
     ta_buffer *output = body->writer.output;
     const ta_position_site *last = program->positions;
     /* The first site at an instruction stands: a call's callee, marked before its operands. */
     if (last != NULL && ((last->source == place->source_index && last->offset == offset) ||
-                         last->at == output->data + output->length)) return;
+                         last->at == output->data + output->length)) return true;
     ta_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_position_site));
-    if (site == NULL) {
-        body->writer.failed = true;
-        return;
-    }
+    if (site == NULL) return false;
     *site = (ta_position_site){program->positions, output->data + output->length, place->source_index, offset};
     program->positions = site;
+    return true;
+}
+
+bool ta_body_written(ta_body *body)
+{
+    if (body->writer.failed) body->program->output_full = true;
+    return !body->writer.failed;
 }
 
 /* The call of an intrinsic, its import slot given at its first use; no throw-site mark. */
@@ -54,23 +58,17 @@ void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
 /* WASM numbers imports before definitions. Reserve two LEB bytes for a
  * direct call so discovering a later import never moves instruction spans.
  * No throw-site mark. */
-void ta_definition_call(ta_body *body, uint32_t function)
+bool ta_definition_call(ta_body *body, uint32_t function)
 {
     /* The kernel proof checks the surviving call list after inlining. */
     ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
-    if (call == NULL) {
-        body->writer.failed = true;
-        return;
-    }
+    if (call == NULL) return false;
     if (body->calls_only) { /* The operand the linker patches, written nowhere. */
         uint8_t *operand = ta_allocate(body->program->scratch, 2, 1);
-        if (operand == NULL) {
-            body->writer.failed = true;
-            return;
-        }
+        if (operand == NULL) return false;
         *call = (ta_call_site){body->program->calls, operand, function};
         body->program->calls = call;
-        return;
+        return true;
     }
     ta_write_byte(&body->writer, TA_OP_CALL);
     ta_buffer *output = body->writer.output;
@@ -78,11 +76,12 @@ void ta_definition_call(ta_body *body, uint32_t function)
     body->program->calls = call;
     ta_write_byte(&body->writer, 128);
     ta_write_byte(&body->writer, 0);
+    return true;
 }
 
 void ta_call_definition(ta_body *body, uint32_t function)
 {
-    ta_definition_call(body, function);
+    (void)ta_definition_call(body, function);
 }
 
 void ta_load(ta_writer *writer, uint8_t opcode)
