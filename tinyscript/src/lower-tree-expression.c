@@ -2619,16 +2619,19 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 /* A call of a static method on Reflect, JSON, or Date (Reflect.get(...), JSON.stringify(...),
  * Date.now(...)): guards with TA_INTRINSIC_STATIC_ORIGINAL and calls the native directly without
- * materializing globalThis, falling back to the ordinary global lookup when builtins are patched. */
+ * materializing globalThis, falling back to the ordinary global lookup when builtins are patched.
+ * A built-in's source calls the realm's own static method of any owner, unguarded
+ * (d-patched-builtins). */
 static bool ta_tree_static_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (lowering->body->library || lowering->compilation->wrapped.direct) return false;
+    bool builtins = lowering->program->builtins;
+    if ((lowering->body->library && !builtins) || lowering->compilation->wrapped.direct) return false;
     tinyparse_tree_cursor_storage head = frame->node, tail = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
         ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE) return false;
     ta_bytes owner = ta_tree_text(lowering, &head);
-    if (!(ta_equal(owner, ta_text("Reflect")) || ta_equal(owner, ta_text("JSON")) || ta_equal(owner, ta_text("Date"))))
+    if (!builtins && !(ta_equal(owner, ta_text("Reflect")) || ta_equal(owner, ta_text("JSON")) || ta_equal(owner, ta_text("Date"))))
         return false;
     if (ta_tree_session_name(lowering, owner).kind == TA_TREE_NAME_SESSION ||
         ta_module_name(lowering->program, lowering->place->source_index, owner) != NULL ||
@@ -2652,8 +2655,8 @@ static bool ta_tree_static_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
         ta_tree_by_list(lowering, &call)) return false;
     ta_bytes member = ta_tree_text(lowering, &property);
     /* Reflect.construct called directly constructs in line (ta_tree_reflect_construction); only its
-     * value is the native. */
-    if (ta_equal(owner, ta_text("Reflect")) && ta_equal(member, ta_text("construct"))) return false;
+     * value is the native. A built-in's calls the native. */
+    if (!builtins && ta_equal(owner, ta_text("Reflect")) && ta_equal(member, ta_text("construct"))) return false;
     for (uint32_t i = 1; i < (uint32_t)(sizeof ta_static_functions / sizeof ta_static_functions[0]); ++i) {
         if (ta_equal(owner, ta_text(ta_static_functions[i].owner)) &&
             ta_equal(member, ta_text(ta_static_functions[i].member))) {
@@ -2668,6 +2671,20 @@ static bool ta_tree_static_leave(ta_tree_lowering *lowering, const ta_tree_frame
 {
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
+    if (lowering->program->builtins) {
+        /* The realm's own owner and method, never the live member; a namespace's method (Reflect,
+         * JSON) has no use for its receiver, which is then undefined. */
+        ta_bytes name = ta_text(ta_static_functions[index].owner);
+        bool constructor = false;
+        for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
+            constructor = constructor || ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name));
+        uint32_t owner = constructor ? ta_tree_global_read(lowering, name, site) : ta_tree_undefined(ir);
+        if (owner == 0) return false;
+        uint32_t method = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | ta_static_functions[index].id,
+            .type = TA_DYNAMIC});
+        uint32_t called = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){owner, method, site});
+        return called != 0 && ta_tree_push(lowering, called);
+    }
     uint32_t receiver_local = ta_tree_temporary(lowering, TA_DYNAMIC);
     uint32_t callee_local = ta_tree_temporary(lowering, TA_DYNAMIC);
     if (receiver_local == UINT32_MAX || callee_local == UINT32_MAX) return false;

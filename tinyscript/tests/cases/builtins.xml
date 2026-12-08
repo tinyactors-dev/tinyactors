@@ -201,6 +201,56 @@ inherited</stdout></command>
 get currency,get currency</stdout></command>
     <command args="run proxy-prototype-loop.js"><stdout>"3 2 4 has currency,set total,has currency,has currency,set 3"</stdout></command>
   </case>
+  <case id="proxy-cross-product">
+    <description>Every operation on a Proxy runs its internal methods generically, as Node gives them: live traps on get, set, has, deleteProperty, ownKeys and getOwnPropertyDescriptor in order; a handler that is itself a Proxy; a target that is a Map; an object inheriting from a Proxy; a trap that is a getter of the handler; the get invariant through a Proxy of a Proxy; getPrototypeOf behind __proto__, instanceof and isPrototypeOf; Object.prototype.toString, Object.assign, Object.isFrozen and Reflect.set.</description>
+    <file name="proxy-cross-product.js">const log = [];
+const order = { id: 7, total: 12 };
+const traced = new Proxy(order, {
+  get(t, k, r) { log.push("get " + String(k)); return Reflect.get(t, k, r); },
+  set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); },
+  has(t, k) { log.push("has " + String(k)); return k in t; },
+  deleteProperty(t, k) { log.push("delete " + String(k)); return delete t[k]; },
+  ownKeys(t) { log.push("ownKeys"); return Reflect.ownKeys(t); },
+  getOwnPropertyDescriptor(t, k) { log.push("gopd " + String(k)); return Reflect.getOwnPropertyDescriptor(t, k); },
+});
+traced.status = "open";
+delete traced.total;
+console.log(traced.id, "id" in traced, "total" in traced, JSON.stringify(Object.entries(traced)));
+console.log(log.join(","));
+log.length = 0;
+const forwarding = new Proxy({}, { get(t, name) { log.push(name); return (...args) =&gt; Reflect[name](...args); } });
+const payment = new Proxy({ amount: 5 }, forwarding);
+payment.currency = "EUR";
+console.log(payment.amount, "currency" in payment, delete payment.amount, JSON.stringify(Object.keys(payment)), log.join(","));
+const lines = new Proxy(new Map([["sku-1", 2]]), {});
+try { lines.get("sku-1"); } catch (e) { console.log(e.constructor.name); }
+console.log(Object.prototype.toString.call(lines), Object.getPrototypeOf(lines) === Map.prototype);
+const draft = Object.create(traced); draft.note = "gift";
+console.log(JSON.stringify(Object.keys(draft)), draft.id);
+const lazyHandler = {}; Object.defineProperty(lazyHandler, "get", { get() { return (t, k) =&gt; "lazy " + String(k); } });
+console.log(new Proxy({}, lazyHandler).customer);
+const settled = Object.freeze({ total: 1 });
+for (const view of [new Proxy(settled, { get() { return 2; } }), new Proxy(new Proxy(settled, {}), { get() { return 2; } })])
+  try { view.total; } catch (e) { console.log(e.constructor.name); }
+const history = new Proxy({}, { getPrototypeOf() { return Array.prototype; } });
+console.log(history.__proto__ === Array.prototype, history instanceof Array, Array.prototype.isPrototypeOf(history));
+console.log(Object.prototype.toString.call(new Proxy([], {})), Object.prototype.toString.call(new Proxy({ [Symbol.toStringTag]: "Invoice" }, {})));
+console.log(JSON.stringify(Object.assign({}, traced)), Object.isFrozen(new Proxy(settled, {})), Reflect.set(traced, "id", 8), traced.id);
+</file>
+    <command args="run proxy-cross-product.js"><stdout>7 true false [["id",7],["status","open"]]
+set status,gopd status,delete total,get id,has id,has total,ownKeys,gopd id,get id,gopd status,get status
+5 true true ["currency"] set,getOwnPropertyDescriptor,defineProperty,get,has,deleteProperty,ownKeys,getOwnPropertyDescriptor
+TypeError
+[object Map] true
+["note"] 7
+lazy customer
+TypeError
+TypeError
+true true true
+[object Array] [object Invoice]
+{"id":7,"status":"open"} true true 8
+</stdout></command>
+  </case>
   <case id="object-assign">
     <description>Object.assign reads and writes in order.</description>
     <command args="run tests/object-assign.js"><stdout>

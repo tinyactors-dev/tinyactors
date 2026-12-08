@@ -12,9 +12,9 @@ static const ta_object *ta_proxy_at(const ta_tinyscript_executor *state, ta_bina
     return ta_proxy_object(state, value);
 }
 
-/* new Proxy(target, handler) (28.2.1.1): both objects. A proxy of a function is callable: a
- * TA_FUNCTION whose negative reference names the proxy, as a bound function's names its record.
- * Other targets (a collection, a typed array, a date) are not built yet. */
+/* new Proxy(target, handler) (28.2.1.1): both objects, of any kind. A proxy of a function is
+ * callable: a TA_FUNCTION whose negative reference names the proxy, as a bound function's names its
+ * record. */
 bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -23,8 +23,6 @@ bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot create proxy with a non-object as target or handler");
     uint8_t kind = ta_tag_kind(target.bits);
     bool callable = kind == TA_FUNCTION || kind == TA_NATIVE;
-    if (!callable && kind != TA_RECORD && kind != TA_ARRAY && kind != TA_PROXY && kind != TA_NAMESPACE)
-        return ta_unsupported(state, "a Proxy whose target is not an ordinary object, an array, a function, a proxy or a module namespace (not built yet)");
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_PROXY, .value.proxy = {target, handler}})) return false;
     state->hot.has_proxies = true;
     double handle = ta_pop(state);
@@ -209,6 +207,13 @@ bool ta_proxy_revoke(ta_tinyscript_executor *state, ta_binary64 proxy)
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
+bool ta_proxy_part(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    const ta_object *object = ta_proxy_object(state, ta_pop_slot(state));
+    if (!object) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    return ta_push_slot(state, intrinsic == TA_INTRINSIC_PROXY_TARGET ? object->value.proxy.target : object->value.proxy.handler);
+}
+
 bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (!ta_proxy_object(state, value)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
@@ -257,6 +262,18 @@ bool ta_proxy_set_holder(ta_tinyscript_executor *state, const ta_key *key, ta_bi
 
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call)
 {
+    if (call && !request->reflect) {
+        /* [[Get]], [[Set]] or [[HasProperty]] in builtins/proxy.ts, planned as a trap: its arguments, then
+         * the placeholder ta_complete_access drops. */
+        uint32_t intrinsic = request->intrinsic;
+        bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS, write = intrinsic == TA_INTRINSIC_PROPERTY_WRITE;
+        uint32_t id = has ? TA_BUILTIN_BC_PROXY_HAS_KEY : write ? TA_BUILTIN_BC_PROXY_ASSIGN : TA_BUILTIN_BC_PROXY_GET_VALUE;
+        *call = (ta_accessor_call){.receiver = request->proxy, .target = request->proxy, .argument = ta_pack_value(TA_BOOLEAN, id),
+            .trap = has ? TA_TRAP_HAS : write ? TA_TRAP_SET : TA_TRAP_GET, .arity = has ? 2 : write ? 4 : 3};
+        return ta_push_slot(state, request->proxy) && ta_push_slot(state, request->name) &&
+            (has || !write || ta_push_slot(state, request->value)) && (has || ta_push_slot(state, request->receiver)) &&
+            ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
     ta_binary64 parts[2];
     if (!ta_proxy_parts(state, request->proxy, parts)) return false;
     ta_binary64 target = parts[0], trap, key;
@@ -364,15 +381,9 @@ static bool ta_delete_level(ta_tinyscript_executor *state, ta_binary64 proxy, ta
 
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name)
 {
-    ta_binary64 level[3], key;
-    ta_key property;
-    if (!ta_property_key(state, name, &property) || !ta_delete_level(state, proxy, level)) return false;
-    if (ta_tag_kind(level[2].bits) == TA_VOID) return ta_delete_property(state, (ta_property_query){level[0], name}, true);
-    /* Always checked: the trap may make the target non-extensible, which the check reads after it (10.5.10). */
-    ta_binary64 checked = level[0];
-    if (!ta_checked_target(state, &checked) || !ta_trap_key(state, name, &key)) return false;
-    return ta_push_slot(state, level[0]) && ta_push_slot(state, key) &&
-        ta_enter_trap(state, &(ta_accessor_call){.receiver = level[1], .target = level[2], .trap = (uint8_t)(TA_TRAP_DELETE | TA_TRAP_CHECKED)});
+    /* The delete operator's raw truth, a false answer a TypeError (builtins/proxy.ts). */
+    const ta_binary64 arguments[] = {proxy, name};
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_DELETE_KEY, arguments, 2, false, TA_TRAP_HAS});
 }
 
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)

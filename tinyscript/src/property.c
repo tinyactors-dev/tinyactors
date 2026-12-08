@@ -265,6 +265,14 @@ bool ta_complete_access(ta_tinyscript_executor *state, const ta_accessor_call *c
 {
     if (!call->target.bits) return true;
     --state->hot.value_count;
+    if (call->trap && call->argument.bits) { /* A Proxy's operation in builtins/proxy.ts (ta_proxy_access). */
+        ta_binary64 arguments[4];
+        uint32_t count = call->arity;
+        state->hot.value_count -= count;
+        for (uint32_t i = 0; i < count; ++i) arguments[i] = state->hot.values[state->hot.value_count + i];
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){(uint32_t)call->argument.bits, arguments, count, false,
+            call->trap == TA_TRAP_HAS ? TA_TRAP_HAS : TA_RETURN_PLAIN});
+    }
     return call->trap ? ta_enter_trap(state, call) : ta_enter_accessor(state, call);
 }
 

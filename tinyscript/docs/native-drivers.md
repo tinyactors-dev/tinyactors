@@ -548,6 +548,26 @@ privileged intrinsics by name and read no global (they cannot see a program's re
 Invoke(this, "toString") and `Date.prototype.toJSON`'s Invoke(O, "toISOString")),
 `%IteratorPrototype%[@@dispose]` and `%AsyncIteratorPrototype%[@@asyncDispose]`, an async function.
 
+`builtins/proxy.ts` holds a Proxy's internal methods (ECMA-262 10.5), and `builtins/object.ts`
+dispatches every internal method on whether its object is a Proxy and builds the Object and Reflect
+functions on them. A trap is read from its handler by an ordinary Get, so a handler that is a Proxy
+or a trap that is a getter runs as guest code; with no trap the target's own internal method runs,
+which may be a Proxy's in turn; every invariant is checked through the same methods. Any object may
+be a target. An object that is not a Proxy answers through the privileged intrinsic
+`ordinary_operation(operation, object, a, b)`: its internal method as the Reflect native that
+answers it runs in C, and three reads that skip the descriptors when no guest code would run (a
+property read and `in`, which answer the object itself when a getter or a Proxy is in the way, and
+the own property a Proxy's invariant checks, undefined unless it is not configurable).
+`proxy_target` and `proxy_handler` read a Proxy's slots (undefined for any other value, null for a
+revoked proxy's handler).
+
+Guest code reaches them in two ways. A property read, write or `in` on a Proxy (or on an object
+whose chain meets one) plans a call of `proxyGetValue`, `proxyAssign` or `proxyHasKey`, which
+`ta_complete_access` enters as it enters a trap; `delete` calls `proxyDeleteKey`. An Object or
+Reflect native whose receiver, argument or argument's chain is a Proxy runs its function of
+`builtins/object.ts` instead (`ta_builtin_routes` in `native.c`); for an object that is not a Proxy
+the native's C answers as before.
+
 ## The events driver
 
 The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for

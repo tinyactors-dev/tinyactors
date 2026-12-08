@@ -749,6 +749,158 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }
 
+/* The Object and Reflect natives that run in builtins/object.ts when they meet a Proxy (on an
+ * argument, the receiver or a prototype chain), and how their arguments become the built-in's: as
+ * they are; after the receiver; with the count after them (an argument left out differs from
+ * undefined); or the first and an array of the rest. */
+typedef enum { TA_ROUTE_ARGUMENTS, TA_ROUTE_RECEIVER, TA_ROUTE_COUNTED, TA_ROUTE_REST } ta_route_shape;
+static const struct { uint16_t native, builtin; uint8_t shape; } ta_builtin_routes[] = {
+    {TA_NATIVE_STATIC_OBJECT_KEYS, TA_BUILTIN_BC_OBJ_KEYS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_VALUES, TA_BUILTIN_BC_OBJ_VALUES, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_ENTRIES, TA_BUILTIN_BC_OBJ_ENTRIES, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_NAMES, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_SYMBOLS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_DESCRIPTOR, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS, TA_BUILTIN_BC_OBJ_GET_OWN_PROPERTY_DESCRIPTORS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES, TA_BUILTIN_BC_OBJ_DEFINE_PROPERTIES, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_ASSIGN, TA_BUILTIN_BC_OBJ_ASSIGN, TA_ROUTE_REST},
+    {TA_NATIVE_STATIC_OBJECT_CREATE, TA_BUILTIN_BC_OBJ_CREATE, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_FREEZE, TA_BUILTIN_BC_OBJ_FREEZE, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_SEAL, TA_BUILTIN_BC_OBJ_SEAL, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_ISFROZEN, TA_BUILTIN_BC_OBJ_IS_FROZEN, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_ISSEALED, TA_BUILTIN_BC_OBJ_IS_SEALED, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE, TA_BUILTIN_BC_OBJ_OBJECT_IS_EXTENSIBLE, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS, TA_BUILTIN_BC_OBJ_OBJECT_PREVENT_EXTENSIONS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_OBJECT_GET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_OBJECT_SET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_OBJECT_HASOWN, TA_BUILTIN_BC_OBJ_HAS_OWN, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_HASOWNPROPERTY, TA_BUILTIN_BC_OBJ_HAS_OWN_PROPERTY, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_PROPERTYISENUMERABLE, TA_BUILTIN_BC_OBJ_PROPERTY_IS_ENUMERABLE, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_ISPROTOTYPEOF, TA_BUILTIN_BC_OBJ_IS_PROTOTYPE_OF, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_OBJECT_LOOKUPGETTER, TA_BUILTIN_BC_OBJ_LOOKUP_GETTER, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_OBJECT_LOOKUPSETTER, TA_BUILTIN_BC_OBJ_LOOKUP_SETTER, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_OBJECT_DEFINEGETTER, TA_BUILTIN_BC_OBJ_DEFINE_GETTER, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_OBJECT_DEFINESETTER, TA_BUILTIN_BC_OBJ_DEFINE_SETTER, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_GET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_GET, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_SET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_SET, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_PROTO_FUNCTION_HASINSTANCE, TA_BUILTIN_BC_OBJ_HAS_INSTANCE, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DELETE_PROPERTY, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_GET, TA_BUILTIN_BC_OBJ_REFLECT_GET, TA_ROUTE_COUNTED},
+    {TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR, TA_BUILTIN_BC_OBJ_REFLECT_GET_OWN_PROPERTY_DESCRIPTOR, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_REFLECT_GET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_HAS, TA_BUILTIN_BC_OBJ_REFLECT_HAS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE, TA_BUILTIN_BC_OBJ_REFLECT_IS_EXTENSIBLE, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_OWNKEYS, TA_BUILTIN_BC_OBJ_REFLECT_OWN_KEYS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS, TA_BUILTIN_BC_OBJ_REFLECT_PREVENT_EXTENSIONS, TA_ROUTE_ARGUMENTS},
+    {TA_NATIVE_STATIC_REFLECT_SET, TA_BUILTIN_BC_OBJ_REFLECT_SET_VALUE, TA_ROUTE_COUNTED},
+    {TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_REFLECT_SET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
+    /* Last, and taken only for a Proxy as this: an object that inherits from one keeps its tag. */
+    {0, TA_BUILTIN_BC_OBJ_TO_STRING, TA_ROUTE_RECEIVER},
+};
+
+/* A routed native's call (ta_builtin_routes): its row, its call and the frame's base. */
+typedef struct { uint32_t row; const ta_native_invocation *call; uint32_t base; bool truth_result; } ta_route_call;
+
+static bool ta_route_builtin(ta_tinyscript_executor *state, const ta_route_call *route)
+{
+    uint32_t id = ta_builtin_routes[route->row].builtin, shape = ta_builtin_routes[route->row].shape;
+    uint32_t width = ta_builtins_module.functions[ta_builtins_entries[id]].type->count, count = 0;
+    ta_native_arguments args = route->call->args;
+    ta_binary64 values[8], undefined = ta_pack_value(TA_VOID, 0);
+    if (width > 8) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (shape == TA_ROUTE_REST) { /* Made while the window still roots the arguments. */
+        values[count++] = args.count ? args.values[0] : undefined;
+        if (!ta_array_from_arguments(state, (ta_native_arguments){args.values + 1, args.count ? args.count - 1 : 0}, false)) return false;
+        values[count++] = ta_pop_slot(state);
+    } else {
+        if (shape == TA_ROUTE_RECEIVER) values[count++] = route->call->receiver;
+        for (uint32_t i = 0; count < width - (shape == TA_ROUTE_COUNTED); ++i) values[count++] = i < args.count ? args.values[i] : undefined;
+        if (shape == TA_ROUTE_COUNTED) values[count++] = (ta_binary64){.number = args.count};
+    }
+    state->hot.value_count = route->base;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){id, values, count, route->truth_result, TA_RETURN_PLAIN});
+}
+
+/* The row of ta_builtin_routes that runs a native, or -1. */
+static int ta_builtin_route(uint32_t native)
+{
+    for (unsigned row = 0; row < sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]; ++row)
+        if (ta_builtin_routes[row].native == native) return (int)row;
+    return -1;
+}
+
+bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state)
+{
+    static const uint32_t natives[TA_ORDINARY_OPERATIONS] = {
+        [TA_ORDINARY_GET_OWN_PROPERTY] = TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR,
+        [TA_ORDINARY_DEFINE_OWN_PROPERTY] = TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY,
+        [TA_ORDINARY_OWN_PROPERTY_KEYS] = TA_NATIVE_STATIC_REFLECT_OWNKEYS,
+        [TA_ORDINARY_GET_PROTOTYPE_OF] = TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF,
+        [TA_ORDINARY_SET_PROTOTYPE_OF] = TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF,
+        [TA_ORDINARY_IS_EXTENSIBLE] = TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE,
+        [TA_ORDINARY_PREVENT_EXTENSIONS] = TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS,
+        [TA_ORDINARY_DELETE] = TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY,
+        [TA_ORDINARY_SET] = TA_NATIVE_STATIC_REFLECT_SET,
+    };
+    ta_binary64 values[3];
+    for (unsigned i = 3; i > 0; --i) values[i - 1] = ta_pop_slot(state);
+    ta_binary64 operation = ta_pop_slot(state), object = values[0];
+    /* builtins/object.ts asks only for an operation of the list, of an object that is not a Proxy. */
+    if (ta_tag_kind(operation.bits) != TA_NUMBER || !(operation.number >= 0 && operation.number < (double)(int)TA_ORDINARY_OPERATIONS) ||
+        !ta_object_type(ta_tag_kind(object.bits)) || ta_proxy_object(state, object))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t kind = (uint32_t)operation.number;
+    if (kind == TA_ORDINARY_GET || kind == TA_ORDINARY_HAS) {
+        bool has = kind == TA_ORDINARY_HAS;
+        uint32_t saved = state->hot.value_count;
+        ta_accessor_call call = {0};
+        if (!has && values[2].bits != object.bits) {
+            /* A built-in getter read in place (__proto__, a RegExp flag) would read object, not the receiver. */
+            ta_key key;
+            uint64_t raw = ta_tag_prefix(TA_VOID);
+            if (!ta_property_key(state, values[1], &key)) return false;
+            if (ta_tag_kind(object.bits) == TA_RECORD && ta_chain_lookup(state, (ta_key_query){object, &key}, &raw) &&
+                raw - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS)
+                return ta_push_slot(state, object);
+        }
+        if (!ta_push_slot(state, has ? values[1] : object) || !ta_push_slot(state, has ? object : values[1]) ||
+            !ta_property_access_plan(state, (ta_property_access_request){has ? TA_INTRINSIC_PROPERTY_HAS : TA_INTRINSIC_PROPERTY_READ, NULL}, &call))
+            return false;
+        if (call.target.bits) { /* A getter or a trap would run: the caller's internal methods do. */
+            state->hot.value_count = saved;
+            return ta_push_slot(state, object);
+        }
+        return !has || ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0));
+    }
+    if (kind == TA_ORDINARY_TYPED_KEY) {
+        const ta_record *record = ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(object)) : NULL;
+        ta_key key;
+        if (!record || !ta_typed_indices(record)) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        return ta_property_key(state, values[1], &key) && ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_numeric_key(&key)));
+    }
+    if (kind == TA_ORDINARY_FIXED_OWN) {
+        /* An ordinary record answers from its keys' flags; anything else makes its descriptor. */
+        const ta_record *record = ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(object)) : NULL;
+        ta_key key;
+        ta_property_flags flags = {0};
+        if (record && record->indices == TA_INDICES_NONE && ta_property_key(state, values[1], &key)) {
+            ta_own_attributes found = ta_own_attributes_of(state, (ta_key_query){object, &key}, &flags);
+            if (found == TA_PROPERTY_ABSENT || (found != TA_PROPERTY_INVALID && !flags.permanent))
+                return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+        } else if (record && state->hot.pending_error) return false;
+        kind = TA_ORDINARY_GET_OWN_PROPERTY;
+    }
+    uint32_t native = natives[kind];
+    if (!ta_invoke_native(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), ta_pack_value(TA_NATIVE, native), {values, 3}}))
+        return false;
+    /* A descriptor has no prototype, so the built-in never reads a field another object holds. */
+    ta_binary64 answer = state->hot.values[state->hot.value_count - 1];
+    return native != TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR || ta_tag_kind(answer.bits) != TA_RECORD ||
+        ta_change_parent(state, answer, ta_pack_value(TA_NULL, 0));
+}
+
 /* A call window of width values whose count is past it (d-call-overflow). */
 typedef struct { ta_binary64 *frame; uint32_t width, count; } ta_overflow_frame;
 
@@ -1268,79 +1420,33 @@ bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value)
     return false;
 }
 
-static bool ta_proxy_proto_native(ta_tinyscript_executor *state, const ta_proxy_proto_call *req, bool *handled)
+/* Error.prototype.stack's setter on a Proxy or an own accessor: SetterThatIgnoresPrototypeProperties
+ * in builtins/object.ts. */
+static bool ta_error_stack_set(ta_tinyscript_executor *state, const ta_proxy_proto_call *req, bool *handled)
 {
     *handled = false;
     ta_native_invocation call = req->call;
-    uint32_t id = (uint32_t)ta_unpack_scalar(call.method);
     ta_binary64 undef = ta_pack_value(TA_VOID, 0), receiver = call.receiver;
-    ta_binary64 a0 = call.args.count ? call.args.values[0] : undef, a1 = call.args.count > 1 ? call.args.values[1] : undef;
-    if (id == TA_NATIVE_ISPROTOTYPEOF && ta_object_type(ta_tag_kind(a0.bits)) && ta_chain_has_proxy(state, a0)) {
-        uint8_t rk = ta_tag_kind(receiver.bits);
-        if (rk == TA_VOID || rk == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
-        if (!ta_object_type(rk)) {
-            if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
-            receiver = ta_pop_slot(state);
-        }
-        return ta_listing_start(state, &(ta_listing_request){.proxy = a0, .key = receiver, .kind = TA_LISTING_ISPROTOTYPEOF,
-            .base = req->base, .truth_result = req->truth_result}, handled);
+    ta_binary64 a0 = call.args.count ? call.args.values[0] : undef;
+    if (!ta_object_type(ta_tag_kind(receiver.bits)) || ta_tag_kind(a0.bits) != TA_STRING) return true;
+    bool own_accessor = false;
+    if (!ta_proxy_object(state, receiver) && ta_tag_kind(receiver.bits) == TA_RECORD) {
+        ta_key stack;
+        uint64_t raw;
+        if (!ta_ascii_value(state, ta_text("stack")) || !ta_property_key(state, ta_pop_slot(state), &stack)) return false;
+        const ta_record *rec = ta_record_at(state, ta_unpack_scalar(receiver));
+        own_accessor = rec && ta_record_own(rec, &stack, &raw) && ta_tag_kind(raw) == TA_ACCESSOR;
     }
-    if ((id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER) &&
-        (ta_chain_has_proxy(state, receiver) || (call.args.count && ta_proxy_object(state, a0)))) {
-        uint8_t rk = ta_tag_kind(receiver.bits);
-        if (rk == TA_VOID || rk == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
-        if (!ta_object_type(rk)) {
-            if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
-            receiver = ta_pop_slot(state);
-        }
-        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0,
-            .kind = id == TA_NATIVE_OBJECT_LOOKUPGETTER ? TA_LISTING_LOOKUP_GET : TA_LISTING_LOOKUP_SET,
-            .base = req->base, .truth_result = req->truth_result}, handled);
-    }
-    if ((id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER) && ta_proxy_object(state, receiver)) {
-        if (!ta_callable(a1)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Accessor must be a function");
-        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .value = a1,
-            .kind = id == TA_NATIVE_OBJECT_DEFINEGETTER ? TA_LISTING_DEFINE_GETTER : TA_LISTING_DEFINE_SETTER,
-            .base = req->base, .truth_result = req->truth_result}, handled);
-    }
-    if (id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_callable(receiver) && !ta_proxy_object(state, receiver) &&
-        !ta_bound_at(state, receiver) && ta_chain_has_proxy(state, a0)) /* OrdinaryHasInstance's walk meets a proxy. */
-        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .value = ta_pack_value(TA_BOOLEAN, 1),
-            .kind = TA_LISTING_INSTANCEOF, .base = req->base, .truth_result = req->truth_result}, handled);
-    if (id == TA_NATIVE_STATIC_REFLECT_SET && ta_proxy_object(state, call.args.values[3]) &&
-        ta_object_type(ta_tag_kind(a0.bits)) && !ta_proxy_reached(state, a0)) {
-        /* Reflect.set(target, key, value, proxy) whose proxy defines by a trap: OrdinarySet's
-         * descriptor read and define on the listing driver. */
-        ta_binary64 definer = call.args.values[3];
-        if (!ta_proxy_define_target(state, &definer)) return false;
-        if (ta_proxy_object(state, definer))
-            return ta_listing_start(state, &(ta_listing_request){.proxy = call.args.values[3], .key = a1, .value = call.args.values[2],
-                .target = a0, .kind = TA_LISTING_RECEIVER_SET, .base = req->base, .truth_result = req->truth_result}, handled);
-    }
-    if (id == TA_NATIVE_SET_OBJECT_PROTO && ta_proxy_object(state, receiver))
-        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .kind = TA_LISTING_SET_PROTO,
-            .base = req->base, .truth_result = req->truth_result}, handled);
-    if (id == TA_NATIVE_SET_ERROR_STACK) {
-        if (!ta_object_type(ta_tag_kind(receiver.bits)) || ta_tag_kind(a0.bits) != TA_STRING) return true;
-        bool own_accessor = false;
-        if (!ta_proxy_object(state, receiver) && ta_tag_kind(receiver.bits) == TA_RECORD) {
-            ta_key stack;
-            uint64_t raw;
-            if (!ta_ascii_value(state, ta_text("stack")) || !ta_property_key(state, ta_pop_slot(state), &stack)) return false;
-            const ta_record *rec = ta_record_at(state, ta_unpack_scalar(receiver));
-            own_accessor = rec && ta_record_own(rec, &stack, &raw) && ta_tag_kind(raw) == TA_ACCESSOR;
-        }
-        if (!ta_proxy_object(state, receiver) && !own_accessor) return true;
-        if (!ta_ensure_error_prototype(state, TA_ERROR_ERROR)) return false;
-        if (ta_tag_kind(receiver.bits) == TA_RECORD &&
-            ta_unpack_scalar(receiver) == (double)ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR))
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot set Error.prototype.stack on Error.prototype");
-        if (!ta_ascii_value(state, ta_text("stack"))) return false;
-        ta_binary64 key = ta_pop_slot(state);
-        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = key, .value = a0,
-            .kind = TA_LISTING_SET_IGNORING_PROTO, .base = req->base, .truth_result = req->truth_result}, handled);
-    }
-    return true;
+    if (!ta_proxy_object(state, receiver) && !own_accessor) return true;
+    if (!ta_ensure_error_prototype(state, TA_ERROR_ERROR)) return false;
+    if (ta_tag_kind(receiver.bits) == TA_RECORD &&
+        ta_unpack_scalar(receiver) == (double)ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot set Error.prototype.stack on Error.prototype");
+    if (!ta_ascii_value(state, ta_text("stack"))) return false;
+    const ta_binary64 arguments[] = {receiver, ta_pop_slot(state), a0};
+    *handled = true;
+    state->hot.value_count = req->base;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_SET_IGNORING_PROTOTYPE, arguments, 3, req->truth_result, TA_RETURN_PLAIN});
 }
 
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
@@ -1993,13 +2099,11 @@ elements_route:
                 base, count > 1, truth_result, true}, &driven)) return false;
         return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
-    if (!construct && id == TA_NATIVE_STATIC_OBJECT_KEYS && count && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[2])) {
-        bool driven; /* Object.keys of a proxy on the listing driver (listing.c). */
-        if (!ta_listing_start(state, &(ta_listing_request){.proxy = frame[2], .key = ta_pack_value(TA_VOID, 0),
-                .kind = TA_LISTING_KEYS, .base = base, .truth_result = truth_result}, &driven))
-            return false;
-        if (driven) return true;
-    }
+    /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts (below), before a
+     * visitor would take it. */
+    if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        ta_builtin_route(id) >= 0 && ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], {frame + 2, count}}))
+        goto invoke;
 visitor:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
         /* A member that needs guest code runs in the wider visitor, which a program links
@@ -2086,14 +2190,19 @@ resume_route:
     }
 invoke:;
     ta_native_arguments args = {frame + 2, count};
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        (id == TA_NATIVE_SET_ERROR_STACK || (__builtin_expect(state->hot.has_proxies, 0) &&
-            (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
-             id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO ||
-             id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE || (id == TA_NATIVE_STATIC_REFLECT_SET && count > 3))))) {
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_SET_ERROR_STACK) {
         bool handled;
-        if (!ta_proxy_proto_native(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
+        if (!ta_error_stack_set(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
+    }
+    /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts; OrdinaryHasInstance
+     * of a bound function asks its target's instanceof, as the native does. */
+    if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args})) {
+        int row = ta_builtin_route(id);
+        if (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])) row = (int)(sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]) - 1;
+        if (row >= 0 && !(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_bound_at(state, frame[0])))
+            return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     }
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     /* A constructor reads a new target that is a Proxy only through GetPrototypeFromConstructor

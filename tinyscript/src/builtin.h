@@ -1401,6 +1401,36 @@ bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction 
 /* type_error(message), a privileged intrinsic of the built-ins' bytecode (d-bc-builtins): throws a
  * TypeError of the current realm with message, a string. */
 bool ta_type_error_intrinsic(ta_tinyscript_executor *state);
+/* proxy_target(value) and proxy_handler(value), privileged intrinsics of builtins/proxy.ts: a
+ * Proxy's [[ProxyTarget]] and [[ProxyHandler]] (null once it is revoked); undefined for any other
+ * value, so proxy_handler(value) !== undefined tells a Proxy apart (proxy.c). */
+bool ta_proxy_part(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* ordinary_operation(operation, object, a, b), a privileged intrinsic of builtins/object.ts: an
+ * internal method of an object that is not a Proxy, run by the C of the Reflect method that answers
+ * it, which calls no guest code (native.c). operation is one of ta_ordinary_operation. */
+typedef enum {
+    TA_ORDINARY_GET_OWN_PROPERTY, /* Reflect.getOwnPropertyDescriptor(object, a): a descriptor or undefined. */
+    TA_ORDINARY_DEFINE_OWN_PROPERTY, /* Reflect.defineProperty(object, a, b), b a descriptor whose fields are its own data. */
+    TA_ORDINARY_OWN_PROPERTY_KEYS, /* Reflect.ownKeys(object). */
+    TA_ORDINARY_GET_PROTOTYPE_OF, /* Reflect.getPrototypeOf(object). */
+    TA_ORDINARY_SET_PROTOTYPE_OF, /* Reflect.setPrototypeOf(object, a). */
+    TA_ORDINARY_IS_EXTENSIBLE, /* Reflect.isExtensible(object). */
+    TA_ORDINARY_PREVENT_EXTENSIONS, /* Reflect.preventExtensions(object). */
+    TA_ORDINARY_DELETE, /* Reflect.deleteProperty(object, a). */
+    /* The property read object[a] and a in object, whose answer is object itself when it would run
+     * guest code (a getter, or a Proxy on the chain): the caller then takes the internal methods. */
+    TA_ORDINARY_GET,
+    TA_ORDINARY_HAS,
+    /* The own property a of object when it is not configurable, the only one a Proxy's invariant
+     * checks: its descriptor, or undefined when it is absent or configurable. */
+    TA_ORDINARY_FIXED_OWN,
+    /* Whether object is a typed array and a its CanonicalNumericIndexString (10.4.5): its [[Get]],
+     * [[Set]] and [[HasProperty]] answer such a key themselves, never down the chain. */
+    TA_ORDINARY_TYPED_KEY,
+    TA_ORDINARY_SET, /* Reflect.set(object, a, b): [[Set]] with object as the receiver. */
+    TA_ORDINARY_OPERATIONS
+} ta_ordinary_operation;
+bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state);
 /* The privileged intrinsics of the block 384 to 447 (d-id-blocks, p5-bc-arrays): the leaves of
  * builtins/array.ts, typed-array.ts, iterator.ts, collections.ts and disposable.ts (builtin-array.c). */
 enum { TA_ARRAYS_INTRINSIC_FIRST = 384, TA_ARRAYS_INTRINSIC_COUNT = 64 };

@@ -1619,6 +1619,8 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
     case TA_INTRINSIC_EMPTY_REDUCE: return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
     case TA_INTRINSIC_TYPE_ERROR: return ta_type_error_intrinsic(invocation);
+    case TA_INTRINSIC_PROXY_TARGET: case TA_INTRINSIC_PROXY_HANDLER: return ta_proxy_part(invocation, intrinsic);
+    case TA_INTRINSIC_ORDINARY_OPERATION: return ta_ordinary_operation_intrinsic(invocation);
     case TA_INTRINSIC_JSON_QUOTE: case TA_INTRINSIC_JSON_PARSE_SOURCE: case TA_INTRINSIC_JSON_WRAPPER: case TA_INTRINSIC_JSON_IS_RAW:
     case TA_INTRINSIC_JSON_NATIVE:
         return ta_json_leaf(invocation, intrinsic);
