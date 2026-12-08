@@ -3170,7 +3170,8 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* A call of the chain's value: a method with its receiver, or a function with undefined, through the
  * dispatch driver. */
 /* Whether the call tail is Reflect.construct's: the chain's second tail, after .construct on the
- * global Reflect no binding shadows. */
+ * global Reflect no binding shadows, with its arguments written out. A spread's call reads
+ * Reflect.construct and calls the native like any function. */
 static bool ta_tree_reflect_construct_call(ta_tree_lowering *lowering, const ta_tree_frame *chain, const ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = chain->node, tail;
@@ -3189,7 +3190,7 @@ static bool ta_tree_reflect_construct_call(ta_tree_lowering *lowering, const ta_
         if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
     } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail);
     return tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&tail) ==
-        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) && !ta_tree_by_list(lowering, &frame->node);
 }
 
 /* Reflect.construct(target, argumentsList[, newTarget]) (28.1.2): the arguments evaluated in order,

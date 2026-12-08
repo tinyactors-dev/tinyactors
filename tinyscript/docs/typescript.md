@@ -52,7 +52,7 @@ Files: how many of the 584 files use the construct.
 | `abstract` classes and members | | 1 | erased |
 | `namespace N { … }` and `module N { … }` with values | `internal_module`, `module` | 2 | **refused**: "not lowered yet: internal_module" |
 | A namespace of types only (`namespace T { export type X = … }`) | `internal_module` | 0 | **refused**, as above |
-| `let x!: T` at a module's top level | | 0 | **refused**: "module initializer type mismatch" (in a function it is erased) |
+| `let x!: T` at a module's top level | | 0 | erased |
 | `import x = require("m")`, `export = x` | | 0 | refused: CommonJS forms that `--erasableSyntaxOnly` also refuses |
 
 Contextual keywords (`type`, `namespace`, `module`, `declare`,

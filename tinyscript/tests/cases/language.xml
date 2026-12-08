@@ -1739,4 +1739,16 @@ console.log(new Order().total());
     <command args="run --script main.js"><stdout>9001
 </stdout></command>
   </case>
+  <case id="reflect-construct-spread">
+    <description>Reflect.construct called with a spread of its arguments calls the native: a target, a list and a new.target, and a TypeError for a target that is no constructor.</description>
+    <file name="main.js">const make = (...a) =&gt; Reflect.construct(...a);
+class Order { constructor(total) { this.total = total; this.kind = new.target.name; } }
+class Refund extends Order {}
+console.log(make(Order, [3]).total, make(Order, [2], Refund).kind);
+try { make(1, []); } catch (e) { console.log(e.constructor.name); }
+</file>
+    <command args="run main.js"><stdout>3 Refund
+TypeError
+</stdout></command>
+  </case>
 </cases>

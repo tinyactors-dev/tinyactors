@@ -430,4 +430,21 @@ export function main() { return [add(1, 2), add(1, "x"), field(1, { lines: 2 }),
 </file>
     <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
   </case>
+  <case id="annotated-module-binding-erased">
+    <description>A module's annotated bindings hold whatever JavaScript stores in them: a value cast to any, a call returning any, a definite assignment, a write from a function; the annotation is erased as a function's is.</description>
+    <file name="module.ts">const x: number = "s" as any;
+let y: number = 1; y = "q" as any;
+let z: number = 1; z = JSON.parse("2");
+const r: number = Math.sqrt(4);
+function f(): any { return "s"; }
+let n: number = f();
+let d!: string;
+function g() { d = "late"; y = 5 as any; }
+g();
+const c: number = 7;
+console.log(x, y, z, r, n, d, c + 1);
+</file>
+    <command args="run module.ts"><stdout>s 5 2 2 s late 8
+</stdout></command>
+  </case>
 </cases>

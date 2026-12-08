@@ -2298,10 +2298,6 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
     if (!b) return false;
     /* export var a, a: a name the module exports twice (16.2.1.1, ExportedNames). */
     if (repeated && flags.exported && repeated->exported) return ta_early_error(&place, "duplicate export name");
-    uint8_t annotation = 0;
-    ta_syntax_node type = *declarator;
-    if (ta_node_field(&type, TA_GRAMMAR_FIELD_type))
-        annotation = ta_annotation(reader->compilation, &(ta_annotation_request){reader->tree, &type, NULL});
     uint8_t value_kind = TA_VOID;
     ta_syntax_node value = *declarator;
     if (ta_node_field(&value, TA_GRAMMAR_FIELD_value)) {
@@ -2312,9 +2308,11 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
         value_kind = constant.kind;
         if (value_kind == TA_DYNAMIC) p->evaluate_modules = true;
     } else if (!writable) return ta_error(&place, "const requires a module initializer");
-    if (annotation && annotation != TA_DYNAMIC && value_kind != TA_DYNAMIC && annotation != value_kind)
-        return ta_error(&place, "module initializer type mismatch");
-    b->type = annotation ? annotation : (writable || value_kind == TA_VOID ? TA_DYNAMIC : value_kind);
+    /* The binding holds what its initializer is, its annotation erased: every function of the program
+     * reads its global, so no lowering can widen it, and a value any TypeScript annotation lets in
+     * (x as any, a call returning any, let x!: T) is stored as JavaScript stores it. A const of a
+     * constant keeps the constant's type; anything else is a tagged value. */
+    b->type = writable || value_kind == TA_VOID ? TA_DYNAMIC : value_kind;
     if (b->type == TA_VOID) b->type = TA_DYNAMIC;
     if (b->type == TA_DYNAMIC && value_kind != TA_NUMBER) b->bits |= ta_tag_prefix(value_kind);
     if (repeated) {
