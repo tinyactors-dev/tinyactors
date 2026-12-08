@@ -83,7 +83,7 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta
     const ta_array *array = scan.array;
     uint32_t first = scan.first;
     size_t count = 0;
-    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE));
+    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, ta_implicit_array_prototype(state));
     for (; ta_tag_kind(parent.bits) != TA_NULL; parent = ta_parent_ref(state, parent)) {
         uint32_t ref = (uint32_t)parent.bits;
         if (!ref) continue; /* Virtual intrinsic prototypes have no indexed properties. */

@@ -117,6 +117,22 @@ true true
 a,b,2,4 true
 0</stdout></command>
   </case>
+  <case id="create-realm-program-arrays">
+    <description>An array the program makes inherits from the program's Array.prototype whichever realm's code looks at it: another realm's function reads it so, and instanceof with the other realm's Array, which runs in that realm, is false. Iterator.prototype.toArray makes its array in its own realm.</description>
+    <file name="arrays.js">import { createRealm } from "tinyscript:compiler";
+export function main() {
+  const g = createRealm().global;
+  const lines = [1, 2, 3];
+  const inherits = g.Function("x", "proto", "return Object.getPrototypeOf(x) === proto");
+  console.log(inherits(lines, Array.prototype), inherits(lines, g.Array.prototype), lines instanceof g.Array, lines instanceof Array);
+  const own = lines.values().toArray(), other = g.Iterator.prototype.toArray.call(lines.values());
+  console.log(own instanceof Array, own instanceof g.Array, other instanceof Array, other instanceof g.Array);
+  return 0;
+}</file>
+    <command args="run arrays.js"><stdout>true false false true
+true false false true
+0</stdout></command>
+  </case>
   <case id="run-global">
   <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script.</description>
   <file name="host.js">import { evaluateScript } from "tinyscript:compiler";

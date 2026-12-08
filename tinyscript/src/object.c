@@ -389,8 +389,7 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
     if (kind == TA_RECORD) return ref ? ta_record_at(state, ref)->prototype : ta_pack_value(TA_NULL, 0);
     if (kind == TA_ARRAY && ref) {
         const ta_array *array = ta_array_at(state, ref);
-        if (array->prototype.bits) return array->prototype;
-        return ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
+        return (ta_binary64){.bits = ta_array_parent(state, array)};
     }
     if (ta_side_properties_type(kind)) {
         const uint32_t *properties = ta_side_properties(state, object);
@@ -497,7 +496,7 @@ bool ta_array_lookup(const ta_tinyscript_executor *state, ta_array_key query, ui
     const ta_array *array = query.array;
     const ta_key *key = query.key;
     if (ta_array_own(array, key, value)) return true;
-    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
+    ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, ta_implicit_array_prototype(state));
     return ta_chain_lookup(state, (ta_key_query){parent, key}, value) || ta_proxy_parent(state, parent, value);
 }
 

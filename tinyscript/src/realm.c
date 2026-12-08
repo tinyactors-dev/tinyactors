@@ -455,6 +455,9 @@ bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target)
     if (!from || !to) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_guest_realm_save(state, from);
     ta_guest_realm_load(state, to);
+    /* The program realm's Array.prototype stays an implicit prototype's while another realm runs. */
+    if (!target) state->hot.program_array_prototype = 0;
+    else if (!state->guest_realm) state->hot.program_array_prototype = (uint32_t)from->elements.values[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
     state->guest_realm = (uint16_t)target;
     return true;
 }

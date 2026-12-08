@@ -612,6 +612,10 @@ typedef struct {
      * bit is clear names the image's own object. */
     uint64_t override_mask;
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
+    /* While a guest realm runs, the program realm's Array.prototype, which an array whose prototype
+     * is implicit (0) inherits from in every realm; 0 while the program realm runs, where well_known
+     * holds it (ta_implicit_array_prototype, ta_guest_realm_switch). */
+    uint32_t program_array_prototype;
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
     uint32_t image_slot_count;
@@ -2784,10 +2788,18 @@ static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, co
         if (hot->has_fields[i].object == id) hot->has_fields[i].object = 0;
 }
 
+/* The prototype an array whose prototype is implicit (0) has: the program realm's Array.prototype,
+ * whichever realm runs (an array a guest realm makes names its own, ta_realm_array_prototype). */
+static inline uint32_t ta_implicit_array_prototype(const ta_tinyscript_executor *state)
+{
+    const ta_hot_state *hot = ta_hot_view(state);
+    return __builtin_expect(hot->program_array_prototype == 0, 1) ? hot->well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE] : hot->program_array_prototype;
+}
+
 /* An array's prototype as ta_parent_ref answers it. */
 static inline uint64_t ta_array_parent(const ta_tinyscript_executor *state, const ta_array *array)
 {
-    return array->prototype.bits ? array->prototype.bits : ta_pack_value(TA_ARRAY, ta_hot_view(state)->well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]).bits;
+    return array->prototype.bits ? array->prototype.bits : ta_pack_value(TA_ARRAY, ta_implicit_array_prototype(state)).bits;
 }
 
 /* Whether receiver is an array with no accessor of its own whose chain is plain_chain's: the element

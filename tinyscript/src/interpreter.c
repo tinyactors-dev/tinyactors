@@ -2585,7 +2585,7 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
             invocation->hot.array_fields[slot].value = TA_ARRAY_LENGTH_MARK;
         } else if (array->elements.dense && array->prototype.bits == 0 &&
                    ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
-            uint32_t array_proto = invocation->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
+            uint32_t array_proto = ta_implicit_array_prototype(invocation);
             if (array_proto != 0 && ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_ARRAY, (double)array_proto)))
                 return;
             if (invocation->hot.root != NULL && ta_bc_chain_has_proxy(invocation, invocation->hot.root->prototype))
@@ -3379,6 +3379,7 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
     if (array == NULL) { hot->managed.used = saved_used; return false; }
     *array = (ta_array){.length = count,
         .elements = {.mapped = true, .dense = true, .size = count, .used = count, .capacity = max_count, .values = values}};
+    if (__builtin_expect(invocation->guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
     uint32_t id = hot->free_head;
     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
     else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
@@ -5116,6 +5117,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     ta_array *array = (ta_array *)(void *)(hot->managed.data + hot->managed.used + pad);
                     hot->managed.used += pad + sizeof(ta_array);
                     *array = (ta_array){.elements = {.mapped = true, .dense = true}};
+                    if (__builtin_expect(invocation->guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
                     uint32_t id = hot->free_head;
                     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
                     else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
