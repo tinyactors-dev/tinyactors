@@ -2712,6 +2712,13 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         ta_drop(state, 2);
         return ta_push_slot(state, result);
     }
+    case TA_INTRINSIC_P6R_BUILTIN_FLAGS: { /* p6r_builtin_flags(rx): whether Get(rx, "flags") reaches the built-in flags getter. */
+        ta_binary64 rx = ta_pop_slot(state);
+        ta_key key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
+        uint64_t raw = ta_tag_prefix(TA_VOID);
+        if (ta_tag_kind(rx.bits) == TA_RECORD) ta_chain_lookup(state, (ta_key_query){rx, &key}, &raw);
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, raw == ta_tag_prefix(0) + TA_REGEX_FLAGS_GETTER));
+    }
     case TA_INTRINSIC_P6R_REFERENCE_ERROR: { /* p6r_reference_error(message): throws a ReferenceError of the running realm. */
         ta_binary64 message = ta_pop_slot(state);
         if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_REFERENCEERROR, {&message, 1}, ta_pack_value(TA_VOID, 0)})) return false;

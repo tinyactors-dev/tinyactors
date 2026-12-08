@@ -131,11 +131,11 @@ for test in "$@"; do
     done
     append "$source" test
 
-    # intl402's tests get a host's locale and time zone data, as an embedder supplies it over
-    # intl.localeData and intl.timeZone (tools/intl-test262-data.mjs writes the pack); every other
-    # test runs with none, on the built-in "en".
+    # intl402's tests, and any other that uses Intl, get a host's locale and time zone data, as an
+    # embedder supplies it over intl.localeData and intl.timeZone (tools/intl-test262-data.mjs writes
+    # the pack); every other test runs with none, on the built-in "en".
     data=
-    case $test in intl402/*) data=$here ;; esac
+    case $test in intl402/*) data=$here ;; *) grep -q 'Intl\.' "$source" && data=$here ;; esac
     # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
     # test runs (tinyscript run --global).
     if test "$module" = yes; then

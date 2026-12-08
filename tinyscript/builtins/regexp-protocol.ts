@@ -81,6 +81,12 @@ export function p6rRxTest(rx: unknown, string: unknown): unknown {
     return rxExec(rx, `${string}`) !== null;
 }
 
+// ToString(Get(rx, "flags")): the built-in getter as rxFlags runs it, each flag a Get that may be
+// the program's getter; any other flags property as it is.
+function p6rFlags(rx: unknown): string {
+    return p6r_builtin_flags(rx) ? rxFlags(rx) as string : `${(rx as any).flags}`;
+}
+
 // GetMethod (7.3.11).
 function rxMethod(value: unknown, key: unknown): unknown {
     const method = (value as any)[key as PropertyKey];
@@ -180,7 +186,7 @@ export function rxSearch(rx: unknown, string: unknown): unknown {
 export function rxMatch(rx: unknown, string: unknown): unknown {
     rxRequireObject(rx);
     const text = `${string}`;
-    const flags = `${(rx as any).flags}`;
+    const flags = p6rFlags(rx);
     if (!rxHas(flags, 103 /* g */)) return rxExec(rx, text);
     const unicode = rxHas(flags, 117 /* u */) || rxHas(flags, 118 /* v */);
     rxSetLastIndex(rx, 0);
@@ -203,7 +209,7 @@ export function rxReplace(rx: unknown, string: unknown, replaceValue: unknown): 
     const size = text.length;
     const functional = typeof replaceValue === "function";
     const template = functional ? "" : `${replaceValue}`;
-    const flags = `${(rx as any).flags}`;
+    const flags = p6rFlags(rx);
     const global = rxHas(flags, 103 /* g */);
     let unicode = false;
     if (global) {
@@ -264,7 +270,7 @@ export function rxSplit(rx: unknown, string: unknown, limit: unknown): unknown {
     rxRequireObject(rx);
     const text = `${string}`;
     const constructor: any = rxSpecies(rx);
-    const flags = `${(rx as any).flags}`;
+    const flags = p6rFlags(rx);
     const unicode = rxHas(flags, 117 /* u */) || rxHas(flags, 118 /* v */);
     const sticky = rxHas(flags, 121 /* y */) ? flags : flags + "y";
     const splitter = new constructor(rx, sticky);
@@ -315,7 +321,7 @@ export function rxMatchAll(rx: unknown, string: unknown): unknown {
     rxRequireObject(rx);
     const text = `${string}`;
     const constructor: any = rxSpecies(rx);
-    const flags = `${(rx as any).flags}`;
+    const flags = p6rFlags(rx);
     const matcher = new constructor(rx, flags);
     rxSetLastIndex(matcher, rxLength((rx as any).lastIndex));
     const bits = (rxHas(flags, 103 /* g */) ? 1 : 0) + (rxHas(flags, 117 /* u */) || rxHas(flags, 118 /* v */) ? 2 : 0);
