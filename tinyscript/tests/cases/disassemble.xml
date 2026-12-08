@@ -132,30 +132,6 @@ export function main(): string {
     <command args="run bc/shape-literal.wasm"><stdout>7</stdout></command>
     <command args="disassemble build/shape-literal.wasm"><matches pattern="^func [0-9]+ shape_write$"/><matches pattern="^func [0-9]+ shape_read$"/></command>
   </case>
-  <case id="constructor-shapes">
-    <description>A base class's methods read this's fields at the slots its constructor's assignments predict, and give the same results when the prediction is wrong: fields in another order, a plain object or a Proxy as this, a field turned into an accessor.</description>
-    <file name="orders.js"><![CDATA[class Order {
-    constructor(total) { if (total < 0) throw new RangeError("negative"); this.total = total; this.lines = 0; }
-    bump(n) { this.lines += n; return this.total * 10 + this.lines; }
-    get label() { return `${this.total}/${this.lines}`; }
-}
-export function main() {
-    const out = [];
-    const a = new Order(5); out.push(a.bump(2));
-    const b = new Order(7); delete b.total; b.total = 3; out.push(b.bump(1));
-    out.push(Order.prototype.bump.call({lines: 4, total: 9}, 1));
-    out.push(Order.prototype.bump.call(new Proxy({total: 1, lines: 1}, {}), 1));
-    const c = new Order(2); Object.defineProperty(c, "total", {get() { return 8; }}); out.push(c.bump(0));
-    out.push(a.label);
-    return out.join(",");
-}
-]]></file>
-    <command args="run orders.js"><stdout>"52,31,95,12,80,5/2"</stdout></command>
-    <command args="compile --target wasm --out build/ orders.js"/>
-    <command args="compile --out bc/ orders.js"/>
-    <command args="run bc/orders.wasm"><stdout>"52,31,95,12,80,5/2"</stdout></command>
-    <command args="disassemble build/orders.wasm"><calls to="shape_read" count="5"/></command>
-  </case>
   <case id="composed-shapes">
     <description>The ordinal and guard in each exported function: the diamond shares two base fields; the optional score is the fifth slot.</description>
     <command args="compile --target wasm --out build/ tests/composed-shapes.ts"/>

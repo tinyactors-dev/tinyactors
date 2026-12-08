@@ -364,7 +364,7 @@ time, never a wrong answer.
 
 A shape is an ordered list of at most 32 field names, and for each field,
 the shape of its own value when that is known. The compiler gets these
-lists from four places:
+lists from three places:
 
 - **TypeScript types.** An object type `{ id: string; total: number }`, a
   `type` alias or an `interface` that names one, an intersection `A & B`
@@ -386,19 +386,8 @@ lists from four places:
   SCXML describes `_event` this way. A host layout has no nested shapes,
   and it wins over a TypeScript type for the same read.
 
-- **A base class.** Inside a method of a class without `extends` (not its
-  constructor, a static method or a field's initializer, but through the
-  arrows in them), `this` has the class's instance shape: its named
-  instance fields in order, then the fields the constructor's statements
-  assign by name (`this.total = total;`), up to the first statement that
-  uses `this` some other way. Statements that do not mention `this`, such
-  as argument checks, are passed. A private, computed or `accessor` field,
-  or a parameter property, ends the list. The constructor's own writes are
-  not predicted: they add the fields, which a guarded write would only
-  find missing.
-
-A shape a class predicts is not given to `new Order()`'s result: a binding
-gets a shape only from its annotation or its literal.
+A class's constructor is not a source: the fields it assigns to `this` do
+not give `new Order()` a shape.
 
 A shape attaches to a binding (a `let`, `const` or `var` with a type
 annotation or an object literal as its whole initializer), to a parameter
