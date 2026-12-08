@@ -1433,6 +1433,27 @@ bool ta_from_makes_array(ta_binary64 constructor)
         (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible));
 }
 
+/* A pattern given to String.prototype.match or replace that is a RegExp whose lastIndex is a number
+ * and whose Symbol.match or Symbol.replace, exec, flags and flag getters are the built-in ones
+ * (ta_regexp_protocol_plain): the native runs the call in C (ta_pattern_protocol), calling no guest
+ * code. */
+static bool ta_plain_pattern(ta_tinyscript_executor *state, const ta_visitor_call *call, bool *plain)
+{
+    uint32_t id = call->id;
+    ta_binary64 pattern = call->frame[2];
+    *plain = false;
+    if (ta_tag_kind(pattern.bits) != TA_RECORD || !ta_plain_regexp(state, pattern)) return true;
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(pattern));
+    if (!record || ta_record_pairs(record)[0].key.type != TA_STRING ||
+        ta_record_pairs(record)[0].key.value != (double)TA_FIELD_LAST_INDEX || ta_tag_kind(ta_record_pairs(record)[0].value) != TA_NUMBER)
+        return true;
+    uint32_t native = id == TA_NATIVE_PROTO_STRING_MATCH ? TA_NATIVE_PROTO_REGEXP_MATCH : TA_NATIVE_PROTO_REGEXP_REPLACE;
+    ta_key key = ta_protocol_key(id == TA_NATIVE_PROTO_STRING_MATCH ? TA_WELL_KNOWN_MATCH : TA_WELL_KNOWN_REPLACE);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    if (!ta_chain_lookup(state, (ta_key_query){pattern, &key}, &method) || method != ta_pack_value(TA_NATIVE, native).bits) return true;
+    return ta_regexp_protocol_plain(state, &(ta_method_call){native, pattern, ta_pack_value(TA_VOID, 0), ta_pack_value(TA_VOID, 0)}, plain);
+}
+
 /* Whether a member whose arguments may convert in guest code runs in bytecode (builtins/array.ts,
  * arrWide), and its arguments there: flatMap and toLocaleString always, the rest when an argument is
  * an object or a Symbol. The natives answer the rest. */
@@ -1535,6 +1556,13 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         call->route = false;
         for (unsigned i = 0; i < 3; ++i)
             if (kinds[i] == TA_SYMBOL || ta_object_type(kinds[i])) call->route = true;
+        /* A plain RegExp given to match or replace stays with the native, as the hot pattern calls of
+         * real code do, unless the receiver or the replacement needs guest code. */
+        bool plain = false;
+        if (call->route && (call->id == TA_NATIVE_PROTO_STRING_MATCH || call->id == TA_NATIVE_PROTO_STRING_REPLACE) &&
+            kinds[0] != TA_SYMBOL && !ta_object_type(kinds[0]) && kinds[2] != TA_SYMBOL && !ta_object_type(kinds[2]) &&
+            !ta_plain_pattern(state, call, &plain)) return false;
+        call->route = call->route && !plain;
         return true;
     }
     switch (call->id) {

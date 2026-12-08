@@ -38,5 +38,16 @@ export function main() {
     if (Array.from('abab'.matchAll(new Logged('b', 'g'))).map(m => m.index).join() !== '1,3') return 15;
     class Failing extends RegExp { exec() { throw new RangeError('exec'); } }
     try { for (const m of 'a'.matchAll(new Failing('a', 'g'))) return 16; return 17; } catch (e) { if (!(e instanceof RangeError)) return 18; }
+    // match and replace keep a plain RegExp in C; an object lastIndex or a program's flags getter is guest code.
+    const guestReads = [];
+    const lastIndexed = /b/;
+    lastIndexed.lastIndex = {valueOf() { guestReads.push('lastIndex'); return 0; }};
+    if ('abc'.match(lastIndexed)[0] !== 'b' || guestReads.join() !== 'lastIndex') return 19;
+    const flagsBefore = Object.getOwnPropertyDescriptor(RegExp.prototype, 'flags');
+    Object.defineProperty(RegExp.prototype, 'flags', {get() { guestReads.push('flags'); return ''; }, configurable: true});
+    const replacedText = 'aa'.replace(/a/g, 'b'), matchedList = 'aa'.match(/a/g);
+    Object.defineProperty(RegExp.prototype, 'flags', flagsBefore);
+    if (replacedText !== 'ba' || matchedList[0] !== 'a' || matchedList.length !== 1 || guestReads.join() !== 'lastIndex,flags,flags') return 20;
+    if ('x-y'.replace(/-/g, '+') !== 'x+y' || 'a1b22'.match(/\d+/g).join() !== '1,22') return 21;
     return 0;
 }

@@ -862,8 +862,11 @@ bool ta_json_leaf(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &path))
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (ta_equals_ascii(path.units, ta_text("RegExp"))) return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP));
+            /* The path's first unit, UTF-16LE, against each name's first letter before the whole name:
+             * the built-ins ask for one per call of theirs. */
+            uint8_t initial = path.units.length >= 2 ? path.units.data[0] : 0;
             for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
-                if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
+                if ((uint8_t)ta_static_functions[i].path[0] == initial && ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
                     return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         }
