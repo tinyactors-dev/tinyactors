@@ -244,6 +244,20 @@ static const char *ta_syntax_reason(ta_bytes text, uint32_t offset)
     return ends && starts ? "missing semicolon" : "unsupported token or invalid source";
 }
 
+/* The start of the word `await` that ends just before offset on its line, or UINT32_MAX. Outside
+ * an async function the grammar reads `await` as a name (ECMA-262's [~Await]), so `await 1` fails
+ * after it as two expressions with no semicolon between them. */
+static uint32_t ta_await_before(ta_bytes text, uint32_t offset)
+{
+    static const char await_word[] = "await";
+    uint32_t end = offset;
+    while (end > 0 && (text.data[end - 1] == ' ' || text.data[end - 1] == '\t')) --end;
+    if (end < 5) return UINT32_MAX;
+    uint32_t start = end - 5;
+    if (start > 0 && ta_word_byte(text.data[start - 1])) return UINT32_MAX;
+    return ta_equal((ta_bytes){text.data + start, 5}, (ta_bytes){(const uint8_t *)await_word, 5}) ? start : UINT32_MAX;
+}
+
 /* The scanner's message from tinyparse's help, "expected `)`, kw_new or identifier", with each
  * keyword token written as its text ("expected `)`, `new` or identifier here"); false when it does
  * not fit. */
@@ -330,6 +344,12 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     bool limit = status == TINYPARSE_OUT_OF_MEMORY;
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     const char *reason = syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed";
+    static const char missing_semicolon[] = "missing semicolon";
+    uint32_t await_start = syntax ? ta_await_before(source->text, offset) : UINT32_MAX;
+    if (await_start != UINT32_MAX && ta_equal(ta_text(reason), ta_text(missing_semicolon))) {
+        reason = "await outside an async function";
+        offset = await_start;
+    }
     /* What the parser expected at the farthest failure, from tinyparse's help, where the text names
      * no reason of its own. */
     static const char generic[] = "unsupported token or invalid source";

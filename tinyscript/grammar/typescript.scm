@@ -24,7 +24,7 @@
     (seq (field type_arguments: type_arguments) (field expression: unary_expression))))
   (hidden (override (rule prefixed_unary_expression
     (choice type_assertion
-      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete kw_await))
+      (seq (field operator: (choice "!" "~" unary_minus unary_plus kw_typeof kw_void kw_delete (if await: kw_await)))
            (field argument: unary_expression))))))
 
   (hidden

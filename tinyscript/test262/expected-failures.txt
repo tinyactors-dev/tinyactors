@@ -11,6 +11,5 @@ staging/sm/Array/from_realms.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/TypedArray/from_realms.js
 staging/sm/TypedArray/of.js
-staging/sm/async-functions/await-in-arrow-parameters.js
 staging/sm/regress/regress-610026.js
 
