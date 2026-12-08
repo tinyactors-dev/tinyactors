@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="builtins">
+  <test function="nested_reentry"/>
+  <test function="suspended_builtin"/>
+  <test function="collected_builtin"/>
+  <test function="realm_builtins"/>
+</group>

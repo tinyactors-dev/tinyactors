@@ -658,7 +658,7 @@ bool ta_date_to_json_call(ta_tinyscript_executor *state, ta_binary64 receiver, t
     if (ta_tag_kind(primitive.bits) == TA_NUMBER && !ta_finite(primitive.number))
         return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
     /* Fast path for an unmodified Date whose toISOString is the intrinsic; anything else (guest
-     * method, getter, Proxy, non-Date) delegates to TA_DRIVER_INVOKE for Invoke(O, "toISOString"). */
+     * method, getter, Proxy, non-Date) delegates to Invoke(O, "toISOString") in builtins/invoke.ts. */
     const ta_boxed_record *date = ta_date_record(state, object);
     if (date != NULL) {
         ta_key key = ta_native_key(TA_NATIVE_PROTO_DATE_TOISOSTRING);

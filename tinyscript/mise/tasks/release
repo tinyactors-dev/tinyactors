@@ -89,7 +89,7 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('tools'))
   FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
   %w[instructions.inc array-visitors.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
-     cli.inc javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
+     builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
   FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))
   Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }

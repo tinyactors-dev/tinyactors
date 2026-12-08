@@ -1889,7 +1889,8 @@ elements_route:
     if (!construct && (id == TA_NATIVE_PROTO_ITERATOR_DISPOSE || id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 self = frame[0];
         state->hot.value_count = base;
-        return ta_invoke_dispose_start(state, &(ta_dispose_request){self, id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE, truth_result}); /* invoke.c */
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE ? TA_BUILTIN_BC_ASYNC_DISPOSE :
+            TA_BUILTIN_BC_DISPOSE, &self, 1, truth_result, TA_RETURN_PLAIN}); /* builtins/invoke.ts */
     }
     if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
@@ -2015,11 +2016,10 @@ visitor:;
         return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     if (!construct && id == TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        /* Invoke(this, "toString") on a driver (invoke.c). */
-        ta_binary64 self = frame[0];
+        /* Invoke(this, "toString") (builtins/invoke.ts). */
+        const ta_binary64 operands[] = {frame[0], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_FUNCTION_TOSTRING)};
         state->hot.value_count = base;
-        return ta_invoke_start(state, &(ta_invoke_request){self, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_FUNCTION_TOSTRING),
-            truth_result});
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_INVOKE, operands, 2, truth_result, TA_RETURN_PLAIN});
     }
     if (!construct && id == TA_NATIVE_ARRAY_ITERATOR_NEXT && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_tag_kind(frame[0].bits) == TA_ITERATOR) {
         /* An array iterator over a Proxy or a length getter reads its length and element by Get, on a driver (array-step.c). */
@@ -2418,9 +2418,9 @@ invoke:;
         }
     }
     if (ok && ta_tag_kind(date_invoke.bits) != TA_VOID) {
+        const ta_binary64 operands[] = {date_invoke, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_DATE_TOISOSTRING)};
         state->hot.value_count = base;
-        return ta_invoke_start(state, &(ta_invoke_request){date_invoke,
-            ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_DATE_TOISOSTRING), truth_result});
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_INVOKE, operands, 2, truth_result, TA_RETURN_PLAIN});
     }
     /* The result, the value a native throws (ta_throw_pending), or a subclass's Date prototype, on top of the stack. */
     ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE || state->effect_date_result == TA_DATE_SUBCLASS ?

@@ -1,10 +1,26 @@
-/* The built-ins' bytecode (d-bc-builtins): the read-only module of the reentrant built-ins written in
- * builtins/NAME.ts, compiled ahead of time; and its literals, whose references start at
- * TA_BUILTINS_LITERAL_BASE, above every other. */
+/* The built-ins' bytecode (d-bc-builtins): calls of the reentrant built-ins written in
+ * builtins/NAME.ts, compiled ahead of time into ta_builtins_module (builtins-bc.c); their closures;
+ * and their literals, whose references start at TA_BUILTINS_LITERAL_BASE, above every other. */
 #include "runtime.h"
 
-/* No source is compiled yet: a module without code or data. */
-const ta_tinyscript_module ta_builtins_module = {.length_offset = -1};
+bool ta_call_builtin_bc(ta_tinyscript_executor *state, const ta_builtin_bc_call *call)
+{
+    const ta_prepared_function *fn = &ta_builtins_module.functions[ta_builtins_entries[call->id]];
+    uint32_t base = state->hot.value_count;
+    if (call->count != fn->type->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (base + call->count > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < call->count; ++i) state->hot.values[base + i] = call->args[i];
+    state->hot.value_count = base + call->count;
+    /* The bridge keeps the running module and realm, and answers as the native's call would. */
+    if (!ta_linked_bridge(state, base, call->truth_result)) return false;
+    ta_frame_top(state)->return_mode = call->return_mode;
+    if (!ta_start_frame(state, fn)) {
+        ta_pop_frame(state);
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    state->module = &ta_builtins_module;
+    return true;
+}
 
 /* A built-in's closure: its function is a slot of the built-ins' table with TA_BUILTINS_FLAG, which
  * TA_LINKED_FLAG (linked.c) never is, and its one cell past count holds the guest realm that made it

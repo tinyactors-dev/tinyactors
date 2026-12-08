@@ -6,6 +6,7 @@
 
 #include "builtin.h"
 #include "heap.h"
+#include "builtins-bc.h"
 
 enum {
     TA_CONTROL_DEPTH = 256,
@@ -266,9 +267,11 @@ typedef struct {
 extern const ta_prepared_function ta_bridge_function;
 /* A native driver's frame's function (driver.c), likewise shared. */
 extern const ta_prepared_function ta_driver_function;
-/* The built-ins' bytecode (builtins.c, d-bc-builtins): the module state->module is while a built-in's
- * frame runs, read-only and the same for every executor. */
+/* The built-ins' bytecode (builtins-bc.c, d-bc-builtins): the module state->module is while a
+ * built-in's frame runs, read-only and the same for every executor; and the function of each entry
+ * point, by enum ta_builtin_bc_id. */
 extern const ta_tinyscript_module ta_builtins_module;
+extern const uint32_t ta_builtins_entries[TA_BUILTIN_BC_COUNT];
 /* A closure of a built-in's function (builtins.c): its slot in the built-ins' table and how many cells
  * it captures; it records the running guest realm as its own. */
 typedef struct { uint32_t slot, count; } ta_builtins_closure_spec;
@@ -276,6 +279,17 @@ bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_cl
 /* Whether value is a built-in's closure; then its slot and the guest realm that made it in *found (may be NULL). */
 typedef struct { uint32_t slot, realm; } ta_builtins_closure_info;
 bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value, ta_builtins_closure_info *found);
+/* A call of a built-in's exported function (builtins.c), id one of enum ta_builtin_bc_id: its
+ * arguments, exactly as many as it declares, start its frame above a bridge, which gives the
+ * running module back with its result, a truth result or a return mode's answer as a native's. */
+typedef struct {
+    uint32_t id;
+    const ta_binary64 *args;
+    uint32_t count;
+    bool truth_result;
+    uint8_t return_mode;
+} ta_builtin_bc_call;
+bool ta_call_builtin_bc(ta_tinyscript_executor *state, const ta_builtin_bc_call *call);
 
 typedef struct {
     const ta_prepared_function *function;
@@ -714,6 +728,10 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
  * module back when the generator leaves, with its truth result). */
 const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure, uint32_t *realm);
 bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result);
+/* A linked image's or the built-ins' module, as prepared: its closure_new imports make the closures
+ * of its own (linked_function), and its calls of a callee it does not know take a bridge back to the
+ * program (linked_call_frame). */
+void ta_link_imports(ta_tinyscript_module *module);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
  * (ta_dynamic_kind of the native), whether a truth result is wanted, and a construct's new target
  * when it is not the constructor itself (bits 0 for none), which gives the function its prototype. */
@@ -949,7 +967,6 @@ typedef enum {
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (setlike.c). */
     TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
-    TA_DRIVER_INVOKE, /* Invoke(V, P): a Get, then the method's call (invoke.c). */
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
@@ -1192,15 +1209,6 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
 bool ta_typed_fill_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 typedef struct { const ta_typed_fill *fill; bool truth_result; } ta_typed_fill_request;
 bool ta_typed_fill_start(ta_tinyscript_executor *state, const ta_typed_fill_request *request);
-/* invoke.c: Invoke(value, key) with no arguments on the driver TA_DRIVER_INVOKE (Object.prototype.
- * toLocaleString's Invoke(this, "toString")), and the frame's truth conversion. */
-typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;
-bool ta_invoke_start(ta_tinyscript_executor *state, const ta_invoke_request *request);
-/* %IteratorPrototype%[@@dispose] (async false) and %AsyncIteratorPrototype%[@@asyncDispose] (async
- * true, answering a promise) on the same driver: GetMethod(value, "return") and its call. */
-typedef struct { ta_binary64 value; bool async, truth_result; } ta_dispose_request;
-bool ta_invoke_dispose_start(ta_tinyscript_executor *state, const ta_dispose_request *request);
-bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
  * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
  * a step runs guest code. */

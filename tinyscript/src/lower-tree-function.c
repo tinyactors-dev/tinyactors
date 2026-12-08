@@ -1493,8 +1493,7 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering)
     ta_ir *ir = &lowering->ir;
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     arguments[0] = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-    arguments[1] = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(TA_FIRST_GUEST_SLOT + body->owner),
-        .type = TA_FUNCTION}), 0);
+    arguments[1] = ta_ir_box(ir, ta_tree_definition_function(lowering, body->owner, 0), 0);
     for (uint32_t index = 0; index < arity; ++index)
         arguments[2 + index] = index < function->parameter_count ?
             ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = function->parameter_types[index]}), 0) :
@@ -1568,12 +1567,17 @@ uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree
     uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
     if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
         return 0;
+    return ta_tree_definition_function(lowering, definition, ta_tree_site(lowering, node));
+}
+
+uint32_t ta_tree_definition_function(ta_tree_lowering *lowering, uint32_t definition, uint32_t site)
+{
     ta_ir *ir = &lowering->ir;
     int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
-    if (!program->linked) return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION});
+    if (!lowering->program->linked) return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION});
     uint32_t arguments[2] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN}), ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})};
     return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
-        .site = ta_tree_site(lowering, node), .arguments = {arguments, 2}});
+        .site = site, .arguments = {arguments, 2}});
 }
 
 /* The text at *at, after spaces, is word: it is passed. */

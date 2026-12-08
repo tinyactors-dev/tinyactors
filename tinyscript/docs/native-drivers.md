@@ -538,15 +538,19 @@ one.
 
 Its operands: the iterator and what the step answers.
 
-## The invoke driver
+## Built-ins in bytecode
 
-The kind `TA_DRIVER_INVOKE` (`src/invoke.c`) is Invoke(V, P) with no arguments:
-`Object.prototype.toLocaleString`, which is Invoke(this, "toString"). GetV refuses undefined and
-null with a TypeError, reads the method with `ta_driver_get` (a getter or a proxy's trap a request;
-a primitive's from its wrapper's chain), refuses one that is not callable with a TypeError, and
-calls it with V as `this`, a request whose value it returns.
+A reentrant built-in can instead be written in TypeScript under `builtins/NAME.ts`. The build
+compiles every such file ahead of time (`tools/compile-builtins.c`) into one read-only module,
+`ta_builtins_module`, and a native enters one of its exported functions with
+`ta_call_builtin_bc`: a bridge frame keeps the running module and realm, and the built-in runs as
+an ordinary frame of register code, so its getters, traps and callbacks are ordinary calls, and
+fuel, host effects, collections and hibernation work in it as in any guest code. Its sources call
+privileged intrinsics by name and read no global (they cannot see a program's replaced members).
 
-Its operands: V and P.
+`builtins/invoke.ts` holds Invoke(V, P) with no arguments (`Object.prototype.toLocaleString`'s
+Invoke(this, "toString") and `Date.prototype.toJSON`'s Invoke(O, "toISOString")),
+`%IteratorPrototype%[@@dispose]` and `%AsyncIteratorPrototype%[@@asyncDispose]`, an async function.
 
 ## The events driver
 

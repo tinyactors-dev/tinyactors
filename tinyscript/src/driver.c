@@ -48,7 +48,6 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_ARRAY_STEP] = ta_array_step_steps,
     [TA_DRIVER_TYPED_FILL] = ta_typed_fill_steps,
     [TA_DRIVER_ELEMENTS] = ta_elements_steps,
-    [TA_DRIVER_INVOKE] = ta_invoke_steps,
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
     [TA_DRIVER_AWAIT] = ta_promise_await_steps,
     [TA_DRIVER_ASYNC_GENERATOR] = ta_promise_async_generator_steps,

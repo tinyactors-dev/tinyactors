@@ -376,8 +376,11 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
     ta_binary64 new_target = site->construct ? window[0] : ta_pack_value(TA_VOID, 0);
     uint32_t slot;
     ta_linked_instance *instance = ta_linked_closure(state, callee, &slot);
-    if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_tinyscript_module *code = instance->entry->module;
+    /* A built-in's closure runs in the built-ins' module, in the realm that made it. */
+    ta_builtins_closure_info builtin = {0};
+    if (!instance && !ta_builtins_closure(state, callee, &builtin)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_tinyscript_module *code = instance ? instance->entry->module : &ta_builtins_module;
+    if (!instance) slot = builtin.slot;
     const ta_prepared_function *fn = &code->functions[code->tables[0].slots[slot] - 1];
     /* Compiled at least as wide as its program, it takes every argument of the program's calls; past
      * its width, the window holds the rest after it (ta_call_native), as for a program function. */
@@ -406,8 +409,9 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    state->module = &instance->module;
-    return instance->guest_realm == state->guest_realm || ta_guest_realm_switch(state, instance->guest_realm);
+    state->module = instance ? &instance->module : code;
+    uint32_t realm = instance ? instance->guest_realm : builtin.realm;
+    return realm == state->guest_realm || ta_guest_realm_switch(state, realm);
 }
 
 bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info)
@@ -497,6 +501,12 @@ static bool ta_linked_closure_new(ta_tinyscript_executor *state)
 {
     uint32_t count = (uint32_t)(int32_t)ta_pop(state);
     double slot = ta_pop(state);
+    if (state->module == &ta_builtins_module) { /* A built-in's closure (builtins.c). */
+        const ta_funcref_table *table = &ta_builtins_module.tables[0];
+        if (!(slot >= (double)TA_FIRST_GUEST_SLOT && slot < table->length) || table->slots[(uint32_t)slot] <= ta_builtins_module.import_count)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_builtins_closure_new(state, &(ta_builtins_closure_spec){(uint32_t)slot, count});
+    }
     if (!state->module->linked) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_linked_instance *instance = (ta_linked_instance *)(uintptr_t)state->module;
     const ta_funcref_table *table = &instance->entry->module->tables[0];
@@ -523,8 +533,7 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
     bool has_receiver = original == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME;
     bool construct = has_receiver || original == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME;
     uint32_t width = !counted ? (original == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2u : 1u) : import->type->count - (has_receiver ? 4u : 3u);
-    const ta_linked_instance *instance = (const ta_linked_instance *)(uintptr_t)state->module;
-    const ta_tinyscript_module *program = instance->program;
+    const ta_tinyscript_module *program = state->program;
     uint32_t base = state->hot.value_count - (counted ? 1u : 0u) - width - 2u - (has_receiver ? 1u : 0u);
     /* A narrower window is widened to the program's; a wider one stays, its count whole (a program
      * function takes no more than its width, ta_call_native). */
@@ -562,8 +571,7 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
     return true;
 }
 
-/* The frame imports a linked image calls take its bridge; closure_new makes its closures. */
-static void ta_link_imports(ta_tinyscript_module *module)
+void ta_link_imports(ta_tinyscript_module *module)
 {
     module->plain_native_dispatch = false;
     for (uint32_t i = 0; i < module->import_count; ++i) {
@@ -1478,7 +1486,7 @@ bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_COMPILE_SOURCE) return ta_compile_source(state, false);
     if (intrinsic == TA_INTRINSIC_LIBRARY_VISIT) return ta_library_visit(state);
-    if (!state->module->linked) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!state->module->linked && state->module != &ta_builtins_module) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return intrinsic == TA_INTRINSIC_LINKED_FUNCTION ? ta_linked_closure_new(state) : ta_linked_call_out(state);
 }
 

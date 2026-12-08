@@ -694,7 +694,12 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
     if (ta_host.draining && ta_host.external_depth == 0) ta_host_shadow_reset(state);
     ta_host.stack = ta_wasm_stack_pointer();
     ++ta_host.external_depth;
+    /* The call may come from a built-in's frame (ta_builtins_module): the function's intrinsics run
+     * in the module's own, and the caller's comes back with its result. */
+    const ta_tinyscript_module *caller = state->module;
+    state->module = ta_host.module;
     uint32_t thrown = ta_host.call(slot, &state->hot.values[window].bits);
+    state->module = caller;
     --ta_host.external_depth;
     ta_cut_frames(state, ta_host.home);
     state->hot.value_count = ta_host.base;

@@ -323,6 +323,9 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
 bool ta_tree_parameter_form(const ta_function *source, uint32_t index);
 /* A top-level function declaration's name read as a value: its function; 0 for none. */
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* A definition's function as a value, unboxed: its table slot, or in a linked image (and the
+ * built-ins') a closure of it, since a slot there names the program's function. */
+uint32_t ta_tree_definition_function(ta_tree_lowering *lowering, uint32_t definition, uint32_t site);
 /* console.log(args.join(separator)) in a main called with the command line: log_arguments; 0 otherwise. */
 uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* __namespace__() in a module's generated namespace module (imports.c, ta_write_namespace): its

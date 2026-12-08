@@ -2289,8 +2289,7 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
     uint32_t site = ta_tree_site(lowering, &frame->node);
     if (ta_tree_by_list(lowering, &frame->node) || !ta_tree_direct(lowering, callee, values)) {
         if (!ta_address_definition(program, definition)) return false;
-        uint32_t function = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
-            .i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_FUNCTION}), site);
+        uint32_t function = ta_ir_box(ir, ta_tree_definition_function(lowering, definition, site), site);
         return ta_tree_push(lowering, ta_tree_callee_zone(lowering,
             ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0})));
     }

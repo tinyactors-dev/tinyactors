@@ -20,7 +20,7 @@ PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 # Headers the sources include, made before any object (-MMD records the rest).
 GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc \
 	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc $(BUILD)/ir.inc \
-	$(BUILD)/ir-rewrite.inc $(BUILD)/estree.inc
+	$(BUILD)/ir-rewrite.inc $(BUILD)/estree.inc $(BUILD)/builtins-bc.h
 # The grammars' names and node types, from which tools/grammar-symbols.xq writes the symbol and field enums.
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
@@ -143,6 +143,28 @@ $(BUILD)/%-parser.o: $(BUILD)/%-parser.c
 
 $(BUILD)/%.o: src/%.c | $(BUILD) $(GENERATED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -ffreestanding -fno-builtin -MMD -MP -c $< -o $@
+
+# The built-ins' bytecode (d-bc-builtins): builtins-bc.h names each function a builtins/NAME.ts
+# exports, before any object; compile-builtins, the library's other objects with tools/builtins-stub.c
+# in place of src/builtins-bc.c, compiles them all and writes the module builtins-bc.c includes.
+BUILTINS_SRC := $(sort $(wildcard builtins/*.ts))
+BUILTINS_QUERY = $(SXML) xquery --allow-file-access --method=text --param=directory=builtins tools/builtins-bc.xq
+
+$(BUILD)/builtins-bc.h: tools/builtins-bc.xq $(BUILTINS_SRC) | $(BUILD)
+	$(BUILTINS_QUERY) --param=part=header > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/builtins-names.txt: tools/builtins-bc.xq $(BUILTINS_SRC) | $(BUILD)
+	$(BUILTINS_QUERY) --param=part=names > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/compile-builtins: tools/compile-builtins.c tools/builtins-stub.c $(filter-out $(BUILD)/builtins-bc.o,$(OBJ)) $(PARSE_OBJ) $(PARSERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+$(BUILD)/builtins-bc.inc: $(BUILD)/compile-builtins $(BUILD)/builtins-names.txt $(BUILTINS_SRC)
+	./$(BUILD)/compile-builtins builtins $(BUILD)/builtins-names.txt $@
+
+$(BUILD)/builtins-bc.o: $(BUILD)/builtins-bc.inc
 
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	rm -f $@ && $(AR) rcs $@ $^
@@ -389,6 +411,8 @@ WASM_OBJ := $(patsubst src/%.c,$(WASM)/%.o,$(wildcard src/*.c)) \
 
 $(WASM)/%.o: src/%.c | $(WASM) $(GENERATED)
 	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -MMD -MP -c $< -o $@
+
+$(WASM)/builtins-bc.o: $(BUILD)/builtins-bc.inc
 
 $(WASM)/parse/%.o: ../tinyparse/src/%.c | $(WASM)/parse
 	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -MMD -MP -c $< -o $@

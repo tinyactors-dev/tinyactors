@@ -8,6 +8,7 @@
   <group name="compiler"/>
   <group name="sessions"/>
   <group name="runs"/>
+  <group name="builtins"/>
   <group name="collections"/>
   <group name="modules"/>
   <group name="wasm"/>
