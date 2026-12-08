@@ -2488,6 +2488,7 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
     }
     spill->total = (uint32_t)(spill->total - freed + bytes);
     spill->oversized = false;
+    spill->pressed_runs = 0;
     state->overflow = (ta_heap_overflow){.blocks = spill->tail};
     state->packed = true;
     state->collect_below = 0;
@@ -2542,6 +2543,13 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     if (used >= TA_HEAP_PACK_HEADROOM_MIN && pressed_spare < TA_HEAP_PACK_ACTIVE_GAP)
         pressed_spare = TA_HEAP_PACK_ACTIVE_GAP;
     size_t spare = state->pressure && pressed_spare > half ? pressed_spare : half;
+    /* A run that spends its gap again grows it again: each collection under pressure since the heap
+     * was last packed doubles the spare, up to TA_HEAP_PRESSED_GROWTH times and TA_HEAP_PRESSED_GAP,
+     * so a run that allocates much more than it keeps collects a few times, not once per spare. The
+     * park packs the heap to its live bytes again, whatever the run grew it to (g-memory). */
+    if (state->pressure && !state->packing)
+        for (uint32_t run = 0; run < spill->pressed_runs && run < TA_HEAP_PRESSED_GROWTH && spare < TA_HEAP_PRESSED_GAP; ++run)
+            spare *= 2;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
     /* At rest or parked, an oversized block waits for a second collection that finds it so, since a
      * session alternating between two sizes would otherwise move its block at every collection
@@ -2563,6 +2571,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     }
     size_t active_bound = live > TA_HEAP_PACK_ACTIVE_GAP ? live : TA_HEAP_PACK_ACTIVE_GAP;
     spill->pressed = state->pressure && resize && total > spill->main_bytes;
+    if (state->pressure && !state->packing && spill->pressed_runs < UINT8_MAX) ++spill->pressed_runs;
     bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN ||
         (was_pressed && spill->main_bytes > (live + active_bound) * 2 && spill->main_bytes / 4 >= live));
     if (state->packing) {
@@ -2582,6 +2591,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         }
         spill->oversized = false;
         spill->pressed = false;
+        spill->pressed_runs = 0;
     }
     state->packed = pin_pack;
     if (pin_pack && trace->live_bytes <= UINT32_MAX) {

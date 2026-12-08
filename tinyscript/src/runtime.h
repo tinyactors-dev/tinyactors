@@ -613,6 +613,9 @@ struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. 
     bool pinned_main;
     bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
     bool pressed;         /* The last collection was a running heap's whose gap was spent (d-heap-gap). */
+    /* The collections of a running heap whose gap was spent since it was last packed: each doubles
+     * the next gap, up to TA_HEAP_PRESSED_GROWTH times (ta_heap_settle). In the record's padding. */
+    uint8_t pressed_runs;
 };
 
 /* What a session at rest keeps of the executor's state between events: no frames or values, no
@@ -660,6 +663,9 @@ struct ta_tinyscript_invocation {
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
  * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
 enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 };
+/* A running heap that spends its gap again doubles its spare at most this many times, and not past
+ * this many bytes (ta_heap_settle; the park packs it again). */
+enum { TA_HEAP_PRESSED_GROWTH = 4, TA_HEAP_PRESSED_GAP = 4 << 20 };
 /* The most a session's heap takes, its record included: a larger workspace or ceiling is used up to
  * it, so the session record counts its heap in 32 bits. */
 static const size_t TA_HEAP_CEILING = UINT32_MAX - 4095;
