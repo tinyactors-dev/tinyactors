@@ -103,21 +103,24 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
 {
     ta_ir *ir = &lowering->ir;
     const ta_ir_node *kept = callee->inline_nodes;
-    uint32_t count = callee->inline_count, parameters = callee->parameter_count, own_locals = callee->local_count;
-    if (kept == NULL || count == 0 || count > TA_TREE_INLINE_NODES || own_locals > TA_TREE_INLINE_LOCALS ||
-        site.arguments.count != parameters) return 0;
+    uint32_t count = callee->inline_count, parameters = callee->parameter_count, own_locals = 0;
+    if (kept == NULL || count == 0 || count > TA_TREE_INLINE_NODES || site.arguments.count != parameters) return 0;
+    bool parameter_written[TA_MAX_PARAMETERS] = {0};
+    /* The callee's own locals are the ones its kept tree names: the temporaries its optimized tree
+     * appended later (ta_ir_share_boxes) are not in the copy. */
+    for (uint32_t index = 0; index < count; ++index) {
+        uint8_t kind = kept[index].kind;
+        if (kind == TA_IR_LOCAL_GET || kind == TA_IR_LOCAL_SET || kind == TA_IR_LOCAL_TEE) {
+            if (kept[index].index >= parameters + callee->local_count) return 0;
+            if (kept[index].index >= parameters + own_locals) own_locals = kept[index].index - parameters + 1;
+            if (kind != TA_IR_LOCAL_GET && kept[index].index < parameters) parameter_written[kept[index].index] = true;
+        }
+    }
+    if (own_locals > TA_TREE_INLINE_LOCALS) return 0;
     ta_function *caller = lowering->body->function;
     if (caller->parameter_count + caller->local_count + parameters + own_locals > TA_MAX_LOCALS) return 0;
     uint32_t statements[TA_MAX_PARAMETERS + TA_TREE_INLINE_LOCALS + 1];
     uint32_t locals[TA_MAX_PARAMETERS + TA_TREE_INLINE_LOCALS], made[TA_TREE_INLINE_NODES];
-    bool parameter_written[TA_MAX_PARAMETERS] = {0};
-    for (uint32_t index = 0; index < count; ++index) {
-        uint8_t kind = kept[index].kind;
-        if (kind == TA_IR_LOCAL_GET || kind == TA_IR_LOCAL_SET || kind == TA_IR_LOCAL_TEE) {
-            if (kept[index].index >= parameters + own_locals) return 0;
-            if (kind != TA_IR_LOCAL_GET && kept[index].index < parameters) parameter_written[kept[index].index] = true;
-        }
-    }
     /* Each argument once, in order, into a local of the parameter's type; a constant or a read of a
      * local is read again where an unwritten parameter is. */
     uint32_t bound = 0;

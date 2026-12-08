@@ -126,8 +126,9 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);
-/* Redundant box elimination after the representation pass (src/ir-opt.c): a number local boxed
- * again before it is written reads the first box from a temporary. Only for a function's own tree. */
+/* Dominator-scoped value numbering after the representation pass (src/ir-opt.c): a small pure
+ * expression over locals (a box, an unbox, scalar arithmetic) evaluated again before any local it
+ * reads is written reads the first evaluation from a temporary. Only for a function's own tree. */
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);

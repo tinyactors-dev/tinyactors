@@ -654,12 +654,14 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
     return changed;
 }
 
-/* Whether an operator can trap: integer division and remainder, and float-to-integer truncation. */
+/* Whether an operator can trap: integer division and remainder, and float-to-integer truncation
+ * (the extensions of an i32 numbered among the truncations cannot). */
 static bool ta_ir_traps(uint8_t opcode)
 {
     return (opcode >= TA_OP_I32_DIV_S && opcode <= TA_OP_I32_REM_U) ||
         (opcode >= TA_OP_I64_DIV_S && opcode <= TA_OP_I64_REM_U) ||
-        (opcode >= TA_OP_I32_TRUNC_F32_S && opcode <= TA_OP_I64_TRUNC_F64_U);
+        (opcode >= TA_OP_I32_TRUNC_F32_S && opcode <= TA_OP_I64_TRUNC_F64_U &&
+            opcode != TA_OP_I64_EXTEND_I32_S && opcode != TA_OP_I64_EXTEND_I32_U);
 }
 
 /* Whether a subtree computes a value with no effect: constants, local reads and non-trapping scalar
@@ -928,22 +930,25 @@ static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
     }
 }
 
-/* Redundant box elimination: a box of a local (value_number(local_get L), or a handle's tag packed
- * onto it) evaluated again while an earlier evaluation of it still holds (L not written since, on
- * every path from it) is a read of a temporary the first evaluation tees. Boxing is pure, so the
- * reuse is exact; a local feeding several dynamic operations (a loop's counter in its condition and
- * as an index, an object stored and passed on) is boxed once per write.
+/* Value numbering of pure expressions, scoped by dominance: a small pure expression over locals
+ * (a box of a local, value_number(local_get L) or a handle's tag packed onto it; an unbox; scalar
+ * arithmetic such as i - 1 and its box) evaluated again while an earlier evaluation of the same
+ * expression still holds (none of the locals it reads written since, on every path from it) is a
+ * read of a temporary the first evaluation tees. The expressions cannot trap and have no effect, so
+ * the reuse is exact; a local feeding several dynamic operations is boxed once per write, and
+ * series[i] > series[i - 1] ? series[i] - series[i - 1] : 0 computes i - 1 once.
  *
- * Availability follows execution order, children before their parent. Where paths merge, a box
- * made before a structured node holds unless the node writes its local anywhere: at a loop's head
- * (its back edge) and at the end of a block, loop, if or try_table (branches and catches to it),
- * where the boxes made inside are dropped too. An else starts from what held before its then (the
- * then's own boxes dropped, the locals it wrote restored). */
-enum { TA_IR_CSE_ENTRIES = 32, TA_IR_CSE_KILLS = 64, TA_IR_CSE_TEMPORARIES = 16 };
+ * Availability follows execution order, children before their parent, which on the structured tree
+ * is dominance: an expression evaluated earlier in a block, or before an if, dominates the later
+ * one. Where paths merge, an expression evaluated before a structured node holds unless the node
+ * writes one of its locals anywhere: at a loop's head (its back edge) and at the end of a block,
+ * loop, if or try_table (branches and catches to it), where the expressions evaluated inside are
+ * dropped too. An else starts from what held before its then (the then's own expressions dropped,
+ * the ones it killed restored). */
+enum { TA_IR_CSE_ENTRIES = 48, TA_IR_CSE_KILLS = 96, TA_IR_CSE_TEMPORARIES = 24, TA_IR_CSE_NODES = 12 };
 
 typedef struct {
-    uint32_t local, node, temporary; /* temporary: one past the slot of the first evaluation's tee, or 0. */
-    uint64_t tag; /* A handle box's tag; 0 for a number's. */
+    uint32_t node, temporary; /* temporary: one past the slot of the first evaluation's tee, or 0. */
     bool valid;
 } ta_ir_box_entry;
 
@@ -951,6 +956,7 @@ typedef struct {
     ta_ir *ir;
     ta_ir_box_entry entries[TA_IR_CSE_ENTRIES];
     uint32_t count, kills[TA_IR_CSE_KILLS], killed, temporaries;
+    uint32_t first_temporary; /* The first slot this pass appends: a tee of one only names its value. */
     uint32_t forgets; /* How many times it forgot: a then that forgot leaves its else nothing to restore. */
     bool overflow; /* The kill log filled: an else can no longer be restored, so it forgets. */
 } ta_ir_boxes;
@@ -966,48 +972,91 @@ static void ta_ir_boxes_forget(ta_ir_boxes *boxes)
     ++boxes->forgets;
 }
 
-/* The temporary that holds entry's box: made on its first reuse, its evaluation teed into it. */
+/* The temporary that holds entry's value: made on its first reuse, its evaluation teed into it. */
 static uint32_t ta_ir_box_temporary(ta_ir_boxes *boxes, ta_ir_box_entry *entry)
 {
     ta_ir *ir = boxes->ir;
     ta_function *function = ir->function;
+    uint8_t type = ir->nodes[entry->node].type;
     if (entry->temporary != 0) return entry->temporary;
     if (boxes->temporaries == TA_IR_CSE_TEMPORARIES || function->parameter_count + function->local_count + 1 >= TA_MAX_LOCALS)
         return 0;
     uint32_t slot = function->parameter_count + function->local_count;
-    uint32_t tee = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_LOCAL_TEE, .index = slot, .variable = TA_DYNAMIC});
-    if (tee == 0 || !ta_append_local_type(ir->arena, function, TA_DYNAMIC)) return 0;
+    uint32_t tee = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_LOCAL_TEE, .index = slot, .variable = type});
+    if (tee == 0 || !ta_append_local_type(ir->arena, function, type)) return 0;
     ta_ir_wrap(ir, entry->node, tee);
     ++boxes->temporaries;
     return entry->temporary = slot + 1;
 }
 
-/* One past the local node boxes, or 0: value_number(local_get L) of a number local (tag 0), or a
- * handle's box i64.or(i64.extend_i32_u(local_get L), i64.const tag). */
-static uint32_t ta_ir_boxed_local(const ta_ir *ir, uint32_t node, uint64_t *tag)
+/* What the expression at node costs, or 0 when it is not one to number: an operator or a box
+ * (value_number) whose subtree, of at most TA_IR_CSE_NODES nodes, holds only constants, local
+ * reads, tees of this pass's temporaries and non-trapping operators, and reads at least one local.
+ * The cost counts its operators, a box as two (a call). */
+static uint32_t ta_ir_shareable(const ta_ir_boxes *boxes, uint32_t node)
 {
-    const ta_ir_node *entry = &ir->nodes[node];
-    uint32_t value = entry->first;
-    if (value == 0) return 0;
-    if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER) {
-        const ta_ir_node *read = &ir->nodes[value];
-        return read->next == 0 && read->kind == TA_IR_LOCAL_GET && read->type == TA_NUMBER ? read->index + 1 : 0;
+    const ta_ir *ir = boxes->ir;
+    const ta_ir_node *top = &ir->nodes[node];
+    if (top->kind != TA_IR_UNARY && top->kind != TA_IR_BINARY &&
+        !(top->kind == TA_IR_CALL_INTRINSIC && top->index == TA_INTRINSIC_VALUE_NUMBER)) return 0;
+    uint32_t stack[TA_IR_CSE_NODES], depth = 0, seen = 0, cost = 0;
+    bool reads = false;
+    stack[depth++] = node;
+    while (depth > 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (++seen > TA_IR_CSE_NODES) return 0;
+        if (entry->kind == TA_IR_UNARY || entry->kind == TA_IR_BINARY) {
+            if (ta_ir_traps(entry->opcode)) return 0;
+            cost += 1;
+        } else if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER) cost += 2;
+        else if (entry->kind == TA_IR_LOCAL_GET) reads = true;
+        else if (entry->kind == TA_IR_LOCAL_TEE) {
+            if (entry->index < boxes->first_temporary) return 0;
+            reads = true;
+        } else if (!ta_ir_is_const_kind(entry->kind)) return 0;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth == TA_IR_CSE_NODES) return 0;
+            stack[depth++] = child;
+        }
     }
-    if (entry->kind != TA_IR_BINARY || entry->opcode != TA_OP_I64_OR) return 0;
-    const ta_ir_node *extend = &ir->nodes[value], *constant = &ir->nodes[extend->next];
-    if (extend->kind != TA_IR_UNARY || extend->opcode != TA_OP_I64_EXTEND_I32_U || extend->next == 0 ||
-        constant->kind != TA_IR_I64_CONST || extend->first == 0) return 0;
-    const ta_ir_node *read = &ir->nodes[extend->first];
-    if (read->kind != TA_IR_LOCAL_GET || read->next != 0) return 0;
-    *tag = constant->bits;
-    return read->index + 1;
+    return reads ? cost : 0;
 }
 
-/* Kills the boxes of local among the first keep entries, logging each for an else to restore. */
+/* Whether two shareable expressions compute the same value: the same kinds, operators, operands and
+ * constants, child by child; a tee of a temporary and a read of it are the same value, the read
+ * standing in for the tee's expression where an earlier reuse replaced it. */
+static bool ta_ir_same_value(const ta_ir *ir, uint32_t left, uint32_t right)
+{
+    uint32_t stack[2 * TA_IR_CSE_NODES], depth = 0;
+    stack[depth++] = left;
+    stack[depth++] = right;
+    while (depth > 0) {
+        const ta_ir_node *b = &ir->nodes[stack[--depth]], *a = &ir->nodes[stack[--depth]];
+        bool a_names = a->kind == TA_IR_LOCAL_TEE || a->kind == TA_IR_LOCAL_GET;
+        bool b_names = b->kind == TA_IR_LOCAL_TEE || b->kind == TA_IR_LOCAL_GET;
+        if (a_names && b_names && a->kind != b->kind) {
+            if (a->index != b->index) return false;
+            continue;
+        }
+        if (a->kind != b->kind || a->opcode != b->opcode || a->index != b->index || a->bits != b->bits ||
+            a->type != b->type || a->variable != b->variable) return false;
+        uint32_t x = a->first, y = b->first;
+        for (; x != 0 && y != 0; x = ir->nodes[x].next, y = ir->nodes[y].next) {
+            if (depth + 2 > 2 * TA_IR_CSE_NODES) return false;
+            stack[depth++] = x;
+            stack[depth++] = y;
+        }
+        if (x != y) return false;
+    }
+    return true;
+}
+
+/* Kills the expressions reading local among the first keep entries, logging each for an else to
+ * restore. */
 static void ta_ir_boxes_kill(ta_ir_boxes *boxes, uint32_t local, uint32_t keep)
 {
     for (uint32_t at = 0; at < keep; ++at) {
-        if (!boxes->entries[at].valid || boxes->entries[at].local != local) continue;
+        if (!boxes->entries[at].valid || !ta_ir_reads_local(boxes->ir, boxes->entries[at].node, local)) continue;
         boxes->entries[at].valid = false;
         if (boxes->killed == TA_IR_CSE_KILLS) boxes->overflow = true;
         else boxes->kills[boxes->killed++] = at;
@@ -1035,7 +1084,8 @@ static void ta_ir_boxes_kill_writes(ta_ir_boxes *boxes, uint32_t node, uint32_t 
     }
 }
 
-/* A node finished: a write kills its local's boxes, a box of a local is reused or remembered. */
+/* A node finished: a write kills the expressions reading its local, a shareable expression is
+ * reused or remembered. */
 static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
 {
     ta_ir *ir = boxes->ir;
@@ -1044,26 +1094,42 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
         ta_ir_boxes_kill(boxes, entry->index, boxes->count);
         return;
     }
-    uint64_t tag = 0;
-    uint32_t local = ta_ir_boxed_local(ir, node, &tag);
-    if (local-- == 0) return;
+    uint8_t type = entry->type; /* Read before a temporary's tee may move the nodes. */
+    /* The extend of a handle's box is matched with the box, never alone: the emitter fuses the two
+     * into one instruction (pack_word). */
+    bool fused = entry->kind == TA_IR_UNARY &&
+        (entry->opcode == TA_OP_I64_EXTEND_I32_U || entry->opcode == TA_OP_I64_EXTEND_I32_S) &&
+        entry->parent != 0 && ta_ir_shareable(boxes, entry->parent) != 0;
+    uint32_t cost = fused ? 0 : ta_ir_shareable(boxes, node);
+    if (cost == 0) return;
+    /* One operator read again costs what computing it does where its value is moved into a local
+     * or returned; read as another operator's operand, the read is free. */
+    uint8_t consumer = entry->parent == 0 ? TA_IR_NONE : ir->nodes[entry->parent].kind;
+    bool reuse = cost > 1 || consumer == TA_IR_UNARY || consumer == TA_IR_BINARY || consumer == TA_IR_CALL_INTRINSIC;
     for (uint32_t at = 0; at < boxes->count; ++at) {
         ta_ir_box_entry *box = &boxes->entries[at];
-        if (!box->valid || box->local != local || box->tag != tag) continue;
+        if (!box->valid || !ta_ir_same_value(ir, box->node, node)) continue;
+        if (!reuse) return;
         uint32_t temporary = ta_ir_box_temporary(boxes, box);
         if (temporary == 0) return;
-        uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporary - 1, .type = TA_DYNAMIC});
-        if (read != 0) ta_ir_replace_link(ir, node, read);
+        uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporary - 1, .type = type});
+        if (read == 0) return;
+        /* The expressions recorded inside node go with it: entries after box, the last ones made. */
+        for (uint32_t inner = boxes->count; inner-- > at + 1;) {
+            uint32_t up = boxes->entries[inner].node;
+            while (up != 0 && up != node) up = ir->nodes[up].parent;
+            if (up == node) boxes->entries[inner].valid = false;
+        }
+        ta_ir_replace_link(ir, node, read);
         return;
     }
-    if (boxes->count < TA_IR_CSE_ENTRIES)
-        boxes->entries[boxes->count++] = (ta_ir_box_entry){.local = local, .node = node, .tag = tag, .valid = true};
+    if (boxes->count < TA_IR_CSE_ENTRIES) boxes->entries[boxes->count++] = (ta_ir_box_entry){.node = node, .valid = true};
 }
 
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
 {
     if (ir->failed || ir->function == NULL || root == 0) return;
-    ta_ir_boxes boxes = {.ir = ir};
+    ta_ir_boxes boxes = {.ir = ir, .first_temporary = ir->function->parameter_count + ir->function->local_count};
     ta_ir_cse_frame stack[TA_IR_OPT_STACK_LIMIT];
     uint32_t depth = 0;
     stack[depth++] = (ta_ir_cse_frame){.node = root, .child = ir->nodes[root].first};
