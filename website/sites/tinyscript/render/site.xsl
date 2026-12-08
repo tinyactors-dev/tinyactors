@@ -904,7 +904,16 @@ node protocol/harness.mjs --side=engine \
                 </p>
                 <ta-tabs data-local="true" class="hero-cmd">
                   <div class="hero-cmd__stage">
-                    <div class="hero-cmd__panel" id="hero-cmd-cli" role="tabpanel" aria-labelledby="hero-cmd-tab-cli">
+                    <div class="hero-cmd__panel" id="hero-cmd-install" role="tabpanel" aria-labelledby="hero-cmd-tab-install">
+                      <ta-copy class="hero-cmd__copy">
+                        <pre>
+                          <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh</code>
+                        </pre>
+                        <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+                        <span class="copy__status" role="status"/>
+                      </ta-copy>
+                    </div>
+                    <div class="hero-cmd__panel" id="hero-cmd-cli" role="tabpanel" aria-labelledby="hero-cmd-tab-cli" hidden="hidden">
                       <ta-copy class="hero-cmd__copy">
                         <pre>
                           <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript app.ts</code>
@@ -933,12 +942,13 @@ node protocol/harness.mjs --side=engine \
                     </div>
                   </div>
                   <div class="hero-cmd__foot">
-                    <div class="hero-cmd__tabs" role="tablist" aria-label="Run, compile, or embed">
-                      <button class="hero-cmd__tab" type="button" role="tab" id="hero-cmd-tab-cli" aria-controls="hero-cmd-cli" aria-selected="true" tabindex="0">CLI</button>
+                    <div class="hero-cmd__tabs" role="tablist" aria-label="Install, run, compile, or embed">
+                      <button class="hero-cmd__tab" type="button" role="tab" id="hero-cmd-tab-install" aria-controls="hero-cmd-install" aria-selected="true" tabindex="0">Install</button>
+                      <button class="hero-cmd__tab" type="button" role="tab" id="hero-cmd-tab-cli" aria-controls="hero-cmd-cli" aria-selected="false" tabindex="-1">CLI</button>
                       <button class="hero-cmd__tab" type="button" role="tab" id="hero-cmd-tab-wasm" aria-controls="hero-cmd-wasm" aria-selected="false" tabindex="-1">WASM</button>
                       <button class="hero-cmd__tab" type="button" role="tab" id="hero-cmd-tab-c11" aria-controls="hero-cmd-c11" aria-selected="false" tabindex="-1">C11</button>
                     </div>
-                    <a class="hero-cmd__source" href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript#build-and-run">Build from source →</a>
+                    <a class="hero-cmd__source" href="/docs/install/">Install &amp; CLI docs →</a>
                   </div>
                 </ta-tabs>
                 <xsl:apply-templates select="s:actions"/>
@@ -1371,7 +1381,16 @@ node protocol/harness.mjs --side=engine \
             </p>
             <ta-tabs data-local="true" class="hero-cmd zine-cmd">
               <div class="hero-cmd__stage">
-                <div class="hero-cmd__panel" id="zine-cmd-cli" role="tabpanel" aria-labelledby="zine-cmd-tab-cli">
+                <div class="hero-cmd__panel" id="zine-cmd-install" role="tabpanel" aria-labelledby="zine-cmd-tab-install">
+                  <ta-copy class="hero-cmd__copy">
+                    <pre>
+                      <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh</code>
+                    </pre>
+                    <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+                    <span class="copy__status" role="status"/>
+                  </ta-copy>
+                </div>
+                <div class="hero-cmd__panel" id="zine-cmd-cli" role="tabpanel" aria-labelledby="zine-cmd-tab-cli" hidden="hidden">
                   <ta-copy class="hero-cmd__copy">
                     <pre>
                       <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript app.ts</code>
@@ -1400,12 +1419,13 @@ node protocol/harness.mjs --side=engine \
                 </div>
               </div>
               <div class="hero-cmd__foot">
-                <div class="hero-cmd__tabs" role="tablist" aria-label="Run, compile, or embed">
-                  <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-cli" aria-controls="zine-cmd-cli" aria-selected="true" tabindex="0">CLI</button>
+                <div class="hero-cmd__tabs" role="tablist" aria-label="Install, run, compile, or embed">
+                  <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-install" aria-controls="zine-cmd-install" aria-selected="true" tabindex="0">Install</button>
+                  <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-cli" aria-controls="zine-cmd-cli" aria-selected="false" tabindex="-1">CLI</button>
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-wasm" aria-controls="zine-cmd-wasm" aria-selected="false" tabindex="-1">WASM</button>
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-c11" aria-controls="zine-cmd-c11" aria-selected="false" tabindex="-1">C11</button>
                 </div>
-                <a class="hero-cmd__source" href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript#build-and-run">Build from source →</a>
+                <a class="hero-cmd__source" href="/docs/install/">Install &amp; CLI docs →</a>
               </div>
             </ta-tabs>
             <div class="zine-hero__actions">

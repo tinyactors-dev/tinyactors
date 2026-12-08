@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 73e52e11 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit dc23681c of 2026-12-08, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -187,7 +187,7 @@
       <field label="Decisions">d-real-code, d-real-code-probe, d-patched-builtins</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc3d08e468e5">fc3d08e4</link>
     </card>
-    <card id="p0-split-builtins" status="doing">
+    <card id="p0-split-builtins" status="todo">
       <title>Each built-in in files of its own</title>
       <field label="Now">Adding a built-in edits shared lists: native.c's dispatch, builtin.h, internal.h, one test262 expected-failures file of 20,141 lines, and tests/cases/. The embedding suite is already split (1c196316): a test is a function in a group file of tests/embedding/ and a line in that group's XML, which generate.xsl makes the group's table from.</field>
       <field label="Then">A packet that adds or finishes a built-in touches only that built-in's source, header, tests and test262 directory files, and its entries in the plan.</field>
@@ -1093,7 +1093,7 @@
       <field label="Decisions">d-strict, d-generators-early</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/e689a796">e689a796</link>
     </card>
-    <card id="p2-async-memory" status="doing">
+    <card id="p2-async-memory" status="todo">
       <title>Native promises: a pending promise and an async generator at QuickJS's size and speed</title>
       <field label="Now">A pending promise is a record and a guest array of slots [state, result, handled, reactions...]: about 300 B live against QuickJS's 193 (p2-async measured 320 B); an unstarted async generator is 424 to 472 B against 326 (p3-datamodel's probe, p3tools/promprobe.c). The probe also printed about 992 B a promise, perhaps the handle table's high-water mark from construction's temporaries (unverified).</field>
       <field label="Then">A promise's state, result and handled flag, and an async generator's, are native fields of their records, with the reactions the only guest storage, and each is at most QuickJS's size.</field>
@@ -1145,7 +1145,7 @@
       <field label="Gates">g-instructions</field>
       <field label="Decisions">d-ahead-of-time, d-linked-images</field>
     </card>
-    <card id="p2-native-builtins" status="doing">
+    <card id="p2-native-builtins" status="todo">
       <title>Built-ins in C: native drivers for the ones that call guest code</title>
       <field label="Now">Array's callback methods (map, filter, forEach, reduce, find, some, every, sort's comparator, flatMap, from with a map), JSON's reviver, replacer and toJSON path, String's replace with a function, iterator helpers and the promise and async generator drivers run as guest library bodies, in step mode, compiled into every program that reaches them (d-library-bodies).</field>
       <field label="Then">Each runs as a native driver (d-native-builtins): C loops, element reads and result writes, the interpreter making only the guest calls; guest library bodies remain only where measured no slower, each named with its measurement.</field>
@@ -1397,7 +1397,7 @@
       <field label="Decisions">d-transparent-compiler, d-linked-images, d-parity-check</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/39330ed4">39330ed4</link>
     </card>
-    <card id="p2-complete" status="doing">
+    <card id="p2-complete" status="todo">
       <title>The complete tier</title>
       <field label="Now">These are partial or planned and rare in the corpus.</field>
       <field label="Then">Each is complete, in the order the census ranks them.</field>
@@ -1503,7 +1503,7 @@
     </card>
   </group>
   <group id="p4" title="Release">
-    <card id="p4-compiler-refactor" status="doing">
+    <card id="p4-compiler-refactor" status="later">
       <title>Ruthless compiler refactor for optimization and typehint-driven speed</title>
       <field label="Now">Audited at d1169c6c (docs/audits/compiler-d1169c6c.xml): the compiler has strong freestanding arena discipline, a clean unboxed-scalar plus NaN-boxed-dynamic value ABI, and spec-generated tables, but ta_ir is a WASM-shaped tree over mutable locals with no dataflow or liveness, forcing prepare.c to reverse-engineer 8-operation register windows out of stack bytecode. TypeScript annotations specialize only direct top-level scalar calls; shapes predict slot ordinals without field types and drop out of register blocks on SHAPE_READ; closures, methods, and indirect calls flatten into fixed-width dynamic frames; and legacy ta_token[] machinery still causes double-parsing, global arity inflation, retry-by-relowering, leaked temporary locals, and unchecked raw unbox conversions in ta_ir_represent.</field>
       <field label="Then">Once strict test262 coverage has crossed 99% and every in-scope language feature works, the compiler is refactored end-to-end against that test net: ta_token[] and double-parsing are gone, a compact freestanding SSA/register mid-level IR runs real optimizations (SCCP, GVN, LICM, box/unbox elimination, inlining, linear-scan register allocation), typehints drive guarded unboxed shape/array/return/local specialization, closures and methods have typed fast entries with slice varargs, and Tinyscript widens its speed lead significantly over quickjs-wasi and native QuickJS-ng while holding g-memory and strict conformance.</field>
@@ -1728,7 +1728,7 @@
       <field label="Decisions">d-wide-ids, d-bc-builtins</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc252296a2f3">fc252296</link>
     </card>
-    <card id="p5-bc-builtins-core" status="doing">
+    <card id="p5-bc-builtins-core" status="done">
       <title>Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot</title>
       <field label="Now">Reentrant built-ins rely on 24 handwritten C driver state machines (driver.c) and runtime-compiled guest visitors (ta_build_visitors). state-&gt;module conflates the session's invariant user program with the active code module, ta_linked_bridge requires state-&gt;linked != NULL, and lower-tree.c:1330 refuses library functions used as values.</field>
       <field label="Then">A build-time host tool compiles builtins/*.ts into static const register bytecode (build/builtins-bc.inc) with zero runtime compile cost and zero bytes per idle session; state-&gt;program is cleanly separated from executing state-&gt;module; static const ta_bridge_function and TA_BUILTINS_FLAG closures support arbitrary nested User-Builtin-User calls, async resume, realms, error sites, and wasm-host; and a sync pilot (sync Invoke/dispose in builtins/invoke.ts) proves the whole pipeline end-to-end.</field>
@@ -1747,8 +1747,9 @@
       <ref label="After" card="p5-wide-intrinsics"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins, d-transparent-compiler, d-ahead-of-time</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/6216807f2f597601be140590c66c0b9f96361580">6216807f</link>
     </card>
-    <card id="p5-bc-proxy" status="todo">
+    <card id="p5-bc-proxy" status="done">
       <title>Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode</title>
       <field label="Now">Proxy internal methods are split across proxy.c (875 lines, 13 ta_unsupported holes) and listing.c (1,018 lines, with narrow test-shaped shortcuts like FORWARD supporting only missing traps on Reflect.*). Object.keys/JSON.stringify refuse objects inheriting from a Proxy, Proxy targets exclude Map/Set/RegExp/Date/TypedArray/Error, ToPrimitive on Proxy refuses, delete Set.prototype.has leaves the built-in, and Object.setPrototypeOf on Map refuses.</field>
       <field label="Then">builtins/proxy.ts and builtins/object.ts implement full generic ECMA-262 §10.5 Proxy internal methods, Reflect.*, Object.*, ToPrimitive on Proxy/Namespace, and for-in/spread/rest over Proxy using privileged leaf intrinsics from block 320..383; C fast paths remain for plain non-Proxy records and bail cleanly to ta_call_builtin_bc on any Proxy or accessor; src/listing.c and TA_DRIVER_LISTING/COPY/ASSIGN are deleted.</field>
@@ -1766,8 +1767,9 @@
       <ref label="After" card="p5-bc-builtins-core"/>
       <field label="Gates">g-instructions, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins, d-transparent-compiler</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/cf28a9f4bd1921ed73e7dcf3fdd54dea2885fa25">cf28a9f4</link>
     </card>
-    <card id="p5-bc-arrays" status="todo">
+    <card id="p5-bc-arrays" status="done">
       <title>Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode</title>
       <field label="Now">Array/TypedArray/Iterator/Collection/Disposable reentrant operations span ~7,700 lines of handwritten C state machines across visit.c (4,690), species.c (1,004), elements.c (997), from-async.c (460), disposable.c (300), array-step.c (104), typed-fill.c (83), plus runtime-compiled spec/array-visitors.xsl / ta_build_visitors, with ~22 ta_unsupported holes for getters, proxies, custom species, and custom iterables.</field>
       <field label="Then">builtins/array.ts, typed-array.ts, iterator.ts, collections.ts, and disposable.ts implement all reentrant Array, TypedArray, Iterator, Map/Set/WeakMap/WeakSet constructor, Array.fromAsync, and DisposableStack/AsyncDisposableStack algorithms using block 384..447 intrinsics; hot plain dense-array/TypedArray C fast paths and ta_visit_fast stay in C so real libraries stay faster than QuickJS-ng; elements.c, species.c, array-step.c, typed-fill.c, from-async.c, disposable.c, and array-visitors.xsl are deleted (visit.c itself stays until p5-bc-cleanup removes its JSON/replace/params sections).</field>
@@ -1785,8 +1787,9 @@
       <ref label="After" card="p5-bc-builtins-core"/>
       <field label="Gates">g-instructions, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/872d3fc7ef66dec93df14eb364c0264bb45b5368">872d3fc7</link>
     </card>
-    <card id="p5-bc-regexp-json" status="todo">
+    <card id="p5-bc-regexp-json" status="done">
       <title>RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode</title>
       <field label="Now">String/RegExp protocol dispatch and JSON guest paths span ~2,900 lines of C drivers (regexp-protocol.c ~2,000 lines, plus TA_DRIVER_JSON and TA_DRIVER_REPLACE inside visit.c:3641-4686), and still refuse RegExp.prototype.flags over accessors/Proxies, Symbol.split with custom exec, and JSON members replaced by accessors.</field>
       <field label="Then">builtins/regexp-protocol.ts and builtins/json.ts implement full generic ECMA-262 String/RegExp protocol methods (match, matchAll, replace, replaceAll, search, split, flags) and JSON.stringify/parse guest paths using block 448..511 intrinsics; C fast paths for plain RegExp execution (ta_regexp_run VM/DFA) and plain JSON.parse/stringify stay intact in C; src/regexp-protocol.c and TA_DRIVER_{REGEXP,REPLACE,JSON} are deleted.</field>
@@ -1804,8 +1807,9 @@
       <ref label="After" card="p5-bc-builtins-core"/>
       <field label="Gates">g-instructions, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/f813b328a82d61140c1deaa95ed4c6e99b8abdd2">f813b328</link>
     </card>
-    <card id="p5-bc-promises-web" status="todo">
+    <card id="p5-bc-promises-web" status="done">
       <title>Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode</title>
       <field label="Now">Promise combinators (Promise.all/race/any/allSettled/try/keyed), ShadowRealm method dispatch, EventTarget.dispatchEvent/AbortSignal.abort, and Web API entry shells (structuredClone, Headers, URLSearchParams, Request/Response/Response.json, TextDecoder, MessageEvent) rely on handwritten C drivers (TA_DRIVER_PROMISE, PROMISE_COMBINE, SHADOW_REALM, EVENTS) and leave ~20 accessor/iterable ta_unsupported holes across builtin-web.c, events.c, fetch.c, builtin-fetch.c, builtin-url.c, builtin-encoding.c, and builtin-abort.c.</field>
       <field label="Then">builtins/promise.ts, builtins/shadow-realm.ts, and builtins/web.ts implement Promise combinators, ShadowRealm wrappers, EventTarget/AbortSignal listener dispatch, and reentrant Web API option/iterable shells using block 512..575 intrinsics; core VM scheduler drivers (JOBS, RESOLVE, ASYNC, AWAIT, ASYNC_GENERATOR) stay in C; TA_DRIVER_{PROMISE,PROMISE_COMBINE,SHADOW_REALM,EVENTS} are deleted.</field>
@@ -1823,8 +1827,9 @@
       <ref label="After" card="p5-bc-builtins-core"/>
       <field label="Gates">g-instructions, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins, d-web-platform</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/d7f568e55c5697ef701f83c24b8bb3854483c75b">d7f568e5</link>
     </card>
-    <card id="p5-bc-cleanup" status="todo">
+    <card id="p5-bc-cleanup" status="done">
       <title>Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification</title>
       <field label="Now">After the four parallel migrations land, src/visit.c still holds dead scaffolding, TA_DRIVER_* still has unused slots, and residual ta_unsupported sites and docs need final reconciliation.</field>
       <field label="Then">src/visit.c is deleted (with only the lean plain-array ta_visit_fast extracted into src/visit-fast.c), TA_DRIVER_* contains only the core VM scheduler drivers (JOBS, RESOLVE, ASYNC, AWAIT, ASYNC_GENERATOR, and REPLAY if kept), every remaining ta_unsupported site is verified to be an intentional host/config/capability/Web-deferred boundary, docs/native-drivers.md and docs/compiler.md reflect the unified bytecode built-ins architecture, and every gate passes.</field>
@@ -1844,6 +1849,148 @@
       <ref label="After" card="p5-bc-promises-web"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-real-code</field>
       <field label="Decisions">d-bc-builtins</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/db562da29010408b9c446ed2e6554a9971767023">db562da2</link>
+    </card>
+  </group>
+  <group id="p6" title="100% Strict Conformance">
+    <card id="p6-strict-harness" status="done">
+      <title>Enforce negative_type and include staging/ in test262 harness</title>
+      <field label="Now">test262/run-one.sh checks negative_phase but ignores negative_type and lets ta_unsupported pass negative runtime tests; test262/run.sh excludes staging/ (1,487 tests).</field>
+      <field label="Then">test262/run-one.sh enforces exact negative_type and rejects ta_unsupported on negative tests; test262/run.sh runs staging/ by default; skips.xml skips only genuine sloppy-mode or non-standard tests; expected-failures.txt holds the exact honest burn-down list.</field>
+      <list label="Work">
+        <item>Update test262/run-one.sh to verify negative_type against the thrown error class and classify ta_unsupported as unsupported (never a passing runtime-error for a negative test).</item>
+        <item>Add staging/ to test262/run.sh default directories, audit staging/ failures, and add only genuine sloppy-mode or SpiderMonkey-extension-only tests to test262/skips.xml with explicit reasons.</item>
+        <item>Run full test262 across annexB, built-ins, harness, intl402, language, and staging; update test262/expected-failures.txt via run.sh --update and categorize every failure by owner (runtime vs parser/modules vs temp-locals).</item>
+      </list>
+      <list label="Done when">
+        <item>suite: test262/run-one.sh rejects wrong negative_type and ta_unsupported on negative tests; full test262 including staging/ completes cleanly against the updated expected-failures.txt.</item>
+      </list>
+      <ref label="After" card="p5-bc-cleanup"/>
+      <field label="Gates">g-test262</field>
+      <field label="Decisions">d-strict-harness, d-list-honest, d-strict</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/4195193f916a7c3a4cb8b69672e7b17bc2fa05c9">4195193f</link>
+    </card>
+    <card id="p6-strict-runtime" status="doing">
+      <title>Close all runtime, Proxy, class-private, realm, Intl, and Proxy-ToPrimitive strict failures</title>
+      <field label="Now">Remaining strict runtime failures include cross-realm AsyncFunction/GeneratorFunction/AsyncGeneratorFunction proto-from-ctor-realm, class private elements on Proxy, Proxy construct trap compiled at runtime, Intl.Locale.minimize, Proxy-ToPrimitive in TA_DRIVER_REPLAY, and runtime/negative_type failures surfaced by p6-strict-harness.</field>
+      <field label="Then">Every non-sloppy runtime, built-in, Intl, Proxy, class, and staging runtime test262 case passes under strict negative_type checking, and Proxy-ToPrimitive works across TA_DRIVER_REPLAY built-ins.</field>
+      <list label="Work">
+        <item>Close cross-realm proto-from-ctor-realm failures (AsyncFunction, GeneratorFunction, AsyncGeneratorFunction), Proxy/construct/arguments-realm.js, Intl.Locale.minimize likely-subtags, and class prototype-getter + privatefield/privategetter/privatemethods-on-proxy.</item>
+        <item>Support Proxy-ToPrimitive inside TA_DRIVER_REPLAY (ta_proxy_converted in value.c) plus Temporal.Duration.from Proxy fields, Reflect.construct by value on Proxy, and WeakRef own properties.</item>
+        <item>Fix every runtime and negative_type test262 failure in built-ins/, intl402/, and staging/ surfaced by p6-strict-harness, dropping them from test262/expected-failures.txt.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: Zero runtime, built-in, Intl, Proxy, or class entries remain in test262/expected-failures.txt; mise run test, wasm-host:test, and callgrind:compare pass with 0 regressions past 0.1 %.</item>
+      </list>
+      <ref label="After" card="p6-strict-harness"/>
+      <field label="Gates">g-test262, g-instructions, g-w3c</field>
+      <field label="Decisions">d-strict-harness, d-bc-builtins</field>
+    </card>
+    <card id="p6-strict-parser-modules" status="doing">
+      <title>Close all parser, RegExp literal, comment, dynamic-import, and module strict failures</title>
+      <field label="Now">Remaining strict parser/module failures include 6 RegExp BMP/literal timeouts, HTML close comments in dynamic Function and language/comments/S7.4_A5/A6, 6 import/dynamic-import/import-source tests, and parse/early/resolution negative_type and staging failures surfaced by p6-strict-harness.</field>
+      <field label="Then">Every non-sloppy parser, RegExp, comment, module, import-defer, dynamic-import, source-phase-import, and staging syntax/module test262 case passes under strict negative_type checking.</field>
+      <list label="Work">
+        <item>Fix the 6 RegExp BMP/literal budget timeouts (annexB RegExp--escape-BMP and language/literals/regexp/S7.8.5_*).</item>
+        <item>Fix annexB createdynfn-html-close-comment-params, language/comments/S7.4_A5/A6, and all 6 import/dynamic-import/import-source failures.</item>
+        <item>Fix every parse, early-error, resolution, and staging syntax/module failure surfaced by p6-strict-harness, dropping them from test262/expected-failures.txt.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: Zero parser, RegExp, comment, or module entries remain in test262/expected-failures.txt; mise run test, wasm-host:test, and callgrind:compare pass with 0 regressions past 0.1 %.</item>
+      </list>
+      <ref label="After" card="p6-strict-harness"/>
+      <field label="Gates">g-test262, g-instructions, g-w3c</field>
+      <field label="Decisions">d-strict-harness</field>
+    </card>
+  </group>
+  <group id="p7" title="Top-Notch Compiler">
+    <card id="p7-compiler-profile" status="done">
+      <title>Profile real libraries under Callgrind and lock compiler optimization targets</title>
+      <field label="Now">Tinyscript beats QuickJS-ng on 18/18 microbenchmarks and 4/7 real libraries but trails by 15-20% on zod, semver, and yaml without a post-p5 per-function Callgrind hotspot breakdown.</field>
+      <field label="Then">Per-function Callgrind profiles of zod, semver, yaml, preact, marked, valibot, diff, xstate, and orders.js plus a fresh compiler audit quantify the exact instruction cost of call padding, property/shape access, boxing, frame allocation, and dispatch.</field>
+      <list label="Work">
+        <item>Run Callgrind profiling on zod, semver, yaml, preact, marked, valibot, diff, xstate, and orders.js against QuickJS-ng and record the top hotspots by function and bytecode opcode.</item>
+        <item>Audit current ir.c, ir-opt.c, emit-bc.c, emit.c, resolve.c, binding.c, and lower-tree-*.c against those profiles and write docs/audits/compiler-p7.md with concrete instruction-budget targets for p7-temp-locals-and-opt, p7-calling-convention, and p7-typed-shapes.</item>
+      </list>
+      <list label="Done when">
+        <item>measure: Profile report committed with exact per-library Ir counts vs QuickJS-ng and ranked hotspot attribution.</item>
+      </list>
+      <ref label="After" card="p5-bc-cleanup"/>
+      <field label="Gates">g-instructions, g-real-code</field>
+      <field label="Decisions">d-compiler-opt</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/039832485cd0171c6410e1d96260bb8b02c663fd">03983248</link>
+    </card>
+    <card id="p7-temp-locals-and-opt" status="doing">
+      <title>Temp-local reuse, liveness regalloc, SCCP/GVN/LICM, inlining, and fixpoint summaries</title>
+      <field label="Now">Temporary locals leak across expressions (hitting TA_MAX_LOCALS=4096 on large generated functions), ir-opt.c lacks SCCP/GVN/LICM and cross-block box/unbox elimination, direct recursion falls back to dynamic summaries, and binding/resolve still perform root-descent ta_node_at walks.</field>
+      <field label="Then">Temporary locals are recycled (clearing start-unicode-10.0.0-class* and shrinking frames), liveness-driven register allocation compacts emit-bc.c frames, ir-opt.c runs SCCP/GVN/LICM/box-unbox elimination and small-function inlining, direct recursion settles via fixpoint summaries, and ta_node_at root walks and retry-by-relowering are eliminated.</field>
+      <list label="Work">
+        <item>Implement temporary-local recycling in lower-tree-*.c and clear language/identifiers/start-unicode-10.0.0-class*.js from test262/expected-failures.txt.</item>
+        <item>Eliminate root-descent ta_node_at walks in binding.c/resolve.c and whole-function retry-by-relowering.</item>
+        <item>Add SCCP, GVN, LICM (hoisting loop-invariant constants, lengths, and pure loads), cross-block box/unbox elimination, small-function/closure inlining, and fixpoint direct-recursion summaries in ir-opt.c and compiler.c.</item>
+        <item>Add liveness analysis and linear-scan register coalescing/allocation in emit-bc.c while keeping Backend B emit.c clean.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: start-unicode-10.0.0-class* pass; mise run test, wasm-host:test, and targeted test262 pass with 0 regressions.</item>
+        <item>measure: callgrind:compare and 7-library Ir improve with 0 regressions and g-memory holds.</item>
+      </list>
+      <ref label="After" card="p7-compiler-profile"/>
+      <field label="Gates">g-instructions, g-test262, g-memory, g-real-code</field>
+      <field label="Decisions">d-compiler-opt, d-typed-ir, d-dual-backends</field>
+    </card>
+    <card id="p7-calling-convention" status="doing">
+      <title>Exact-arity stack-slice calls and monomorphic call/method/property inline caches</title>
+      <field label="Now">Every indirect, closure, and method call boxes all arguments and pads frames to one module-wide program-&gt;arity; call sites and dynamic property reads lack monomorphic inline caches.</field>
+      <field label="Then">Indirect, closure, and method calls pass exact argument slices with zero global padding; class methods, closures, and hot property sites use monomorphic inline caches and typed fast entries in emit-bc.c and interpreter.c.</field>
+      <list label="Work">
+        <item>Replace program-&gt;arity global padding in compiler.c, emit-bc.c, and interpreter.c with exact-arity / stack-slice call frames.</item>
+        <item>Add monomorphic inline caches for property reads/writes and method/closure calls (stored in compact per-program/session-shared or zero-idle-overhead slots so g-memory idle bytes stay at 0 B overhead).</item>
+        <item>Add typed fast entries for class methods and known closures so object-oriented and functional JS/TS avoid dynamic boxing on hot calls.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: mise run test, wasm-host:test, and real-code pass with 0 regressions.</item>
+        <item>measure: zod, semver, yaml, preact, marked, valibot, diff, and orders.js Ir and wall-clock speed improve significantly with 0 B idle session overhead in bench/memory.</item>
+      </list>
+      <ref label="After" card="p7-compiler-profile"/>
+      <field label="Gates">g-instructions, g-test262, g-memory, g-real-code</field>
+      <field label="Decisions">d-compiler-opt, d-dual-backends</field>
+    </card>
+    <card id="p7-typed-shapes" status="doing">
+      <title>Typed object shapes, guarded unboxed field/array loads, and TS hint propagation</title>
+      <field label="Now">Resolved shapes predict only slot ordinals without field value types, stop at call/return/array boundaries, and load boxed TA_DYNAMIC values inside loops.</field>
+      <field label="Then">Resolved shapes carry predicted field value types (number, boolean, string, TypedArray, nested shape) propagated across parameters, returns, locals, and arrays; emit-bc.c and emit.c execute LICM-hoisted guarded unboxed field and array/TypedArray loads and stores with seamless dynamic fallback.</field>
+      <list label="Work">
+        <item>Extend resolve.c shape tables to record field value types and propagate shapes and scalar hints through function summaries, return types, locals, and number[] / TypedArray bindings.</item>
+        <item>Emit guarded unboxed shape field loads/stores and dense-array / TypedArray element loads/stores inside register loops with LICM-hoisted shape/layout/buffer guards and dynamic fallback.</item>
+        <item>Verify both Backend A (emit-bc.c) and Backend B (emit.c / wasm-host) preserve 100% erasable-TS soundness on adversarial dynamic inputs.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: mise run test, wasm-host:test, and adversarial TS-lie-guard tests pass with 0 regressions.</item>
+        <item>measure: Typed TS workloads (orders.js, SCXML benchmarks) and 7 real npm libraries beat native QuickJS-ng and quickjs-wasi with g-memory holding.</item>
+      </list>
+      <ref label="After" card="p7-temp-locals-and-opt"/>
+      <ref label="After" card="p7-calling-convention"/>
+      <field label="Gates">g-instructions, g-test262, g-memory, g-real-code</field>
+      <field label="Decisions">d-compiler-opt, d-shape-facts</field>
+    </card>
+    <card id="p7-final-verify" status="todo">
+      <title>Full verification: 100% strict test262 and full benchmark sweep vs QuickJS-ng</title>
+      <field label="Now">After p6 and p7 land, final combined verification across full strict test262 (with staging and negative_type), wasm-host parity, all 7 real libraries, orders.js, memory, and docs is needed.</field>
+      <field label="Then">test262/expected-failures.txt is empty (100.0% of all non-sloppy test262 tests passing under strict negative_type checking including staging/), Tinyscript beats QuickJS-ng across all 18 workloads, orders.js, and real libraries with 0 B idle session overhead, and docs/compiler.md and docs/ir.md reflect the finished compiler.</field>
+      <list label="Work">
+        <item>Run full strict test262 (annexB, built-ins, harness, intl402, language, staging) with strict negative_type enforcement and confirm 0 failures and empty expected-failures.txt.</item>
+        <item>Run mise run test, wasm-host:test (standard and --core), W3C scxml-test (191/191), WPT, real-code, spec:ecma262 (0 drift), and check-acronyms.</item>
+        <item>Run full Callgrind 18-workload comparison, orders.js, all 7 real npm libraries (native + wasm-host vs QuickJS-ng and quickjs-wasi), and bench/memory at 10,000 sessions; update docs/compiler.md and docs/ir.md.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: 0 expected failures in strict test262 (incl. staging and negative_type); all test, W3C, WPT, wasm-host, spec:ecma262, and acronym checks pass.</item>
+        <item>measure: All 18 workloads, orders.js, and real libraries meet or beat QuickJS-ng and quickjs-wasi with g-memory holding.</item>
+      </list>
+      <ref label="After" card="p6-strict-runtime"/>
+      <ref label="After" card="p6-strict-parser-modules"/>
+      <ref label="After" card="p7-typed-shapes"/>
+      <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
+      <field label="Decisions">d-strict-harness, d-compiler-opt</field>
     </card>
   </group>
 </board>

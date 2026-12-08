@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->
 <layout xmlns="https://www.tinyactors.dev/ns/layout">
-  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit 0882661e, read from its C with tree-sitter</about>
+  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit dc23681c, read from its C with tree-sitter</about>
   <kind id="always" tone="hot">In every image</kind>
   <kind id="when-used" tone="warm">When the program uses it</kind>
   <kind id="debug" tone="cold">In debug images only</kind>
   <region kind="always" name="header" detail="\0asm, version 1">The magic bytes and version 1: every image is a standard WebAssembly module.</region>
   <region kind="always" name="tinyscript.abi" detail="custom section">The ABI version, whether the program reads its input from memory, and the source types of the exports that take and return managed values.</region>
-  <region kind="when-used" name="tinyscript.array-visitor" detail="custom section" when="image->array_visitor">The function the array methods call back through for each element.</region>
   <region kind="when-used" name="tinyscript.dispatch" detail="custom section" when="image->dispatch">The drivers of a call whose target is not known until run time: definition, own value and iterable.</region>
   <region kind="when-used" name="tinyscript.coercion" detail="custom section" when="adapters">For each built-in import that converts its arguments, the adapter that runs ToPrimitive in the guest.</region>
   <region kind="when-used" name="tinyscript.functions" detail="custom section" when="image->table_count > TA_FIRST_GUEST_SLOT">Each guest function in the table: its slot, what kind of callable it is, its arity and its name.</region>

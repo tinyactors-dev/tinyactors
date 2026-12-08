@@ -368,6 +368,8 @@ module Tinyscript
     # modules and WASM blobs without paying round-trips per file.
     def extra_headers
       <<~HEADERS
+        /install.sh
+          Content-Type: text/plain; charset=utf-8
         /vendor/djs/*
           Cache-Control: public, max-age=86400, stale-while-revalidate=604800
         /vendor/psychoscript/*
@@ -1243,10 +1245,15 @@ module Tinyscript
       [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file]
     end
 
-    # Competitor logos (research/logos/), served at /assets/logos/.
+    # Competitor logos (research/logos/), served at /assets/logos/, and the
+    # installer script served at /install.sh (preferring tinyscript/install.sh
+    # once it lands on main).
     def extra_assets(assets)
       logos = root.join('research/logos')
       FileUtils.cp_r(logos, assets.join('logos')) if logos.directory?
+      install_script = Kit::REPO.join('tinyscript/install.sh')
+      install_script = root.join('install.sh') unless install_script.file?
+      FileUtils.cp(install_script, out.join('install.sh')) if install_script.file?
     end
 
     private

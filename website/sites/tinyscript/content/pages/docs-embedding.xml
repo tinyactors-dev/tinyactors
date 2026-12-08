@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
   <title>Embedding · tinyscript</title>
   <description>How your application talks to a tinyscript VM: it runs each call for some fuel, and a script reaches the outside world only through messages your host answers.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
@@ -7,10 +6,7 @@
   <hero>
     <headline>Talk to a VM in messages</headline>
     <lede>Your application never hands tinyscript a file handle, a socket or a clock. It runs a call for some fuel and reads back a status; when the script wants something, it parks on a message and waits for your answer.</lede>
-    <actions>
-      <action to="docs-embedding" section="loop">See the loop</action>
-      <action to="docs-anatomy">Look inside an image</action>
-    </actions>
+    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-embedding" section="loop">See the loop</action><action to="docs-embedding" section="build">Build the C library</action><action to="docs-install">Install &amp; CLI</action></actions>
   </hero>
 
   <section id="loop">
@@ -30,7 +26,7 @@
       <claim>
         <statement>A run never outlives its fuel</statement>
         <p>A run that spends its fuel returns <code>YIELD</code>; running again continues the same call, and any other call into the realm abandons it.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
       </claim>
     </claims>
   </section>
@@ -63,7 +59,7 @@
       <claim>
         <statement>Every effect crosses the message boundary</statement>
         <p>The core has no ambient filesystem, clock, output or random source; a call parks on a request and resumes on a validated reply with the same request number.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/README.md">tinyscript, <code>README.md</code></source>
       </claim>
     </claims>
   </section>
@@ -75,30 +71,14 @@
     <passage>The packet and scratch buffers for requests are yours too: <code>ta_tinyscript_set_host_buffers</code> gives them to a realm. Because a session is just bytes you own, you can copy it, store it and put it under a microscope.</passage>
   </section>
 
-  <section id="everywhere">
-    <heading>The same protocol in every build</heading>
-    <problem>Most engines speak one API in C, another in Node.js and a third in Swift. A host written for one is rewritten for the next.</problem>
-    <passage>tinyscript's engine is freestanding and deterministic, so it runs anywhere a C compiler or a WebAssembly engine does. Every build ships the same engine and speaks the same messages; only the language around them changes.</passage>
-    <passage>The C library with its CLI ships today as development snapshots. The other builds come from the same source, as the specification records them.</passage>
-    <table>
-      <head><cell>Build</cell><cell>For</cell><cell>Published as</cell></head>
-      <row><cell>WebAssembly</cell><cell>Browsers and restricted contexts</cell><cell>A WebAssembly module and its JavaScript host</cell></row>
-      <row><cell>napi</cell><cell>Servers, through Node-API</cell><cell>A native addon</cell></row>
-      <row><cell>Swift</cell><cell>Apple platforms</cell><cell>A Swift package, from GitHub releases</cell></row>
-      <row><cell>Kotlin</cell><cell>Android</cell><cell>A binding, from GitHub releases</cell></row>
-      <row><cell>Amalgamation</cell><cell>Any C or C++ project</cell><cell>One C file and one header, in the style of SQLite</cell></row>
-    </table>
-    <claims>
-      <claim>
-        <statement>Five builds, one host protocol</statement>
-        <p>Every build speaks the same host protocol: requests and replies as messages through the packet and scratch buffers.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/spec/tinyscript.xml">tinyscript's specification, decision <code>d-distribution</code></source>
-      </claim>
-    </claims>
-    <actions>
-      <action to="docs-protocol">Read the host protocol</action>
-      <action to="docs-anatomy">Look inside an image</action>
-      <action to="architecture">Read the architecture</action>
-    </actions>
-  </section>
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="build"><heading>Build the C library from a release</heading><problem>Most C projects hide behind a custom meta-build or require code generators before you can compile one file.</problem><passage>Every snapshot on <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> ships <code>tinyscript-&lt;version&gt;-src.tar.gz</code> with parsers and intrinsic tables already generated in <code>generated/</code>. You need only a C11 compiler; <code>sxml</code> and <code>mise</code> are not required.</passage><code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
+cd tinyscript-&lt;version&gt;
+for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
+  case $f in src/*) first= ;; *) first=-Itinyparse/src ;; esac
+  cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \
+     -c "$f" -o "$(echo "$f" | tr / -).o"
+done
+ar rcs libtinyscript.a *.o</code><passage>Link <code>libtinyscript.a</code> with your application and include <code>include/tinyscript.h</code>; see <code>BUILD.md</code> in the archive or the <link to="docs-install" section="source">Install &amp; CLI guide</link> for full CLI and monorepo instructions. To run standalone compiled <code>--target wasm-host</code> modules from Node.js today, use <link href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/tests/wasm-host/host.mjs"><code>tests/wasm-host/host.mjs</code></link>.</passage><claims><claim><statement>Self-contained C11 source tarballs ship today</statement><p>Each release archive packages <code>include/tinyscript.h</code>, freestanding C11 sources, pre-generated tables and <code>BUILD.md</code>.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/mise/tasks/release">tinyscript, <code>mise/tasks/release</code></source></claim></claims></section>
+
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="everywhere"><heading>What ships today and what is planned</heading><problem>Most engines speak one API in C, another in Node.js and a third in Swift. A host written for one is rewritten for the next.</problem><passage>tinyscript's engine is freestanding and deterministic, so it runs anywhere a C11 compiler or a WebAssembly engine does. Every build shares the same host protocol; only the wrapper around it changes.</passage><passage>The C11 library, CLI and standalone <code>--target wasm-host</code> output ship today. Language packages and the single-file amalgamation are planned under packet <code>p4-release</code> and have not shipped yet.</passage><table><head><cell>Build</cell><cell>For</cell><cell>Distribution</cell><cell>Status</cell></head><row><cell>C11 library and CLI</cell><cell>C, C++ and native tools</cell><cell><link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> binaries and <code>-src.tar.gz</code></cell><cell>Ships today (dev snapshots)</cell></row><row><cell>Standalone WebAssembly</cell><cell>Node.js, Wasmtime and WebAssembly hosts</cell><cell><code>tinyscript build --target wasm-host</code> + <link href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/tests/wasm-host/host.mjs"><code>host.mjs</code></link></cell><cell>Ships today (dev snapshots)</cell></row><row><cell>Amalgamation</cell><cell>Drop-in C or C++ builds</cell><cell>One C file and one header, in the style of SQLite</cell><cell>Planned (<code>p4-release</code>)</cell></row><row><cell>WebAssembly package</cell><cell>Browsers and npm hosts</cell><cell>Published WebAssembly module and JavaScript host</cell><cell>Planned (<code>p4-release</code>)</cell></row><row><cell>Node-API (<code>napi</code>) and Python</cell><cell>Server hosts</cell><cell>Native addons over the host protocol</cell><cell>Planned (<code>p4-release</code>)</cell></row><row><cell>Swift and Kotlin</cell><cell>Apple platforms and Android</cell><cell>Swift package and Android binding from GitHub Releases</cell><cell>Planned (<code>p4-release</code>)</cell></row></table><claims><claim><statement>Every build speaks one host protocol</statement><p>Shipped and planned builds use the same positional CBOR requests and replies through caller-owned packet and scratch buffers.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/dc23681cf1f9a88669a40d9b74b4cbeeec218f76/tinyscript/spec/tinyscript.xml">tinyscript's specification, decision <code>d-distribution</code> and packet <code>p4-release</code></source></claim></claims><actions><action to="docs-install">Install &amp; CLI</action><action to="docs-protocol">Read the host protocol</action><action to="docs-anatomy">Look inside an image</action></actions></section>
 </page>

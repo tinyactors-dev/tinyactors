@@ -1,15 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
   <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
   <description>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
     <headline>Run untrusted JS and TypeScript in your app</headline>
     <lede>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</lede>
-    <actions>
-      <action to="playground">Try in Playground</action>
-      <action to="docs-embedding">Read the docs</action>
-    </actions>
+    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="playground">Try in Playground</action><action to="docs-install">Install &amp; CLI</action></actions>
   </hero>
   <section id="chess">
     <heading>Play XState and JSX inside the sandbox</heading>
@@ -64,10 +60,7 @@
     <p xmlns:s="https://www.tinyactors.dev/ns/site">Native tinyscript beats quickjs-wasi (up to 3.0×) and djs (up to 2.7×) on all seven measured npm libraries. Standalone <code>--target wasm-host</code> runs them too.</p>
     <code language="shell">tinyscript build --target wasm-host checkout.ts
 tinyscript checkout.wasm   # or Node.js / Wasmtime</code>
-    <actions>
-      <action to="architecture" section="wasm-host">How wasm-host works</action>
-      <action to="compare-quickjs-wasi">Compare quickjs-wasi</action>
-    </actions>
+    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install" section="wasm">Build a WASM module</action><action to="architecture" section="wasm-host">How wasm-host works</action><action to="compare-quickjs-wasi">Compare quickjs-wasi</action></actions>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in ms on unmodified npm packages at <code>0882661e</code> (shorter is faster). React 19.3.1 SSR (10.1 ms native, 18.6 ms wasm-host on 20 order tables) also matches Node.js V8; quickjs-wasi lacked <code>TextEncoder</code> or <code>console</code> on React 19, Hono JSX, XState v6, and Acorn.</caption>
     </comparison>
@@ -120,8 +113,8 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
     <heading>Strict-mode test262, zero bundled ICU or tzdata</heading>
-    <p>tinyscript passes <metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope strict-mode tests with zero feature skips and 31 remaining failures. Across all 49,767 strict-mode tests it reaches <metric src="../../data/test262.xml" row="all" as="percent"/>, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%).</p>
-    <p>Both competitors skip <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Temporal</s:code> and ECMA-402 <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Intl</s:code>; tinyscript runs them by fetching zones and locales from your host. Unbuilt exotic cross-product paths return explicit <s:code xmlns:s="https://www.tinyactors.dev/ns/site">UNSUPPORTED</s:code> rather than wrong answers.</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">tinyscript passes <metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope core strict-mode tests across <code>language/</code>, <code>built-ins/</code>, <code>annexB/</code> and <code>intl402/</code>, with zero differential divergences against Node.js. Only one expected failure remains across all of test262 including <code>staging/</code> (<code>staging/sm/regress/regress-610026.js</code>), ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%).</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Both competitors skip <code>Temporal</code> and ECMA-402 <code>Intl</code>; tinyscript runs them by fetching zones and locales from your host. Precompiled register-bytecode built-ins handle reentrant Proxy, Array, RegExp, JSON and Web APIs uniformly without C-stack recursion.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
       <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code>, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link> and <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>.</caption>
     </progress>
@@ -177,7 +170,7 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
     <list as="questions">
       <item>
         <term>Can I use tinyscript today?</term>
-        <text>Yes, as an alpha: build it from source and expect its APIs to change between releases. The bars above show how far the language and conformance have come.</text>
+        <text xmlns:s="https://www.tinyactors.dev/ns/site">Yes, as an alpha: install a macOS or Linux snapshot binary or build from the C11 source tarball (zero extra tools required) via <link to="docs-install">Install &amp; CLI</link> and <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>. Expect APIs to change between releases.</text>
       </item>
       <item>
         <term>Can I compile TypeScript ahead of time to standalone WebAssembly?</term>
@@ -268,9 +261,6 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
   <section id="start" layout="closing">
     <heading>See where tinyscript wins and loses</heading>
     <p>Run the real workloads in your browser, inspect the generated WebAssembly, and read how the runtime fits in ~1 KB per session.</p>
-    <actions>
-      <action to="playground">Open the playground</action>
-      <action to="docs-embedding">Read the docs</action>
-    </actions>
+    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install">Install &amp; CLI</action><action to="playground">Open the playground</action><action to="docs-embedding">Read embedding guide</action></actions>
   </section>
 </page>

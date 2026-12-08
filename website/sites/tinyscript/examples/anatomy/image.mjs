@@ -469,6 +469,7 @@ const DECODERS = {
       const handlers = r.u(`entry ${i}: catch handlers`);
       const pool = r.u(`entry ${i}: pooled constants`);
       r.u(`entry ${i}: suspended frame slots`);
+      r.u(`entry ${i}: dropped parameter lanes`);
       if (consts > 0) r.skip(consts * 8, `entry ${i}: constant pool`, `${consts} × 8 bytes`);
       if (pool > 0) r.skip(pool * 8, `entry ${i}: pooled constants`, `${pool} × 8 bytes`);
       if (ops > 0) r.skip(ops * 8, `entry ${i}: register instructions`, `${ops} × 8 bytes`);

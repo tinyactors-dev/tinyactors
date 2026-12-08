@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -145,6 +144,7 @@
   </voices>
   <nav>
     <group label="Docs">
+      <link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-install">Install &amp; CLI</link>
       <link to="docs-embedding">Embedding</link>
       <link to="docs-protocol">Host protocol</link>
       <link to="docs-anatomy">Anatomy of an image</link>
@@ -192,6 +192,7 @@
     <page src="pages/compare-duktape.xml"/>
     <page src="pages/compare-assemblyscript.xml"/>
     <page src="pages/architecture.xml"/>
+    <page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/docs-install.xml"/>
     <page src="pages/docs-embedding.xml"/>
     <page src="pages/docs-anatomy.xml"/>
     <page src="pages/glossary.xml"/>
@@ -258,5 +259,5 @@
   </build>
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="0882661e6be5bb5324be400432e05639457ba101" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="dc23681cf1f9a88669a40d9b74b4cbeeec218f76" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

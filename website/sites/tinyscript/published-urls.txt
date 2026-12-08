@@ -31,3 +31,4 @@
 /docs/anatomy/
 /wip/
 /news/aot-wasm-register-bytecode-temporal/
+/docs/install/
