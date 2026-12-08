@@ -3,9 +3,6 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
-intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
-
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 

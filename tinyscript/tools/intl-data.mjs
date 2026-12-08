@@ -107,16 +107,16 @@ progress("signAliases");
 for (const [from, to] of signAliases.sort(byFrom)) emit(`    {${quote(from)}, ${quote(to)}},`);
 emit('};');
 
-// Likely subtags (UTS 35, 4.4), for the languages CLDR has locale data for: a language's script and
-// region; an und with a script, its language and region; an und with a region, its language and
-// script. Then every lookup the C code makes (intl-locale.c, ta_intl_maximize: language-script-region,
-// language-region, language-script, language) is run here against those tables, and each input whose
-// answer differs from ICU's is kept whole in the exceptions table, which the C code reads first.
-const aliasTargets = new Set([...languageAliases, ...variantAliases.map(([, , to]) => [null, to])].map(([, to]) => to.split('-')[0]));
-const dataLanguages = ['und', ...languages.filter((code) => canonical(code) === code &&
-  (Intl.DateTimeFormat.supportedLocalesOf(code).length || aliasTargets.has(code)))];
+// Likely subtags (UTS 35, 4.4), for every language CLDR's likelySubtags names, whether or not CLDR
+// has locale data for it (aae is aae-Latn-IT): a language's script and region; an und with a
+// script, its language and region; an und with a region, its language and script. Then every
+// lookup the C code makes (intl-locale.c, ta_intl_maximize: language-script-region,
+// language-region, language-script, language) is run here against those tables, and each input
+// whose answer differs from ICU's is kept whole in the exceptions table, which the C code reads
+// first.
+const likelyLanguages = ['und', ...languages.filter((code) => canonical(code) === code)];
 const likely = [];
-for (const code of dataLanguages) {
+for (const code of likelyLanguages) {
   const result = maximize(code);
   if (result && result.script && result.region && (code === 'und' || result.language === code))
     likely.push([code, (code === 'und' ? result.language + '-' : '') + result.script + '-' + result.region]);
@@ -179,7 +179,7 @@ const check = (language, script, region) => {
   if (simulate(language, script, region) !== expected) exceptions.set(tag, expected);
 };
 const realRegions = likelyRegions.map(([r]) => r), realScripts = likelyScripts.map(([s]) => s);
-for (const language of dataLanguages) {
+for (const language of likelyLanguages) {
   if (language !== 'und') for (const region of realRegions) check(language, '', region);
   if (language !== 'und') for (const script of realScripts) check(language, script, '');
 }
