@@ -715,3 +715,22 @@ export function p6rGlobalBinding(global: unknown, key: unknown, mode: unknown, v
     }
     return objGet(global, key, global);
 }
+
+// Function.prototype.bind (20.2.3.2) of a Proxy (native.c): BoundFunctionCreate's [[GetPrototypeOf]],
+// then HasOwnProperty(Target, "length"), Get(Target, "length") and Get(Target, "name"), each by its
+// traps; p6r_bind makes the function. list holds the bound this, then the bound arguments.
+export function p6rBind(target: unknown, list: unknown): unknown {
+    const prototype = objGetPrototypeOf(target);
+    const count = (list as unknown[]).length > 0 ? (list as unknown[]).length - 1 : 0;
+    let length = 0;
+    if (objGetOwnProperty(target, "length") !== undefined) {
+        const size = objGet(target, "length", target);
+        if (typeof size === "number") {
+            const whole = arrInteger(size); // ToIntegerOrInfinity: +Infinity stays, -Infinity is 0 below.
+            length = whole > count ? whole - count : 0;
+        }
+    }
+    let name = objGet(target, "name", target);
+    if (typeof name !== "string") name = "";
+    return p6r_bind(target, prototype, list, [length, name]);
+}

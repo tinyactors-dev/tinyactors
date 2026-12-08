@@ -1606,7 +1606,7 @@ static const uint16_t ta_elements_entries[] = {
     TA_NATIVE_PROTO_ARRAY_REVERSE, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_ARRAY_WITH, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
     TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_PROTO_ARRAY_SHIFT,
     TA_NATIVE_ARRAY_APPEND, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF, TA_NATIVE_ARRAY_LAST_INDEX_OF,
-    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING,
+    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING, TA_NATIVE_ARRAY_POP,
 };
 
 /* A native the tests after the visitors' route by a table (the typed array callback modes, the
@@ -2296,6 +2296,10 @@ invoke:;
             state->hot.value_count = base;
             return ta_push_slot(state, proxy) && (!truth_result || ta_boolean_result(state));
         }
+        /* Function.prototype.bind of a callable Proxy reads its prototype, length and name by its traps (p6rBind). */
+        if (id == TA_NATIVE_PROTO_FUNCTION_BIND && ta_callable(frame[0])) {
+            return ta_bind_start(state, &(ta_bind_request){frame[0], args, base, truth_result});
+        }
         /* Function.prototype.toString of a callable Proxy is NativeFunction text (20.2.3.5), with no trap. */
         if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && ta_callable(frame[0])) {
             state->hot.value_count = base;
@@ -2680,6 +2684,21 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         ta_binary64 inherited = ta_pop_slot(state), parent = ta_pop_slot(state), reference = ta_pop_slot(state);
         if (ta_tag_kind(reference.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return ta_class_linked(state, &(ta_class_link){reference.number, parent, inherited});
+    }
+    case TA_INTRINSIC_P6R_BIND: { /* p6r_bind(target, prototype, list, [length, name]): the bound function, list its this and arguments. */
+        ta_binary64 label = ta_pop_slot(state), list = ta_pop_slot(state), prototype = ta_pop_slot(state), target = ta_pop_slot(state);
+        const ta_array *made = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
+        const ta_array *pair = ta_tag_kind(label.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(label)) : NULL;
+        if (!made || !pair || !made->elements.dense || !pair->elements.dense || pair->elements.size != 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_binary64 length = {.bits = pair->elements.values[0]}, name = {.bits = pair->elements.values[1]};
+        /* The list stays on the stack, rooted, while the bound function is made. */
+        if (!ta_push_slot(state, list) || !ta_push_slot(state, label)) return false;
+        bool bound = ta_bound_create(state, &(ta_bound_spec){target, prototype, length.number, name,
+            {(const ta_binary64 *)made->elements.values, made->elements.size}});
+        if (!bound) return false;
+        ta_binary64 result = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, result);
     }
     case TA_INTRINSIC_P6R_REFERENCE_ERROR: { /* p6r_reference_error(message): throws a ReferenceError of the running realm. */
         ta_binary64 message = ta_pop_slot(state);

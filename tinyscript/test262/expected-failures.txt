@@ -32,17 +32,14 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 73 failing (0 run now: none; 73 not run)
+# staging/sm: 69 failing (0 run now: none; 69 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
-staging/sm/Array/pop-no-has-trap.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
 staging/sm/BigInt/property-name.js
 staging/sm/Date/non-iso.js
-staging/sm/Function/bound-length-and-name.js
-staging/sm/Function/bound-non-constructable.js
 staging/sm/Function/constructor-binding.js
 staging/sm/Iterator/from/proxy-wrap-next.js
 staging/sm/Iterator/from/proxy-wrap-return.js
@@ -79,7 +76,6 @@ staging/sm/TypedArray/set-toobject.js
 staging/sm/TypedArray/slice-bitwise-same.js
 staging/sm/async-functions/await-in-arrow-parameters.js
 staging/sm/extensions/TypedArray-set-object-funky-length-detaches.js
-staging/sm/extensions/array-pop-proxy.js
 staging/sm/extensions/dataview.js
 staging/sm/extensions/error-tostring-function.js
 staging/sm/regress/regress-610026.js

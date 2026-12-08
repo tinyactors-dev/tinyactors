@@ -91,6 +91,16 @@ bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_prox
         write ? TA_RETURN_DISCARD : TA_RETURN_PLAIN});
 }
 
+/* Function.prototype.bind of a Proxy (builtin.h), in builtins/object.ts: the bound this and arguments
+ * as one array, made while the window still roots them. */
+bool ta_bind_start(ta_tinyscript_executor *state, const ta_bind_request *request)
+{
+    if (!ta_array_from_arguments(state, request->args, false)) return false;
+    const ta_binary64 operands[] = {request->target, ta_pop_slot(state)};
+    state->hot.value_count = request->base;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_BIND, operands, 2, request->truth_result, TA_RETURN_PLAIN});
+}
+
 /* A dynamic function's prototype read by a Proxy new target's get trap (builtin.h), in builtins/proxy.ts. */
 bool ta_dynamic_prototype_start(ta_tinyscript_executor *state, const ta_dynamic_prototype *request)
 {

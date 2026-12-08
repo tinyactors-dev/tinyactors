@@ -253,7 +253,7 @@ function arrArg(list: unknown[], index: number): unknown {
 // Array.prototype's element methods over a receiver whose steps run guest code (a Proxy, a getter, an
 // element's ToString of the program's), each in its specification's order. mode: 0 reverse,
 // 1 toReversed, 2 with, 3 toSpliced, 4 copyWithin, 5 fill, 6 unshift, 7 shift, 8 push, 9 includes,
-// 10 indexOf, 11 lastIndexOf, 12 join, 14 toString, 15 at; args holds the call's arguments.
+// 10 indexOf, 11 lastIndexOf, 12 join, 14 toString, 15 at, 16 pop; args holds the call's arguments.
 export function arrElements(method: unknown, receiver: unknown, args: unknown): unknown {
     const mode = method as number;
     const object = receiver as any;
@@ -359,6 +359,16 @@ export function arrElements(method: unknown, receiver: unknown, args: unknown): 
         delete object[length - 1];
         arrSetLength(object, length - 1);
         return first;
+    }
+    if (mode === 16) { // pop
+        if (length === 0) {
+            arrSetLength(object, 0);
+            return undefined;
+        }
+        const last = object[length - 1];
+        delete object[length - 1];
+        arrSetLength(object, length - 1);
+        return last;
     }
     if (mode === 8) {
         if (length + count > 9007199254740991) type_error("Pushing too many elements");

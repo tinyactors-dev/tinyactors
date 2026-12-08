@@ -167,7 +167,15 @@ bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_
     if (ta_tag_kind(named.bits) == TA_ACCESSOR && !ta_replay_getter(state, &(ta_getter_read){named.bits, target, accessor}, &named)) return false;
     if (sized && ta_tag_kind(value.bits) == TA_NUMBER && value.number > count)
         length = ta_round_integral(TA_OP_F64_TRUNC, value.number) - count;
-    value = named;
+    return ta_bound_create(state, &(ta_bound_spec){target, ta_parent_ref(state, target), length, named, args});
+}
+
+bool ta_bound_create(ta_tinyscript_executor *state, const ta_bound_spec *spec)
+{
+    ta_binary64 target = spec->target, value = spec->name;
+    ta_native_arguments args = spec->args;
+    uint32_t count = args.count ? args.count - 1 : 0;
+    double length = spec->length;
     uint32_t first = ta_stack_depth(state);
     if (!ta_ascii_value(state, ta_text("bound "))) return false;
     ta_stack_at(state, first)->number = ta_unpack_scalar(*ta_stack_at(state, first));
@@ -177,7 +185,7 @@ bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_
     ta_binary64 label = ta_pop_slot(state);
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
-    record->prototype = ta_parent_ref(state, target);
+    record->prototype = spec->prototype;
     if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, length), .name = label})) return false;
     ta_bound_function *f = ta_allocate(ta_heap_arena(state), sizeof *f + count * sizeof *f->arguments, _Alignof(ta_bound_function));
     if (!f) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
