@@ -488,6 +488,11 @@ bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construc
         }
     }
     uint32_t original = ta_regexp_descriptor(state, call->pattern), regexp;
+    /* P and F are read before RegExpAlloc's prototype getter, which may recompile the pattern: a retry
+     * after it reads the program the first attempt read. */
+    double kept = original;
+    if (!ta_replay_snapshot(state, &kept)) return false;
+    original = (uint32_t)kept;
     if (original) {
         if (!ta_push_slot(state, (ta_binary64){.bits = ta_regexp_fact(state, original, TA_REGEXP_FACT_SOURCE)}) ||
             !ta_push_slot(state, no_flags ? (ta_binary64){.bits = ta_regexp_fact(state, original, TA_REGEXP_FACT_FLAGS)} : call->flags))
@@ -1210,9 +1215,19 @@ static bool ta_regexp_search(ta_tinyscript_executor *state, ta_binary64 receiver
  * a letter is no flag or repeats and TA_REGEX_FLAGS_NULLISH when the value was undefined or null. */
 static bool ta_regexp_builtin_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
 
+/* A retry after a later conversion (lastIndex's valueOf, which may recompile R) takes the flags the
+ * first attempt read, as the method read them once before it (22.2.6.8, 22.2.6.11). */
+static bool ta_regexp_flags_kept(ta_tinyscript_executor *state, uint32_t *flags)
+{
+    double kept = *flags;
+    if (!ta_replay_snapshot(state, &kept)) return false;
+    *flags = (uint32_t)kept;
+    return true;
+}
+
 bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags)
 {
-    if (ta_regexp_builtin_flags(state, regexp, flags)) return true;
+    if (ta_regexp_builtin_flags(state, regexp, flags)) return ta_regexp_flags_kept(state, flags);
     if (!ta_regexp_get(state, regexp, TA_FIELD_REGEX_FLAGS)) return false;
     uint8_t kind = ta_tag_kind(ta_peek(state, 0)->bits);
     if (!ta_regexp_text(state)) return false;
@@ -1226,7 +1241,7 @@ bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t
             if (unit == (uint32_t)letters[letter]) bit = 1u << letter;
         *flags |= !bit || (*flags & bit) ? TA_REGEX_FLAGS_IRREGULAR : bit;
     }
-    return true;
+    return ta_regexp_flags_kept(state, flags);
 }
 
 /* The loop of @@match and @@replace under g (22.2.6.8, 22.2.6.11) over the built-in exec, without

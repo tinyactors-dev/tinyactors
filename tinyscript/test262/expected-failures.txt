@@ -21,12 +21,11 @@ language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
 
-# staging/sm: 29 failing (0 run now: none; 29 not run)
+# staging/sm: 24 failing (0 run now: none; 24 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
-staging/sm/Date/non-iso.js
 staging/sm/Function/constructor-binding.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
 staging/sm/JSON/parse-with-source.js
@@ -35,10 +34,7 @@ staging/sm/Proxy/proxy-with-revoked-arguments.js
 staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js
 staging/sm/RegExp/constructor-constructor.js
-staging/sm/RegExp/constructor-ordering.js
 staging/sm/RegExp/constructor-regexp.js
-staging/sm/RegExp/match-local-tolength-recompilation.js
-staging/sm/RegExp/replace-local-tolength-recompilation.js
 staging/sm/String/replace-math.js
 staging/sm/Symbol/realms.js
 staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js

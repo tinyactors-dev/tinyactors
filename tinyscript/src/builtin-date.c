@@ -338,6 +338,33 @@ static bool ta_date_read_iso(ta_date_cursor *cursor, ta_date_reading *reading)
     return cursor->at == cursor->length && ta_date_valid_day(reading);
 }
 
+/* A date and a local time joined by a space, YYYY-M-D H:m[:s[.sss]], whose month, day, hour, minute
+ * and second have one or two digits, as V8 and SpiderMonkey read it: local time. The year is the
+ * ISO form's; there is no offset, and the fraction has three digits, as in the ISO form. */
+static bool ta_date_read_spaced(ta_date_cursor *cursor, ta_date_reading *reading)
+{
+    int64_t year, month, day, hour, minute, second = 0, fraction = 0;
+    static const ta_digit_count part = {1, 2};
+    if (cursor->at < cursor->length && (cursor->characters[cursor->at] == '+' || cursor->characters[cursor->at] == '-')) {
+        bool negative = cursor->characters[cursor->at++] == '-';
+        if (!ta_date_digits(cursor, (ta_digit_count){6, 6}, &year) || (negative && !year)) return false;
+        if (negative) year = -year;
+    } else if (!ta_date_digits(cursor, (ta_digit_count){4, 4}, &year)) return false;
+    if (!ta_date_take(cursor, '-') || !ta_date_digits(cursor, part, &month) || !ta_date_take(cursor, '-') ||
+        !ta_date_digits(cursor, part, &day) || !ta_date_take(cursor, ' ') || !ta_date_digits(cursor, part, &hour) ||
+        !ta_date_take(cursor, ':') || !ta_date_digits(cursor, part, &minute)) return false;
+    if (ta_date_take(cursor, ':')) {
+        if (!ta_date_digits(cursor, part, &second)) return false;
+        if (ta_date_take(cursor, '.') && !ta_date_digits(cursor, (ta_digit_count){3, 3}, &fraction)) return false;
+    }
+    if (cursor->at != cursor->length || minute > 59 || second > 59 || hour > 24 || (hour == 24 && (minute || second || fraction)))
+        return false;
+    reading->parts = (ta_date_parts){{(double)year, (double)(month - 1), (double)day, (double)hour, (double)minute, (double)second,
+        (double)fraction}};
+    reading->local = true;
+    return ta_date_valid_day(reading);
+}
+
 /* A year as toString and toUTCString write it: an optional minus sign and at least four digits. */
 static bool ta_date_read_year(ta_date_cursor *cursor, double *year)
 {
@@ -433,21 +460,18 @@ static bool ta_date_parse(ta_tinyscript_executor *state, double *time)
         if (unit > 0x7e) return true;
         characters[index] = (char)unit;
     }
-    ta_date_cursor cursor = {characters, length, 0};
-    ta_date_reading reading = {.offset = 0};
-    if (!ta_date_read_iso(&cursor, &reading)) {
-        cursor.at = 0;
+    /* Each form in turn, from the string's start: the ISO form first. */
+    static bool (*const readers[])(ta_date_cursor *, ta_date_reading *) = {
+        ta_date_read_iso, ta_date_read_spaced, ta_date_read_text, ta_date_read_day, ta_date_read_number};
+    ta_date_cursor cursor;
+    ta_date_reading reading;
+    bool read = false;
+    for (size_t index = 0; !read && index < sizeof readers / sizeof readers[0]; ++index) {
+        cursor = (ta_date_cursor){characters, length, 0};
         reading = (ta_date_reading){.offset = 0};
-        if (!ta_date_read_text(&cursor, &reading)) {
-            cursor.at = 0;
-            reading = (ta_date_reading){.offset = 0};
-            if (!ta_date_read_day(&cursor, &reading)) {
-                cursor.at = 0;
-                reading = (ta_date_reading){.offset = 0};
-                if (!ta_date_read_number(&cursor, &reading)) return true;
-            }
-        }
+        read = readers[index](&cursor, &reading);
     }
+    if (!read) return true;
     double local = ta_make_date(&reading.parts);
     ta_tinyscript_time_zone zone = ta_realm_time_zone(state);
     *time = ta_time_clip(reading.local ? ta_utc_time(&zone, local) : local - reading.offset * (double)TA_MS_PER_MINUTE);
