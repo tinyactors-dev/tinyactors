@@ -2420,11 +2420,17 @@ invoke:;
                           ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], args});
     if (__builtin_expect(restartable, 0)) {
         state->replay = NULL;
-        /* A typed array's fill that met guest code runs its rest on a driver of its own (typed-fill.c). */
+        /* A typed array's fill that met guest code runs its rest in bytecode (builtins/typed-array.ts). */
         if (!ok && replay.fill.requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;
             state->hot.value_count = base;
-            return ta_typed_fill_start(state, &(ta_typed_fill_request){&replay.fill, truth_result});
+        {
+            /* The rest of the fill, its Gets and conversions guest code (builtins/typed-array.ts). */
+            const ta_typed_fill *fill = &replay.fill;
+            const ta_binary64 operands[] = {fill->source, fill->target, {.number = fill->index}, {.number = fill->length},
+                {.number = fill->offset}, fill->answer, {.number = fill->limit}};
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_TA_FILL, operands, 7, truth_result, TA_RETURN_PLAIN});
+        }
         }
         /* A slice whose arguments converted here and whose species is not the default: the rest on
          * the visit driver, which reads the species after the conversions (23.2.3.27 step 13). */

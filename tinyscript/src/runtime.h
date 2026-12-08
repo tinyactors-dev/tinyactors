@@ -972,8 +972,8 @@ typedef enum {
     TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
-    TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (typed-fill.c). */
-    TA_DRIVER_ELEMENTS, /* Array.prototype's element loops over a Proxy or index accessors (elements.c). */
+    TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (retired: builtins/typed-array.ts). */
+    TA_DRIVER_ELEMENTS, /* Retired: builtins/array.ts, arrElements. */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1112,7 +1112,6 @@ bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool
 bool ta_elements_restart(ta_tinyscript_executor *state, const ta_iterator_method *call);
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool construct, truth_result; } ta_locales_request;
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request);
-bool ta_elements_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_species_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
@@ -1187,9 +1186,6 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
 bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-bool ta_typed_fill_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-typedef struct { const ta_typed_fill *fill; bool truth_result; } ta_typed_fill_request;
-bool ta_typed_fill_start(ta_tinyscript_executor *state, const ta_typed_fill_request *request);
 /* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
  * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
  * a step runs guest code. */

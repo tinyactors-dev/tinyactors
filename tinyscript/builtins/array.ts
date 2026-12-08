@@ -154,3 +154,201 @@ function arrTypeError(message: unknown): unknown {
     }
     return undefined;
 }
+
+// ToIntegerOrInfinity(value).
+function arrInteger(value: unknown): number {
+    const number = +(value as number);
+    if (number !== number) return 0;
+    if (number === 1 / 0 || number === -1 / 0) return number;
+    return number - (number % 1) + 0;
+}
+
+// A relative index clamped to [0, length] (the start and end arguments of 23.1.3).
+function arrClamp(relative: number, length: number): number {
+    if (relative < 0) return relative + length > 0 ? relative + length : 0;
+    return relative < length ? relative : length;
+}
+
+// ArrayCreate(length)'s RangeError, then the array, empty (its elements are defined after).
+function arrCreate(length: number): any {
+    if (length > 4294967295) arr_range_error("Invalid array length");
+    return [];
+}
+
+// Set(O, "length", length, true).
+function arrSetLength(object: any, length: number): void {
+    object.length = length;
+}
+
+// The move of one element (copyWithin, unshift, shift): Set when from is present, else delete to.
+function arrMove(object: any, from: number, to: number): void {
+    if (from in object) object[to] = object[from];
+    else delete object[to];
+}
+
+// The SameValueZero of includes.
+function arrSameValueZero(left: unknown, right: unknown): boolean {
+    return left === right || (left !== left && right !== right);
+}
+
+// A call's argument from its list, undefined past the count (the list's chain is never read).
+function arrArg(list: unknown[], index: number): unknown {
+    return index < list.length ? list[index] : undefined;
+}
+
+// Array.prototype's element methods over a receiver whose steps run guest code (a Proxy, a getter, an
+// element's ToString of the program's), each in its specification's order. mode: 0 reverse,
+// 1 toReversed, 2 with, 3 toSpliced, 4 copyWithin, 5 fill, 6 unshift, 7 shift, 8 push, 9 includes,
+// 10 indexOf, 11 lastIndexOf, 12 join, 14 toString; args holds the call's arguments.
+export function arrElements(method: unknown, receiver: unknown, args: unknown): unknown {
+    const mode = method as number;
+    const object = receiver as any;
+    const list = args as unknown[];
+    const count = list.length;
+    if (mode === 14) {
+        const join = object.join;
+        return invokeCallback(object, typeof join === "function" ? join : arr_native("Object.prototype.toString"));
+    }
+    const length = arrToLength(object.length);
+    if (mode === 0) {
+        const middle = (length - (length % 2)) / 2;
+        for (let lower = 0; lower !== middle; lower++) {
+            const upper = length - lower - 1;
+            const lowerExists = lower in object;
+            const lowerValue = lowerExists ? object[lower] : undefined;
+            const upperExists = upper in object;
+            const upperValue = upperExists ? object[upper] : undefined;
+            if (lowerExists && upperExists) {
+                object[lower] = upperValue;
+                object[upper] = lowerValue;
+            } else if (upperExists) {
+                object[lower] = upperValue;
+                delete object[upper];
+            } else if (lowerExists) {
+                delete object[lower];
+                object[upper] = lowerValue;
+            }
+        }
+        return object;
+    }
+    if (mode === 1) {
+        const made = arrCreate(length);
+        for (let k = 0; k < length; k++) arrDefine(made, k, object[length - k - 1]);
+        return made;
+    }
+    if (mode === 2) {
+        const relative = arrInteger(arrArg(list, 0));
+        const actual = relative >= 0 ? relative : length + relative;
+        if (actual >= length || actual < 0) arr_range_error("Invalid index");
+        const made = arrCreate(length);
+        for (let k = 0; k < length; k++) arrDefine(made, k, k === actual ? arrArg(list, 1) : object[k]);
+        return made;
+    }
+    if (mode === 3) {
+        const start = arrClamp(arrInteger(arrArg(list, 0)), length);
+        const inserted = count > 2 ? count - 2 : 0;
+        let skipped = 0;
+        if (count === 1) skipped = length - start;
+        else if (count > 1) {
+            const wanted = arrInteger(arrArg(list, 1));
+            skipped = wanted < 0 ? 0 : wanted > length - start ? length - start : wanted;
+        }
+        const newLength = length + inserted - skipped;
+        if (newLength > 9007199254740991) type_error("Invalid array length");
+        const made = arrCreate(newLength);
+        let i = 0;
+        for (; i < start; i++) arrDefine(made, i, object[i]);
+        for (let j = 2; j < count; j++) arrDefine(made, i++, list[j]);
+        for (let r = start + skipped; i < newLength; i++, r++) arrDefine(made, i, object[r]);
+        return made;
+    }
+    if (mode === 4) {
+        let to = arrClamp(arrInteger(arrArg(list, 0)), length);
+        let from = arrClamp(arrInteger(arrArg(list, 1)), length);
+        const end = arrArg(list, 2) === undefined ? length : arrClamp(arrInteger(arrArg(list, 2)), length);
+        let moves = end - from < length - to ? end - from : length - to;
+        let direction = 1;
+        if (from < to && to < from + moves) {
+            direction = -1;
+            from += moves - 1;
+            to += moves - 1;
+        }
+        for (; moves > 0; moves--, from += direction, to += direction) arrMove(object, from, to);
+        return object;
+    }
+    if (mode === 5) {
+        const end = arrArg(list, 2) === undefined ? length : arrClamp(arrInteger(arrArg(list, 2)), length);
+        for (let k = arrClamp(arrInteger(arrArg(list, 1)), length); k < end; k++) object[k] = arrArg(list, 0);
+        return object;
+    }
+    if (mode === 6) {
+        if (count > 0) {
+            if (length + count > 9007199254740991) type_error("Pushing too many elements");
+            for (let k = length; k > 0; k--) arrMove(object, k - 1, k + count - 1);
+            for (let j = 0; j < count; j++) object[j] = list[j];
+        }
+        arrSetLength(object, length + count);
+        return length + count;
+    }
+    if (mode === 7) {
+        if (length === 0) {
+            arrSetLength(object, 0);
+            return undefined;
+        }
+        const first = object[0];
+        for (let k = 1; k < length; k++) arrMove(object, k, k - 1);
+        delete object[length - 1];
+        arrSetLength(object, length - 1);
+        return first;
+    }
+    if (mode === 8) {
+        if (length + count > 9007199254740991) type_error("Pushing too many elements");
+        for (let j = 0; j < count; j++) object[length + j] = list[j];
+        arrSetLength(object, length + count);
+        return length + count;
+    }
+    if (mode === 12) {
+        const separator = arrArg(list, 0) === undefined ? "," : `${arrArg(list, 0)}`;
+        let text = "";
+        for (let k = 0; k < length; k++) {
+            if (k > 0) text += separator;
+            const element = object[k];
+            if (element !== undefined && element !== null && !arr_joining(element)) text += `${element}`;
+        }
+        return text;
+    }
+    // includes, indexOf, lastIndexOf.
+    if (length === 0) return mode === 9 ? false : -1;
+    if (mode === 11) {
+        const n = count >= 2 ? arrInteger(arrArg(list, 1)) : length - 1;
+        if (n === -1 / 0) return -1;
+        for (let k = n >= 0 ? (n < length - 1 ? n : length - 1) : length + n; k >= 0; k--)
+            if (k in object && object[k] === arrArg(list, 0)) return k;
+        return -1;
+    }
+    const n = arrInteger(arrArg(list, 1));
+    if (n === 1 / 0) return mode === 9 ? false : -1;
+    for (let k = n >= 0 ? n : length + n > 0 ? length + n : 0; k < length; k++) {
+        if (mode === 9) {
+            if (arrSameValueZero(object[k], arrArg(list, 0))) return true;
+        } else if (k in object && object[k] === arrArg(list, 0)) return k;
+    }
+    return mode === 9 ? false : -1;
+}
+
+// CanonicalizeLocaleList over a Proxy locales argument (Intl's constructors and methods): its
+// elements, each a string or an object, copied into an array the native then takes with options.
+// construct is true for a construction, whose new target is receiver.
+export function arrLocales(callee: unknown, receiver: unknown, construct: unknown, locales: unknown, options: unknown): unknown {
+    const object = locales as any;
+    const length = arrToLength(object.length);
+    const list: unknown[] = [];
+    for (let k = 0; k < length; k++) {
+        if (!(k in object)) continue;
+        const tag = object[k];
+        if (typeof tag !== "string" && !iterIsObject(tag)) type_error("Language ID should be string or object");
+        defineResult(list, list.length, tag);
+    }
+    if (construct === true) return invokeCallback(undefined, arr_native("Reflect.construct"), callee, [list, options], receiver);
+    return invokeCallback(receiver, callee, list, options);
+}

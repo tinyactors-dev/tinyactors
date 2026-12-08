@@ -508,6 +508,18 @@ empty collection in C and fills it with `collFill` (AddEntriesFromIterable), who
 An entry point a native calls takes every parameter as `unknown`: C passes tagged values, and a
 parameter typed `boolean` or `number` would be compiled unboxed.
 
+## Array element methods and typed array fills in bytecode
+
+Array.prototype's `reverse`, `toReversed`, `with`, `toSpliced`, `copyWithin`, `fill`, `unshift`,
+`shift`, `push`, `includes`, `indexOf`, `lastIndexOf`, `join` and `toString` run in the array native
+unless the receiver is a Proxy, a getter is on the way (an index accessor on the receiver or its
+chain, a `length` getter), or `join` meets an element whose ToString is the program's
+(`src/array-guest.c` decides). Then they are `arrElements` in `builtins/array.ts`, each in its
+specification's order of LengthOfArrayLike, the arguments' ToIntegerOrInfinity, HasProperty, Get,
+Set and DeletePropertyOrThrow. A list of locales that is a Proxy, given to an Intl constructor or
+method, is copied by `arrLocales` before the native takes it. A typed array's fill from an array-like
+whose element's Get or conversion is guest code finishes in `taFill` (`builtins/typed-array.ts`).
+
 ## Array iterators and Array.fromAsync in bytecode
 
 An array iterator's step over a Proxy, or over an array-like whose `length` is a getter, is

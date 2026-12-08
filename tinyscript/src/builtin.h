@@ -1260,6 +1260,9 @@ bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *req
 bool ta_array_step_by_driver(const ta_tinyscript_executor *state, const ta_iterator *it);
 /* The arr_iter_* leaves of arrIterStep (ta_arrays_intrinsic's). */
 bool ta_array_iterator_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* Whether an arrElements frame below joins list (array-guest.c): its ToString in that join is then
+ * "", as engines answer a cycle (the specification's recursion would exhaust the stack). */
+bool ta_array_joining(ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
@@ -1338,8 +1341,8 @@ bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value);
 void ta_replay_close(ta_tinyscript_executor *state);
 /* A typed array's fill from an array-like that met an element whose Get or conversion can be guest
  * code: the source, the target, the next index, the length, the target's offset and the answer.
- * ta_replay_fill asks a restartable native's caller to run the rest on the driver
- * TA_DRIVER_TYPED_FILL (typed-fill.c) once the native returns unsupported; false, asking nothing,
+ * ta_replay_fill asks a restartable native's caller to run the rest in bytecode
+ * (builtins/typed-array.ts, taFill) once the native returns unsupported; false, asking nothing,
  * outside a restartable native. A length below 0 is not read yet: the driver reads it by Get (a
  * Proxy source's), then checks it against limit, the target's length before the read. */
 typedef struct {

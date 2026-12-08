@@ -1571,14 +1571,16 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
     if (mode >= TA_ITERATE_HELPER_MAP) return ta_iterate_yield(state, driver, (ta_iterate_yielded){undefined, true});
     switch (mode) {
         case TA_ITERATE_TYPED: {
-            /* The values, each converted in turn: an object's conversion on the fill driver, awaited. */
+            /* The values, each converted in turn: an object's conversion in builtins/typed-array.ts, awaited. */
             ta_typed_fill rest = {0};
             if (!ta_typed_from_list(state, &(ta_typed_list){locals[TA_ITERATE_TARGET], locals[TA_ITERATE_PROTOTYPE],
                     (uint8_t)locals[TA_ITERATE_TYPE].number, &rest})) return false;
             ta_binary64 made = ta_pop_slot(state);
             if (!rest.requested) return ta_driver_return(state, driver, made);
             ta_driver_await(driver, ta_iterate_step(mode, TA_ITERATE_TYPED_FILLED));
-            return ta_typed_fill_start(state, &(ta_typed_fill_request){&rest, false});
+            const ta_binary64 operands[] = {rest.source, rest.target, {.number = rest.index}, {.number = rest.length},
+                {.number = rest.offset}, rest.answer, {.number = rest.limit}};
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_TA_FILL, operands, 7, false, TA_RETURN_PLAIN});
         }
         case TA_ITERATE_PARAMS:
             /* new URLSearchParams(list), its new target kept in the prototype's slot. */
