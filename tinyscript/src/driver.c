@@ -39,11 +39,11 @@ typedef bool (*ta_driver_steps)(ta_tinyscript_executor *state, ta_frame *driver,
 static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_JOBS] = ta_promise_jobs,
     [TA_DRIVER_RESOLVE] = ta_promise_resolve_steps,
-    [TA_DRIVER_COPY] = ta_copy_steps,
-    [TA_DRIVER_ASSIGN] = ta_copy_steps,
+    [TA_DRIVER_COPY] = NULL, /* Retired: builtins/object.ts. */
+    [TA_DRIVER_ASSIGN] = NULL, /* Retired: builtins/object.ts. */
     [TA_DRIVER_VISIT] = ta_visit_steps,
     [TA_DRIVER_VISIT_ARRAYLIKE] = NULL, /* Retired: builtins/array.ts (arrVisit). */
-    [TA_DRIVER_LISTING] = ta_listing_steps,
+    [TA_DRIVER_LISTING] = NULL, /* Retired: builtins/object.ts and proxy.ts. */
     [TA_DRIVER_SETLIKE] = NULL, /* Retired: builtins/collections.ts. */
     [TA_DRIVER_ARRAY_STEP] = NULL, /* Retired: builtins/array.ts. */
     [TA_DRIVER_TYPED_FILL] = NULL, /* Retired: builtins/typed-array.ts. */

@@ -431,7 +431,7 @@ bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect,
         ta_map_pair property = {.value = value.bits};
         ta_binary64 result;
         if (!ta_property_key(state, key, &property.key) || !ta_set_property_on(state, (ta_set_request){target, receiver, &property}, &result)) return false;
-        if (result.bits == ta_receiver_traps().bits) /* ta_call_native runs this one on the listing driver. */
+        if (result.bits == ta_receiver_traps().bits) /* A guest Reflect.set runs this one in builtins/object.ts. */
             return ta_unsupported(state, "Reflect.set onto a Proxy receiver whose traps define the property, from a built-in");
         if (result.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_SET_OBJECT_PROTO).bits) {
             if (!ta_legacy_set_parent(state, receiver, value)) return false;
@@ -1003,7 +1003,7 @@ bool ta_apply_staged_properties(ta_tinyscript_executor *state)
             ta_equals_ascii(key.tail, ta_text("length")) && ta_desc_has(&input, TA_DESC_VALUE) &&
             ta_object_type(ta_tag_kind(input.values[TA_DESC_VALUE].bits));
         if (array_obj_length || ta_proxy_object(state, target))
-            return ta_listing_commit_start(state, ta_pack_value(TA_ARRAY, log_ref), row);
+            return ta_commit_descriptors(state, ta_pack_value(TA_ARRAY, log_ref), row);
         if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, input})) return false;
         ta_drop(state, 1);
     }
@@ -1036,11 +1036,7 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
             return ta_get_primitive_prototype(state, ta_tag_kind(arg.bits)) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
         ta_binary64 parent;
         if (!ta_object_type(ta_tag_kind(arg.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
-        if (ta_proxy_object(state, arg)) { /* Its getPrototypeOf trap, on a guest frame; else its target's. */
-            bool started;
-            if (!ta_proxy_prototype(state, (ta_proxy_answer){&arg, &started})) return false;
-            if (started) return true;
-        }
+        if (ta_proxy_object(state, arg)) return ta_proxy_prototype(state, arg);
         return ta_parent_of(state, arg, &parent) && ta_push_slot(state, parent);
     }
     ta_binary64 first = ta_pop_slot(state);

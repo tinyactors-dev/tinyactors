@@ -1686,21 +1686,23 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             ta_binary64 constructor = invocation->hot.values[invocation->hot.value_count - 1];
             ta_binary64 candidate = invocation->hot.values[invocation->hot.value_count - 2];
             uint8_t kind = ta_tag_kind(constructor.bits);
-            if ((kind == TA_NATIVE || kind == TA_FUNCTION) && ta_object_type(ta_tag_kind(candidate.bits))) {
-                bool started;
-                /* A proxy on the candidate's chain: its [[GetPrototypeOf]] runs on the listing driver's walk. */
-                if (!ta_proxy_object(invocation, constructor) && !ta_bound_at(invocation, constructor) && ta_chain_has_proxy(invocation, candidate))
-                    return ta_listing_start(invocation, &(ta_listing_request){.proxy = constructor, .key = candidate,
-                        .kind = TA_LISTING_INSTANCEOF, .base = invocation->hot.value_count - 2, .truth_result = false}, &started) && started;
-                ta_binary64 holder = constructor;
-                if (!ta_function_properties(invocation, &holder)) return false;
-                ta_key proto_key = ta_fixed_key(TA_FIELD_PROTOTYPE);
-                uint64_t raw = ta_tag_prefix(TA_VOID);
-                if (ta_tag_kind(holder.bits) == TA_RECORD &&
-                    ta_record_lookup(invocation, (ta_record_key){ta_record_at(invocation, ta_unpack_scalar(holder)), &proto_key}, &raw) &&
-                    (ta_tag_kind(raw) == TA_ACCESSOR || raw == ta_proxy_on_chain())) {
-                    return ta_listing_start(invocation, &(ta_listing_request){.proxy = constructor, .key = candidate,
-                        .kind = TA_LISTING_INSTANCEOF, .base = invocation->hot.value_count - 2, .truth_result = false}, &started) && started;
+            if ((kind == TA_NATIVE || kind == TA_FUNCTION) && ta_object_type(ta_tag_kind(candidate.bits)) && !ta_bound_at(invocation, constructor)) {
+                /* OrdinaryHasInstance in builtins/object.ts, answering a raw truth: a Proxy on the candidate's chain (its
+                 * [[GetPrototypeOf]]), a callable Proxy, or a prototype read through a getter or a Proxy. */
+                bool generic = ta_proxy_object(invocation, constructor) || ta_chain_has_proxy(invocation, candidate);
+                if (!generic) {
+                    ta_binary64 holder = constructor;
+                    if (!ta_function_properties(invocation, &holder)) return false;
+                    ta_key proto_key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+                    uint64_t raw = ta_tag_prefix(TA_VOID);
+                    generic = ta_tag_kind(holder.bits) == TA_RECORD &&
+                        ta_record_lookup(invocation, (ta_record_key){ta_record_at(invocation, ta_unpack_scalar(holder)), &proto_key}, &raw) &&
+                        (ta_tag_kind(raw) == TA_ACCESSOR || raw == ta_proxy_on_chain());
+                }
+                if (generic) {
+                    ta_binary64 arguments[] = {constructor, candidate};
+                    invocation->hot.value_count -= 2;
+                    return ta_call_builtin_bc(invocation, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_HAS_INSTANCE, arguments, 2, false, TA_TRAP_HAS});
                 }
             }
         }

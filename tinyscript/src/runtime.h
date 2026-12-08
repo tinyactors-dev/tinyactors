@@ -858,20 +858,12 @@ bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count);
 bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call);
 /* proxy.c (d-proxy-slice) */
 /* A property read, write or `in` whose receiver is a Proxy: the operands were popped (name and
- * value as given); the result or a placeholder is pushed and a trap planned into call, which is
- * NULL when a built-in reaches the proxy (refused). reflect: a write is Reflect.set's, whose answer is
- * a boolean (a forwarded data write answers false where it fails; a setter's saved result is true; a
- * set trap's frame takes TA_RETURN_REFLECT_SET once entered). */
-typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; bool reflect; } ta_proxy_request;
+ * value as given); the result or a placeholder is pushed and a call of builtins/proxy.ts planned into
+ * call, which is NULL when a built-in reaches the proxy (its target answers where no trap would run). */
+typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; } ta_proxy_request;
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
-/* Reflect.deleteProperty(proxy, name): the same, answering a boolean (TA_RETURN_REFLECT_DELETE). */
-bool ta_proxy_reflect_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
-/* Object's and Reflect's isExtensible, preventExtensions, setPrototypeOf and defineProperty with a
- * proxy as their object: its trap on a guest frame (started), whose return mode answers; with no
- * trap down the chain, *object is the last target, whose method the caller runs. */
-bool ta_proxy_object_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_proxy_answer answer);
 /* The proxy's target, handler and get trap (parts[0] to [2]), for the trap call a restartable
  * native journals (d-native-coercion-replay); a TypeError once revoked. */
 bool ta_proxy_get_trap(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 parts[3]);
@@ -1012,9 +1004,6 @@ bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, c
 bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code,
- * and Object.assign with a proxy source (TA_DRIVER_ASSIGN). */
-bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: Array's callback methods as the driver TA_DRIVER_VISIT. A call of one, its receiver
@@ -1168,27 +1157,6 @@ ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, con
 typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_MODES } ta_sort_mode;
 typedef struct { ta_binary64 receiver, compare; unsigned mode; uint32_t base; bool truth_result; } ta_sort_request;
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started);
-
-/* listing.c: a proxy's own-property listings on the driver TA_DRIVER_LISTING, by kind (the
- * listing natives' order in native.c's ta_listing_kind). Started for every proxy (*started false
- * only for a value that is not one). */
-typedef enum {
-    TA_LISTING_KEYS, TA_LISTING_OWNKEYS, TA_LISTING_NAMES, TA_LISTING_SYMBOLS, TA_LISTING_DESCRIPTORS, TA_LISTING_DESCRIPTOR,
-    TA_LISTING_VALUES, TA_LISTING_ENTRIES, TA_LISTING_SEAL, TA_LISTING_FREEZE, TA_LISTING_ISSEALED, TA_LISTING_ISFROZEN,
-    TA_LISTING_DEFINE_PROPS, TA_LISTING_COMMIT,
-    TA_LISTING_SET_PROTO, TA_LISTING_DEFINE_GETTER, TA_LISTING_DEFINE_SETTER,
-    TA_LISTING_LOOKUP_GET, TA_LISTING_LOOKUP_SET, TA_LISTING_ISPROTOTYPEOF, TA_LISTING_SET_IGNORING_PROTO,
-    TA_LISTING_INSTANCEOF, TA_LISTING_RECEIVER_SET, TA_LISTING_REPARENT, TA_LISTING_FORWARD
-} ta_listing_mode;
-/* RECEIVER_SET: OrdinarySet (10.1.9.2) of key and value from target's chain onto the proxy, whose
- * getOwnPropertyDescriptor or defineProperty trap runs (ta_set_property_on's ta_receiver_traps()).
- * REPARENT: the proxy's [[SetPrototypeOf]] of key, Object's (value true: the proxy, or a TypeError) or
- * Reflect's (a boolean). FORWARD: Reflect's method target (a number: its native) of key and value on
- * a proxy whose handler is a proxy. */
-typedef struct { ta_binary64 proxy, key, value, target; unsigned kind; uint32_t base; bool truth_result; } ta_listing_request;
-bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);
-bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
-bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c: the replay driver, which converts what a restartable native asked for on guest frames
  * and calls it again (d-native-coercion-replay). */

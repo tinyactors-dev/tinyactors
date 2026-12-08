@@ -743,29 +743,15 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * makes the iteration result { value, done: false }; TA_RETURN_ENTRY's (an entries step) the pair
  * [index, value], with the index saved below the frame, and TA_RETURN_ENTRY_ITERATION's (an entries
  * next()) the iteration result of that pair. */
-/* TA_RETURN_PROTOTYPE: a getPrototypeOf trap's frame, whose result is checked (10.5.1); TA_RETURN_TAG:
- * a get trap's frame reading @@toStringTag for Object.prototype.toString, whose result becomes the text;
- * TA_RETURN_SPREAD: an object spread's copy from a proxy, whose target stays below the frame as its result;
- * TA_RETURN_OWNED and TA_RETURN_ENUMERABLE: a proxy's getOwnPropertyDescriptor answering whether the key is
- * its own (hasOwn), or its own and enumerable (propertyIsEnumerable, for-in), as a raw truth, or with
- * _VALUE as a boolean value. TA_RETURN_REFLECT_SET: Reflect.set's set trap, whose result is a boolean
- * (false where the trap answers falsish, else true once a checked trap's invariant holds), with the
- * assignment's value (and a checked trap's target and key) saved below the frame; TA_RETURN_REFLECT_DELETE:
- * Reflect.deleteProperty's deleteProperty trap, the same with no value saved; TA_RETURN_REFLECT_HAS:
- * Reflect.has's has trap, its result a boolean (a checked trap's target and key saved below the frame).
- * The isExtensible, preventExtensions, setPrototypeOf and defineProperty traps of Object's and
- * Reflect's methods: TA_RETURN_EXTENSIBLE answers a boolean that must be the target's; the others
- * answer Reflect's boolean, or with _OBJECT Object's proxy (a falsish trap result a TypeError), once
- * the invariant against the target holds. Saved below the frame, from the bottom: the proxy (_OBJECT
- * only), the target, then setPrototypeOf's prototype, or defineProperty's key and descriptor.
+/* TA_RETURN_DISCARD: a built-in called for its effects, whose result is dropped (an object spread's copy,
+ * whose target stays below the frame as its result, and a descriptor log's commit);
+ * TA_RETURN_OWNED and TA_RETURN_ENUMERABLE: Object.getOwnPropertyDescriptor of a proxy answering, as a
+ * raw truth, whether the key is its own (hasOwn), or its own and enumerable (for-in).
  * TA_RETURN_CONSTRUCTED: a constructor Reflect.construct called through a value started, whose result
  * is an object it returns or else the receiver saved below the frame, as a construct site's (28.1.2). */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
-       TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
-       TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE,
-       TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_REFLECT_SET, TA_RETURN_REFLECT_DELETE,
-       TA_RETURN_REFLECT_HAS, TA_RETURN_EXTENSIBLE, TA_RETURN_PREVENT, TA_RETURN_PREVENT_OBJECT, TA_RETURN_REPARENT,
-       TA_RETURN_REPARENT_OBJECT, TA_RETURN_DEFINE, TA_RETURN_DEFINE_OBJECT, TA_RETURN_CONSTRUCTED };
+       TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_DISCARD, TA_RETURN_OWNED,
+       TA_RETURN_ENUMERABLE, TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_CONSTRUCTED };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
@@ -954,12 +940,9 @@ ta_key ta_fixed_attributes(int32_t reference, bool writable, bool configurable);
 bool ta_new_record(ta_tinyscript_executor *state, const ta_record *proto, const ta_map_pair *first);
 bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, ta_binary64 primitive);
 bool ta_ensure_root(ta_tinyscript_executor *state);
-/* Object.getPrototypeOf, Reflect.getPrototypeOf and Object.prototype.toString given a proxy: true with
- * *started when a trap's frame was entered or the answer pushed, else *object becomes the target
- * whose prototype answers (getPrototypeOf with no trap). */
-typedef struct { ta_binary64 *object; bool *started; } ta_proxy_answer;
-bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer);
-bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer);
+/* [[GetPrototypeOf]] of a Proxy, run by builtins/object.ts: the prototype it answers, pushed by the
+ * frame it starts (proxy.c). */
+bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_binary64 proxy);
 bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* property.c */
@@ -1390,7 +1373,9 @@ bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
 typedef struct { ta_binary64 target, key, value; } ta_data_entry;
 bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
-bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
+/* A descriptor log's rows from row on, defined by builtins/object.ts's objCommitDescriptors, which
+ * answers nothing: a target that is a Proxy, or an array's length given an object (own-property.c). */
+bool ta_commit_descriptors(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_finish_descriptor(ta_tinyscript_executor *state);
 bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_value_predicate(ta_tinyscript_executor *state);
@@ -1754,7 +1739,7 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 /* OrdinarySet (10.1.9.2) of a property from target's chain onto receiver: *result is true or false,
  * or the setter to call (builtin-object.c), or ta_receiver_traps() when the receiver is a Proxy whose
- * getOwnPropertyDescriptor or defineProperty trap would run (the listing driver's RECEIVER_SET). */
+ * getOwnPropertyDescriptor or defineProperty trap would run (builtins/proxy.ts runs them). */
 typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
 bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result);
 static inline ta_binary64 ta_receiver_traps(void);
@@ -1766,11 +1751,8 @@ bool ta_array_set_length_native(ta_tinyscript_executor *state, ta_binary64 array
  * getOwnPropertyDescriptor or defineProperty trap, *receiver becomes the last target, or the first
  * proxy whose handler has either (its traps run); a revoked one is a TypeError. */
 bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver);
-/* OrdinarySet's walk of *holder's chain (10.1.9.2) for key: *holder becomes the first Proxy before an
- * own property, whose [[Set]] the walk reaches, else null or undefined (the walk ends in C). */
-bool ta_proxy_set_holder(ta_tinyscript_executor *state, const ta_key *key, ta_binary64 *holder);
 /* Whether value is a Proxy whose handler is a Proxy: its traps are read through the handler's get
- * trap, on the listing driver (FORWARD). */
+ * trap. */
 bool ta_proxy_handled_by_proxy(const ta_tinyscript_executor *state, ta_binary64 proxy);
 /* Whether value is a Proxy or has one on its prototype chain (native.c); false in a session with none. */
 bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value);

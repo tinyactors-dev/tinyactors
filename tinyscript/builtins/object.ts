@@ -171,6 +171,18 @@ function objGetOwnProperty(target: unknown, key: unknown): unknown {
 // [[DefineOwnProperty]](P, Desc), Desc a descriptor with no prototype.
 function objDefineOwnProperty(target: unknown, key: unknown, descriptor: unknown): unknown {
     if (objIsProxy(target)) return proxyDefineOwnProperty(target, key, descriptor);
+    const fields = descriptor as any;
+    if (key === "length" && Array.isArray(target) && "value" in fields && objIsObject(fields.value)) {
+        // ArraySetLength (10.4.2.4) converts the value twice, which calls its valueOf twice.
+        const newLen = +fields.value >>> 0, numberLen = +fields.value;
+        if (newLen !== numberLen) throw new RangeError("Invalid array length");
+        const converted = objRecord();
+        const names = ["enumerable", "configurable", "writable", "get", "set"];
+        for (let index = 0; index < names.length; ++index)
+            if (names[index] in fields) converted[names[index]] = fields[names[index]];
+        converted.value = newLen;
+        return !!ordinary_operation(1, target, key, objDescriptorObject(converted));
+    }
     return !!ordinary_operation(1, target, key, objDescriptorObject(descriptor));
 }
 
@@ -369,6 +381,37 @@ export function objAssign(target: unknown, sources: unknown): unknown {
         }
     }
     return to;
+}
+
+// CopyDataProperties(target, source, excludedItems) (7.3.25): an object spread or rest whose source
+// is a Proxy, holds a getter or is a module namespace. excluded is an array of keys, or undefined.
+export function objCopy(target: unknown, source: unknown, excluded: unknown): unknown {
+    if (source === undefined || source === null) return target;
+    const from = objToObject(source), keys = objOwnKeys(from) as unknown[];
+    for (let index = 0; index < keys.length; ++index) {
+        const key = keys[index];
+        if (excluded !== undefined && proxyIndexOf(excluded as unknown[], key) >= 0) continue;
+        const descriptor = objGetOwnProperty(from, key) as any;
+        if (descriptor === undefined || !descriptor.enumerable) continue;
+        objCreateDataProperty(target, key, objGet(from, key, from));
+    }
+    return target;
+}
+
+// A descriptor log's rows from row on, defined on its target, log[0], by DefinePropertyOrThrow:
+// Object.defineProperties and a class field's definition whose target is a Proxy, or an array's
+// length given an object. A row is the key, the mask of the fields present, then the fields in the
+// order enumerable, configurable, value, writable, get, set (TA_DESC_*).
+export function objCommitDescriptors(log: unknown, row: unknown): unknown {
+    const rows = log as unknown[], target = rows[0];
+    const names = ["enumerable", "configurable", "value", "writable", "get", "set"];
+    for (let at = row as number; at < rows.length; at += names.length + 2) {
+        const descriptor = objRecord(), mask = rows[at + 1] as number;
+        for (let field = 0; field < names.length; ++field)
+            if ((mask >> field) & 1) descriptor[names[field]] = rows[at + 2 + field];
+        objDefineOrThrow(target, rows[at], descriptor);
+    }
+    return undefined;
 }
 
 export function objCreate(prototype: unknown, properties: unknown): unknown {

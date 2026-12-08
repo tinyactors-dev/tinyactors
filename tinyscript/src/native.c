@@ -557,19 +557,6 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     return true;
 }
 
-/* The natives whose proxy argument runs its isExtensible, preventExtensions, setPrototypeOf or
- * defineProperty trap (ta_proxy_object_method). */
-static bool ta_proxy_method_native(uint32_t id)
-{
-    switch (id) {
-        case TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE:
-        case TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS: case TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS:
-        case TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:
-        case TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY: case TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY: return true;
-        default: return false;
-    }
-}
-
 /* Whether value is a Proxy or has one on its prototype chain, where a native's lookups stop
  * without running its traps (ta_proxy_on_chain). */
 static bool ta_proxy_reached(const ta_tinyscript_executor *state, ta_binary64 value)
@@ -926,28 +913,6 @@ static bool ta_overflow_window(ta_tinyscript_executor *state, const ta_overflow_
     for (uint32_t i = 0; i < extra; ++i) window->frame[2 + window->width + i].bits = array->elements.values[i];
     ta_cover_window(state, window->frame + 2 + window->count);
     return true;
-}
-
-/* A listing native given a proxy, by its kind on the listing driver (ta_listing_mode): 1 ownKeys, 2
- * names, 3 symbols, 4 descriptors, 5 one descriptor, 6 values, 7 entries (Object.keys, 0, starts
- * before the visitors' dispatch). Reached from the cold path where a native meets a proxy; -1 for
- * any other native. */
-static int ta_listing_kind(uint32_t id)
-{
-    switch (id) {
-        case TA_NATIVE_STATIC_REFLECT_OWNKEYS: return 1;
-        case TA_NATIVE_STATIC_OBJECT_VALUES: return 6;
-        case TA_NATIVE_STATIC_OBJECT_ENTRIES: return 7;
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES: return 2;
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS: return 3;
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS: return 4;
-        case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR: case TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR: return 5;
-        case TA_NATIVE_STATIC_OBJECT_SEAL: return 8;
-        case TA_NATIVE_STATIC_OBJECT_FREEZE: return 9;
-        case TA_NATIVE_STATIC_OBJECT_ISSEALED: return 10;
-        case TA_NATIVE_STATIC_OBJECT_ISFROZEN: return 11;
-        default: return -1;
-    }
 }
 
 bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *it, ta_index_getter getter)
@@ -2225,160 +2190,11 @@ invoke:;
         !(id == TA_NATIVE_GET_ERROR_STACK && !construct) &&
         !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
         !ta_error_options_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}) &&
-        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
-        !(id == TA_NATIVE_STATIC_OBJECT_CREATE && !construct && count && (count < 2 || !ta_proxy_object(state, args.values[1]))) &&
         /* %TypedArray%.prototype.set from a Proxy reads it by its traps on the fill driver (typed-fill.c). */
         !(id == TA_NATIVE_PROTO_TYPEDARRAY_SET && !construct && count && ta_proxy_object(state, args.values[0]) &&
           !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
-        if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_proxy_object(state, args.values[0])) {
-            /* Reflect.get(proxy, key[, receiver]): the property read, whose get trap runs on a guest frame
-             * (chord's tracker reads its node marker through its proxies this way). Another receiver
-             * (a get trap forwarding to a proxy target) goes to the trap, or to the target's getters. */
-            ta_binary64 target = args.values[0], undefined = ta_pack_value(TA_VOID, 0), key = count > 1 ? args.values[1] : undefined;
-            state->hot.value_count = base;
-            if (count < 3 || args.values[2].bits == target.bits)
-                return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
-            ta_accessor_call call = {0};
-            return ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_READ, target, key, undefined, args.values[2], true}, &call) &&
-                ta_complete_access(state, &call);
-        }
-        if (id == TA_NATIVE_STATIC_REFLECT_HAS && !construct && !truth_result && count > 1 && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_object_type(ta_tag_kind(args.values[0].bits)) && ta_chain_has_proxy(state, args.values[0]) &&
-            !ta_proxy_object(state, args.values[1])) {
-            /* Reflect.has(object, key) of a proxy or an object whose chain holds one: the in operator,
-             * whose has trap runs on a guest frame (an array method's HasProperty of a proxy receiver, visit.c). */
-            ta_binary64 target = args.values[0], key = args.values[1];
-            uint32_t frames = state->frame_count;
-            state->hot.value_count = base;
-            if (!ta_push_slot(state, key) || !ta_push_slot(state, target) || !ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_HAS, NULL)) return false;
-            if (state->frame_count > frames) { /* The trap's frame answers a boolean when it returns. */
-                ta_frame *trap = ta_frame_at(state, frames);
-                trap->return_mode = (uint8_t)(TA_RETURN_REFLECT_HAS | (trap->return_mode & TA_TRAP_CHECKED));
-                return true;
-            }
-            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0)); /* The in operator's raw truth. */
-        }
-        if (id == TA_NATIVE_STATIC_REFLECT_SET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            (count < 4 || args.values[3].bits == args.values[0].bits)) {
-            /* Reflect.set(target, key, value) with the target as its receiver, a proxy or one on its chain
-             * (OrdinarySet's walk reaches its [[Set]]): the assignment, whose set trap runs on a guest
-             * frame that answers a boolean (sort's write-back of a proxy, visit.c). */
-            ta_binary64 holder = args.values[0], undefined = ta_pack_value(TA_VOID, 0);
-            ta_binary64 key = count > 1 ? args.values[1] : undefined, value = count > 2 ? args.values[2] : undefined;
-            if (!ta_proxy_object(state, holder) && ta_object_type(ta_tag_kind(holder.bits)) && !ta_object_type(ta_tag_kind(key.bits))) {
-                ta_key property;
-                if (!ta_property_key(state, key, &property) || !ta_proxy_set_holder(state, &property, &holder)) return false;
-            }
-            if (ta_proxy_object(state, holder)) {
-                ta_accessor_call call = {0};
-                state->hot.value_count = base;
-                bool started;
-                if (holder.bits == args.values[0].bits && !ta_object_type(ta_tag_kind(key.bits)) &&
-                    ta_proxy_handled_by_proxy(state, holder)) /* Its trap read by a get trap. */
-                    return ta_listing_start(state, &(ta_listing_request){.proxy = holder, .key = key, .value = value,
-                        .target = {.number = TA_NATIVE_STATIC_REFLECT_SET}, .kind = TA_LISTING_FORWARD, .base = base}, &started);
-                if (!ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_WRITE, holder, key, value, args.values[0], true}, &call) ||
-                    !ta_complete_access(state, &call)) return false;
-                if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
-                return true;
-            }
-        }
-        if (id == TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_proxy_object(state, args.values[0])) {
-            /* Reflect.deleteProperty(proxy, key): its deleteProperty trap on a guest frame answering a boolean. */
-            ta_binary64 proxy = args.values[0], key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
-            state->hot.value_count = base;
-            return ta_proxy_reflect_delete(state, proxy, key);
-        }
-        if (!construct && !truth_result && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && ta_proxy_object(state, args.values[0]) &&
-            ta_proxy_method_native(id) && !(count > 1 && ta_proxy_object(state, args.values[1])) &&
-            !(count > 2 && ta_proxy_object(state, args.values[2]))) {
-            /* Object's and Reflect's isExtensible, preventExtensions, setPrototypeOf and defineProperty
-             * of a proxy: its trap on a guest frame, or the last target's method. */
-            ta_binary64 copied[3];
-            uint32_t kept = count < 3 ? count : 3;
-            for (uint32_t i = 0; i < kept; ++i) copied[i] = args.values[i];
-            ta_native_invocation call = {frame[0], frame[1], {copied, kept}};
-            ta_binary64 proxy = copied[0], object = proxy;
-            bool started;
-            state->hot.value_count = base;
-            if (!ta_proxy_object_method(state, &call, (ta_proxy_answer){&object, &started})) return false;
-            if (started) return true;
-            copied[0] = object; /* The last target's method; Object's answers the proxy, Reflect's and isExtensible a boolean. */
-            if (!ta_invoke_native(state, &call)) return false;
-            if (id == TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY ||
-                id == TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE || id == TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS ||
-                id == TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF) return true;
-            ta_drop(state, 1);
-            return ta_push_slot(state, proxy);
-        }
-        bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
-        bool proto_get = id == TA_NATIVE_GET_OBJECT_PROTO;
-        if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
-            ((id == TA_NATIVE_TOSTRING || proto_get) && ta_proxy_object(state, frame[0])))) {
-            /* A getPrototypeOf trap, or the get trap reading @@toStringTag, runs on a guest frame, which
-             * answers no truth test; with no trap, the native answers for the target. */
-            if (truth_result) return ta_unsupported(state, "a Proxy's getPrototypeOf or toString tested for truth");
-            ta_binary64 object = prototype ? args.values[0] : frame[0];
-            bool started;
-            state->hot.value_count = base;
-            if (!((prototype || proto_get) ? ta_proxy_prototype : ta_proxy_tag)(state, (ta_proxy_answer){&object, &started})) return false;
-            if (started) return true;
-            ta_binary64 rest[1] = {object}; /* Only getPrototypeOf answers without a trap's frame. */
-            return ta_invoke_native(state, &(ta_native_invocation){proto_get ? object : frame[0], frame[1], {rest, prototype ? 1u : 0u}});
-        }
-        bool owned = id == TA_NATIVE_STATIC_OBJECT_HASOWN, enumerable = id == TA_NATIVE_PROPERTYISENUMERABLE;
-        if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (owned || enumerable || id == TA_NATIVE_HASOWNPROPERTY)) {
-            /* Object.hasOwn(proxy, key), proxy.hasOwnProperty(key), propertyIsEnumerable: its getOwnPropertyDescriptor. */
-            ta_binary64 proxy = owned ? (count ? args.values[0] : ta_pack_value(TA_VOID, 0)) : frame[0];
-            ta_binary64 name = owned ? (count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)) : (count ? args.values[0] : ta_pack_value(TA_VOID, 0));
-            if (ta_proxy_object(state, proxy) && !ta_proxy_object(state, name)) {
-                state->hot.value_count = base;
-                uint8_t mode = enumerable ? (truth_result ? TA_RETURN_ENUMERABLE : TA_RETURN_ENUMERABLE_VALUE) :
-                    truth_result ? TA_RETURN_OWNED : TA_RETURN_OWNED_VALUE;
-                return ta_proxy_own_test(state, &(ta_own_route){proxy, name, mode});
-            }
-        }
-        if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && !ta_proxy_object(state, args.values[0])) {
-            /* Object.assign with a proxy among its sources: the copy driver reads each source through its traps. */
-            uint8_t kind = ta_tag_kind(args.values[0].bits);
-            if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign properties to null or undefined");
-            if (!ta_box_object(state, args.values[0], TA_BOX_TO_OBJECT)) return false;
-            ta_binary64 target = ta_pop_slot(state);
-            if (!ta_array_from_arguments(state, (ta_native_arguments){args.values + 1, count - 1}, false)) return false;
-            ta_binary64 operands[] = {ta_pack_value(TA_VOID, 0), target, ta_pop_slot(state), ta_pack_value(TA_VOID, 0),
-                                      (ta_binary64){.number = 0}, ta_pack_value(TA_VOID, 0), (ta_binary64){.number = 0}};
-            state->hot.value_count = base;
-            return ta_driver_start(state, &(ta_driver_start_spec){TA_DRIVER_ASSIGN, operands, 7, truth_result, TA_RETURN_PLAIN});
-        }
-        if (!construct && id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES && ta_tag_kind(frame[1].bits) == TA_NATIVE && count >= 2) {
-            ta_binary64 target = args.values[0], props = args.values[1];
-            if (!ta_object_type(ta_tag_kind(target.bits)))
-                return ta_language_error(state, TA_ERROR_TYPEERROR, "Property target must be an object");
-            if (ta_tag_kind(props.bits) == TA_VOID || ta_tag_kind(props.bits) == TA_NULL)
-                return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected property descriptors");
-            if (ta_proxy_object(state, props)) {
-                bool started;
-                if (!ta_listing_start(state, &(ta_listing_request){.proxy = props, .key = target, .kind = TA_LISTING_DEFINE_PROPS,
-                        .base = base, .truth_result = truth_result}, &started))
-                    return false;
-                if (started) return true;
-            } else {
-                state->hot.value_count = base;
-                return ta_begin_definitions(state, (ta_definitions){target, props}, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
-            }
-        }
-        int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
-        if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
-            bool started; /* On the listing driver (listing.c). */
-            ta_binary64 key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
-            if (!ta_listing_start(state, &(ta_listing_request){.proxy = args.values[0], .key = key, .kind = (unsigned)kind,
-                    .base = base, .truth_result = truth_result}, &started)) return false;
-            if (started) return true;
-        }
         if (ta_tag_kind(frame[1].bits) == TA_NATIVE && count >= 1 && ta_proxy_object(state, args.values[0]) &&
             !ta_proxy_object(state, frame[0]) && ta_intl_takes_locales(id))
             return ta_elements_locales_start(state, &(ta_locales_request){frame, count, base, construct, truth_result});

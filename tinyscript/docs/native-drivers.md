@@ -169,20 +169,6 @@ the queue is empty. A `yield*` reads the iterable's `@@asyncIterator`, or its `@
 sync iterator, and the iterator's next once, then forwards each request with calls and reads
 through `Reflect.get`.
 
-## CopyDataProperties
-
-The kind `TA_DRIVER_COPY` (`ta_copy_steps` in `src/own-property.c`) copies a source's own
-enumerable properties onto a target. An object spread of a proxy starts it, and so does the
-hidden native `OBJECT_REST` (an object rest pattern) when its source is a proxy, holds a getter or
-is a module namespace. Its requests are `Reflect.ownKeys`, then per key
-`Object.getOwnPropertyDescriptor` and, for an enumerable property, `Reflect.get`, so a proxy's
-traps and a getter run as guest calls in the order ECMA-262 gives. A rest's excluded keys are
-skipped before either request. The operands are the source, the target, the excluded keys, the
-listed keys, the next index and the key being copied. Object.assign with a proxy among its sources runs
-the same steps as the kind `TA_DRIVER_ASSIGN`: its third operand holds the sources and its seventh the
-next one, and it writes each value with `Reflect.set`, a TypeError where that answers false. A spread's driver returns with
-`TA_RETURN_SPREAD`, which leaves the target below it as the intrinsic's result.
-
 ## Array's callback methods
 
 The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
@@ -419,34 +405,6 @@ Its operands: the stack (`disposeAsync`: its promise), the resources taken by `d
 resource (counting down), whether an error is kept and which, `use`'s value (`disposeAsync`: its
 flags: an await owed, an await paid, a job's run), and the value a resumed run's await settled with.
 
-## The listing driver
-
-The kind `TA_DRIVER_LISTING` (`src/listing.c`) lists a proxy's own properties: `Reflect.ownKeys`,
-`Object.getOwnPropertyDescriptor` and `Reflect.getOwnPropertyDescriptor`, and `Object.keys`, `values`,
-`entries`, `getOwnPropertyNames`, `getOwnPropertySymbols` and `getOwnPropertyDescriptors`.
-
-- `ownKeys` reads the handler's trap with `ta_driver_get` and calls it with the target, a request;
-  with no trap, the target's keys are listed in C. The answer must be an object, read as
-  CreateListFromArrayLike: its length, then each element, a request where guest code can run. Each
-  must be a String or a Symbol, and none twice. The checks against the target run in C: every
-  non-configurable key of the target is listed, and for a non-extensible target exactly its keys.
-- `getOwnPropertyDescriptor` reads and calls its trap the same way, with the target and the key
-  (converted to a property key first: a primitive in C, an object as a `String(key)` request, before
-  the proxy's revocation is checked); with no trap, the target's descriptor is made
-  in C. An undefined answer is checked against the target's property. An object answer is read as
-  ToPropertyDescriptor, `enumerable`, `configurable`, `value`, `writable`, `get` and `set` in that
-  order: a plain object's fields in C (a getter's call a request), any other object's with
-  `Reflect.has` and `Reflect.get` requests. The descriptor is completed, checked for compatibility
-  with the target's in C, and returned as a new object.
-- The other listings request `Reflect.ownKeys` of the proxy, then each string key's (every key's,
-  for `getOwnPropertyDescriptors`) `Reflect.getOwnPropertyDescriptor`, and `Reflect.get` of an
-  enumerable key for `values` and `entries`. Each of the first two is a listing driver of its own,
-  so the traps run in the specification's order.
-
-Every listing of a proxy runs here; `for-in` over a proxy lists its names through it too. Its operands: the proxy, the key,
-the kind, the trap's answer (the composed listings: every key), the next index, the result being
-made (a descriptor's fields, present or not, while they are read), and the answer's length.
-
 ## Set methods and collection constructors in bytecode
 
 Set.prototype's `union`, `intersection`, `difference`, `symmetricDifference`, `isSubsetOf`,
@@ -540,7 +498,15 @@ whose chain meets one) plans a call of `proxyGetValue`, `proxyAssign` or `proxyH
 `ta_complete_access` enters as it enters a trap; `delete` calls `proxyDeleteKey`. An Object or
 Reflect native whose receiver, argument or argument's chain is a Proxy runs its function of
 `builtins/object.ts` instead (`ta_builtin_routes` in `native.c`); for an object that is not a Proxy
-the native's C answers as before.
+the native's C answers as before. `instanceof` whose walk meets a Proxy, or whose prototype is read
+through a getter or a Proxy, calls `objHasInstance`.
+
+`objCopy` is CopyDataProperties (7.3.25): an object spread of a Proxy, and an object rest whose
+source is a Proxy, holds a getter or is a module namespace, call it, so the traps and getters run in
+the order ECMA-262 gives. A spread's call returns with `TA_RETURN_DISCARD`, which leaves the target
+below it as the intrinsic's result. `objCommitDescriptors` defines the rows of a descriptor log
+(Object.defineProperties, Object.create's properties, a class field) when the target is a Proxy or
+an array's `length` is given an object, whose ArraySetLength converts it twice.
 
 ## The Web platform's built-ins in bytecode
 
