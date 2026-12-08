@@ -640,3 +640,80 @@ bool ta_collection_properties(ta_tinyscript_executor *state, ta_binary64 *receiv
     *receiver = ta_pack_value(TA_RECORD, table->properties);
     return true;
 }
+
+/* The leaves of builtins/collections.ts's Set methods, privileged intrinsics over a Set's table (a
+ * value of kind TA_SET, coll_set_value's). */
+static ta_ordered_table *ta_coll_table(ta_tinyscript_executor *state, ta_binary64 set)
+{
+    ta_ordered_table *table = ta_tag_kind(set.bits) == TA_SET ? ta_table_at(state, ta_unpack_scalar(set), TA_SET) : NULL;
+    if (!table) ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return table;
+}
+
+/* A value as a Set key, -0 as +0 (CanonicalizeKeyedCollectionKey). */
+static bool ta_coll_key(ta_tinyscript_executor *state, ta_binary64 value, ta_key *key)
+{
+    if (ta_tag_kind(value.bits) == TA_NUMBER && value.number == 0) value = ta_pack_value(TA_NUMBER, 0);
+    *key = (ta_key){.type = ta_tag_kind(value.bits), .value = ta_unpack_scalar(value)};
+    return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+bool ta_collection_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    switch (intrinsic) {
+    case TA_INTRINSIC_COLL_SET_VALUE: { /* coll_set_value(o): RequireInternalSlot(O, [[SetData]]). */
+        ta_binary64 set = ta_collection_value(state, ta_pop_slot(state));
+        if (ta_tag_kind(set.bits) != TA_SET) return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
+        return ta_push_slot(state, set);
+    }
+    case TA_INTRINSIC_COLL_SET_SIZE: { /* coll_set_size(set): its live elements. */
+        const ta_ordered_table *table = ta_coll_table(state, ta_pop_slot(state));
+        return table && ta_push_slot(state, (ta_binary64){.number = table->size});
+    }
+    case TA_INTRINSIC_COLL_SET_NEXT: { /* coll_set_next(set, index): the first live element's index at or past it, or -1. */
+        uint32_t index = (uint32_t)ta_pop_slot(state).number;
+        const ta_ordered_table *table = ta_coll_table(state, ta_pop_slot(state));
+        if (!table) return false;
+        for (uint32_t span = ta_set_span(table); index < span; ++index)
+            if (ta_set_element(state, table, index).type != 0) return ta_push_slot(state, (ta_binary64){.number = index});
+        return ta_push_slot(state, (ta_binary64){.number = -1});
+    }
+    case TA_INTRINSIC_COLL_SET_ELEMENT: { /* coll_set_element(set, index): the live element at index. */
+        uint32_t index = (uint32_t)ta_pop_slot(state).number;
+        const ta_ordered_table *table = ta_coll_table(state, ta_pop_slot(state));
+        if (!table) return false;
+        ta_key key = ta_set_element(state, table, index);
+        return ta_push_slot(state, key.type ? ta_pack_value(key.type, key.value) : ta_pack_value(TA_VOID, 0));
+    }
+    case TA_INTRINSIC_COLL_SET_NEW: { /* coll_set_new(source): a new Set, a copy of source unless it is undefined. */
+        ta_binary64 source = ta_pop_slot(state);
+        if (!ta_construct_table(state, TA_INTRINSIC_SET_NEW)) return false;
+        double handle = ta_pop(state);
+        ta_ordered_table *result = ta_table_at(state, handle, TA_SET);
+        if (!result) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (ta_tag_kind(source.bits) != TA_VOID) {
+            const ta_ordered_table *copied = ta_coll_table(state, source);
+            if (!copied) return false;
+            if (!ta_set_copy(result, copied, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        return ta_push_slot(state, ta_pack_value(TA_SET, handle));
+    }
+    case TA_INTRINSIC_COLL_SET_HAS: { /* coll_set_has(set, value): SetDataHas. */
+        ta_binary64 value = ta_pop_slot(state);
+        const ta_ordered_table *table = ta_coll_table(state, ta_pop_slot(state));
+        ta_key key;
+        return table && ta_coll_key(state, value, &key) && ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_set_has(table, &key)));
+    }
+    case TA_INTRINSIC_COLL_SET_PUT: { /* coll_set_put(set, value, add): the value appended when absent, or removed. */
+        bool add = ta_pop_slot(state).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+        ta_binary64 value = ta_pop_slot(state);
+        ta_ordered_table *table = ta_coll_table(state, ta_pop_slot(state));
+        ta_key key;
+        if (!table || !ta_coll_key(state, value, &key)) return false;
+        if (add ? !ta_set_has(table, &key) && !ta_set_add(table, &key, ta_heap_arena(state)) : ta_map_delete(table, &key, ta_heap_arena(state)) < 0)
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

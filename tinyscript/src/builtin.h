@@ -1213,6 +1213,8 @@ bool ta_set_operation(ta_tinyscript_executor *state, const ta_method_call *call,
  * of its first argument runs the iteration driver: an iterable other than those ta_construct_table
  * takes, or an adder on the collection's prototype other than the intrinsic one. */
 bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invocation *construction);
+/* The coll_set_* leaves of builtins/collections.ts (ta_arrays_intrinsic's). */
+bool ta_collection_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double scalar);
 bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);

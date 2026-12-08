@@ -1687,6 +1687,13 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     case TA_INTRINSIC_DISP_SUPPRESSED: return ta_disposable_suppressed_intrinsic(state);
     case TA_INTRINSIC_ARR_SYMBOL: /* arr_symbol(id): the well-known symbol whose id (ta_well_known_id) is given. */
         return ta_push_slot(state, ta_pack_value(TA_SYMBOL, (int32_t)ta_pop_slot(state).number));
-    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    case TA_INTRINSIC_ARR_RANGE_ERROR: { /* arr_range_error(message): throws a RangeError of the running realm. */
+        ta_binary64 message = ta_pop_slot(state);
+        if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_RANGEERROR, {&message, 1}, ta_pack_value(TA_VOID, 0)})) return false;
+        return ta_throw_pending(state, ta_pop_slot(state));
+    }
+    default:
+        if (intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) return ta_collection_intrinsic(state, intrinsic);
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

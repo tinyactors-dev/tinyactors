@@ -492,23 +492,25 @@ Every listing of a proxy runs here; `for-in` over a proxy lists its names throug
 the kind, the trap's answer (the composed listings: every key), the next index, the result being
 made (a descriptor's fields, present or not, while they are read), and the answer's length.
 
-## The set-like driver
+## Set methods and collection constructors in bytecode
 
-The kind `TA_DRIVER_SETLIKE` (`src/setlike.c`) runs Set.prototype's `union`, `intersection`,
-`difference`, `symmetricDifference`, `isSubsetOf`, `isSupersetOf` and `isDisjointFrom` when the
-argument is not a plain Set whose `size`, `has` and `keys` are the built-in ones (those run in C).
-After the receiver's check, GetSetRecord reads `size`, `has` and `keys` with `ta_driver_get` (a
-getter or a proxy a request): `size` by ToNumber (an object's a request of `Number`, a BigInt a
-TypeError), NaN a TypeError, a negative size a RangeError, and `has` and `keys` must be callable.
-Each method then walks the receiver by index, calling `has` with each element as a request, or
-calls `keys` and steps the iterator it returns (`next`, then each result's `done` and `value`), as
-the specification chooses by the two sizes. The result Set is written in C, a value from the
-iterator with -0 as +0; `isSupersetOf` and `isDisjointFrom` close the iterator (its `return`, a
-request) when they answer false before it is done.
+Set.prototype's `union`, `intersection`, `difference`, `symmetricDifference`, `isSubsetOf`,
+`isSupersetOf` and `isDisjointFrom` run in C when the argument is a plain Set whose `size`, `has` and
+`keys` are the built-in ones; with any other set-like they are `collSetMethod` in
+`builtins/collections.ts`. It checks the receiver, reads GetSetRecord's `size`, `has` and `keys` as
+property reads (a getter or a proxy's trap is a call of its frame), then walks the receiver by index
+or steps the iterator `keys` returns, as the specification chooses by the two sizes. The receiver's
+elements and the result Set are read and written through the leaves `coll_set_value`,
+`coll_set_size`, `coll_set_next`, `coll_set_element`, `coll_set_new`, `coll_set_has` and
+`coll_set_put`.
 
-Its operands: the receiver's Set, the set-like, `has`, `keys` (then the iterator), the size (then
-the iterator's `next`, or the element `has` was called with), the result Set, and the receiver's
-next index (or a step's result, while its `done` is read).
+`new Map`, `new Set`, `new WeakMap` and `new WeakSet` of a plain array or collection with the
+intrinsic adder build the table in C; any other iterable, or an adder of the program's, makes the
+empty collection in C and fills it with `collFill` (AddEntriesFromIterable), whose iteration is
+`builtins/iterator.ts`'s GetIterator, IteratorStep and IteratorClose.
+
+An entry point a native calls takes every parameter as `unknown`: C passes tagged values, and a
+parameter typed `boolean` or `number` would be compiled unboxed.
 
 ## The array-step driver
 

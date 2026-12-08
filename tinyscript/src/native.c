@@ -1941,14 +1941,17 @@ elements_route:
             id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED ? TA_MAP : TA_WEAK_MAP, base, truth_result});
     }
     if (!construct && id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        bool done; /* A Set as the set-like runs in C (builtin-collection.c); any other, on the set-like driver (setlike.c). */
+        bool done; /* A Set as the set-like runs in C (builtin-collection.c); any other, in builtins/collections.ts. */
         if (!ta_set_operation(state, &(ta_method_call){id, frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0), {0}}, &done)) return false;
         if (done) {
             ta_binary64 result = ta_pop_slot(state);
             state->hot.value_count = base;
             return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
         }
-        return ta_setlike_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
+        /* Any other set-like's size, has and keys are guest code (builtins/collections.ts). */
+        const ta_binary64 operands[] = {frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0), {.number = id - TA_NATIVE_PROTO_SET_UNION}};
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_COLL_SET_METHOD, operands, 3, truth_result, TA_RETURN_PLAIN});
     }
     if (!construct && (id == TA_NATIVE_PROTO_MAP_FOREACH || id == TA_NATIVE_PROTO_SET_FOREACH) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* Each entry's callback on the visit driver (visit.c). */
@@ -2373,8 +2376,9 @@ invoke:;
             ta_binary64 collection = ta_pop_slot(state);
             state->hot.value_count = base;
             bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
-            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = collection,
-                .prototype = undef, .mode = map ? TA_ITERATE_MAP : TA_ITERATE_SET, .truth_result = truth_result});
+            /* AddEntriesFromIterable over guest iteration or a guest adder (builtins/collections.ts). */
+            const ta_binary64 operands[] = {collection, source, ta_pack_value(TA_BOOLEAN, map)};
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_COLL_FILL, operands, 3, truth_result, TA_RETURN_PLAIN});
         }
     }
     if (construct && id == TA_NATIVE_GLOBAL_PROMISE)

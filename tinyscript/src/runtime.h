@@ -965,7 +965,7 @@ typedef enum {
     TA_DRIVER_VISIT_ARRAYLIKE, /* TA_DRIVER_VISIT's steps for an Array method on a receiver C reads only as an array-like. */
     TA_DRIVER_LISTING,
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
-    TA_DRIVER_SETLIKE, /* A Set method's custom set-like (setlike.c). */
+    TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
     TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
@@ -1195,10 +1195,6 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
 bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-/* setlike.c: Set.prototype's union to isDisjointFrom (call->id) with a set-like the C path
- * (ta_set_operation) did not take, on the driver TA_DRIVER_SETLIKE. */
-bool ta_setlike_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_setlike_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* array-step.c: the steps of an array iterator's step over a Proxy (ta_array_step_start, builtin.h). */
 bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_typed_fill_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
