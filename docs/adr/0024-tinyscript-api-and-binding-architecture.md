@@ -49,7 +49,7 @@ Following [docs/roles.md](../roles.md):
 - **Out of scope:**
   - Implementing the Node-API, WebAssembly, Swift, and Android bindings
     themselves (scheduled under `p4-release`).
-  - WebAssembly Component Model / WIT worlds for standalone `wasm-host`
+  - WebAssembly Component Model / WIT worlds for standalone WebAssembly
     components ([`docs/proposals/tinyscript-standalone.md`](../proposals/tinyscript-standalone.md)).
   - Changing `tinyactors-core`'s own `host.h` or `datamodel.h` headers.
 
@@ -157,7 +157,10 @@ hosts never carry idle compiler memory.
   `time_zone` for synchronous `Date` (`d-date-policy`), `run_jobs`
   (`d-jobs-between-events`), `end_job` (`ClearKeptObjects`), lossless
   UTF-16LE strings with UTF-8 helpers, `read_settled`, `check_syntax`,
-  `disassemble`, and `wasm-host` merge/image helpers.
+  `disassemble`, and WebAssembly AOT merge/image helpers (see
+  [ADR 0025](0025-wasm-target-replaces-wasm-host.md) for retiring the old
+  unrunnable `--target wasm` and renaming `--target wasm-host` to
+  `--target wasm`).
 - **Honest globals naming:** keep `ta_tinyscript_read_globals` and
   `ta_tinyscript_write_globals` (do not rename to `snapshot`/`restore`,
   since ES module bindings, session slots, closures, and suspended frames
