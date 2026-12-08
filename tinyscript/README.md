@@ -601,7 +601,7 @@ the plan, so update both in one commit):
 | p3-datamodel | done (043887c8) | The SCXML adapter becomes a datamodel |
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
 | p3-conformance-page | todo | A conformance section on the website: every test262 test browsable, run live in four engines, compared and timed |
-| p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
+| p4-compiler-refactor | later | Ruthless compiler refactor for optimization and typehint-driven speed |
 | p4-wasm-host | done (a24aca84) | External WebAssembly host backend (Backend B) and runtime linking ABI |
 | p4-wasm-host-perf | done (acd5ccfc) | Eliminate wasm-host dispatch shim and interpreter-inside-WASM fallback |
 | p4-wasm-merge | done (a24aca84) | Freestanding C11 single-module WebAssembly AOT merger (no wasm-merge or wasm-ld) |
@@ -619,6 +619,14 @@ the plan, so update both in one commit):
 | p5-bc-regexp-json | done (f813b328a82d61140c1deaa95ed4c6e99b8abdd2) | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
 | p5-bc-promises-web | done (d7f568e55c5697ef701f83c24b8bb3854483c75b) | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
 | p5-bc-cleanup | done (db562da29010408b9c446ed2e6554a9971767023) | Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification |
+| p6-strict-harness | doing | Enforce negative_type and include staging/ in test262 harness |
+| p6-strict-runtime | todo | Close all runtime, Proxy, class-private, realm, Intl, and Proxy-ToPrimitive strict failures |
+| p6-strict-parser-modules | todo | Close all parser, RegExp literal, comment, dynamic-import, and module strict failures |
+| p7-compiler-profile | doing | Profile real libraries under Callgrind and lock compiler optimization targets |
+| p7-temp-locals-and-opt | todo | Temp-local reuse, liveness regalloc, SCCP/GVN/LICM, inlining, and fixpoint summaries |
+| p7-calling-convention | todo | Exact-arity stack-slice calls and monomorphic call/method/property inline caches |
+| p7-typed-shapes | todo | Typed object shapes, guarded unboxed field/array loads, and TS hint propagation |
+| p7-final-verify | todo | Full verification: 100% strict test262 and full benchmark sweep vs QuickJS-ng |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
 writes `spec/tiers.xml`: each feature's and member's share of files, the
