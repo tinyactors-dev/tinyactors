@@ -121,6 +121,22 @@ the then are plain reads this happens in C at once (`ta_promise_await_now`); oth
 driver starts the kind `TA_DRIVER_AWAIT` as its request, which reads them through `Reflect.get`
 and returns, or throws what reading the constructor threw.
 
+## Promise's methods in bytecode
+
+The Promise constructor, `then`, `catch`, `finally`, `resolve`, `reject`, `withResolvers`, `try`
+and the combinators (`all`, `allSettled`, `any`, `race`, `allKeyed`, `allSettledKeyed`) answer in C
+when nothing they read runs guest code: a promise of `%Promise%` with its own species and then,
+a dense array of such promises, an executor that is the only call. Otherwise they enter
+`builtins/promise.ts`, which reads a species constructor, makes a capability (through a
+constructor's executor), iterates, and calls then, resolve and reject as ordinary calls of its
+frame. So does an async-from-sync iterator's step whose value's PromiseResolve runs guest code. The
+function objects a promise hands out stay C's: the resolving functions, a capability's executor
+(`prom_executor`), the combinators' element functions (`prom_element`, an allSettled element's two
+sharing one called flag; the last one settles through `promCallVoid`), and finally's reactions and
+thunks (`prom_finally`, `prom_thunk`). The other `prom_*` leaves make a promise over a prototype,
+its resolving functions, PerformPromiseThen, IsPromise, IsConstructor, the keyed result object, an
+AggregateError, an internal list's append and a promise's settlement.
+
 ## Async functions
 
 An async function's body is a generator whose yield is an await. Its call starts the driver kind

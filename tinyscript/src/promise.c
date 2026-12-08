@@ -1,8 +1,9 @@
 /* Promises (ECMA-262 27.2). A promise is an ordinary record of brand TA_BRAND_PROMISE whose
  * internal slots are native fields (ta_promise_record): its state, 0 pending, 1 fulfilled, 2 rejected,
- * its result, whether it was ever handled, and its pending reactions, a guest array. The constructor,
- * prototype methods, statics, async functions, async generators and job loop all run natively in C
- * (fast paths inline, guest callbacks through native drivers per d-native-reentry). The job queue is
+ * its result, whether it was ever handled, and its pending reactions, a guest array. Async functions,
+ * async generators and the job loop run on native drivers (d-native-reentry); the constructor,
+ * prototype methods and statics answer the plain cases in C, and where a step runs guest code they
+ * enter builtins/promise.ts (d-bc-builtins), whose leaves are the prom_* intrinsics. The job queue is
  * a guest array the executor holds while a job is queued; when the export an invocation called ends
  * with jobs queued, its outcome waits on the value stack while TA_DRIVER_JOBS runs them
  * (ta_promise_drain). */
@@ -15,15 +16,11 @@ enum ta_promise_operation {
     TA_PROMISE_RUN_JOBS_OP = 16 /* End of a module's evaluation: starts TA_DRIVER_JOBS. */
 };
 
+/* builtins/promise.ts reads these by their numbers (promCombine). */
 enum ta_promise_combine_mode {
     TA_PROMISE_ALL_MODE = 9, TA_PROMISE_ALL_SETTLED_MODE = 10, TA_PROMISE_ANY_MODE = 11, TA_PROMISE_RACE_MODE = 12,
     TA_PROMISE_ALL_KEYED_MODE = 13, TA_PROMISE_ALL_SETTLED_KEYED_MODE = 14 /* Await Dictionary's allKeyed and allSettledKeyed. */
 };
-
-static bool ta_promise_keyed_mode(unsigned mode)
-{
-    return mode == TA_PROMISE_ALL_KEYED_MODE || mode == TA_PROMISE_ALL_SETTLED_KEYED_MODE;
-}
 
 static bool ta_promise_settled_mode(unsigned mode)
 {
@@ -125,7 +122,7 @@ static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target
 }
 
 /* Whether Get(newTarget, "prototype") can run guest code (a Proxy, or a getter), so the constructor
- * reads it on the driver (TA_PM_CONSTRUCT_PROTOTYPE) instead of in C. */
+ * reads it in bytecode (builtins/promise.ts, promConstruct) instead of in C. */
 static bool ta_promise_guest_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, bool *guest)
 {
     *guest = ta_proxy_object(state, new_target) != NULL;
@@ -1385,313 +1382,8 @@ static bool ta_promise_default_array_iter(const ta_tinyscript_executor *state, t
         next_value == ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_ITERATOR_NEXT).bits;
 }
 
-/* Native Promise capability [p, resolve, reject] for %Promise%. */
-static bool ta_promise_default_capability(ta_tinyscript_executor *state)
-{
-    if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
-    ta_binary64 promise = ta_pop_slot(state);
-    if (!ta_promise_resolving(state, promise)) return false;
-    ta_binary64 reject = ta_pop_slot(state), resolve = ta_pop_slot(state);
-    const ta_binary64 items[3] = {promise, resolve, reject};
-    return ta_promise_make_array(state, items, 3);
-}
 
-/* ---- TA_DRIVER_PROMISE: Promise constructor, then/catch/finally, resolve/reject/withResolvers/try ---- */
-
-enum {
-    TA_PM_A = 1, TA_PM_B, TA_PM_C, TA_PM_D, TA_PM_E, TA_PM_F, TA_PM_G
-};
-
-enum {
-    TA_PM_CONSTRUCT_START, TA_PM_CONSTRUCT_DONE, TA_PM_RESOLVE_RETURN_START,
-    TA_PM_RETURN_A, TA_PM_RETURN_VAL, TA_PM_CALL_VOID_START, TA_PM_RETURN_VOID,
-    TA_PM_CAPABILITY_DONE, TA_PM_SPECIES_CTOR, TA_PM_SPECIES_SYM,
-    TA_PM_THEN_START, TA_PM_THEN_SPECIES, TA_PM_THEN_CAP,
-    TA_PM_CATCH_START, TA_PM_CATCH_GOT,
-    TA_PM_FINALLY_START, TA_PM_FINALLY_SPECIES, TA_PM_FINALLY_GOT_THEN,
-    TA_PM_FINALLY_CALL_START, TA_PM_FINALLY_CALL_RAN, TA_PM_FINALLY_COERCE_CTOR,
-    TA_PM_FINALLY_COERCE_CAP, TA_PM_FINALLY_COERCE_RESOLVED, TA_PM_FINALLY_THUNK_THEN,
-    TA_PM_COERCE_START, TA_PM_COERCE_CTOR, TA_PM_COERCE_CAP,
-    TA_PM_REJECT_START, TA_PM_REJECT_CAP,
-    TA_PM_WITH_RESOLVERS_START, TA_PM_WITH_RESOLVERS_CAP,
-    TA_PM_TRY_START, TA_PM_TRY_CALLED,
-    TA_PM_FROM_SYNC_START, TA_PM_FROM_SYNC_DONE,
-    TA_PM_CONSTRUCT_PROTOTYPE, TA_PM_CONSTRUCT_MADE,
-    TA_PM_FROM_SYNC_CLOSE_START, TA_PM_FROM_SYNC_CLOSE_GOT, TA_PM_FROM_SYNC_CLOSED
-};
-
-static bool ta_pm_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec, uint32_t step)
-{
-    if (!ta_driver_start(state, spec)) return false;
-    ta_driver_continue(ta_frame_top(state), step);
-    return true;
-}
-
-static bool ta_pm_throw_type(ta_tinyscript_executor *state, ta_frame *driver, const char *message)
-{
-    return ta_promise_type_error(state, message) && ta_driver_throw(state, driver, ta_pop_slot(state));
-}
-
-static bool ta_pm_species_start(ta_tinyscript_executor *state, ta_frame *driver, uint32_t next_step)
-{
-    driver->locals[TA_PM_F] = (ta_binary64){.number = next_step};
-    return ta_agen_get(state, driver, &(ta_agen_read){driver->locals[TA_PM_A], ta_pack_value(TA_STRING, TA_FIELD_CONSTRUCTOR), TA_PM_SPECIES_CTOR});
-}
-
-typedef struct { ta_binary64 constructor; uint32_t next_step; } ta_pm_cap_request;
-
-static bool ta_pm_capability_start(ta_tinyscript_executor *state, ta_frame *driver, const ta_pm_cap_request *request)
-{
-    ta_binary64 constructor = request->constructor;
-    if (constructor.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE).bits) {
-        if (!ta_promise_default_capability(state)) return false;
-        driver->locals[TA_PM_G] = ta_pop_slot(state);
-        ta_driver_continue(driver, request->next_step);
-        return true;
-    }
-    if (!ta_promise_constructor(state, constructor))
-        return ta_pm_throw_type(state, driver, "Promise capability requires a constructor");
-    ta_binary64 absent = ta_pack_value(TA_VOID, 0);
-    const ta_binary64 empty[3] = {absent, absent, absent};
-    if (!ta_promise_make_array(state, empty, 3)) return false;
-    ta_binary64 record = driver->locals[TA_PM_G] = ta_pop_slot(state);
-    const ta_binary64 pair[2] = {{.number = TA_PROMISE_CLOSURE_CAP_EXEC}, record};
-    if (!ta_promise_make_array(state, pair, 2) ||
-        !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 2})) return false;
-    ta_binary64 executor = ta_pop_slot(state);
-    if (!ta_construct_receiver(state, constructor, constructor)) return false;
-    ta_binary64 receiver = driver->locals[TA_PM_E] = ta_pop_slot(state);
-    driver->locals[TA_PM_F] = (ta_binary64){.number = request->next_step};
-    return ta_driver_construct(state, driver, &(ta_driver_call_spec){constructor, receiver, &executor, 1, TA_PM_CAPABILITY_DONE});
-}
-
-static bool ta_pm_dispatch_step(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
-{
-    ta_binary64 *locals = driver->locals;
-    bool threw = input->how == TA_DRIVER_INPUT_THREW;
-    ta_binary64 value = input->value;
-    ta_binary64 absent = ta_pack_value(TA_VOID, 0);
-    switch (input->step) {
-        case TA_PM_CONSTRUCT_PROTOTYPE: { /* new Promise(executor) with A the new target, B the executor. */
-            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_FIELD_PROTOTYPE),
-                TA_PM_CONSTRUCT_MADE, &value});
-            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
-        }
-        /* fall through */
-        case TA_PM_CONSTRUCT_MADE:
-            if (threw) return ta_driver_throw(state, driver, value);
-            locals[TA_PM_C] = value; /* Rooted while the promise is made. */
-            if (ta_object_type(ta_tag_kind(value.bits))) {
-                if (!ta_promise_over(state, locals[TA_PM_C])) return false;
-            } else { /* %Promise.prototype% of the new target's realm (GetPrototypeFromConstructor step 4). */
-                uint32_t caller;
-                if (!ta_enter_function_realm(state, locals[TA_PM_A], &caller)) return false;
-                bool made = ta_promise_over(state, locals[TA_PM_C]);
-                if (!ta_leave_function_realm(state, caller) || !made) return false;
-            }
-            locals[TA_PM_A] = ta_pop_slot(state);
-            if (!ta_promise_resolving(state, locals[TA_PM_A])) return false;
-            locals[TA_PM_D] = ta_pop_slot(state);
-            locals[TA_PM_C] = ta_pop_slot(state);
-        /* fall through */
-        case TA_PM_CONSTRUCT_START:
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_PM_B], absent, &locals[TA_PM_C], 2, TA_PM_CONSTRUCT_DONE});
-        case TA_PM_CONSTRUCT_DONE:
-            if (!threw) return ta_driver_return(state, driver, locals[TA_PM_A]);
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_PM_D], absent, &value, 1, TA_PM_RETURN_A});
-        case TA_PM_RESOLVE_RETURN_START: {
-            ta_driver_await(driver, TA_PM_RETURN_A);
-            const ta_binary64 operands[2] = {locals[TA_PM_A], locals[TA_PM_B]};
-            return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_RESOLVE, .operands = operands, .count = 2});
-        }
-        case TA_PM_RETURN_A:
-            return threw ? ta_driver_throw(state, driver, value) : ta_driver_return(state, driver, locals[TA_PM_A]);
-        case TA_PM_RETURN_VAL:
-            return threw ? ta_driver_throw(state, driver, value) : ta_driver_return(state, driver, value);
-        case TA_PM_CALL_VOID_START:
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_PM_A], absent, &locals[TA_PM_B], 1, TA_PM_RETURN_VOID});
-        case TA_PM_RETURN_VOID:
-            return threw ? ta_driver_throw(state, driver, value) : ta_driver_return(state, driver, absent);
-        case TA_PM_SPECIES_CTOR:
-            if (threw) return ta_driver_throw(state, driver, value);
-            if (ta_tag_kind(value.bits) == TA_VOID) {
-                locals[TA_PM_E] = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE);
-                ta_driver_continue(driver, (uint32_t)locals[TA_PM_F].number);
-                return true;
-            }
-            if (!ta_object_type(ta_tag_kind(value.bits))) return ta_pm_throw_type(state, driver, "object.constructor is not an object");
-            return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_SPECIES), TA_PM_SPECIES_SYM});
-        case TA_PM_SPECIES_SYM:
-            if (threw) return ta_driver_throw(state, driver, value);
-            if (ta_tag_kind(value.bits) == TA_VOID || ta_tag_kind(value.bits) == TA_NULL) {
-                locals[TA_PM_E] = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE);
-                ta_driver_continue(driver, (uint32_t)locals[TA_PM_F].number);
-                return true;
-            }
-            if (!ta_promise_constructor(state, value))
-                return ta_pm_throw_type(state, driver, "object.constructor[Symbol.species] is not a constructor");
-            locals[TA_PM_E] = value;
-            ta_driver_continue(driver, (uint32_t)locals[TA_PM_F].number);
-            return true;
-        case TA_PM_CAPABILITY_DONE: {
-            if (threw) return ta_driver_throw(state, driver, value);
-            ta_binary64 promise = ta_object_type(ta_tag_kind(value.bits)) ? value : locals[TA_PM_E];
-            ta_binary64 record = locals[TA_PM_G];
-            if (!ta_list_put(state, record, &(ta_list_entry){0, promise})) return false;
-            if (!ta_callable(ta_list_at(state, record, 1)) || !ta_callable(ta_list_at(state, record, 2)))
-                return ta_pm_throw_type(state, driver, "Promise resolve or reject function is not callable");
-            ta_driver_continue(driver, (uint32_t)locals[TA_PM_F].number);
-            return true;
-        }
-        case TA_PM_THEN_START:
-            return ta_pm_species_start(state, driver, TA_PM_THEN_SPECIES);
-        case TA_PM_THEN_SPECIES:
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_E], TA_PM_THEN_CAP});
-        case TA_PM_THEN_CAP: {
-            ta_binary64 record = locals[TA_PM_G];
-            ta_binary64 fulfilled = ta_callable(locals[TA_PM_B]) ? locals[TA_PM_B] : absent;
-            ta_binary64 rejected = ta_callable(locals[TA_PM_C]) ? locals[TA_PM_C] : absent;
-            return ta_promise_then(state, &(ta_promise_reaction){locals[TA_PM_A], record, fulfilled, rejected}) &&
-                ta_driver_return(state, driver, ta_list_at(state, record, 0));
-        }
-        case TA_PM_CATCH_START:
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN), TA_PM_CATCH_GOT});
-        case TA_PM_CATCH_GOT: {
-            if (threw) return ta_driver_throw(state, driver, value);
-            const ta_binary64 arguments[2] = {absent, locals[TA_PM_B]};
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PM_A], arguments, 2, TA_PM_RETURN_VAL});
-        }
-        case TA_PM_FINALLY_START:
-            return ta_pm_species_start(state, driver, TA_PM_FINALLY_SPECIES);
-        case TA_PM_FINALLY_SPECIES: {
-            ta_binary64 constructor = locals[TA_PM_E], on_finally = locals[TA_PM_B];
-            if (!ta_callable(on_finally)) {
-                locals[TA_PM_D] = locals[TA_PM_E] = on_finally;
-            } else {
-                const ta_binary64 f0[4] = {{.number = TA_PROMISE_CLOSURE_FINALLY}, constructor, on_finally, ta_pack_value(TA_BOOLEAN, 0)};
-                const ta_binary64 f1[4] = {{.number = TA_PROMISE_CLOSURE_FINALLY}, constructor, on_finally, ta_pack_value(TA_BOOLEAN, 1)};
-                if (!ta_promise_make_array(state, f0, 4) ||
-                    !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 1})) return false;
-                locals[TA_PM_D] = ta_pop_slot(state);
-                if (!ta_promise_make_array(state, f1, 4) ||
-                    !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 1})) return false;
-                locals[TA_PM_E] = ta_pop_slot(state);
-            }
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN), TA_PM_FINALLY_GOT_THEN});
-        }
-        case TA_PM_FINALLY_GOT_THEN:
-            if (threw) return ta_driver_throw(state, driver, value);
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PM_A], &locals[TA_PM_D], 2, TA_PM_RETURN_VAL});
-        case TA_PM_FINALLY_CALL_START:
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_PM_B], absent, NULL, 0, TA_PM_FINALLY_CALL_RAN});
-        case TA_PM_FINALLY_CALL_RAN:
-            if (threw) return ta_driver_throw(state, driver, value);
-            locals[TA_PM_B] = value;
-            if (ta_promise_is(state, value))
-                return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_STRING, TA_FIELD_CONSTRUCTOR), TA_PM_FINALLY_COERCE_CTOR});
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_FINALLY_COERCE_CAP});
-        case TA_PM_FINALLY_COERCE_CTOR:
-            if (threw) return ta_driver_throw(state, driver, value);
-            if (value.bits == locals[TA_PM_A].bits) {
-                locals[TA_PM_A] = locals[TA_PM_B];
-                return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN), TA_PM_FINALLY_THUNK_THEN});
-            }
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_FINALLY_COERCE_CAP});
-        case TA_PM_FINALLY_COERCE_CAP:
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, locals[TA_PM_G], 1), absent, &locals[TA_PM_B], 1, TA_PM_FINALLY_COERCE_RESOLVED});
-        case TA_PM_FINALLY_COERCE_RESOLVED:
-            if (threw) return ta_driver_throw(state, driver, value);
-            locals[TA_PM_A] = ta_list_at(state, locals[TA_PM_G], 0);
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN), TA_PM_FINALLY_THUNK_THEN});
-        case TA_PM_FINALLY_THUNK_THEN: {
-            if (threw) return ta_driver_throw(state, driver, value);
-            const ta_binary64 thunk_data[3] = {{.number = TA_PROMISE_CLOSURE_THUNK}, locals[TA_PM_C], locals[TA_PM_D]};
-            if (!ta_promise_make_array(state, thunk_data, 3) ||
-                !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 0})) return false;
-            ta_binary64 thunk = ta_pop_slot(state);
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PM_A], &thunk, 1, TA_PM_RETURN_VAL});
-        }
-        case TA_PM_COERCE_START:
-            if (ta_promise_is(state, locals[TA_PM_B]))
-                return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_B], ta_pack_value(TA_STRING, TA_FIELD_CONSTRUCTOR), TA_PM_COERCE_CTOR});
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_COERCE_CAP});
-        case TA_PM_COERCE_CTOR:
-            if (threw) return ta_driver_throw(state, driver, value);
-            if (value.bits == locals[TA_PM_A].bits) return ta_driver_return(state, driver, locals[TA_PM_B]);
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_COERCE_CAP});
-        case TA_PM_COERCE_CAP:
-            locals[TA_PM_A] = ta_list_at(state, locals[TA_PM_G], 0);
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, locals[TA_PM_G], 1), absent, &locals[TA_PM_B], 1, TA_PM_RETURN_A});
-        case TA_PM_REJECT_START:
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_REJECT_CAP});
-        case TA_PM_REJECT_CAP:
-            locals[TA_PM_A] = ta_list_at(state, locals[TA_PM_G], 0);
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, locals[TA_PM_G], 2), absent, &locals[TA_PM_B], 1, TA_PM_RETURN_A});
-        case TA_PM_WITH_RESOLVERS_START:
-            return ta_pm_capability_start(state, driver, &(ta_pm_cap_request){locals[TA_PM_A], TA_PM_WITH_RESOLVERS_CAP});
-        case TA_PM_WITH_RESOLVERS_CAP: {
-            ta_binary64 record = locals[TA_PM_G];
-            const ta_binary64 items[3] = {ta_list_at(state, record, 0), ta_list_at(state, record, 1), ta_list_at(state, record, 2)};
-            return ta_promise_make_with_resolvers(state, items) && ta_driver_return(state, driver, ta_pop_slot(state));
-        }
-        case TA_PM_TRY_START: {
-            const ta_binary64 arguments[3] = {locals[TA_PM_B], absent, locals[TA_PM_C]};
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_APPLY),
-                absent, arguments, 3, TA_PM_TRY_CALLED});
-        }
-        case TA_PM_TRY_CALLED:
-            locals[TA_PM_B] = value;
-            ta_driver_continue(driver, threw ? TA_PM_REJECT_START : TA_PM_COERCE_START);
-            return true;
-        case TA_PM_FROM_SYNC_START: {
-            ta_driver_await(driver, TA_PM_FROM_SYNC_DONE);
-            const ta_binary64 operands[TA_AWAIT_OPERANDS] = {locals[TA_PM_B], absent, locals[TA_PM_C], locals[TA_PM_D]};
-            return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_AWAIT, .operands = operands, .count = TA_AWAIT_OPERANDS});
-        }
-        case TA_PM_FROM_SYNC_DONE: /* An abrupt PromiseResolve of the value closes the iterator first (27.1.6.4 step 9). */
-            if (threw && ta_object_type(ta_tag_kind(locals[TA_PM_E].bits))) {
-                locals[TA_PM_B] = value;
-                ta_driver_continue(driver, TA_PM_FROM_SYNC_CLOSE_START);
-                return true;
-            }
-            if (threw && !ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], value, true})) return false;
-            return ta_driver_return(state, driver, locals[TA_PM_A]);
-        /* IteratorClose(syncIteratorRecord, a throw completion) of an async-from-sync step that was not
-         * done (27.1.6.4, closeOnRejection): the iterator's (local E) return, if any, is called, what it
-         * gives or throws is ignored, and the promise (local A) is rejected with the error (local B). */
-        case TA_PM_FROM_SYNC_CLOSE_START:
-            if (!ta_ascii_value(state, ta_text("return"))) return false;
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_E], ta_pop_slot(state), TA_PM_FROM_SYNC_CLOSE_GOT});
-        case TA_PM_FROM_SYNC_CLOSE_GOT:
-            if (!threw && !ta_agen_nullish(value))
-                return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PM_E], NULL, 0, TA_PM_FROM_SYNC_CLOSED});
-            return ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], locals[TA_PM_B], true}) &&
-                ta_driver_return(state, driver, locals[TA_PM_A]);
-        default: /* TA_PM_FROM_SYNC_CLOSED */
-            return ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], locals[TA_PM_B], true}) &&
-                ta_driver_return(state, driver, locals[TA_PM_A]);
-    }
-}
-
-bool ta_promise_method_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
-{
-    return ta_pm_dispatch_step(state, driver, input);
-}
-
-/* ---- TA_DRIVER_PROMISE_COMBINE: Promise.all, allSettled, any, race (27.2.4.1 to 27.2.4.5) ---- */
-
-enum { TA_PC_C = 1, TA_PC_ITER, TA_PC_STATE, TA_PC_A, TA_PC_B, TA_PC_CAP_RECV };
-/* The keyed modes keep the object in TA_PC_ITER and its own keys in TA_PCS_NEXT (they step no
- * iterator), their position in TA_PCS_CURSOR, the key being read in TA_PC_B, and the keys of the
- * entries made, in order, as the remaining count's second slot, which the element closures share. */
-enum { TA_PCS_MODE, TA_PCS_RECORD, TA_PCS_RESOLVE, TA_PCS_NEXT, TA_PCS_VALUES, TA_PCS_REMAINING, TA_PCS_INDEX, TA_PCS_ERROR,
-       TA_PCS_CURSOR, TA_PCS_SLOTS };
-enum {
-    TA_PC_START, TA_PC_CAP_DONE, TA_PC_GOT_CAP, TA_PC_GOT_RESOLVE, TA_PC_GOT_SYM_ITER,
-    TA_PC_GOT_ITER, TA_PC_GOT_NEXT_METHOD, TA_PC_STEP, TA_PC_STEPPED, TA_PC_GOT_DONE,
-    TA_PC_GOT_VALUE, TA_PC_RESOLVED_ITEM, TA_PC_GOT_ITEM_THEN, TA_PC_THEN_CALLED,
-    TA_PC_CLOSE_GOT_RETURN, TA_PC_CLOSE_DONE, TA_PC_RESOLVED_ALL, TA_PC_GOT_KEYS, TA_PC_KEY_ENUMERABLE, TA_PC_RETURN_P
-};
+/* ---- The combinators' leaves; their steps that run guest code are builtins/promise.ts ---- */
 
 /* CreateKeyedPromiseCombinatorResultObject: a null-prototype object of the entries' keys and values. */
 static bool ta_promise_keyed_result(ta_tinyscript_executor *state, ta_binary64 keys, ta_binary64 values)
@@ -1720,232 +1412,11 @@ static bool ta_promise_combined(ta_tinyscript_executor *state, ta_binary64 keys,
     return ta_promise_keyed_result(state, keys, values);
 }
 
-static bool ta_pc_reject_cap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 error)
-{
-    ta_binary64 record = ta_list_at(state, driver->locals[TA_PC_STATE], TA_PCS_RECORD);
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 2),
-        ta_pack_value(TA_VOID, 0), &error, 1, TA_PC_RETURN_P});
-}
-
-static bool ta_pc_reject_type(ta_tinyscript_executor *state, ta_frame *driver, const char *message)
-{
-    return ta_promise_type_error(state, message) && ta_pc_reject_cap(state, driver, ta_pop_slot(state));
-}
-
-static bool ta_pc_abrupt_close(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 error)
-{
-    if (ta_promise_keyed_mode((unsigned)ta_list_at(state, driver->locals[TA_PC_STATE], TA_PCS_MODE).number))
-        return ta_pc_reject_cap(state, driver, error); /* No iterator to close. */
-    if (!ta_list_put(state, driver->locals[TA_PC_STATE], &(ta_list_entry){TA_PCS_ERROR, error}) ||
-        !ta_ascii_value(state, ta_text("return"))) return false;
-    return ta_agen_get(state, driver, &(ta_agen_read){driver->locals[TA_PC_ITER], ta_pop_slot(state), TA_PC_CLOSE_GOT_RETURN});
-}
-
 static bool ta_pc_make_elem(ta_tinyscript_executor *state, const ta_binary64 items[7], bool rejected)
 {
     if (!ta_promise_make_array(state, items, 7)) return false;
     uint32_t native = rejected ? TA_NATIVE_PROMISE_REJECT_FUNCTION : TA_NATIVE_PROMISE_RESOLVE_FUNCTION;
     return ta_make_promise_closure(state, &(ta_promise_closure){native, ta_pop_slot(state), 1});
-}
-
-static bool ta_pc_call_item_then(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 then_fn)
-{
-    ta_binary64 state_list = driver->locals[TA_PC_STATE];
-    unsigned mode = (unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number;
-    ta_binary64 record = ta_list_at(state, state_list, TA_PCS_RECORD);
-    ta_binary64 next_promise = driver->locals[TA_PC_A];
-    if (mode == TA_PROMISE_RACE_MODE) {
-        const ta_binary64 arguments[2] = {ta_list_at(state, record, 1), ta_list_at(state, record, 2)};
-        return ta_driver_call(state, driver, &(ta_driver_call_spec){then_fn, next_promise, arguments, 2, TA_PC_THEN_CALLED});
-    }
-    ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
-    ta_binary64 remaining = ta_list_at(state, state_list, TA_PCS_REMAINING);
-    double index = ta_list_at(state, state_list, TA_PCS_INDEX).number;
-    double left = ta_list_at(state, remaining, 0).number + 1;
-    if (!ta_list_put(state, remaining, &(ta_list_entry){0, {.number = left}}) ||
-        !ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_INDEX, {.number = index + 1}})) return false;
-    const ta_binary64 false_flag[1] = {ta_pack_value(TA_BOOLEAN, 0)};
-    if (!ta_promise_make_array(state, false_flag, 1)) return false;
-    ta_binary64 called = ta_pop_slot(state);
-    const ta_binary64 elem[7] = {{.number = TA_PROMISE_CLOSURE_ALL_ELEM}, {.number = mode}, record, values, remaining, {.number = index}, called};
-    ta_binary64 on_fulfilled = ta_list_at(state, record, 1), on_rejected = ta_list_at(state, record, 2);
-    if (mode != TA_PROMISE_ANY_MODE) {
-        if (!ta_pc_make_elem(state, elem, false)) return false;
-        on_fulfilled = ta_pop_slot(state);
-    }
-    if (mode == TA_PROMISE_ANY_MODE || ta_promise_settled_mode(mode)) {
-        if (!ta_pc_make_elem(state, elem, true)) return false;
-        on_rejected = ta_pop_slot(state);
-    }
-    const ta_binary64 arguments[2] = {on_fulfilled, on_rejected};
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){then_fn, next_promise, arguments, 2, TA_PC_THEN_CALLED});
-}
-
-/* The elements are all taken: race's promise returns; the others drop the initial count and,
- * when every element has already settled, settle with what they combine. */
-static bool ta_pc_finish(ta_tinyscript_executor *state, ta_frame *driver)
-{
-    ta_binary64 state_list = driver->locals[TA_PC_STATE], absent = ta_pack_value(TA_VOID, 0);
-    unsigned mode = (unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number;
-    ta_binary64 record = ta_list_at(state, state_list, TA_PCS_RECORD);
-    if (mode == TA_PROMISE_RACE_MODE) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
-    ta_binary64 remaining = ta_list_at(state, state_list, TA_PCS_REMAINING);
-    double left = ta_list_at(state, remaining, 0).number - 1;
-    if (!ta_list_put(state, remaining, &(ta_list_entry){0, {.number = left}})) return false;
-    if (left != 0) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
-    ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
-    if (mode == TA_PROMISE_ANY_MODE) {
-        if (!ta_promise_make_aggregate_error(state, values)) return false;
-        ta_binary64 error = ta_pop_slot(state);
-        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 2), absent, &error, 1, TA_PC_RETURN_P});
-    }
-    if (!ta_promise_combined(state, ta_list_at(state, remaining, 1), values)) return false;
-    ta_binary64 result = ta_pop_slot(state);
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 1), absent, &result, 1, TA_PC_RESOLVED_ALL});
-}
-
-bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
-{
-    ta_binary64 *locals = driver->locals;
-    ta_binary64 state_list = locals[TA_PC_STATE], absent = ta_pack_value(TA_VOID, 0);
-    bool threw = input->how == TA_DRIVER_INPUT_THREW;
-    ta_binary64 value = input->value;
-    switch (input->step) {
-        case TA_PC_START: {
-            ta_binary64 constructor = locals[TA_PC_C];
-            if (constructor.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE).bits) {
-                if (!ta_promise_default_capability(state) ||
-                    !ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_RECORD, ta_pop_slot(state)})) return false;
-                ta_driver_continue(driver, TA_PC_GOT_CAP);
-                return true;
-            }
-            if (!ta_promise_constructor(state, constructor))
-                return ta_pm_throw_type(state, driver, "Promise capability requires a constructor");
-            const ta_binary64 empty[3] = {absent, absent, absent};
-            if (!ta_promise_make_array(state, empty, 3)) return false;
-            ta_binary64 record = ta_pop_slot(state);
-            if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_RECORD, record})) return false;
-            const ta_binary64 pair[2] = {{.number = TA_PROMISE_CLOSURE_CAP_EXEC}, record};
-            if (!ta_promise_make_array(state, pair, 2) ||
-                !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 2})) return false;
-            ta_binary64 executor = ta_pop_slot(state);
-            if (!ta_construct_receiver(state, constructor, constructor)) return false;
-            ta_binary64 receiver = locals[TA_PC_CAP_RECV] = ta_pop_slot(state);
-            return ta_driver_construct(state, driver, &(ta_driver_call_spec){constructor, receiver, &executor, 1, TA_PC_CAP_DONE});
-        }
-        case TA_PC_CAP_DONE: {
-            if (threw) return ta_driver_throw(state, driver, value);
-            ta_binary64 record = ta_list_at(state, state_list, TA_PCS_RECORD);
-            ta_binary64 promise = ta_object_type(ta_tag_kind(value.bits)) ? value : locals[TA_PC_CAP_RECV];
-            if (!ta_list_put(state, record, &(ta_list_entry){0, promise})) return false;
-            if (!ta_callable(ta_list_at(state, record, 1)) || !ta_callable(ta_list_at(state, record, 2)))
-                return ta_pm_throw_type(state, driver, "Promise resolve or reject function is not callable");
-            ta_driver_continue(driver, TA_PC_GOT_CAP);
-            return true;
-        }
-        case TA_PC_GOT_CAP:
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_C], ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_RESOLVE), TA_PC_GOT_RESOLVE});
-        case TA_PC_GOT_RESOLVE:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_callable(value)) return ta_pc_reject_type(state, driver, "Promise resolve is not a function");
-            if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_RESOLVE, value})) return false;
-            if (ta_promise_keyed_mode((unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number)) {
-                /* PerformPromiseAllKeyed: the object's [[OwnPropertyKeys]], as Reflect.ownKeys. */
-                ta_binary64 object = locals[TA_PC_ITER];
-                if (!ta_object_type(ta_tag_kind(object.bits))) return ta_pc_reject_type(state, driver, "The argument is not an object");
-                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS), absent,
-                    &object, 1, TA_PC_GOT_KEYS});
-            }
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_ITER], ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_ITERATOR), TA_PC_GOT_SYM_ITER});
-        case TA_PC_GOT_KEYS:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_NEXT, value}) ||
-                !ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_CURSOR, {.number = 0}})) return false;
-            ta_driver_continue(driver, TA_PC_STEP);
-            return true;
-        case TA_PC_KEY_ENUMERABLE:
-            /* [[GetOwnProperty]] as propertyIsEnumerable: an absent or non-enumerable key is passed over. */
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (value.bits != ta_pack_value(TA_BOOLEAN, 1).bits) {
-                ta_driver_continue(driver, TA_PC_STEP);
-                return true;
-            }
-            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_ITER], locals[TA_PC_B], TA_PC_GOT_VALUE});
-        case TA_PC_GOT_SYM_ITER:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_callable(value)) return ta_pc_reject_type(state, driver, "Value is not iterable");
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PC_ITER], NULL, 0, TA_PC_GOT_ITER});
-        case TA_PC_GOT_ITER:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_object_type(ta_tag_kind(value.bits))) return ta_pc_reject_type(state, driver, "Iterator must be an object");
-            locals[TA_PC_ITER] = value;
-            return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_STRING, TA_FIELD_NEXT), TA_PC_GOT_NEXT_METHOD});
-        case TA_PC_GOT_NEXT_METHOD:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_NEXT, value})) return false;
-            ta_driver_continue(driver, TA_PC_STEP);
-            return true;
-        case TA_PC_STEP:
-            if (ta_promise_keyed_mode((unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number)) {
-                ta_binary64 keys = ta_list_at(state, state_list, TA_PCS_NEXT);
-                const ta_array *list = ta_tag_kind(keys.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(keys)) : NULL;
-                double cursor = ta_list_at(state, state_list, TA_PCS_CURSOR).number;
-                if (!list || cursor >= list->length) return ta_pc_finish(state, driver);
-                ta_binary64 key = locals[TA_PC_B] = ta_list_at(state, keys, (uint32_t)cursor);
-                if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_CURSOR, {.number = cursor + 1}})) return false;
-                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROPERTYISENUMERABLE),
-                    locals[TA_PC_ITER], &key, 1, TA_PC_KEY_ENUMERABLE});
-            }
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, state_list, TA_PCS_NEXT), locals[TA_PC_ITER], NULL, 0, TA_PC_STEPPED});
-        case TA_PC_STEPPED:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            if (!ta_object_type(ta_tag_kind(value.bits))) return ta_pc_reject_type(state, driver, "Iterator result must be an object");
-            locals[TA_PC_A] = value;
-            return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_STRING, TA_FIELD_DONE), TA_PC_GOT_DONE});
-        case TA_PC_GOT_DONE: {
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            bool done;
-            if (!ta_agen_truth(state, value, &done)) return false;
-            if (!done) return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_A], ta_pack_value(TA_STRING, TA_FIELD_VALUE), TA_PC_GOT_VALUE});
-            return ta_pc_finish(state, driver);
-        }
-        case TA_PC_GOT_VALUE: {
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            unsigned mode = (unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number;
-            if (mode != TA_PROMISE_RACE_MODE) {
-                ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
-                if (!ta_promise_dense_push(state, (uint32_t)ta_unpack_scalar(values), absent)) return false;
-            }
-            if (ta_promise_keyed_mode(mode)) {
-                ta_binary64 keys = ta_list_at(state, ta_list_at(state, state_list, TA_PCS_REMAINING), 1);
-                if (!ta_promise_dense_push(state, (uint32_t)ta_unpack_scalar(keys), locals[TA_PC_B])) return false;
-            }
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, state_list, TA_PCS_RESOLVE), locals[TA_PC_C], &value, 1, TA_PC_RESOLVED_ITEM});
-        }
-        case TA_PC_RESOLVED_ITEM:
-            if (threw) return ta_pc_abrupt_close(state, driver, value);
-            locals[TA_PC_A] = value;
-            return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)TA_NATIVE_PROMISE_THEN), TA_PC_GOT_ITEM_THEN});
-        case TA_PC_GOT_ITEM_THEN:
-            if (threw) return ta_pc_abrupt_close(state, driver, value);
-            return ta_pc_call_item_then(state, driver, value);
-        case TA_PC_THEN_CALLED:
-            if (threw) return ta_pc_abrupt_close(state, driver, value);
-            ta_driver_continue(driver, TA_PC_STEP);
-            return true;
-        case TA_PC_CLOSE_GOT_RETURN:
-            if (!threw && !ta_agen_nullish(value))
-                return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PC_ITER], NULL, 0, TA_PC_CLOSE_DONE});
-            return ta_pc_reject_cap(state, driver, ta_list_at(state, state_list, TA_PCS_ERROR));
-        case TA_PC_CLOSE_DONE:
-            return ta_pc_reject_cap(state, driver, ta_list_at(state, state_list, TA_PCS_ERROR));
-        case TA_PC_RESOLVED_ALL:
-            if (threw) return ta_pc_reject_cap(state, driver, value);
-            return ta_driver_return(state, driver, ta_list_at(state, ta_list_at(state, state_list, TA_PCS_RECORD), 0));
-        default: /* TA_PC_RETURN_P */
-            if (threw) return ta_driver_throw(state, driver, value);
-            return ta_driver_return(state, driver, ta_list_at(state, ta_list_at(state, state_list, TA_PCS_RECORD), 0));
-    }
 }
 
 /* Internal promise helper closures (GetCapabilitiesExecutor, all/allSettled/any elements, finally
@@ -1991,13 +1462,11 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
                     !ta_promise_combined(state, ta_list_at(state, remaining, 1), values)) return false;
             payload = ta_pop_slot(state);
             const ta_binary64 operands[2] = {settle, payload};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_CALL_VOID_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_CALL_VOID, operands, 2, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_PROMISE_CLOSURE_FINALLY: {
             const ta_binary64 operands[4] = {ta_list_at(state, data, 1), ta_list_at(state, data, 2), arg0, ta_list_at(state, data, 3)};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 4,
-                .truth_result = call->truth_result}, TA_PM_FINALLY_CALL_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_FINALLY_REACTION, operands, 4, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_PROMISE_CLOSURE_THUNK: {
             ta_binary64 value = ta_list_at(state, data, 1);
@@ -2009,9 +1478,8 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
             ta_binary64 promise = ta_list_at(state, data, 1), carried = ta_list_at(state, data, 2);
             if (ta_list_at(state, data, 3).bits == ta_pack_value(TA_BOOLEAN, 1).bits) {
                 if (ta_object_type(ta_tag_kind(carried.bits))) { /* Not done: the iterator is closed first (closeOnRejection). */
-                    const ta_binary64 operands[5] = {promise, arg0, absent, absent, carried};
-                    return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 5,
-                        .truth_result = call->truth_result}, TA_PM_FROM_SYNC_CLOSE_START);
+                    const ta_binary64 operands[3] = {promise, arg0, carried};
+                    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_FROM_SYNC_CLOSE, operands, 3, call->truth_result, TA_RETURN_PLAIN});
                 }
                 return ta_promise_conclude(state, &(ta_promise_conclusion){promise, arg0, true}) &&
                     ta_push_slot(state, absent) && (!call->truth_result || ta_boolean_result(state));
@@ -2099,11 +1567,9 @@ static bool ta_promise_combine_fast(ta_tinyscript_executor *state, const ta_prom
         ta_binary64 empty_array = ta_pop_slot(state);
         bool deferred = false;
         if (!ta_promise_resolve_now(state, &(ta_promise_conclusion){promise, empty_array, false}, &deferred)) return false;
-        if (deferred) {
-            *handled = true;
-            const ta_binary64 operands[2] = {promise, empty_array};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_RESOLVE_RETURN_START);
+        if (deferred) { /* Array.prototype.then runs guest code: the combinator in bytecode, this promise unused. */
+            state->hot.value_count = call->base;
+            return true;
         }
     } else {
         if (!ta_promise_resolving(state, promise)) return false;
@@ -2148,18 +1614,16 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
             if (!ta_callable(arg0)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise resolver is not a function");
             bool guest;
             if (!ta_promise_guest_prototype(state, receiver, &guest)) return false;
-            if (guest) { /* OrdinaryCreateFromConstructor's Get on the driver, then the rest (27.2.3.1). */
-                const ta_binary64 operands[4] = {receiver, arg0, absent, absent};
-                return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 4,
-                    .truth_result = call->truth_result}, TA_PM_CONSTRUCT_PROTOTYPE);
+            if (guest) { /* OrdinaryCreateFromConstructor's Get in bytecode, then the rest (27.2.3.1). */
+                const ta_binary64 operands[2] = {receiver, arg0};
+                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_CONSTRUCT, operands, 2, call->truth_result, TA_RETURN_PLAIN});
             }
             if (!ta_promise_new(state, receiver)) return false;
             ta_binary64 promise = ta_pop_slot(state);
             if (!ta_promise_resolving(state, promise)) return false;
             ta_binary64 reject = ta_pop_slot(state), resolve = ta_pop_slot(state);
             const ta_binary64 operands[4] = {promise, arg0, resolve, reject};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 4,
-                .truth_result = call->truth_result}, TA_PM_CONSTRUCT_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_EXECUTE, operands, 4, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_THEN: {
             state->hot.value_count = call->base;
@@ -2174,8 +1638,7 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
                     ta_promise_return_fast(state, call, promise);
             }
             const ta_binary64 operands[3] = {receiver, arg0, arg1};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 3,
-                .truth_result = call->truth_result}, TA_PM_THEN_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_THEN, operands, 3, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_CATCH: {
             state->hot.value_count = call->base;
@@ -2187,44 +1650,38 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
                     ta_promise_return_fast(state, call, promise);
             }
             const ta_binary64 operands[2] = {receiver, arg0};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_CATCH_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_CATCH, operands, 2, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_FINALLY: {
             state->hot.value_count = call->base;
             if (!ta_object_type(ta_tag_kind(receiver.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise method called on a non-object");
             const ta_binary64 operands[2] = {receiver, arg0};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_FINALLY_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_FINALLY, operands, 2, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_RESOLVE: {
             state->hot.value_count = call->base;
             if (!ta_object_type(ta_tag_kind(receiver.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise method called on a non-object");
             if (receiver.bits == intrinsic.bits) {
+                bool plain = true;
                 if (ta_promise_is(state, arg0)) {
                     ta_key key = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
                     ta_binary64 constructor;
-                    if (!ta_promise_plain_read(state, (ta_key_query){arg0, &key}, &constructor)) {
-                        const ta_binary64 operands[2] = {receiver, arg0};
-                        return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                            .truth_result = call->truth_result}, TA_PM_COERCE_START);
-                    }
-                    if (constructor.bits == intrinsic.bits) return ta_promise_return_fast(state, call, arg0);
+                    plain = ta_promise_plain_read(state, (ta_key_query){arg0, &key}, &constructor);
+                    if (plain && constructor.bits == intrinsic.bits) return ta_promise_return_fast(state, call, arg0);
                 }
-                if (!ta_promise_new(state, intrinsic)) return false;
-                ta_binary64 promise = ta_pop_slot(state);
-                bool deferred = false;
-                if (!ta_promise_resolve_now(state, &(ta_promise_conclusion){promise, arg0, false}, &deferred)) return false;
-                if (!deferred) return ta_promise_return_fast(state, call, promise);
-                const ta_binary64 operands[2] = {promise, arg0};
-                return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                    .truth_result = call->truth_result}, TA_PM_RESOLVE_RETURN_START);
+                if (plain) {
+                    if (!ta_promise_new(state, intrinsic)) return false;
+                    ta_binary64 promise = ta_pop_slot(state);
+                    bool deferred = false;
+                    if (!ta_promise_resolve_now(state, &(ta_promise_conclusion){promise, arg0, false}, &deferred)) return false;
+                    if (!deferred) return ta_promise_return_fast(state, call, promise);
+                    state->hot.value_count = call->base; /* A thenable: PromiseResolve in bytecode, this promise unused. */
+                }
             }
             const ta_binary64 operands[2] = {receiver, arg0};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_COERCE_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_RESOLVE_WITH, operands, 2, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_REJECT: {
             state->hot.value_count = call->base;
@@ -2235,8 +1692,7 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
                     ta_promise_return_fast(state, call, promise);
             }
             const ta_binary64 operands[2] = {receiver, arg0};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
-                .truth_result = call->truth_result}, TA_PM_REJECT_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_REJECT_WITH, operands, 2, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_WITH_RESOLVERS: {
             state->hot.value_count = call->base;
@@ -2248,8 +1704,7 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
                 const ta_binary64 items[3] = {promise, resolve, reject};
                 return ta_promise_make_with_resolvers(state, items) && ta_promise_return_fast(state, call, ta_pop_slot(state));
             }
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = &receiver, .count = 1,
-                .truth_result = call->truth_result}, TA_PM_WITH_RESOLVERS_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_WITH_RESOLVERS, &receiver, 1, call->truth_result, TA_RETURN_PLAIN});
         }
         case TA_NATIVE_PROMISE_TRY: {
             ta_native_arguments rest = {call->arguments.count > 1 ? call->arguments.values + 1 : NULL,
@@ -2260,8 +1715,7 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
             if (!ta_object_type(ta_tag_kind(receiver.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise method called on a non-object");
             const ta_binary64 operands[3] = {receiver, arg0, rest_array};
-            return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 3,
-                .truth_result = call->truth_result}, TA_PM_TRY_START);
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_TRY, operands, 3, call->truth_result, TA_RETURN_PLAIN});
         }
         default: { /* ALL, ALL_SETTLED, ANY, RACE */
             bool handled = false;
@@ -2273,24 +1727,8 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
                 call->id == TA_NATIVE_PROMISE_ALL_KEYED ? TA_PROMISE_ALL_KEYED_MODE :
                 call->id == TA_NATIVE_PROMISE_ALL_SETTLED_KEYED ? TA_PROMISE_ALL_SETTLED_KEYED_MODE :
                 call->id == TA_NATIVE_PROMISE_ANY ? TA_PROMISE_ANY_MODE : TA_PROMISE_RACE_MODE;
-            ta_binary64 values = absent, remaining = absent;
-            if (mode != TA_PROMISE_RACE_MODE) {
-                if (!ta_promise_make_array(state, NULL, 0)) return false;
-                values = ta_pop_slot(state);
-                ta_binary64 keys = absent;
-                if (ta_promise_keyed_mode(mode)) {
-                    if (!ta_promise_make_array(state, NULL, 0)) return false;
-                    keys = ta_pop_slot(state);
-                }
-                const ta_binary64 count[2] = {{.number = 1}, keys};
-                if (!ta_promise_make_array(state, count, 2)) return false;
-                remaining = ta_pop_slot(state);
-            }
-            const ta_binary64 fields[TA_PCS_SLOTS] = {{.number = mode}, absent, absent, absent, values, remaining, {.number = 0}, absent, {.number = 0}};
-            if (!ta_promise_make_array(state, fields, TA_PCS_SLOTS)) return false;
-            const ta_binary64 operands[3] = {receiver, arg0, ta_pop_slot(state)};
-            return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE_COMBINE, .operands = operands, .count = 3,
-                .truth_result = call->truth_result});
+            const ta_binary64 operands[3] = {receiver, arg0, {.number = mode}};
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_COMBINE, operands, 3, call->truth_result, TA_RETURN_PLAIN});
         }
     }
 }
@@ -2313,8 +1751,12 @@ static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 valu
     ta_await_request request = {value, ta_pack_value(TA_VOID, 0), on_fulfilled, on_rejected, 0, false};
     if (!ta_promise_await_now(state, &request)) return false;
     if (request.done) return ta_push_slot(state, promise);
-    const ta_binary64 operands[5] = {promise, value, on_fulfilled, on_rejected, carried};
-    return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 5}, TA_PM_FROM_SYNC_START);
+    /* PromiseResolve of the value runs guest code: in bytecode, its handlers and the iterator in one list. */
+    const ta_binary64 handlers[3] = {on_fulfilled, on_rejected, carried};
+    if (!ta_push_slot(state, promise) || !ta_push_slot(state, value) || !ta_promise_make_array(state, handlers, 3)) return false;
+    const ta_binary64 operands[3] = {*ta_peek(state, 2), *ta_peek(state, 1), *ta_peek(state, 0)};
+    state->hot.value_count -= 3;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROM_FROM_SYNC, operands, 3, false, TA_RETURN_PLAIN});
 }
 
 /* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
@@ -2420,6 +1862,64 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
     ta_guest_realm_home(state); /* And maybe in another guest realm (p4-realms). */
 }
 
+/* prom_create(prototype, newTarget): a new pending promise over prototype, or when that is no object
+ * over %Promise.prototype% of newTarget's realm (GetPrototypeFromConstructor step 4). */
+static bool ta_promise_create_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 prototype = *ta_peek(state, 1), new_target = *ta_peek(state, 0);
+    if (ta_object_type(ta_tag_kind(prototype.bits))) {
+        if (!ta_promise_over(state, prototype)) return false;
+    } else {
+        uint32_t caller;
+        if (!ta_enter_function_realm(state, new_target, &caller)) return false;
+        bool made = ta_promise_over(state, prototype);
+        if (!ta_leave_function_realm(state, caller) || !made) return false;
+    }
+    ta_binary64 promise = ta_pop_slot(state);
+    ta_drop(state, 2);
+    return ta_push_slot(state, promise);
+}
+
+/* prom_element(info, index, which): a combinator's element functions for the element at index, info
+ * [mode, capability, values, remaining] (builtins/promise.ts): [onFulfilled, onRejected], the first
+ * made when which has bit 1, the second when it has bit 2, both sharing one called flag. */
+static bool ta_promise_element_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 info = *ta_peek(state, 2), absent = ta_pack_value(TA_VOID, 0);
+    unsigned which = (unsigned)ta_peek(state, 0)->number;
+    const ta_binary64 false_flag[1] = {ta_pack_value(TA_BOOLEAN, 0)};
+    if (!ta_promise_make_array(state, false_flag, 1)) return false;
+    const ta_binary64 element[7] = {{.number = TA_PROMISE_CLOSURE_ALL_ELEM}, {.number = ta_list_at(state, info, 0).number},
+        ta_list_at(state, info, 1), ta_list_at(state, info, 2), ta_list_at(state, info, 3), {.number = ta_peek(state, 2)->number},
+        *ta_peek(state, 0)};
+    ta_binary64 functions[2] = {absent, absent};
+    for (unsigned rejected = 0; rejected < 2; ++rejected) {
+        if (!(which & (1u << rejected))) continue;
+        if (!ta_pc_make_elem(state, element, rejected)) return false;
+        functions[rejected] = *ta_peek(state, 0); /* Left on the stack, rooted, until the pair is made. */
+    }
+    if (!ta_promise_make_array(state, functions, 2)) return false;
+    ta_binary64 pair = ta_pop_slot(state);
+    ta_drop(state, 4 + ((which & 1u) != 0) + ((which & 2u) != 0));
+    return ta_push_slot(state, pair);
+}
+
+/* prom_finally(C, onFinally): Then Finally and Catch Finally, [thenFinally, catchFinally]. */
+static bool ta_promise_finally_intrinsic(ta_tinyscript_executor *state)
+{
+    for (unsigned rejected = 0; rejected < 2; ++rejected) {
+        const ta_binary64 data[4] = {{.number = TA_PROMISE_CLOSURE_FINALLY}, *ta_peek(state, 1 + rejected), *ta_peek(state, rejected),
+            ta_pack_value(TA_BOOLEAN, rejected)};
+        if (!ta_promise_make_array(state, data, 4) ||
+            !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 1})) return false;
+    }
+    const ta_binary64 reactions[2] = {*ta_peek(state, 1), *ta_peek(state, 0)};
+    if (!ta_promise_make_array(state, reactions, 2)) return false;
+    ta_binary64 pair = ta_pop_slot(state);
+    ta_drop(state, 4);
+    return ta_push_slot(state, pair);
+}
+
 /* The privileged intrinsics of the block 512 to 575, the leaves of the Promise, ShadowRealm and Web
  * platform built-ins in bytecode (builtins/promise.ts, shadow-realm.ts and web.ts), each named in the
  * specification's wasm-intrinsics. */
@@ -2435,6 +1935,69 @@ bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic
             if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
                 return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    case TA_INTRINSIC_PROM_CREATE: return ta_promise_create_intrinsic(state);
+    case TA_INTRINSIC_PROM_RESOLVING: { /* prom_resolving(promise): [resolve, reject]. */
+        if (!ta_promise_resolving(state, *ta_peek(state, 0))) return false;
+        const ta_binary64 functions[2] = {*ta_peek(state, 1), *ta_peek(state, 0)};
+        if (!ta_promise_make_array(state, functions, 2)) return false;
+        ta_binary64 pair = ta_pop_slot(state);
+        ta_drop(state, 3);
+        return ta_push_slot(state, pair);
+    }
+    case TA_INTRINSIC_PROM_THEN: { /* prom_then(promise, capability, onFulfilled, onRejected): PerformPromiseThen. */
+        const ta_promise_reaction reaction = {*ta_peek(state, 3), *ta_peek(state, 2), *ta_peek(state, 1), *ta_peek(state, 0)};
+        if (!ta_promise_is(state, reaction.promise)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_promise_then(state, &reaction)) return false;
+        ta_drop(state, 4); /* Rooted until the reaction is kept. */
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
+    case TA_INTRINSIC_PROM_IS: /* prom_is(value): IsPromise. */
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_is(state, ta_pop_slot(state))));
+    case TA_INTRINSIC_PROM_CONSTRUCTOR: /* prom_constructor(value): IsConstructor. */
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_promise_constructor(state, ta_pop_slot(state))));
+    case TA_INTRINSIC_PROM_EXECUTOR: { /* prom_executor(record): GetCapabilitiesExecutor over the capability record. */
+        const ta_binary64 pair[2] = {{.number = TA_PROMISE_CLOSURE_CAP_EXEC}, *ta_peek(state, 0)};
+        if (!ta_promise_make_array(state, pair, 2) ||
+            !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 2})) return false;
+        ta_binary64 executor = ta_pop_slot(state);
+        ta_drop(state, 1);
+        return ta_push_slot(state, executor);
+    }
+    case TA_INTRINSIC_PROM_ELEMENT: return ta_promise_element_intrinsic(state);
+    case TA_INTRINSIC_PROM_LIST_PUSH: { /* prom_list_push(list, value): appended to an internal list. */
+        ta_binary64 value = ta_pop_slot(state), list = ta_pop_slot(state);
+        if (ta_tag_kind(list.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_promise_dense_push(state, (uint32_t)ta_unpack_scalar(list), value) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
+    case TA_INTRINSIC_PROM_KEYED: { /* prom_keyed(keys, values): CreateKeyedPromiseCombinatorResultObject. */
+        if (!ta_promise_keyed_result(state, *ta_peek(state, 1), *ta_peek(state, 0))) return false;
+        ta_binary64 result = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, result);
+    }
+    case TA_INTRINSIC_PROM_AGGREGATE: { /* prom_aggregate(errors): an AggregateError whose errors are the list. */
+        if (!ta_promise_make_aggregate_error(state, *ta_peek(state, 0))) return false;
+        ta_binary64 error = ta_pop_slot(state);
+        ta_drop(state, 1);
+        return ta_push_slot(state, error);
+    }
+    case TA_INTRINSIC_PROM_FINALLY: return ta_promise_finally_intrinsic(state);
+    case TA_INTRINSIC_PROM_THUNK: { /* prom_thunk(value, thrown): finally's thunk, which returns or throws value. */
+        const ta_binary64 data[3] = {{.number = TA_PROMISE_CLOSURE_THUNK}, *ta_peek(state, 1),
+            ta_pack_value(TA_BOOLEAN, ta_peek(state, 0)->bits == ta_pack_value(TA_BOOLEAN, 1).bits)};
+        if (!ta_promise_make_array(state, data, 3) ||
+            !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 0})) return false;
+        ta_binary64 thunk = ta_pop_slot(state);
+        ta_drop(state, 2);
+        return ta_push_slot(state, thunk);
+    }
+    case TA_INTRINSIC_PROM_CONCLUDE: { /* prom_conclude(promise, value, rejected): FulfillPromise or RejectPromise. */
+        const ta_promise_conclusion conclusion = {*ta_peek(state, 2), *ta_peek(state, 1), ta_peek(state, 0)->bits == ta_pack_value(TA_BOOLEAN, 1).bits};
+        if (!ta_promise_is(state, conclusion.promise)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_promise_conclude(state, &conclusion)) return false;
+        ta_drop(state, 3); /* Rooted until its jobs are queued. */
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     }
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }

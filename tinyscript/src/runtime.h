@@ -1012,8 +1012,6 @@ bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, c
 bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-bool ta_promise_method_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code,
  * and Object.assign with a proxy source (TA_DRIVER_ASSIGN). */
 bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
