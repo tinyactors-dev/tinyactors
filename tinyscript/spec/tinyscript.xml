@@ -1356,7 +1356,7 @@
     <entry id="142" name="STATIC_REFLECT_DELETEPROPERTY" restartable="true"/>
     <entry id="143" name="STATIC_OBJECT_DEFINEPROPERTY" restartable="true" proxy="own"/>
     <entry id="144" name="STATIC_REFLECT_DEFINEPROPERTY" restartable="true" proxy="own"/>
-    <entry id="145" name="PROTO_FUNCTION_BIND" restartable="true"/>
+    <entry id="145" name="PROTO_FUNCTION_BIND" restartable="true" proxy="keep"/>
     <entry id="146" name="STATIC_REFLECT_SET" restartable="true"/>
     <entry id="147" name="STATIC_OBJECT_FREEZE"/>
     <entry id="148" name="STATIC_OBJECT_SEAL"/>
