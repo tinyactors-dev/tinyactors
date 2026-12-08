@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
-  <title>tinyscript · Fast, sandboxed JS and TypeScript, native or WebAssembly</title>
+  <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
   <description>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
-    <headline>Fast, sandboxed JS and TypeScript, native or WebAssembly</headline>
+    <headline>Run untrusted JS and TypeScript in your app</headline>
     <lede>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</lede>
     <actions>
       <action to="playground">Try in Playground</action>

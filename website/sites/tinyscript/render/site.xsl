@@ -1356,10 +1356,9 @@ node protocol/harness.mjs --side=engine \
           <div class="zine-hero__copy">
             <h1 id="title" class="zine-hero__headline">
               <xsl:choose>
-                <xsl:when test="contains($headline-text, ', native or WebAssembly')">
-                  <xsl:value-of select="substring-before($headline-text, ', native or WebAssembly')"/>
-                  <xsl:text>, </xsl:text>
-                  <em>native or WebAssembly</em>
+                <xsl:when test="ends-with($headline-text, ' in your app')">
+                  <xsl:value-of select="concat(substring-before($headline-text, ' in your app'), ' ')"/>
+                  <em>in your app</em>
                 </xsl:when>
                 <xsl:otherwise>
                   <xsl:apply-templates select="s:headline/node()"/>

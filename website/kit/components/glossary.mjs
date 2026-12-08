@@ -317,8 +317,8 @@ async function init() {
     linkEl.href = term.href;
   }
 
-  function openFor(trigger, termId) {
-    const term = termsMap.get(termId);
+  function openFor(trigger, termID) {
+    const term = termsMap.get(termID);
     if (!term) return;
 
     if (panel.matches(':popover-open') && activeTrigger === trigger && titleEl.textContent === term.name) {
@@ -363,13 +363,13 @@ async function init() {
   bodyEl.addEventListener('click', (event) => {
     const link = event.target.closest('a[data-glossary-term], a[href*="#"]');
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const termId = link.dataset.glossaryTerm
+    const termID = link.dataset.glossaryTerm
       || (link.getAttribute('href')?.startsWith(`${glossaryPath}#`)
         ? link.getAttribute('href').slice(glossaryPath.length + 1)
         : null);
-    if (!termId || !termsMap.has(termId)) return;
+    if (!termID || !termsMap.has(termID)) return;
     event.preventDefault();
-    renderTerm(termsMap.get(termId));
+    renderTerm(termsMap.get(termID));
     positionPanel(panel, activeTrigger);
   });
 

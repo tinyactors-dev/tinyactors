@@ -2320,6 +2320,7 @@ main:has(ta-playground) #run .section__body > .prose {
   max-width: 14.5ch;
 }
 .zine-hero__headline em {
+  display: block;
   font-style: italic;
   color: #194d3d;
 }
