@@ -74,7 +74,9 @@ tree. A packed grammar (`.tpg`) would be smaller to load, but its image
 holds the packing build's structure sizes, which a wasm32 load refuses.
 
 The build makes two runtimes, and both are supported targets: a host
-or `compile --link` takes either one, and the tests run on both.
+or `build --target wasm-host --runtime full|core|PATH` takes either one,
+and the tests run on both. `--runtime full` (the default) and
+`--runtime core` look for them beside `tinyscript`.
 
 - `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
   time: `eval`, `new Function`, `evaluateScript` and
@@ -131,9 +133,10 @@ each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
 Python package, with exceptions enabled): `mise run wasm-host:test
 --wasmtime` runs the ladder on it through `uv`.
 
-## One module (`compile --link`)
+## One module (`build --target wasm-host`)
 
-`tinyscript compile --target wasm-host --link tinyscript-runtime.wasm`
+`tinyscript build --target wasm-host app.ts` (and the older
+`tinyscript compile --target wasm-host --link tinyscript-runtime.wasm`)
 writes the program and the runtime as one module
 (`ta_tinyscript_merge`, `src/wasm-merge.c`), merged by Tinyscript
 itself from the two modules' bytes, with no linker:
@@ -397,7 +400,7 @@ Node.js, and the same with `--stress 50`. The rest:
 `mise run wasm-host:t262 [--merged] [--core] [path...]` runs test262
 twice, and compares each test's outcome. The first run uses
 `tinyscript run`, as `mise run t262` does (`test262/run-one.sh`). The
-second builds each test with `build --target wasm-host`, with `--link`
+second builds each test with `build --target wasm-host`, with `--runtime`
 when merged and `--no-link` when split, and runs it on Node.js
 (`tests/wasm-host/t262.mjs`). Both runs prepare a test the same way:
 strict mode, the harness files, the skips of `test262/skips.xml`, and

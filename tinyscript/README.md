@@ -29,11 +29,11 @@ tinyscript tinyscript/examples/cli hello world   # run a file or a directory; wh
 tinyscript -e 'console.log(6 * 7)'                # run code as a TypeScript module
 tinyscript -p '[1, 2, 3].map((n) => n * n)'       # print a value
 echo 'console.log("piped")' | tinyscript          # run standard input
-tinyscript build -g -o /tmp/echo/ tinyscript/examples/cli   # write /tmp/echo/cli.wasm
-tinyscript /tmp/echo/cli.wasm hello world          # run an image
+tinyscript build -g -o /tmp/echo/ tinyscript/examples/cli   # write /tmp/echo/cli.tsb
+tinyscript /tmp/echo/cli.tsb hello world           # run an image
 tinyscript check tinyscript/examples/cli/index.ts  # compile, report errors, write nothing
-tinyscript inspect /tmp/echo/cli.wasm              # disassemble an image, or a source
-tinyscript build --target wasm-host app.ts         # one standalone module for any WebAssembly host
+tinyscript inspect /tmp/echo/cli.tsb               # disassemble an image, or a source
+tinyscript build --target wasm-host app.ts         # one standalone module for any WebAssembly host (app.wasm)
 tinyscript --help                                  # tinyscript help COMMAND for a command's flags
 source <(tinyscript completions bash)              # tab completion; zsh and fish too
 ```

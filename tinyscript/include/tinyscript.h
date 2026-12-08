@@ -113,7 +113,7 @@ typedef struct {
     uint32_t layout_count;
     const ta_tinyscript_session_variable *session_variables; /* Distinct names. */
     uint32_t session_variable_count;
-    uint32_t target; /* ta_tinyscript_target: 0 = default (both), 1 = bytecode, 2 = wasm only, 3 = wasm host. */
+    uint32_t target; /* ta_tinyscript_target: 0 and 1 = bytecode, 2 = wasm only, 3 = wasm host. */
 } ta_tinyscript_compile_request;
 
 typedef struct {

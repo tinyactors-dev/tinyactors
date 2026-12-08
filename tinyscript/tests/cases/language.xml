@@ -410,7 +410,7 @@ console.log(String(f));
   <case id="order-id-compiled">
     <description>examples/order-id compiled to an image runs the same.</description>
     <command args="compile --out build/ examples/order-id"/>
-    <command args="run build/index.wasm -- INV-123"><stdout>valid</stdout></command>
+    <command args="run build/index.tsb -- INV-123"><stdout>valid</stdout></command>
   </case>
   <case id="script-global-object">
     <description>A Script (--script) is not a module: its declarations are the global object's and this is the global object; as a module the same file prints 0.</description>

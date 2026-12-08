@@ -15,7 +15,8 @@ declare variable $replacements := map {
   'run': 'tinyscript FILE',
   'compile': 'tinyscript build',
   'disassemble': 'tinyscript inspect',
-  '--entrypoint': 'the entry file as FILE'
+  '--entrypoint': 'the entry file as FILE',
+  '--link': 'build --runtime PATH'
 };
 
 (: Scripts: the file, the legacy command or flag, and the text of each call that uses it. :)
@@ -25,6 +26,7 @@ declare variable $scripts := (
   ['typescript-suite/run.mjs', 'run', '\["run", '],
   ['tests/wasm-host/test.mjs', 'compile', '\[''compile'', '],
   ['tests/wasm-host/test.mjs', 'run', '\[''run'', '],
+  ['tests/wasm-host/test.mjs', '--link', '\[''--link'', '],
   ['tests/wasm-host/t262.mjs', 'compile', '\[''compile'', '],
   ['mise/lib/tinyscript/cases.rb', 'run', '\[''run'', '],
   ['mise/lib/tinyscript/cases.rb', 'disassemble', '\[''disassemble'', '],
@@ -82,7 +84,8 @@ let $found := (
   return local:caller('tests/cases/' || tokenize($uri, '/')[last()], (
     for $legacy in ('run', 'compile', 'disassemble')
     return local:use($legacy, count($first[. = $legacy]), 'command cases'),
-    local:use('--entrypoint', count($commands[contains(string-join((@args, c:arg), ' '), '--entrypoint')]), 'command cases'))),
+    local:use('--entrypoint', count($commands[contains(string-join((@args, c:arg), ' '), '--entrypoint')]), 'command cases'),
+    local:use('--link', count($commands[contains(string-join((@args, c:arg), ' '), '--link')]), 'command cases'))),
 
   for $script in $scripts
   return local:caller($script(1), local:use($script(2), local:count(local:text($script(1)), $script(3)), 'calls the tool')),
@@ -92,7 +95,8 @@ let $found := (
   return local:caller($file, (
     for $legacy in ('run', 'compile', 'disassemble')
     return local:use($legacy, local:count($text, 'tinyscript ' || $legacy || '([^a-z\-]|$)'), 'shows the command'),
-    local:use('--entrypoint', local:count($text, '--entrypoint'), 'shows the command')))
+    local:use('--entrypoint', local:count($text, '--entrypoint'), 'shows the command'),
+    local:use('--link', local:count($text, '--link'), 'shows the command')))
 )
 return <callers>{
   for $use in $found

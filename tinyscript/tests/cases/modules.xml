@@ -2,7 +2,7 @@
   <case id="module-effects-compiled">
     <description>A module graph's effects run in order in a compiled image.</description>
     <command args="compile --out build/ tests/module-effects"/>
-    <command args="run build/index.wasm"><stdout>
+    <command args="run build/index.tsb"><stdout>
 queue ready
 reconnect
 2
@@ -34,7 +34,7 @@ orders 420 840
   <case id="top-level-await-compiled">
     <description>Top-level await (p2-async): the start runs the jobs, then a fulfilled body goes on (d-tla-settle); from a compiled image.</description>
     <command args="compile --out build/ tests/top-level-await"/>
-    <command args="run build/index.wasm"><stdout>
+    <command args="run build/index.tsb"><stdout>
 rates loaded
 orders 420 840
 2
@@ -74,7 +74,7 @@ index job
   <case id="module-bindings-compiled">
     <description>A module's live bindings, compiled.</description>
     <command args="compile --out build/ tests/module-bindings/index.js"/>
-    <command args="run build/index.wasm"><stdout>0</stdout></command>
+    <command args="run build/index.tsb"><stdout>0</stdout></command>
   </case>
   <case id="module-types">
     <description>Type-only imports and exports erase across modules.</description>

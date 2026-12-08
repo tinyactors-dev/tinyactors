@@ -30,7 +30,7 @@ undefined
   <case id="linked-parity-debug-image">
     <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
     <command args="compile -g --out build/ tests/linked-parity.js"/>
-    <command args="run build/linked-parity.wasm"><stdout>0</stdout></command>
+    <command args="run build/linked-parity.tsb"><stdout>0</stdout></command>
   </case>
   <case id="function-constructors">
   <description>tests/function-constructors.js runs with --raw and prints what it should.</description>
@@ -200,7 +200,7 @@ program SyntaxError realm SyntaxError 42
 0</stdout></command>
   </case>
   <case id="run-global">
-  <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script.</description>
+  <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script. --global makes the entry a Script without --script.</description>
   <file name="host.js">import { evaluateScript } from "tinyscript:compiler";
 export function make() { return { evalScript(source) { return evaluateScript(source); }, global: globalThis }; }</file>
   <file name="test.js">$262.evalScript("var fromScript = 4; let lexical = 5;");
@@ -208,9 +208,11 @@ console.log(fromScript, lexical, $262.global === globalThis, typeof $262);
 try { $262.evalScript("var lexical;"); } catch (e) { console.log(e.name); }</file>
   <command args="run --script --global $262=host.js#make test.js"><stdout>4 5 true object
 SyntaxError</stdout></command>
-  <command args="run --global $262=host.js#make test.js"><exit>failure</exit></command>
+  <command args="run --global $262=host.js#make test.js"><stdout>4 5 true object
+SyntaxError</stdout></command>
+  <command args="--global $262=host.js#make test.js order"><exit>failure</exit><contains stream="stderr">a Script run with --global takes no arguments after FILE, not order</contains></command>
   <command args="compile --target wasm-host --script --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
-  <command args="compile --target wasm-host --global $262=host.js#make --out test.wasm test.js"><exit>failure</exit></command>
+  <command args="compile --target wasm-host --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
   </case>
   <case id="run-time-syntax-error-message">
   <description>Source compiled at run time that does not parse throws a SyntaxError with the message the compiler gives the same text ahead of time: through indirect eval, direct eval, Function's body and parameters, and evaluateScript.</description>

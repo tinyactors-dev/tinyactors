@@ -446,8 +446,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     return (ta_tinyscript_bytes){output, result.image.length};
 }
 
+/* The image to path, or to standard output when path is -. */
 static int write_image(ta_tinyscript_bytes image, const char *path)
 {
+    if (strcmp(path, "-") == 0)
+        return fwrite(image.data, 1, image.length, stdout) == image.length && fflush(stdout) == 0 ? 0 :
+            message("cannot write the image to standard output");
     FILE *file = fopen(path, "wb");
     if (file == NULL) return message("cannot open output image");
     int good = fwrite(image.data, 1, image.length, file) == image.length;
@@ -491,16 +495,25 @@ static char *image_stem(const char *path, bool directory)
     return component;
 }
 
-/* Where an image named stem goes: stem.wasm in the current directory, or as --out says. */
+/* Whether --out names a directory for the images: one that exists, or a path ending in /. */
+static bool out_directory(const command *options)
+{
+    const char *path = options->flags.out;
+    size_t length = path != NULL ? strlen(path) : 0;
+    return path == NULL || is_directory(path) || (length && path[length - 1] == '/');
+}
+
+/* Where an image named stem goes: in the current directory, or as --out says; stem.tsb for bytecode,
+ * which only tinyscript runs, and stem.wasm for WebAssembly. */
 static char *output_path(const command *options, const char *stem)
 {
     if (stem == NULL) return NULL;
-    char *name = join_path(stem, "wasm", ".");
+    bool wasm = options->flags.target == TA_TINYSCRIPT_TARGET_WASM || options->flags.target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+    char *name = join_path(stem, wasm ? "wasm" : "tsb", ".");
     if (name == NULL) return NULL;
     if (options->flags.out == NULL) return name;
     const char *path = options->flags.out;
-    size_t length = strlen(path);
-    if (!is_directory(path) && !(length && path[length - 1] == '/')) {
+    if (!out_directory(options)) {
         free(name);
         return strdup(path);
     }
@@ -1504,14 +1517,19 @@ static int run_program(const command *options, const program_run *run)
         .host_protocol = 2,
     };
     ta_tinyscript_invocation *invocation = NULL;
-    /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself. */
-    ta_tinyscript_status status = options->flags.global ? (count ? TA_TINYSCRIPT_INVALID :
+    /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself (the
+     * command line refused arguments for it). */
+    ta_tinyscript_status status = options->flags.global ?
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = module, .workspace = {NULL, cap, 0}, .slot_count = 2,
-            .executor = run->executor, .host_protocol = 2}, &invocation)) :
+            .executor = run->executor, .host_protocol = 2}, &invocation) :
         ta_tinyscript_start_program(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
         free(arguments);
+        if (status == TA_TINYSCRIPT_LIMIT) {
+            fprintf(stderr, "tinyscript: could not start the program within the memory cap of %zu bytes (--max-memory raises it)\n", cap);
+            return 1;
+        }
         return message("could not start the program");
     }
     /* Each thread runs one program. These pages are first touched by an
@@ -1807,24 +1825,32 @@ static suggestion closest_command(const char *word)
     return found;
 }
 
-/* --max-memory's bytes, or K, M or G of them. */
+/* --max-memory's bytes: a number, and a unit in any case: B, K, KB or KiB, M, MB or MiB, G, GB or
+ * GiB, each a power of 1024. */
 static int parse_size(const char *text, size_t *size)
 {
+    static const struct { const char *name; unsigned shift; } units[] = {
+        {"", 0}, {"b", 0}, {"k", 10}, {"kb", 10}, {"kib", 10}, {"m", 20}, {"mb", 20}, {"mib", 20},
+        {"g", 30}, {"gb", 30}, {"gib", 30},
+    };
     char *end = NULL;
     errno = 0;
     unsigned long long amount = strtoull(text, &end, 10);
-    unsigned shift = *end == 'G' ? 30 : *end == 'M' ? 20 : *end == 'K' ? 10 : 0;
-    if (end == text || text[0] == '-' || errno != 0 || amount == 0 || (shift && end[1] != '\0') || (!shift && *end != '\0') ||
-        amount > (SIZE_MAX >> shift)) return 0;
-    *size = (size_t)amount << shift;
-    return 1;
+    if (text[0] < '0' || text[0] > '9' || errno != 0 || amount == 0) return 0;
+    for (size_t index = 0; index < sizeof units / sizeof units[0]; ++index) {
+        if (strcasecmp(end, units[index].name) != 0) continue;
+        if (amount > (SIZE_MAX >> units[index].shift)) return 0;
+        *size = (size_t)amount << units[index].shift;
+        return 1;
+    }
+    return 0;
 }
 
 static int parse_value(const cli_option_spec *spec, const char *text, cli_value *value)
 {
     *value = (cli_value){.text = text};
     if (spec->kind == CLI_SIZE && !parse_size(text, &value->size)) {
-        fprintf(stderr, "tinyscript: --%s takes bytes, or K, M or G of them, not %s\n", spec->name, text);
+        fprintf(stderr, "tinyscript: --%s takes bytes, or a number with a unit (512k, 64M, 64MiB, 1gb), not %s\n", spec->name, text);
         return 0;
     }
     if (spec->kind != CLI_CHOICE) return 1;
@@ -1954,6 +1980,20 @@ static int check_arguments(const command *options)
         fputs("tinyscript: --global takes NAME=FILE#EXPORT\n", stderr);
         return 0;
     }
+    if (given(options, CLI_OPTION_GLOBAL) && options->program_argument_count != 0) {
+        fprintf(stderr, "tinyscript: a Script run with --global takes no arguments after FILE, not %s\n",
+                options->program_arguments[0]);
+        return 0;
+    }
+    if (given(options, CLI_OPTION_RUNTIME) && (given(options, CLI_OPTION_LINK) || options->flags.no_link)) {
+        fprintf(stderr, "tinyscript: --runtime and --%s both say what to link; give one\n", options->flags.no_link ? "no-link" : "link");
+        return 0;
+    }
+    if (options->operand_count > 1 && options->spec->action == CLI_ACTION_BUILD && !out_directory(options)) {
+        fprintf(stderr, "tinyscript: build writes an image per FILE; for %u files --out names a directory (end it in /)\n",
+                (unsigned)options->operand_count);
+        return 0;
+    }
     return 1;
 }
 
@@ -1992,6 +2032,8 @@ static int parse_arguments(command *options, argument_list list)
         options->program_argument_count = (uint32_t)(list.count - first);
         break;
     }
+    /* --global binds a global for a Script: it makes the entry one. */
+    if (options->flags.global != NULL) options->flags.script = true;
     /* --help and --version answer whatever else the command line lacks. */
     return options->flags.help || options->flags.version || check_arguments(options);
 }
@@ -2062,10 +2104,16 @@ static ta_tinyscript_bytes read_image(const char *path)
     return (ta_tinyscript_bytes){copy, embedded.length};
 }
 
-/* FILE as an image (.wasm) or a source; a source given as text when options->source holds one. */
+/* Whether path names an image: bytecode (.tsb) or WebAssembly (.wasm). */
+static bool image_file(const char *path)
+{
+    return suffix(path, ".tsb") || suffix(path, ".wasm");
+}
+
+/* FILE as an image or a source; a source given as text when options->source holds one. */
 static ta_tinyscript_bytes program_image(const command *options)
 {
-    if (options->source.data != NULL || !suffix(options->path, ".wasm")) {
+    if (options->source.data != NULL || !image_file(options->path)) {
         const char *entry = NULL;
         return compile(options, &entry);
     }
@@ -2145,36 +2193,64 @@ static int run_action(command *options)
     return code;
 }
 
-/* build and compile: an image written to a file. build names it after FILE, a directory included,
- * and links a wasm-host module with the runtime beside the tool unless --no-link; compile names it
- * after the entry and links only with --link. */
-static int build_action(command *options)
+/* The runtime a wasm-host build links with: --runtime's full (the default) or core, beside the
+ * tool, or its file; --link's file; NULL with --no-link, for compile without --link, and for another
+ * target. *found is what to free; 0 when a runtime beside the tool is missing, which it reports. */
+static int build_runtime(const command *options, const char **link, char **found)
 {
-    options->path = options->operands[0];
-    bool building = options->spec->action == CLI_ACTION_BUILD;
-    if (suffix(options->path, ".wasm")) return message("an image is built already; build takes a source");
-    char *runtime = NULL;
-    const char *link = options->flags.link;
-    if (building && link == NULL && !options->flags.no_link && options->flags.target == TA_TINYSCRIPT_TARGET_WASM_HOST) {
-        link = runtime = beside_tool(options->tool, runtime_name);
-        if (runtime == NULL)
-            return message("no tinyscript-runtime.wasm beside tinyscript to link with: --link names one, --no-link writes the module alone");
+    *link = options->flags.link;
+    *found = NULL;
+    const char *runtime = options->flags.runtime ? options->flags.runtime : "full";
+    if (options->spec->action != CLI_ACTION_BUILD || options->flags.link != NULL || options->flags.no_link ||
+        options->flags.target != TA_TINYSCRIPT_TARGET_WASM_HOST) return 1;
+    bool core = strcmp(runtime, "core") == 0;
+    if (!core && strcmp(runtime, "full") != 0) {
+        *link = runtime;
+        return 1;
     }
+    const char *name = core ? "tinyscript-runtime-core.wasm" : runtime_name;
+    *link = *found = beside_tool(options->tool, name);
+    if (*found != NULL) return 1;
+    fprintf(stderr, "tinyscript: no %s beside tinyscript to link with: --runtime names one, --no-link writes the module alone\n", name);
+    return 0;
+}
+
+/* build and compile: an image written to a file. build names it after FILE, a directory included,
+ * and links a wasm-host module with the runtime --runtime chooses unless --no-link; compile names it
+ * after the entry and links only with --link. */
+static int build_one(command *options, const char *link)
+{
+    if (image_file(options->path)) return message("an image is built already; build takes a source");
     const char *entry = NULL;
     ta_tinyscript_bytes image = compile(options, &entry);
     int result = 1;
     if (image.data != NULL && link != NULL && !link_runtime(link, &image)) {
         result = message("cannot link the module with the runtime");
     } else if (image.data != NULL) {
-        char *stem = building ? image_stem(options->path, is_directory(options->path)) : image_stem(entry, false);
+        char *stem = options->spec->action == CLI_ACTION_BUILD ? image_stem(options->path, is_directory(options->path)) :
+            image_stem(entry, false);
         char *path = output_path(options, stem);
         result = path != NULL ? write_image(image, path) : message("cannot construct output path");
         free(path);
         free(stem);
     }
     free((void *)image.data);
-    free(runtime);
     return result;
+}
+
+/* Each FILE built on its own: a failure is reported and the others still build. */
+static int build_action(command *options)
+{
+    const char *link = NULL;
+    char *found = NULL;
+    if (!build_runtime(options, &link, &found)) return 1;
+    int failed = 0;
+    for (uint32_t index = 0; index < options->operand_count; ++index) {
+        options->path = options->operands[index];
+        if (build_one(options, link) != 0) failed = 1;
+    }
+    free(found);
+    return failed;
 }
 
 /* check: each FILE compiled and dropped; the diagnostics are compile's. */

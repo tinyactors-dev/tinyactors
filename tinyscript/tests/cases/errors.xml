@@ -244,13 +244,13 @@ export function main() { return BigInt("123n", later()); }
     <description>1n / 0n throws, from a compiled image.</description>
     <file name="zero.js">export function main() { return 1n / 0n; }</file>
     <command args="compile --out build/ zero.js"/>
-    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/zero.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="bigint-remainder-zero">
     <description>1n % 0n throws, from a compiled image.</description>
     <file name="zero.js">export function main() { return 1n % 0n; }</file>
     <command args="compile --out build/ zero.js"/>
-    <command args="run build/zero.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/zero.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-list-let-twice">
     <description>A declaration list that declares a let twice is refused.</description>
@@ -494,145 +494,145 @@ export function main() { return `${Symbol()}${later()}`; }
     <description>JSON.stringify throws on a cycle or a bigint (const o = {}; o.self = o; return JSON.stringify(o);).</description>
     <file name="json-cycle.js">export function main(){ const o = {}; o.self = o; return JSON.stringify(o); }</file>
     <command args="compile --out build/ json-cycle.js"/>
-    <command args="run build/json-cycle.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-cycle.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-cycle-2">
     <description>JSON.stringify throws on a cycle or a bigint (return JSON.stringify([1n]);).</description>
     <file name="json-cycle.js">export function main(){ return JSON.stringify([1n]); }</file>
     <command args="compile --out build/ json-cycle.js"/>
-    <command args="run build/json-cycle.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-cycle.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-1">
     <description>JSON.parse refuses 01 with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('01'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-2">
     <description>JSON.parse refuses +1 with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('+1'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-3">
     <description>JSON.parse refuses 1. with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('1.'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-4">
     <description>JSON.parse refuses 1e+ with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('1e+'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-5">
     <description>JSON.parse refuses TRUE with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('TRUE'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-6">
     <description>JSON.parse refuses null false with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('null false'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-7">
     <description>JSON.parse refuses [1,] with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('[1,]'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-8">
     <description>JSON.parse refuses {"x":1,} with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('{"x":1,}'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-9">
     <description>JSON.parse refuses {"x" 2} with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('{"x" 2}'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-10">
     <description>JSON.parse refuses [} with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('[}'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-11">
     <description>JSON.parse refuses "\\x41" with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('"\\x41"'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-12">
     <description>JSON.parse refuses "\\u123" with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('"\\u123"'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="json-parse-error-13">
     <description>JSON.parse refuses /*comment*/ 0 with a SyntaxError.</description>
     <file name="json-error.js">export function main(){ return JSON.parse('/*comment*/ 0'); }</file>
     <command args="compile --out build/ json-error.js"/>
-    <command args="run build/json-error.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/json-error.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-1">
     <description>new WeakMap().set(1,2) throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakMap().set(1,2); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-2">
     <description>new WeakSet().add(Symbol.for("registered")) throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakSet().add(Symbol.for("registered")); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-3">
     <description>new WeakMap([[null, 1]]) throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakMap([[null, 1]]); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-4">
     <description>new WeakSet([undefined]) throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakSet([undefined]); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-5">
     <description>new WeakRef() throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakRef(); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-weak-6">
     <description>new WeakRef(Symbol.for("registered")) throws: the value cannot be held weakly.</description>
     <file name="invalid-weak.js">export function main(){ new WeakRef(Symbol.for("registered")); return 0; }</file>
     <command args="compile --out build/ invalid-weak.js"/>
-    <command args="run build/invalid-weak.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-weak.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="tdz-closure-1">
     <description>Capturing a binding is legal before its declaration; () =&gt; x called before it throws.</description>
     <file name="tdz.js">export function main(){ const f = () =&gt; x; f(); let x = 42; return x; }</file>
     <command args="compile --out build/ tdz.js"/>
-    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/tdz.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="tdz-closure-2">
     <description>Capturing a binding is legal before its declaration; () =&gt; { x = 1; } called before it throws.</description>
     <file name="tdz.js">export function main(){ const f = () =&gt; { x = 1; }; f(); let x = 42; return x; }</file>
     <command args="compile --out build/ tdz.js"/>
-    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/tdz.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="tdz-closure-3">
     <description>Capturing a binding is legal before its declaration; () =&gt; typeof x called before it throws.</description>
     <file name="tdz.js">export function main(){ const f = () =&gt; typeof x; f(); let x = 42; return x; }</file>
     <command args="compile --out build/ tdz.js"/>
-    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/tdz.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="duplicate-parameter">
     <description>A let redeclaring a parameter is an early error.</description>
@@ -643,13 +643,13 @@ export function main() { return `${Symbol()}${later()}`; }
     <description>Empty receivers still validate the callback: [,,].reduce((a,b)=&gt;a+b) with no initial accumulator throws.</description>
     <file name="invalid-visitor.js">export function main() { [,,].reduce((a,b)=&gt;a+b); return 0; }</file>
     <command args="compile --out build/ invalid-visitor.js"/>
-    <command args="run build/invalid-visitor.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-visitor.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-visitor-2">
     <description>Empty receivers still validate the callback: [].reduceRight((a,b)=&gt;a+b) with no initial accumulator throws.</description>
     <file name="invalid-visitor.js">export function main() { [].reduceRight((a,b)=&gt;a+b); return 0; }</file>
     <command args="compile --out build/ invalid-visitor.js"/>
-    <command args="run build/invalid-visitor.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/invalid-visitor.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="missing-method">
     <description>A call of a missing method throws after evaluating its arguments.</description>
@@ -712,19 +712,19 @@ export function main() { return `${Symbol()}${later()}`; }
     <description>String(Object.create(null)) throws a TypeError: no primitive.</description>
     <file name="invalid-primitive.js">export function main() { String(Object.create(null)); return 0; }</file>
     <command args="compile --out build/ invalid-primitive.js"/>
-    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+    <command args="run build/invalid-primitive.tsb"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
   </case>
   <case id="invalid-primitive-2">
     <description>String({toString:0}) throws a TypeError: no primitive.</description>
     <file name="invalid-primitive.js">export function main() { String({toString:0}); return 0; }</file>
     <command args="compile --out build/ invalid-primitive.js"/>
-    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+    <command args="run build/invalid-primitive.tsb"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
   </case>
   <case id="invalid-primitive-3">
     <description>String({[Symbol.toPrimitive]:Object.prototype.valueOf}) throws a TypeError: no primitive.</description>
     <file name="invalid-primitive.js">export function main() { String({[Symbol.toPrimitive]:Object.prototype.valueOf}); return 0; }</file>
     <command args="compile --out build/ invalid-primitive.js"/>
-    <command args="run build/invalid-primitive.wasm"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
+    <command args="run build/invalid-primitive.tsb"><exit>failure</exit><contains stream="output">uncaught exception: TypeError</contains></command>
   </case>
   <case id="regexp-test-symbol">
     <description>RegExp.prototype.test of a Symbol throws a TypeError.</description>
@@ -815,43 +815,43 @@ export function main() { return `${Symbol()}${later()}`; }
     <description>Setting an array's length to -1 throws a RangeError.</description>
     <file name="length.js">export function main() { const a = []; a.length = -1; return 0; }</file>
     <command args="compile --out build/ length.js"/>
-    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/length.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-length-2">
     <description>Setting an array's length to 0.5 throws a RangeError.</description>
     <file name="length.js">export function main() { const a = []; a.length = 0.5; return 0; }</file>
     <command args="compile --out build/ length.js"/>
-    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/length.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-length-3">
     <description>Setting an array's length to NaN throws a RangeError.</description>
     <file name="length.js">export function main() { const a = []; a.length = NaN; return 0; }</file>
     <command args="compile --out build/ length.js"/>
-    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/length.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-length-4">
     <description>Setting an array's length to Infinity throws a RangeError.</description>
     <file name="length.js">export function main() { const a = []; a.length = Infinity; return 0; }</file>
     <command args="compile --out build/ length.js"/>
-    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/length.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-length-5">
     <description>Setting an array's length to 4294967296 throws a RangeError.</description>
     <file name="length.js">export function main() { const a = []; a.length = 4294967296; return 0; }</file>
     <command args="compile --out build/ length.js"/>
-    <command args="run build/length.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/length.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="tdz-typeof-1">
     <description>typeof of a let in its dead zone throws (let name = typeof name;).</description>
     <file name="tdz.js">export function main() { let name = typeof name; return 1; }</file>
     <command args="compile --out build/ tdz.js"/>
-    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/tdz.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="tdz-typeof-2">
     <description>typeof of a let in its dead zone throws (let result = typeof (name); let name = 3;).</description>
     <file name="tdz.js">export function main() { let result = typeof (name); let name = 3; return 1; }</file>
     <command args="compile --out build/ tdz.js"/>
-    <command args="run build/tdz.wasm"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
+    <command args="run build/tdz.tsb"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
   <case id="invalid-string-1">
     <description>The string escape \01 is refused.</description>

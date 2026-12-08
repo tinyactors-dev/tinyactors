@@ -42,8 +42,8 @@ export function main() { try { read(1); return 1; } catch (e) { return read(0) =
     <file name="plain.ts">export function main(){const ctor=Array;return ctor(1,2).length;}</file>
     <command args="compile --out build/ erased.ts"/>
     <command args="compile --out build/ plain.ts"/>
-    <same what="functions" first="build/erased.wasm" second="build/plain.wasm"/>
-    <same what="stdout" first="build/erased.wasm" second="build/plain.wasm"/>
+    <same what="functions" first="build/erased.tsb" second="build/plain.tsb"/>
+    <same what="stdout" first="build/erased.tsb" second="build/plain.tsb"/>
   </case>
   <case id="enums">
     <description>TypeScript enums: the output tsc's emit gives under Node (tests/enums.expected).</description>
@@ -134,7 +134,7 @@ function typed&lt;T&gt;(x: T): T { return x; }
 export function main() { return typed.toString() === "function typed&lt;T&gt;(x: T): T { return x; }" ? 0 : 1; }
     </file>
     <command args="compile -g --out build/ source-spelling.ts"/>
-    <command args="run build/source-spelling.wasm"><stdout>0</stdout></command>
+    <command args="run build/source-spelling.tsb"><stdout>0</stdout></command>
   </case>
   <case id="ambient-fields">
     <description>declare and abstract fields define nothing; an abstract class runs as a class; an index signature is erased (TypeScript's class members that have no run-time effect).</description>

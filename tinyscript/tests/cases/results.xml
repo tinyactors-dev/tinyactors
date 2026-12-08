@@ -10,7 +10,7 @@ export function label() { return choose(1); }
 function choose(value) { const result = value ? "ready" : "waiting"; return result; }
     </file>
     <command args="compile --out build/ managed"/>
-    <command args="run build/index.wasm"><stdout>"ready!"</stdout></command>
+    <command args="run build/index.tsb"><stdout>"ready!"</stdout></command>
   </case>
   <case id="c-result-bigint">
     <description>main's bigint result prints in full.</description>
@@ -238,7 +238,7 @@ function settle(o: any) {
 export function main() { return settle(order); }
 </file>
     <command args="compile --out build/ settle.ts"/>
-    <command args="run build/settle.wasm"><exit>failure</exit><stderr>
+    <command args="run build/settle.tsb"><exit>failure</exit><stderr>
 tinyscript: uncaught exception: TypeError: Value is not callable
     at settle.ts:3:14
 </stderr></command>

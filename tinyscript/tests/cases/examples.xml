@@ -12,7 +12,7 @@
   <case id="bigint-compiled">
     <description>examples/bigint prints its values exactly, compiled.</description>
     <command args="compile --out build/ examples/bigint"/>
-    <command args="run build/index.wasm"><stdout exact="true">
+    <command args="run build/index.tsb"><stdout exact="true">
 -18014398509613055n
 9007199254806528n
 0n

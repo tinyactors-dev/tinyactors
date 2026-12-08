@@ -769,8 +769,14 @@ text, so the same code is compiled once.
 The compiler allocates nothing of its own. Everything comes from the
 workspace in the request. When the workspace runs out, the result is
 `LIMIT` with a message that names what ran out. The command-line tool
-gives the compiler 16 MiB. Compiling at run time starts with 16 MiB and
-retries once with 64 MiB.
+starts with an 80 MiB workspace and a 2 MiB image buffer, and compiles
+again with the one that ran out doubled until the two together would
+pass its cap: the machine's memory, or `--max-memory`. Compiling at run
+time compiles a source of up to 256 KiB in a 2 MiB scratch, with a
+compiler the executor keeps in 2 MiB of its own, when the executor's
+compile cache has at least 2 MiB. Otherwise, or when that runs out, it
+starts at 16 MiB and grows four times at a time, up to the first size of
+at least 64 MiB that holds the source 128 times.
 
 A compilation works in one block of memory, its *arena*, used from both
 ends like two stacks that grow toward each other: the *bottom* grows
@@ -835,9 +841,9 @@ are from `clock_gettime`, the median of 7 runs.
 A tree costs about 290 bytes per node and about 94 bytes per byte of
 source, though a node's record is 40 bytes. The rest is what the parser
 reserves while it parses and keeps until it is freed. So a source needs
-about 100 times its size in parser memory: the command-line tool's 16 MiB,
-8 MiB of it for the parser, fits a source of about 75 KB, and xstate's
-file needs a workspace of 56 MiB.
+about 100 times its size in parser memory: the command-line tool's first
+80 MiB workspace, 40 MiB of it for the parser, fits a source of about
+400 KB before it doubles, and xstate's file needs a workspace of 56 MiB.
 
 A small run-time compile, the wrapper `ta_linked_build` makes for
 `compile("a, b", "return a * 10 + b;")`, touches about 39 KB of its
