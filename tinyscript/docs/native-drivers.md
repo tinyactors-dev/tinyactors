@@ -219,13 +219,11 @@ in C. The result of a species constructor must be a typed array, not detached, a
 asked, and of the receiver's content type. A mapped value is stored with the element type's
 conversion; one whose conversion needs guest code is refused.
 
-`%TypedArray%.from(source, mapfn, thisArg)` is the mode `TA_VISIT_FROM` of the kind: it reads
-`source[@@iterator]` (a getter is a request), collects an iterable's values with the iteration
-driver below as a request (a dense array or a typed array whose iteration is the intrinsic one is
-read in place), or takes an array-like source as it is; makes the target with `this`, in C for an
-intrinsic constructor and by a construction request otherwise; then calls `mapfn(value, index)`
-per element and stores each result. With no `mapfn`, an intrinsic constructor and a source that is
-no other iterable, the native copies it at once.
+`%TypedArray%.from(source, mapfn, thisArg)` and `%TypedArray%.of` are `taFrom` and `taOf` in
+`builtins/typed-array.ts`: an iterable's values are listed first, the target is made with `this`
+and checked (`ta_typed_check`: TypedArrayCreateFromConstructor), then each value, mapped when
+`mapfn` is given, is Set. With no `mapfn`, an intrinsic constructor and a source that is no other
+iterable, the native copies it at once.
 
 `URLSearchParams.prototype.forEach(callback, thisArg)` is the mode `TA_VISIT_PARAMS` of the kind:
 it reads the URLSearchParams' list again at each index, so a pair appended during the loop is
@@ -247,84 +245,40 @@ driver; for a missing key the callback runs at once when it runs fast, else the 
 request is `callback(key)`. Its value is then stored for the key, overwriting an entry the callback
 added, and returned.
 
-## The iteration driver
+## Iteration in bytecode
 
-The kind `TA_DRIVER_ITERATE` (`src/visit.c`) is GetIterator, IteratorStepValue and IteratorClose as
-steps, for a built-in that takes an iterable. Its modes:
+A built-in that takes an iterable is a function of `builtins/iterator.ts`, `builtins/array.ts` or
+`builtins/typed-array.ts`, whose GetIterator, IteratorStep and IteratorClose (`iterOpen`,
+`iterStep`, `iterClose`, `iterCloseThrow`) read and call through the built-in's frame, so a getter, a
+proxy's trap or an iterator of the program's may call back into a built-in, yield its fuel or wait
+for its host. The kind `TA_DRIVER_ITERATE` is retired (its entry in `ta_driver_kinds` is `NULL`).
 
-- `COLLECT` returns an array of the values (IteratorToList), for a driver that asks for it as a
-  request (`%TypedArray%.from`);
-- `TYPED` makes a typed array of the values with the element type and prototype it was given:
-  `new Int8Array(iterable)` and the others, for an object with an `@@iterator` other than an array,
-  a typed array or an ArrayBuffer;
-- `SET` and `MAP` read the target's `add` or `set` and call it per value, or per entry with the
-  entry's `0` and `1`: `new Set`, `new Map`, `new WeakSet` and `new WeakMap` of an iterable the
-  native construction does not take (anything but an array, a collection of the same kind or a
-  string for a Set; a weak collection always iterates), or when the collection's prototype has an
-  adder of its own (a subclass's `add`, a patched `Map.prototype.set`). The collection is made
-  first, empty, as the native makes it. When the adder is the intrinsic one and the target a plain
-  Set or Map, a value is added in C (-0 as +0), and a built-in iterable is stepped in C, 256 values
-  a step (`TA_ITERATE_NATIVE_STEP`); an entry that is not an array takes the general entry phases.
-- `FOREACH`, `SOME`, `EVERY`, `FIND` and `REDUCE` are Iterator.prototype's eager methods, and
-  `toArray` is `COLLECT`: they start from the receiver as an iterator record (GetIteratorDirect,
-  which reads its `next` once), call the callback with each value and a counter, and close the
-  iterator with a normal completion when `some`, `every` or `find` answers early (its `return`'s
-  throw is thrown, and a result that is not an object is a TypeError);
-- `HELPER_MAKE` is `map`, `filter`, `take`, `drop` and `flatMap`: it reads `next` and makes an
-  iterator helper, a boxed record over %IteratorHelperPrototype% whose primitive is an array of
-  its state (the underlying iterator and next method, the callback or the limit, the counter, the
-  kind, the generator state, and a `flatMap`'s inner iterator). The helper's `next` and `return`
-  run the `HELPER_*` modes from the state: one value yielded per call, `take` closing the
-  underlying iterator at its limit, `flatMap` stepping its inner iterator (GetIteratorFlattenable,
-  primitives rejected) before the underlying one, and `return` closing the inner iterator, then the
-  underlying one. A helper is running while its step runs (a `next` then is a TypeError), and
-  completed once it is done or anything in it throws;
-- `FROM` is `Iterator.from`: GetIteratorFlattenable (an object without `@@iterator` is its own
-  iterator), then the iterator itself when it inherits from `Iterator.prototype`, or a wrapper over
-  %WrapForValidIteratorPrototype% (a helper record of the kind `WRAP`), whose `next` and `return`
-  run `WRAP_NEXT` and `WRAP_RETURN`: the iterator's `next` called and its result returned as it is,
-  and its `return` called, or `{ value: undefined, done: true }` when it has none;
-- `Iterator.concat` reads each item's `@@iterator` at once and makes a helper of the kind `CONCAT`
-  with no underlying iterator: its `next` steps each item's iterator in turn with the `flatMap`
-  inner-iterator phases, and its `return` closes the current one;
-- an argument that is refused (a callback that is not callable, a limit that is NaN or negative)
-  starts the driver at a phase that closes the receiver with the error, before `next` is read;
-- `PARAMS` collects the values as `COLLECT` does, then makes a URLSearchParams of the list with the
-  new target it was given: `new URLSearchParams(iterable)` for an object with an `@@iterator` other
-  than an array, a URL or a URLSearchParams. Each pair must be an array of two.
-- `GROUP_OBJECT` and `GROUP_MAP` are `Object.groupBy` and `Map.groupBy`: the target, an object with
-  a null prototype or a new Map, is made before the walk; the callback is called with each value
-  and a counter, and the value is appended to its key's group, an array made in C when the key has
-  none (a Map's key `-0` as `+0`). An object key of `Object.groupBy` is converted by a request,
-  `String(key)`; what it or the callback throws closes the iterator.
-- `ARRAY_FROM` is `Array.from` whenever it needs guest code: a mapping function, items that are an
-  ordinary object (a guest `@@iterator` or an array-like), an element that may be a getter, or a
-  `this` that is a constructor (which makes the result, with the length for an array-like, each
-  value defined with CreateDataPropertyOrThrow and `length` set last, a setter as a request). With
-  no constructor the result is an array made in C. Items whose `@@iterator` is the built-in one (an
-  array, a string, a Map, a Set or one of their iterators) are stepped in C, each step reading the
-  items as they are then, and an array-like is read index by index; each mapping call is a request,
-  or runs in the step when the mapping function is a pure register block (`ta_run_fast_function`).
-  A step reads at most 256 values, so the run loop's safe points come between them. Items that
-  are a Proxy are unsupported.
-- `SUM` is `Math.sumPrecise`: each value must be a Number, else a TypeError closes the iterator,
-  and is added exactly in C (Shewchuk's non-overlapping partials, kept in an internal array in the
-  target operand, with a count of overflows past 2^1024); the iterator's end rounds the partials
-  once. Items whose iteration is built in are stepped in C, 256 values a step.
-
-Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
-adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's
-call when it is an accessor, and `Reflect.get` for a proxy or an exotic object (`ta_driver_get`);
-the calls of the iterator method, `next` and the adder are requests. Each value costs at least
-`next`'s call, so no step loops over the iterable (but the C stepping of `ARRAY_FROM`, `SET` and `MAP`, 256 values a step). What the adder throws, an entry that is not an
-object and what reading an entry throws close the iterator: its `return` is read and called, what
-either throws is dropped, and the original exception is thrown. What the iterator's own methods
-throw is thrown as it is.
-
-The operands: the iterable, then the iterator; the next method (before the start, an iterator
-method the caller already read); the target (the list or the collection); the adder (`TYPED`: the
-element type); the iteration result, then the entry; the entry's key (`TYPED`: the prototype); and
-the exception a close rethrows.
+- Iterator.prototype's `forEach`, `some`, `every`, `find`, `reduce`, `toArray`, `includes` and
+  `join` are `iterConsume`; `map`, `filter`, `take`, `drop`, `flatMap`, `chunks` and `windows` are
+  `iterHelper`, which checks the arguments (a refused one closes the receiver with its error, before
+  `next` is read), reads `next` once (GetIteratorDirect) and makes an iterator helper
+  (`iter_helper_make`) whose callback slot holds the helper's record. `Iterator.concat` is
+  `iterConcat`, `Iterator.from` is `iterFrom` (its wrapper's `next` and `return` are
+  `iterWrapStep`). A helper's `next` and `return` are `iterHelperStep`, after
+  `ta_iterator_method_start` (`src/iterator-guest.c`) has checked the receiver and its generator
+  state: running while its step runs (a `next` then is a TypeError), completed once it is done or
+  anything in it throws, and completed at once by a `return` before the first `next`.
+- `Array.from` when C does not walk the items (a mapping function, a `this` other than `Array`,
+  items other than a plain array, string, Map, Set or built-in iterator, or a getter of the
+  program's anywhere) is `arrFrom`; `Array.of` with another constructor is `arrOf`.
+- `Object.groupBy` and `Map.groupBy` are `iterGroupBy`: the target, an object with a null prototype
+  or a new Map, is made in C, and each value's group is found or made by `coll_group` (a Map's key
+  `-0` as `+0`).
+- `Math.sumPrecise` is `iterSum`: each value must be a Number, else a TypeError closes the iterator;
+  the exact sum (Shewchuk's non-overlapping partials, with a count of overflows past 2^1024) is
+  `math_sum_list`, in C.
+- `Object.fromEntries` is `iterFromEntries`, each key through ToPropertyKey (`objToKey`).
+- `Intl.ListFormat`'s `format` and `formatToParts` of an iterable other than an array, and
+  `new URLSearchParams(iterable)` for an object with an `@@iterator` other than an array, a URL or a
+  URLSearchParams, are `iterCollect`: the values listed, then the native called with the list.
+- `new Int8Array(iterable)` and the others, for an object with an `@@iterator` other than an array, a
+  typed array or an ArrayBuffer, are `taConstruct`: the values listed, a typed array made by
+  `ta_typed_create`, each value Set with its conversion.
 
 ## Sorting in bytecode
 

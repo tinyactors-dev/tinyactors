@@ -1545,7 +1545,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
                   (ta_tag_kind(second.bits) == TA_SYMBOL || ta_object_type(ta_tag_kind(second.bits)))));
             return true;
         }
-        case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
+        case TA_NATIVE_STATIC_ARRAY_FROM: /* arrFrom in bytecode takes every call that needs guest code (native.c). */
             call->route = false;
             return true;
         default: break;
@@ -1680,6 +1680,145 @@ bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op)
 /* The privileged intrinsics of the block 384 to 447, the leaves of the Array, TypedArray, Iterator,
  * collection and DisposableStack built-ins in bytecode (builtins/NAME.ts), each named in the
  * specification's wasm-intrinsics. */
+/* Math.sumPrecise (21.3.2.34) as Shewchuk's exact summation over non-overlapping partials: the
+ * partials an internal array of numbers, the overflow count (multiples of 2^1024), the state. */
+enum { TA_SUM_EMPTY, TA_SUM_FINITE, TA_SUM_NOT_A_NUMBER, TA_SUM_PLUS_INFINITY, TA_SUM_MINUS_INFINITY };
+typedef struct { ta_binary64 partials; double overflow; unsigned state; } ta_sum;
+static const double ta_sum_half_max = 8.98846567431158e+307; /* 2^1023 */
+
+static double ta_sum_magnitude(double value)
+{
+    return value < 0 ? -value : value;
+}
+
+static double ta_sum_partial(const ta_tinyscript_executor *state, const ta_array *partials, uint32_t index)
+{
+    return ((ta_binary64){.bits = ta_array_element(state, partials, index)}).number;
+}
+
+static bool ta_sum_store(ta_tinyscript_executor *state, ta_array *partials, const ta_map_pair *pair)
+{
+    return ta_array_put(state, partials, pair) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* One value into the partials: x + each partial as an exact (hi, lo), the nonzero los kept in order,
+ * an overflow to infinity taken out as a multiple of 2^1024. */
+static bool ta_sum_add(ta_tinyscript_executor *state, ta_sum *sum, double value)
+{
+    unsigned now = sum->state;
+    if (now == TA_SUM_NOT_A_NUMBER) return true;
+    if (value != value) now = TA_SUM_NOT_A_NUMBER;
+    else if (value - value != 0) /* An infinity. */
+        now = now == (value > 0 ? TA_SUM_MINUS_INFINITY : TA_SUM_PLUS_INFINITY) ? TA_SUM_NOT_A_NUMBER :
+            value > 0 ? TA_SUM_PLUS_INFINITY : TA_SUM_MINUS_INFINITY;
+    else if (now < TA_SUM_NOT_A_NUMBER && (value != 0 || 1 / value > 0)) { /* -0 adds nothing. */
+        now = TA_SUM_FINITE;
+        ta_array *partials = ta_new_array_at(state, ta_unpack_scalar(sum->partials));
+        if (!partials) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        uint32_t count = partials->length, used = 0;
+        double x = value;
+        for (uint32_t i = 0; i < count; ++i) {
+            double y = ta_sum_partial(state, partials, i);
+            if (ta_sum_magnitude(x) < ta_sum_magnitude(y)) { double swap = x; x = y; y = swap; }
+            double hi = x + y, lo = y - (hi - x);
+            if (hi - hi != 0) {
+                double sign = hi > 0 ? 1 : -1;
+                sum->overflow += sign;
+                x = (x - sign * ta_sum_half_max) - sign * ta_sum_half_max;
+                if (ta_sum_magnitude(x) < ta_sum_magnitude(y)) { double swap = x; x = y; y = swap; }
+                hi = x + y;
+                lo = y - (hi - x);
+            }
+            if (lo != 0 && !ta_sum_store(state, partials, &(ta_map_pair){.key = ta_index_key(used++), .value = ((ta_binary64){.number = lo}).bits}))
+                return false;
+            x = hi;
+        }
+        if (x != 0 && !ta_sum_store(state, partials, &(ta_map_pair){.key = ta_index_key(used++), .value = ((ta_binary64){.number = x}).bits}))
+            return false;
+        ta_array_resize(partials, used); /* The partials past the kept ones dropped; none is permanent. */
+    }
+    sum->state = now;
+    return true;
+}
+
+/* The partials' sum rounded once, with the overflow's multiples of 2^1024 in it. */
+static bool ta_sum_result(ta_tinyscript_executor *state, const ta_sum *sum, double *result)
+{
+    double infinity = ta_binary64_infinity();
+    if (sum->state != TA_SUM_FINITE) {
+        *result = sum->state == TA_SUM_NOT_A_NUMBER ? ta_binary64_nan() : sum->state == TA_SUM_PLUS_INFINITY ? infinity :
+            sum->state == TA_SUM_MINUS_INFINITY ? -infinity : -0.0;
+        return true;
+    }
+    const ta_array *partials = ta_array_at(state, ta_unpack_scalar(sum->partials));
+    if (!partials) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double overflow = sum->overflow, hi = 0, lo = 0;
+    int64_t n = (int64_t)partials->length - 1;
+    double pending = 0; /* A lo the overflow's rounding gave back, read as the partial above n. */
+    bool has_pending = false;
+    if (overflow != 0) {
+        double next = n >= 0 ? ta_sum_partial(state, partials, (uint32_t)n) : 0;
+        --n;
+        if (overflow > 1 || overflow < -1 || (overflow > 0 && next > 0) || (overflow < 0 && next < 0)) {
+            *result = overflow > 0 ? infinity : -infinity;
+            return true;
+        }
+        double big = overflow * ta_sum_half_max, half = next / 2;
+        hi = big + half;
+        lo = (half - (hi - big)) * 2;
+        double below = n >= 0 ? ta_sum_partial(state, partials, (uint32_t)n) : 0;
+        if (hi * 2 == infinity) {
+            *result = hi == ta_sum_half_max && lo == -9.9792015476736e+291 && n >= 0 && below < 0 ? 1.7976931348623157e+308 : infinity;
+            return true;
+        }
+        if (hi * 2 == -infinity) {
+            *result = hi == -ta_sum_half_max && lo == 9.9792015476736e+291 && n >= 0 && below > 0 ? -1.7976931348623157e+308 : -infinity;
+            return true;
+        }
+        if (lo != 0) { pending = lo; has_pending = true; lo = 0; }
+        hi *= 2;
+    }
+    /* The partials from the top: partials[n] then lower, the pending lo first when there is one. */
+    double partial_at_n = 0;
+    for (;;) {
+        double y;
+        if (has_pending) { y = pending; has_pending = false; }
+        else if (n >= 0) { y = ta_sum_partial(state, partials, (uint32_t)n); --n; }
+        else break;
+        double x = hi;
+        hi = x + y;
+        lo = y - (hi - x);
+        if (lo != 0) break;
+    }
+    if (n >= 0) partial_at_n = ta_sum_partial(state, partials, (uint32_t)n);
+    if (n >= 0 && ((lo < 0 && partial_at_n < 0) || (lo > 0 && partial_at_n > 0))) {
+        double y = lo * 2, x = hi + y;
+        if (y == x - hi) hi = x;
+    }
+    *result = hi;
+    return true;
+}
+
+/* math_sum_list(values) (builtins/iterator.ts, iterSum): the exact sum of an internal list of Numbers. */
+static bool ta_sum_list_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 values = ta_pop_slot(state);
+    if (ta_tag_kind(values.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, values) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_sum sum = {ta_pack_value(TA_ARRAY, ta_pop(state)), 0, TA_SUM_EMPTY};
+    if (!ta_push_slot(state, sum.partials)) return false; /* Both lists kept reachable while the sum runs. */
+    for (uint32_t i = 0;; ++i) {
+        const ta_array *list = ta_array_at(state, ta_unpack_scalar(values));
+        if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (i >= list->length) break;
+        if (!ta_sum_add(state, &sum, ((ta_binary64){.bits = ta_array_element(state, list, i)}).number)) return false;
+    }
+    double result;
+    if (!ta_sum_result(state, &sum, &result)) return false;
+    ta_drop(state, 2);
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
+}
+
 bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     switch (intrinsic) {
@@ -1701,6 +1840,9 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     case TA_INTRINSIC_ARR_OTHER_REALM_ARRAY: /* arr_other_realm_array(value): another realm's %Array% (ta_other_realm_array). */
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_other_realm_array(state, ta_pop_slot(state))));
     case TA_INTRINSIC_TA_VIEW_DEFAULT: return ta_view_default_intrinsic(state);
+    case TA_INTRINSIC_TA_TYPED_CREATE: return ta_typed_create_intrinsic(state);
+    case TA_INTRINSIC_TA_TYPED_CHECK: return ta_typed_check_intrinsic(state);
+    case TA_INTRINSIC_MATH_SUM_LIST: return ta_sum_list_intrinsic(state);
     case TA_INTRINSIC_TA_VIEW_CHECK: return ta_view_check_intrinsic(state);
     case TA_INTRINSIC_TA_VIEW_COPY: return ta_view_copy_intrinsic(state);
     case TA_INTRINSIC_ARR_KIND: /* arr_kind(value): its tag's kind (TA_PROXY, TA_ARRAY, ...), as a number. */
@@ -1713,14 +1855,15 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
                 return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
         /* The prototype methods the built-ins call as the realm's, never as the program's. */
         static const struct { const char *path; uint16_t id; } methods[] = {
-            {"Object.prototype.toString", TA_NATIVE_TOSTRING},
+            {"Object.prototype.toString", TA_NATIVE_TOSTRING}, {"Object.prototype.isPrototypeOf", TA_NATIVE_ISPROTOTYPEOF},
         };
         for (size_t i = 0; i < sizeof methods / sizeof methods[0]; ++i)
             if (ta_equals_ascii(path.units, ta_text(methods[i].path))) return ta_push_slot(state, ta_pack_value(TA_NATIVE, methods[i].id));
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     default:
-        if (intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) return ta_collection_intrinsic(state, intrinsic);
+        if ((intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) || intrinsic == TA_INTRINSIC_COLL_GROUP)
+            return ta_collection_intrinsic(state, intrinsic);
         if (intrinsic >= TA_INTRINSIC_ARR_ITER_READ && intrinsic <= TA_INTRINSIC_ARR_ITER_ANSWER) return ta_array_iterator_intrinsic(state, intrinsic);
         if (intrinsic >= TA_INTRINSIC_ITER_HELPER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT) return ta_iterator_helper_intrinsic(state, intrinsic);
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

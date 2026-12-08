@@ -1046,35 +1046,8 @@ bool ta_visit_collection_start(ta_tinyscript_executor *state, const ta_collectio
  * fast, else as the visit driver's request; its value is stored for the key and returned. */
 bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_visit *request);
 
-/* visit.c: the iteration driver, TA_DRIVER_ITERATE. COLLECT returns an array of an
- * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET
- * and MAP add each value or entry to the target with its add or set (AddEntriesFromIterable),
- * GROUP_OBJECT and GROUP_MAP add each value to its group in the target, the null-prototype object or
- * the Map of Object.groupBy and Map.groupBy (GroupBy), JOIN joins Iterator.prototype.join's values,
- * INCLUDES answers Iterator.prototype.includes, and ENTRIES defines each entry as a data property of
- * the target, Object.fromEntries' object. method is an iterator method already read
- * (GetIteratorFromMethod), or undefined for GetIterator. */
-typedef enum {
-    TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_PARAMS, TA_ITERATE_FOREACH, TA_ITERATE_SOME,
-    TA_ITERATE_EVERY, TA_ITERATE_FIND, TA_ITERATE_REDUCE, TA_ITERATE_FROM, TA_ITERATE_WRAP_NEXT, TA_ITERATE_WRAP_RETURN, TA_ITERATE_ARRAY_FROM,
-    TA_ITERATE_GROUP_OBJECT, TA_ITERATE_GROUP_MAP, TA_ITERATE_SUM, TA_ITERATE_JOIN, TA_ITERATE_INCLUDES, TA_ITERATE_ENTRIES,
-    TA_ITERATE_LIST_FORMAT,
-    TA_ITERATE_HELPER_MAKE, TA_ITERATE_HELPER_MAP, TA_ITERATE_HELPER_FILTER, TA_ITERATE_HELPER_TAKE, TA_ITERATE_HELPER_DROP,
-    TA_ITERATE_HELPER_FLATMAP, TA_ITERATE_HELPER_CONCAT, TA_ITERATE_HELPER_RETURN, TA_ITERATE_HELPER_CHUNKS, TA_ITERATE_HELPER_WINDOWS,
-    TA_ITERATE_CONCAT, TA_ITERATE_MODES
-} ta_iterate_mode;
-/* direct: iterable is an iterator record's iterator already (GetIteratorDirect); refused: the
- * iterable is closed with refusal, an error. prototype is the slot of TYPED's prototype, PARAMS'
- * new target, a method's counter or a helper's kind; callback a method's callback or a limit. */
-typedef struct {
-    ta_binary64 iterable, method, target, prototype, callback, refusal;
-    unsigned mode;
-    double type;
-    bool direct, refused, truth_result;
-} ta_iterate_request;
-bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *request);
-/* Iterator.prototype's methods and %IteratorHelperPrototype%'s next and return on the iteration
- * driver: the native's id, its frame (receiver, callee, arguments) and count. */
+/* A native call handed to a start function: the native's id, its frame (receiver, callee,
+ * arguments) and count. */
 typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_iterator_method;
 /* An error of a kind with a message, made as a value (an iterator's close rethrows it). */
 typedef struct { uint32_t kind; const char *message; } ta_iterate_error;
@@ -1097,19 +1070,18 @@ bool ta_elements_restart(ta_tinyscript_executor *state, const ta_iterator_method
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool construct, truth_result; } ta_locales_request;
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-/* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
- * driver: the frame and count as ta_iterator_method's (its id unused). */
+/* iterator-guest.c: Array.from(items, mapfn, thisArg) when C does not walk the items, as arrFrom in
+ * bytecode; Array.of with another constructor as this, as arrOf. */
 bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_array_of_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-/* %TypedArray%.of whose this is a constructor other than a typed array's, on from's visit driver. */
+/* %TypedArray%.of whose this is a constructor of the program's, or whose items convert, as taOf. */
 bool ta_visit_of_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-/* Math.sumPrecise(items) on the iteration driver: items' iterator walked (a built-in one in C), each
- * value a Number added exactly in C, any other value a TypeError that closes the iterator. */
+/* Math.sumPrecise(items) as iterSum in bytecode: each value a Number, the exact sum math_sum_list's
+ * in C; any other value a TypeError that closes the iterator. */
 bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-/* Object.groupBy(items, callback) and Map.groupBy (id) on the iteration driver: items' iterator
- * walked, each value's callback a request, the groups made in C; the frame and count as above. */
+/* Object.groupBy(items, callback) and Map.groupBy (id) as iterGroupBy in bytecode, into a target
+ * made in C; each group found or made by coll_group. */
 bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* promise.c, for a native driver that awaits: a new %Promise%, pushed; FulfillPromise or
  * RejectPromise; and Await(value) from a driver that then ends its step. When value settles, a new
  * driver of kind starts at fulfilled or rejected with the first TA_DRIVER_SLOTS - 2 of operands and

@@ -53,3 +53,70 @@ export function taView(method: unknown, receiver: unknown, args: unknown, length
     ta_view_check(receiver, made, mode);
     return ta_view_copy(receiver, made, start, count);
 }
+
+// new %TypedArray%(object) for an object whose values come from its iterator (23.2.5.1, with
+// InitializeTypedArrayFromList) or its elements: the values listed, then a typed array of type with
+// prototype (undefined: the constructor's own), each Set converting its value.
+export function taConstruct(source: unknown, prototype: unknown, type: unknown): unknown {
+    const method = (source as any)[arr_symbol(-4) as symbol];
+    let values: any = source;
+    let length = 0;
+    if (method !== undefined && method !== null) {
+        requireCallable(method);
+        const record = iterFromMethod(source, method);
+        const list: unknown[] = [];
+        for (;;) {
+            const result = iterStep(record) as any;
+            if (result.done) break;
+            defineResult(list, list.length, result.value);
+        }
+        values = list;
+        length = list.length;
+    } else length = arrToLength(values.length);
+    const made = ta_typed_create(length, type, prototype) as any;
+    for (let k = 0; k < length; k++) made[k] = values[k];
+    return made;
+}
+
+// TypedArrayCreateFromConstructor(C, « length ») (23.2.4.2).
+function taCreateFrom(constructor: unknown, length: number): any {
+    return ta_typed_check(new (constructor as any)(length), undefined, length);
+}
+
+// %TypedArray%.from(source, mapfn, thisArg) (23.2.2.1), C its this value (a constructor, the native
+// checked): an iterable's values listed first, else an array-like's elements, each mapped when
+// mapfn is given and Set on the typed array C made.
+export function taFrom(constructor: unknown, source: unknown, mapfn: unknown, thisArg: unknown): unknown {
+    const mapping = mapfn !== undefined;
+    if (mapping) requireCallable(mapfn);
+    const method = (source as any)[arr_symbol(-4) as symbol];
+    let values: any = source;
+    let length = 0;
+    if (method !== undefined && method !== null) {
+        requireCallable(method);
+        const record = iterFromMethod(source, method);
+        const list: unknown[] = [];
+        for (;;) {
+            const result = iterStep(record) as any;
+            if (result.done) break;
+            defineResult(list, list.length, result.value);
+        }
+        values = list;
+        length = list.length;
+    } else length = arrToLength(values.length); // ToObject: a primitive's reads go through its wrapper.
+    const made = taCreateFrom(constructor, length);
+    for (let k = 0; k < length; k++) {
+        const value = values[k];
+        made[k] = mapping ? invokeCallback(thisArg, mapfn, value, k) : value;
+    }
+    return made;
+}
+
+// %TypedArray%.of(...items) (23.2.2.2) with a constructor of the program's, or items to convert:
+// items is the arguments' list.
+export function taOf(constructor: unknown, items: unknown): unknown {
+    const list = items as unknown[];
+    const made = taCreateFrom(constructor, list.length);
+    for (let k = 0; k < list.length; k++) made[k] = list[k];
+    return made;
+}

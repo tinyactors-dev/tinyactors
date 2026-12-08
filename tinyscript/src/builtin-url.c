@@ -1700,7 +1700,7 @@ bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init)
 }
 
 /* new URLSearchParams(init) (URL standard 6.2): an init that is an iterable other than an array or
- * a URLSearchParams (ta_params_iterates) is collected into an array by the iteration driver first. */
+ * a URLSearchParams (ta_params_iterates) is listed into an array in bytecode first (builtins/iterator.ts, iterCollect). */
 static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
@@ -1716,7 +1716,7 @@ static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call
     } else if (kind == TA_ARRAY) {
         if (!ta_params_from_array(&context, init, &list)) return false;
     } else if (ta_params_iterates(state, init)) {
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP); /* the iteration driver collects it first */
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP); /* iterCollect lists it first */
     } else if (kind == TA_RECORD && !ta_url_at_value(state, init)) {
         if (!ta_params_from_record(&context, init, &list)) return false;
     } else {

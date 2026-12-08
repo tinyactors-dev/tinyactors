@@ -714,6 +714,41 @@ bool ta_collection_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     }
+    case TA_INTRINSIC_COLL_GROUP: { /* coll_group(target, key): AddValueToKeyedGroup's group of key, made empty when absent. */
+        ta_binary64 key = ta_pop_slot(state), target = ta_pop_slot(state), group;
+        bool map = ta_tag_kind(target.bits) == TA_MAP;
+        ta_map_pair pair = {0};
+        ta_key property;
+        uint64_t found;
+        bool present;
+        if (map) {
+            if (ta_tag_kind(key.bits) == TA_NUMBER && key.number == 0) key = ta_pack_value(TA_NUMBER, 0);
+            pair.key = (ta_key){.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)};
+            const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(target), TA_MAP);
+            if (!table || !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            present = ta_map_get(table, &pair.key, &found);
+        } else {
+            if (ta_tag_kind(target.bits) != TA_RECORD || !ta_property_key(state, key, &property)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            present = ta_chain_lookup(state, (ta_key_query){target, &property}, &found);
+        }
+        if (present) return ta_push_slot(state, (ta_binary64){.bits = found});
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        group = ta_pack_value(TA_ARRAY, ta_pop(state));
+        if (map) {
+            ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(target), TA_MAP);
+            pair.value = group.bits;
+            if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_map_put(table, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        } else {
+            ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+            ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE | 1u << TA_DESC_WRITABLE | 1u << TA_DESC_ENUMERABLE | 1u << TA_DESC_CONFIGURABLE,
+                .values = {[TA_DESC_VALUE] = group, [TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}};
+            if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, target, property, input}))
+                return false;
+            ta_drop(state, 1);
+        }
+        return ta_push_slot(state, group);
+    }
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

@@ -1905,3 +1905,24 @@ bool ta_dataview_prototype(ta_tinyscript_executor *state)
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     return ta_push(state, handle);
 }
+
+/* ta_typed_create(length, type, prototype) (builtins/typed-array.ts, taConstruct): a new typed array
+ * of the type (TA_ELEMENT_*) with length zero elements and the prototype, its type's own when it is
+ * not an object; a RangeError for a length out of range. */
+bool ta_typed_create_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 prototype = ta_pop_slot(state), type = ta_pop_slot(state), length = ta_pop_slot(state);
+    if (ta_tag_kind(type.bits) != TA_NUMBER || ta_tag_kind(length.bits) != TA_NUMBER || type.number < 0 ||
+        type.number >= (double)TA_ELEMENT_COUNT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_new_typed(state, (ta_array_shape){length.number, (uint8_t)type.number, prototype}) != NULL;
+}
+
+/* ta_typed_check(made, exemplar, count) (builtins/typed-array.ts): a constructor's result checked as
+ * TypedArrayCreateFromConstructor and TypedArraySpeciesCreate check it (a typed array in bounds, of
+ * at least count elements, of the exemplar's content type unless it is undefined). made pushed. */
+bool ta_typed_check_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 count = ta_pop_slot(state), exemplar = ta_pop_slot(state), made = ta_pop_slot(state);
+    if (!ta_typed_species_result(state, &(ta_typed_species){made, exemplar, count.number})) return false;
+    return ta_push_slot(state, made);
+}

@@ -1249,6 +1249,8 @@ bool ta_array_joining(ta_tinyscript_executor *state, ta_binary64 list);
 /* taView's intrinsics (array-guest.c): ta_view_default, ta_view_check and ta_view_copy, each
  * taking its operands from the stack and pushing its answer. */
 bool ta_view_default_intrinsic(ta_tinyscript_executor *state);
+bool ta_typed_create_intrinsic(ta_tinyscript_executor *state);
+bool ta_typed_check_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_check_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);

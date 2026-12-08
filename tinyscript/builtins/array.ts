@@ -145,6 +145,56 @@ export async function arrFromAsync(constructor: unknown, items: unknown, mapfn: 
     return made;
 }
 
+// Array.from(items, mapfn, thisArg) (23.1.2.1), C its this value: an iterable's values, else an
+// array-like's elements, each mapped when mapfn is given, defined in Construct(C) or a new array.
+export function arrFrom(constructor: unknown, items: unknown, mapfn: unknown, thisArg: unknown): unknown {
+    const mapping = mapfn !== undefined;
+    if (mapping) requireCallable(mapfn);
+    if (items === undefined || items === null) type_error("Array.from: the items are null or undefined");
+    const method = (items as any)[arr_symbol(-4) as symbol];
+    if (method !== undefined && method !== null) {
+        const made = arr_is_constructor(constructor) ? new (constructor as any)() : [];
+        requireCallable(method);
+        const record = iterFromMethod(items, method);
+        for (let k = 0; ; k++) {
+            if (k >= 9007199254740991) iterCloseThrow(record, arrTypeError("Array.from: too many elements"));
+            const result = iterStep(record) as any;
+            if (result.done) {
+                arrSetLength(made, k);
+                return made;
+            }
+            let value = result.value;
+            try {
+                if (mapping) value = invokeCallback(thisArg, mapfn, value, k);
+                arrDefine(made, k, value);
+            } catch (error) {
+                iterCloseThrow(record, error);
+            }
+        }
+    }
+    return arrFromLike(constructor, items, mapfn, thisArg);
+}
+
+// Array.from's array-like steps (23.1.2.1, from step 6), and Array.of's over its items' list:
+// Construct(C, « len ») or ArrayCreate(len), each element defined, then Set(A, "length", len, true).
+function arrFromLike(constructor: unknown, items: unknown, mapfn: unknown, thisArg: unknown): unknown {
+    const like = items as any; // ToObject: a primitive's reads go through its wrapper.
+    const length = arrToLength(like.length);
+    const made = arr_is_constructor(constructor) ? new (constructor as any)(length) : arrCreate(length);
+    for (let k = 0; k < length; k++) {
+        let value = like[k];
+        if (mapfn !== undefined) value = invokeCallback(thisArg, mapfn, value, k);
+        arrDefine(made, k, value);
+    }
+    arrSetLength(made, length);
+    return made;
+}
+
+// Array.of(...items) (23.1.2.3) with a this other than %Array%: items is the arguments' list.
+export function arrOf(constructor: unknown, items: unknown): unknown {
+    return arrFromLike(constructor, items, undefined, undefined);
+}
+
 // A TypeError to keep before a close: type_error throws, so it is caught.
 function arrTypeError(message: unknown): unknown {
     try {

@@ -1986,7 +1986,7 @@ replace_route:
     if (!construct && ((id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) || id == TA_NATIVE_PROTO_ITERATOR_JOIN ||
         id == TA_NATIVE_PROTO_ITERATOR_INCLUDES || id == TA_NATIVE_PROTO_ITERATOR_CHUNKS || id == TA_NATIVE_PROTO_ITERATOR_WINDOWS) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+        return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* builtin-iterator.c */
     if (!construct && (id == TA_NATIVE_STATIC_ITERATOR_ZIP || id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
     { /* builtins/iterator.ts, iterZip */
         const ta_binary64 operands[] = {ta_pack_value(TA_BOOLEAN, id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED), count ? frame[2] : ta_pack_value(TA_VOID, 0),
@@ -2030,7 +2030,7 @@ elements_route:
     if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        /* On the iteration driver (visit.c) unless C walks the items: a plain array's result, no
+        /* arrFrom in bytecode (iterator-guest.c) unless C walks the items: a plain array's result, no
          * mapping function, and items whose iteration is built in, with no getter to meet. */
         uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
         bool fast = items == TA_ARRAY || items == TA_STRING || items == TA_MAP || items == TA_SET || items == TA_ITERATOR;
@@ -2330,44 +2330,38 @@ invoke:;
         return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_STATIC_OBJECT_FROMENTRIES) {
-        /* Object.fromEntries(iterable) runs the iteration driver: each entry defined on a new object. */
+        /* Object.fromEntries(iterable): each entry defined on a new object (builtins/iterator.ts). */
         ta_binary64 iterable = count ? args.values[0] : ta_pack_value(TA_VOID, 0);
-        uint8_t kind = ta_tag_kind(iterable.bits);
-        if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.fromEntries: the value is not iterable");
-        if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-        ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state)), undef = ta_pack_value(TA_VOID, 0);
         state->hot.value_count = base;
-        return ta_iterate_start(state, &(ta_iterate_request){.iterable = iterable, .method = undef, .target = target,
-            .prototype = undef, .callback = ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_FROMENTRIES),
-            .mode = TA_ITERATE_ENTRIES, .truth_result = truth_result});
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_FROM_ENTRIES, &iterable, 1, truth_result, TA_RETURN_PLAIN});
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (id == TA_NATIVE_INTL_LISTFORMAT_FORMAT || id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS)) {
         ta_binary64 iterable = count ? args.values[0] : ta_pack_value(TA_VOID, 0);
         if (ta_tag_kind(iterable.bits) != TA_VOID && ta_intl_list_iterates(state, frame[0], iterable)) {
-            ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+            /* StringListFromIterable (builtins/iterator.ts, iterCollect), then the method over the list. */
+            const ta_binary64 operands[] = {iterable, {.number = 0}, frame[0], frame[1]};
             state->hot.value_count = base;
-            return ta_iterate_start(state, &(ta_iterate_request){.iterable = iterable, .method = undef, .target = undef,
-                .prototype = frame[0], .callback = ta_pack_value(TA_BOOLEAN, id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS),
-                .mode = TA_ITERATE_LIST_FORMAT, .truth_result = truth_result});
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_COLLECT, operands, 4, truth_result, TA_RETURN_PLAIN});
         }
     }
     if (construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count) {
-        /* A collection or a typed array made from an iterable runs the iteration driver (builtin-iterator.c). */
+        /* A collection or a typed array made from an iterable runs in bytecode (collections.ts, typed-array.ts). */
         ta_native_invocation construction = {frame[0], frame[1], args};
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), source = args.values[0];
         int type = ta_typedarray_type(id);
-        if (type >= 0 && ta_typed_iterates(state, source)) {
+        if (type >= 0 && ta_typed_iterates(state, source)) { /* builtins/typed-array.ts, taConstruct */
             ta_binary64 prototype = undef;
             if (frame[0].bits != frame[1].bits && !ta_constructor_prototype(state, frame[0], &prototype)) return false;
+            const ta_binary64 operands[] = {source, prototype, {.number = type}};
             state->hot.value_count = base;
-            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = undef,
-                .prototype = prototype, .mode = TA_ITERATE_TYPED, .type = type, .truth_result = truth_result});
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_TA_CONSTRUCT, operands, 3, truth_result, TA_RETURN_PLAIN});
         }
         if (id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS && ta_params_iterates(state, source)) {
+            /* The init's values listed (builtins/iterator.ts, iterCollect), then constructed from the list. */
+            const ta_binary64 operands[] = {source, {.number = 1}, frame[0], frame[1]};
             state->hot.value_count = base;
-            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = undef,
-                .prototype = frame[0], .mode = TA_ITERATE_PARAMS, .truth_result = truth_result});
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_COLLECT, operands, 4, truth_result, TA_RETURN_PLAIN});
         }
         if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && ta_collection_iterates(state, &construction)) {
             if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;
