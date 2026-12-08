@@ -1011,6 +1011,26 @@ static bool ta_ir_initialized_check(const ta_ir *ir, uint32_t node)
         ir->nodes[entry->first].next == 0 && ir->nodes[entry->first].kind == TA_IR_GLOBAL_GET;
 }
 
+/* Whether node is a sequence of initialized checks, or of the empty sequences a dropped check
+ * leaves, then its value: a module binding's read (ta_tree_module_read). */
+static bool ta_ir_checked_read(const ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind != TA_IR_SEQUENCE || entry->first == 0 || entry->first == entry->last) return false;
+    for (uint32_t child = entry->first; child != entry->last; child = ir->nodes[child].next) {
+        const ta_ir_node *step = &ir->nodes[child];
+        if (!ta_ir_initialized_check(ir, child) && !(step->kind == TA_IR_SEQUENCE && step->first == 0)) return false;
+    }
+    return true;
+}
+
+/* A shareable expression's node as its value: past the checks of a module binding's read. */
+static uint32_t ta_ir_checked_value(const ta_ir *ir, uint32_t node)
+{
+    while (ta_ir_checked_read(ir, node)) node = ir->nodes[node].last;
+    return node;
+}
+
 /* The kind of the node that uses node's value: its parent's, or past a sequence it ends, the
  * sequence's user's (a module binding's read is sequence(check, global.get)). */
 static uint8_t ta_ir_consumer(const ta_ir *ir, uint32_t node)
@@ -1076,6 +1096,13 @@ static uint32_t ta_ir_shareable(const ta_ir_boxes *boxes, uint32_t node)
         } else if (entry->kind == TA_IR_LOCAL_TEE) {
             if (entry->index < boxes->first_temporary) return 0;
             reads = true;
+        } else if (entry->kind == TA_IR_SEQUENCE) {
+            /* A module binding's read, sequence(check, global.get): its value is the read's, its
+             * check passed wherever an earlier evaluation dominates (a dropped one is empty). */
+            if (!ta_ir_checked_read(ir, at)) return 0;
+            if (depth == TA_IR_CSE_NODES) return 0;
+            stack[depth++] = entry->last;
+            continue;
         } else if (!ta_ir_is_const_kind(entry->kind)) return 0;
         for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
             if (depth == TA_IR_CSE_NODES) return 0;
@@ -1094,7 +1121,8 @@ static bool ta_ir_same_value(const ta_ir *ir, uint32_t left, uint32_t right)
     stack[depth++] = left;
     stack[depth++] = right;
     while (depth > 0) {
-        const ta_ir_node *b = &ir->nodes[stack[--depth]], *a = &ir->nodes[stack[--depth]];
+        const ta_ir_node *b = &ir->nodes[ta_ir_checked_value(ir, stack[--depth])];
+        const ta_ir_node *a = &ir->nodes[ta_ir_checked_value(ir, stack[--depth])];
         bool a_names = a->kind == TA_IR_LOCAL_TEE || a->kind == TA_IR_LOCAL_GET;
         bool b_names = b->kind == TA_IR_LOCAL_TEE || b->kind == TA_IR_LOCAL_GET;
         if (a_names && b_names && a->kind != b->kind) {

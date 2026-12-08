@@ -82,6 +82,15 @@ uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site)
     if (value == 0 || ir->failed) return 0;
     uint8_t type = ir->nodes[value].type;
     if (type == TA_DYNAMIC || type == TA_IR_NEVER) return value;
+    /* An array unwrapped from its tagged word (a module const's, a class's field list): the word. */
+    ta_ir_node *node = &ir->nodes[value];
+    if (type == TA_ARRAY && node->kind == TA_IR_UNARY && node->opcode == TA_OP_I32_WRAP_I64 && node->parent == 0 &&
+        ir->nodes[node->first].type == TA_DYNAMIC) {
+        uint32_t word = node->first;
+        node->first = node->last = 0;
+        ir->nodes[word].parent = ir->nodes[word].next = 0;
+        return word;
+    }
     if (type == TA_NUMBER) return ta_ir_box_number(ir, (ta_ir_box_number_parameters){.value = value, .site = site});
     if (type == TA_VOID) return ta_ir_box_void(ir, (ta_ir_box_void_parameters){.value = value, .site = site});
     return ta_ir_box_handle(ir, (ta_ir_box_handle_parameters){.value = value, .kind = type, .site = site});

@@ -410,6 +410,9 @@ typedef struct ta_module_binding {
     uint32_t source, index, begin, end, flag;
     uint32_t function; /* One-based: the rebound function whose value the start stores in it, or 0. */
     uint8_t type;
+    /* TA_ARRAY for a const whose initializer is an array literal: once set, its tagged value is
+     * always that array, whatever its annotation says; else 0. */
+    uint8_t holds;
     bool writable, exported, hoisted;
 } ta_module_binding;
 

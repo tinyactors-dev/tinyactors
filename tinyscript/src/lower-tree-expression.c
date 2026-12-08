@@ -428,11 +428,15 @@ static uint32_t ta_tree_module_read(ta_ir *ir, const ta_module_binding *binding,
 {
     uint32_t read = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = binding->type});
     if (!binding->writable) ta_ir_fix_global(ir, binding->index);
-    if (!binding->flag) return read;
-    uint32_t flag = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->flag - 1, .type = TA_BOOLEAN});
-    uint32_t check = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MODULE_INITIALIZED,
-        .type = TA_VOID, .site = site, .arguments = {(uint32_t[]){flag}, 1}});
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = binding->type, .body = {(uint32_t[]){check, read}, 2}});
+    if (binding->flag) {
+        uint32_t flag = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->flag - 1, .type = TA_BOOLEAN});
+        uint32_t check = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MODULE_INITIALIZED,
+            .type = TA_VOID, .site = site, .arguments = {(uint32_t[]){flag}, 1}});
+        read = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = binding->type, .body = {(uint32_t[]){check, read}, 2}});
+    }
+    /* A const that holds an array literal's array: read as the array (boxed again, the word read). */
+    if (binding->holds != TA_ARRAY) return read;
+    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
 }
 
 /* A planned global (d-planned-globals): the global object's property when the program defined one,

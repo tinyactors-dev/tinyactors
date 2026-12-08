@@ -151,9 +151,11 @@ uint32_t ta_tree_module_value(ta_tree_lowering *lowering, const ta_tree_name *na
     ta_ir *ir = &lowering->ir;
     uint32_t read = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = module->index, .type = module->type});
     if (!module->writable) ta_ir_fix_global(ir, module->index);
-    if (!module->flag) return read;
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = module->type, .body = {(uint32_t[]){
+    if (module->flag) read = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = module->type, .body = {(uint32_t[]){
         ta_tree_module_check(ir, module, 0), read}, 2}});
+    /* A const that holds an array literal's array: read as the array (boxed again, the word read). */
+    if (module->holds != TA_ARRAY) return read;
+    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_ARRAY, .operand = read});
 }
 
 /* value written to the module binding: a statement; 0 when the global cannot hold it. */

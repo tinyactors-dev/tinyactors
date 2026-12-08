@@ -2328,6 +2328,7 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
         if (!using && !ta_module_constant(reader, &value, &constant)) return false;
         value_kind = constant.kind;
         if (value_kind == TA_DYNAMIC) p->evaluate_modules = true;
+        if (!writable && !using && ta_node_symbol(&value) == TA_GRAMMAR_array) b->holds = TA_ARRAY;
     } else if (!writable) return ta_error(&place, "const requires a module initializer");
     /* The binding holds what its initializer is, its annotation erased: every function of the program
      * reads its global, so no lowering can widen it, and a value any TypeScript annotation lets in
@@ -2338,6 +2339,7 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
     if (b->type == TA_DYNAMIC && value_kind != TA_NUMBER) b->bits |= ta_tag_prefix(value_kind);
     if (repeated) {
         b->type = TA_DYNAMIC;
+        b->holds = 0;
         p->evaluate_modules = true;
         return !b->end || ta_add_module_step(reader, (ta_module_step){.binding = b, .begin = b->begin, .end = b->end});
     }
