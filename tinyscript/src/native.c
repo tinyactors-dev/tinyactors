@@ -1279,6 +1279,12 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
     switch ((ta_replay_step)input->step) {
         case TA_REPLAY_CONVERT: {
             if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_TRAP) {
+                ta_binary64 proxy = driver->locals[TA_REPLAY_OBJECT];
+                if (ta_proxy_handled_by_proxy(state, proxy)) { /* Its get trap is read by its handler's traps. */
+                    const ta_binary64 operands[] = {proxy, driver->locals[TA_REPLAY_RECEIVER], proxy};
+                    ta_driver_await(driver, TA_REPLAY_GOT);
+                    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_GET_VALUE, operands, 3, false, TA_RETURN_PLAIN});
+                }
                 ta_binary64 parts[3];
                 if (!ta_proxy_get_trap(state, driver->locals[TA_REPLAY_OBJECT], parts)) return false;
                 if (!ta_callable(parts[2])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -2674,6 +2680,11 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         ta_binary64 inherited = ta_pop_slot(state), parent = ta_pop_slot(state), reference = ta_pop_slot(state);
         if (ta_tag_kind(reference.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return ta_class_linked(state, &(ta_class_link){reference.number, parent, inherited});
+    }
+    case TA_INTRINSIC_P6R_REFERENCE_ERROR: { /* p6r_reference_error(message): throws a ReferenceError of the running realm. */
+        ta_binary64 message = ta_pop_slot(state);
+        if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_REFERENCEERROR, {&message, 1}, ta_pack_value(TA_VOID, 0)})) return false;
+        return ta_throw_pending(state, ta_pop_slot(state));
     }
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }

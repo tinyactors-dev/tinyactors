@@ -159,6 +159,8 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
     bool lexical = declared && ta_environment_lexical(entry.value);
     if (mode <= TA_ENV_PRESENT) {
         bool found = lexical || ta_record_lookup(state, (ta_record_key){global, &entry.key}, &entry.value);
+        if (__builtin_expect(!lexical && found && entry.value == ta_proxy_on_chain(), 0))
+            return ta_global_binding_start(state, &(ta_global_proxied){ta_record_ref(global), name, mode, ta_pack_value(TA_VOID, 0)});
         if (mode == TA_ENV_PRESENT) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, found));
         if (!found && mode == TA_ENV_READ) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Identifier is not defined");
         if (lexical && entry.value == ta_tag_prefix(0)) return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Lexical binding is uninitialized");
@@ -329,6 +331,14 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
         }
     }
     if (intrinsic == TA_INTRINSIC_INITIALIZE_LEXICAL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (__builtin_expect(ta_hot_view(state)->has_prototype_proxies, 0)) {
+        /* A Proxy on the global object's chain answers the write by its traps, with the global as receiver. */
+        ta_key key;
+        uint64_t found = 0;
+        if (!ta_property_key(state, name, &key)) return false;
+        if (ta_record_lookup(state, (ta_record_key){ta_record_at(state, handle), &key}, &found) && found == ta_proxy_on_chain())
+            return ta_global_binding_start(state, &(ta_global_proxied){ta_pack_value(TA_RECORD, handle), name, TA_ENV_CREATE_CONST + 1, value});
+    }
     if (!ta_push_slot(state, ta_pack_value(TA_RECORD, handle)) || !ta_push_slot(state, name) ||
         !ta_push_slot(state, value) || !ta_property_access(state, TA_INTRINSIC_PROPERTY_WRITE)) return false;
     ta_drop(state, 1);

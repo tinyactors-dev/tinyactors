@@ -1111,6 +1111,12 @@ bool ta_class_linked(ta_tinyscript_executor *state, const ta_class_link *link);
 /* builtins.c: ClassDefinitionEvaluation's read of parent's prototype in bytecode, when a getter or a
  * Proxy's get trap answers it; the bytecode links the class (p6r_link_class). */
 bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *link);
+/* A global identifier's read (mode TA_ENV_READ, TA_ENV_OPTIONAL or TA_ENV_PRESENT) or write (any
+ * other mode, of value) when a Proxy on the global object's chain answers it: its has, get and set
+ * traps run in bytecode (p6rGlobalBinding), whose result is the binding's value or, for
+ * TA_ENV_PRESENT, whether it exists; a write's result is dropped. */
+typedef struct { ta_binary64 global, name; uint32_t mode; ta_binary64 value; } ta_global_proxied;
+bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_proxied *binding);
 bool ta_super_constructor(ta_tinyscript_executor *state);
 bool ta_derived_receiver(ta_tinyscript_executor *state, bool bind);
 bool ta_register_class_field(ta_tinyscript_executor *state);

@@ -696,3 +696,22 @@ export function p6rLinkClass(reference: unknown, parent: unknown): unknown {
     if (inherited !== null && !objIsObject(inherited)) type_error("Superclass prototype must be an object or null");
     return p6r_link_class(reference, parent, inherited);
 }
+
+// A global identifier a Proxy on the global object's chain answers (builtin-global.c,
+// ta_environment_request): HasBinding (9.1.1.2.1) and GetBindingValue's HasProperty and Get
+// (9.1.1.2.6), whose traps get the global object as receiver. mode 0 reads (a ReferenceError when
+// absent), 1 reads optionally (typeof), 2 answers whether the binding exists; any other mode writes
+// value (SetMutableBinding, 9.1.1.2.5, of sloppy code: a refused set is ignored).
+export function p6rGlobalBinding(global: unknown, key: unknown, mode: unknown, value: unknown): unknown {
+    if (mode !== 0 && mode !== 1 && mode !== 2) return objSet(global, key, value, global);
+    if (!objHasProperty(global, key)) {
+        if (mode === 0) p6r_reference_error("Identifier is not defined");
+        return mode === 2 ? false : undefined;
+    }
+    if (mode === 2) return true;
+    if (!objHasProperty(global, key)) {
+        if (mode === 0) p6r_reference_error("Identifier is not defined");
+        return undefined;
+    }
+    return objGet(global, key, global);
+}

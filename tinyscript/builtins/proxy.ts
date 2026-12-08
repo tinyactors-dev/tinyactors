@@ -241,28 +241,25 @@ function proxyOwnKeys(proxy: unknown): unknown {
         else freeKeys[freeKeys.length] = key;
     }
     if (extensible && fixedKeys.length === 0) return keys;
-    const unchecked: unknown[] = [];
-    for (let index = 0; index < keys.length; ++index) unchecked[index] = keys[index];
-    let remaining = unchecked.length;
+    // The trap's keys hold no duplicate and neither do the target's, so each target key the
+    // result lists is matched once: a lookup in the keys seen, not a search of the result.
+    let remaining = keys.length;
     for (let index = 0; index < fixedKeys.length; ++index) {
-        const found = proxyIndexOf(unchecked, fixedKeys[index]);
-        if (found < 0) type_error("'ownKeys' on proxy: trap result did not include a non-configurable key of the target");
-        unchecked[found] = proxyRemoved;
+        if (!proxyListed(seen, seenSymbols, fixedKeys[index])) type_error("'ownKeys' on proxy: trap result did not include a non-configurable key of the target");
         --remaining;
     }
     if (extensible) return keys;
     for (let index = 0; index < freeKeys.length; ++index) {
-        const found = proxyIndexOf(unchecked, freeKeys[index]);
-        if (found < 0) type_error("'ownKeys' on proxy: trap result did not include a key of the non-extensible target");
-        unchecked[found] = proxyRemoved;
+        if (!proxyListed(seen, seenSymbols, freeKeys[index])) type_error("'ownKeys' on proxy: trap result did not include a key of the non-extensible target");
         --remaining;
     }
     if (remaining !== 0) type_error("'ownKeys' on proxy: trap returned extra keys but the proxy target is non-extensible");
     return keys;
 }
 
-// A key no list holds: a removed entry of the ownKeys check.
-function proxyRemoved(): void {}
+function proxyListed(seen: any, seenSymbols: unknown[], key: unknown): boolean {
+    return typeof key === "string" ? key in seen : proxyIndexOf(seenSymbols, key) >= 0;
+}
 
 function proxyIndexOf(list: unknown[], key: unknown): number {
     for (let index = 0; index < list.length; ++index) if (list[index] === key) return index;

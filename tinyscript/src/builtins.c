@@ -82,6 +82,15 @@ bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *lin
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_LINK_CLASS, operands, 2, false, TA_RETURN_PLAIN});
 }
 
+/* A global identifier a Proxy on the global object's chain answers (builtin.h), in builtins/object.ts. */
+bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_proxied *binding)
+{
+    const ta_binary64 operands[] = {binding->global, binding->name, {.number = binding->mode}, binding->value};
+    bool write = binding->mode > TA_ENV_PRESENT;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_GLOBAL_BINDING, operands, 4, false,
+        write ? TA_RETURN_DISCARD : TA_RETURN_PLAIN});
+}
+
 /* A dynamic function's prototype read by a Proxy new target's get trap (builtin.h), in builtins/proxy.ts. */
 bool ta_dynamic_prototype_start(ta_tinyscript_executor *state, const ta_dynamic_prototype *request)
 {

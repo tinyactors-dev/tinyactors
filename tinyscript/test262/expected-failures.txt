@@ -33,7 +33,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 81 failing (0 run now: none; 81 not run)
+# staging/sm: 73 failing (0 run now: none; 73 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
 staging/sm/Array/pop-no-has-trap.js
@@ -54,10 +54,7 @@ staging/sm/Iterator/prototype/map/proxy-accesses.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
 staging/sm/JSON/parse-with-source.js
 staging/sm/PrivateName/proxy-init-set.js
-staging/sm/Proxy/global-receiver.js
-staging/sm/Proxy/ownkeys-linear.js
 staging/sm/Proxy/proxy-with-revoked-arguments.js
-staging/sm/Proxy/trap-null.js
 staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js
 staging/sm/RegExp/RegExpExec-exec-type-check.js
