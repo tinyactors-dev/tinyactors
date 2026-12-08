@@ -871,6 +871,19 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
         case TA_STRING: {
             ta_string_view text;
             if (!ta_string_view_at(state, scalar, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            /* One to fifteen decimal digits, a version's or an index's part: exact as an integer, the
+             * value StringToNumber gives. Anything else (signs, spaces, points, exponents) is parsed. */
+            size_t units = text.units.length / 2;
+            if (units - 1u < 15u) {
+                uint64_t digits = 0;
+                size_t i = 0;
+                for (; i < units; ++i) {
+                    unsigned unit = text.units.data[2 * i] | (unsigned)text.units.data[2 * i + 1] << 8;
+                    if (unit - '0' > 9u) break;
+                    digits = digits * 10u + (unit - '0');
+                }
+                if (i == units) return ta_push(state, (double)digits);
+            }
             double result;
             if (!ta_parse_number(text.units, TA_NUMBER_STRING, &result)) result = ta_binary64_nan();
             return ta_push(state, result);
