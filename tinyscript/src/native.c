@@ -1727,11 +1727,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             /* A guest realm's built-in keeps its receiver and new.target, and its native runs in that
              * realm under a bridge that gives the caller's back (ta_call_native finishes it). */
             uint32_t realm = ta_realm_native(bound);
-            /* A receiver that is a built-in of the same realm is the native there, as Array.of's
-             * this is Array; new.target the callee is the native too. */
-            const ta_bound_function *own = construct ? NULL : ta_bound_at(state, frame[0]);
+            /* new.target the callee is the native there; a receiver stays the realm's function
+             * object, so a getter that answers its this (Array[Symbol.species]) keeps the realm's. */
             if (construct && frame[0].bits == frame[1].bits) frame[0] = bound->target;
-            else if (own && ta_realm_native(own) == realm) frame[0] = own->target;
             frame[1] = bound->target;
             if (realm != state->guest_realm) {
                 if (++forwards > TA_FRAME_INLINE || !ta_linked_bridge(state, base, false)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

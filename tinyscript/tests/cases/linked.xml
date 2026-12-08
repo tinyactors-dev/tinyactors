@@ -108,7 +108,7 @@ TypeError
 0</stdout></command>
   </case>
   <case id="create-realm-builtins">
-    <description>tinyscript:compiler's createRealm makes a realm with built-ins of its own: other.Array is not Array, its prototype's constructor is other.Array, a getter of the realm throws its own TypeError, a constructor with another realm's new.target whose prototype is no object takes that realm's default prototype, another realm's Array is no species, and the realm's own code uses its built-ins.</description>
+    <description>tinyscript:compiler's createRealm makes a realm with built-ins of its own: other.Array is not Array, its prototype's constructor is other.Array, a getter of the realm throws its own TypeError, a constructor with another realm's new.target whose prototype is no object takes that realm's default prototype, another realm's Array is no species, a realm's Array[Symbol.species] is that realm's Array (the getter's this is the realm's function object), and the realm's own code uses its built-ins.</description>
     <file name="realm.js">import { createRealm } from "tinyscript:compiler";
 export function main() {
   const other = createRealm(), g = other.global;
@@ -124,6 +124,8 @@ export function main() {
   console.log(Object.getPrototypeOf(list.slice()) === Array.prototype, Object.getPrototypeOf(list.map(x =&gt; x)) === Array.prototype);
   other.evalScript("var made = Array.from('ab').concat([1, 2].map(x =&gt; x * 2)).join(); var own = Object.getPrototypeOf(function () {}) === Function.prototype;");
   console.log(g.made, g.own);
+  other.evalScript("var species = Array[Symbol.species] === Array &amp;&amp; Promise[Symbol.species] === Promise;");
+  console.log(g.Array[Symbol.species] === g.Array, g.species, g.Map[Symbol.species] === Map);
   return 0;
 }</file>
     <command args="run realm.js"><stdout>false true false
@@ -131,6 +133,7 @@ true false
 true true
 true true
 a,b,2,4 true
+true true false
 0</stdout></command>
   </case>
   <case id="create-realm-program-arrays">
