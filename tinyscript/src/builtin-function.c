@@ -913,7 +913,7 @@ bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, t
      * so never an accessor: once its record is made, an object there is the answer, without Get's
      * proxy and accessor steps. */
     ta_hot_state *hot = ta_hot(state);
-    ta_generator_prototype_read *read = &hot->generator_prototypes[((uint32_t)callee.bits * UINT32_C(2654435761)) >> 27];
+    ta_function_prototype_read *read = ta_function_prototype_entry(hot, callee.bits);
     if (read->callee == callee.bits && read->epoch == hot->field_epoch) {
         prototype->bits = read->prototype;
         return true;
@@ -923,7 +923,7 @@ bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, t
     if (own && ta_record_lookup(state, (ta_record_key){own, &key}, &prototype->bits) && ta_tag_kind(prototype->bits) == TA_RECORD) {
         ta_mark_prototype(state, *prototype);
         ta_mark_prototype(state, ta_pack_value(TA_RECORD, own->identity));
-        *read = (ta_generator_prototype_read){callee.bits, prototype->bits, hot->field_epoch};
+        *read = (ta_function_prototype_read){callee.bits, prototype->bits, hot->field_epoch};
         return true;
     }
     if (!ta_constructor_prototype(state, callee, prototype)) return false;

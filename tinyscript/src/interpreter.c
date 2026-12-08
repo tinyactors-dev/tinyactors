@@ -1680,6 +1680,19 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         /* A guest base constructor that is its own new target, neither bound nor a Proxy, whose
          * prototype is a record's data field: an ordinary object of it at once (OrdinaryCreateFromConstructor),
          * without ta_construct_receiver's unwrapping. Anything else, untouched, takes that path. */
+        if (callee_value.bits == target.bits && ta_tag_kind(target.bits) == TA_FUNCTION) {
+            /* The prototype an earlier new of the same constructor found, while no prototype has been
+             * written and nothing collected since: the constructor's record is marked a prototype, so
+             * a write of its prototype property moves field_epoch. */
+            const ta_function_prototype_read *read = ta_function_prototype_entry(&invocation->hot, ta_construct_key(target));
+            if (read->callee == ta_construct_key(target) && read->epoch == invocation->hot.field_epoch &&
+                invocation->hot.root != NULL) {
+                if (!ta_new_record(invocation, NULL, NULL)) return false;
+                ta_record *instance = ta_new_record_at(invocation, ta_pop(invocation));
+                instance->prototype.bits = read->prototype;
+                return ta_push_slot(invocation, ta_record_ref(instance));
+            }
+        }
         if (callee_value.bits == target.bits && ta_tag_kind(target.bits) == TA_FUNCTION && !ta_bound_at(invocation, target) &&
             !ta_proxy_object(invocation, target) && ta_guest_function_value(invocation, ta_unpack_scalar(target))) {
             uint8_t callable = ta_function_info(invocation, target).callable_kind;
@@ -1693,6 +1706,9 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
                     ta_record *instance = ta_new_record_at(invocation, ta_pop(invocation));
                     instance->prototype.bits = prototype;
                     ta_mark_prototype(invocation, instance->prototype);
+                    ta_mark_prototype(invocation, properties);
+                    *ta_function_prototype_entry(&invocation->hot, ta_construct_key(target)) =
+                        (ta_function_prototype_read){ta_construct_key(target), prototype, invocation->hot.field_epoch};
                     return ta_push_slot(invocation, ta_record_ref(instance));
                 }
             }

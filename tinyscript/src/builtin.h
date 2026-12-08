@@ -580,7 +580,7 @@ enum {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 typedef struct { uint32_t layout, prototype, epoch; int32_t name; uint64_t value; } ta_inherited_read;
-typedef struct { uint64_t callee, prototype; uint32_t epoch; } ta_generator_prototype_read;
+typedef struct { uint64_t callee, prototype; uint32_t epoch; } ta_function_prototype_read;
 /* A name a record of the prototype may add as a plain data field: no key of it on the chain is
  * read-only or an accessor (ta_record_write_plain). */
 typedef struct { uint32_t prototype, epoch; int32_t name; } ta_plain_add;
@@ -662,10 +662,11 @@ typedef struct {
     /* Names records of a prototype add as plain fields, while no prototype has been written since
      * (field_epoch). */
     ta_plain_add plain_adds[TA_PLAIN_ADD_CACHE_SIZE];
-    /* A guest generator's prototype property, an object, by the generator, while no prototype has
-     * been written and nothing collected since (field_epoch): ta_generator_prototype marks the
+    /* A guest function's prototype property, an object, by the function (a generator's by its value,
+     * a constructor's by ta_construct_key's), while no prototype has been written and nothing
+     * collected since (field_epoch): ta_generator_prototype and ta_construct_prototype mark the
      * function's record a prototype, so a write to it moves field_epoch. */
-    ta_generator_prototype_read generator_prototypes[32];
+    ta_function_prototype_read function_prototypes[32];
     /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
      * layouts are collected and their handles reused. */
     ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
@@ -2773,7 +2774,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->inherited, sizeof hot->inherited);
         ta_zero(hot->plain_adds, sizeof hot->plain_adds);
         ta_zero(hot->collection_fields, sizeof hot->collection_fields);
-        ta_zero(hot->generator_prototypes, sizeof hot->generator_prototypes);
+        ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
         hot->keyless.prototype = 0;
         hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;
@@ -2845,6 +2846,20 @@ static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 
         ta_object *slot = hot->objects - ref;
         if (slot->kind == TA_OBJECT_RECORD) slot->value.ordinary.record->is_prototype = true;
     }
+}
+
+/* function_prototypes' entry for a key: a generator's value, or ta_construct_key's. */
+static inline ta_function_prototype_read *ta_function_prototype_entry(ta_hot_state *hot, uint64_t key)
+{
+    return &hot->function_prototypes[((uint32_t)key * UINT32_C(2654435761)) >> 27];
+}
+
+/* The key under which function_prototypes holds what new of a constructor makes: its value with a
+ * kind no value has, so a generator's entry never answers new of the generator. */
+enum { TA_CONSTRUCT_KEY_KIND = 0xf0 };
+static inline uint64_t ta_construct_key(ta_binary64 constructor)
+{
+    return ta_tag_prefix(TA_CONSTRUCT_KEY_KIND) | (uint32_t)constructor.bits;
 }
 
 /* Keys and strings. */
