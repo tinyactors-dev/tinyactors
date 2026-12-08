@@ -1172,18 +1172,48 @@ bool ta_name_new_function(ta_tinyscript_executor *state, ta_binary64 function, t
     return ta_hidden_field(state, properties, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_NAME), .value = name});
 }
 
+/* Whether Get(constructor, "prototype") runs guest code: a Proxy's get trap, or a getter. */
+static bool ta_prototype_read_guest(ta_tinyscript_executor *state, ta_binary64 constructor, bool *guest)
+{
+    const ta_object *proxy;
+    *guest = false;
+    while ((proxy = ta_proxy_object(state, constructor)) != NULL) {
+        bool untrapped;
+        if (!ta_proxy_untrapped_get(state, constructor, &untrapped)) return false;
+        if (!untrapped) return *guest = true;
+        constructor = proxy->value.proxy.target;
+    }
+    if (!ta_function_properties(state, &constructor)) return false;
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    uint64_t value = ta_tag_prefix(TA_VOID);
+    ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(constructor)), &key}, &value);
+    *guest = ta_tag_kind(value) == TA_ACCESSOR;
+    return true;
+}
+
 /* Class heritage is evaluated once per class definition. Constructor and
  * instance prototype chains have distinct roots for `extends null`. */
 bool ta_link_class(ta_tinyscript_executor *state)
 {
     double ref = ta_pop(state);
-    ta_binary64 parent = ta_pop_slot(state);
-    ta_binary64 ctor = ta_pack_value(TA_FUNCTION, ref), proto, inherited = ta_pack_value(TA_NULL, 0);
+    ta_binary64 parent = ta_pop_slot(state), inherited = ta_pack_value(TA_NULL, 0);
     if (ta_tag_kind(parent.bits) != TA_NULL) {
-        if (!ta_require_constructor(state, parent) || !ta_constructor_prototype(state, parent, &inherited)) return false;
+        bool guest;
+        if (!ta_require_constructor(state, parent) || !ta_prototype_read_guest(state, parent, &guest)) return false;
+        /* Its getter or get trap runs in bytecode, which links the class after (builtins/object.ts). */
+        if (guest) return ta_link_class_start(state, &(ta_class_link){ref, parent, inherited});
+        if (!ta_constructor_prototype(state, parent, &inherited)) return false;
         if (ta_tag_kind(inherited.bits) != TA_NULL && !ta_object_type(ta_tag_kind(inherited.bits)))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Superclass prototype must be an object or null");
     }
+    return ta_class_linked(state, &(ta_class_link){ref, parent, inherited});
+}
+
+bool ta_class_linked(ta_tinyscript_executor *state, const ta_class_link *link)
+{
+    double ref = link->reference;
+    ta_binary64 parent = link->parent, inherited = link->inherited;
+    ta_binary64 ctor = ta_pack_value(TA_FUNCTION, ref), proto;
     if (!ta_constructor_prototype(state, ctor, &proto) || !ta_function_properties(state, &ctor)) return false;
     ta_record *prototype = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(proto)));
     ta_record *constructor = ta_tag_kind(parent.bits) != TA_NULL ? ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(ctor))) : NULL;

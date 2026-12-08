@@ -1104,6 +1104,13 @@ bool ta_box_object(ta_tinyscript_executor *state, ta_binary64 value, uint32_t mo
 typedef struct { ta_binary64 key; uint32_t accessor; } ta_function_naming;
 bool ta_name_new_function(ta_tinyscript_executor *state, ta_binary64 function, ta_function_naming naming);
 bool ta_link_class(ta_tinyscript_executor *state);
+/* The class whose constructor is reference linked under parent (null for extends null), its
+ * prototype's [[Prototype]] inherited, which ClassDefinitionEvaluation read: pushes reference. */
+typedef struct { double reference; ta_binary64 parent, inherited; } ta_class_link;
+bool ta_class_linked(ta_tinyscript_executor *state, const ta_class_link *link);
+/* builtins.c: ClassDefinitionEvaluation's read of parent's prototype in bytecode, when a getter or a
+ * Proxy's get trap answers it; the bytecode links the class (p6r_link_class). */
+bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *link);
 bool ta_super_constructor(ta_tinyscript_executor *state);
 bool ta_derived_receiver(ta_tinyscript_executor *state, bool bind);
 bool ta_register_class_field(ta_tinyscript_executor *state);

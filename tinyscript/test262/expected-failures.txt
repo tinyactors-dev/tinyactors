@@ -25,8 +25,7 @@ language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
 # language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
 
-# language/statements: 4 failing (unsupported 4); most often unsupported runtime operation: a private element of a built-in object that is neither ordinary nor an array
-language/statements/class/definition/prototype-getter.js
+# language/statements: 3 failing (0 run now: none; 3 not run)
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js

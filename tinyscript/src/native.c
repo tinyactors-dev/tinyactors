@@ -2670,6 +2670,11 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
     }
     case TA_INTRINSIC_P6R_FUNCTION_REALM: /* p6r_function_realm(f): f, or GetFunctionRealm's TypeError for a revoked Proxy. */
         return ta_function_realm_live(state, *ta_peek(state, 0));
+    case TA_INTRINSIC_P6R_LINK_CLASS: { /* p6r_link_class(reference, parent, inherited): reference, the class linked. */
+        ta_binary64 inherited = ta_pop_slot(state), parent = ta_pop_slot(state), reference = ta_pop_slot(state);
+        if (ta_tag_kind(reference.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_class_linked(state, &(ta_class_link){reference.number, parent, inherited});
+    }
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

@@ -687,3 +687,12 @@ export function objReflectSetPrototypeOf(target: unknown, prototype: unknown): u
 export function p6rToPrimitive(input: unknown, hint: unknown): unknown {
     return objToPrimitive(input, hint);
 }
+
+// ClassDefinitionEvaluation's Get(superclass, "prototype") (15.7.14 step 8.d) when it runs guest code
+// (a getter, a Proxy's get trap): read here, then the class linked by p6r_link_class (builtin-function.c),
+// which answers the constructor's reference as class_extends does.
+export function p6rLinkClass(reference: unknown, parent: unknown): unknown {
+    const inherited = (parent as any).prototype;
+    if (inherited !== null && !objIsObject(inherited)) type_error("Superclass prototype must be an object or null");
+    return p6r_link_class(reference, parent, inherited);
+}

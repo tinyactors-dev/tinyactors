@@ -75,6 +75,13 @@ bool ta_proxy_receiver_start(ta_tinyscript_executor *state, ta_binary64 new_targ
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_RECEIVER, &new_target, 1, false, TA_RETURN_PLAIN});
 }
 
+/* A class's heritage whose prototype a getter or a get trap reads (builtin.h), in builtins/object.ts. */
+bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *link)
+{
+    const ta_binary64 operands[] = {{.number = link->reference}, link->parent};
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_LINK_CLASS, operands, 2, false, TA_RETURN_PLAIN});
+}
+
 /* A dynamic function's prototype read by a Proxy new target's get trap (builtin.h), in builtins/proxy.ts. */
 bool ta_dynamic_prototype_start(ta_tinyscript_executor *state, const ta_dynamic_prototype *request)
 {
