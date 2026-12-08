@@ -385,11 +385,11 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
             if (ta_array_at(state, (uint32_t)owner.bits)->length_read_only) return true;
             ta_array *array = ta_writable_array(state, ta_array_at(state, (uint32_t)owner.bits), (uint32_t)owner.bits);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (!ta_array_resize(array, (uint32_t)n)) {
-                ta_invalidate_fields(state);
-                return true; /* Higher indices were removed before the first permanent one. */
-            }
-            ta_invalidate_fields(state);
+            /* A new length removes or adds indices only, which no cache of names holds; a record
+             * whose chain reaches the array may have had `i in r` answered (has_fields). */
+            bool shrunk = ta_array_resize(array, (uint32_t)n);
+            ta_zero(ta_hot(state)->has_fields, sizeof ta_hot(state)->has_fields);
+            if (!shrunk) return true; /* Higher indices were removed before the first permanent one. */
         } else {
             ta_array *array = ta_writable_array(state, existing, (uint32_t)owner.bits);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
