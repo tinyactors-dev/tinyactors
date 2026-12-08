@@ -333,7 +333,7 @@ static int run(driver *state, const ta_tinyscript_module *module)
         /* The program's heap grows from the executor's allocator, as the CLI's does, up to RUN_CEILING. */
         .workspace = {NULL, RUN_CEILING, 0},
         .executor = executor,
-        .host_protocol = 2,
+        
     };
     if (ta_tinyscript_start_program(module, &request, &state->invocation) != TA_TINYSCRIPT_OK ||
         ta_tinyscript_set_host_buffers(state->invocation,

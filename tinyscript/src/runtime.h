@@ -385,7 +385,6 @@ struct ta_tinyscript_executor {
     uint32_t kept_head;
     bool host_globals;
     bool started;
-    uint8_t protocol; /* The host protocol version the session speaks: 1 or 2. */
     uint32_t initializing; /* Frame depth of the active or failed module start. */
     ta_ordered_table *symbols;
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
@@ -638,7 +637,6 @@ typedef struct {
     uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides, layout_head, read_only_mask;
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
-    bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
     bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
     bool has_prototype_proxies : 1; /* A Proxy has been some object's prototype. */

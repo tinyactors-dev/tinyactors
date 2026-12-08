@@ -1593,8 +1593,6 @@ ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state);
 bool ta_exception_prototype(ta_tinyscript_executor *state);
 bool ta_exception_constants_on(ta_tinyscript_executor *state, ta_record *record);
 bool ta_exception_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
-/* The host protocol version the running session speaks: 1 or 2 (realm.c). */
-uint32_t ta_host_protocol(const ta_tinyscript_executor *state);
 /* Whether name, a string, is "DOMException" or a name of WebIDL's DOMException names table. */
 bool ta_exception_named(const ta_tinyscript_executor *state, ta_binary64 name);
 /* A thrown reply's error map whose name is a DOMException's (host protocol version 2): a new

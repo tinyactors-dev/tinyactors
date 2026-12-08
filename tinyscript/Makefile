@@ -287,10 +287,8 @@ lint:
 	$(AST_GREP) test --skip-snapshot-tests
 	$(AST_GREP) scan
 
-protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/protocol-engine-adapter
-	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-vectors.json -- node protocol/host-adapter.mjs
-	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-vectors.json -- ./$(BUILD)/protocol-engine-adapter
-	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
+protocol-test: $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/protocol-engine-adapter
+	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs
 	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-v2-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 
 test: lint all spec aot-server-test $(BUILD)/embedding-test $(BUILD)/intl-host-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test

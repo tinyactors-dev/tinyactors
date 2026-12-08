@@ -61,7 +61,6 @@ static bool ta_timer_set(ta_tinyscript_executor *state, ta_native_arguments args
             return ta_unsupported(state, "setTimeout with a string of code (a native compiles no code)");
         return ta_language_error(state, TA_ERROR_TYPEERROR, "setTimeout requires a function");
     }
-    if (state->protocol != 2) return ta_unsupported(state, "setTimeout needs host protocol version 2");
     double delay = 0;
     if (args.count > 1 && ta_tag_kind(args.values[1].bits) != TA_VOID && !ta_require_number(state, args.values[1], &delay))
         return false;
@@ -110,7 +109,6 @@ bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds)
     if (!(delay > -1 && delay < largest + 1))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "AbortSignal.timeout: milliseconds is outside the range of an unsigned long long");
     delay = delay < 1 ? 0 : (double)(uint64_t)delay;
-    if (state->protocol != 2) return ta_unsupported(state, "AbortSignal.timeout needs host protocol version 2");
     uint32_t base = ta_stack_depth(state);
     ta_binary64 prototype;
     if (!ta_signal_new(state) ||

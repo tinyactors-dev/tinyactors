@@ -7,7 +7,7 @@
 
 bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
 {
-    if (state->protocol != 2 || !state->host_packet.data) return true;
+    if (!state->host_packet.data) return true;
     if (state->next_request == UINT64_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* "tz:" and a name asks intl.timeZone for the zone; "tz:" alone, for the host's default zone.
      * "ca:" and a calendar's identifier asks intl.calendarData for its table of years. */

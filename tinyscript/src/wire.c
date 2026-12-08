@@ -92,29 +92,14 @@ void ta_wire_prefix(ta_writer *writer, const ta_wire_head *head)
 bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, const ta_wire_join *join)
 {
     output->length = 0;
-    bool notification = request->protocol == 2 && request->kind == TA_WIRE_NOTIFICATION;
+    bool notification = request->kind == TA_WIRE_NOTIFICATION;
     if (request->argument_count > 1 || (request->id == 0) != notification) return false;
     ta_writer writer = {output, false};
-    ta_wire_prefix(&writer, &(ta_wire_head){
-        .fields = notification ? 3 : 4,
-        .kind = request->protocol == 2 ? request->kind : TA_HOST_PROTOCOL_VERSION,
-        .id = request->id,
-    });
+    ta_wire_prefix(&writer, &(ta_wire_head){.fields = notification ? 3 : 4, .kind = request->kind, .id = request->id});
     ta_cbor_head(&writer, TA_CBOR_TEXT, request->method.length);
     ta_write(&writer, request->method);
     ta_cbor_head(&writer, TA_CBOR_ARRAY, request->argument_count);
     if (request->argument_count != 0) ta_wire_value_write(&writer, &request->argument, join);
-    if (writer.failed) output->length = 0;
-    return !writer.failed;
-}
-
-bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply)
-{
-    output->length = 0;
-    if (reply->id == 0) return false;
-    ta_writer writer = {output, false};
-    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_HOST_PROTOCOL_VERSION, reply->id});
-    ta_wire_value_write(&writer, &reply->value, NULL);
     if (writer.failed) output->length = 0;
     return !writer.failed;
 }
@@ -199,43 +184,6 @@ bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value)
     }
     *value = (ta_wire_value){.kind = TA_WIRE_BYTES};
     return ta_cbor_read_span(input, TA_CBOR_BYTES, &value->bytes);
-}
-
-bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id)
-{
-    uint64_t count, version;
-    return input->data != NULL && ta_cbor_read_head(input, TA_CBOR_ARRAY, &count) && count == fields &&
-        ta_cbor_read_head(input, TA_CBOR_UNSIGNED, &version) && version == TA_HOST_PROTOCOL_VERSION &&
-        ta_cbor_read_head(input, TA_CBOR_UNSIGNED, id) && *id != 0;
-}
-
-bool ta_wire_read_reply_head(ta_bytes *input, uint64_t *id, bool *thrown)
-{
-    uint64_t count, kind;
-    if (input->data == NULL || !ta_cbor_read_head(input, TA_CBOR_ARRAY, &count) || count != 3 ||
-        !ta_cbor_read_head(input, TA_CBOR_UNSIGNED, &kind) ||
-        (kind != TA_HOST_PROTOCOL_VERSION && kind != TA_WIRE_THROWN) ||
-        !ta_cbor_read_head(input, TA_CBOR_UNSIGNED, id) || *id == 0) return false;
-    *thrown = kind == TA_WIRE_THROWN;
-    return true;
-}
-
-bool ta_wire_read_request(ta_bytes input, ta_wire_request *request)
-{
-    uint64_t count;
-    if (!ta_wire_read_prefix(&input, 4, &request->id) ||
-        !ta_cbor_read_span(&input, TA_CBOR_TEXT, &request->method) ||
-        !ta_cbor_read_head(&input, TA_CBOR_ARRAY, &count) || count > 1)
-        return false;
-    request->argument_count = (uint32_t)count;
-    request->argument = (ta_wire_value){0};
-    return (count == 0 || ta_wire_value_read(&input, &request->argument)) && input.length == 0;
-}
-
-bool ta_wire_read_reply(ta_bytes input, ta_wire_reply *reply)
-{
-    return ta_wire_read_prefix(&input, 3, &reply->id) && ta_wire_value_read(&input, &reply->value) &&
-        input.length == 0;
 }
 
 bool ta_cbor_skip(ta_bytes *input)

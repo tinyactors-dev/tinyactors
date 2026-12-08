@@ -34,7 +34,7 @@
         <xs:simpleType>
           <xs:restriction base="xs:token">
             <xs:enumeration value="current"/>
-            <xs:enumeration value="target"/>
+            <xs:enumeration value="target"/><xs:enumeration value="removed"/>
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
@@ -152,7 +152,7 @@
           <xs:complexType>
             <xs:simpleContent>
               <xs:extension base="prose">
-                <xs:attribute name="api" type="text" use="required"/>
+                <xs:attribute name="api" type="text" use="optional"/>
                 <xs:attribute name="reversion-to" type="xs:positiveInteger"/>
                 <xs:attribute name="select" type="text"/>
                 <xs:attribute name="newest" type="xs:positiveInteger"/>

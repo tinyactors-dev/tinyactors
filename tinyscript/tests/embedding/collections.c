@@ -8,7 +8,7 @@ static int collection(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/heap.ts");
     if (!module) return 0;
-    ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, .name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *inv;
     ta_tinyscript_outcome out;
     ta_tinyscript_collection stats;
@@ -69,7 +69,7 @@ static int weak_collection(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/weak-collections.ts");
     if (!module) return 0;
-    ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, .name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *inv;
     ta_tinyscript_outcome out;
     if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK &&
@@ -89,7 +89,7 @@ static int weak_reference_jobs(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/weak-refs.ts");
     if (!module) return 0;
-    ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, .name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request request = {.name = ta_text("parked"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *inv;
     ta_tinyscript_outcome out;
     ta_tinyscript_collection stats;

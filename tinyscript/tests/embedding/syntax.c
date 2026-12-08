@@ -153,7 +153,7 @@ static int fuel(regions memory)
     };
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare loop")) return 0;
-    ta_tinyscript_invoke_request invoke = {.host_protocol = host_protocol, .name = {name, sizeof name - 1}, .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request invoke = {.name = {name, sizeof name - 1}, .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *first;
     ta_tinyscript_invocation *second;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &first) == TA_TINYSCRIPT_OK, "start whole loop")) return 0;

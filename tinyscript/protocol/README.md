@@ -1,9 +1,11 @@
 # tinyscript Host Protocol Conformance Kit
 
 This directory holds the independent, language-agnostic conformance harness for
-tinyscript's host protocol (version 1, CBOR), driven directly from the normative
-specification in [`../spec/host-protocol.xml`](../spec/host-protocol.xml)
-(schema: [`../spec/host-protocol.xsd`](../spec/host-protocol.xsd)).
+tinyscript's host protocol (version 2, CBOR), driven directly from the normative
+specification in [`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml)
+(schema: [`../spec/host-protocol.xsd`](../spec/host-protocol.xsd)). Version 1,
+[`../spec/host-protocol.xml`](../spec/host-protocol.xml), is kept as a record
+(`status="removed"`); the engine no longer speaks it.
 
 Anyone implementing **either side** — a host driving `libtinyscript` (or its
 WebAssembly / Node-API / Swift / Kotlin builds), or an independent engine
@@ -13,9 +15,9 @@ normative byte-level vectors here.
 ## Export the vectors from the XML specification
 
 ```sh
-sxml validate --schema=spec/host-protocol.xsd spec/host-protocol.xml
-sxml xquery --method=json --context-item=spec/host-protocol.xml \
-  spec/host-protocol-vectors.xq > build/host-protocol-vectors.json
+sxml validate --schema=spec/host-protocol.xsd spec/host-protocol-v2.xml
+sxml xquery --method=json --context-item=spec/host-protocol-v2.xml \
+  spec/host-protocol-vectors.xq > build/host-protocol-v2-vectors.json
 ```
 
 Or run `mise run test` inside `tinyscript/`, which builds both reference
@@ -31,18 +33,18 @@ from `stdin` and writes one JSON line per request to `stdout`:
 - **Output (rejected)**: `{"accepted":false,"reason":"..."}`
 
 Your host adapter should handle:
-- `clock.now([])` -> `[1, id, <integral epoch ms in [-8640000000000000, 8640000000000000]>]`
-- `random.next([])` -> `[1, id, <number in [0, 1)>]`
-- `console.write([v])` -> `[1, id, null]`
-- `echo([v])` -> `[1, id, v]` (preserving minimal CBOR, `-0`, BigInt tags 2/3, UTF-8)
-- Any other method -> `[2, id, {"name": "...", "message": "..."}]` (thrown reply)
-- Reject all malformed frames (empty, wrong version, `request ID 0`, wrong arity, trailing bytes, non-minimal heads, indefinite lengths, duplicate map keys, invalid UTF-8)
+- `clock.now([])` -> `[2, id, <integral epoch ms in [-8640000000000000, 8640000000000000]>]`
+- `random.next([])` -> `[2, id, <number in [0, 1)>]`
+- `console.write` and the other notifications (`[4, method, args]`) -> no reply (`{"accepted":true,"noReply":true}`)
+- `echo([v])` -> `[2, id, v]` (preserving minimal CBOR, `-0`, BigInt tags 2/3, UTF-8)
+- Any other method -> `[3, id, {"name": "...", "message": "..."}]` (thrown reply)
+- Reject all malformed frames (empty, wrong kind, `request ID 0`, wrong arity, trailing bytes, non-minimal heads, indefinite lengths, duplicate map keys, invalid UTF-8)
 
 Run the harness against your host adapter:
 
 ```sh
 node protocol/harness.mjs --side=host \
-  --vectors=build/host-protocol-vectors.json -- <your-host-adapter-cmd>
+  --vectors=build/host-protocol-v2-vectors.json -- <your-host-adapter-cmd>
 ```
 
 Reference host adapter: [`host-adapter.mjs`](host-adapter.mjs).
@@ -63,17 +65,14 @@ Run the harness against your engine adapter:
 
 ```sh
 node protocol/harness.mjs --side=engine \
-  --vectors=build/host-protocol-vectors.json -- <your-engine-adapter-cmd>
+  --vectors=build/host-protocol-v2-vectors.json -- <your-engine-adapter-cmd>
 ```
 
 Reference C11 engine adapter (against `libtinyscript.a`): [`engine-adapter.c`](engine-adapter.c).
 
-## Version 2 (`spec/host-protocol-v2.xml` — packet `p2-host-protocol`)
+## Frames
 
-[`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml) is version 2,
-which a realm asks for with `ta_tinyscript_realm_request.host_protocol = 2`
-(every other realm speaks version 1, unchanged); `ta_tinyscript_host_protocol_version()`
-returns the newest version the engine speaks. Frames start with their kind:
+Every realm speaks version 2. Frames start with their kind:
 
 - `[0, id, method, args]` — sync request (`TA_TINYSCRIPT_EFFECT`)
 - `[1, id, method, args]` — async request from `requestAsync` (`TA_TINYSCRIPT_NOTIFY`, a `Promise`)
@@ -98,9 +97,8 @@ returns the newest version the engine speaks. Frames start with their kind:
 adds negative vectors mutated from each frame's example (wrong and unknown kinds,
 non-minimal heads, id 0, arity, indefinite lengths, trailing bytes, truncation).
 
-### Engine adapter operations for version 2
+### More engine adapter operations
 
-- `start` and `bufferCheck` take `"protocol": 2`;
 - `run` may answer `NOTIFY` with `requestID` (0 for a notification) and `messageHex`;
 - `{"op":"startJobs"}` calls `ta_tinyscript_run_jobs`; `{"op":"collect"}` collects;
   `{"op":"park"}` opens and closes another realm on the executor, parking this one.
@@ -111,5 +109,5 @@ id, result), `reply` (expect OK or a refusal), `start-jobs`, `collect`, `park`,
 or odd ids first).
 
 ```sh
-make protocol-test   # v1 and v2, host and engine sides
+make protocol-test   # host and engine sides
 ```

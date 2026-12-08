@@ -74,7 +74,7 @@ static bool string_result(ta_tinyscript_invocation *realm, const char *wanted)
 static ta_tinyscript_invocation *open_orders(const ta_tinyscript_module *module, ta_tinyscript_executor *on, ta_buffer workspace)
 {
     ta_tinyscript_invocation *realm = NULL;
-    if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = on,
+    if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = on,
             .module = module, .workspace = workspace, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK) return NULL;
     return realm;
 }
@@ -134,7 +134,7 @@ static int collected_builtin(regions memory)
             .allocator = {&count, counted_allocate, counted_release}}, &own) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_invocation *realm = NULL;
     ta_tinyscript_outcome out;
-    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = own,
+    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = own,
             .module = module, .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "churn", .fuel = 100000000}, &out) == TA_TINYSCRIPT_DONE &&
         string_result(realm, "0,10000,20000,30000,3") && count.allocations > 1,

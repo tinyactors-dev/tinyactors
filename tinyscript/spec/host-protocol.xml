@@ -9,7 +9,7 @@
   Validated against spec/host-protocol.xsd; consumed by:
     - tinyscript/protocol/harness.mjs (conformance runner for both sides)
     - website/sites/tinyscript/render/site.xsl (generates /docs/protocol/)
---><host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="1" encoding="CBOR">
+--><host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="1" encoding="CBOR" status="removed">
   <overview>
     <summary>tinyscript has no ambient clock, randomness, console, filesystem or network. Every interaction with the outside world crosses a single definite-length CBOR request-and-reply boundary owned by the host, using buffers the caller supplies and owns.</summary>
     <p>An independent party can implement either side from this specification alone: a host in any language driving libtinyscript (or its WebAssembly, Node-API, Swift or Kotlin builds), or an independent engine speaking the same request, reply and buffer contract.</p>

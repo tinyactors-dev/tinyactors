@@ -18,7 +18,7 @@ typedef enum {
     TA_TINYSCRIPT_DONE,
     TA_TINYSCRIPT_SUSPENDED,
     TA_TINYSCRIPT_THROWN,
-    /* Host protocol version 2 only: the run paused to hand out a one-way notification (outcome.request
+    /* The run paused to hand out a one-way notification (outcome.request
      * 0) or an async request's frame (outcome.request its id). Read or copy outcome.message and run
      * again; no reply answers it. */
     TA_TINYSCRIPT_NOTIFY,
@@ -247,8 +247,6 @@ typedef struct {
      * allocator and compile cache; close it as a realm before the executor. NULL: an executor in
      * the workspace, which compiles nothing at run time. */
     ta_tinyscript_executor *executor;
-    /* The host protocol version, as ta_tinyscript_realm_request.host_protocol says. */
-    uint32_t host_protocol;
 } ta_tinyscript_invoke_request;
 
 typedef struct {
@@ -376,14 +374,8 @@ typedef struct {
     ta_tinyscript_executor *executor; /* Borrowed; outlives the realm. */
     /* Date's local time, borrowed with its transitions for the realm's life; NULL: UTC. */
     const ta_tinyscript_time_zone *time_zone;
-    /* The host protocol version the realm speaks, built-in effects included: 0 or 1 is version 1;
-     * 2 is version 2 (spec/host-protocol-v2.xml), up to ta_tinyscript_host_protocol_version(). Any
-     * other value is INVALID. */
-    uint32_t host_protocol;
 } ta_tinyscript_realm_request;
-/* The newest host protocol version the engine speaks (2); a realm asks for one in
- * ta_tinyscript_realm_request.host_protocol. */
-uint32_t ta_tinyscript_host_protocol_version(void);
+/* Every realm speaks the host protocol of spec/host-protocol-v2.xml, its built-in effects included. */
 ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
                                               ta_tinyscript_invocation **realm);
 /* Release a realm from its executor, and its heap to the allocator, before its workspace is freed
@@ -528,8 +520,7 @@ typedef struct {
 /* Collect between execution slices, including while parked on an effect or
  * yield. Use separate exclusive scratch for this call. LIMIT leaves the
  * invocation intact. A parked request stays parked, but its message is not kept: read or copy
- * outcome.message before collecting; the next run gives it back empty. Under host protocol version
- * 1 a message in the packet buffer stays valid until the reply. */
+ * outcome.message before collecting; the next run gives it back empty. */
 ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_invocation *invocation,
                                           ta_tinyscript_buffer scratch,
                                           ta_tinyscript_collection *result);

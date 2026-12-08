@@ -55,14 +55,10 @@ typedef struct {
     uint32_t slot;
 } slot_call;
 
-/* The host protocol version every realm and invocation asks for: the suite runs under version 2,
- * then again under version 1 while version 1 ships (main). */
-extern uint32_t host_protocol;
-
 ta_tinyscript_executor *executor(void);
 int check(int truth, const char *description);
 bool effect_status(ta_tinyscript_status status);
-bool take_log(ta_tinyscript_invocation *realm, const ta_tinyscript_outcome *out);
+bool take_log(const ta_tinyscript_outcome *out);
 bool read_request(ta_bytes message, ta_wire_request *request);
 ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply response);
 int check_request(ta_tinyscript_outcome outcome, const char *method, ta_wire_reply wanted);

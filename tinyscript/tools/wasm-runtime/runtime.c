@@ -282,7 +282,7 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
         .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20}, &ta_host.executor);
     if (status != TA_TINYSCRIPT_OK) return status;
     status = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = prepared.module,
-        .workspace = {ta_host_allocate(NULL, TA_HOST_HEAP_BYTES, 8), TA_HOST_HEAP_BYTES, 0}, .slot_count = 1, .executor = ta_host.executor, .host_protocol = 2}, &ta_host.realm);
+        .workspace = {ta_host_allocate(NULL, TA_HOST_HEAP_BYTES, 8), TA_HOST_HEAP_BYTES, 0}, .slot_count = 1, .executor = ta_host.executor}, &ta_host.realm);
     if (status != TA_TINYSCRIPT_OK) return status;
     status = ta_tinyscript_set_host_buffers(ta_host.realm,
         (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0},
@@ -1235,7 +1235,7 @@ __attribute__((export_name("ta_wasm_run_open"))) uint32_t ta_wasm_run_open(const
     if (status != TA_TINYSCRIPT_OK) return status;
     status = ta_tinyscript_start_program(prepared.module, &(ta_tinyscript_invoke_request){
         .name = {(const uint8_t *)"main", 4}, .workspace = {NULL, TA_RUN_HEAP_CAP, 0}, .executor = executor,
-        .host_protocol = 2}, &ta_run.invocation);
+        }, &ta_run.invocation);
     if (status != TA_TINYSCRIPT_OK) return status;
     return ta_tinyscript_set_host_buffers(ta_run.invocation,
         (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0},

@@ -4,9 +4,6 @@
 #include "internal.h"
 
 enum { TA_WIRE_REPLY_BYTES = 20 };
-/* A host reply's first field: the protocol version for a value the request returns, or
- * TA_WIRE_THROWN for an error it throws (d-thrown-reply). */
-enum { TA_WIRE_THROWN = 2 };
 enum { TA_WIRE_NULL, TA_WIRE_NUMBER, TA_WIRE_BYTES, TA_WIRE_BIGINT_POSITIVE, TA_WIRE_BIGINT_NEGATIVE, TA_WIRE_TEXT };
 
 typedef struct {
@@ -15,14 +12,13 @@ typedef struct {
     ta_bytes bytes;
 } ta_wire_value;
 
-/* A request the engine writes: version 1's [1, id, method, args] (protocol 0 or 1), or version 2's
- * frame of that kind (protocol 2): [kind, id, method, args], or [4, method, args] for a notification. */
+/* A frame the engine writes: [kind, id, method, args], or [4, method, args] for a notification. */
 typedef struct {
     uint64_t id;
     ta_bytes method;
     uint32_t argument_count;
     ta_wire_value argument;
-    uint8_t protocol, kind;
+    uint8_t kind;
 } ta_wire_request;
 
 typedef struct {
@@ -47,16 +43,10 @@ bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value);
 void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join);
 bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value);
 
-/* A frame's array head, its slot 0 and, unless id is 0 (a version 2 notification), its id. */
+/* A frame's array head, its slot 0 and, unless id is 0 (a notification), its id. */
 typedef struct { uint32_t fields; uint64_t kind, id; } ta_wire_head;
 void ta_wire_prefix(ta_writer *writer, const ta_wire_head *head);
-bool ta_wire_read_prefix(ta_bytes *input, uint32_t fields, uint64_t *id);
 bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, const ta_wire_join *join);
-bool ta_wire_read_request(ta_bytes input, ta_wire_request *request);
-bool ta_wire_write_reply(ta_buffer *output, const ta_wire_reply *reply);
-bool ta_wire_read_reply(ta_bytes input, ta_wire_reply *reply);
-/* Reads [version, id, ...] or [TA_WIRE_THROWN, id, ...] up to the reply's value. */
-bool ta_wire_read_reply_head(ta_bytes *input, uint64_t *id, bool *thrown);
 
 #include "host-protocol.inc"
 

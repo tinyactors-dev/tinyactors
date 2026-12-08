@@ -8,8 +8,8 @@ static const char *const ta_atomics_methods[] = {"", "atomics.wait", "atomics.wa
 
 bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request *request)
 {
-    if (state->protocol != 2 || !state->host_packet.data)
-        return ta_unsupported(state, "Atomics.wait, waitAsync and notify on shared memory need host protocol version 2 and host buffers");
+    if (!state->host_packet.data)
+        return ta_unsupported(state, "Atomics.wait, waitAsync and notify on shared memory need host buffers");
     bool queued = request->method == TA_ATOMICS_WAITASYNC;
     /* waitAsync's async request takes the next id, its sync request the one after; an async id past
      * 2^32 - 1 has no key in the pending table. */

@@ -43,7 +43,7 @@ static int runtime_compiler(regions memory)
         ta_tinyscript_outcome out;
         ta_tinyscript_collection gc;
         const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
-        if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for compiled code")) return 0;
         size_t before = count.taken;
@@ -73,7 +73,7 @@ static int runtime_compiler(regions memory)
             "a body that does not parse, or parameters and a body valid only together, throw a SyntaxError");
         /* A realm at rest while another ran (parked, not current) still holds compiled code. */
         ta_tinyscript_invocation *other = NULL;
-        passed = passed && check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        passed = passed && check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, RUN_BYTES, 0}, .slot_count = 1}, &other) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(other, 0, &seed) == TA_TINYSCRIPT_OK &&
             run_to_end(other, (slot_call){.name = "holds", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_close_realm(other) == TA_TINYSCRIPT_OK &&
@@ -105,7 +105,7 @@ static int runtime_compiler(regions memory)
     ta_tinyscript_outcome out;
     passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
             .allocator = {&spent_count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &spent) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = spent, .module = module,
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = spent, .module = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_DONE, "an executor whose literal range is spent");
@@ -118,7 +118,7 @@ static int runtime_compiler(regions memory)
     /* Without compile_cache_bytes an executor compiles nothing at run time. */
     ta_tinyscript_executor *plain;
     passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = plain, .module = module,
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = plain, .module = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED, "compiling at run time needs a compile cache");
@@ -143,7 +143,7 @@ static int computed_members(regions memory)
         ta_tinyscript_outcome out;
         if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
                 .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = cached ? 16u << 20 : 0}, &executor) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for computed members")) return 0;
         for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i)
@@ -256,7 +256,7 @@ static int request_files(regions memory)
     ta_tinyscript_invocation *realm;
     ta_tinyscript_outcome out;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(),
+               ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(),
                    .module = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE, "run the program the files make")) return 0;
     uint8_t storage[256], text[64];
@@ -436,7 +436,7 @@ static int literal_images(regions memory)
     }
     code.image.data[ordinal + 1] = 1;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare dynamic layout ordinal")) return 0;
-    ta_tinyscript_invoke_request call = {.host_protocol = host_protocol, .name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request call = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state;
     ta_tinyscript_outcome outcome;
     /* The image has no register code: it prepares, and runs in a WebAssembly host only. */
@@ -498,7 +498,7 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result prepared;
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare wasm-only target")) return 0;
-    ta_tinyscript_invoke_request invoke = {.host_protocol = host_protocol, .name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state = NULL;
     ta_tinyscript_outcome outcome;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
@@ -536,7 +536,7 @@ static int dual_backend_targets(regions memory)
         while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(state, budget, &outcome);
         if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "register code matches across fuel budgets")) return 0;
     }
-    ta_tinyscript_invoke_request boom_call = {.host_protocol = host_protocol, .name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invoke_request boom_call = {.name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
     if (!check(ta_tinyscript_invoke(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "register code throws on null read")) return 0;
     uint8_t error_bytes[256];
@@ -568,7 +568,7 @@ static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
         {.kind = TA_TINYSCRIPT_BOOLEAN_VALUE, .number = 1},
         {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}, {.kind = TA_TINYSCRIPT_NULL_VALUE}
     };
-    ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, 
+    ta_tinyscript_invoke_request request = { 
         .name = ta_text("delayed"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
@@ -610,7 +610,7 @@ static int export_parameter_widening(regions memory)
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare exports with unannotated parameters")) return 0;
     const uint8_t units[] = {'a', 0, 'b', 0, 'c', 0, 'a', 0};
     ta_tinyscript_value skus = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
-    ta_tinyscript_invoke_request call = {.host_protocol = host_protocol, .name = ta_text("distinct"), .argument_count = 1,
+    ta_tinyscript_invoke_request call = {.name = ta_text("distinct"), .argument_count = 1,
                                          .workspace = {memory.frames, RUN_BYTES, 0}, .values = &skus};
     ta_tinyscript_invocation *state;
     ta_tinyscript_outcome outcome;
@@ -618,7 +618,7 @@ static int export_parameter_widening(regions memory)
                ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 3,
                "a parameter passed to new Set takes the host's string as it is")) return 0;
     double total = 12.345;
-    call = (ta_tinyscript_invoke_request){.host_protocol = host_protocol, .name = ta_text("cents"), .argument_count = 1,
+    call = (ta_tinyscript_invoke_request){.name = ta_text("cents"), .argument_count = 1,
                                           .workspace = {memory.frames, RUN_BYTES, 0}, .arguments = &total};
     if (!check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 1235,
@@ -643,7 +643,7 @@ static int typed_exports(regions memory)
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "validate typed export ABI")) return 0;
     if (!dynamic_roundtrip(image.module, memory)) return 0;
-    ta_tinyscript_invoke_request call = {.host_protocol = host_protocol, .name = ta_text("append"), .argument_count = 1,
+    ta_tinyscript_invoke_request call = {.name = ta_text("append"), .argument_count = 1,
                                          .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state;
     double raw_handle = 0;

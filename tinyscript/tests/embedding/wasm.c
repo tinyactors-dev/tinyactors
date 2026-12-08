@@ -123,7 +123,7 @@ static int exact_wasm_words(regions memory)
     ta_tinyscript_prepare_request prepare = {{module, sizeof module}, {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result image;
     if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two i64 functions")) return 0;
-    ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, 
+    ta_tinyscript_invoke_request request = { 
         .name = ta_text("main"), .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}
     };
     ta_tinyscript_invocation *state;

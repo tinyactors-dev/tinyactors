@@ -170,8 +170,8 @@ bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data)
     ta_key name = ta_fixed_key(TA_FIELD_NAME), message = ta_fixed_key(TA_FIELD_MESSAGE);
     ta_binary64 value = ta_pack_value(TA_VOID, 0);
     unsigned kind = ta_record_own(error, &name, &value.bits) ? ta_error_kind_named(state, value) : TA_ERROR_NONE;
-    /* Host protocol version 2: a DOMException's name makes a branded DOMException. */
-    if (kind == TA_ERROR_NONE && ta_host_protocol(state) == 2 && ta_exception_named(state, value))
+    /* A DOMException's name makes a branded DOMException. */
+    if (kind == TA_ERROR_NONE && ta_exception_named(state, value))
         return ta_exception_from_reply(state, data, value);
     if (kind != TA_ERROR_NONE && !ta_remove_own_record(state, error, &name)) return false;
     if (!ta_ensure_error_prototype(state, kind != TA_ERROR_NONE ? kind : TA_ERROR_ERROR)) return false;

@@ -26,7 +26,7 @@ static int growing_invocation(regions memory)
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-invocation.js");
     if (!module) return 0;
     ta_tinyscript_invocation *invocation = NULL;
-    if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){.host_protocol = host_protocol,
+    if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){
             .name = ta_text("main"), .workspace = {NULL, 64u << 20, 0}}, &invocation) == TA_TINYSCRIPT_INVALID,
             "an invocation with no workspace data and no executor is INVALID")) return 0;
     for (int round = 0; round < 2; ++round) {
@@ -36,7 +36,7 @@ static int growing_invocation(regions memory)
             .allocator = {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor for a growing invocation"))
             return 0;
         size_t ceiling = round == 0 ? (size_t)64 << 20 : (size_t)64 << 10;
-        if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){.host_protocol = host_protocol,
+        if (!check(ta_tinyscript_invoke(module, &(ta_tinyscript_invoke_request){
                 .name = ta_text("main"), .workspace = {NULL, ceiling, 0}, .executor = executor}, &invocation) == TA_TINYSCRIPT_OK,
                 "an invocation whose heap grows from the executor's allocator")) return 0;
         ta_tinyscript_outcome out;
@@ -80,7 +80,7 @@ static int growing_heap(regions memory)
     ta_tinyscript_invocation *realm = NULL;
     ta_tinyscript_outcome out;
     size_t opened = 0;
-    int parsed = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+    int parsed = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
             .workspace = {NULL, 0, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         (opened = count.bytes) < 24 * 1024 &&
         ta_tinyscript_write_slot(realm, 0, &response) == TA_TINYSCRIPT_OK &&
@@ -117,7 +117,7 @@ static int growing_heap(regions memory)
     enum { CAP = 256 * 1024 };
     count.most = 0; /* The capped realm's own peak: every block of the first one went back. */
     const ta_tinyscript_value many = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1000000};
-    int limited = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+    int limited = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
             .workspace = {NULL, CAP, 0}, .slot_count = 1}, &bounded) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(bounded, 0, &many) == TA_TINYSCRIPT_OK &&
         run_to_end(bounded, (slot_call){.name = "keep", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT && count.most <= CAP,
@@ -145,7 +145,7 @@ static int repeated_bursts(regions memory)
         return 0;
     enum { CAP = 4 << 20, CALLS = 20 };
     ta_tinyscript_invocation *realm = NULL;
-    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor,
+    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor,
         .module = module, .workspace = {NULL, CAP, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK, "a realm capped at 4 MB");
     for (uint32_t call = 0; ok && call < CALLS; ++call) {
         uint32_t rows = 2000 * (1 + call % 5);
@@ -186,7 +186,7 @@ static int alternating_heap(regions memory)
     int settled = 1;
     for (size_t p = 0; p < sizeof pairs / sizeof pairs[0]; ++p) {
         ta_tinyscript_invocation *realm = NULL;
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &realm) != TA_TINYSCRIPT_OK) return 0;
         size_t moves = 0;
         for (int cycle = 0; cycle < 24; ++cycle) {
@@ -213,7 +213,7 @@ static int layouts_across_swaps(regions memory)
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     int ok = 1;
     uint32_t handles[2] = {0, 0};
@@ -253,7 +253,7 @@ static int string_room(regions memory)
     ta_tinyscript_invocation *realm = NULL;
     ta_tinyscript_outcome out;
     ta_tinyscript_collection gc = {0};
-    int ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+    int ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
             .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &units) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "appended", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
@@ -275,7 +275,7 @@ static int packed_at_park(regions memory)
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     const ta_tinyscript_value rows = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 300};
     const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
@@ -302,7 +302,7 @@ static int packed_at_park(regions memory)
     /* Packed again while session 1 runs, session 0 logs a line: its message takes an overflow block. */
     ok = ok && run_to_end(realms[1], (slot_call){.name = "orderTotal", .slot = 1}, &out) == TA_TINYSCRIPT_DONE &&
         effect_status(run_to_end(realms[0], (slot_call){.name = "noted", .slot = 0}, &out)) && out.message.length > 8;
-    ok = ok && take_log(realms[0], &out);
+    ok = ok && take_log(&out);
     ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
     while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(realms[0], 1000000, &out);
     ok = ok && status == TA_TINYSCRIPT_DONE && out.number == 7;
@@ -329,7 +329,7 @@ static int call_depth(regions memory)
         "an executor with a call depth")) return 0;
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_outcome out[2];
     ta_wire_request effect[2];
@@ -361,7 +361,7 @@ static int call_depth(regions memory)
     const ta_tinyscript_value thousand = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1000};
     ok = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}},
             &executor) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor,
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor,
             .module = module, .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(realm, 0, &thousand) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "plain", .slot = 0}, &out[0]) == TA_TINYSCRIPT_DONE && out[0].number == 1000 &&
@@ -385,7 +385,7 @@ static int pinned_and_young(regions memory)
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
     ta_tinyscript_outcome out;
@@ -432,7 +432,7 @@ static size_t ledger_taken(regions memory, const char *name)
         .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
     const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
     const ta_tinyscript_value zero = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
@@ -487,7 +487,7 @@ static int kept_well_known_roots(regions memory)
     const ta_tinyscript_value zero = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 0};
     ta_tinyscript_invocation *realms[2] = {NULL, NULL};
     for (int i = 0; i < 2; ++i)
-        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
                 .workspace = {NULL, 1u << 20, 0}, .slot_count = 1}, &realms[i]) != TA_TINYSCRIPT_OK ||
             ta_tinyscript_write_slot(realms[i], 0, &zero) != TA_TINYSCRIPT_OK) return 0;
     ta_tinyscript_outcome out;
@@ -512,7 +512,7 @@ static int boxed_roots(regions memory)
     ta_tinyscript_collection stats;
     ta_tinyscript_outcome out;
     ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
-    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module, .workspace = workspace, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
+    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "storeBoxes"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
         ta_tinyscript_collect(realm, scratch, &stats) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "inspectBoxes"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0,
@@ -526,7 +526,7 @@ static int function_property_roots(regions memory)
     ta_tinyscript_outcome out;
     ta_tinyscript_collection before, after;
     ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
-    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module, .workspace = workspace, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         run_export(realm, (export_call){.name = "retained"}, &out) == TA_TINYSCRIPT_DONE &&
         ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_collect(realm, scratch, &before) == TA_TINYSCRIPT_OK &&
@@ -548,7 +548,7 @@ static int structured_slots(regions memory)
         0x69,'_','_','p','r','o','t','o','_','_',0xa1,0x61,'1',0x64,0xf0,0x9f,0x90,0x9c,
         0x61,'z',0xfb,0x80,0,0,0,0,0,0,0};
     ta_bytes original = {tree, sizeof tree};
-    if (!module || !check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module, .workspace = workspace, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
+    if (!module || !check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = workspace, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = original, .scratch = scratch}) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_read_cbor_slot(realm, &(ta_tinyscript_cbor_read){.slot = 1, .scratch = scratch}, &out) == TA_TINYSCRIPT_OK &&
             ta_equal(original, (ta_bytes){out.data,out.length}), "CBOR tree preserves named keys, Unicode, minus zero and undefined")) return 0;
@@ -599,8 +599,8 @@ static int module_binding_roots(regions memory)
     ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
     ta_tinyscript_collection before, after;
     ta_tinyscript_outcome out;
-    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module, .workspace = first, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
-                 ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module, .workspace = second, .slot_count = 0}, &other) == TA_TINYSCRIPT_OK &&
+    return check(module && ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = first, .slot_count = 0}, &realm) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module, .workspace = second, .slot_count = 0}, &other) == TA_TINYSCRIPT_OK &&
                  run_export(realm, (export_call){.name = "remember"}, &out) == TA_TINYSCRIPT_DONE &&
                  run_export(other, (export_call){.name = "recall"}, &out) == TA_TINYSCRIPT_DONE && out.number == -1 &&
                  /* Resolve the realm's Number binding before measuring which handles the object graph owns. */
@@ -639,7 +639,7 @@ static int abandoned_runs(regions memory)
     if (!module) return 0;
     ta_tinyscript_invocation *realm;
     ta_tinyscript_outcome out;
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(), .module = module,
+    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(), .module = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK,
             "open a realm for abandoned runs")) return 0;
     static const char *const stopped[] = {"visit", "guarded", "start", "match"};
@@ -711,7 +711,7 @@ static int shared_blocks(regions memory)
     ta_tinyscript_invocation *realm;
     ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
     ta_tinyscript_outcome out;
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(),
+    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor(),
             .module = module, .workspace = workspace, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
             run_export(realm, (export_call){.name = "drop"}, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
             ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
@@ -725,7 +725,7 @@ static int shared_blocks(regions memory)
             .shared = {host, shared_create, NULL, shared_release}}, &(ta_tinyscript_executor *){NULL}) == TA_TINYSCRIPT_INVALID,
             "an executor takes the host's shared memory whole")) return 0;
     ta_tinyscript_collection collected;
-    ta_tinyscript_status status = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = lender,
+    ta_tinyscript_status status = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = lender,
         .module = module, .workspace = workspace, .slot_count = 2}, &realm);
     if (!check(status == TA_TINYSCRIPT_OK && run_export(realm, (export_call){.name = "drop"}, &out) == TA_TINYSCRIPT_DONE &&
             ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && host->created == 3 && host->released == 0 &&
@@ -738,22 +738,20 @@ static int shared_blocks(regions memory)
             host->references[3] == 1 && host->words[3][0] == 7 &&
             ta_tinyscript_read_globals(realm, &(ta_tinyscript_globals_read){.scratch = scratch}, &globals) == TA_TINYSCRIPT_INVALID,
             "a global's SharedArrayBuffer keeps its block, and its session's globals are not state")) return 0;
-    if (host_protocol == 2) {
-        /* {"b": tag 42000 over [4]}, the kept block; then the tag in an array whose second item is not UTF-8. */
-        static const uint8_t named[] = {0xa1, 0x61, 'b', 0xd9, 0xa4, 0x10, 0x81, 0x04}, refused[] = {0x82, 0xd9, 0xa4, 0x10, 0x81, 0x04, 0x62, 0xc0, 0x80};
-        static const uint32_t argument[] = {1};
-        if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = {named, sizeof named}, .scratch = scratch}) == TA_TINYSCRIPT_OK &&
-                host->opened == 1 && host->references[3] == 2 &&
-                run_export(realm, (export_call){.name = "read", .slots = argument, .count = 1}, &out) == TA_TINYSCRIPT_DONE && out.number == 7,
-                "a value naming a block opens it, over the same bytes")) return 0;
-        if (!check(ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK &&
-                ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {refused, sizeof refused}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID &&
-                host->opened == 2 && host->references[3] == 2 && host->released == 4,
-                "a refused import gives back the block it opened")) return 0;
-        static const uint8_t unknown[] = {0xd9, 0xa4, 0x10, 0x81, 0x09};
-        if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {unknown, sizeof unknown}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID,
-                "a value naming a block the host does not know is INVALID")) return 0;
-    }
+    /* {"b": tag 42000 over [4]}, the kept block; then the tag in an array whose second item is not UTF-8. */
+    static const uint8_t named[] = {0xa1, 0x61, 'b', 0xd9, 0xa4, 0x10, 0x81, 0x04}, refused[] = {0x82, 0xd9, 0xa4, 0x10, 0x81, 0x04, 0x62, 0xc0, 0x80};
+    static const uint32_t argument[] = {1};
+    if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = {named, sizeof named}, .scratch = scratch}) == TA_TINYSCRIPT_OK &&
+            host->opened == 1 && host->references[3] == 2 &&
+            run_export(realm, (export_call){.name = "read", .slots = argument, .count = 1}, &out) == TA_TINYSCRIPT_DONE && out.number == 7,
+            "a value naming a block opens it, over the same bytes")) return 0;
+    if (!check(ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {refused, sizeof refused}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID &&
+            host->opened == 2 && host->references[3] == 2 && host->released == 4,
+            "a refused import gives back the block it opened")) return 0;
+    static const uint8_t unknown[] = {0xd9, 0xa4, 0x10, 0x81, 0x09};
+    if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {unknown, sizeof unknown}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID,
+            "a value naming a block the host does not know is INVALID")) return 0;
     uint32_t held = host->created + host->opened;
     if (!check(ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK && host->released == held &&
             host->references[3] == 0 && ta_tinyscript_close_executor(lender) == TA_TINYSCRIPT_OK,
@@ -796,7 +794,7 @@ static ta_tinyscript_status answer_text(ta_tinyscript_invocation *realm, uint64_
  * frames name the block, the byte index and the values; a reply that is no answer is refused and
  * leaves the request parked; a thrown reply to wait is the TypeError of an agent that cannot
  * suspend. waitAsync's promise is an async request the host answers later; a "not-equal" answer
- * drops it. Under version 1 they are UNSUPPORTED. */
+ * drops it. */
 static int atomics_requests(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/atomics-requests.js");
@@ -808,17 +806,12 @@ static int atomics_requests(regions memory)
     ta_tinyscript_outcome out;
     if (!module || !host || !storage || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage, RUN_BYTES, 0},
             .shared = {host, shared_create, shared_open, shared_release}}, &lender) != TA_TINYSCRIPT_OK ||
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = lender, .module = module,
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = lender, .module = module,
             .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 2}, &realm) != TA_TINYSCRIPT_OK ||
         ta_tinyscript_set_host_buffers(realm, (ta_buffer){packet, sizeof packet, 0}, (ta_buffer){traversal, sizeof traversal, 0}) != TA_TINYSCRIPT_OK)
         return 0;
     int passed = 0;
     atomics_frame frame;
-    if (host_protocol != 2) {
-        passed = check(run_export(realm, (export_call){.name = "notify"}, &out) == TA_TINYSCRIPT_UNSUPPORTED,
-            "Atomics.notify on shared memory under host protocol version 1 is UNSUPPORTED");
-        goto done;
-    }
     /* wait: [block, 4 (Int32Array words[1]), 4, 3, 50]; a Number reply is refused, "not-equal" answers. */
     if (!check(run_export(realm, (export_call){.name = "wait"}, &out) == TA_TINYSCRIPT_EFFECT &&
             read_atomics(out.message, "atomics.wait", &frame) && frame.count == 4 && frame.block == host->blocks[0].id &&
@@ -887,11 +880,9 @@ enum { COUNTS_PER_THREAD = 20000 };
 
 /* Two executors on two host threads, each running a realm of its own module, add to the same
  * block, which the host made, at once with Atomics.add: no addition is lost, and each realm's
- * close gives back the references it took. A block crosses into a realm as a value that names it
- * (version 2). */
+ * close gives back the references it took. A block crosses into a realm as a value that names it. */
 static int shared_threads(regions memory)
 {
-    if (host_protocol != 2) return 1;
     regions second = memory;
     second.image = malloc(IMAGE_BYTES);
     second.module = malloc(MODULE_BYTES);
@@ -908,7 +899,7 @@ static int shared_threads(regions memory)
     for (int i = 0; passed && i < 2; ++i)
         passed = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage[i], RUN_BYTES, 0},
                 .shared = {host, shared_create, shared_open, shared_release}}, &executors[i]) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = 2, .executor = executors[i], .module = modules[i],
+            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executors[i], .module = modules[i],
                 .workspace = {heaps[i], RUN_BYTES, 0}, .slot_count = 2}, &runs[i].realm) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_write_cbor_slot(runs[i].realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = {named, sizeof named},
                 .scratch = {memory.compilation, RUN_BYTES, 0}}) == TA_TINYSCRIPT_OK &&

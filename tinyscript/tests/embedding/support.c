@@ -19,28 +19,21 @@ ta_tinyscript_executor *executor(void)
 /* How many checks passed: land counts them (the ratchet, tests/counts.txt). */
 static unsigned checks_passed;
 
-uint32_t host_protocol = 2;
-
-/* The status a run pauses with for an effect: EFFECT, or a version 2 notification's NOTIFY. */
+/* The status a run pauses with for an effect: EFFECT, or a notification's NOTIFY. */
 bool effect_status(ta_tinyscript_status status)
 {
-    return status == TA_TINYSCRIPT_EFFECT || (host_protocol == 2 && status == TA_TINYSCRIPT_NOTIFY);
+    return status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY;
 }
 
-/* Takes the console.write the run paused on: version 1 answers [1, id, null] (the id is the message's
- * third item); version 2's notification takes no reply. */
-bool take_log(ta_tinyscript_invocation *realm, const ta_tinyscript_outcome *out)
+/* Takes the console.write the run paused on: a notification, which takes no reply. */
+bool take_log(const ta_tinyscript_outcome *out)
 {
-    if (host_protocol == 2) return out->message.length > 2 && out->message.data[1] == TA_WIRE_NOTIFICATION;
-    const uint8_t reply[] = {0x83, 1, out->message.length > 2 ? out->message.data[2] : 0, 0xf6};
-    return reply[2] < 24 && ta_tinyscript_reply(realm, (ta_bytes){reply, sizeof reply}) == TA_TINYSCRIPT_OK;
+    return out->message.length > 2 && out->message.data[1] == TA_WIRE_NOTIFICATION;
 }
 
-/* A request or notification the run paused on, as version 1's [1, id, method, [argument]] reads:
- * version 2's [0, id, method, args] or [4, method, args] (id 0). */
+/* A request or notification the run paused on: [0, id, method, args] or [4, method, args] (id 0). */
 bool read_request(ta_bytes message, ta_wire_request *request)
 {
-    if (host_protocol != 2) return ta_wire_read_request(message, request);
     ta_wire_frame frame;
     uint64_t count;
     if (!ta_wire_read_frame(message, &frame) || (frame.kind != TA_WIRE_REQUEST && frame.kind != TA_WIRE_NOTIFICATION)) return false;
@@ -57,20 +50,17 @@ int check(int truth, const char *description)
     return truth;
 }
 
-/* Answers the request the run paused on with [1, id, value] (version 1) or [2, id, value] (version 2).
- * Version 2's console.write is a notification, which takes no reply: its null "reply" is nothing
- * to send, and the next run goes on. */
+/* Answers the request the run paused on with [2, id, value]. console.write is a notification, which
+ * takes no reply: its null "reply" is nothing to send, and the next run goes on. */
 ta_tinyscript_status reply(ta_tinyscript_invocation *invocation, ta_wire_reply response)
 {
+    if (response.value.kind == TA_WIRE_NULL) return TA_TINYSCRIPT_OK;
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    if (host_protocol == 2) {
-        if (response.value.kind == TA_WIRE_NULL) return TA_TINYSCRIPT_OK;
-        ta_writer writer = {&output, false};
-        ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, response.id});
-        ta_wire_value_write(&writer, &response.value, NULL);
-        if (writer.failed) return TA_TINYSCRIPT_INVALID;
-    } else if (!ta_wire_write_reply(&output, &response)) return TA_TINYSCRIPT_INVALID;
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, response.id});
+    ta_wire_value_write(&writer, &response.value, NULL);
+    if (writer.failed) return TA_TINYSCRIPT_INVALID;
     return ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length});
 }
 
@@ -201,8 +191,7 @@ static int run_all(group_selection selection)
         if (!selected(selection, group->name)) continue;
         for (size_t t = 0; status == 0 && t < group->count; ++t)
             if (!group->tests[t].run(memory)) {
-                fprintf(stderr, "embedding: %s/%s failed under host protocol %u\n", group->name, group->tests[t].name,
-                        (unsigned)host_protocol);
+                fprintf(stderr, "embedding: %s/%s failed\n", group->name, group->tests[t].name);
                 status = 1;
             }
     }
@@ -228,13 +217,7 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    /* Version 2, then the slice that keeps version 1 tested while it ships: the same suite. */
     int status = run_all(selection);
-    if (status == 0) {
-        host_protocol = 1;
-        shared = NULL;
-        status = run_all(selection);
-    }
     printf("embedding: %u checks passed\n", checks_passed);
     return status;
 }

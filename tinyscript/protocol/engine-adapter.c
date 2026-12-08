@@ -1,6 +1,6 @@
-/* Reference engine adapter for tinyscript host protocol conformance tests, versions 1 and 2.
+/* Reference engine adapter for tinyscript host protocol conformance tests.
  * Speaks the newline-delimited JSON stdio protocol described in protocol/README.md
- * against libtinyscript.a. In version 2 it checks every call it makes against the protocol's
+ * against libtinyscript.a. It checks every call it makes against the protocol's
  * transition table (host-protocol-states.inc, generated from spec/host-protocol-v2.xml) and
  * reports a call the table does not allow as "violation". */
 
@@ -45,7 +45,6 @@ typedef struct {
     ta_tinyscript_module *module;
     ta_tinyscript_executor *executor;
     ta_tinyscript_invocation *realm;
-    uint32_t protocol;       /* The version the realm asked for: 1 or 2. */
     uint32_t status;         /* The realm's status as the transition table follows it. */
     uint64_t parked_request; /* The request a reply in EFFECT answers synchronously. */
     char violation[160];     /* The first call the table did not allow, or empty. */
@@ -87,7 +86,6 @@ static const char *status_name(ta_tinyscript_status status)
  * status after it; a call with no row is a violation of the protocol. */
 static void follow(adapter_state *state, adapter_call call)
 {
-    if (state->protocol != 2) return;
     size_t count = sizeof ta_protocol_transitions / sizeof ta_protocol_transitions[0];
     for (size_t i = 0; i < count; ++i) {
         const ta_protocol_transition *row = &ta_protocol_transitions[i];
@@ -261,7 +259,6 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
         return;
     }
     bool attach_buffers = json_read_bool((json_query){line, "hostBuffers"}, true);
-    state->protocol = (uint32_t)json_read_u64((json_query){line, "protocol"}, 1);
     static const char source_name[] = "main.ts";
     ta_tinyscript_source source = {
         .name = {(const uint8_t *)source_name, sizeof source_name - 1},
@@ -309,7 +306,7 @@ static void handle_start(adapter_state *state, const char *line, ta_tinyscript_b
         .workspace = {state->realm_memory, REALM_BYTES, 0},
         .slot_count = 4,
         .executor = state->executor,
-        .host_protocol = state->protocol,
+        
     };
     status = ta_tinyscript_open_realm(&realm_request, &state->realm);
     if (status != TA_TINYSCRIPT_OK) {
@@ -463,7 +460,7 @@ static void handle_park(adapter_state *state)
     ta_tinyscript_invocation *other = NULL;
     ta_tinyscript_status status = memory ? ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
         .module = state->module, .workspace = {memory, REALM_BYTES, 0}, .slot_count = 4,
-        .executor = state->executor, .host_protocol = state->protocol}, &other) : TA_TINYSCRIPT_LIMIT;
+        .executor = state->executor}, &other) : TA_TINYSCRIPT_LIMIT;
     if (other) ta_tinyscript_close_realm(other);
     free(memory);
     printf("{\"status\":\"%s\"}\n", status_name(status));
@@ -485,13 +482,10 @@ static void handle_collect(adapter_state *state)
 
 static void handle_buffer_check(adapter_state *state, const char *line, ta_tinyscript_buffer *scratch)
 {
-    uint32_t protocol = (uint32_t)json_read_u64((json_query){line, "protocol"}, 1);
     if (!json_read_string((json_query){line, "id"}, scratch)) {
         puts("{\"status\":\"INVALID\"}");
         return;
     }
-    /* This check is of a version 1 realm whatever the vectors' version. */
-    if (strcmp((const char *)scratch->data, "v1-refuses-async") == 0) protocol = 1;
     static const char probe_script[] =
         "import { request, requestAsync } from \"tinyscript:host\"; export function main(): number { return request(\"echo\", [1]); }"
         " export function later(): void { requestAsync(\"echo\", [1]); }";
@@ -531,7 +525,6 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             .workspace = {state->realm_memory, REALM_BYTES, 0},
             .slot_count = 4,
             .executor = state->executor,
-            .host_protocol = protocol,
         }, &state->realm) != TA_TINYSCRIPT_OK) {
         puts("{\"status\":\"TRAP\"}");
         return;
@@ -539,9 +532,7 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
 
     const char *check_id = (const char *)scratch->data;
     ta_tinyscript_status result = TA_TINYSCRIPT_TRAP;
-    if (strcmp(check_id, "protocol-version-api") == 0) {
-        result = ta_tinyscript_host_protocol_version() == 2 ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_TRAP;
-    } else if (strcmp(check_id, "overlap-packet-scratch") == 0) {
+    if (strcmp(check_id, "overlap-packet-scratch") == 0) {
         ta_tinyscript_buffer packet = {state->host_packet, 1024, 0};
         ta_tinyscript_buffer overlap = {state->host_packet + 512, 1024, 0};
         result = ta_tinyscript_set_host_buffers(state->realm, packet, overlap);
@@ -564,8 +555,8 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             ta_tinyscript_run(state->realm, 5, &after) == TA_TINYSCRIPT_EFFECT && after.message.length == 0 &&
             after.request == outcome.request)
             result = TA_TINYSCRIPT_OK;
-    } else if (strcmp(check_id, "hibernation-refused-in-flight") == 0 || strcmp(check_id, "v1-refuses-async") == 0) {
-        /* With an async request in flight, read_globals refuses; a version 1 realm refuses the request. */
+    } else if (strcmp(check_id, "hibernation-refused-in-flight") == 0) {
+        /* With an async request in flight, read_globals refuses. */
         static const char entry_name[] = "later";
         ta_tinyscript_outcome outcome = {0};
         ta_tinyscript_status ran = TA_TINYSCRIPT_TRAP;
@@ -574,9 +565,7 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             ta_tinyscript_call(state->realm, &(ta_tinyscript_call_request){
                 .name = {(const uint8_t *)entry_name, sizeof entry_name - 1}}) == TA_TINYSCRIPT_OK)
             ran = ta_tinyscript_run(state->realm, 10000000, &outcome);
-        if (strcmp(check_id, "v1-refuses-async") == 0) {
-            result = ran;
-        } else if (ran == TA_TINYSCRIPT_NOTIFY && ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_DONE) {
+        if (ran == TA_TINYSCRIPT_NOTIFY && ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_DONE) {
             ta_tinyscript_buffer output = {state->result_storage, RESULT_BYTES, 0};
             result = ta_tinyscript_read_globals(state->realm, &(ta_tinyscript_globals_read){
                 .scratch = {state->utf8_storage, RESULT_BYTES, 0}}, &output);
@@ -585,13 +574,12 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
         /* An idle realm with host buffers, parked by another realm's opening, keeps only its compact
          * record (parked is 0), and its buffers serve its next request. */
         static const char entry_name[] = "main";
-        static const uint8_t reply_v1[] = {0x83, 0x01, 0x01, 0x01}, reply_v2[] = {0x83, 0x02, 0x01, 0x01};
+        static const uint8_t reply_bytes[] = {0x83, 0x02, 0x01, 0x01};
         ta_tinyscript_outcome outcome = {0};
         ta_tinyscript_invocation *other = NULL;
         uint8_t *other_memory = malloc(REALM_BYTES);
         ta_tinyscript_call_request call = {.name = {(const uint8_t *)entry_name, sizeof entry_name - 1}};
-        ta_tinyscript_bytes reply = protocol == 2 ? (ta_tinyscript_bytes){reply_v2, sizeof reply_v2} :
-            (ta_tinyscript_bytes){reply_v1, sizeof reply_v1};
+        ta_tinyscript_bytes reply = {reply_bytes, sizeof reply_bytes};
         if (other_memory &&
             ta_tinyscript_set_host_buffers(state->realm, (ta_tinyscript_buffer){state->host_packet, HOST_PACKET_BYTES, 0},
                 (ta_tinyscript_buffer){state->host_scratch, HOST_SCRATCH_BYTES, 0}) == TA_TINYSCRIPT_OK &&
@@ -601,7 +589,7 @@ static void handle_buffer_check(adapter_state *state, const char *line, ta_tinys
             ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_DONE &&
             ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
                 .module = state->module, .workspace = {other_memory, REALM_BYTES, 0}, .slot_count = 4,
-                .executor = state->executor, .host_protocol = protocol}, &other) == TA_TINYSCRIPT_OK &&
+                .executor = state->executor}, &other) == TA_TINYSCRIPT_OK &&
             state->realm->parked == 0 &&
             ta_tinyscript_call(state->realm, &call) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_run(state->realm, 10000000, &outcome) == TA_TINYSCRIPT_EFFECT &&

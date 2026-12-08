@@ -562,8 +562,7 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     ta_buffer packet = state->host_packet;
     packet.length = 0;
     ta_writer writer = {&packet, false};
-    ta_wire_prefix(&writer, &(ta_wire_head){4, state->protocol == 2 ? TA_WIRE_REQUEST : TA_HOST_PROTOCOL_VERSION,
-                                            state->next_request});
+    ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->next_request});
     ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
     if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch, true}, &packet);
     if (status == TA_TINYSCRIPT_UNSUPPORTED)
@@ -602,8 +601,6 @@ static __attribute__((noinline, cold)) bool ta_host_send(ta_tinyscript_executor 
     if (ta_tag_kind(method.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(method), &name) ||
         !name.units.length || ta_tag_kind(args.bits) != TA_ARRAY)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request requires a method name and an argument array");
-    if (state->protocol != 2)
-        return ta_unsupported(state, async ? "requestAsync needs host protocol version 2" : "notify needs host protocol version 2");
     /* An id past 2^32 - 1 has no key in the pending table. */
     if ((async && state->next_request > UINT32_MAX) || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint64_t id = async ? state->next_request : 0;
@@ -736,17 +733,13 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         --invocation->next_request;
         return ta_strict_runtime_intrinsic(invocation, intrinsic);
     }
-    /* Version 2 sends console.write as a notification, which takes no request id and no reply, and
-     * clock.now and random.next as requests. */
-    bool notification = false;
-    if (invocation->protocol == 2) {
-        notification = ta_intrinsics[intrinsic].type != TA_INTRINSIC_VOID_TO_NUMBER;
-        request.protocol = 2;
-        request.kind = notification ? TA_WIRE_NOTIFICATION : TA_WIRE_REQUEST;
-        if (notification) {
-            request.id = 0;
-            --invocation->next_request;
-        }
+    /* console.write is a notification, which takes no request id and no reply; clock.now and
+     * random.next are requests. */
+    bool notification = ta_intrinsics[intrinsic].type != TA_INTRINSIC_VOID_TO_NUMBER;
+    request.kind = notification ? TA_WIRE_NOTIFICATION : TA_WIRE_REQUEST;
+    if (notification) {
+        request.id = 0;
+        --invocation->next_request;
     }
     /* The message is written in the executor's packet, grown from its workspace or allocator as it
      * needs; an executor with neither (one in a realm's workspace) writes it in the heap's gap, and

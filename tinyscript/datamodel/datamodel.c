@@ -937,7 +937,7 @@ static ta_adapter_session *ta_adapter_instance_open(ta_adapter_chart *code, cons
     if ((code->uses_in && code->states && !instance->membership) ||
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){
             .module = code->module, .workspace = {NULL, REALM_SPACE, 0}, .slot_count = code->slot_count,
-            .executor = datamodel->executor, .host_protocol = 2}, &instance->realm) != TA_TINYSCRIPT_OK ||
+            .executor = datamodel->executor}, &instance->realm) != TA_TINYSCRIPT_OK ||
         !(system ? ta_adapter_initialize_system(instance, system) : ta_adapter_initialize_membership(instance))) {
         ta_adapter_instance_close(instance);
         return NULL;

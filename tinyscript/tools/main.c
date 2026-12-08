@@ -1512,14 +1512,14 @@ static int run_program(const command *options, const program_run *run)
         .name = text("main"), .workspace = {NULL, cap, 0},
         .cli_arguments = arguments, .cli_argument_count = count,
         .input = count == 0 ? (ta_bytes){0} : arguments[0], .executor = run->executor,
-        .host_protocol = 2,
+        
     };
     ta_tinyscript_invocation *invocation = NULL;
     /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself (the
      * command line refused arguments for it). */
     ta_tinyscript_status status = options->flags.global ?
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = module, .workspace = {NULL, cap, 0}, .slot_count = 2,
-            .executor = run->executor, .host_protocol = 2}, &invocation) :
+            .executor = run->executor}, &invocation) :
         ta_tinyscript_start_program(module, &request, &invocation);
     if (status != TA_TINYSCRIPT_OK) {
         free(workspace);
