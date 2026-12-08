@@ -1137,13 +1137,14 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
      * write (or a collection) changes the chain, and both move field_epoch. */
     bool readonly = ta_readonly_possible(state, &pair.key);
     bool setter = state->hot.has_guest_accessors || ta_has_native_setters(state);
+    const ta_record_shape *next = NULL;
     if (readonly || setter) {
         uint64_t raw;
         uint32_t parent = ta_tag_kind(record->prototype.bits) == TA_RECORD ? (uint32_t)record->prototype.bits : 0;
         int32_t name = (int32_t)write->name.bits;
         /* A layout step remembered for the key says the record lacks it, without a search. */
-        bool own = !(record->field_count == TA_RECORD_SHAPED && ta_shape_step_to(state, record->compact.shape, &pair.key)) &&
-            ta_record_own(record, &pair.key, &raw);
+        if (record->field_count == TA_RECORD_SHAPED) next = ta_shape_step_to(state, record->compact.shape, &pair.key);
+        bool own = !next && ta_record_own(record, &pair.key, &raw);
         /* An own data property shadows the whole chain: only its own attributes can stop the write. */
         const ta_key *stored = own && ta_tag_kind(raw) != TA_ACCESSOR ? ta_own_key(record, &pair.key) : NULL;
         if (stored && (stored->read_only || stored->host_owned)) return true;
@@ -1165,6 +1166,18 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
     write->done = true;
     ta_record *writable = ta_writable_record_key(state, record, &pair.key);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* The step found above, taken at once while the record's values have room for one more (as
+     * ta_put_data_field takes it, without looking it up again). */
+    if (__builtin_expect(next != NULL, 0) && writable == record && (writable->indices | writable->nonextensible) == 0 &&
+        !state->hot.importing_data) {
+        uint32_t count = writable->compact.shape->count;
+        if (count < TA_SHAPE_INLINE || count < TA_SHAPE_INLINE + ta_overflow_capacity(count)) {
+            *ta_field_address(writable, count) = pair.value;
+            writable->compact.shape = next;
+            ta_invalidate_record_fields(state, writable);
+            return true;
+        }
+    }
     if (!ta_put_data_field(state, writable, &pair)) return false;
     ta_invalidate_record_fields(state, writable);
     return true;
