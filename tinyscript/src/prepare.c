@@ -210,14 +210,6 @@ static const ta_instruction *ta_plain_dispatch(ta_tinyscript_module *module)
 
 bool ta_finish_abi(ta_tinyscript_module *module)
 {
-    if (module->array_visitor) {
-        uint32_t i = module->array_visitor - 1;
-        if (i < module->import_count || i >= module->function_count) return false;
-        const ta_type *signature = module->functions[i].type;
-        const uint8_t args[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN, TA_NUMBER, TA_BOOLEAN};
-        if (signature->result != TA_I64 || signature->count != sizeof args ||
-            !ta_equal((ta_bytes){args, sizeof args}, (ta_bytes){signature->arguments, signature->count})) return false;
-    }
     if (!ta_bind_callables(module)) return false;
     module->plain_dispatch = NULL;
     module->plain_native_dispatch = false;

@@ -705,7 +705,6 @@ checks each declaration first.
 | Generated | From | By |
 |---|---|---|
 | the instruction set and the pseudo-opcodes beside it, intrinsics, native methods and error names (`build/instructions.inc`) | the specification | `spec/instructions.xsl` |
-| the library's array methods (`build/array-visitors.inc`) | the specification | `spec/array-visitors.xsl` |
 | Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
 | the JavaScript and TypeScript parsers, with their grammars as static tables | tinyparse's standard grammars and `grammar/typescript.scm` | `tools/generate-parser.c` |
 | the grammar's symbol and field enums (`build/grammar-symbols.h`) | the generated parsers' names | `tools/grammar-symbols.xq` |

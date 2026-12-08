@@ -88,7 +88,7 @@ stage_sources = lambda do |dir|
   Dir[ROOT.join('src/*.{c,h,inc}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
   FileUtils.mkdir_p(dir.join('tools'))
   FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
-  %w[instructions.inc array-visitors.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
+  %w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
      builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
   FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))

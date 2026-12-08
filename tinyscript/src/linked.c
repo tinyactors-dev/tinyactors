@@ -21,7 +21,6 @@ enum {
     /* The compile kind, the runtime's version, the program's frame width, the parameters' length. */
     TA_LINKED_KEY_HEADER = 7,
     TA_LINKED_KIND_FUNCTION = 1,
-    TA_LINKED_KIND_LIBRARY = 2,
     TA_LINKED_KIND_ASYNC = 3, /* AsyncFunction(...): an async function. */
     TA_LINKED_KIND_GENERATOR = 4, /* GeneratorFunction(...): a generator function. */
     TA_LINKED_KIND_ASYNC_GENERATOR = 5, /* AsyncGeneratorFunction(...): an async generator function. */
@@ -51,9 +50,8 @@ enum {
  * thousand more a byte of its key, a hit about seven a key byte. A key above the cap is refused. */
 static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 1300;
 static const size_t TA_LINKED_SOURCE_LIMIT = (size_t)256 << 10;
-/* A compilation's workspace, from the allocator for the call. A source that links the wider visitor
- * (the library image's does) needs about 14.4 MiB to compile, most of it the visitor's parse; the
- * image gets a 32nd of the workspace, which a larger image outgrows into the second. */
+/* A compilation's workspace, from the allocator for the call; the image gets a 32nd of the
+ * workspace, which a larger image outgrows into the second. */
 static const size_t ta_linked_workspaces[] = {(size_t)16 << 20, (size_t)64 << 20};
 static const char ta_linked_head[] = "export function main(){return function anonymous(";
 /* Eval code: a function main calls with the global this, which the compiler knows as eval code
@@ -636,7 +634,6 @@ static void ta_linked_trim(ta_tinyscript_executor *state, size_t more)
         if (!victim) return;
         ta_linked_entry *entry = *victim;
         *victim = entry->next;
-        if (cache->library == entry) cache->library = NULL;
         cache->bytes -= entry->bytes;
         ta_linked_evict(state, entry);
     }
@@ -841,7 +838,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
         sizeof ta_direct_class_head + sizeof ta_direct_class_open + sizeof ta_direct_class_middle +
         (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
-    bool use_cached = state->compile_cache_bytes >= (2u << 20) && source->kind != TA_LINKED_KIND_LIBRARY &&
+    bool use_cached = state->compile_cache_bytes >= (2u << 20) &&
         text_bytes <= TA_LINKED_SCRATCH_BYTES / 8;
     for (unsigned attempt = use_cached ? 0u : 1u; attempt <= sizeof ta_linked_workspaces / sizeof ta_linked_workspaces[0]; ++attempt) {
         bool cached_attempt = attempt == 0u;
@@ -1126,7 +1123,6 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;
-        module->array_visitor = code->array_visitor;
         module->literal_layouts = NULL;
         module->layout_count = 0;
         module->regexp_count = 0;
@@ -1389,103 +1385,14 @@ uint32_t ta_dynamic_kind(uint32_t native)
         native == TA_NATIVE_ASYNC_GENERATOR_FUNCTION ? TA_LINKED_KIND_ASYNC_GENERATOR : 0;
 }
 
-/* A library call that pauses for fuel keeps its values on the stack at its base, the mode and
- * whether a truth result is wanted in the number on top; compile_source's top is a string. */
-static ta_linked_entry *ta_library_pause(ta_tinyscript_executor *state, const ta_library_call *call)
-{
-    state->hot.value_count = call->base;
-    if (ta_push_slot(state, call->list) && ta_push_slot(state, call->callback) && ta_push_slot(state, call->option) &&
-        ta_push(state, call->mode + (call->truth_result ? 256 : 0) + (call->has_option ? 512 : 0)))
-        state->hot.pending_error = TA_ERROR_PAUSED; /* hot.pending stays 0, as compile_source's pause. */
-    return NULL;
-}
-
-/* The library image, compiled at its first use and charged as any compile: with too little of the
- * run's fuel left the call pauses before it (ta_library_pause), and the next run compiles whatever
- * its fuel, ending spent when the cost is above what is left. */
-static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state, const ta_library_call *call)
-{
-    ta_linked_cache *cache = ta_linked_open(state);
-    if (!cache) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
-    if (cache->library) return cache->library;
-    if (state->module->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE) {
-        ta_unsupported(state, "the library image beside an image heap that reaches the linked range");
-        return NULL;
-    }
-    ta_buffer measure = {NULL, 0, 0};
-    ta_library_source(&measure);
-    size_t key_length = TA_LINKED_KEY_HEADER + 2 + measure.length;
-    uint64_t cost = TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length, *fuel = &state->native.journal.fuel;
-    if (cost > *fuel && !call->resumed) return ta_library_pause(state, call);
-    uint8_t *key = ta_linked_allocate(state, key_length);
-    if (!key) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
-    /* As wide as its program's calls, so a callback the visitors call with more arguments than they
-     * name (a replacer's captures) gets each one it reads (d-wide-spread). */
-    const ta_tinyscript_module *program = state->program;
-    uint32_t arity = program->dispatch ? program->functions[program->dispatch - 1].type->count - 3u : 0;
-    const uint8_t header[TA_LINKED_KEY_HEADER] = {TA_LINKED_KIND_LIBRARY, TA_LINKED_VERSION, (uint8_t)arity, 2, 0, 0, 0};
-    ta_copy(key, header, sizeof header);
-    key[sizeof header] = 'x';
-    key[sizeof header + 1] = 0;
-    ta_buffer text = {key + sizeof header + 2, measure.length, 0};
-    ta_library_source(&text);
-    *fuel = cost > *fuel ? 0 : *fuel - cost;
-    ta_linked_entry *entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, {key + sizeof header, 2},
-        {key + sizeof header + 2, key_length - sizeof header - 2}, {NULL, 0}, arity, false, TA_LINKED_KIND_LIBRARY});
-    ta_linked_release(state, key, key_length);
-    cache->library = entry;
-    return entry;
-}
-
-bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call)
-{
-    ta_linked_entry *entry = ta_linked_library_entry(state, call);
-    if (!entry) return false;
-    const ta_tinyscript_module *code = entry->module;
-    const ta_prepared_function *visitor = code->array_visitor ? &code->functions[code->array_visitor - 1] : NULL;
-    if (!visitor) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_linked_instance *instance = ta_linked_instance_for(state, entry);
-    if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->hot.value_count = call->base;
-    ta_frame *bridge = ta_push_bridge(state, call->base, ta_pack_value(TA_VOID, 0));
-    if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    bridge->truth_result = call->truth_result;
-    if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) || !ta_push_slot(state, call->option) ||
-        !ta_push(state, call->has_option) || !ta_push(state, call->mode) || !ta_push(state, 1) ||
-        !ta_start_frame(state, visitor)) {
-        ta_pop_frame(state);
-        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    }
-    state->module = &instance->module;
-    return true;
-}
-
 bool ta_linked_resume(ta_tinyscript_executor *state)
 {
-    ta_binary64 top = state->hot.values[state->hot.value_count - 1];
-    if (ta_tag_kind(top.bits) == TA_STRING) return ta_compile_source(state, true);
-    uint32_t word = (uint32_t)top.number;
-    state->hot.value_count -= 4;
-    const ta_binary64 *values = state->hot.values + state->hot.value_count;
-    return ta_linked_library(state, &(ta_library_call){values[0], values[1], values[2], word & 255u,
-        state->hot.value_count, (word & 256u) != 0, true, (word & 512u) != 0});
-}
-
-/* library_visit: a stub of the wider visitor, a member the program links but does not name, runs the
- * member in the library image's visitor; without a compile cache it throws, as the stub did. */
-static bool ta_library_visit(ta_tinyscript_executor *state)
-{
-    ta_binary64 mode = ta_pop_slot(state), option = ta_pop_slot(state), callback = ta_pop_slot(state), list = ta_pop_slot(state);
-    if (!state->compile_cache_bytes)
-        return ta_language_error(state, TA_ERROR_TYPEERROR,
-            "an object argument of a member reached through a computed key needs a program that names it, or a compile cache");
-    return ta_linked_library(state, &(ta_library_call){list, callback, option, (uint32_t)mode.number, state->hot.value_count, false, false, false});
+    return ta_compile_source(state, true);
 }
 
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_COMPILE_SOURCE) return ta_compile_source(state, false);
-    if (intrinsic == TA_INTRINSIC_LIBRARY_VISIT) return ta_library_visit(state);
     if (!state->module->linked && state->module != &ta_builtins_module) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return intrinsic == TA_INTRINSIC_LINKED_FUNCTION ? ta_linked_closure_new(state) : ta_linked_call_out(state);
 }

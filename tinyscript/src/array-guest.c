@@ -12,14 +12,14 @@ static bool ta_elements_typed(const ta_tinyscript_executor *state, ta_binary64 o
 }
 
 /* Array.prototype's element methods (reverse, toReversed, with, toSpliced, copyWithin, fill, unshift,
- * shift, push, includes, indexOf, lastIndexOf, join and toString) run in the array native unless the
+ * shift, push, includes, indexOf, lastIndexOf, join, toString and at) run in the array native unless the
  * receiver can run guest code in one of their steps: a Proxy, an accessor among its elements or on
  * its chain, a length that is a getter, join's element whose ToString is the program's. Then they are
  * arrElements in builtins/array.ts, whose mode is the method's here. */
 enum {
     TA_ELEMENTS_REVERSE, TA_ELEMENTS_TO_REVERSED, TA_ELEMENTS_WITH, TA_ELEMENTS_TO_SPLICED, TA_ELEMENTS_COPY_WITHIN,
     TA_ELEMENTS_FILL, TA_ELEMENTS_UNSHIFT, TA_ELEMENTS_SHIFT, TA_ELEMENTS_PUSH, TA_ELEMENTS_INCLUDES, TA_ELEMENTS_INDEX_OF,
-    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_LOCALES, TA_ELEMENTS_TO_STRING, TA_ELEMENTS_MODES
+    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_LOCALES, TA_ELEMENTS_TO_STRING, TA_ELEMENTS_AT, TA_ELEMENTS_MODES
 };
 
 static unsigned ta_elements_mode(uint32_t id)
@@ -32,6 +32,7 @@ static unsigned ta_elements_mode(uint32_t id)
         [TA_ELEMENTS_PUSH] = TA_NATIVE_ARRAY_APPEND, [TA_ELEMENTS_INCLUDES] = TA_NATIVE_ARRAY_INCLUDES,
         [TA_ELEMENTS_INDEX_OF] = TA_NATIVE_ARRAY_INDEX_OF, [TA_ELEMENTS_LAST_INDEX_OF] = TA_NATIVE_ARRAY_LAST_INDEX_OF,
         [TA_ELEMENTS_JOIN] = TA_NATIVE_PROTO_ARRAY_JOIN, [TA_ELEMENTS_TO_STRING] = TA_NATIVE_PROTO_ARRAY_TOSTRING,
+        [TA_ELEMENTS_AT] = TA_NATIVE_ARRAY_AT,
     };
     unsigned mode = 0;
     while (mode < TA_ELEMENTS_MODES && natives[mode] != id) ++mode;

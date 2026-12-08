@@ -18,7 +18,7 @@ TYPESCRIPT_GRAMMARS := $(JAVASCRIPT_GRAMMAR) $(TYPESCRIPT_GRAMMAR) grammar/types
 PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 
 # Headers the sources include, made before any object (-MMD records the rest).
-GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc \
+GENERATED := $(BUILD)/instructions.inc $(BUILD)/unicode.inc \
 	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc $(BUILD)/ir.inc \
 	$(BUILD)/ir-rewrite.inc $(BUILD)/estree.inc $(BUILD)/builtins-bc.h
 # The grammars' names and node types, from which tools/grammar-symbols.xq writes the symbol and field enums.
@@ -27,7 +27,7 @@ GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.js
 
 .PHONY: all clean test spec lint protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
 
 $(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
@@ -77,9 +77,6 @@ $(BUILD)/ir.inc: spec/tinyscript.xml spec/ir.xsl | $(BUILD)/spec.valid
 
 $(BUILD)/ir-rewrite.inc: spec/tinyscript.xml spec/ir-rewrite.xsl | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/ir-rewrite.xsl $<
-
-$(BUILD)/array-visitors.inc: spec/tinyscript.xml spec/array-visitors.xsl | $(BUILD)/spec.valid
-	$(SXML) transform --force --output=$@ spec/array-visitors.xsl $<
 
 $(BUILD)/reference.md: spec/tinyscript.xml spec/reference.xsl | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/reference.xsl $<

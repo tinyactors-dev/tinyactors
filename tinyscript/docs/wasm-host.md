@@ -63,8 +63,7 @@ the glue in `tools/wasm-runtime/`. It exports:
   `ta_tinyscript_read_result_cbor` gives it), `describe` (a thrown value
   as text), `status` and `reason` (why the last trap stopped a run).
 
-The library image (JSON's replacer and reviver, the wide visitors) is
-compiled at its first use from TypeScript sources. The generated
+Source compiled at run time may be TypeScript. The generated
 TypeScript parser is one function too large for the WebAssembly backend
 to compile within a build machine's memory, so the runtime parses
 TypeScript on tinyparse's VM instead (`tools/wasm-runtime/typescript-vm.c`):

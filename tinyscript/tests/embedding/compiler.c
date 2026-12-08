@@ -126,75 +126,15 @@ static int runtime_compiler(regions memory)
     return passed;
 }
 
-/* The library image's first compile pauses a run with too little fuel left before it starts, as
- * compile_source does (paced_compile); the next run compiles it whatever its fuel. */
-static int paced_library(ta_tinyscript_invocation *realm, const heap_count *count, const char *name)
+/* Built-ins reached through a computed key whose arguments convert in guest code run in the
+ * built-ins' bytecode: with or without a compile cache, and compiling nothing at run time. */
+static int computed_members(regions memory)
 {
-    uint32_t slot = 0;
-    ta_tinyscript_outcome out;
-    ta_tinyscript_call_request call = {ta_text(name), &slot, 1};
-    size_t before = count->taken;
-    int passed = check(ta_tinyscript_call(realm, &call) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && out.instructions == 1000 && count->taken - before < 4096,
-        "a library image that costs more than the fuel left pauses before it compiles (the cache's header aside)");
-    passed = passed && check(ta_tinyscript_run(realm, 1000, &out) == TA_TINYSCRIPT_YIELD && count->taken - before > (1u << 20),
-        "the next run compiles the library image whatever its fuel");
-    ta_tinyscript_status status;
-    do status = ta_tinyscript_run(realm, 1000, &out);
-    while (status == TA_TINYSCRIPT_YIELD);
-    return passed && check(status == TA_TINYSCRIPT_DONE && out.number == 4, "the paused library call answers");
-}
-
-/* Built-ins reached through a computed key in a program that links no wider visitor run in the
- * library image's (d-linked-images): compiled at the executor's first such call, kept in its cache,
- * and not compiled for a call whose arguments are primitives. Without a compile cache the native
- * answers and refuses a conversion that is guest code. */
-static int library_image(regions memory)
-{
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/library-image.ts");
-    if (!module) return 0;
-    heap_count count = {0};
-    ta_tinyscript_executor *executor;
-    if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
-        .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 16u << 20}, &executor) == TA_TINYSCRIPT_OK,
-        "an executor with a compile cache")) return 0;
-    ta_tinyscript_invocation *realm = NULL;
-    ta_tinyscript_outcome out;
-    const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
-    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
-            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for the library image")) return 0;
-    int passed = check(run_to_end(realm, (slot_call){.name = "primitive", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4 && count.taken == 0,
-        "a computed member with primitive arguments compiles no library image");
-    passed = passed && paced_library(realm, &count, "concatenated") &&
-        check(count.taken > (1u << 20), "a computed String member converts an object argument in the library image");
-    passed = passed && check(count.most < (18u << 20) && count.taken < (19u << 20),
-        "the library image compiles in one workspace of 16 MiB");
-    size_t blocks = count.blocks, taken = count.taken;
-    passed = passed && check(run_to_end(realm, (slot_call){.name = "searched", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
-        count.taken - taken < 65536 && count.blocks >= blocks, "a second member runs in the cached library image");
-    ta_tinyscript_close_realm(realm);
-    passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0 && count.bytes == 0,
-        "closing the executor gives back the library image");
-    ta_tinyscript_executor *plain;
-    realm = NULL;
-    passed = passed && check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = plain, .module = module,
-            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
-        ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK &&
-        run_to_end(realm, (slot_call){.name = "primitive", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4 &&
-        run_to_end(realm, (slot_call){.name = "concatenated", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED, "without a compile cache the native answers");
-    if (realm) ta_tinyscript_close_realm(realm);
-    return passed;
-}
-
-/* A member the program links the wider visitor for but does not name runs through its stub in the
- * library image's visitor (d-linked-images); without a compile cache the stub throws a TypeError. */
-static int library_stub(regions memory)
-{
-    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/library-stub.ts");
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/computed-members.ts");
     if (!module) return 0;
     const ta_tinyscript_value seed = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4};
+    static const char *const names[] = {"primitive", "concatenated", "searched", "padded", "fromCodes", "raw", "largest",
+        "converted", "fixed", "split", "replaced", "flattened", "localized", "sliced"};
     int passed = 1;
     for (unsigned cached = 0; cached < 2; ++cached) {
         heap_count count = {0};
@@ -205,16 +145,13 @@ static int library_stub(regions memory)
                 .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = cached ? 16u << 20 : 0}, &executor) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
                 .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
-            ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for a linked stub")) return 0;
-        passed = passed && check(run_to_end(realm, (slot_call){.name = "named", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4 && count.taken == 0,
-            "a member the program names runs its own body");
-        passed = passed && (cached ? paced_library(realm, &count, "bridged") && check(count.taken > (1u << 20),
-                "a stub runs its member in the library image") :
-            check(run_to_end(realm, (slot_call){.name = "refused", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
-                "without a compile cache a stub throws a TypeError"));
+            ta_tinyscript_write_slot(realm, 0, &seed) == TA_TINYSCRIPT_OK, "a realm for computed members")) return 0;
+        for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i)
+            passed = passed && check(run_to_end(realm, (slot_call){.name = names[i], .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+                cached ? "a computed member converts its object arguments with a compile cache" : "a computed member converts its object arguments without a compile cache");
+        passed = passed && check(count.taken == 0, "a computed member compiles nothing at run time");
         ta_tinyscript_close_realm(realm);
-        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK && count.blocks == 0,
-            "closing the executor gives back the library image a stub compiled");
+        passed = passed && check(ta_tinyscript_close_executor(executor) == TA_TINYSCRIPT_OK, "the executor closes");
     }
     return passed;
 }

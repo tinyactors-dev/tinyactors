@@ -1318,6 +1318,21 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
     return true;
 }
 
+/* An array a collection is built from whose element, or a Map entry's 0 or 1, is a getter: guest
+ * code, so the collection fills in bytecode (builtins/collections.ts). */
+typedef struct { ta_binary64 source; bool map, guest; } ta_collection_source;
+
+static bool ta_collection_getters(ta_tinyscript_executor *state, ta_collection_source *probe)
+{
+    probe->guest = false;
+    if (!state->hot.has_guest_accessors || ta_tag_kind(probe->source.bits) != TA_ARRAY) return true;
+    if (!ta_elements_getters(state, probe->source, &probe->guest)) return false;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(probe->source));
+    for (uint32_t i = 0; probe->map && array && !probe->guest && i < array->length; ++i)
+        if (!ta_elements_getters(state, (ta_binary64){.bits = ta_array_element(state, array, i)}, &probe->guest)) return false;
+    return true;
+}
+
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape);
 /* Whether reading a descriptor object's fields can meet an accessor: one on it or on its chain (a
  * Proxy, or another kind than a record, counts). The definition driver reads such a descriptor's
@@ -1435,6 +1450,20 @@ static bool ta_error_stack_set(ta_tinyscript_executor *state, const ta_proxy_pro
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_SET_IGNORING_PROTOTYPE, arguments, 3, req->truth_result, TA_RETURN_PLAIN});
 }
 
+/* %IteratorPrototype%'s constructor and @@toStringTag setters given a Proxy: SetterThatIgnoresPrototypeProperties
+ * in builtins/object.ts, its traps called from that frame (builtins/iterator.ts, iterSetIgnoring). */
+static bool ta_iterator_ignoring_set(ta_tinyscript_executor *state, const ta_proxy_proto_call *req, bool *handled)
+{
+    ta_native_invocation call = req->call;
+    *handled = ta_proxy_object(state, call.receiver) != NULL;
+    if (!*handled) return true;
+    const ta_binary64 arguments[] = {call.receiver,
+        ta_pack_value(TA_BOOLEAN, (uint32_t)call.method.bits == TA_NATIVE_SET_ITERATOR_CONSTRUCTOR),
+        call.args.count ? call.args.values[0] : ta_pack_value(TA_VOID, 0)};
+    state->hot.value_count = req->base;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_SET_IGNORING, arguments, 3, req->truth_result, TA_RETURN_PLAIN});
+}
+
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t frames = state->frame_count;
@@ -1488,7 +1517,7 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_PROTO_ARRAY_REVERSE, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_ARRAY_WITH, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
     TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_PROTO_ARRAY_SHIFT,
     TA_NATIVE_ARRAY_APPEND, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF, TA_NATIVE_ARRAY_LAST_INDEX_OF,
-    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING,
+    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING, TA_NATIVE_ARRAY_AT,
 };
 
 /* Where ta_call_window sends a called native (hot.native_entries): ta_invoke_native at once, its one
@@ -2113,32 +2142,14 @@ elements_route:
         goto invoke;
 visitor:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
-        /* A member that needs guest code runs in the wider visitor, which a program links
-         * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
-        const ta_prepared_function *wide = state->module->array_visitor ?
-            &state->module->functions[state->module->array_visitor - 1] : NULL;
-        if (__builtin_expect(!wide, 0)) {
-            /* Not linked into this program (a computed key, a value): the library image's visitor runs it,
-             * where the executor compiles at run time; elsewhere the native answers, as it did. */
-            if (state->compile_cache_bytes) {
-                ta_visitor_call call = {.id = id, .frame = frame, .count = count};
-                if (!ta_visitor_route(state, &call)) return false;
-                if (call.route)
-                    return ta_linked_library(state, &(ta_library_call){call.list, call.callback, call.option,
-                        ta_visitor_modes[id] & ~TA_WIDE_VISITOR, base, truth_result, false, false});
-            }
-        } else {
-            ta_visitor_call call = {.id = id, .frame = frame, .count = count};
-            if (!ta_visitor_route(state, &call)) return false;
-            if (call.route) {
-                state->hot.value_count = base;
-                if (!ta_push_slot(state, call.list) || !ta_push_slot(state, call.callback) || !ta_push_slot(state, call.option) ||
-                    !ta_push(state, 0) || !ta_push(state, ta_visitor_modes[id] & ~TA_WIDE_VISITOR) || !ta_push(state, 1) ||
-                    !ta_start_frame(state, wide))
-                    return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                ta_frame_top(state)->truth_result = truth_result;
-                return true;
-            }
+        /* A member that needs guest code runs in builtins/array.ts (arrWide); when ta_visitor_route
+         * declines, its native answers. */
+        ta_visitor_call call = {.id = id, .frame = frame, .count = count};
+        if (!ta_visitor_route(state, &call)) return false;
+        if (call.route) {
+            const ta_binary64 operands[] = {{.number = ta_visitor_modes[id] & ~TA_WIDE_VISITOR}, call.list, call.callback, call.option};
+            state->hot.value_count = base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ARR_WIDE, operands, 4, truth_result, TA_RETURN_PLAIN});
         }
     } else if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id]) {
         ta_binary64 list = frame[0], undef = ta_pack_value(TA_VOID, 0);
@@ -2200,6 +2211,11 @@ invoke:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_SET_ERROR_STACK) {
         bool handled;
         if (!ta_error_stack_set(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
+        if (handled) return true;
+    }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (id == TA_NATIVE_SET_ITERATOR_CONSTRUCTOR || id == TA_NATIVE_SET_ITERATOR_TOSTRINGTAG)) {
+        bool handled;
+        if (!ta_iterator_ignoring_set(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
     }
     /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts; OrdinaryHasInstance
@@ -2363,7 +2379,9 @@ invoke:;
             state->hot.value_count = base;
             return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_COLLECT, operands, 4, truth_result, TA_RETURN_PLAIN});
         }
-        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && ta_collection_iterates(state, &construction)) {
+        ta_collection_source probe = {source, id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP, false};
+        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && !ta_collection_getters(state, &probe)) return false;
+        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && (probe.guest || ta_collection_iterates(state, &construction))) {
             if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;
             ta_binary64 collection = ta_pop_slot(state);
             state->hot.value_count = base;

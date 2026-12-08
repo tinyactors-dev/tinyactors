@@ -157,6 +157,12 @@ static bool ta_conversion_methods(const ta_tinyscript_executor *state, ta_binary
     if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_converted. */
     const ta_array *elements = array ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
     const ta_hot_state *hot = ta_hot_view(state);
+    /* An index getter of its own or of an array on its chain (Array.prototype) is guest code in join
+     * (builtins/array.ts): an accessor under a name marks an array too. */
+    for (ta_binary64 holder = value; elements && hot->has_guest_accessors && ta_tag_kind(holder.bits) == TA_ARRAY; holder = ta_parent_ref(state, holder)) {
+        const ta_array *held = ta_array_at(state, ta_unpack_scalar(holder));
+        if (!held || held->has_own_accessors) return false;
+    }
     if (elements && elements->elements.dense && !elements->elements.properties && hot->array_methods.epoch == hot->field_epoch &&
         hot->array_methods.parent == ta_array_parent(state, elements))
         return hint == TA_HINT_STRING ? hot->array_methods.string : hot->array_methods.other;

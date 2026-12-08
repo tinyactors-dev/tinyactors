@@ -7,7 +7,6 @@
 #include "bigint.h"
 #include "number.h"
 #include "instructions.inc"
-#include "array-visitors.inc"
 #include "resolve.h"
 
 /* Where a diagnostic points: a byte of a source, with the compilation that reports it and the
@@ -192,11 +191,8 @@ typedef struct ta_dynamic_import {
 static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT32_MAX - 1, TA_IMPORT_SOURCE = UINT32_MAX - 2;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for
- * a construction, a dispatch, or a lowered library body. */
+ * a construction, or a dispatch. */
 enum { TA_CALL_DISPATCH = 0x40000000 };
-/* A lowered library body (ta_lowered_visitors) adds its index to TA_CALL_LOWERED; linking compiles
- * the bodies a program calls, each once (d-library-bodies). */
-static const uint32_t TA_CALL_LOWERED = UINT32_MAX - 16;
 /* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
  * native call with the guest body when it returns null (d-json-guest). */
 enum { TA_JSON_GUEST = 0x100, TA_JSON_FALLBACK = 0x200 };
@@ -261,19 +257,15 @@ typedef struct {
     ta_source_facts **sources; /* Each source's facts stay where they are as the table grows. */
     struct ta_class_plan *classes; /* Each class's fields and constructor closures (ta_class_at). */
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
-    uint32_t definitions, closure_count, array_visitor, species_result;
+    uint32_t definitions, closure_count;
     bool uses_promise; /* The program names Promise or async: module evaluation drains jobs. */
-    uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
-    uint64_t wide_named[2]; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
-    bool names_string; /* The program names the String global. */
-    bool names_number; /* The program names the Number global. */
     bool dynamic_visitors;
     /* The prescan of the sources' leaves (binding.c): the most arguments a call may pass, and whether
      * the program calls Number and names valueOf or toString. */
     uint32_t scan_arity;
     bool calls_number, names_conversion;
     uint8_t families; /* The intrinsic families it can reach (d-intrinsic-families). */
-    bool extended_visitors; /* The program names a member of the wider visitor (array-visitors.xsl). */
+    bool extended_visitors; /* The program names a member whose bytecode calls back with up to four arguments (ta_wide_visitor_names). */
     ta_lexical **closures;
     uint32_t import_count;
     uint32_t *modules; /* Per source, as are wanted, namespace_module and namespace_target. */
@@ -612,12 +604,6 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* protocol.c */
 /* A name as the source uses it: after a dot or not. */
-typedef struct {
-    ta_bytes name;
-    bool after_dot;
-} ta_name_use;
-/* Notes the String and Number globals and the wider visitor's names the program uses. */
-void ta_note_wide_names(ta_program *p, const ta_name_use *use);
 bool ta_build_descriptor_driver(ta_program *program);
 bool ta_build_own_value_driver(ta_program *program);
 bool ta_build_iterable_driver(ta_program *program);
@@ -628,9 +614,6 @@ struct ta_tree_unit;
 bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *unit, ta_program *program);
 /* lower-tree.h: compiles the function from its tree when it covers it (also declared there). */
 bool ta_tree_function(const struct ta_tree_unit *unit, ta_place *place, ta_body *body);
-/* The array methods' visitors the program calls, lowered from the library's sources (source_count,
- * reserved), each from its tree through the unit (lower-tree.h). */
-bool ta_build_visitors(const struct ta_tree_unit *unit, ta_program *p);
 
 bool ta_bitwise_operator(uint8_t opcode);
 

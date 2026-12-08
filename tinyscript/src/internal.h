@@ -329,7 +329,6 @@ typedef struct {
      * driver); 0 for none. The host wrapper's own naming does not count (ta_link_promise). */
     uint32_t request_async;
     uint32_t promise; /* One past where it first names Promise or async; 0 for none. */
-    uint32_t asked; /* One past where it first asks for the wider visitor; 0 for none. */
     uint32_t closure_first, closure_last; /* The program's closures its scan made. */
 } ta_source_facts;
 
@@ -416,8 +415,6 @@ typedef struct {
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;
-    uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
-    bool wide_visitor; /* The visitor takes the wide form: its section is version 2. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;
     uint32_t call_arity;
@@ -605,10 +602,6 @@ typedef struct {
 /* A compile of the call's request over its lookup table: what ta_tinyscript_compile does. */
 ta_tinyscript_status ta_compile_resolved(const ta_compile_call *call);
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
-/* The library image's body (d-linked-images), in UTF-16 code units of its one parameter x: it names
- * every member of the wider visitor, so its compilation links the visitor with each lowered body.
- * With no room (capacity 0) it only counts the bytes into length. */
-void ta_library_source(ta_buffer *units);
 
 void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment);
 /* ta_allocate's path past the main gap: an overflow block, or NULL. */

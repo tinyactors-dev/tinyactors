@@ -215,7 +215,11 @@ static const struct { uint16_t owner, first, count; } ta_native_owners[] = {
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint16_t ta_iterator_next_ids[] = {
+    <!-- The array callback methods by name, for the prescan's argument width (binding.c), and the names of the members
+         whose bytecode (builtins/array.ts, arrWide) calls back with up to four arguments (ta_note_wide_names). --><xsl:text>static const struct { const char *name; bool numeric; } ta_array_visitors[] = {
+</xsl:text><xsl:for-each select="array-visitors/method[not(@direct = 'false')]"><xsl:value-of select="'    { &quot;' || @name || '&quot;, ' || (if (@name = ('reduce', 'reduceRight')) then 'true' else 'false') || ' },&#xA;'"/></xsl:for-each><xsl:text>};
+enum { TA_ARRAY_VISITORS = sizeof ta_array_visitors / sizeof ta_array_visitors[0] };
+</xsl:text><xsl:variable name="wide-names" select="distinct-values(array-visitors/method[@direct = 'false'] ! ((substring-after(@path, '.'))[. != ''], string(@name))[1])"/><xsl:value-of select="'static const char *const ta_wide_visitor_names[] = { ' || string-join($wide-names ! ('&quot;' || . || '&quot;'), ', ') || ' };&#xA;enum { TA_WIDE_VISITOR_NAMES = sizeof ta_wide_visitor_names / sizeof ta_wide_visitor_names[0], TA_WIDE_VISITOR_LENGTHS = ' || string-join(distinct-values($wide-names ! string-length(.)) ! ('(1u &lt;&lt; ' || . || ')'), ' | ') || ' };&#xA;'"/><xsl:text>static const uint16_t ta_iterator_next_ids[] = {
 </xsl:text>
     <xsl:for-each select="native-methods/iterator">
       <xsl:value-of select="'    [TA_' || upper-case(@source) || '] = TA_NATIVE_' || upper-case(@source) || '_ITERATOR_NEXT,&#xA;'"/>

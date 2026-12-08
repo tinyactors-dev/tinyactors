@@ -367,7 +367,7 @@ parameter typed `boolean` or `number` would be compiled unboxed.
 ## Array element methods and typed array fills in bytecode
 
 Array.prototype's `reverse`, `toReversed`, `with`, `toSpliced`, `copyWithin`, `fill`, `unshift`,
-`shift`, `push`, `includes`, `indexOf`, `lastIndexOf`, `join` and `toString` run in the array native
+`shift`, `push`, `includes`, `indexOf`, `lastIndexOf`, `join`, `toString` and `at` run in the array native
 unless the receiver is a Proxy, a getter is on the way (an index accessor on the receiver or its
 chain, a `length` getter), or `join` meets an element whose ToString is the program's
 (`src/array-guest.c` decides). Then they are `arrElements` in `builtins/array.ts`, each in its
@@ -375,6 +375,21 @@ specification's order of LengthOfArrayLike, the arguments' ToIntegerOrInfinity, 
 Set and DeletePropertyOrThrow. A list of locales that is a Proxy, given to an Intl constructor or
 method, is copied by `arrLocales` before the native takes it. A typed array's fill from an array-like
 whose element's Get or conversion is guest code finishes in `taFill` (`builtins/typed-array.ts`).
+ToString of an array with an index getter of its own or on an array of its chain runs its `join` there
+too, on a guest frame.
+
+## Natives whose arguments convert in guest code
+
+String's methods, `String`, `Number`, Number's `toFixed`, `toPrecision` and `toExponential`,
+`String.fromCharCode`, `fromCodePoint` and `raw`, `Math.max`, `min` and `hypot`, `Array.prototype`'s
+`indexOf` and `lastIndexOf` over an array-like, `flatMap` and `toLocaleString` (Array's and
+%TypedArray%'s), and RegExp's `@@match` and `@@replace` with a program's `exec` run in their natives
+while every argument is a primitive. When one is an object or a Symbol, `ta_visitor_route`
+(`src/builtin-array.c`) gathers the arguments and the call runs in `arrWide` (`builtins/array.ts`),
+whose mode is the member's place in the specification's `array-visitors` list. It converts each
+argument in the specification's order, then calls the realm's native over the primitives; RegExp's
+two members are `rxMatch` and `rxReplace`. A computed key reaches it the same way: nothing is linked
+per program, and nothing is compiled at run time.
 
 ## Array iterators and Array.fromAsync in bytecode
 

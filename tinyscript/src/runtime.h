@@ -195,7 +195,6 @@ struct ta_tinyscript_module {
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
     uint32_t literal_mask;
     int32_t length_offset; /* Offset of literal "length" in module->data, or -1 when absent. */
-    uint32_t array_visitor;
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
     const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
@@ -255,7 +254,6 @@ typedef struct {
      * those a session's values hold (ta_heap.literals). */
     ta_heap_literal_range *ranges;
     uint32_t range_count, range_capacity;
-    ta_linked_entry *library; /* The library image (ta_linked_library), while the cache keeps it. */
     ta_tinyscript_compiler *compiler;
     uint8_t *compiler_space;
     size_t compiler_bytes;
@@ -719,10 +717,6 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
  * frame, under its count's arguments, its receiver (or new.target) below it at base. */
 typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta_linked_site;
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
-/* A member of the wider visitor called where the running module has none (a computed key, a value):
- * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
-typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed, has_option; } ta_library_call;
-bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call);
 /* A generator compiled at run time: the module of its closure's image, NULL for no linked closure;
  * and the bridge frame a resume pushes when that module is not the running one (it gives the running
  * module back when the generator leaves, with its truth result). */
@@ -778,8 +772,7 @@ bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on
- * the stack: compile_source's or a library call's (ta_linked_library); it compiles now, whatever the
- * run's fuel. */
+ * the stack: compile_source's; it compiles now, whatever the run's fuel. */
 bool ta_linked_resume(ta_tinyscript_executor *state);
 /* An unreachable instruction: the bridge's markers, else a trap. */
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);

@@ -420,10 +420,20 @@ static bool ta_visitor_name(ta_bytes name, unsigned *numeric)
     return false;
 }
 
-/* The prescan of the visitors and the frame: what calls the wider visitor, and how many arguments the
- * program's calls may pass (its arity). The source's facts keep where it first asked for the visitors,
- * the token that asked or the object a member that asked is read from. */
-static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_source_facts *facts)
+/* A member whose bytecode (builtins/array.ts, arrWide) calls back with up to four arguments: a
+ * program that names one passes that many (a replacer's match, position and string). */
+static void ta_note_wide_name(ta_program *program, ta_bytes name)
+{
+    if (name.length >= 32 || !(TA_WIDE_VISITOR_LENGTHS >> name.length & 1u)) return;
+    for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES && !program->extended_visitors; ++k)
+        /* The first byte first: measuring every spelling cost more than the scan's other work. */
+        if (ta_wide_visitor_names[k][0] == name.data[0] && ta_equal(name, ta_text(ta_wide_visitor_names[k])))
+            program->extended_visitors = true;
+}
+
+/* The prescan of the visitors and the frame: what calls back from a built-in's bytecode, and how many
+ * arguments the program's calls may pass (its arity). */
+static void ta_note_visitors(ta_program *program, const ta_leaf_list *list)
 {
     for (uint32_t j = 0; j + 2 < list->count; ++j) {
         ta_bytes text = ta_leaf_text(list, j);
@@ -432,7 +442,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
         /* A using declaration's disposal may construct SuppressedError(error, suppressed). */
         if (ta_text_is(text, "using") && program->scan_arity < 2) program->scan_arity = 2;
         if (ta_text_is(text, "valueOf") || ta_text_is(text, "toString")) program->names_conversion = true;
-        ta_note_wide_names(program, &(ta_name_use){text, j > 0 && ta_leaf_is(list, j - 1, ".")});
+        if (j > 0 && ta_leaf_is(list, j - 1, ".")) ta_note_wide_name(program, text);
         if (ta_text_is(text, "JSON") && ta_leaf_is(list, j + 1, ".") && j + 3 < list->count &&
             (ta_leaf_is(list, j + 2, "parse") || ta_leaf_is(list, j + 2, "stringify")) && ta_leaf_is(list, j + 3, "(") &&
             program->scan_arity < 3 && ta_json_route(list, j + 4, ta_leaf_is(list, j + 2, "stringify")))
@@ -441,17 +451,14 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
         if (ta_text_is(text, ".")) {
             ta_bytes field = ta_leaf_text(list, j + 1);
             unsigned numeric = 0;
-            /* An array's callback method runs as a native driver (TA_DRIVER_VISIT); what the driver
-             * declines (a species, a map past 2^32 - 1 elements) runs in the library image's visitor,
-             * compiled at run time, so naming one links no guest visitor, but in code compiled at run
-             * time, the library image's own among it. */
+            /* An array's callback method runs in C while the callback runs fast, else in bytecode
+             * (builtins/array.ts): naming one links nothing, but widens the program's calls. */
             bool visitor = ta_visitor_name(field, &numeric);
             if (visitor && program->linked) asks = true;
             if (ta_text_is(field, "apply") || ta_text_is(field, "bind")) program->scan_arity = TA_SPREAD_WIDTH;
             if (j && ta_leaf_is(list, j - 1, "Math") && (ta_text_is(field, "max") || ta_text_is(field, "min") ||
                                                           ta_text_is(field, "hypot"))) asks = true;
-            /* Array.prototype.indexOf and lastIndexOf on an array-like convert its length on the wider
-             * visitor's guest frame. */
+            /* Array.prototype.indexOf and lastIndexOf on an array-like convert its length in bytecode. */
             if (j && ta_leaf_is(list, j - 1, "prototype") && (ta_text_is(field, "indexOf") || ta_text_is(field, "lastIndexOf")))
                 asks = true;
             if (ta_leaf_is(list, j + 2, "(")) {
@@ -464,10 +471,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
                 }
             }
         }
-        if (asks) {
-            program->dynamic_visitors = true;
-            if (!facts->asked) facts->asked = list->leaves[ta_text_is(text, ".") && j ? j - 1 : j].start + 1;
-        }
+        if (asks) program->dynamic_visitors = true;
         if (stop) break;
     }
 }
@@ -681,7 +685,7 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
         ta_place place = ta_tree_place(compilation, tree, leaves[i].start);
         return ta_early_error(&place, "a number with a leading zero (07, 08) in strict code");
     }
-    ta_note_visitors(scan->program, &list, tree->facts);
+    ta_note_visitors(scan->program, &list);
     ta_note_async(&list, tree->facts);
     return ta_note_patterns(compilation, &list, tree->facts);
 }

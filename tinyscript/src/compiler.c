@@ -752,30 +752,6 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     return true;
 }
 
-/* Where a refusal inside library code the compilation linked is reported: the library is no source of the
- * program's, so the program's token that caused the link takes the library's message, as outside the
- * supported profile. visitors: the token that first asked for the visitors, which start at visitor_source. */
-typedef struct {
-    ta_tinyscript_diagnostic visitors;
-    uint32_t visitor_source;
-} ta_library_causes;
-
-static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, const ta_program *program, const ta_library_causes *causes)
-{
-    if (compilation->status == TA_TINYSCRIPT_OK) return TA_TINYSCRIPT_LIMIT;
-    ta_tinyscript_diagnostic *diagnostic = compilation->diagnostic;
-    const ta_tinyscript_diagnostic *cause = NULL;
-    (void)program;
-    if (diagnostic->source >= causes->visitor_source && causes->visitors.source != UINT32_MAX)
-        cause = &causes->visitors;
-    if (!cause) return compilation->status;
-    diagnostic->source = cause->source;
-    diagnostic->offset = cause->offset;
-    /* A limit stays one: a larger workspace meets it, where a refusal is outside the profile. */
-    if (compilation->status != TA_TINYSCRIPT_LIMIT) compilation->status = TA_TINYSCRIPT_UNSUPPORTED;
-    return compilation->status;
-}
-
 /* tinyscript.bc-positions: same delta format as tinyscript.positions, keyed by register PC. */
 static bool ta_collect_bc_positions(const ta_compilation *compilation, ta_program *program)
 {
@@ -923,15 +899,9 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     if (!program->arity) program->arity = 1;
     if (program->arity < program->scan_arity) program->arity = program->scan_arity;
     if (program->calls_number && program->names_conversion) program->dynamic_visitors = true;
-    /* The visitors' bodies call guest callbacks with up to four arguments (a replacer's match, one
+    /* The built-ins' bytecode calls guest callbacks with up to four arguments (a replacer's match, one
      * capture, position and string; flatMap's value, index and array), within the program's width. */
     if ((program->dynamic_visitors || program->extended_visitors) && program->arity < 4) program->arity = 4;
-    /* Where the program first asks for the visitors, which a visitor's refusal is reported at (the
-     * visitor is library code, no source of the program's). */
-    ta_tinyscript_diagnostic asked = {.source = UINT32_MAX};
-    for (uint32_t i = 0; i < compilation.source_count && asked.source == UINT32_MAX; ++i)
-        if (program->sources[i]->asked)
-            asked = (ta_tinyscript_diagnostic){.source = i, .offset = program->sources[i]->asked - 1};
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (program->arity < compile->arity) program->arity = compile->arity;
@@ -959,14 +929,9 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     bool lowered = ta_inventory_closures(&compilation, program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
-    ta_library_causes causes = {asked, UINT32_MAX};
-    if (!lowered) return ta_library_refusal(&compilation, program, &causes);
-    if ((program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) ||
-        !ta_reserve_sources(&compilation, program, compilation.source_count + 1))
+    if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||
+            !ta_build_iterable_driver(program) || !ta_build_coercion_driver(&compilation, program))))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    causes.visitor_source = compilation.source_count;
-    if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program)))
-        return ta_library_refusal(&compilation, program, &causes);
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {
@@ -1008,7 +973,6 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         .coercions = program->coercions,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
-        .array_visitor = program->array_visitor, .wide_visitor = program->array_visitor && program->extended_visitors,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,

@@ -1358,7 +1358,7 @@ bool ta_array_method(ta_tinyscript_executor *state, const ta_array_call *call)
         case TA_NATIVE_PROTO_ARRAY_SORT: return ta_list_sort(state, receiver, ta_argument(args, 0));
         case TA_NATIVE_PROTO_ARRAY_TOSORTED: return ta_list_to_sorted(state, receiver, ta_argument(args, 0));
         case TA_NATIVE_PROTO_ARRAY_CONCAT: return ta_list_concat(state, receiver, args);
-        /* Only the wider visitor runs these: a program that never names them links none. */
+        /* Only builtins/array.ts (arrWide) runs these: the native call routes every one there. */
         case TA_NATIVE_PROTO_ARRAY_FLATMAP: case TA_NATIVE_PROTO_ARRAY_TOLOCALESTRING:
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         default: return ta_array_search(state, call);
@@ -1425,9 +1425,9 @@ bool ta_from_makes_array(ta_binary64 constructor)
         (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible));
 }
 
-/* Whether a member of the wider visitor runs there (d-native-reentry: its callbacks need guest
- * frames), and its visitor arguments. sort and toSorted run there with a callable comparator;
- * flatMap and toLocaleString always. The natives answer the rest. */
+/* Whether a member whose arguments may convert in guest code runs in bytecode (builtins/array.ts,
+ * arrWide), and its arguments there: flatMap and toLocaleString always, the rest when an argument is
+ * an object or a Symbol. The natives answer the rest. */
 bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), receiver = call->frame[0];
@@ -1854,9 +1854,10 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
             if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
                 return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
-        /* The prototype methods the built-ins call as the realm's, never as the program's. */
+        /* The prototype methods and constructors the built-ins call as the realm's, never as the program's. */
         static const struct { const char *path; uint16_t id; } methods[] = {
             {"Object.prototype.toString", TA_NATIVE_TOSTRING}, {"Object.prototype.isPrototypeOf", TA_NATIVE_ISPROTOTYPEOF},
+            {"RegExp", TA_NATIVE_GLOBAL_REGEXP}, {"Number", TA_NATIVE_GLOBAL_NUMBER},
         };
         for (size_t i = 0; i < sizeof methods / sizeof methods[0]; ++i)
             if (ta_equals_ascii(path.units, ta_text(methods[i].path))) return ta_push_slot(state, ta_pack_value(TA_NATIVE, methods[i].id));

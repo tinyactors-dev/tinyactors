@@ -253,7 +253,7 @@ function arrArg(list: unknown[], index: number): unknown {
 // Array.prototype's element methods over a receiver whose steps run guest code (a Proxy, a getter, an
 // element's ToString of the program's), each in its specification's order. mode: 0 reverse,
 // 1 toReversed, 2 with, 3 toSpliced, 4 copyWithin, 5 fill, 6 unshift, 7 shift, 8 push, 9 includes,
-// 10 indexOf, 11 lastIndexOf, 12 join, 14 toString; args holds the call's arguments.
+// 10 indexOf, 11 lastIndexOf, 12 join, 14 toString, 15 at; args holds the call's arguments.
 export function arrElements(method: unknown, receiver: unknown, args: unknown): unknown {
     const mode = method as number;
     const object = receiver as any;
@@ -264,6 +264,11 @@ export function arrElements(method: unknown, receiver: unknown, args: unknown): 
         return invokeCallback(object, typeof join === "function" ? join : arr_native("Object.prototype.toString"));
     }
     const length = arrToLength(object.length);
+    if (mode === 15) { // at
+        const relative = arrInteger(arrArg(list, 0));
+        const actual = relative >= 0 ? relative : length + relative;
+        return actual >= length || actual < 0 ? undefined : object[actual];
+    }
     if (mode === 0) {
         const middle = (length - (length % 2)) / 2;
         for (let lower = 0; lower !== middle; lower++) {
@@ -688,4 +693,231 @@ export function arrSort(method: unknown, receiver: unknown, compare: unknown, si
         } else delete object[j];
     }
     return object;
+}
+
+// The natives whose arguments convert in guest code (ToPrimitive of an object can call a guest
+// valueOf, a Symbol's ToString throws), and the Array, %TypedArray% and RegExp members that call
+// back: mode names the member (spec/tinyscript.xml's array-visitors, in order; ta_visitor_modes),
+// and list, callback and option are ta_visitor_route's (src/builtin-array.c).
+export function arrWide(mode: unknown, list: unknown, callback: unknown, option: unknown): unknown {
+    const m = mode as number;
+    // The String members (modes 18 to 57) share RequireObjectCoercible(this).
+    if (m >= 18 && m <= 57 && (list === null || list === undefined)) type_error("String.prototype method called on null or undefined");
+    if (m <= 17) return arrWideList(m, list as any, callback as any, option as any);
+    if (m <= 43) return arrWideText(m, list as any, callback as any, option as any);
+    if (m <= 49) return arrWideProtocol(m, list as any, callback as any, option as any);
+    return arrWideConvert(m, list as any, callback as any, option as any);
+}
+
+// ToNumber(value) of an argument that may be undefined: undefined stays.
+function arrWideOptional(value: any): any {
+    return value === undefined ? undefined : +value;
+}
+
+// IsRegExp(value) of includes', startsWith' and endsWith's search string: a TypeError.
+function arrWideNoRegExp(value: any): void {
+    if (rxIsRegExp(value)) type_error("The search string must not be a regular expression");
+}
+
+// replaceAll's and matchAll's IsRegExp(value): its flags hold "g".
+function arrWideGlobal(value: any): void {
+    if (!rxIsRegExp(value)) return;
+    const flags = value.flags;
+    if (flags === null || flags === undefined || !`${flags}`.includes("g")) type_error("A global RegExp is required");
+}
+
+// A member of the value's (Symbol.replace, ...), called with the given arguments; undefined when
+// the value is null or undefined or has none.
+function arrWideDelegate(value: any, key: unknown, text: any, argument: any, pass: boolean): any {
+    if (value === null || value === undefined) return undefined;
+    const method = value[key as symbol];
+    if (method === undefined || method === null) return undefined;
+    requireCallable(method);
+    return [pass ? invokeCallback(value, method, text, argument) : invokeCallback(value, method, text)];
+}
+
+// Each item converted with ToNumber, in order, then the native over the numbers.
+function arrWideNumbers(native: unknown, list: any): unknown {
+    const numbers: any = [];
+    for (let i = 0; i < list.length; i++) numbers[i] = +list[i];
+    return invokeCallback(undefined, arr_native("Reflect.apply"), native, undefined, numbers);
+}
+
+// flatMap, toLocaleString, %TypedArray%.prototype.toLocaleString, Math.max, min and hypot, and the
+// String members that read one position.
+function arrWideList(m: number, list: any, callback: any, option: any): unknown {
+    if (m === 12) { // flatMap
+        const length = arrToLength(list.length);
+        requireCallable(callback);
+        const result = arrSpeciesCreate(list, 0);
+        arrFlatten(result, list, length, 0, 1, callback, option);
+        return result;
+    }
+    if (m === 13 || m === 14) { // toLocaleString: locales and options, the typed array's length read once.
+        const length = m === 13 ? arrToLength(list.length) : option as number;
+        const locales = m === 13 ? callback : callback[0], options = m === 13 ? option : callback[1];
+        let text = "";
+        for (let at = 0; at < length; at++) {
+            if (at > 0) text += ",";
+            const item = list[at];
+            if (item !== undefined && item !== null) text += `${invokeCallback(item, item.toLocaleString, locales, options)}`;
+        }
+        return text;
+    }
+    if (m === 15) return arrWideNumbers(arr_native("Math.max"), list);
+    if (m === 16) return arrWideNumbers(arr_native("Math.min"), list);
+    return arrWideNumbers(arr_native("Math.hypot"), list);
+}
+
+// The String members whose receiver and arguments convert with ToString or ToNumber.
+function arrWideText(m: number, list: any, callback: any, option: any): unknown {
+    if (m === 26 || m === 27 || m === 28) { // includes, startsWith, endsWith
+        const text = `${list}`;
+        arrWideNoRegExp(callback);
+        const search = `${callback}`, position = arrWideOptional(option);
+        if (m === 26) return text.includes(search, position);
+        return m === 27 ? text.startsWith(search, position) : text.endsWith(search, position);
+    }
+    if (m === 35 || m === 36) { // padStart, padEnd
+        const text = `${list}`, width = +callback;
+        if (!(width >= text.length + 1)) return text;
+        if (typeof option === "symbol") type_error("Cannot convert a Symbol to a string");
+        const filler = option === undefined ? undefined : `${option}`;
+        return m === 35 ? text.padStart(width, filler) : text.padEnd(width, filler);
+    }
+    if (m === 39 || m === 40) { // toLocaleLowerCase, toLocaleUpperCase
+        const text = `${list}`;
+        return invokeCallback(text, m === 39 ? text.toLocaleLowerCase : text.toLocaleUpperCase, callback);
+    }
+    if (m === 41) { // localeCompare(that, locales, options): the last two as one array.
+        const text = `${list}`;
+        return invokeCallback(text, text.localeCompare, `${callback}`, option[0], option[1]);
+    }
+    if (m === 43) { // concat: the arguments as one array.
+        let out = `${list}`;
+        for (let i = 0; i < callback.length; i++) out += `${callback[i]}`;
+        return out;
+    }
+    const text = `${list}`;
+    if (m === 18) return text.charCodeAt(+callback);
+    if (m === 19) return text.charAt(+callback);
+    if (m === 20) return text.at(+callback);
+    if (m === 21) return text.codePointAt(+callback);
+    if (m === 22) return text.slice(+callback, arrWideOptional(option));
+    if (m === 23) return text.substring(+callback, arrWideOptional(option));
+    if (m === 24) return text.indexOf(`${callback}`, +option);
+    if (m === 25) return text.lastIndexOf(`${callback}`, +option);
+    if (m === 29) return text.trim();
+    if (m === 30) return text.trimStart();
+    if (m === 31) return text.trimEnd();
+    if (m === 32) return text.isWellFormed();
+    if (m === 33) return text.toWellFormed();
+    if (m === 34) return text.repeat(+callback);
+    if (m === 37) return text.toLowerCase();
+    if (m === 38) return text.toUpperCase();
+    return text.normalize(callback === undefined ? undefined : `${callback}`); // 42
+}
+
+// replace, replaceAll, match, matchAll, search and split: the argument's own protocol method when
+// it has one, else the string's.
+function arrWideProtocol(m: number, list: any, callback: any, option: any): unknown {
+    if (m === 45 || m === 47) arrWideGlobal(callback);
+    const key = m <= 45 ? Symbol.replace : m === 46 ? Symbol.match : m === 47 ? Symbol.matchAll : m === 48 ? Symbol.search : Symbol.split;
+    const delegated = arrWideDelegate(callback, key, list, option, m <= 45 || m === 49);
+    if (delegated !== undefined) return delegated[0];
+    const text = `${list}`;
+    if (m >= 46 && m <= 48) {
+        const made = invokeCallback(undefined, arr_native("Reflect.construct"), arr_native("RegExp"), m === 47 ? [callback, "g"] : [callback]) as any;
+        return invokeCallback(made, made[key], text);
+    }
+    if (m === 49) {
+        const limit = arrWideOptional(option);
+        return text.split(callback === undefined ? undefined : `${callback}`, limit);
+    }
+    const search = `${callback}`;
+    if (typeof option !== "function") return m === 44 ? text.replace(search, `${option}`) : text.replaceAll(search, `${option}`);
+    if (m === 44) {
+        const found = text.indexOf(search);
+        if (found < 0) return text;
+        return text.slice(0, found) + `${invokeCallback(undefined, option, search, found, text)}` + text.slice(found + search.length);
+    }
+    const width = search.length;
+    let replaced = "";
+    let end = 0;
+    let found = text.indexOf(search);
+    while (found >= 0) {
+        replaced += text.slice(end, found) + `${invokeCallback(undefined, option, search, found, text)}`;
+        end = found + width;
+        const next = found + (width > 0 ? width : 1);
+        found = next <= text.length ? text.indexOf(search, next) : -1;
+    }
+    return replaced + text.slice(end);
+}
+
+// Number(value) (ToPrimitive with hint number, 7.1.1).
+function arrWideNumber(list: any): unknown {
+    let value = list;
+    const exotic = list[Symbol.toPrimitive];
+    if (exotic !== undefined && exotic !== null) {
+        requireCallable(exotic);
+        value = invokeCallback(list, exotic, "number");
+        if ((typeof value === "object" && value !== null) || typeof value === "function") type_error("Cannot convert object to primitive value");
+        return invokeCallback(undefined, arr_native("Number"), value);
+    }
+    const valueOf = list.valueOf;
+    if (typeof valueOf === "function") {
+        const result = invokeCallback(list, valueOf);
+        if ((typeof result !== "object" || result === null) && typeof result !== "function") return invokeCallback(undefined, arr_native("Number"), result);
+    }
+    const toString = list.toString;
+    if (typeof toString === "function") {
+        const result = invokeCallback(list, toString);
+        if ((typeof result !== "object" || result === null) && typeof result !== "function") return invokeCallback(undefined, arr_native("Number"), result);
+    }
+    return type_error("Cannot convert object to primitive value");
+}
+
+// String(value), Number(value), Number.prototype's toFixed, toPrecision and toExponential,
+// String.fromCharCode, fromCodePoint and raw, RegExp.prototype's @@match and @@replace, and
+// Array.prototype's indexOf and lastIndexOf.
+function arrWideConvert(m: number, list: any, callback: any, option: any): unknown {
+    if (m === 50) return `${list}`;
+    if (m === 51) return arrWideNumber(list);
+    if (m === 52) { const digits = +callback; return (+list).toFixed(digits); }
+    if (m === 53) { const digits = +callback; return (+list).toPrecision(digits); }
+    if (m === 54) { const digits = +callback; return (+list).toExponential(digits); }
+    if (m === 55 || m === 56) {
+        const native = arr_native(m === 55 ? "String.fromCharCode" : "String.fromCodePoint");
+        let out = "";
+        for (let i = 0; i < list.length; i++) out += invokeCallback(undefined, native, +list[i]);
+        return out;
+    }
+    if (m === 57) { // raw: the template, and the substitutions as one array.
+        const raw = list.raw;
+        if (raw === null || raw === undefined) type_error("String.raw: the template has no raw strings");
+        const count = arrToLength(raw.length);
+        let out = "";
+        for (let i = 0; i < count; i++) {
+            out += `${raw[i]}`;
+            if (i + 1 < count && i < callback.length) out += `${callback[i]}`;
+        }
+        return out;
+    }
+    if (m === 58) return rxMatch(list, callback);
+    if (m === 59) return rxReplace(list, callback, option);
+    // indexOf (60) and lastIndexOf (61): fromIndex as the rest of the arguments.
+    const length = arrToLength(list.length);
+    if (length === 0) return -1;
+    let k = option.length > 0 ? +option[0] : m === 60 ? 0 : length - 1;
+    k = k !== k ? 0 : (k === 1 / 0 || k === -1 / 0 ? k : k - k % 1);
+    if (m === 60) {
+        if (k >= length) return -1;
+        if (k < 0) { k = length + k; if (k < 0) k = 0; }
+        for (; k < length; k++) if (k in list && list[k] === callback) return k;
+        return -1;
+    }
+    if (k === -1 / 0) return -1;
+    if (k >= 0) { if (k > length - 1) k = length - 1; } else k = length + k;
+    for (; k >= 0; k--) if (k in list && list[k] === callback) return k;
+    return -1;
 }

@@ -25,14 +25,12 @@
           </xs:extension></xs:simpleContent></xs:complexType></xs:element>
         </xs:sequence><xs:attribute name="catalog" use="required"/></xs:complexType></xs:element>
         <xs:element name="array-visitors"><xs:complexType><xs:sequence>
-          <xs:element name="species" type="xs:string"/>
           <xs:element name="method" maxOccurs="unbounded"><xs:complexType><xs:sequence>
             <xs:element name="initial" type="xs:string" minOccurs="0"/>
             <xs:element name="visit" type="xs:string" minOccurs="0"/>
             <xs:element name="finish" type="xs:string" minOccurs="0"/>
-            <xs:element name="body" type="xs:string" minOccurs="0"/><xs:element name="helpers" type="xs:string" minOccurs="0"/>
           </xs:sequence><xs:attribute name="name" use="required"/><xs:attribute name="result" use="required"/>
-          <xs:attribute name="holes" fixed="visit"/><xs:attribute name="reverse" type="xs:boolean"/><xs:attribute name="direct" type="xs:boolean"/><xs:attribute name="lowered" type="xs:boolean"/><xs:attribute name="native"/><xs:attribute name="path"/></xs:complexType></xs:element>
+          <xs:attribute name="holes" fixed="visit"/><xs:attribute name="reverse" type="xs:boolean"/><xs:attribute name="direct" type="xs:boolean"/><xs:attribute name="native"/><xs:attribute name="path"/></xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="number-members"><xs:complexType><xs:sequence>
           <xs:element name="constant" maxOccurs="unbounded"><xs:complexType><xs:attribute name="name" use="required"/><xs:attribute name="bits" use="required"/></xs:complexType></xs:element>

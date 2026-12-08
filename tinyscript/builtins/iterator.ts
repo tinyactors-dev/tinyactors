@@ -674,3 +674,9 @@ export function iterCollect(iterable: unknown, mode: unknown, receiver: unknown,
     if (mode === 0) return invokeCallback(receiver, callee, list);
     return invokeCallback(undefined, arr_native("Reflect.construct"), callee, [list], receiver);
 }
+
+// %IteratorPrototype%'s constructor (constructor true) and @@toStringTag setters on a Proxy
+// (27.1.4.1.2, 27.1.4.14.2): SetterThatIgnoresPrototypeProperties, its traps called from this frame.
+export function iterSetIgnoring(self: unknown, constructor: unknown, value: unknown): unknown {
+    return objSetIgnoringPrototype(self, constructor === true ? "constructor" : Symbol.toStringTag, value);
+}

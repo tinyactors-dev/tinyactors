@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <group name="compiler">
   <test function="runtime_compiler"/>
-  <test function="library_image"/>
-  <test function="library_stub"/>
+  <test function="computed_members"/>
   <test function="small_compile_workspace"/>
   <test function="small_image_module"/>
   <test function="lowering_workspace"/>

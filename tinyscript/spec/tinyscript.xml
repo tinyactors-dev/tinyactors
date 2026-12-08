@@ -830,19 +830,6 @@
     <member area="web" path="TextDecoder.decode" status="partial" prototype-length="0" evidence="tests/encoding.js">The input's bytes decoded, after those a call with {stream: true} left; the decoder's state carries across a stream, and the end of a call without stream flushes it. The input is a Uint8Array or undefined; another buffer is refused, since there is no ArrayBuffer, DataView or other typed array yet.</member><member area="web" path="URL.URL" status="partial" evidence="tests/url.js">new URL(url, base): the URL parsed against the base parsed first, each converted to a string; a TypeError for either that does not parse, or a call without new. A host that needs IDNA is refused as unsupported.</member><member area="web" path="URL.parse_static" static-length="1" status="partial" evidence="tests/url.js">URL.parse(url, base): a new URL, or null when url or base does not parse. A host that needs IDNA is refused as unsupported.</member><member area="web" path="URL.canParse_static" static-length="1" status="partial" evidence="tests/url.js">URL.canParse(url, base): whether url parses against base. A host that needs IDNA is refused as unsupported.</member><member area="web" path="URL.toString" prototype-length="0" status="implemented" evidence="tests/url.js">The URL's serialization, as href.</member><member area="web" path="URL.toJSON" prototype-length="0" status="implemented" evidence="tests/url.js">The URL's serialization, as href.</member><member area="web" path="URL.href" getter-name="get href" setter-name="set href" status="implemented" evidence="tests/url.js">The serialization; setting it parses the value as a new URL, a TypeError when it does not parse.</member><member area="web" path="URL.origin" getter-name="get origin" status="implemented" evidence="tests/url.js">scheme://host[:port] for http, https, ws, wss and ftp, the origin of the URL a blob URL names when it is http or https, and "null" for any other.</member><member area="web" path="URL.protocol" getter-name="get protocol" setter-name="set protocol" status="implemented" evidence="tests/url.js">The scheme and a colon; setting it runs the parser from the scheme start state, which keeps a special scheme special and a non-special one non-special.</member><member area="web" path="URL.username" getter-name="get username" setter-name="set username" status="implemented" evidence="tests/url.js">The username; setting it percent-encodes the value with the userinfo set, unless the URL has no host, the empty host or the file scheme.</member><member area="web" path="URL.password" getter-name="get password" setter-name="set password" status="implemented" evidence="tests/url.js">The password; set as the username is.</member><member area="web" path="URL.host" getter-name="get host" setter-name="set host" status="implemented" evidence="tests/url.js">The host and the port; setting it runs the parser from the host state, unless the URL has an opaque path.</member><member area="web" path="URL.hostname" getter-name="get hostname" setter-name="set hostname" status="implemented" evidence="tests/url.js">The host; setting it runs the parser from the hostname state, unless the URL has an opaque path.</member><member area="web" path="URL.port" getter-name="get port" setter-name="set port" status="implemented" evidence="tests/url.js">The port, empty for none; setting it runs the parser from the port state, or clears it for the empty string.</member><member area="web" path="URL.pathname" getter-name="get pathname" setter-name="set pathname" status="implemented" evidence="tests/url.js">The path; setting it runs the parser from the path start state, unless the URL has an opaque path.</member><member area="web" path="URL.search" getter-name="get search" setter-name="set search" status="implemented" evidence="tests/url.js">The query after a ?, empty for none or an empty one; setting it runs the parser from the query state, and the searchParams see it.</member><member area="web" path="URL.searchParams" getter-name="get searchParams" status="implemented" evidence="tests/url.js">The URLSearchParams of the URL, the same object every time, made at its first read; it reads and writes the URL's query.</member><member area="web" path="URL.hash" getter-name="get hash" setter-name="set hash" status="implemented" evidence="tests/url.js">The fragment after a #, empty for none or an empty one; setting it runs the parser from the fragment state.</member><member area="web" path="URLSearchParams.URLSearchParams" status="partial" evidence="tests/url.js">new URLSearchParams(init): from a string (a leading ? dropped) parsed as application/x-www-form-urlencoded, an array of [name, value] arrays (a TypeError for a pair of another length), another URLSearchParams, or a record's own enumerable string keys, in C; from any other iterable, its pairs listed in bytecode first (builtins/iterator.ts, iterCollect). A pair that is an iterable other than an array, and a record with an accessor, are refused as unsupported.</member><member area="web" path="URLSearchParams.append" prototype-length="2" status="implemented" evidence="tests/url.js">Adds a name and a value at the end.</member><member area="web" path="URLSearchParams.delete" prototype-length="1" status="implemented" evidence="tests/url.js">Removes every pair of the name, or of the name and the value when one is given.</member><member area="web" path="URLSearchParams.get" prototype-length="1" status="implemented" evidence="tests/url.js">The first value of the name, or null.</member><member area="web" path="URLSearchParams.getAll" prototype-length="1" status="implemented" evidence="tests/url.js">Every value of the name, in order, as a new array.</member><member area="web" path="URLSearchParams.has" prototype-length="1" status="implemented" evidence="tests/url.js">Whether a pair of the name, and of the value when one is given, exists.</member><member area="web" path="URLSearchParams.set" prototype-length="2" status="implemented" evidence="tests/url.js">The first pair of the name takes the value and the others are removed, or the pair is added.</member><member area="web" path="URLSearchParams.sort" prototype-length="0" status="implemented" evidence="tests/url.js">The pairs sorted by name in code-unit order, stable.</member><member area="web" path="URLSearchParams.toString" prototype-length="0" status="implemented" evidence="tests/url.js">The pairs serialized as application/x-www-form-urlencoded.</member><member area="web" path="URLSearchParams.forEach" prototype-length="1" status="implemented" evidence="tests/url.js">Calls the callback with each value, its name and the URLSearchParams, the list read again at each index so pairs added or removed during the loop count; in bytecode (builtins/web.ts).</member><member area="web" path="URLSearchParams.entries" prototype-length="0" status="implemented" evidence="tests/url.js">A new URLSearchParams Iterator of [name, value] pairs, in the list's order. It reads the list as it is at each step, as WebIDL's pair iterator does; @@iterator is the same function.</member><member area="web" path="URLSearchParams.keys" prototype-length="0" status="implemented" evidence="tests/url.js">A new URLSearchParams Iterator of the names, in the list's order. It reads the list as it is at each step, as WebIDL's pair iterator does.</member><member area="web" path="URLSearchParams.values" prototype-length="0" status="implemented" evidence="tests/url.js">A new URLSearchParams Iterator of the values, in the list's order. It reads the list as it is at each step, as WebIDL's pair iterator does.</member><member area="web" path="URLSearchParams.size" getter-name="get size" status="implemented" evidence="tests/url.js">The number of pairs.</member><member area="web" path="Headers.Headers" status="partial" evidence="tests/headers.js">new Headers(init): empty, a copy of another Headers, an array of [name, value] arrays (a TypeError for a pair of another length), or a record's own enumerable string keys. Names are validated as tokens and kept in lower case, values normalized (leading and trailing HTTP whitespace removed) and validated as ByteStrings without NUL, CR or LF. A pair that is an iterable other than an array, a record with an accessor, and any other iterable init are refused as unsupported.</member><member area="web" path="Headers.append" prototype-length="2" status="implemented" evidence="tests/headers.js">Adds a name and a value at the end of the header list.</member><member area="web" path="Headers.delete" prototype-length="1" status="implemented" evidence="tests/headers.js">Removes every header of the name.</member><member area="web" path="Headers.get" prototype-length="1" status="implemented" evidence="tests/headers.js">The values of the name joined by a comma and a space, or null.</member><member area="web" path="Headers.getSetCookie" prototype-length="0" status="implemented" evidence="tests/headers.js">Every Set-Cookie value, in order, as a new array.</member><member area="web" path="Headers.has" prototype-length="1" status="implemented" evidence="tests/headers.js">Whether a header of the name exists.</member><member area="web" path="Headers.set" prototype-length="2" status="implemented" evidence="tests/headers.js">The first header of the name takes the value and the others are removed, or the header is added.</member><member area="web" path="Headers.entries" prototype-length="0" status="implemented" evidence="tests/headers.js">A new Headers Iterator of [name, value] pairs, in the "sort and combine" order: names sorted, each once with its values joined by ", ", but a pair for each Set-Cookie value. It reads the list as it is at each step, as WebIDL's pair iterator does; @@iterator is the same function.</member><member area="web" path="Headers.forEach" prototype-length="1" status="implemented" evidence="tests/headers.js">Calls the callback with this the second argument and (value, name, headers) for each pair of the sorted and combined headers, read again at each step, so a header the callback appends is visited when it sorts after the current one; in bytecode (builtins/web.ts), as URLSearchParams.prototype.forEach.</member><member area="web" path="Headers.keys" prototype-length="0" status="implemented" evidence="tests/headers.js">A new Headers Iterator of the names, in the "sort and combine" order: names sorted, each once with its values joined by ", ", but a pair for each Set-Cookie value. It reads the list as it is at each step, as WebIDL's pair iterator does.</member><member area="web" path="Headers.values" prototype-length="0" status="implemented" evidence="tests/headers.js">A new Headers Iterator of the values, in the "sort and combine" order: names sorted, each once with its values joined by ", ", but a pair for each Set-Cookie value. It reads the list as it is at each step, as WebIDL's pair iterator does.</member><member area="web" path="AbortController.AbortController" status="implemented" evidence="tests/abort.js">new AbortController(): a controller and its signal, not aborted; a TypeError without new.</member><member area="web" path="AbortController.signal" getter-name="get signal" status="implemented" evidence="tests/abort.js">The controller's signal, the same object every time.</member><member area="web" path="AbortController.abort" prototype-length="0" status="implemented" evidence="tests/events.js">Aborts the signal with the reason, or an AbortError DOMException for none, and dispatches a trusted abort event at it; nothing once it is aborted.</member><member area="web" path="AbortSignal.aborted" getter-name="get aborted" status="implemented" evidence="tests/abort.js">Whether the signal is aborted.</member><member area="web" path="AbortSignal.reason" getter-name="get reason" status="implemented" evidence="tests/abort.js">The abort reason, undefined while it is not aborted.</member><member area="web" path="AbortSignal.throwIfAborted" prototype-length="0" status="implemented" evidence="tests/abort.js">Throws the abort reason once the signal is aborted.</member><member area="web" path="AbortSignal.abort_event" getter-name="get onabort" setter-name="set onabort" status="implemented" evidence="tests/events.js">The onabort event handler: a listener for abort added where it was first set, called with the event; null when none is set. Setting a value that is not an object removes it.</member><member area="web" path="AbortSignal.abort_static" static-length="0" status="implemented" evidence="tests/abort.js">A new signal aborted with the reason, or an AbortError DOMException for none.</member><member area="web" path="AbortSignal.timeout_static" static-length="1" status="implemented" evidence="tests/abort.js">A new signal aborted, once milliseconds (WebIDL's [EnforceRange] unsigned long long, a TypeError out of its range) passed on the host's clock, with a TimeoutError DOMException, and its abort event dispatched; a timer of host protocol version 2, refused as unsupported under version 1.</member><member area="web" path="AbortSignal.any_static" static-length="1" status="partial" evidence="tests/abort.js">A dependent signal following each AbortSignal of an array: aborted at once with the reason of the first aborted one, else aborted with its sources' first abort, its abort event after theirs. A dependent signal's sources are followed through, as the standard flattens them. An iterable other than an array is refused as unsupported; an element that is no AbortSignal is a TypeError.</member><member area="web" path="Request.Request" status="partial" evidence="tests/fetch.js">new Request(input, init): input a URL string, parsed with no base (a TypeError when it does not parse or holds credentials), or a Request, whose fields are copied and whose body moves; init's method (a token, not CONNECT, TRACE or TRACK, normalized), headers, body (a string, a URLSearchParams, a BufferSource, its bytes copied, or another primitive; a TypeError with GET or HEAD), mode, credentials, cache, redirect, referrerPolicy, integrity, keepalive, signal and window. A referrer other than "" or "about:client", a body of another kind and an init member that is an accessor are refused as unsupported. A signal given is followed by a dependent signal of the Request's own.</member><member area="web" path="Request.method" getter-name="get method" status="implemented" evidence="tests/fetch.js">The method.</member><member area="web" path="Request.url" getter-name="get url" status="implemented" evidence="tests/fetch.js">The URL's serialization.</member><member area="web" path="Request.headers" getter-name="get headers" status="implemented" evidence="tests/fetch.js">Its Headers; the guards are not built.</member><member area="web" path="Request.destination" getter-name="get destination" status="implemented" evidence="tests/fetch.js">Always "".</member><member area="web" path="Request.referrer" getter-name="get referrer" status="implemented" evidence="tests/fetch.js">"about:client", or "" for no referrer.</member><member area="web" path="Request.referrerPolicy" getter-name="get referrerPolicy" status="implemented" evidence="tests/fetch.js">The referrer policy, "" by default.</member><member area="web" path="Request.mode" getter-name="get mode" status="implemented" evidence="tests/fetch.js">The mode, "cors" by default.</member><member area="web" path="Request.credentials" getter-name="get credentials" status="implemented" evidence="tests/fetch.js">The credentials mode, "same-origin" by default.</member><member area="web" path="Request.cache" getter-name="get cache" status="implemented" evidence="tests/fetch.js">The cache mode, "default" by default.</member><member area="web" path="Request.redirect" getter-name="get redirect" status="implemented" evidence="tests/fetch.js">The redirect mode, "follow" by default.</member><member area="web" path="Request.integrity" getter-name="get integrity" status="implemented" evidence="tests/fetch.js">The integrity metadata, "" by default.</member><member area="web" path="Request.keepalive" getter-name="get keepalive" status="implemented" evidence="tests/fetch.js">Whether keepalive is set.</member><member area="web" path="Request.isReloadNavigation" getter-name="get isReloadNavigation" status="implemented" evidence="tests/fetch.js">Always false.</member><member area="web" path="Request.isHistoryNavigation" getter-name="get isHistoryNavigation" status="implemented" evidence="tests/fetch.js">Always false.</member><member area="web" path="Request.signal" getter-name="get signal" status="implemented" evidence="tests/fetch.js">Its AbortSignal: a dependent signal of its own, following the one init or the input Request gave, if any; a clone's follows the original's.</member><member area="web" path="Request.duplex" getter-name="get duplex" status="implemented" evidence="tests/fetch.js">Always "half".</member><member area="web" path="Request.clone" prototype-length="0" status="implemented" evidence="tests/fetch.js">A copy with its own Headers; a TypeError once the body is used.</member><member area="web" path="Request.body" getter-name="get body" status="partial" evidence="tests/fetch.js">null for no body; a body as a ReadableStream is refused as unsupported: streams are not built.</member><member area="web" path="Request.bodyUsed" getter-name="get bodyUsed" status="implemented" evidence="tests/fetch.js">Whether the body was read (text, json) or moved to another Request.</member><member area="web" path="Request.arrayBuffer" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of a new ArrayBuffer of the body's bytes (a string's UTF-8; none for no body), rejected with a TypeError once the body is used.</member><member area="web" path="Request.blob" prototype-length="0" status="planned">Refused as unsupported: Blob is not built.</member><member area="web" path="Request.bytes" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of a new Uint8Array of the body's bytes (a string's UTF-8; none for no body), rejected with a TypeError once the body is used.</member><member area="web" path="Request.formData" prototype-length="0" status="planned">Refused as unsupported: FormData is not built.</member><member area="web" path="Request.json" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of the body's text parsed as JSON, rejected with its SyntaxError, or with a TypeError once the body is used.</member><member area="web" path="Request.text" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of the body's text ("" for none), rejected with a TypeError once the body is used.</member><member area="web" path="Response.Response" status="partial" evidence="tests/fetch.js">new Response(body, init): a body that is a string, a URLSearchParams, a BufferSource (its bytes copied, no Content-Type) or another primitive (a TypeError with a null body status), with init's status (200 to 599, else a RangeError), statusText (a reason phrase) and headers. A body of another kind and an init member that is an accessor are refused as unsupported.</member><member area="web" path="Response.error_static" static-length="0" status="implemented" evidence="tests/fetch.js">A network error: type "error", status 0, no body.</member><member area="web" path="Response.redirect_static" static-length="1" status="implemented" evidence="tests/fetch.js">A redirect to the URL (parsed with no base) with Location set, status 302 or the one given (301, 302, 303, 307 or 308, else a RangeError).</member><member area="web" path="Response.json_static" static-length="1" status="partial" evidence="tests/fetch.js">A Response of the data as JSON, Content-Type application/json; a value whose JSON needs guest code (a toJSON, an accessor) is refused as unsupported.</member><member area="web" path="Response.type" getter-name="get type" status="implemented" evidence="tests/fetch.js">"default", or "error" for Response.error().</member><member area="web" path="Response.url" getter-name="get url" status="implemented" evidence="tests/fetch.js">Always "": no Response here comes from a fetch.</member><member area="web" path="Response.redirected" getter-name="get redirected" status="implemented" evidence="tests/fetch.js">Always false.</member><member area="web" path="Response.status" getter-name="get status" status="implemented" evidence="tests/fetch.js">The status.</member><member area="web" path="Response.ok" getter-name="get ok" status="implemented" evidence="tests/fetch.js">Whether the status is from 200 to 299.</member><member area="web" path="Response.statusText" getter-name="get statusText" status="implemented" evidence="tests/fetch.js">The status text.</member><member area="web" path="Response.headers" getter-name="get headers" status="implemented" evidence="tests/fetch.js">Its Headers; the guards are not built.</member><member area="web" path="Response.clone" prototype-length="0" status="implemented" evidence="tests/fetch.js">A copy with its own Headers; a TypeError once the body is used.</member><member area="web" path="Response.body" getter-name="get body" status="partial" evidence="tests/fetch.js">null for no body; a body as a ReadableStream is refused as unsupported: streams are not built.</member><member area="web" path="Response.bodyUsed" getter-name="get bodyUsed" status="implemented" evidence="tests/fetch.js">Whether the body was read (text, json) or moved to another Request.</member><member area="web" path="Response.arrayBuffer" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of a new ArrayBuffer of the body's bytes (a string's UTF-8; none for no body), rejected with a TypeError once the body is used.</member><member area="web" path="Response.blob" prototype-length="0" status="planned">Refused as unsupported: Blob is not built.</member><member area="web" path="Response.bytes" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of a new Uint8Array of the body's bytes (a string's UTF-8; none for no body), rejected with a TypeError once the body is used.</member><member area="web" path="Response.formData" prototype-length="0" status="planned">Refused as unsupported: FormData is not built.</member><member area="web" path="Response.json" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of the body's text parsed as JSON, rejected with its SyntaxError, or with a TypeError once the body is used.</member><member area="web" path="Response.text" prototype-length="0" status="implemented" evidence="tests/fetch.js">A promise of the body's text ("" for none), rejected with a TypeError once the body is used.</member><member area="web" path="EventTarget.EventTarget" status="implemented" evidence="tests/events.js">new EventTarget(): a target with no listeners, a subclass's instance through super(); a TypeError without new.</member><member area="web" path="EventTarget.addEventListener" prototype-length="2" status="implemented" evidence="tests/events.js">Adds a listener (a function, or an object whose handleEvent is called) for the type with the options capture, once, passive and signal, or a boolean capture; nothing for a null callback, a duplicate of type, callback and capture, or an aborted signal. An option that is an accessor is refused.</member><member area="web" path="EventTarget.removeEventListener" prototype-length="2" status="implemented" evidence="tests/events.js">Removes the listener of the type, callback and capture; a listener removed during a dispatch is not called.</member><member area="web" path="EventTarget.dispatchEvent" prototype-length="1" status="partial" evidence="tests/events.js">Dispatches the event at the target on the events driver: its capture listeners, then the others, in the order added, each a guest call with the target as this, until stopImmediatePropagation; returns false when a listener cancelled it. A target has no parent, so the event is at the target only. An InvalidStateError DOMException for an event being dispatched or not initialized. An exception a listener throws does not stop the dispatch: with no host to report it to, the first is thrown by dispatchEvent once every listener ran.</member><member area="web" path="EventTarget.when" status="planned">Not on the prototype: it returns an Observable, which is not built.</member><member area="web" path="Event.Event" status="implemented" evidence="tests/events.js">new Event(type, {bubbles, cancelable, composed}): the type converted to a string, an initialized event not yet dispatched; a TypeError without new or without a type. An option that is an accessor is refused.</member><member area="web" path="Event.bubbles" getter-name="get bubbles" status="implemented" evidence="tests/events.js">Whether the event bubbles, from its init.</member><member area="web" path="Event.cancelBubble" getter-name="get cancelBubble" setter-name="set cancelBubble" status="implemented" evidence="tests/events.js">Whether stopPropagation was called; setting true calls it.</member><member area="web" path="Event.cancelable" getter-name="get cancelable" status="implemented" evidence="tests/events.js">Whether the event can be cancelled, from its init.</member><member area="web" path="Event.composed" getter-name="get composed" status="implemented" evidence="tests/events.js">Whether the event is composed, from its init.</member><member area="web" path="Event.composedPath" prototype-length="0" status="implemented" evidence="tests/events.js">The current target in an array during a dispatch, else an empty array.</member><member area="web" path="Event.currentTarget" getter-name="get currentTarget" status="implemented" evidence="tests/events.js">The target whose listeners run, null outside a dispatch.</member><member area="web" path="Event.defaultPrevented" getter-name="get defaultPrevented" status="implemented" evidence="tests/events.js">Whether a listener cancelled the event.</member><member area="web" path="Event.eventPhase" getter-name="get eventPhase" status="implemented" evidence="tests/events.js">AT_TARGET (2) during a dispatch, else NONE (0); the constants NONE, CAPTURING_PHASE, AT_TARGET and BUBBLING_PHASE are on Event and Event.prototype.</member><member area="web" path="Event.initEvent" prototype-length="1" status="implemented" evidence="tests/events.js">Initializes the event again with the type, bubbles and cancelable, clearing its flags; nothing during a dispatch.</member><member area="web" path="Event.isTrusted" getter-name="get isTrusted" status="partial" evidence="tests/events.js">True for the abort event an AbortSignal dispatches, false for an event the program made. It is a getter on Event.prototype, not an own property of each event.</member><member area="web" path="Event.preventDefault" prototype-length="0" status="implemented" evidence="tests/events.js">Cancels a cancelable event, except in a passive listener.</member><member area="web" path="Event.returnValue" getter-name="get returnValue" setter-name="set returnValue" status="implemented" evidence="tests/events.js">False once the event is cancelled; setting false cancels it.</member><member area="web" path="Event.srcElement" getter-name="get srcElement" status="implemented" evidence="tests/events.js">The target, as target.</member><member area="web" path="Event.stopImmediatePropagation" prototype-length="0" status="implemented" evidence="tests/events.js">Stops the dispatch after the listener that runs.</member><member area="web" path="Event.stopPropagation" prototype-length="0" status="implemented" evidence="tests/events.js">Stops propagation; with no parent targets, the listeners at the target still run.</member><member area="web" path="Event.target" getter-name="get target" status="implemented" evidence="tests/events.js">The target the event was last dispatched at, null before.</member><member area="web" path="Event.timeStamp" getter-name="get timeStamp" status="partial" evidence="tests/events.js">Always 0: the host's clock is an effect, which a constructor cannot wait for.</member><member area="web" path="Event.type" getter-name="get type" status="implemented" evidence="tests/events.js">The type the event was made or initialized with.</member><member area="web" path="MessageChannel.MessageChannel" status="implemented" evidence="tests/message-channel.js">new MessageChannel(): two new ports, each entangled with the other; a TypeError without new.</member><member area="web" path="MessageChannel.port1" getter-name="get port1" status="implemented" evidence="tests/message-channel.js">The channel's first port.</member><member area="web" path="MessageChannel.port2" getter-name="get port2" status="implemented" evidence="tests/message-channel.js">The channel's second port.</member><member area="web" path="MessagePort.postMessage" prototype-length="1" status="partial" evidence="tests/message-channel.js">The message cloned as structuredClone clones it (a DataCloneError for one it cannot clone) and queued for the entangled port: delivered by a promise job once that port is started, as a message event whose data is the clone. Nothing once either port is closed. A transfer list as the second argument is refused as unsupported; an options object's transfer is structuredClone's.</member><member area="web" path="MessagePort.start" prototype-length="0" status="implemented" evidence="tests/message-channel.js">Starts the port: its waiting messages are delivered, in order.</member><member area="web" path="MessagePort.close" prototype-length="0" status="partial" evidence="tests/message-channel.js">Disentangles both ports: neither posts nor receives again. A message queued for delivery before the close is still delivered.</member><member area="web" path="MessagePort.message_event" getter-name="get onmessage" setter-name="set onmessage" status="implemented" evidence="tests/message-channel.js">The onmessage event handler, as AbortSignal's onabort is; setting it starts the port.</member><member area="web" path="MessagePort.messageerror_event" getter-name="get onmessageerror" setter-name="set onmessageerror" status="partial" evidence="tests/message-channel.js">The onmessageerror event handler. It is never called: a message that cannot be cloned is a DataCloneError of postMessage, and a clone is never deserialized.</member><member area="web" path="MessagePort.worker_support" status="excluded">There are no workers.</member><member area="web" path="MessageEvent.MessageEvent" status="implemented" evidence="tests/message-channel.js">new MessageEvent(type, init): an Event with init's data (null by default), origin and lastEventId (converted to strings, "" by default), source (null) and ports (a new array of an array's elements, an empty array by default); a TypeError without new or without a type. An option that is an accessor is refused.</member><member area="web" path="MessageEvent.data" getter-name="get data" status="implemented" evidence="tests/message-channel.js">The message: the clone a port received, or init's data.</member><member area="web" path="MessageEvent.origin" getter-name="get origin" status="implemented" evidence="tests/message-channel.js">init's origin; "" for a port's message.</member><member area="web" path="MessageEvent.lastEventId" getter-name="get lastEventId" status="implemented" evidence="tests/message-channel.js">init's lastEventId; "" for a port's message.</member><member area="web" path="MessageEvent.source" getter-name="get source" status="implemented" evidence="tests/message-channel.js">init's source; null for a port's message.</member><member area="web" path="MessageEvent.ports" getter-name="get ports" status="partial" evidence="tests/message-channel.js">init's ports as an array, the same one each read; empty for a port's message. It is not frozen.</member><member area="web" path="MessageEvent.initMessageEvent" status="planned">Not on the prototype: deprecated, and nothing has asked for it.</member><member area="web" path="Performance.now" status="implemented" static-length="0" evidence="tests/performance.js">performance.now(): the host clock's reading in milliseconds, through the clock effect Date.now raises.</member><member area="web" path="Performance.timeOrigin" status="implemented" evidence="tests/performance.js">performance.timeOrigin: 0, a nonenumerable data property of performance.</member><member area="web" path="setTimeout.supports_parameters_for_callback" status="implemented" evidence="tests/timers.js">The arguments after the timeout are passed to the handler.</member><member area="web" path="setTimeout.code_param_enforces_trusted_types" status="planned">A string of code is refused as unsupported.</member><member area="web" path="setTimeout.worker_support" status="implemented" evidence="tests/timers.js">A global of every realm, as in a worker.</member><member area="web" path="clearTimeout.worker_support" status="implemented" evidence="tests/timers.js">A global of every realm, as in a worker.</member>
   </member-coverage>
   <array-visitors>
-    <species>function makeResult(list:any, length:number):any {
-    if (!defaultSpecies(list)) {
-        let c = list.constructor;
-        if (c !== null &amp;&amp; (typeof c === "object" || typeof c === "function")) {
-            c = c[speciesKey];
-            if (c === null) c = undefined;
-        }
-        if (c !== undefined) return new c(length);
-    }
-    const result = [];
-    result.length = length;
-    return result;
-}</species>
     <method name="forEach" result="void"/>
     <method name="map" result="dynamic"/>
     <method name="filter" result="dynamic"/>
@@ -854,35 +841,11 @@
     <method name="findLastIndex" result="number"/>
     <method name="reduce" result="dynamic"/>
     <method name="reduceRight" result="dynamic"/>
-    <method name="flatMap" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-requireCallable(callback);
-const result = speciesResult(list, 0); let target = 0;
-for (let at = 0; at &lt; extent; at++) {
-  if (!(at in list)) continue;
-  const element = invokeCallback(option, callback, list[at], at, list);
-  if (Array.isArray(element)) {
-    const inner = +element.length; const span = inner &gt; 0 ? (inner &gt;= 9007199254740991 ? 9007199254740991 : inner - inner % 1) : 0;
-    for (let k = 0; k &lt; span; k++) if (k in element) defineResult(result, target++, element[k]);
-  } else defineResult(result, target++, element);
-}
-return result;</body></method>
+    <method name="flatMap" result="dynamic" direct="false"/>
     
     
     
-    <method name="toLocaleString" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-let text = "";
-for (let at = 0; at &lt; extent; at++) {
-  if (at &gt; 0) text += ",";
-  const item = list[at];
-  if (item !== undefined &amp;&amp; item !== null) text += `${invokeCallback(item, item.toLocaleString, callback, option)}`;
-}
-return text;</body></method><method name="typedArrayToLocaleString" path="TypedArray.toLocaleString" native="PROTO_TYPEDARRAY_TOLOCALESTRING" result="dynamic" direct="false"><body>let text = "";
-for (let at = 0; at &lt; option; at++) {
-  if (at &gt; 0) text += ",";
-  const item = list[at];
-  if (item !== undefined &amp;&amp; item !== null) text += `${invokeCallback(item, item.toLocaleString, callback[0], callback[1])}`;
-}
-return text;</body></method>
+    <method name="toLocaleString" result="dynamic" direct="false"/><method name="typedArrayToLocaleString" path="TypedArray.toLocaleString" native="PROTO_TYPEDARRAY_TOLOCALESTRING" result="dynamic" direct="false"/>
     
     
     
@@ -899,299 +862,55 @@ return text;</body></method>
     
     
     
-    <method name="mathMax" path="Math.max" native="STATIC_MATH_MAX" result="dynamic" direct="false"><body>const numbers = [];
-for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
-return Reflect.apply(Math.max, undefined, numbers);</body></method>
-    <method name="mathMin" path="Math.min" native="STATIC_MATH_MIN" result="dynamic" direct="false"><body>const numbers = [];
-for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
-return Reflect.apply(Math.min, undefined, numbers);</body></method>
-    <method name="mathHypot" path="Math.hypot" native="STATIC_MATH_HYPOT" result="dynamic" direct="false"><body>const numbers = [];
-for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
-return Reflect.apply(Math.hypot, undefined, numbers);</body></method>
-    <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>return `${list}`.charCodeAt(+callback);</body></method>
-    <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>return `${list}`.charAt(+callback);</body></method>
-    <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>return `${list}`.at(+callback);</body></method>
-    <method name="stringCodePointAt" path="String.codePointAt" native="STRING_CODE_POINT_AT" result="dynamic" direct="false"><body>return `${list}`.codePointAt(+callback);</body></method>
-    <method name="stringSlice" path="String.slice" native="STRING_SLICE" result="dynamic" direct="false"><body>return `${list}`.slice(+callback, option === undefined ? undefined : +option);</body></method>
-    <method name="stringSubstring" path="String.substring" native="STRING_SUBSTRING" result="dynamic" direct="false"><body>return `${list}`.substring(+callback, option === undefined ? undefined : +option);</body></method>
-    <method name="stringIndexOf" path="String.indexOf" native="STRING_INDEX_OF" result="dynamic" direct="false"><body>return `${list}`.indexOf(`${callback}`, +option);</body></method>
-    <method name="stringLastIndexOf" path="String.lastIndexOf" native="STRING_LAST_INDEX_OF" result="dynamic" direct="false"><body>return `${list}`.lastIndexOf(`${callback}`, +option);</body></method>
-    <method name="stringIncludes" path="String.includes" native="STRING_INCLUDES" result="dynamic" direct="false"><body>list = `${list}`;
-if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
-  const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
-}
-return list.includes(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringStartsWith" path="String.startsWith" native="STRING_STARTS_WITH" result="dynamic" direct="false"><body>list = `${list}`;
-if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
-  const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
-}
-return list.startsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringEndsWith" path="String.endsWith" native="STRING_ENDS_WITH" result="dynamic" direct="false"><body>list = `${list}`;
-if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
-  const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) throw new TypeError("The search string must not be a regular expression");
-}
-return list.endsWith(`${callback}`, option === undefined ? undefined : +option);</body></method>
-    <method name="stringTrim" path="String.trim" native="STRING_TRIM" result="dynamic" direct="false"><body>return `${list}`.trim();</body></method>
-    <method name="stringTrimStart" path="String.trimStart" native="STRING_TRIM_START" result="dynamic" direct="false"><body>return `${list}`.trimStart();</body></method>
-    <method name="stringTrimEnd" path="String.trimEnd" native="STRING_TRIM_END" result="dynamic" direct="false"><body>return `${list}`.trimEnd();</body></method>
-    <method name="stringIsWellFormed" path="String.isWellFormed" native="STRING_IS_WELL_FORMED" result="dynamic" direct="false"><body>return `${list}`.isWellFormed();</body></method>
-    <method name="stringToWellFormed" path="String.toWellFormed" native="STRING_TO_WELL_FORMED" result="dynamic" direct="false"><body>return `${list}`.toWellFormed();</body></method>
-    <method name="stringRepeat" path="String.repeat" native="STRING_REPEAT" result="dynamic" direct="false"><body>return `${list}`.repeat(+callback);</body></method>
-    <method name="stringPadStart" path="String.padStart" native="STRING_PAD_START" result="dynamic" direct="false"><body>const text = `${list}`, width = +callback; if (!(width &gt;= text.length + 1)) return text; if (typeof option === "symbol") throw new TypeError("Cannot convert a Symbol to a string"); return text.padStart(width, option === undefined ? undefined : `${option}`);</body></method>
-    <method name="stringPadEnd" path="String.padEnd" native="STRING_PAD_END" result="dynamic" direct="false"><body>const text = `${list}`, width = +callback; if (!(width &gt;= text.length + 1)) return text; if (typeof option === "symbol") throw new TypeError("Cannot convert a Symbol to a string"); return text.padEnd(width, option === undefined ? undefined : `${option}`);</body></method>
-    <method name="stringToLowerCase" path="String.toLowerCase" native="PROTO_STRING_TOLOWERCASE" result="dynamic" direct="false"><body>return `${list}`.toLowerCase();</body></method>
-    <method name="stringToUpperCase" path="String.toUpperCase" native="PROTO_STRING_TOUPPERCASE" result="dynamic" direct="false"><body>return `${list}`.toUpperCase();</body></method>
-    <method name="stringToLocaleLowerCase" path="String.toLocaleLowerCase" native="PROTO_STRING_TOLOCALELOWERCASE" result="dynamic" direct="false"><body>const text = `${list}`; return invokeCallback(text, text.toLocaleLowerCase, callback);</body></method>
-    <method name="stringToLocaleUpperCase" path="String.toLocaleUpperCase" native="PROTO_STRING_TOLOCALEUPPERCASE" result="dynamic" direct="false"><body>const text = `${list}`; return invokeCallback(text, text.toLocaleUpperCase, callback);</body></method>
-    <method name="stringLocaleCompare" path="String.localeCompare" native="PROTO_STRING_LOCALECOMPARE" result="dynamic" direct="false"><body>const text = `${list}`; return invokeCallback(text, text.localeCompare, `${callback}`, option[0], option[1]);</body></method>
-    <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"><body>return `${list}`.normalize(callback === undefined ? undefined : `${callback}`);</body></method>
-    <method name="stringConcat" path="String.concat" native="PROTO_STRING_CONCAT" result="dynamic" direct="false"><body>let out = `${list}`;
-for (let i = 0; i &lt; callback.length; i++) out += `${callback[i]}`;
-return out;</body></method>
-    <method name="stringReplace" path="String.replace" native="PROTO_STRING_REPLACE" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.replace];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
-}
-list = `${list}`;
-callback = `${callback}`;
-if (typeof option !== "function") return list.replace(callback, `${option}`);
-const found = list.indexOf(callback);
-if (found &lt; 0) return list;
-return list.slice(0, found) + `${invokeCallback(undefined, option, callback, found, list)}` + list.slice(found + callback.length);</body></method>
-    <method name="stringReplaceAll" path="String.replaceAll" native="PROTO_STRING_REPLACEALL" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
-  const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) {
-    const flags = callback.flags;
-    if (flags === null || flags === undefined || !`${flags}`.includes("g")) throw new TypeError("A global RegExp is required");
-  }
-}
-if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.replace];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
-}
-list = `${list}`;
-callback = `${callback}`;
-if (typeof option !== "function") return list.replaceAll(callback, `${option}`);
-const width = callback.length;
-let replaced = "";
-let end = 0;
-let found = list.indexOf(callback);
-while (found &gt;= 0) {
-  replaced += list.slice(end, found) + `${invokeCallback(undefined, option, callback, found, list)}`;
-  end = found + width;
-  const next = found + (width &gt; 0 ? width : 1);
-  found = next &lt;= list.length ? list.indexOf(callback, next) : -1;
-}
-return replaced + list.slice(end);</body></method>
-    <method name="stringMatch" path="String.match" native="PROTO_STRING_MATCH" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.match];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
-}
-list = `${list}`;
-return new RegExp(callback)[Symbol.match](list);</body></method>
-    <method name="stringMatchAll" path="String.matchAll" native="PROTO_STRING_MATCHALL" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; (typeof callback === "object" || typeof callback === "function")) {
-  const matcher = callback[Symbol.match];
-  if (matcher !== undefined ? !!matcher : callback instanceof RegExp) {
-    const flags = callback.flags;
-    if (flags === null || flags === undefined || !`${flags}`.includes("g")) throw new TypeError("A global RegExp is required");
-  }
-}
-if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.matchAll];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
-}
-list = `${list}`;
-return new RegExp(callback, "g")[Symbol.matchAll](list);</body></method>
-    <method name="stringSearch" path="String.search" native="PROTO_STRING_SEARCH" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.search];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list); }
-}
-list = `${list}`;
-return new RegExp(callback)[Symbol.search](list);</body></method>
-    <method name="stringSplit" path="String.split" native="PROTO_STRING_SPLIT" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
-  const method = callback[Symbol.split];
-  if (method !== undefined &amp;&amp; method !== null) { requireCallable(method); return invokeCallback(callback, method, list, option); }
-}
-list = `${list}`;
-option = option === undefined ? undefined : +option;
-callback = callback === undefined ? undefined : `${callback}`;
-return list.split(callback, option);</body></method>
-    <method name="stringValue" path="String.String" native="GLOBAL_STRING" result="dynamic" direct="false"><body>return `${list}`;</body></method>
-    <method name="numberValue" path="Number.Number" native="GLOBAL_NUMBER" result="dynamic" direct="false"><body>let value = list;
-const exotic = list[Symbol.toPrimitive];
-if (exotic !== undefined &amp;&amp; exotic !== null) {
-  requireCallable(exotic);
-  value = invokeCallback(list, exotic, "number");
-  if ((typeof value === "object" &amp;&amp; value !== null) || typeof value === "function") throw new TypeError("Cannot convert object to primitive value");
-} else {
-  let found = false;
-  const valueOf = list.valueOf;
-  if (typeof valueOf === "function") {
-    const result = invokeCallback(list, valueOf);
-    if ((typeof result !== "object" || result === null) &amp;&amp; typeof result !== "function") { value = result; found = true; }
-  }
-  if (!found) {
-    const toString = list.toString;
-    if (typeof toString === "function") {
-      const result = invokeCallback(list, toString);
-      if ((typeof result !== "object" || result === null) &amp;&amp; typeof result !== "function") { value = result; found = true; }
-    }
-  }
-  if (!found) throw new TypeError("Cannot convert object to primitive value");
-}
-return Number(value);</body></method>
-    <method name="numberToFixed" path="Number.toFixed" native="PROTO_NUMBER_TOFIXED" result="dynamic" direct="false"><body>const digits = +callback;
-return (+list).toFixed(digits);</body></method>
-    <method name="numberToPrecision" path="Number.toPrecision" native="PROTO_NUMBER_TOPRECISION" result="dynamic" direct="false"><body>const digits = +callback;
-return (+list).toPrecision(digits);</body></method>
-    <method name="numberToExponential" path="Number.toExponential" native="PROTO_NUMBER_TOEXPONENTIAL" result="dynamic" direct="false"><body>const digits = +callback;
-return (+list).toExponential(digits);</body></method>
-    <method name="stringFromCharCode" path="String.fromCharCode" native="STATIC_STRING_FROMCHARCODE" result="dynamic" direct="false"><body>let out = "";
-for (let i = 0; i &lt; list.length; i++) out += String.fromCharCode(+list[i]);
-return out;</body></method>
-    <method name="stringFromCodePoint" path="String.fromCodePoint" native="STATIC_STRING_FROMCODEPOINT" result="dynamic" direct="false"><body>let out = "";
-for (let i = 0; i &lt; list.length; i++) out += String.fromCodePoint(+list[i]);
-return out;</body></method>
-    <method name="stringRaw" path="String.raw" native="STATIC_STRING_RAW" result="dynamic" direct="false"><body>const raw = list.raw;
-if (raw === null || raw === undefined) throw new TypeError("String.raw: the template has no raw strings");
-const n = +raw.length;
-const count = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
-let out = "";
-for (let i = 0; i &lt; count; i++) {
-  out += `${raw[i]}`;
-  if (i + 1 &lt; count &amp;&amp; i &lt; callback.length) out += `${callback[i]}`;
-}
-return out;</body></method>
-    <method name="regexpMatch" path="RegExp.@@match" native="PROTO_REGEXP_MATCH" result="dynamic" direct="false"><body>return regexpMatchGeneric(list, callback, option);</body></method>
-    <method name="regexpReplace" path="RegExp.@@replace" native="PROTO_REGEXP_REPLACE" result="dynamic" direct="false"><body>return regexpReplaceGeneric(list, callback, option);</body></method>
-    <method name="regexpMatchGeneric" path="RegExp.@@match" lowered="true" result="dynamic" direct="false"><body>if (list === null || (typeof list !== "object" &amp;&amp; typeof list !== "function")) throw new TypeError("RegExp method requires an object");
-const text = `${callback}`;
-const flags = `${list.flags}`;
-const global = flags.indexOf("g") &gt;= 0;
-const unicode = global &amp;&amp; (flags.indexOf("u") &gt;= 0 || flags.indexOf("v") &gt;= 0);
-if (global) list.lastIndex = 0;
-const found:any = [];
-let count = 0;
-while (true) {
-  const exec = list.exec;
-  const result = invokeCallback(list, typeof exec === "function" ? exec : regexpExec, text);
-  if (result !== null &amp;&amp; typeof result !== "object" &amp;&amp; typeof result !== "function") throw new TypeError("RegExp exec must return an object or null");
-  if (!global) return result;
-  if (result === null) return count === 0 ? null : found;
-  const matched = `${result[0]}`;
-  defineResult(found, count++, matched);
-  if (matched === "") {
-    const at = +list.lastIndex;
-    const index = at &gt; 0 ? (at &gt;= 9007199254740991 ? 9007199254740991 : at - at % 1) : 0;
-    list.lastIndex = !unicode || index + 1 &gt;= text.length ? index + 1 : index + (text.codePointAt(index) &gt; 65535 ? 2 : 1);
-  }
-}</body></method>
-    <method name="regexpReplaceGeneric" path="RegExp.@@replace" lowered="true" result="dynamic" direct="false"><body>if (list === null || (typeof list !== "object" &amp;&amp; typeof list !== "function")) throw new TypeError("RegExp method requires an object");
-const text = `${callback}`;
-const size = text.length;
-const functional = typeof option === "function";
-if (!functional) option = `${option}`;
-const flags = `${list.flags}`;
-const global = flags.indexOf("g") &gt;= 0;
-const unicode = global &amp;&amp; (flags.indexOf("u") &gt;= 0 || flags.indexOf("v") &gt;= 0);
-if (global) list.lastIndex = 0;
-const results:any = [];
-let count = 0;
-while (true) {
-  const exec = list.exec;
-  const result = invokeCallback(list, typeof exec === "function" ? exec : regexpExec, text);
-  if (result !== null &amp;&amp; typeof result !== "object" &amp;&amp; typeof result !== "function") throw new TypeError("RegExp exec must return an object or null");
-  if (result === null) break;
-  defineResult(results, count++, result);
-  if (!global) break;
-  const matched = `${result[0]}`;
-  if (matched === "") {
-    const at = +list.lastIndex;
-    const index = at &gt; 0 ? (at &gt;= 9007199254740991 ? 9007199254740991 : at - at % 1) : 0;
-    list.lastIndex = !unicode || index + 1 &gt;= text.length ? index + 1 : index + (text.codePointAt(index) &gt; 65535 ? 2 : 1);
-  }
-}
-let out = "";
-let next = 0;
-for (let k = 0; k &lt; count; k++) {
-  const result = results[k];
-  const n = +result.length;
-  const captureCount = n &gt; 1 ? (n &gt;= 9007199254740991 ? 9007199254740990 : n - n % 1 - 1) : 0;
-  const matched = `${result[0]}`;
-  const at = +result.index;
-  const position = at &gt; 0 ? (at &gt;= size ? size : at - at % 1) : 0;
-  const args:any = [matched];
-  for (let c = 1; c &lt;= captureCount; c++) {
-    const capture = result[c];
-    defineResult(args, c, capture === undefined ? undefined : `${capture}`);
-  }
-  const groups = result.groups;
-  let replacement = "";
-  if (functional) {
-    defineResult(args, captureCount + 1, position);
-    defineResult(args, captureCount + 2, text);
-    if (groups !== undefined) defineResult(args, captureCount + 3, groups);
-    replacement = `${option(...args)}`;
-  } else {
-    if (groups === null) throw new TypeError("Cannot convert null to object");
-    const template = `${option}`;
-    const tail = position + matched.length;
-    let i = 0;
-    while (i &lt; template.length) {
-      const ch = template[i];
-      const following = i + 1 &lt; template.length ? template[i + 1] : "";
-      if (ch !== "$" || following === "") { replacement += ch; i++; }
-      else if (following === "$") { replacement += "$"; i += 2; }
-      else if (following === "&amp;") { replacement += matched; i += 2; }
-      else if (following === "`") { replacement += text.slice(0, position); i += 2; }
-      else if (following === "'") { if (tail &lt; size) replacement += text.slice(tail); i += 2; }
-      else if (following &gt;= "0" &amp;&amp; following &lt;= "9") {
-        let index = +following;
-        let digits = 1;
-        const third = i + 2 &lt; template.length ? template[i + 2] : "";
-        if (third &gt;= "0" &amp;&amp; third &lt;= "9" &amp;&amp; index * 10 + +third &gt;= 1 &amp;&amp; index * 10 + +third &lt;= captureCount) { index = index * 10 + +third; digits = 2; }
-        if (index &gt;= 1 &amp;&amp; index &lt;= captureCount) { const capture = args[index]; if (capture !== undefined) replacement += capture; i += 1 + digits; }
-        else { replacement += "$"; i++; }
-      }
-      else if (following === "&lt;" &amp;&amp; groups !== undefined &amp;&amp; template.indexOf("&gt;", i) &gt;= 0) {
-        const close = template.indexOf("&gt;", i);
-        const value = groups[template.slice(i + 2, close)];
-        if (value !== undefined) replacement += `${value}`;
-        i = close + 1;
-      }
-      else if (following === "&lt;") { replacement += "$&lt;"; i += 2; }
-      else { replacement += "$"; i++; }
-    }
-  }
-  if (position &gt;= next) {
-    out = out + text.slice(next, position) + replacement;
-    next = position + matched.length;
-  }
-}
-return next &gt;= size ? out : out + text.slice(next);</body></method>
+    <method name="mathMax" path="Math.max" native="STATIC_MATH_MAX" result="dynamic" direct="false"/>
+    <method name="mathMin" path="Math.min" native="STATIC_MATH_MIN" result="dynamic" direct="false"/>
+    <method name="mathHypot" path="Math.hypot" native="STATIC_MATH_HYPOT" result="dynamic" direct="false"/>
+    <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"/>
+    <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"/>
+    <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"/>
+    <method name="stringCodePointAt" path="String.codePointAt" native="STRING_CODE_POINT_AT" result="dynamic" direct="false"/>
+    <method name="stringSlice" path="String.slice" native="STRING_SLICE" result="dynamic" direct="false"/>
+    <method name="stringSubstring" path="String.substring" native="STRING_SUBSTRING" result="dynamic" direct="false"/>
+    <method name="stringIndexOf" path="String.indexOf" native="STRING_INDEX_OF" result="dynamic" direct="false"/>
+    <method name="stringLastIndexOf" path="String.lastIndexOf" native="STRING_LAST_INDEX_OF" result="dynamic" direct="false"/>
+    <method name="stringIncludes" path="String.includes" native="STRING_INCLUDES" result="dynamic" direct="false"/>
+    <method name="stringStartsWith" path="String.startsWith" native="STRING_STARTS_WITH" result="dynamic" direct="false"/>
+    <method name="stringEndsWith" path="String.endsWith" native="STRING_ENDS_WITH" result="dynamic" direct="false"/>
+    <method name="stringTrim" path="String.trim" native="STRING_TRIM" result="dynamic" direct="false"/>
+    <method name="stringTrimStart" path="String.trimStart" native="STRING_TRIM_START" result="dynamic" direct="false"/>
+    <method name="stringTrimEnd" path="String.trimEnd" native="STRING_TRIM_END" result="dynamic" direct="false"/>
+    <method name="stringIsWellFormed" path="String.isWellFormed" native="STRING_IS_WELL_FORMED" result="dynamic" direct="false"/>
+    <method name="stringToWellFormed" path="String.toWellFormed" native="STRING_TO_WELL_FORMED" result="dynamic" direct="false"/>
+    <method name="stringRepeat" path="String.repeat" native="STRING_REPEAT" result="dynamic" direct="false"/>
+    <method name="stringPadStart" path="String.padStart" native="STRING_PAD_START" result="dynamic" direct="false"/>
+    <method name="stringPadEnd" path="String.padEnd" native="STRING_PAD_END" result="dynamic" direct="false"/>
+    <method name="stringToLowerCase" path="String.toLowerCase" native="PROTO_STRING_TOLOWERCASE" result="dynamic" direct="false"/>
+    <method name="stringToUpperCase" path="String.toUpperCase" native="PROTO_STRING_TOUPPERCASE" result="dynamic" direct="false"/>
+    <method name="stringToLocaleLowerCase" path="String.toLocaleLowerCase" native="PROTO_STRING_TOLOCALELOWERCASE" result="dynamic" direct="false"/>
+    <method name="stringToLocaleUpperCase" path="String.toLocaleUpperCase" native="PROTO_STRING_TOLOCALEUPPERCASE" result="dynamic" direct="false"/>
+    <method name="stringLocaleCompare" path="String.localeCompare" native="PROTO_STRING_LOCALECOMPARE" result="dynamic" direct="false"/>
+    <method name="stringNormalize" path="String.normalize" native="PROTO_STRING_NORMALIZE" result="dynamic" direct="false"/>
+    <method name="stringConcat" path="String.concat" native="PROTO_STRING_CONCAT" result="dynamic" direct="false"/>
+    <method name="stringReplace" path="String.replace" native="PROTO_STRING_REPLACE" result="dynamic" direct="false"/>
+    <method name="stringReplaceAll" path="String.replaceAll" native="PROTO_STRING_REPLACEALL" result="dynamic" direct="false"/>
+    <method name="stringMatch" path="String.match" native="PROTO_STRING_MATCH" result="dynamic" direct="false"/>
+    <method name="stringMatchAll" path="String.matchAll" native="PROTO_STRING_MATCHALL" result="dynamic" direct="false"/>
+    <method name="stringSearch" path="String.search" native="PROTO_STRING_SEARCH" result="dynamic" direct="false"/>
+    <method name="stringSplit" path="String.split" native="PROTO_STRING_SPLIT" result="dynamic" direct="false"/>
+    <method name="stringValue" path="String.String" native="GLOBAL_STRING" result="dynamic" direct="false"/>
+    <method name="numberValue" path="Number.Number" native="GLOBAL_NUMBER" result="dynamic" direct="false"/>
+    <method name="numberToFixed" path="Number.toFixed" native="PROTO_NUMBER_TOFIXED" result="dynamic" direct="false"/>
+    <method name="numberToPrecision" path="Number.toPrecision" native="PROTO_NUMBER_TOPRECISION" result="dynamic" direct="false"/>
+    <method name="numberToExponential" path="Number.toExponential" native="PROTO_NUMBER_TOEXPONENTIAL" result="dynamic" direct="false"/>
+    <method name="stringFromCharCode" path="String.fromCharCode" native="STATIC_STRING_FROMCHARCODE" result="dynamic" direct="false"/>
+    <method name="stringFromCodePoint" path="String.fromCodePoint" native="STATIC_STRING_FROMCODEPOINT" result="dynamic" direct="false"/>
+    <method name="stringRaw" path="String.raw" native="STATIC_STRING_RAW" result="dynamic" direct="false"/>
+    <method name="regexpMatch" path="RegExp.@@match" native="PROTO_REGEXP_MATCH" result="dynamic" direct="false"/>
+    <method name="regexpReplace" path="RegExp.@@replace" native="PROTO_REGEXP_REPLACE" result="dynamic" direct="false"/>
     
     
-    <method name="arrayIndexOf" path="Array.indexOf" native="ARRAY_INDEX_OF" result="dynamic" direct="false"><body>const n = +list.length;
-const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
-if (length === 0) return -1;
-let k = option.length &gt; 0 ? +option[0] : 0;
-k = k !== k ? 0 : (k === Infinity || k === -Infinity ? k : k - k % 1);
-if (k &gt;= length) return -1;
-if (k &lt; 0) { k = length + k; if (k &lt; 0) k = 0; }
-for (; k &lt; length; k++) if (k in list &amp;&amp; list[k] === callback) return k;
-return -1;</body></method>
-    <method name="arrayLastIndexOf" path="Array.lastIndexOf" native="ARRAY_LAST_INDEX_OF" result="dynamic" direct="false"><body>const n = +list.length;
-const length = n &gt; 0 ? (n &gt;= 9007199254740991 ? 9007199254740991 : n - n % 1) : 0;
-if (length === 0) return -1;
-let k = option.length &gt; 0 ? +option[0] : length - 1;
-k = k !== k ? 0 : (k === Infinity || k === -Infinity ? k : k - k % 1);
-if (k === -Infinity) return -1;
-if (k &gt;= 0) { if (k &gt; length - 1) k = length - 1; } else k = length + k;
-for (; k &gt;= 0; k--) if (k in list &amp;&amp; list[k] === callback) return k;
-return -1;</body></method>
+    <method name="arrayIndexOf" path="Array.indexOf" native="ARRAY_INDEX_OF" result="dynamic" direct="false"/>
+    <method name="arrayLastIndexOf" path="Array.lastIndexOf" native="ARRAY_LAST_INDEX_OF" result="dynamic" direct="false"/>
   </array-visitors>
   <number-members>
     <constant name="EPSILON" bits="3cb0000000000000"/>
@@ -1394,7 +1113,7 @@ return -1;</body></method>
     <function name="ta_tinyscript_open_executor">Open an executor in caller storage from an executor request: the value stack, the frames and the run loop's caches that the realms of one host thread borrow in turn. The request's allocator, a context with allocate and release in the shape of tinyactors-core's ta_allocator, or none, gives the heaps of realms opened without a workspace. A realm parks its live frames in its own workspace, or in a block from the allocator, when another realm takes the executor. The request’s compile_cache_bytes bounds the code the tinyscript:compiler import compiles at run time, which the executor keeps from its allocator and evicts, least recently used first, once no session can reach it; zero, or no allocator, makes compiling at run time UNSUPPORTED.</function>
     <function name="ta_tinyscript_host_protocol_version" returns="uint32_t">Return the newest host protocol version the engine speaks (2). A realm asks for its version in ta_tinyscript_realm_request.host_protocol, an invocation in ta_tinyscript_invoke_request.host_protocol: 0 or 1 is version 1 (spec/host-protocol.xml), unchanged and the default; 2 is version 2 (spec/host-protocol-v2.xml); any other value is INVALID.</function><function name="ta_tinyscript_open_realm">Open a realm request's prepared JavaScript image with its explicit number of retained value slots, on the request's executor: in the request's caller storage, or, with a workspace that has no data, in blocks from the executor's allocator, whose heap opens at its live size, grows and shrinks at safe points with no cap of its own for a workspace capacity of 0, else never holding more than that capacity in all, the embedder's cap, a collection's move included (TA_TINYSCRIPT_LIMIT beyond). The request may lend a time zone, its transitions borrowed for the realm's life, as Date's local time; without one local time is UTC. The request names the host protocol version the realm speaks, its built-in effects included (host_protocol: 0 or 1 version 1, 2 version 2), kept while the realm is parked.</function>
     <function name="ta_tinyscript_close_realm">Release a realm from its executor before its workspace is freed or reused, and give a heap from the executor's allocator back to it. Its executor's other realms are unaffected.</function>
-    <function name="ta_tinyscript_close_executor">Close an executor after its realms are closed: the code it compiled at run time, the library image among it, goes back to its allocator, and its workspace is the caller’s again. INVALID for no executor or one whose realm is current. New in this release; nothing that opened an executor before needs to call it, but code it compiled at run time stays allocated until it does.</function>
+    <function name="ta_tinyscript_close_executor">Close an executor after its realms are closed: the code it compiled at run time goes back to its allocator, and its workspace is the caller’s again. INVALID for no executor or one whose realm is current. New in this release; nothing that opened an executor before needs to call it, but code it compiled at run time stays allocated until it does.</function>
     <function name="ta_tinyscript_write_cbor_slot">Import a definite-length CBOR tree between calls. Failed imports restore the old slot, previous result, payload allocator and free handles.</function>
     <function name="ta_tinyscript_read_cbor_slot">Write a data tree with string-keyed records and dense arrays to a caller buffer. Traversal uses explicit scratch, ignores prototypes, and refuses cycles, unsupported values and lone surrogates. Repeated shared subtrees are written by value.</function>
     <function name="ta_tinyscript_read_globals">Between calls, write a session’s global state to a caller buffer as values: what differs from the image’s global object. The own data properties the image lacks, enumerable, writable and configurable or declared by a script, as name and value; every other own data property that differs from the image’s (a built-in the session overwrote, a property it defined with other attributes) with its attributes; the names of the image’s properties the session deleted; and the script environment’s lexical bindings with their kind, an uninitialized one without a value. The last two kinds of property are written only when there are some. Host-owned globals are not state, nor a global a script’s function declaration made while it holds a function, which the script’s declaration entry makes again. Any other value outside the value table, an accessor included, refuses the read with the binding’s name.</function>

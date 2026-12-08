@@ -1,18 +1,14 @@
 /* The library's own names, lowered from the tree (lower-tree.h): the calls and values only the
- * library's visitors use (lower-protocol.c, ta_compile_visitor; their sources are array-visitors.xsl's).
- * A program's function never reaches them: each is a name that resolves to nothing, read in a body
- * the library compiles (ta_body.library). */
+ * library's bodies use (the built-ins' bytecode, the drivers' modules and the builtin modules'
+ * wrappers). A program's function never reaches them: each is a name that resolves to nothing, read
+ * in a body the library compiles (ta_body.library). */
 #include "lower-tree.h"
 
 /* What a library call lowers to. */
 typedef enum {
     TA_LIBRARY_REQUIRE_CALLABLE, /* requireCallable(f): a TypeError unless f is callable. */
     TA_LIBRARY_INVOKE, /* invokeCallback(receiver, callee, ...arguments): a call through the dispatch driver. */
-    TA_LIBRARY_SPECIES_RESULT, /* speciesResult(list, length): the species visitor (makeResult). */
-    TA_LIBRARY_DEFAULT_SPECIES, /* defaultSpecies(list): the list's constructor is %Array%. */
     TA_LIBRARY_DEFINE_RESULT, /* defineResult(out, index, value): CreateDataPropertyOrThrow. */
-    TA_LIBRARY_EMPTY_REDUCE, /* failEmptyReduce(): the TypeError of a reduce with no value. */
-    TA_LIBRARY_LIBRARY_VISIT, /* libraryVisit(a, b, c, d): a stub's call of the library image's visitor. */
     TA_LIBRARY_PROMISE_OPERATION, /* promiseOperation(a, b, c): the promise drivers' operations. */
     TA_LIBRARY_HOST_EXCHANGE, /* exchange(method, args): tinyscript:host's request, a host effect. */
     TA_LIBRARY_HOST_EXCHANGE_ASYNC, /* exchangeAsync(method, args, [resolve, reject]): requestAsync's frame. */
@@ -22,7 +18,6 @@ typedef enum {
     TA_LIBRARY_CREATE_REALM, /* createRealmSource(): tinyscript:compiler's createRealm (p4-realms). */
     TA_LIBRARY_JSON_PARSE, /* JSON.parse(text, ...): the native's parse, never the live member (d-patched-builtins). */
     TA_LIBRARY_JSON_STRINGIFY, /* JSON.stringify(value, ...): the native's, never the live member. */
-    TA_LIBRARY_LOWERED, /* A lowered member the wider visitor links by its name. */
     TA_LIBRARY_KINDS
 } ta_library_kind;
 
@@ -33,11 +28,7 @@ static const struct {
 } ta_library_calls[] = {
     {"requireCallable", TA_LIBRARY_REQUIRE_CALLABLE, 1},
     {"invokeCallback", TA_LIBRARY_INVOKE, UINT8_MAX},
-    {"speciesResult", TA_LIBRARY_SPECIES_RESULT, 2},
-    {"defaultSpecies", TA_LIBRARY_DEFAULT_SPECIES, 1},
     {"defineResult", TA_LIBRARY_DEFINE_RESULT, 3},
-    {"failEmptyReduce", TA_LIBRARY_EMPTY_REDUCE, 0},
-    {"libraryVisit", TA_LIBRARY_LIBRARY_VISIT, 4},
     {"promiseOperation", TA_LIBRARY_PROMISE_OPERATION, 3},
     {"exchange", TA_LIBRARY_HOST_EXCHANGE, 2},
     {"exchangeAsync", TA_LIBRARY_HOST_EXCHANGE_ASYNC, 3},
@@ -97,15 +88,10 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
         *found = row;
         return true;
     }
-    for (uint32_t member = 0; member < TA_LOWERED_COUNT; ++member) {
-        if (!ta_lowered_visitors[member].wide || !ta_equal(name, ta_text(ta_lowered_visitors[member].name))) continue;
-        *found = TA_LIBRARY_CALLS + member;
-        return true;
-    }
     /* A privileged intrinsic, by its name, only in a built-in's source (d-bc-builtins). */
     for (uint32_t index = 0; lowering->program->builtins && index < TA_PRIVILEGED_INTRINSICS; ++index) {
         if (!ta_equal(name, ta_text(ta_intrinsics[ta_privileged_intrinsics[index]].name))) continue;
-        *found = TA_LIBRARY_CALLS + TA_LOWERED_COUNT + index;
+        *found = TA_LIBRARY_CALLS + index;
         return true;
     }
     return false;
@@ -297,8 +283,8 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
     uint32_t site = ta_tree_site(lowering, &frame->node);
     uint32_t tagged[TA_MAX_OPERANDS + 3];
     if (values.count > TA_MAX_OPERANDS) return false;
-    if (row >= TA_LIBRARY_CALLS + TA_LOWERED_COUNT) { /* A privileged intrinsic: its signature's values, each tagged. */
-        uint32_t intrinsic = ta_privileged_intrinsics[row - TA_LIBRARY_CALLS - TA_LOWERED_COUNT];
+    if (row >= TA_LIBRARY_CALLS) { /* A privileged intrinsic: its signature's values, each tagged. */
+        uint32_t intrinsic = ta_privileged_intrinsics[row - TA_LIBRARY_CALLS];
         uint8_t signature = ta_intrinsics[intrinsic].type, result = ta_signatures[signature].result;
         if (ta_signatures[signature].frame || ta_signatures[signature].repeat_last || values.count != ta_signatures[signature].count)
             return false;
@@ -308,21 +294,8 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         return ta_tree_push(lowering, ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = intrinsic,
             .type = result == TA_I64 ? TA_DYNAMIC : result, .site = site, .arguments = {tagged, values.count}}));
     }
-    if (row >= TA_LIBRARY_CALLS) { /* The wider visitor's lowered member: (list, callback, option), tagged. */
-        if (values.count != 3 || !ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
-        return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-            .definition = lowering->program->wide_lowered[row - TA_LIBRARY_CALLS], .type = TA_DYNAMIC, .site = site,
-            .arguments = {tagged, 3}}));
-    }
     uint8_t kind = ta_library_calls[row].kind;
     if (ta_library_calls[row].arguments != UINT8_MAX && values.count != ta_library_calls[row].arguments) return false;
-    if (kind == TA_LIBRARY_SPECIES_RESULT) { /* (list, length): the species visitor's own signature, tagged and a number. */
-        if (ir->nodes[values.nodes[1]].type != TA_NUMBER || !ta_library_tagged(ir, &(ta_library_values){{values.nodes, 1}, site}, tagged))
-            return false;
-        tagged[1] = values.nodes[1];
-        return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-            .definition = lowering->program->species_result, .type = TA_DYNAMIC, .site = site, .arguments = {tagged, 2}}));
-    }
     if (!ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
     ta_ir_children arguments = {tagged, values.count};
     uint32_t call = 0;
@@ -344,20 +317,8 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         call = ta_library_invoke(lowering, (ta_ir_children){invoked, 2}, site);
         break;
     }
-    case TA_LIBRARY_DEFAULT_SPECIES:
-        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_DEFAULT_SPECIES,
-            .type = TA_BOOLEAN, .site = site, .arguments = arguments});
-        break;
     case TA_LIBRARY_DEFINE_RESULT:
         call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_DEFINE_ELEMENT,
-            .type = TA_DYNAMIC, .site = site, .arguments = arguments});
-        break;
-    case TA_LIBRARY_EMPTY_REDUCE: /* It throws; its i32 is never read. */
-        call = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_EMPTY_REDUCE, .type = TA_BOOLEAN, .site = site})});
-        break;
-    case TA_LIBRARY_LIBRARY_VISIT:
-        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_LIBRARY_VISIT,
             .type = TA_DYNAMIC, .site = site, .arguments = arguments});
         break;
     case TA_LIBRARY_PROMISE_OPERATION:
