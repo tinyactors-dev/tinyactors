@@ -2,7 +2,7 @@
 // Ant raytracer, or Invoice index), run all five engines in place with zero
 // layout shift, watch the Ant raytracer race pixel-by-pixel at relative speed
 // (fastest = 1.00 s baseline), edit code, or inspect the compiled
-// --target wasm-host WebAssembly binary.
+// --target wasm WebAssembly binary.
 
 import { engines } from './engines.mjs';
 import { demos } from './demos.mjs';
@@ -484,8 +484,8 @@ function buildWASMCard(bytes, ms, fileStem) {
   };
 
   const groups = [chipList('Exports', exports, 8), chipList('Runtime imports', imports, 8)].filter(Boolean);
-  const cliFull = `tinyscript build --target wasm-host ${fileStem}.ts`;
-  const cliCore = `tinyscript build --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts`;
+  const cliFull = `tinyscript build --target wasm ${fileStem}.ts`;
+  const cliCore = `tinyscript build --target wasm --runtime core ${fileStem}.ts`;
 
   const node = element('section', { class: 'bench__wasm-card', 'aria-label': 'Compiled WebAssembly inspection' },
     element('header', { class: 'bench__wasm-head' },
@@ -493,7 +493,7 @@ function buildWASMCard(bytes, ms, fileStem) {
         element('h3', { class: 'bench__wasm-title' }, 'Compiled WebAssembly module'),
         element('p', { class: 'bench__wasm-sub' },
           `${valid ? 'Valid WebAssembly 1.0 binary' : 'WebAssembly binary'} · compiled in ${milliseconds.format(ms)} ms with `,
-          element('code', {}, '--target wasm-host'))),
+          element('code', {}, '--target wasm'))),
       download),
     stats,
     sectionRows,
@@ -753,8 +753,8 @@ export async function mount(root) {
     if (wasmCacheSource === source && wasmBody.childElementCount > 0) return;
     clearWASM();
     wasmStatus.textContent = made.has('tinyscript')
-      ? 'Compiling ahead of time with --target wasm-host…'
-      : 'Loading tinyscript compiler and compiling with --target wasm-host…';
+      ? 'Compiling ahead of time with --target wasm…'
+      : 'Loading tinyscript compiler and compiling with --target wasm…';
     await nextFrame();
     try {
       const tsSpec = engines.find((spec) => spec.id === 'tinyscript');

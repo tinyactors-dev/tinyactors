@@ -19,6 +19,7 @@ const TS_OK = 0;
 const TS_YIELD = 5;
 const TS_EFFECT = 6;
 const TS_DONE = 7;
+const TS_NOTIFY = 10;
 const TS_OUTPUT_CBOR = 1;
 const TS_CHUNK_FUEL = 20_000_000;
 
@@ -75,7 +76,7 @@ function decodeCBOR(bytes) {
   return read();
 }
 
-// Encode a v1 host reply frame [1, id, value] for clock.now, random.next, console.write.
+// Encode a host protocol v2 reply frame [2, id, value] for clock.now, random.next.
 function encodeHostReply(id, value) {
   const out = [];
   const pushUint = (major, n) => {
@@ -86,7 +87,7 @@ function encodeHostReply(id, value) {
     else out.push(hi | 26, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   };
   pushUint(4, 3);
-  pushUint(0, 1);
+  pushUint(0, 2);
   pushUint(0, id);
   if (value === null) {
     out.push(0xf6);
@@ -172,9 +173,9 @@ export const engines = [
                   if (performance.now() > until) throw new Error('interrupted: deadline exceeded');
                   continue;
                 }
-                if (status === TS_EFFECT) {
+                if (status === TS_EFFECT || status === TS_NOTIFY) {
                   const frame = decodeCBOR(readOutputBytes());
-                  const isNotification = Array.isArray(frame) && frame.length === 3 && frame[0] === 4;
+                  const isNotification = status === TS_NOTIFY || (Array.isArray(frame) && frame.length === 3 && frame[0] === 4);
                   const id = isNotification ? 0 : (Array.isArray(frame) ? frame[1] : 0);
                   const method = isNotification ? (Array.isArray(frame) ? frame[1] : '') : (Array.isArray(frame) ? frame[2] : '');
                   let replyValue;

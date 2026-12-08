@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at dc23681cf1f9a88669a40d9b74b4cbeeec218f76</about>
+  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at dea7d5bb87fc0992592b7fd7f5f7afb49e138028</about>
   <row id="in-scope" label="In-scope test262 (excludes Stage-3 &amp; skipped)" done="49690" of="49690"/>
   <row id="in-scope-language" label="Language syntax and semantics" done="22235" of="22235"/>
   <row id="in-scope-built-ins" label="Built-in objects" done="23674" of="23674"/>

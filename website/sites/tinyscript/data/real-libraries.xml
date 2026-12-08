@@ -1,10 +1,9 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<comparison xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Warm call median in ms (11 runs) on 7 unmodified popular npm libraries (Zod 4.6.7, Valibot, Preact 11 + preact-render-to-string, Marked, Semver, jsdiff 8.0.4, YAML), measured back-to-back on tinyscript 0882661e on one 4-core Xeon orb across tinyscript native C11, quickjs-wasi 3.7.1 on Node.js 26.13.1, djs 0.3.1 on Node.js 26.13.1, and tinyscript merged --target wasm-host on Node.js 26.13.1. Shorter is faster.</about>
+<?xml version="1.0" encoding="UTF-8"?><comparison xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
+  <about>Warm call median in ms (11 runs) on 7 unmodified popular npm libraries (Zod 4.6.7, Valibot, Preact 11 + preact-render-to-string, Marked, Semver, jsdiff 8.0.4, YAML), measured back-to-back on tinyscript 0882661e on one 4-core Xeon orb across tinyscript native C11, quickjs-wasi 3.7.1 on Node.js 26.13.1, djs 0.3.1 on Node.js 26.13.1, and tinyscript merged --target wasm on Node.js 26.13.1. Shorter is faster.</about>
   <competitor>tinyscript (native)</competitor>
   <competitor>quickjs-wasi</competitor>
   <competitor>djs</competitor>
-  <competitor>tinyscript (wasm-host)</competitor>
+  <competitor>tinyscript (wasm)</competitor>
   <row id="zod" label="Zod v4 · 100 orders">
     <value>3.42</value>
     <value>6.31</value>

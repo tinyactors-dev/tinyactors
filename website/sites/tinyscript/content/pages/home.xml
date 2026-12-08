@@ -18,17 +18,17 @@
   <section id="wasm-aot" answers="embedder.standard platform.per-request">
     <heading>Real npm libraries, native or WebAssembly</heading>
     <p>Unmodified React 19.3.1 SSR, Zod v4, Valibot, Preact 11 SSR, Marked, Hono JSX, XState v6, Semver, jsdiff, YAML, and Acorn compile and match Node.js V8 byte for byte.</p>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Native tinyscript beats quickjs-wasi (up to 3.0×) and djs (up to 2.7×) on all seven measured npm libraries. Standalone <code>--target wasm-host</code> runs them too.</p>
-    <code language="shell">tinyscript build --target wasm-host checkout.ts
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Native tinyscript beats quickjs-wasi (up to 3.0×) and djs (up to 2.7×) on all seven measured npm libraries. Standalone <code>--target wasm</code> runs them too.</p>
+    <code language="shell">tinyscript build --target wasm checkout.ts
 tinyscript checkout.wasm   # or Node.js / Wasmtime</code>
-    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install" section="wasm">Build a WASM module</action><action to="architecture" section="wasm-host">How wasm-host works</action><action to="compare-quickjs-wasi">Compare quickjs-wasi</action></actions>
+    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install" section="wasm">Build a WASM module</action><action to="architecture" section="wasm-host">How WebAssembly works</action><action to="compare-quickjs-wasi">Compare quickjs-wasi</action></actions>
     <comparison src="../../data/real-libraries.xml">
-      <caption>Median warm call in ms on unmodified npm packages at <code>0882661e</code> (shorter is faster). React 19.3.1 SSR (10.1 ms native, 18.6 ms wasm-host on 20 order tables) also matches Node.js V8; quickjs-wasi lacked <code>TextEncoder</code> or <code>console</code> on React 19, Hono JSX, XState v6, and Acorn.</caption>
+      <caption>Median warm call in ms on unmodified npm packages at <code>0882661e</code> (shorter is faster). React 19.3.1 SSR (10.1 ms native, 18.6 ms WebAssembly on 20 order tables) also matches Node.js V8; quickjs-wasi lacked <code>TextEncoder</code> or <code>console</code> on React 19, Hono JSX, XState v6, and Acorn.</caption>
     </comparison>
     <claims>
       <claim>
         <statement>One file, dynamic compile optional</statement>
-        <p><code>tinyscript build --target wasm-host</code> links your code with <code>tinyscript-runtime.wasm</code> (supporting runtime <code>compile</code>, <code>eval</code>, and <code>ShadowRealm</code>, as in <code>order-pricing.ts</code>) or compiler-free <code>tinyscript-runtime-core.wasm</code>, which refuses dynamic compilation cleanly.</p>
+        <p><code>tinyscript build --target wasm</code> links your code with <code>tinyscript-runtime.wasm</code> (supporting runtime <code>compile</code>, <code>eval</code>, and <code>ShadowRealm</code>, as in <code>order-pricing.ts</code>) or compiler-free <code>tinyscript-runtime-core.wasm</code>, which refuses dynamic compilation cleanly.</p>
         <source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/tests/wasm-host/dynamic/order-pricing.ts">tinyscript, <code>tests/wasm-host/dynamic/order-pricing.ts</code></source>
       </claim>
       <claim>
@@ -168,7 +168,7 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
       </item>
       <item>
         <term>Can I compile TypeScript ahead of time to standalone WebAssembly?</term>
-        <text>Yes. Run <code>tinyscript build --target wasm-host app.ts</code> (or pass <code>--link tinyscript-runtime-core.wasm</code> for the half-size compiler-free runtime) to write one standalone <code>app.wasm</code> importing only <code>tinyscript_host.service</code>. It runs directly on Node.js, Wasmtime, and <code>tinyscript app.wasm</code>, matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes, and beating <code>quickjs-wasi</code> on <metric src="../../data/wasm-host.xml" as="wins"/> measured workloads.</text>
+        <text>Yes. Run <code>tinyscript build --target wasm app.ts</code> (or pass <code>--runtime core</code> for the half-size compiler-free runtime) to write one standalone <code>app.wasm</code> importing only <code>tinyscript_host.service</code>. It runs directly on Node.js, Wasmtime, and <code>tinyscript app.wasm</code>, matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes, and beating <code>quickjs-wasi</code> on <metric src="../../data/wasm-host.xml" as="wins"/> measured workloads.</text>
       </item>
       <item>
         <term>Why not QuickJS under a WebAssembly engine?</term>

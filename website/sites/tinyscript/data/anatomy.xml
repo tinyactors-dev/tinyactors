@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->
 <layout xmlns="https://www.tinyactors.dev/ns/layout">
-  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit dc23681c, read from its C with tree-sitter</about>
+  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit dea7d5bb, read from its C with tree-sitter</about>
   <kind id="always" tone="hot">In every image</kind>
   <kind id="when-used" tone="warm">When the program uses it</kind>
   <kind id="debug" tone="cold">In debug images only</kind>
@@ -14,7 +14,7 @@
   <region kind="when-used" name="tinyscript.regexp" detail="custom section" when="image->regexps.length">The regular expressions, compiled ahead of time to programs for the matcher.</region>
   <region kind="when-used" name="tinyscript.session-variables" detail="custom section" when="image->session_variable_count">The session variables and their slots, which code compiled at run time binds.</region>
   <region kind="when-used" name="tinyscript.namespace" detail="custom section" when="image->namespaces.length">The module namespace objects: each module’s exports, in code-unit order.</region>
-  <region kind="when-used" name="tinyscript.interpreted" detail="custom section" when="ta_interpreted_widths(image)">For --target wasm-host modules, the table slots where the host binds run_interpreted/N so suspending generators and async functions run on the runtime loop.</region>
+  <region kind="when-used" name="tinyscript.interpreted" detail="custom section" when="ta_interpreted_widths(image)">For --target wasm modules, the table slots where the host binds run_interpreted/N so suspending generators and async functions run on the runtime loop.</region>
   <region kind="always" name="type" detail="section 1">The function signatures, shared by imports and the program’s own functions.</region>
   <region kind="when-used" name="import" detail="section 2" when="image->import_count != 0 || ta_host_abi(image)">The runtime’s built-ins the program calls, by name: the only way out of the module.</region>
   <region kind="always" name="function" detail="section 3">The signature of each function the program defines.</region>
@@ -26,8 +26,8 @@
   <region kind="when-used" name="start" detail="section 8" when="image->start_function &amp;&amp; !ta_host_abi(image)">The function that runs the module’s top-level code.</region>
   <region kind="when-used" name="element" detail="section 9" when="image->table_count">The functions placed in the table.</region>
   <region kind="always" name="code" detail="section 10">The bodies of the functions: WebAssembly instructions the interpreter prepares once and runs.</region>
-  <region kind="when-used" name="tinyscript.shadow" detail="custom section" when="shadow.used">For --target wasm-host modules, the shadow-stack pointer global and the functions whose frames keep roots visible to garbage collection.</region>
-  <region kind="when-used" name="tinyscript.data" detail="custom section" when="(image->data.length != 0 || image->export_memory) &amp;&amp; ta_host_abi(image)">For --target wasm-host modules, the program’s literals and flags copied into the runtime’s shared linear memory when the module opens.</region>
+  <region kind="when-used" name="tinyscript.shadow" detail="custom section" when="shadow.used">For --target wasm modules, the shadow-stack pointer global and the functions whose frames keep roots visible to garbage collection.</region>
+  <region kind="when-used" name="tinyscript.data" detail="custom section" when="(image->data.length != 0 || image->export_memory) &amp;&amp; ta_host_abi(image)">For --target wasm modules, the program’s literals and flags copied into the runtime’s shared linear memory when the module opens.</region>
   <region kind="when-used" name="data" detail="section 11" when="image->data.length != 0">The program’s literals, copied into memory when the image is prepared.</region>
   <region kind="when-used" name="tinyscript.positions" detail="custom section" when="image->positions.length">Where each instruction came from in the source, for error stacks.</region>
   <region kind="when-used" name="tinyscript.bc" detail="custom section" when="bc_entries != 0">Direct 8-byte register bytecode for tinyscript’s built-in freestanding C11 interpreter.</region>

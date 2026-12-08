@@ -1127,7 +1127,7 @@ module Tinyscript
       fail!('docs/wasm-host.md Speed table produced no numeric rows') if rows.empty?
 
       body = <<~XML
-        <competitor>tinyscript (wasm-host)</competitor>
+        <competitor>tinyscript (wasm)</competitor>
         <competitor>quickjs-wasi</competitor>
         <competitor>tinyscript (native)</competitor>
         <competitor>QuickJS-ng (native)</competitor>

@@ -67,7 +67,7 @@ function encodeHostReply(id, value) {
     else out.push(hi | 26, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   };
   pushUint(4, 3);
-  pushUint(0, 1);
+  pushUint(0, 2);
   pushUint(0, id);
   if (value === null) {
     out.push(0xf6);

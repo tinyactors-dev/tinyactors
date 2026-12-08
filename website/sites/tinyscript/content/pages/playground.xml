@@ -1,4 +1,4 @@
-<page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
   <description>Tap Order book, Ant raytracer, or Invoice index to compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in your browser.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
@@ -14,9 +14,9 @@
 
   <section id="run">
     <heading>Run a workload in your browser</heading>
-    <p>Pick a workload and run all five engines in your browser, or switch to Code or WebAssembly to edit the source and inspect the compiled --target wasm-host module. On Ant raytracer, all five engines paint the 64×64 image pixel by pixel scaled to their measured speed.</p>
+    <p>Pick a workload and run all five engines in your browser, or switch to Code or WebAssembly to edit the source and inspect the compiled --target wasm module. On Ant raytracer, all five engines paint the 64×64 image pixel by pixel scaled to their measured speed.</p>
     <playground src="../../examples/playground/page.mjs">
-      <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an action and tab bar (Results, Code, WebAssembly), a live five-engine scoreboard, a five-column pixel-by-pixel raytracer race, a TypeScript/JavaScript editor, and an ahead-of-time --target wasm-host binary inspector.</description>
+      <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an action and tab bar (Results, Code, WebAssembly), a live five-engine scoreboard, a five-column pixel-by-pixel raytracer race, a TypeScript/JavaScript editor, and an ahead-of-time --target wasm binary inspector.</description>
     </playground>
   </section>
 

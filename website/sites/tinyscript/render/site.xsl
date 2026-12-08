@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -7,8 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
--->
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -609,26 +607,12 @@ node protocol/harness.mjs --side=engine \
         </s:actions>
       </s:section>
       <s:section id="evolution">
-        <s:heading>Planned redesign before fetch (reversioned to v1)</s:heading>
+        <s:heading>Current host protocol (version 2)</s:heading>
         <s:p>{normalize-space($proto-v2/p:overview/p:summary)}</s:p>
         <xsl:for-each select="$proto-v2/p:overview/p:p">
           <s:p>{normalize-space(.)}</s:p>
         </xsl:for-each>
-        <xsl:if test="$proto-v2/p:frames/p:versioning">
-          <s:table>
-            <s:caption>API-level version negotiation declared in tinyscript/spec/host-protocol-v2.xml.</s:caption>
-            <s:head>
-              <s:cell>Query API</s:cell>
-              <s:cell>Contract</s:cell>
-            </s:head>
-            <s:row>
-              <s:cell>
-                <s:code>{$proto-v2/p:frames/p:versioning/@api}</s:code>
-              </s:cell>
-              <s:cell>{normalize-space($proto-v2/p:frames/p:versioning)}</s:cell>
-            </s:row>
-          </s:table>
-        </xsl:if>
+        <xsl:if test="$proto-v2/p:frames/p:versioning"><s:p>{normalize-space($proto-v2/p:frames/p:versioning)}</s:p></xsl:if>
         <s:table>
           <s:caption>Target positional CBOR frames in tinyscript/spec/host-protocol-v2.xml (slot 0 is a pure frame-kind tag 0..4; reversioned to v1 on landing packet p2-host-protocol).</s:caption>
           <s:head>
@@ -925,7 +909,7 @@ node protocol/harness.mjs --side=engine \
                     <div class="hero-cmd__panel" id="hero-cmd-wasm" role="tabpanel" aria-labelledby="hero-cmd-tab-wasm" hidden="hidden">
                       <ta-copy class="hero-cmd__copy">
                         <pre>
-                          <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript build --target wasm-host app.ts</code>
+                          <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript build --target wasm app.ts</code>
                         </pre>
                         <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
                         <span class="copy__status" role="status"/>
@@ -1402,7 +1386,7 @@ node protocol/harness.mjs --side=engine \
                 <div class="hero-cmd__panel" id="zine-cmd-wasm" role="tabpanel" aria-labelledby="zine-cmd-tab-wasm" hidden="hidden">
                   <ta-copy class="hero-cmd__copy">
                     <pre>
-                      <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript build --target wasm-host app.ts</code>
+                      <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>tinyscript build --target wasm app.ts</code>
                     </pre>
                     <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
                     <span class="copy__status" role="status"/>

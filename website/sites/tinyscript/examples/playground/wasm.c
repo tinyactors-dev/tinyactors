@@ -439,7 +439,7 @@ uint32_t tinyscript_step(uint32_t fuel)
     } else if (status == TA_TINYSCRIPT_UNSUPPORTED) {
         if (last_outcome.message.length > 0) copy_output(last_outcome.message, OUTPUT_TEXT);
         else set_text("unsupported feature");
-    } else if (status == TA_TINYSCRIPT_EFFECT) {
+    } else if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
         copy_output(last_outcome.message, OUTPUT_CBOR);
     } else if (status == TA_TINYSCRIPT_SUSPENDED) {
         set_text("generators are not supported in the playground");
@@ -473,7 +473,7 @@ uint32_t tinyscript_compile_wasm_host(const uint8_t *source, size_t length, uint
         .source_count = 1u,
         .debug = debug ? 1u : 0u,
         .workspace = {compile_scratch, COMPILE_SCRATCH_BYTES, 0},
-        .target = (uint32_t)TA_TINYSCRIPT_TARGET_WASM_HOST,
+        .target = (uint32_t)TA_TINYSCRIPT_TARGET_WASM,
     };
     ta_tinyscript_compile_result compiled = {
         .image = {image_storage, IMAGE_BYTES, 0},
