@@ -810,7 +810,7 @@ at the end that matches how long it lives:
 | Lifetime | What lives there | Where |
 |---|---|---|
 | the compilation | the program's tables, the tokens, the resolve pass's tables, the code being written | the bottom |
-| a source | its syntax tree | the parser's memory, half of the workspace left when the first source is scanned; one source's tree at a time |
+| a source | its syntax tree | the parser's memory: blocks it takes from the bottom while the scan parses, as many as the largest trees need, and no more once lowering starts |
 | a function | the walk's stacks and the function's IR | the top, given back when the function is done |
 | a pass | a pass's scratch, such as the representation pass's | the top, above the function's memory, given back before it |
 
@@ -845,33 +845,69 @@ top, given back with the rest when the function is done.
 
 ### What a tree costs
 
-Measured on 2026-12-05, on an Intel Xeon at 2.30 GHz with 4 CPUs and 15
-GiB of memory, Linux 6.18, clang 22 at `-O2`, with other work running on
-the machine. The numbers come from a copy of the command-line tool's
-compile path with counters added (not committed): the parser's memory is
-filled with a known byte before parsing, and the highest byte that changed
-is the peak. A tree's size is what its parser reserved, less a first
-parser's set-up, which a warm-up parse pays before the measured one. Times
-are from `clock_gettime`, the median of 7 runs.
+Measured on 2026-12-08, on an Intel Xeon at 2.60 GHz with 4 CPUs and 7
+GiB of memory, Linux 6.1, clang 22 at `-O2`. *Parse* is the smallest
+compiler workspace (`ta_tinyscript_compiler_init`) in which
+`ta_tinyscript_check_syntax` parses the source, found by bisection to the
+KiB; it includes the engine's set-up. *Compile* is the smallest workspace
+in which `ta_tinyscript_compile` builds the image, with a 2 MiB image
+buffer, the command-line tool's. Times are the median of five runs of ten
+parses each. The last two sources are made to stress the parser: 3,000
+small functions, and 100,000 empty blocks `{}`.
 
-| Source | Bytes | Nodes | Tree | Per node | Per source byte | Parse |
+| Source | Bytes | Parse | Per source byte | Parse time | Compile | Per source byte |
 |---|---|---|---|---|---|---|
-| xstate's `createActor-5e70ff4b.development.esm.js` | 279,191 | 91,055 | 26,237,664 B | 288 B | 94 B | 26 ms |
-| pi-durable's `harness/scheduler.js` | 150,132 | 43,555 | 13,656,128 B | 314 B | 91 B | 8.8 ms |
-| zod's `v3/types.js` | 131,408 | 47,436 | 12,540,896 B | 264 B | 95 B | 9.3 ms |
-| a run-time `compile("a, b", "return a * 10 + b;")` | 80 | 57 | 26,688 B | 468 B | 334 B | 0.08 ms |
+| xstate's `createActor-5e70ff4b.development.esm.js` | 279,191 | 4,564 KiB | 16.7 B | 8.0 ms | 18,802 KiB | 69 B |
+| pi-durable's `harness/scheduler.js` | 150,132 | 2,249 KiB | 15.3 B | 3.8 ms | | |
+| photon's `photon_rs.js` | 139,647 | 1,252 KiB | 9.2 B | 1.9 ms | 5,352 KiB | 39 B |
+| zod's `v3/types.js` | 131,408 | 2,397 KiB | 18.7 B | 3.8 ms | | |
+| diff's `dist/diff.js` | 84,070 | 1,184 KiB | 14.4 B | 2.2 ms | 5,088 KiB | 62 B |
+| 3,000 functions | 246,001 | 11,404 KiB | 47.5 B | 19 ms | 34,133 KiB | 142 B |
+| 100,000 empty blocks | 200,001 | 13,098 KiB | 67.1 B | 11 ms | 45,921 KiB | 235 B |
 
-A tree costs about 290 bytes per node and about 94 bytes per byte of
-source, though a node's record is 40 bytes. The rest is what the parser
-reserves while it parses and keeps until it is freed. So a source needs
-about 100 times its size in parser memory: the command-line tool's first
-80 MiB workspace, 40 MiB of it for the parser, fits a source of about
-400 KB before it doubles, and xstate's file needs a workspace of 56 MiB.
+scheduler.js and types.js import other files, so they do not compile
+alone. A node's record is 40 bytes, and the records live in segments of
+1,024 that never move, so a tree costs its records and little more: an
+empty block is three nodes and costs 132 bytes. Ordinary code needs 9 to
+19 bytes of parser memory per byte of source. Lowering then needs more
+than the parse: a compile takes
+about 40 to 70 bytes per byte of ordinary code, and a small module about
+600 KiB at least (pi-ai's `utils/overflow.js`, 11 KB, compiles in 635
+KiB).
+
+### Workspace sizes for a server
+
+A server that compiles sources from many tenants gives each compile its
+own workspace and image buffer, so its memory is the workspaces of the
+compiles it runs at once. Every size below is a workspace with a 2 MiB
+image buffer beside it, measured as above.
+
+| Profile | Workspace | Compiles, measured |
+|---|---|---|
+| Tight | 8 MiB | ordinary modules up to about 140 KB (photon's 140 KB in 5.2 MiB, diff's 84 KB in 5.0 MiB, its 30 KB `diff.min.js` in 4.0 MiB) |
+| Standard | 32 MiB | ordinary code up to about 300 KB (xstate's 279 KB in 18.4 MiB) |
+| Large | 64 MiB | dense code, such as 246 KB of 3,000 small functions in 33.3 MiB, and 200 KB of empty blocks in 44.8 MiB |
+
+A compile that runs out returns `LIMIT`, and the server compiles again
+with a larger workspace or refuses the source; nothing past the workspace
+is touched, so a hostile source costs at most the workspace it was given.
+Pages the compile never touches cost nothing in a process that maps the
+workspace lazily: compiling xstate's file in the command-line tool's 80
+MiB workspace takes 0.16 s and 19 MiB of resident memory.
+
+A run-time compile (`eval`, `Function`) grows its workspace as described
+above, up to 256 MiB for a source of 512 KiB to 2 MiB. That bounds how
+many empty blocks one `eval` takes: 524,280 of them, 1 MiB of source,
+compile and run in 0.6 s and 144 MiB of resident memory, and one more is
+an execution resource limit. test262's
+`staging/sm/regress/regress-610026.js` evals 4 MiB of them and stays an
+expected failure.
 
 A small run-time compile, the wrapper `ta_linked_build` makes for
 `compile("a, b", "return a * 10 + b;")`, touches about 39 KB of its
-workspace and takes about 0.2 ms, measured the same day: the grammar costs
-it nothing, and what it touches is the parse and the compiler's own work.
+workspace and takes about 0.2 ms, measured on 2026-12-05: the grammar
+costs it nothing, and what it touches is the parse and the compiler's own
+work.
 
 ## Tools for working on the compiler
 
