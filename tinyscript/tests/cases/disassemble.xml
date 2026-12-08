@@ -187,6 +187,23 @@ function later() { return 4; }
     <same what="functions" first="build/plain.wasm" second="build/erased.wasm"/>
     <command args="run build/erased.wasm"><stdout>12</stdout></command>
   </case>
+  <case id="direct-recursion-settles">
+    <description>A function whose result is inferred calls itself directly, its result unboxed, as one annotated with the same types does: its own calls are taken to give a scalar, kept when the lowering infers that result again (fib's sum of two calls included).</description>
+    <file name="inferred.ts">
+export function main() { return fact(10) + fact(1) + fib(20); }
+function fact(n) { return n &lt;= 1 ? 1 : n * fact(n - 1); }
+function fib(n) { return n &lt; 2 ? n : fib(n - 1) + fib(n - 2); }
+    </file>
+    <file name="annotated.ts">
+export function main() { return fact(10) + fact(1) + fib(20); }
+function fact(n: number): number { return n &lt;= 1 ? 1 : n * fact(n - 1); }
+function fib(n: number): number { return n &lt; 2 ? n : fib(n - 1) + fib(n - 2); }
+    </file>
+    <command args="compile --out build/ inferred.ts"/>
+    <command args="compile --out build/ annotated.ts"/>
+    <same what="functions" first="build/annotated.wasm" second="build/inferred.wasm"/>
+    <command args="run build/inferred.wasm"><stdout>3635566</stdout></command>
+  </case>
   <case id="register-code">
     <description>A default image's function runs on register code, which disassemble shows: its constants by register, its catch, and its instructions with a jump's target.</description>
     <file name="register.js">export function main(){let s=0;for(let i=0;i&lt;7;i++){try{s+=i%3}catch(e){s=-1}}return s;}</file>

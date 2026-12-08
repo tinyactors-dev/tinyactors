@@ -1356,6 +1356,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     ta_tree_widening widening = {0}, generic = {0};
     ta_tree_lowering lowering;
     const ta_place entered = *reader;
+    uint32_t self_tries = 0;
     for (bool widened_all = false;;) {
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
@@ -1363,8 +1364,26 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
             compilation->sources[source->source].text.length}, .cases = cases,
             .value_capacity = TA_TREE_VALUES, .widening = &widening, .generic = &generic};
         widening.asked = false;
+        widening.self_called = false;
         generic.asked = false;
-        if (ta_tree_attempt(&lowering, &declaration)) return true;
+        if (ta_tree_attempt(&lowering, &declaration)) {
+            /* Direct recursion settles at a fixed point, optimistically: when the calls of itself
+             * dispatched, it is lowered again with them direct, taken to give a scalar (the result
+             * inferred, else a number). The assumption is kept when the lowering infers that result
+             * again: every return then gives it whenever the calls of itself do. Otherwise the result
+             * it inferred is tried once more, and then the calls dispatch as at first. */
+            uint8_t inferred = function->result_type;
+            bool scalar = inferred == TA_NUMBER || inferred == TA_STRING || inferred == TA_BOOLEAN;
+            if (widening.self_result != 0 ? inferred == widening.self_result : !widening.self_called || self_tries != 0)
+                return true;
+            ++self_tries;
+            widening.self_result = widening.self_result == 0 ? (scalar ? inferred : TA_NUMBER) :
+                scalar && self_tries < 3 ? inferred : 0;
+            ta_restore_emission(body, &mark);
+            function->result_type = widening.result || generic.result ? TA_DYNAMIC : result;
+            function->local_count = 0;
+            continue;
+        }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &declaration);
@@ -1387,6 +1406,11 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
             for (uint32_t j = 0; j < function->parameter_count; ++j)
                 if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
             widened_all = true;
+            continue;
+        }
+        /* A refusal under an assumed result of the function's own calls is tried without it. */
+        if (widening.self_result != 0) {
+            widening.self_result = 0;
             continue;
         }
         break;

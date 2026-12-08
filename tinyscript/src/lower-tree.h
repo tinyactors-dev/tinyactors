@@ -41,6 +41,11 @@ typedef struct {
     bool asked; /* A case asked for a widening the last lowering did not have. */
     bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
     bool generic_math; /* The function is no kernel: Math's methods are read and called as properties. */
+    /* Direct recursion of a function whose result is inferred (d-summaries): the result its calls of
+     * itself are taken to give, the one the lowering before inferred (0: none, they dispatch), kept
+     * when the lowering infers it again (ta_tree_function); self_called when one dispatched. */
+    uint8_t self_result;
+    bool self_called;
 } ta_tree_widening;
 
 /* The most Math methods a kernel calls by their operations, each guarded once (ta_tree_math_guard). */

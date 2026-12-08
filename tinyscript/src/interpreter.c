@@ -3534,8 +3534,15 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
     frame->position = rpc + 1u;
     step->remaining -= step->remaining < ip->cost ? step->remaining : ip->cost;
     if (!ta_start_frame(invocation, &invocation->module->functions[ip->aux])) {
-        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
-        return TA_BC_STEP_EXIT;
+        /* A full stack is a RangeError the guest catches, as a dispatched call's is. */
+        uint64_t spent = step->fuel - step->remaining;
+        if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
+            if (!invocation->hot.pending_error && invocation->hot.status == TA_TINYSCRIPT_OK) invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+            step->remaining = step->fuel - spent;
+            return TA_BC_STEP_EXIT;
+        }
+        step->remaining = step->fuel - spent;
+        return invocation->hot.status == TA_TINYSCRIPT_YIELD ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
     }
     return TA_BC_STEP_RELOAD;
 }

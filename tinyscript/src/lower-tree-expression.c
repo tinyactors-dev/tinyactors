@@ -2276,9 +2276,11 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
  * whose result is still inferred, as in mutual recursion, has neither). */
 static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *callee, ta_ir_children values)
 {
-    /* A generator's or an async function's call makes its object or promise in its general entry. */
+    /* A generator's or an async function's call makes its object or promise in its general entry. A
+     * function's call of itself is direct while the lowering assumes its result (self_result). */
+    bool self = callee == lowering->body->function && lowering->widening->self_result != 0;
     if (values.count != callee->parameter_count || !ta_plain_parameters(callee) || callee->generator || callee->async ||
-        (callee->infer_result && callee->code.data == NULL)) return false;
+        (callee->infer_result && callee->code.data == NULL && !self)) return false;
     for (uint32_t index = 0; index < values.count; ++index) {
         uint8_t type = lowering->ir.nodes[values.nodes[index]].type, want = callee->parameter_types[index];
         if (type != want && !(want == TA_DYNAMIC && ta_tree_operand(type))) return false;
@@ -2318,7 +2320,9 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
+    bool self = callee == lowering->body->function && callee->infer_result;
     if (ta_tree_by_list(lowering, &frame->node) || !ta_tree_direct(lowering, callee, values)) {
+        if (self) lowering->widening->self_called = true;
         if (!ta_address_definition(program, definition)) return false;
         uint32_t function = ta_ir_box(ir, ta_tree_definition_function(lowering, definition, site), site);
         return ta_tree_push(lowering, ta_tree_callee_zone(lowering,
@@ -2329,11 +2333,12 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         uint32_t value = values.nodes[index];
         arguments[index] = ir->nodes[value].type == callee->parameter_types[index] ? value : ta_ir_box(ir, value, site);
     }
-    uint32_t inlined = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{arguments, values.count}, site});
+    uint32_t inlined = self ? 0 : ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{arguments, values.count}, site});
     if (inlined != 0) return ta_tree_push(lowering, ta_tree_callee_zone(lowering, inlined));
     if (lowering->ir.failed) return false;
     return ta_tree_push(lowering, ta_tree_callee_zone(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-        .definition = definition, .type = callee->result_type, .site = site, .arguments = {arguments, values.count}})));
+        .definition = definition, .type = self ? lowering->widening->self_result : callee->result_type, .site = site,
+        .arguments = {arguments, values.count}})));
 }
 
 /* The call's tail walks its arguments only. */

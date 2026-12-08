@@ -447,4 +447,15 @@ console.log(x, y, z, r, n, d, c + 1);
     <command args="run module.ts"><stdout>s 5 2 2 s late 8
 </stdout></command>
   </case>
+  <case id="typed-recursion-overflow-caught">
+    <description>A typed function calling itself directly past the stack's depth throws a RangeError the guest catches, as a dispatched call does, and the session runs on.</description>
+    <file name="deep.ts">function forever(n: number): number { return forever(n + 1) + 1; }
+function chain(n: number): number { return n === 0 ? 0 : 1 + chain(n - 1); }
+try { forever(0); } catch (e) { console.log(e instanceof RangeError, (e as Error).message); }
+console.log(chain(3500));
+</file>
+    <command args="run deep.ts"><stdout>true Maximum call stack size exceeded
+3500
+</stdout></command>
+  </case>
 </cases>
