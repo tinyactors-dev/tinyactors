@@ -72,7 +72,7 @@ bool ta_prepare_parent_change(ta_tinyscript_executor *state, ta_binary64 object,
     /* A callable proxy parent has no record: lookups stop at it (ta_proxy_on_chain). A collection's
      * prototype is its properties record's, made here. */
     uint8_t kind = ta_tag_kind(object.bits);
-    if ((ta_collection_type(kind) || ta_weak_collection_type(kind)) && !ta_collection_properties(state, &object, true)) return false;
+    if (ta_side_properties_type(kind) && !ta_collection_properties(state, &object, true)) return false;
     return ta_function_properties(state, &object) && (ta_proxy_object(state, parent) || ta_function_properties(state, &parent));
 }
 
@@ -82,10 +82,10 @@ bool ta_try_change_parent(ta_tinyscript_executor *state, ta_parent_change *chang
     change->rejection = NULL;
     if (ta_parent_ref(state, object).bits == parent.bits) return true;
     uint8_t kind = ta_tag_kind(object.bits);
-    if (ta_collection_type(kind) || ta_weak_collection_type(kind)) { /* Its properties record (ta_prepare_parent_change). */
-        const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(object), kind);
-        if (!table || !table->properties) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        object = ta_pack_value(TA_RECORD, table->properties);
+    if (ta_side_properties_type(kind)) { /* Its properties record (ta_prepare_parent_change). */
+        const uint32_t *properties = ta_side_properties(state, object);
+        if (!properties || !*properties) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        object = ta_pack_value(TA_RECORD, *properties);
     }
     const ta_record *record = ta_callable(object) ? ta_cached_function_record(state, object) :
         ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, (uint32_t)object.bits) : NULL;
@@ -636,14 +636,54 @@ bool ta_private_key(ta_tinyscript_executor *state, ta_binary64 name, ta_key *key
     return true;
 }
 
-/* An object's own private element: its record (a function's or an iterator's properties) or its
- * array. Other built-in objects hold no private elements yet: one is never found on them. */
+/* A Proxy has [[PrivateElements]] as every object does (7.3.31), but no record to hold them: they live
+ * in a weak table of the private name's (a field's name or a class's brand), keyed by the proxies
+ * that hold it, which its symbol's otherwise unused brand names (0 until the first is added). No trap
+ * runs for them. The table holds an element while both its proxy and its name live. */
+static ta_ordered_table *ta_private_holders(const ta_tinyscript_executor *state, const ta_key *key)
+{
+    const ta_object *name = ta_object_at(state, key->value, TA_OBJECT_SYMBOL);
+    if (!name || !name->value.symbol.brand ||
+        (name->value.symbol.private_kind != TA_PRIVATE_FIELD && name->value.symbol.private_kind != TA_PRIVATE_BRAND)) return NULL;
+    return ta_table_at(state, name->value.symbol.brand, TA_WEAK_MAP);
+}
+
+static bool ta_proxy_holder_key(ta_tinyscript_executor *state, ta_binary64 proxy, ta_key *key)
+{
+    *key = (ta_key){.type = ta_tag_kind(proxy.bits), .value = ta_unpack_scalar(proxy)};
+    return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+static bool ta_proxy_private_store(ta_tinyscript_executor *state, ta_binary64 proxy, const ta_map_pair *element)
+{
+    ta_map_pair entry = {.value = element->value};
+    if (!ta_proxy_holder_key(state, proxy, &entry.key)) return false;
+    ta_ordered_table *holders = ta_private_holders(state, &element->key);
+    if (!holders) {
+        holders = ta_allocate(ta_heap_arena(state), sizeof *holders, _Alignof(ta_ordered_table));
+        if (!holders) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *holders = (ta_ordered_table){.mapped = true, .weak = true};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = holders})) return false;
+        uint32_t handle = (uint32_t)ta_pop(state);
+        ta_object *name = ta_object_at(state, element->key.value, TA_OBJECT_SYMBOL);
+        if (!name) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        name->value.symbol.brand = handle;
+    }
+    return ta_map_put(holders, &entry, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* An object's own private element: its record (a function's, an iterator's or a collection's
+ * properties) or its array, or a Proxy's (ta_private_holders). Other built-in objects hold none: a
+ * module namespace is not extensible, so none is ever added to one. */
 typedef struct { ta_binary64 holder; const ta_key *key; uint64_t value; bool present; } ta_private_lookup;
 
 static bool ta_private_own(ta_tinyscript_executor *state, ta_private_lookup *lookup)
 {
-    if (__builtin_expect(ta_proxy_object(state, lookup->holder) != NULL, 0)) { /* A Proxy holds no private element. */
-        lookup->present = false;
+    if (__builtin_expect(ta_proxy_object(state, lookup->holder) != NULL, 0)) {
+        const ta_ordered_table *holders = ta_private_holders(state, lookup->key);
+        ta_key proxy;
+        if (!ta_proxy_holder_key(state, lookup->holder, &proxy)) return false;
+        lookup->present = holders && ta_map_get(holders, &proxy, &lookup->value);
         return true;
     }
     if (!ta_function_properties(state, &lookup->holder)) return false;
@@ -673,6 +713,11 @@ static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write wri
     ta_binary64 holder = write.holder;
     const ta_map_pair *element = write.element;
     bool define = write.define;
+    if (__builtin_expect(ta_proxy_object(state, holder) != NULL, 0)) return ta_proxy_private_store(state, holder, element);
+    uint8_t kind = ta_tag_kind(holder.bits);
+    if (define && kind == TA_NAMESPACE) /* Its [[IsExtensible]] is false (10.4.6.3). */
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a non-extensible object");
+    if (define && ta_side_properties_type(kind) && !ta_collection_properties(state, &holder, true)) return false;
     if (!ta_function_properties(state, &holder)) return false;
     double ref = ta_unpack_scalar(holder);
     if (ta_tag_kind(holder.bits) == TA_ARRAY) {
@@ -701,6 +746,15 @@ bool ta_private_define(ta_tinyscript_executor *state, ta_binary64 receiver, cons
 {
     if (!ta_object_type(ta_tag_kind(receiver.bits)))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a primitive");
+    if (__builtin_expect(ta_proxy_object(state, receiver) != NULL, 0)) {
+        ta_binary64 arguments[] = {receiver, ta_pack_value(TA_SYMBOL, element->key.value), {.bits = element->value}};
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_PRIVATE_ADD, arguments, 3, false, TA_RETURN_DISCARD});
+    }
+    return ta_private_add(state, receiver, element);
+}
+
+bool ta_private_add(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_map_pair *element)
+{
     ta_private_lookup lookup = {.holder = receiver, .key = &element->key};
     if (!ta_private_own(state, &lookup)) return false;
     if (lookup.present) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot initialize a private element twice on one object");
@@ -843,7 +897,15 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
     if (!has && (owner == TA_STRING || owner == TA_SYMBOL || owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
-        if (!write && owner == TA_STRING) return ta_string_property(state, (ta_property_query){receiver, name}, false);
+        if (!write && owner == TA_STRING) {
+            if (!ta_string_property(state, (ta_property_query){receiver, name}, false)) return false;
+            if (__builtin_expect(ta_peek(state, 0)->bits != ta_proxy_on_chain(), 1)) return true;
+            /* A Proxy on String.prototype's chain: its [[Get]], with the string as the receiver (10.1.8.1). */
+            ta_drop(state, 1);
+            if (!ta_get_primitive_prototype(state, owner)) return false;
+            return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, ta_pack_value(TA_RECORD, ta_pop(state)),
+                name, value, actual ? *actual : original}, call);
+        }
         ta_key key;
         if (!ta_property_key(state, name, &key)) return false;
         if (write) {
@@ -874,6 +936,9 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (!ta_get_primitive_prototype(state, owner)) return false;
         uint32_t prototype = (uint32_t)ta_pop(state);
         ta_record_lookup(state, (ta_record_key){ta_record_at(state, prototype), &key}, &value.bits);
+        if (__builtin_expect(value.bits == ta_proxy_on_chain(), 0)) /* A Proxy on the chain: its [[Get]] (10.1.8.1). */
+            return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, ta_pack_value(TA_RECORD, prototype),
+                name, ta_pack_value(TA_VOID, 0), actual ? *actual : original}, call);
         if (value.bits == ta_tag_prefix(0)) value = ta_pack_value(TA_RECORD, prototype);
         return ta_push_slot(state, value);
     }
@@ -918,7 +983,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_STRING || kind == TA_BIGINT || kind == TA_SYMBOL)
             return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(TA_VOID)});
     }
-    if (!array && !record && write && (ta_collection_type(owner) || ta_weak_collection_type(owner))) {
+    if (!array && !record && write && ta_side_properties_type(owner)) {
         /* A collection's first own property makes the record that holds them. */
         if (!ta_collection_properties(state, &receiver, true)) return false;
         record = ta_record_at(state, ta_unpack_scalar(receiver));
@@ -931,7 +996,6 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             if (!ta_property_key(state, name, &key)) return false;
             if (ta_inherited_method(state, (ta_property_reference){owner, &key}, &value)) return has ? ta_push(state, 1) : ta_push_slot(state, value);
         }
-        if (write && owner == TA_WEAK_REF) return ta_unsupported(state, "an own property of a WeakRef");
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     ta_map_pair pair = {.value = value.bits};

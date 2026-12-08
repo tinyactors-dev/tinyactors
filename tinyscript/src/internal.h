@@ -144,6 +144,13 @@ static inline bool ta_weak_collection_type(uint8_t kind)
     return kind == TA_WEAK_MAP || kind == TA_WEAK_SET;
 }
 
+/* A Map, a Set, a WeakMap, a WeakSet or a WeakRef: an object whose own properties live in a
+ * record beside it (ta_collection_properties). */
+static inline bool ta_side_properties_type(uint8_t kind)
+{
+    return kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF;
+}
+
 static inline bool ta_collection_type(uint8_t kind)
 {
     return kind == TA_SET || kind == TA_MAP;

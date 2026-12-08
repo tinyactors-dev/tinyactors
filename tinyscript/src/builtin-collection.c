@@ -322,10 +322,10 @@ bool ta_weak_ref_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     } else {
         const ta_object *ref = ta_object_at(state, ta_pop(state), TA_OBJECT_WEAK_REF);
         if (!ref) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        target.bits = ref->value.weak_target;
+        target.bits = ref->value.weak_ref.target;
     }
     ta_keep_alive(state, target);
-    return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_target = target.bits}) :
+    return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_ref.target = target.bits}) :
         ta_push_slot(state, target);
 }
 
@@ -616,28 +616,32 @@ bool ta_finalization_prototype(ta_tinyscript_executor *state)
     return ta_push(state, handle);
 }
 
-/* A Map's, a Set's, a WeakMap's or a WeakSet's own properties live in a record beside its table,
- * made by the first write of one, whose prototype is the collection's. *receiver becomes that
- * record when there is one (or make made it), as a function's properties record replaces the
- * function (ta_function_properties); without one, and with make false, it stays. */
+/* A Map's, a Set's, a WeakMap's, a WeakSet's or a WeakRef's own properties live in a record beside
+ * it, made by the first write of one, whose prototype is the object's and which is as extensible
+ * as the object was. *receiver becomes that record when there is one (or make made it), as a
+ * function's properties record replaces the function (ta_function_properties); without one, and
+ * with make false, it stays. */
 bool ta_collection_properties(ta_tinyscript_executor *state, ta_binary64 *receiver, bool make)
 {
-    uint8_t kind = ta_tag_kind(receiver->bits);
-    double ref = ta_unpack_scalar(*receiver);
-    ta_ordered_table *table = ta_table_at(state, ref, kind);
-    if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!table->properties) {
+    const uint32_t *properties = ta_side_properties(state, *receiver);
+    if (!properties) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!*properties) {
         if (!make) return true;
         ta_binary64 parent;
         if (!ta_parent_of(state, *receiver, &parent)) return false;
+        const ta_object *object = ta_object_at(state, ta_unpack_scalar(*receiver),
+            ta_tag_kind(receiver->bits) == TA_WEAK_REF ? TA_OBJECT_WEAK_REF : TA_OBJECT_TABLE);
+        bool nonextensible = object && object->nonextensible;
         const ta_record *prototype = ta_tag_kind(parent.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(parent)) : NULL;
         if (!ta_new_record(state, prototype, NULL)) return false;
         uint32_t record = (uint32_t)ta_pop(state);
-        table = ta_table_at(state, ref, kind); /* The record's allocation may have moved the table. */
-        if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        table->properties = record;
+        ta_new_record_at(state, record)->nonextensible = nonextensible;
+        uint32_t *slot = ta_side_properties(state, *receiver); /* The record's allocation may have moved the table. */
+        if (!slot) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        *slot = record;
+        properties = slot;
     }
-    *receiver = ta_pack_value(TA_RECORD, table->properties);
+    *receiver = ta_pack_value(TA_RECORD, *properties);
     return true;
 }
 

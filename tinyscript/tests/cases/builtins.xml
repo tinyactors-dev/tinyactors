@@ -1521,6 +1521,23 @@ bound chargeCard 2
 order withdrawn
 </stdout></command>
   </case>
+  <case id="weakref-own-properties">
+    <description>A WeakRef holds own properties as any ordinary object does: written, defined, listed, deleted, and refused once it is not extensible. Its prototype stays WeakRef.prototype. The expected text is Node 26's, in strict mode.</description>
+    <file name="weakref.js">const session = { id: 7 };
+const ref = new WeakRef(session);
+ref.label = "session";
+Object.defineProperty(ref, "kind", { value: "cache", enumerable: false });
+console.log(ref.label, ref.kind, Object.keys(ref).join(), ref.deref() === session, Object.getPrototypeOf(ref) === WeakRef.prototype);
+delete ref.label;
+console.log(Object.getOwnPropertyNames(ref).join(), "label" in ref);
+const sealed = Object.preventExtensions(new WeakRef(session));
+try { sealed.label = "late"; } catch (error) { console.log(error.constructor.name, sealed.label); }
+</file>
+    <command args="run --script weakref.js"><stdout>session cache label true true
+kind false
+TypeError undefined
+</stdout></command>
+  </case>
   <case id="builtins-meet-proxies">
     <description>Built-ins given a Proxy, or an object inheriting from one, run its traps or throw a catchable error as Node does: join, pop, spread and conversions of an inheriting object; a Proxy of a Date converted or stringified (TypeError from the brand check); a Proxy of a typed array's tag; callable Proxies in concat and slice; Array.of, Map, Set and JSON.parse given a Proxy, revoked or not.</description>
     <file name="main.js"><![CDATA[const order = Object.create(new Proxy(["sku-1", "sku-2"], {}));

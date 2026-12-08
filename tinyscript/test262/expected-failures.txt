@@ -9,15 +9,7 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 
-# language/import: 3 failing (runtime-error 1, unsupported 2); most often execution trapped or output failed
-language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
-
-# language/statements: 3 failing (0 run now: none; 3 not run)
-language/statements/class/elements/privatefield-on-proxy.js
-language/statements/class/elements/privategetter-on-proxy.js
-language/statements/class/elements/privatemethods-on-proxy.js
-
-# staging/sm: 23 failing (0 run now: none; 23 not run)
+# staging/sm: 21 failing (0 run now: none; 21 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
@@ -25,7 +17,6 @@ staging/sm/AsyncGenerators/for-await-of-error.js
 staging/sm/Function/constructor-binding.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
 staging/sm/JSON/parse-with-source.js
-staging/sm/PrivateName/proxy-init-set.js
 staging/sm/Proxy/proxy-with-revoked-arguments.js
 staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js
@@ -40,5 +31,4 @@ staging/sm/async-functions/await-in-arrow-parameters.js
 staging/sm/extensions/dataview.js
 staging/sm/regress/regress-610026.js
 staging/sm/regress/regress-636364.js
-staging/sm/strict/primitive-this-getter.js
 

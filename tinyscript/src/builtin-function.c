@@ -747,7 +747,7 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
     if (ta_tag_kind(receiver->bits) == TA_ITERATOR) return ta_iterator_properties(state, receiver);
     if (!ta_callable(*receiver)) {
         uint8_t kind = ta_tag_kind(receiver->bits);
-        return !(ta_collection_type(kind) || ta_weak_collection_type(kind)) || ta_collection_properties(state, receiver, false);
+        return !ta_side_properties_type(kind) || ta_collection_properties(state, receiver, false);
     }
     if (!ta_ensure_function_prototype(state)) return false;
     const ta_record *cached = ta_cached_function_record(state, *receiver);

@@ -516,7 +516,9 @@ typedef struct {
         ta_closure *closure;
         ta_bound_function *bound;
         uint64_t cell;
-        uint64_t weak_target;
+        /* A WeakRef's [[WeakRefTarget]] and its own properties: the handle of a record beside it,
+         * 0 for none (ta_collection_properties). */
+        struct { uint64_t target; uint32_t properties; } weak_ref;
         uint32_t next_free;
         uint32_t namespace_index; /* The module's namespace descriptor (d-namespace-object). */
         struct { ta_binary64 target, handler; } proxy; /* A Proxy's [[ProxyTarget]] and [[ProxyHandler]] (null once revoked). */
@@ -1469,6 +1471,10 @@ typedef enum {
     TA_ORDINARY_TYPED_KEY,
     TA_ORDINARY_SET, /* Reflect.set(object, a, b): [[Set]] with object as the receiver. */
     TA_ORDINARY_BUILTIN_TAG, /* Object.prototype.toString's builtin tag of object (20.1.3.6 steps 4 to 14). */
+    /* The private element a (a field's private name or a class's brand) with value b added to object,
+     * a Proxy whose IsExtensible the caller has answered true: the one operation of a Proxy, as no
+     * trap sees it (ta_private_add). */
+    TA_ORDINARY_PRIVATE_ADD,
     TA_ORDINARY_OPERATIONS
 } ta_ordinary_operation;
 bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state);
@@ -2087,9 +2093,14 @@ const ta_symbol *ta_private_symbol(const ta_tinyscript_executor *state, ta_binar
 /* property.c: private elements. A private name's element as a property key: hidden and
  * private_name, so no reflection lists it. */
 bool ta_private_key(ta_tinyscript_executor *state, ta_binary64 name, ta_key *key);
-/* PrivateFieldAdd, and PrivateMethodOrAccessorAdd of a brand (ECMA-262 7.3.31, 7.3.32): the
- * element defined on the receiver; a TypeError when it has it already or is not extensible. */
+/* PrivateFieldAdd, and PrivateMethodOrAccessorAdd of a brand (ECMA-262 7.3.31, 7.3.32, with
+ * proposal-nonextensible-applies-to-private's ? IsExtensible(O) first): the element defined on the
+ * receiver; a TypeError when it is not extensible or has it already. A Proxy's IsExtensible runs its
+ * trap: builtins/object.ts's objPrivateAdd answers it, then calls ta_private_add, so for a Proxy
+ * this is a call of that built-in, which pushes nothing. */
 bool ta_private_define(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_map_pair *element);
+/* The element added to an object whose IsExtensible is known: a TypeError when it has it already. */
+bool ta_private_add(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_map_pair *element);
 /* A private method or accessor of a class (ClassElementEvaluation): installed on its home object
  * (the prototype, or the class for a static one) under its name, which its brand then names. */
 typedef struct { ta_binary64 home, name, method; uint32_t accessor; } ta_private_definition;
@@ -2377,6 +2388,20 @@ static inline ta_ordered_table *ta_table_at(const ta_tinyscript_executor *state,
     ta_ordered_table *table = slot->value.table;
     return table->weak == ta_weak_collection_type(type) &&
         table->mapped == (type == TA_MAP || type == TA_WEAK_MAP) ? table : NULL;
+}
+
+/* Where a Map's, a Set's, a WeakMap's, a WeakSet's or a WeakRef's properties record is named (0 for
+ * none yet, ta_collection_properties): its table's field or its handle's; NULL for another value. */
+static inline uint32_t *ta_side_properties(const ta_tinyscript_executor *state, ta_binary64 object)
+{
+    uint8_t kind = ta_tag_kind(object.bits);
+    double ref = ta_unpack_scalar(object);
+    if (kind == TA_WEAK_REF) {
+        ta_object *weak = ta_object_at(state, ref, TA_OBJECT_WEAK_REF);
+        return weak ? &weak->value.weak_ref.properties : NULL;
+    }
+    ta_ordered_table *table = ta_side_properties_type(kind) ? ta_table_at(state, ref, kind) : NULL;
+    return table ? &table->properties : NULL;
 }
 
 static inline const ta_object *ta_iterator_object(const ta_tinyscript_executor *state, double ref)

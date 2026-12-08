@@ -11,7 +11,8 @@
 // ordinary_operation's operations (src/builtin.h, ta_ordinary_operation): 0 [[GetOwnProperty]],
 // 1 [[DefineOwnProperty]], 2 [[OwnPropertyKeys]], 3 [[GetPrototypeOf]], 4 [[SetPrototypeOf]],
 // 5 [[IsExtensible]], 6 [[PreventExtensions]], 7 [[Delete]], 8 a get, 9 a has, 10 a fixed own
-// property, 11 a typed array's numeric key, 12 [[Set]], 13 Object.prototype.toString's builtin tag.
+// property, 11 a typed array's numeric key, 12 [[Set]], 13 Object.prototype.toString's builtin tag,
+// 14 a private element added to a Proxy (the one operation that takes a Proxy).
 
 function objIsObject(value: unknown): boolean {
     return (typeof value === "object" && value !== null) || typeof value === "function";
@@ -418,6 +419,14 @@ export function objCommitDescriptors(log: unknown, row: unknown): unknown {
         objDefineOrThrow(target, rows[at], descriptor);
     }
     return undefined;
+}
+
+// PrivateFieldAdd, or PrivateMethodOrAccessorAdd of a class's brand, on a Proxy (7.3.31, 7.3.32,
+// with proposal-nonextensible-applies-to-private): ? IsExtensible(O) first, which runs its
+// isExtensible trap, then the element, which no trap sees (src/property.c, ta_private_define).
+export function objPrivateAdd(proxy: unknown, name: unknown, value: unknown): unknown {
+    if (!objIsExtensible(proxy)) type_error("Cannot add a private element to a non-extensible object");
+    return ordinary_operation(14, proxy, name, value);
 }
 
 export function objCreate(prototype: unknown, properties: unknown): unknown {

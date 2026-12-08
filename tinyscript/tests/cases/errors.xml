@@ -155,11 +155,6 @@ eval("2");
     <file name="collection.js">export function main() { const Collection = Map; const entries = { [Symbol.iterator]() { return [[1, 2]][Symbol.iterator](); } }; return new Collection(entries).size; }</file>
     <command args="run collection.js"><stdout>1</stdout></command>
   </case><case id="index-getter-reads"><description>A built-in that reads an array's index getter calls it, in bytecode where the C path cannot: at, includes, and a Set built from the array.</description><file name="at.js">const lines = [10, 20]; Object.defineProperty(lines, "0", { get() { return 15; } }); console.log(lines.at(0));</file><file name="includes.js">const lines = [10, 20]; Object.defineProperty(lines, "0", { get() { return 15; } }); console.log(lines.includes(15));</file><file name="set.js">const lines = [10, 20]; Object.defineProperty(lines, "0", { get() { return 15; } }); console.log(new Set(lines).size);</file><command args="run at.js"><stdout>15</stdout></command><command args="run includes.js"><stdout>true</stdout></command><command args="run set.js"><stdout>2</stdout></command></case>
-  <case id="weakref-property-refusal">
-    <description>A WeakRef holds no own property yet: a write of one is refused by name, never a trap of the engine.</description>
-    <file name="weakref.js">const session = { id: 7 }; const ref = new WeakRef(session); ref.label = "session"; console.log(ref.label);</file>
-    <command args="run --script weakref.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: an own property of a WeakRef</contains></command>
-  </case>
   <case id="reflect-construct-value">
     <description>Reflect.construct read as a value is the realm's native: called through it, it constructs as new does, with an optional newTarget, a constructor's object result or its receiver, and a native target's own object.</description>
     <file name="construct-value.js">export function main() {

@@ -7,7 +7,7 @@
 static bool ta_reparentable(ta_binary64 object)
 {
     uint8_t kind = ta_tag_kind(object.bits);
-    return kind == TA_RECORD || kind == TA_ARRAY || ta_callable(object) || ta_collection_type(kind) || ta_weak_collection_type(kind);
+    return kind == TA_RECORD || kind == TA_ARRAY || ta_callable(object) || ta_side_properties_type(kind);
 }
 
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver)
@@ -715,7 +715,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     if (!ta_function_properties(state, &object)) return false;
     uint8_t kind = ta_tag_kind(object.bits);
     if (kind == TA_NAMESPACE) return ta_define_namespace_property(state, method, (ta_own_definition){object, &key, &input});
-    if (ta_collection_type(kind) || ta_weak_collection_type(kind)) { /* Its first own property makes its properties record. */
+    if (ta_side_properties_type(kind)) { /* Its first own property makes its properties record. */
         if (!ta_collection_properties(state, &object, true)) return false;
         kind = ta_tag_kind(object.bits);
     }

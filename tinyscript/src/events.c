@@ -145,7 +145,7 @@ static ta_binary64 ta_dependent_signal(const ta_tinyscript_executor *state, ta_b
 {
     if (ta_tag_kind(entry.bits) != TA_WEAK_REF) return entry;
     const ta_object *reference = ta_object_at(state, ta_unpack_scalar(entry), TA_OBJECT_WEAK_REF);
-    return reference ? (ta_binary64){.bits = reference->value.weak_target} : ta_events_undefined();
+    return reference ? (ta_binary64){.bits = reference->value.weak_ref.target} : ta_events_undefined();
 }
 
 /* The entry by which a source holds the signal: the signal itself (strong) or a weak reference. */
@@ -157,7 +157,7 @@ static bool ta_dependent_entry(ta_tinyscript_executor *state, const ta_dependent
     *entry = signal;
     if (hold->strong) return true;
     /* Not through WeakRef's constructor, which keeps its target alive for the job. */
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_target = signal.bits})) return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_ref.target = signal.bits})) return false;
     *entry = ta_pack_value(TA_WEAK_REF, ta_pop(state));
     return true;
 }

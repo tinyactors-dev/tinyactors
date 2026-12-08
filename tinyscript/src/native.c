@@ -911,11 +911,18 @@ bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state)
     ta_binary64 values[3];
     for (unsigned i = 3; i > 0; --i) values[i - 1] = ta_pop_slot(state);
     ta_binary64 operation = ta_pop_slot(state), object = values[0];
-    /* builtins/object.ts asks only for an operation of the list, of an object that is not a Proxy. */
+    /* builtins/object.ts asks only for an operation of the list, of an object that is not a Proxy
+     * but for a private element's. */
     if (ta_tag_kind(operation.bits) != TA_NUMBER || !(operation.number >= 0 && operation.number < (double)(int)TA_ORDINARY_OPERATIONS) ||
-        !ta_object_type(ta_tag_kind(object.bits)) || ta_proxy_object(state, object))
+        !ta_object_type(ta_tag_kind(object.bits)) || (ta_proxy_object(state, object) != NULL) != (operation.number == (double)TA_ORDINARY_PRIVATE_ADD))
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t kind = (uint32_t)operation.number;
+    if (kind == TA_ORDINARY_PRIVATE_ADD) {
+        ta_map_pair element = {.value = values[2].bits};
+        if (!ta_private_symbol(state, values[1])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        return ta_private_key(state, values[1], &element.key) && ta_private_add(state, object, &element) &&
+            ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
     if (kind == TA_ORDINARY_GET || kind == TA_ORDINARY_HAS) {
         bool has = kind == TA_ORDINARY_HAS;
         uint32_t saved = state->hot.value_count;

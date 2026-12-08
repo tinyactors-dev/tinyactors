@@ -241,7 +241,8 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
                         ta_mark_literal(trace, shape->keys[i].value);
             break;
         }
-        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: case TA_OBJECT_SHARED: break;
+        case TA_OBJECT_WEAK_REF: if (object->value.weak_ref.properties) ta_mark_id(trace, object->value.weak_ref.properties); break;
+        case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: case TA_OBJECT_SHARED: break;
     }
 }
 
@@ -888,9 +889,9 @@ static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *targ
         ta_object *object = heap->end - trace->live[i];
         if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
         if (object->kind == TA_OBJECT_WEAK_REF) {
-            uint64_t target_bits = object->value.weak_target;
+            uint64_t target_bits = object->value.weak_ref.target;
             uint32_t id = ta_weak_id(ta_tag_kind(target_bits), (int32_t)(uint32_t)target_bits);
-            if (id && id <= heap->count && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
+            if (id && id <= heap->count && !trace->marked[id - 1]) object->value.weak_ref.target = ta_tag_prefix(TA_VOID);
         }
     }
     /* The root's handle, found before its payload moves: its own, or, for the session's copy of
@@ -952,9 +953,9 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
         ta_object *object = heap->end - trace->live[i];
         if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
         if (object->kind == TA_OBJECT_WEAK_REF) {
-            uint64_t target = object->value.weak_target;
+            uint64_t target = object->value.weak_ref.target;
             uint32_t id = ta_weak_id(ta_tag_kind(target), (int32_t)(uint32_t)target);
-            if (id && id <= trace->heap.count && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
+            if (id && id <= trace->heap.count && !trace->marked[id - 1]) object->value.weak_ref.target = ta_tag_prefix(TA_VOID);
         }
     }
     for (size_t i = 0; i < p->count; ++i) {

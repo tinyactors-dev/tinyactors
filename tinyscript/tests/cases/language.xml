@@ -903,6 +903,48 @@ console.log(new Order.Line().total(), new (new Order().Refund)().amount());
 </file>
     <command args="run --script nested-private.js"><stdout>line 3</stdout></command>
   </case>
+  <case id="private-elements-on-exotic-objects">
+    <description>A base constructor that returns a Proxy, a WeakRef or a Map gets the derived class's private fields and methods: they are the object's own, read, written and found by in without a trap, and added once. The expected text is Node 26's.</description>
+    <file name="private-exotic.js">class Base { constructor(target) { return target; } }
+class Stamp extends Base {
+  #order = "order-7";
+  #total() { return 42; }
+  static read(o) { return `${o.#order}/${o.#total()}`; }
+  static write(o) { o.#order = "order-8"; }
+  static has(o) { return #order in o; }
+}
+const checkout = {};
+const traps = [];
+const proxy = new Proxy(checkout, { get(t, k) { traps.push(String(k)); return t[k]; } });
+new Stamp(proxy);
+Stamp.write(proxy);
+console.log(Stamp.read(proxy), Stamp.has(proxy), Stamp.has(checkout), traps.length);
+try { new Stamp(proxy); } catch (error) { console.log(error.constructor.name); }
+const cache = new WeakRef(checkout), carts = new Map();
+new Stamp(cache); new Stamp(carts);
+console.log(Stamp.read(cache), Stamp.read(carts), Object.keys(cache).length, carts.size);
+</file>
+    <command args="run --script private-exotic.js"><stdout>order-8/42 true false 0
+TypeError
+order-7/42 order-7/42 0 0
+</stdout></command>
+  </case>
+  <case id="private-elements-nonextensible">
+    <description>A private element is not added to a non-extensible object (proposal-nonextensible-applies-to-private, which test262 tests): an ordinary object or a Proxy of one throws a TypeError, and a Proxy's isExtensible trap runs first.</description>
+    <file name="private-nonextensible.js">class Base { constructor(t) { return t; } }
+class Stamp extends Base { #order = 1; }
+const log = [];
+const frozen = Object.preventExtensions({});
+for (const t of [frozen, new Proxy(frozen, {}), new Proxy({}, { isExtensible(x) { log.push("isExtensible"); return true; } })])
+  try { new Stamp(t); console.log("added"); } catch (e) { console.log(e.constructor.name); }
+console.log(log.join());
+</file>
+    <command args="run --script private-nonextensible.js"><stdout>TypeError
+TypeError
+added
+isExtensible
+</stdout></command>
+  </case>
   <case id="nested-class-name">
     <description>A named class that is a field's value sees its own name inside its body, the class; a named function as a field's value sees itself.</description>
     <file name="nested-class-name.js">
