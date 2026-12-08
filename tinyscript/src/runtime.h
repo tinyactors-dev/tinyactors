@@ -962,7 +962,7 @@ enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
     TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
-    TA_DRIVER_VISIT_ARRAYLIKE, /* TA_DRIVER_VISIT's steps for an Array method on a receiver C reads only as an array-like. */
+    TA_DRIVER_VISIT_ARRAYLIKE, /* Retired: an Array method on a receiver C reads only as an array-like is arrVisit (builtins/array.ts). */
     TA_DRIVER_LISTING,
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */

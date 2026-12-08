@@ -186,29 +186,18 @@ next one, and it writes each value with `Reflect.set`, a TypeError where that an
 ## Array's callback methods
 
 The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
-`find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver.
-`ta_call_native` starts it for a call of one of them on an array, or on an ordinary object whose
-`length` is a data property holding a primitive, read and converted in C. Any other receiver (a
-Proxy, a String object, a function, an object whose length is a getter or an object) starts at
-LengthOfArrayLike as steps: `length` read with `ta_driver_get`, an object's ToNumber a request of
-`Number`, then the callback's check, then for `map`, `filter` and `flatMap` ArraySpeciesCreate, a
-proxy's IsArray a request of `Array.isArray`. Its elements are read as requests: `Reflect.has`,
-then `Reflect.get` for a present index (the `find` methods `Reflect.get` every index), so a proxy's
-traps run in the order the specification gives. This visit runs as the kind
-`TA_DRIVER_VISIT_ARRAYLIKE`, with the same steps: a typed array given to an Array method is read
-there as an array-like, an index past a shrunk buffer's end absent, where %TypedArray%'s methods
-(the kind `TA_DRIVER_VISIT`) read every index below the length.
+`find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver,
+or an ordinary object whose `length` is a data property holding a primitive, read and converted in
+C, when `map`'s and `filter`'s species is plainly `%Array%`. Their result is an array made in C
+(`map` past 2^32 - 1 elements is a RangeError, after the callback's check).
 
-`map`, `filter` and `flatMap` make their result by ArraySpeciesCreate. When the receiver is no
-array, or an array whose `constructor` and `%Array%[@@species]` are the built-in ones by plain
-reads, the result is an array made in C (`map` past 2^32 - 1 elements is a RangeError, after the
-callback's check). Otherwise the driver's first steps read `constructor` and its `@@species` with
-`ta_driver_get` (a getter or a proxy is a request, null species is undefined): undefined or
-`%Array%` makes the array in C, any other constructor is constructed with the length (`map`) or 0
-as a request, and a primitive result leaves its new object. That result A is kept in a species
-box, an internal array `[A, to]` with a null prototype, in the result operand: each write is
-CreateDataPropertyOrThrow on A in C, a refusal a TypeError, `filter` and `flatMap` appending at
-`to`, and a proxy A refused by name.
+Any other call runs in bytecode as `arrVisit` (`builtins/array.ts`): a receiver that is a Proxy, a
+String object, a function, a typed array given to an Array method, or an object whose length is a
+getter or an object; a species of the program's; and every `flatMap`. It reads LengthOfArrayLike,
+checks the callback, makes `map`'s, `filter`'s and `flatMap`'s result by ArraySpeciesCreate, and
+reads each element with HasProperty and Get (the `find` methods Get every index), so a proxy's traps
+run in the order the specification gives; the results are written with CreateDataPropertyOrThrow.
+`flatMap` is FlattenIntoArray at depth one with its mapper.
 
 Its operands are the receiver, the callback, `thisArg` (a reduce's accumulator), the length read
 once at the start, the index, the result (a reduce's flag for whether it has an accumulator) and
@@ -228,16 +217,6 @@ The loop, the element reads and the result's writes are C. Each element is one s
   reduce keeps it as its accumulator.
 
 A callback that throws throws out of the method.
-
-`flatMap` is the mode `TA_VISIT_FLATMAP` of the same kind, for the same receivers, with the
-ArraySpeciesCreate steps above. Each callback result that is an array (IsArray, so a proxy of one too) is spread
-into the result at depth one: a dense array without holes or accessors of at most 256 elements is
-copied in one step, any other is read an index per step, a hole's chain in C and a getter as a
-request. The value holds the spread array, its next index and its length, read once as a request when
-it is guest code. A proxy is read through its traps: the handler's `has` is read and called with the
-target and the index as a String (its invariants are not checked), and a present index is read with
-`Reflect.get`. A proxy without a `has` trap whose target is a proxy again asks that target with
-`Reflect.has`, a request.
 
 ## Typed arrays' callback methods
 

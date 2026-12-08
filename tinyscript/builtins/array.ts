@@ -364,16 +364,23 @@ function arrIsArray(value: unknown): boolean {
     return kind === 7; // TA_ARRAY (src/internal.h)
 }
 
+// ArrayCreate(length), length's holes in it.
+function arrSpeciesDefault(length: number): any {
+    const made = arrCreate(length);
+    if (length > 0) arrSetLength(made, length);
+    return made;
+}
+
 // ArraySpeciesCreate(original, length) (10.4.2.3).
 function arrSpeciesCreate(original: any, length: number): any {
-    if (!arrIsArray(original)) return arrCreate(length);
+    if (!arrIsArray(original)) return arrSpeciesDefault(length);
     let constructor = original.constructor;
     if (arr_other_realm_array(constructor)) constructor = undefined;
     if (iterIsObject(constructor)) {
         constructor = constructor[arr_symbol(-9) as symbol];
         if (constructor === null) constructor = undefined;
     }
-    if (constructor === undefined) return arrCreate(length);
+    if (constructor === undefined) return arrSpeciesDefault(length);
     if (!arr_is_constructor(constructor)) type_error("Array species constructor is not a constructor");
     return new (constructor as any)(length);
 }
@@ -386,14 +393,16 @@ function arrCopyInto(target: any, source: any, first: number, last: number, at: 
     return at;
 }
 
-// FlattenIntoArray(target, source, sourceLen, start, depth) (23.1.3.13.1), without a mapper.
-function arrFlatten(target: any, source: any, length: number, start: number, depth: number): number {
+// FlattenIntoArray(target, source, sourceLen, start, depth, mapper, thisArg) (23.1.3.13.1): with
+// mapper (flatMap's, depth 1), each element is mapper's answer.
+function arrFlatten(target: any, source: any, length: number, start: number, depth: number, mapper: unknown, thisArg: unknown): number {
     let at = start;
     for (let k = 0; k < length; k++) {
         if (!(k in source)) continue;
-        const element = source[k];
+        let element = source[k];
+        if (mapper !== undefined) element = invokeCallback(thisArg, mapper, element, k, source);
         if (depth > 0 && arrIsArray(element)) {
-            at = arrFlatten(target, element, arrToLength(element.length), at, depth === 1 / 0 ? depth : depth - 1);
+            at = arrFlatten(target, element, arrToLength(element.length), at, depth === 1 / 0 ? depth : depth - 1, undefined, undefined);
             continue;
         }
         if (at >= 9007199254740991) type_error("Array-like length exceeds safe integer");
@@ -442,7 +451,7 @@ export function arrSpecies(method: unknown, receiver: unknown, args: unknown): u
             if (depth < 0) depth = 0;
         }
         const made = arrSpeciesCreate(object, 0);
-        arrFlatten(made, object, length, 0, depth);
+        arrFlatten(made, object, length, 0, depth, undefined, undefined);
         return made;
     }
     const start = arrClamp(arrInteger(arrArg(list, 0)), length);
@@ -471,5 +480,66 @@ export function arrSpecies(method: unknown, receiver: unknown, args: unknown): u
     }
     for (let i = 0; i < items; i++) object[start + i] = list[i + 2];
     arrSetLength(object, length - removed + items);
+    return made;
+}
+
+// Array.prototype's callback methods over a receiver the C loop leaves (23.1.3): a Proxy, a generic
+// array-like, a String object, a species of the program's; and flatMap. mode, as src/visit.c numbers
+// them: 1 forEach, 2 map, 3 filter, 4 some, 5 every, 6 find, 7 findLast, 8 findIndex,
+// 9 findLastIndex, 10 reduce, 11 reduceRight, 16 flatMap. option is thisArg, or a reduce's initial
+// value when provided is true.
+export function arrVisit(method: unknown, receiver: unknown, callback: unknown, option: unknown, provided: unknown): unknown {
+    const mode = method as number;
+    const object = receiver as any;
+    const length = arrToLength(object.length);
+    requireCallable(callback);
+    if (mode === 16) {
+        const made = arrSpeciesCreate(object, 0);
+        arrFlatten(made, object, length, 0, 1, callback, option);
+        return made;
+    }
+    if (mode === 10 || mode === 11) {
+        const step = mode === 10 ? 1 : -1;
+        let k = mode === 10 ? 0 : length - 1;
+        let accumulator = option;
+        if (provided !== true) {
+            let found = false;
+            for (; !found && k >= 0 && k < length; k += step) {
+                if (k in object) {
+                    accumulator = object[k];
+                    found = true;
+                }
+            }
+            if (!found) type_error("Reduce of empty array with no initial value");
+        }
+        for (; k >= 0 && k < length; k += step)
+            if (k in object) accumulator = invokeCallback(undefined, callback, accumulator, object[k], k, object);
+        return accumulator;
+    }
+    if (mode >= 6 && mode <= 9) {
+        const backward = mode === 7 || mode === 9;
+        for (let k = backward ? length - 1 : 0; backward ? k >= 0 : k < length; k += backward ? -1 : 1) {
+            const value = object[k];
+            if (invokeCallback(option, callback, value, k, object)) return mode <= 7 ? value : k;
+        }
+        return mode <= 7 ? undefined : -1;
+    }
+    const made = mode === 2 ? arrSpeciesCreate(object, length) : mode === 3 ? arrSpeciesCreate(object, 0) : undefined;
+    let to = 0;
+    for (let k = 0; k < length; k++) {
+        if (!(k in object)) continue;
+        const value = object[k];
+        const answer = invokeCallback(option, callback, value, k, object);
+        if (mode === 2) arrDefine(made, k, answer);
+        else if (mode === 3) {
+            if (answer) arrDefine(made, to++, value);
+        } else if (mode === 4) {
+            if (answer) return true;
+        } else if (mode === 5) {
+            if (!answer) return false;
+        }
+    }
+    if (mode === 4) return false;
+    if (mode === 5) return true;
     return made;
 }
