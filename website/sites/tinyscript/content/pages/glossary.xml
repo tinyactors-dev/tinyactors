@@ -1,34 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="glossary" path="/glossary/">
   <title>Glossary</title>
   <description>The words tinyscript's documentation uses for its compiler, its images and its interpreter, each with what it means.</description>
   <purpose kind="reference" for="embedder script-author" answers="script-author.words"/>
-
   <reference>
     <headline>Glossary</headline>
     <p>The words tinyscript uses for its compiler, its images and its interpreter. <link href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/docs/compiler.md">How the compiler works</link> uses each in context.</p>
     <glossary>
-      <term id="boxing"><name>boxing</name><text>Converting a value from its native representation, such as a number, to a dynamic word. Unboxing is the reverse.</text></term>
-      <term id="case"><name>case</name><text>A grammar symbol and the steps that lower its node. The cases are also the coverage check, so the compiler accepts exactly what it has a case for.</text></term><s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="cbor"><s:name>CBOR</s:name><s:text>Concise Binary Object Representation (RFC 8949): a compact binary data format, like JSON with native byte strings, numbers, maps, and arrays. tinyscript uses it to encode every host <s:link to="glossary" section="effect">effect</s:link> request, reply, and hibernated session value without allocating strings or touching guest prototypes.</s:text></s:term>
-      <term id="cell"><name>cell</name><text>A heap object holding a variable that a closure captures, so the closure and its defining scope see the same value.</text></term>
-      <term id="driver"><name>driver</name><text>A protocol function added to an image, or a resumable C state machine on an explicit interpreter frame. It runs callback built-ins without pinning a C frame below guest code.</text></term>
-      <term id="dynamic-word"><name>dynamic word</name><text>A tagged 64-bit value for a binding whose type the compiler cannot prove, such as TypeScript's <code>any</code>. Numbers keep their binary64 bits; other kinds are encoded in NaN space.</text></term>
-      <term id="effect"><name>effect</name><text>A request a program makes of its host, such as a clock read or a message sent. The interpreter parks the call until the host replies.</text></term>
-      <term id="fragment"><name>fragment</name><text>A short, fixed instruction sequence declared once and generated into the compiler.</text></term>
-      <term id="fuel"><name>fuel</name><text>What the interpreter counts as it runs code, so an application can bound how long a call may run.</text></term>
-      <term id="image"><name>image</name><text>A compiled program: compact register bytecode for tinyscript's built-in C11 VM alongside standard WebAssembly sections and <code>tinyscript.*</code> metadata that standard WebAssembly tools can inspect.</text></term>
-      <term id="intrinsic"><name>intrinsic</name><text>A function of the tinyscript library that compiled code imports and calls, such as reading a property. An image imports each intrinsic on its first use.</text></term>
-      <term id="linked-image"><name>linked image</name><text>The image of code compiled at run time through <code>new Function</code>. It is prepared beside the program that made it and cached by its text.</text></term>
-      <term id="lowering"><name>lowering</name><text>Turning a function's syntax tree into the typed intermediate representation that both the register-bytecode and WebAssembly backends emit from.</text></term>
-      <term id="preparation"><name>preparation</name><text>The step that runs once per image before any call: it validates the image and loads its register bytecode and metadata into a shared read-only module. Every session running the program shares it.</text></term>
-      <term id="realm"><name>realm</name><text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text></term>
-      <term id="register-bytecode"><name>register bytecode</name><text>tinyscript's primary 8-byte internal instruction format, emitted directly from optimized IR for the freestanding C11 interpreter. It avoids stack-VM traffic and runs everywhere with zero JIT.</text></term>
-      <term id="representation"><name>representation</name><text>How a value is stored: number, boolean, handle, dynamic or void. The compiler infers it across function calls.</text></term>
-      <term id="session-variable"><name>session variable</name><text>A name the host keeps in each session, such as a field of an actor's state, with a slot and a read-only flag.</text></term>
-      <term id="shape"><name>shape</name><text>The order of an object's fields as the compiler predicts it, from TypeScript types or the host's hints. The run time checks each prediction and falls back to ordinary lookup on a miss.</text></term>
-      <term id="site"><name>site</name><text>The source position a call or a throw reports in an error message.</text></term>
-      <term id="summary"><name>summary</name><text>What a function's callers need from it: the representations of its parameters and its result. The compiler compiles callees first, against their summaries.</text></term>
-      <term id="widening"><name>widening</name><text>Giving a binding the dynamic representation and lowering its function again.</text></term>
-      <term id="workspace"><name>workspace</name><text>The one block of memory the compiler works in, which the application supplies and gets back when compilation returns.</text></term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="annex-b">
+        <s:name>Annex B</s:name>
+        <s:text>Legacy web-browser JavaScript syntax such as sloppy HTML comments and <s:code>escape()</s:code>. tinyscript runs strict mode only and intentionally omits sloppy Annex B extensions.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="aot">
+        <s:name>AOT</s:name>
+        <s:text>Ahead-of-time compilation turns source code into bytecode or WebAssembly before a request arrives. tinyscript compiles JS and TypeScript once into a shared image or standalone <s:code>.wasm</s:code> module so sessions start without reparsing.</s:text>
+      </s:term>
+      <term id="boxing">
+        <name>boxing</name>
+        <text>Converting a value from its native representation, such as a number, to a dynamic word. Unboxing is the reverse.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="c11">
+        <s:name>C11</s:name>
+        <s:text>The 2011 ISO C language standard, supported by every mainstream compiler and platform toolchain. tinyscript is written in plain portable C11 with no C++ runtime so any host language with a C ABI can embed it directly.</s:text>
+      </s:term>
+      <term id="case">
+        <name>case</name>
+        <text>A grammar symbol and the steps that lower its node. The cases are also the coverage check, so the compiler accepts exactly what it has a case for.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="cbor">
+        <s:name>CBOR</s:name>
+        <s:text>Concise Binary Object Representation (RFC 8949): a compact binary data format, like JSON with native byte strings, numbers, maps, and arrays. tinyscript uses it to encode every host <s:link to="glossary" section="effect">effect</s:link> request, reply, and hibernated session value without allocating strings or touching guest prototypes.</s:text>
+      </s:term>
+      <term id="cell">
+        <name>cell</name>
+        <text>A heap object holding a variable that a closure captures, so the closure and its defining scope see the same value.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="commonjs">
+        <s:name>CommonJS</s:name>
+        <s:text>Node's synchronous <s:code>require()</s:code> module format. tinyscript runs ES modules natively and bundles CommonJS packages ahead of time so guest code never touches a filesystem at runtime.</s:text>
+      </s:term>
+      <term id="driver">
+        <name>driver</name>
+        <text>A protocol function added to an image, or a resumable C state machine on an explicit interpreter frame. It runs callback built-ins without pinning a C frame below guest code.</text>
+      </term>
+      <term id="dynamic-word">
+        <name>dynamic word</name>
+        <text>A tagged 64-bit value for a binding whose type the compiler cannot prove, such as TypeScript's <code>any</code>. Numbers keep their binary64 bits; other kinds are encoded in NaN space.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="ecma-402">
+        <s:name>ECMA-402</s:name>
+        <s:text>The JavaScript internationalization specification behind <s:code>Intl</s:code>. tinyscript implements ECMA-402 by asking your host for locale data over <s:link to="glossary" section="effect">effects</s:link>, avoiding tens of megabytes of bundled ICU tables.</s:text>
+      </s:term>
+      <term id="effect">
+        <name>effect</name>
+        <text>A request a program makes of its host, such as a clock read or a message sent. The interpreter parks the call until the host replies.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="erasable-typescript">
+        <s:name>erasable TypeScript</s:name>
+        <s:text>TypeScript syntax that adds zero runtime code, such as type annotations, <s:code>interface</s:code>, <s:code>type</s:code>, <s:code>as</s:code>, and generics. tinyscript parses it directly without a build step and uses the types as <s:link to="glossary" section="shape">shape</s:link> hints.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="estree">
+        <s:name>ESTree</s:name>
+        <s:text>The standard JSON abstract syntax tree format shared by Acorn, ESLint, and Babel. tinyscript's built-in parser can emit ESTree directly for linters, analyzers, and code tools.</s:text>
+      </s:term>
+      <term id="fragment">
+        <name>fragment</name>
+        <text>A short, fixed instruction sequence declared once and generated into the compiler.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="freestanding">
+        <s:name>freestanding</s:name>
+        <s:text>C code compiled without OS services such as <s:code>malloc</s:code>, files, threads, or a C standard library. tinyscript's VM runs inside caller-supplied byte buffers so the host owns every byte of memory.</s:text>
+      </s:term>
+      <term id="fuel">
+        <name>fuel</name>
+        <text>What the interpreter counts as it runs code, so an application can bound how long a call may run.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="gc">
+        <s:name>GC</s:name>
+        <s:text>Garbage collection reclaims unreachable objects on a session's heap. tinyscript runs deterministic, fuel-bounded collection inside each session's caller-supplied buffer without pausing other sessions.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="hibernation">
+        <s:name>hibernation</s:name>
+        <s:text>Saving an idle session's live state into your own database or cache and freeing its memory until the next event arrives. tinyscript parks sessions with zero pinned C stack frames so workflows sleep cheaply.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="host">
+        <s:name>host</s:name>
+        <s:text>Your application (C, Node.js, Python, or browser) that embeds tinyscript. The host owns memory buffers, I/O, clocks, and policies while guest scripts talk to it only through <s:link to="glossary" section="cbor">CBOR</s:link><s:link to="glossary" section="effect">effects</s:link>.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="icu">
+        <s:name>ICU</s:name>
+        <s:text>International Components for Unicode, a 25 to 30 MB localization database bundled by most JavaScript engines. tinyscript ships zero bundled ICU tables and delegates locale formatting to the host on demand.</s:text>
+      </s:term>
+      <term id="image">
+        <name>image</name>
+        <text>A compiled program: compact register bytecode for tinyscript's built-in C11 VM alongside standard WebAssembly sections and <code>tinyscript.*</code> metadata that standard WebAssembly tools can inspect.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="intl">
+        <s:name>Intl</s:name>
+        <s:text>JavaScript's built-in formatting namespace (<s:code>Intl.DateTimeFormat</s:code>, <s:code>Intl.NumberFormat</s:code>, <s:code>Intl.Collator</s:code>). tinyscript supports it without bundling ICU by requesting locale data from the host.</s:text>
+      </s:term>
+      <term id="intrinsic">
+        <name>intrinsic</name>
+        <text>A function of the tinyscript library that compiled code imports and calls, such as reading a property. An image imports each intrinsic on its first use.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="ir">
+        <s:name>IR</s:name>
+        <s:text>Intermediate representation: a compact typed program graph between parsing and code generation. tinyscript lowers JS and TypeScript into one IR, optimizes it once, and emits either C11 <s:link to="glossary" section="register-bytecode">register bytecode</s:link> or WebAssembly.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="jit">
+        <s:name>JIT</s:name>
+        <s:text>Just-in-time compilation generates machine code in executable memory at runtime. Some platforms, like iOS, disallow applications from compiling machine code at runtime; tinyscript has no JIT and runs on those platforms.</s:text>
+      </s:term>
+      <term id="linked-image">
+        <name>linked image</name>
+        <text>The image of code compiled at run time through <code>new Function</code>. It is prepared beside the program that made it and cached by its text.</text>
+      </term>
+      <term id="lowering">
+        <name>lowering</name>
+        <text>Turning a function's syntax tree into the typed intermediate representation that both the register-bytecode and WebAssembly backends emit from.</text>
+      </term>
+      <term id="preparation">
+        <name>preparation</name>
+        <text>The step that runs once per image before any call: it validates the image and loads its register bytecode and metadata into a shared read-only module. Every session running the program shares it.</text>
+      </term>
+      <term id="realm">
+        <name>realm</name>
+        <text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="redos">
+        <s:name>ReDoS</s:name>
+        <s:text>Regular Expression Denial of Service, where catastrophic backtracking lets a crafted pattern freeze a thread for minutes. tinyscript runs regular expressions with a fuel-metered linear-time engine so untrusted patterns cannot hang your host.</s:text>
+      </s:term>
+      <term id="register-bytecode">
+        <name>register bytecode</name>
+        <text>tinyscript's primary 8-byte internal instruction format, emitted directly from optimized IR for the freestanding C11 interpreter. It avoids stack-VM traffic and runs everywhere with zero JIT.</text>
+      </term>
+      <term id="representation">
+        <name>representation</name>
+        <text>How a value is stored: number, boolean, handle, dynamic or void. The compiler infers it across function calls.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="sandbox">
+        <s:name>sandbox</s:name>
+        <s:text>An isolated execution boundary with no ambient access to the host system. In tinyscript, guest scripts own zero files, sockets, or clocks and can only request capabilities the host explicitly answers.</s:text>
+      </s:term>
+      <term id="session-variable">
+        <name>session variable</name>
+        <text>A name the host keeps in each session, such as a field of an actor's state, with a slot and a read-only flag.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="shadowrealm">
+        <s:name>ShadowRealm</s:name>
+        <s:text>The TC39 API for creating an isolated JavaScript global environment inside a running program. tinyscript supports <s:code>ShadowRealm</s:code> natively because every <s:link to="glossary" section="realm">realm</s:link> already runs in its own caller-supplied buffer.</s:text>
+      </s:term>
+      <term id="shape">
+        <name>shape</name>
+        <text>The order of an object's fields as the compiler predicts it, from TypeScript types or the host's hints. The run time checks each prediction and falls back to ordinary lookup on a miss.</text>
+      </term>
+      <term id="site">
+        <name>site</name>
+        <text>The source position a call or a throw reports in an error message.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="statechart">
+        <s:name>statechart</s:name>
+        <s:text>A hierarchical state machine with explicit states, transitions, and guarded events, such as XState or SCXML. The live chess demo runs an unmodified XState v6 statechart inside a parked tinyscript sandbox.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="strict-mode">
+        <s:name>strict mode</s:name>
+        <s:text>ECMAScript's stricter execution rules (<s:code>"use strict"</s:code>) that forbid <s:code>with</s:code>, implicit globals, and sloppy <s:code>this</s:code> coercion. tinyscript compiles every module in strict mode for predictable, optimizable semantics.</s:text>
+      </s:term>
+      <term id="summary">
+        <name>summary</name>
+        <text>What a function's callers need from it: the representations of its parameters and its result. The compiler compiles callees first, against their summaries.</text>
+      </term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="temporal">
+        <s:name>Temporal</s:name>
+        <s:text>Modern JavaScript's calendar, duration, and zoned date-time API replacing <s:code>Date</s:code>. tinyscript implements <s:code>Temporal</s:code> natively with host-supplied time zones, whereas <s:code>quickjs-wasi</s:code> and <s:code>djs</s:code> skip it.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="test262">
+        <s:name>test262</s:name>
+        <s:text>TC39's official ECMAScript conformance suite of nearly 50,000 tests covering syntax and built-ins. tinyscript runs the entire strict-mode suite with zero feature skips and publishes every remaining failure.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="tzdata">
+        <s:name>tzdata</s:name>
+        <s:text>The IANA time zone database tracking historical and future daylight-saving rules worldwide. tinyscript ships zero bundled tzdata and fetches zone transitions from the host when <s:code>Temporal</s:code> or <s:code>Intl</s:code> needs them.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="v8">
+        <s:name>V8</s:name>
+        <s:text>Google's multi-tier <s:link to="glossary" section="jit">JIT</s:link> JavaScript engine powering Chrome, Node.js, and Deno. V8 leads on peak throughput for trusted code, while tinyscript trades JIT speed for ~1 KB sessions, fuel limits, and zero runtime code generation.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="wasi">
+        <s:name>WASI</s:name>
+        <s:text>WebAssembly System Interface, a POSIX-like syscall layer for WebAssembly runtimes. tinyscript does not require WASI because guest code uses <s:link to="glossary" section="cbor">CBOR</s:link> host effects instead of OS syscalls, so modules run identically in browsers and servers.</s:text>
+      </s:term>
+      <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="webassembly">
+        <s:name>WebAssembly</s:name>
+        <s:text>A portable, sandboxed binary instruction format (WASM) supported by browsers, Node.js, and edge runtimes. tinyscript compiles strict JS and TypeScript ahead of time into a single standalone <s:code>.wasm</s:code> module and also runs its own VM in WASM.</s:text>
+      </s:term>
+      <term id="widening">
+        <name>widening</name>
+        <text>Giving a binding the dynamic representation and lowering its function again.</text>
+      </term>
+      <term id="workspace">
+        <name>workspace</name>
+        <text>The one block of memory the compiler works in, which the application supplies and gets back when compilation returns.</text>
+      </term>
     </glossary>
   </reference>
 </page>

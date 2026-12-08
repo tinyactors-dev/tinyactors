@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <!--
   The site, from its content (content/site.xml and the pages it lists) to
   HTML in the design system (style/site.css over the design system's
@@ -16,55 +17,51 @@
 
   Everything about how a page looks is here and in style/; nothing about it
   is in the content.
---><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
-
-  <xsl:include href="markdown.xsl"/><xsl:include href="search.xsl"/>
-
+-->
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
+  <xsl:include href="markdown.xsl"/>
+  <xsl:include href="search.xsl"/>
   <xsl:output method="html" html-version="5" indent="no"/>
-
   <!-- The documents the build gives the stylesheet beside the content (the
        dates, the captures of a command and of packages) have their schema,
        kit/schema/build.xsd: each is read through it, so one that breaks it
        stops the build with the rule it broke, and its values are typed. -->
   <xsl:import-schema schema-location="../schema/build.xsd"/>
   <xsl:import-schema namespace="https://www.tinyactors.dev/ns/site" schema-location="../schema/site.xsd"/>
-
   <!-- A page a site's stylesheet made, valid against the content's schema,
        or the build stops with the rule it broke. Returned untyped, as a
        page read from its file is, so its attributes compare as text. -->
   <xsl:function name="f:valid-page" as="element(s:page)">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:variable name="document" as="document-node()">
-      <xsl:document validation="strict"><xsl:sequence select="$page"/></xsl:document>
+      <xsl:document validation="strict">
+        <xsl:sequence select="$page"/>
+      </xsl:document>
     </xsl:variable>
     <xsl:variable name="untyped" as="document-node()">
-      <xsl:document validation="strip"><xsl:sequence select="$document/s:page"/></xsl:document>
+      <xsl:document validation="strip">
+        <xsl:sequence select="$document/s:page"/>
+      </xsl:document>
     </xsl:variable>
     <xsl:sequence select="$untyped/s:page"/>
   </xsl:function>
-
   <xsl:function name="f:validated" as="document-node()">
     <xsl:param name="uri" as="xs:string"/>
     <xsl:copy-of select="doc($uri)" validation="strict"/>
   </xsl:function>
-
   <!-- The vendored packages by the names a reader's code imports them by
        (site.xml, <build>'s <vendor>): the pages' import map. -->
   <xsl:variable name="importmap" as="xs:string" select="'{&quot;imports&quot;: {' || string-join($site/s:build/s:vendor/s:package/s:import ! ('&quot;' || @name || '&quot;: &quot;/vendor/' || ../@id || '/' || @path || '&quot;'), ', ') || '}}'"/>
-
   <!-- A hash of the stylesheet's and the scripts' sources (mise/website.rb). -->
   <xsl:param name="version" as="xs:string" select="'dev'"/>
-
   <!-- The CLI section's capture (mise/cli.rb): the released tinyactors
        command's help and its examples' runs, build/cli/cli.xml. Only a
        site whose content lists the commands (<commands>) needs it. -->
   <xsl:param name="cli" as="xs:string" select="''"/>
-
   <!-- The API references (mise/api.rb): each package's declarations and
        doc comments, build/api/api.xml. Only a site whose content has an
        <api> needs it. -->
   <xsl:param name="api" as="xs:string" select="''"/>
-
   <xsl:variable name="site" select="/s:site"/>
   <xsl:variable name="origin" select="string($site/@origin)"/>
   <!-- The site's other origin, which redirects to $origin: a namespace's
@@ -87,9 +84,7 @@
        (f:site-pages), each valid against the content's schema, as a page
        written by hand is (mise run validate). -->
   <xsl:variable name="site-pages" as="element(s:page)*" select="f:site-pages() ! f:valid-page(.)"/>
-
   <!-- ===================================================== the site -->
-
   <xsl:template match="/">
     <xsl:call-template name="check"/>
     <xsl:for-each select="$pages">
@@ -112,17 +107,22 @@
     <xsl:result-document href="sitemap.xml" method="xml" indent="yes">
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <xsl:for-each select="$pages[not(@path = '/404') and not(@preview = ('true', '1'))]">
-          <url><loc>{$origin}{@path}</loc><xsl:for-each select="f:lastmod(.)"><lastmod>{.}</lastmod></xsl:for-each></url>
+          <url>
+            <loc>{$origin}{@path}</loc>
+            <xsl:for-each select="f:lastmod(.)">
+              <lastmod>{.}</lastmod>
+            </xsl:for-each>
+          </url>
         </xsl:for-each>
       </urlset>
     </xsl:result-document>
     <xsl:call-template name="markdown"/>
     <xsl:call-template name="audiences"/>
-    <xsl:call-template name="voices"/><xsl:call-template name="search"/>
+    <xsl:call-template name="voices"/>
+    <xsl:call-template name="search"/>
     <xsl:call-template name="feed"/>
     <xsl:call-template name="news-feed"/>
   </xsl:template>
-
   <!-- What the schema cannot check: names across documents. -->
   <xsl:template name="check">
     <xsl:if test="count($content-pages//s:commands) gt 1">
@@ -200,9 +200,7 @@
       </xsl:for-each>
     </xsl:for-each>
   </xsl:template>
-
   <!-- ===================================================== a page -->
-
   <xsl:template match="s:page">
     <xsl:param name="preview-path" as="xs:string" select="''"/>
     <html lang="en">
@@ -211,7 +209,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
         <title>{normalize-space(s:title)}</title>
         <meta name="description" content="{normalize-space(s:description)}"/>
-        <xsl:if test="$preview-path != '' or @preview = ('true', '1')"><meta name="robots" content="noindex"/></xsl:if>
+        <xsl:if test="$preview-path != '' or @preview = ('true', '1')">
+          <meta name="robots" content="noindex"/>
+        </xsl:if>
         <xsl:if test="not(@path = '/404')">
           <link rel="canonical" href="{$origin}{@path}"/>
           <link rel="alternate" type="text/markdown" href="{f:md-path(($preview-path[. != ''], @path)[1])}"/>
@@ -250,7 +250,11 @@
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
         <xsl:apply-templates select="." mode="head-before-styles"/>
-        <link rel="stylesheet" href="/assets/site.css?v={$version}"/><script type="module" src="/assets/components/search.mjs?v={$version}"/>
+        <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
+        <script type="module" src="/assets/components/search.mjs?v={$version}"/>
+        <xsl:if test="exists($pages[.//s:glossary])">
+          <script type="module" src="/assets/components/glossary.mjs?v={$version}" data-glossary="{$pages[.//s:glossary][1]/@path}"/>
+        </xsl:if>
         <xsl:apply-templates select="." mode="head-after-styles"/>
         <xsl:if test="$site/s:build/s:vendor">
           <script type="importmap">{$importmap}</script>
@@ -300,12 +304,18 @@
       </head>
       <!-- A page that is one application fills the window: its body has the class style/site.css lays out as an app page. -->
       <body>
-        <xsl:if test="s:app"><xsl:attribute name="class">page--app</xsl:attribute></xsl:if>
+        <xsl:if test="s:app">
+          <xsl:attribute name="class">page--app</xsl:attribute>
+        </xsl:if>
         <!-- A post's mood image (<mood>): drawn behind the page, the post printed on paper above it. -->
-        <xsl:if test="s:mood"><xsl:attribute name="class">page--mood</xsl:attribute></xsl:if>
+        <xsl:if test="s:mood">
+          <xsl:attribute name="class">page--mood</xsl:attribute>
+        </xsl:if>
         <a class="skip" href="#main">Skip to content</a>
         <xsl:for-each select="s:mood">
-          <div class="mood" aria-hidden="true"><img src="{f:image-path(@src)}" alt="" decoding="async" fetchpriority="low"/></div>
+          <div class="mood" aria-hidden="true">
+            <img src="{f:image-path(@src)}" alt="" decoding="async" fetchpriority="low"/>
+          </div>
         </xsl:for-each>
         <xsl:call-template name="header">
           <xsl:with-param name="current" select="."/>
@@ -332,49 +342,46 @@
       </body>
     </html>
   </xsl:template>
-
   <!-- ===================================================== a site's hooks
 
        A site's own stylesheet imports this one and overrides these to add
        what only it has (tinyactors.dev's render/site.xsl: the home page's
        motion, its hero's exhibit, the presence ants). By default they add
        nothing. -->
-
   <!-- In a page's head, before and after the site's stylesheet. -->
   <xsl:template match="s:page" mode="head-before-styles head-after-styles"/>
-
   <!-- At the end of a page's body, after its footer. -->
   <xsl:template match="s:page" mode="body-end"/>
-
   <!-- Pages a site makes from data of its own (tinyscript.tinyactors.dev's
        reference, from tinyscript's specification), in its own stylesheet;
        the kit validates each against the content's schema. -->
   <xsl:function name="f:site-pages" as="element(s:page)*">
     <xsl:sequence select="()"/>
   </xsl:function>
-
   <!-- The action of a hero that the hero shows as an exhibit of its own,
        not among its actions, and how it shows it (mode hero-exhibit). -->
   <xsl:function name="f:hero-exhibit" as="element(s:action)*">
     <xsl:param name="hero" as="element(s:hero)"/>
     <xsl:sequence select="()"/>
   </xsl:function>
-
   <!-- Whether the site's menus include Home and each page's document table
        of contents; a site's own stylesheet overrides this to true(). -->
   <xsl:function name="f:menu-toc" as="xs:boolean">
     <xsl:sequence select="false()"/>
   </xsl:function>
-
   <xsl:template name="header">
     <xsl:param name="current" as="element(s:page)"/>
     <header class="site-header">
       <div class="wrap site-header__row">
         <a class="wordmark" href="/" aria-label="{$site/s:name}, home">
-          <picture><source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/><img src="/assets/brand/logo-mark.svg" alt="" width="28" height="28"/></picture>
+          <picture>
+            <source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/>
+            <img src="/assets/brand/logo-mark.svg" alt="" width="28" height="28"/>
+          </picture>
           <span>{$site/s:name}</span>
         </a>
-        <ta-search class="site-search" src="/search.xml" placeholder="Search {$site/s:name}…"/><nav class="site-nav" aria-label="Site">
+        <ta-search class="site-search" src="/search.xml" placeholder="Search {$site/s:name}…"/>
+        <nav class="site-nav" aria-label="Site">
           <xsl:call-template name="nav-links">
             <xsl:with-param name="current" select="$current"/>
             <xsl:with-param name="menu" select="false()"/>
@@ -394,7 +401,6 @@
       </div>
     </header>
   </xsl:template>
-
   <!-- The navigation. The header's row (menu false) shows a group as one
        link, its label to its first page; a menu shows groups recursively as
        disclosures open on the active branch, and when toc is true also
@@ -422,7 +428,6 @@
       <xsl:with-param name="toc" select="$toc"/>
     </xsl:call-template>
   </xsl:template>
-
   <xsl:template name="nav-items">
     <xsl:param name="items" as="element()*"/>
     <xsl:param name="current" as="element(s:page)"/>
@@ -449,8 +454,10 @@
             <xsl:if test="f:in-group(., $current)">
               <xsl:attribute name="open" select="'open'"/>
             </xsl:if>
-            <summary><a class="nav-group__label" href="{f:href(s:link[1])}">
-              <xsl:if test="f:in-group(., $current)"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{normalize-space(@label)}</a></summary>
+            <summary>
+              <a class="nav-group__label" href="{f:href(s:link[1])}">
+              <xsl:if test="f:in-group(., $current)"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{normalize-space(@label)}</a>
+            </summary>
             <div class="nav-group__links">
               <xsl:call-template name="nav-items">
                 <xsl:with-param name="items" select="*"/>
@@ -464,7 +471,6 @@
       </xsl:choose>
     </xsl:for-each>
   </xsl:template>
-
   <!-- A page is in a group of the navigation when the group (or any nested
        group inside it) links to it, or when its path is under a group's
        first page's path (a command's page under /cli/, a guide under /guides/). -->
@@ -474,7 +480,6 @@
     <xsl:variable name="indices" select="($group, $group//s:group) ! string(f:href(s:link[1]))"/>
     <xsl:sequence select="$group//s:link/@to = $current/@id                           or (some $index in $indices satisfies $index != '/' and starts-with(string($current/@path), $index))"/>
   </xsl:function>
-
   <!-- Document table of contents for a page: each section heading (with
        board phase sub-headings when the section holds a board) or glossary
        terms on a glossary reference page. -->
@@ -494,7 +499,6 @@
       <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(s:name), 'children': () }"/>
     </xsl:for-each>
   </xsl:function>
-
   <xsl:template name="nav-link">
     <xsl:param name="current" as="element(s:page)"/>
     <xsl:param name="toc" as="xs:boolean" select="false()"/>
@@ -506,10 +510,14 @@
           <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id">
             <xsl:attribute name="open" select="'open'"/>
           </xsl:if>
-          <summary><a class="nav-group__label" href="{f:href(.)}">
-            <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>
-            <xsl:apply-templates select="." mode="text"/>
-          </a></summary>
+          <summary>
+            <a class="nav-group__label" href="{f:href(.)}">
+              <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id">
+                <xsl:attribute name="aria-current" select="'page'"/>
+              </xsl:if>
+              <xsl:apply-templates select="." mode="text"/>
+            </a>
+          </summary>
           <div class="nav-group__links">
             <xsl:for-each select="$posts">
               <xsl:call-template name="nav-page-entry">
@@ -524,7 +532,9 @@
         </details>
       </xsl:when>
       <xsl:when test="$toc and exists($target)">
-        <xsl:variable name="label"><xsl:apply-templates select="." mode="text"/></xsl:variable>
+        <xsl:variable name="label">
+          <xsl:apply-templates select="." mode="text"/>
+        </xsl:variable>
         <xsl:call-template name="nav-page-entry">
           <xsl:with-param name="page" select="$target"/>
           <xsl:with-param name="href" select="f:href(.)"/>
@@ -543,7 +553,6 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-
   <xsl:template name="nav-page-entry">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:param name="href" as="xs:string"/>
@@ -558,8 +567,10 @@
           <xsl:if test="$is-current">
             <xsl:attribute name="open" select="'open'"/>
           </xsl:if>
-          <summary><a class="nav-group__label" href="{$href}">
-            <xsl:if test="$is-current"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{$label}</a></summary>
+          <summary>
+            <a class="nav-group__label" href="{$href}">
+            <xsl:if test="$is-current"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{$label}</a>
+          </summary>
           <div class="nav-toc">
             <xsl:variable name="prefix" select="if ($is-current) then '#' else $page/@path || '#'"/>
             <xsl:for-each select="$entries">
@@ -586,25 +597,29 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-
   <xsl:template name="footer">
     <footer class="site-footer">
       <div class="wrap site-footer__row">
         <div class="site-footer__note">
-          <picture><source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/><img src="/assets/brand/logo-mark.svg" alt="" width="20" height="20"/></picture>
-          <p><xsl:apply-templates select="$site/s:footer/s:note/node()"/></p>
+          <picture>
+            <source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/>
+            <img src="/assets/brand/logo-mark.svg" alt="" width="20" height="20"/>
+          </picture>
+          <p>
+            <xsl:apply-templates select="$site/s:footer/s:note/node()"/>
+          </p>
         </div>
         <nav class="site-footer__links" aria-label="Elsewhere">
           <xsl:for-each select="$site/s:footer/s:links/s:link">
-            <a href="{f:href(.)}"><xsl:apply-templates select="." mode="text"/></a>
+            <a href="{f:href(.)}">
+              <xsl:apply-templates select="." mode="text"/>
+            </a>
           </xsl:for-each>
         </nav>
       </div>
     </footer>
   </xsl:template>
-
   <!-- ===================================================== the hero -->
-
   <!-- The hero is the page's one drafting sheet: a frame with registration
        marks on the construction grid. -->
   <xsl:template match="s:hero">
@@ -613,11 +628,17 @@
         <div class="ta-sheet ta-sheet--grid hero__sheet">
           <div class="ta-sheet__frame">
             <xsl:for-each select="'tl', 'tr', 'bl', 'br'">
-              <span class="ta-sheet__reg ta-sheet__reg--{.}" aria-hidden="true"><i/></span>
+              <span class="ta-sheet__reg ta-sheet__reg--{.}" aria-hidden="true">
+                <i/>
+              </span>
             </xsl:for-each>
             <div class="ta-sheet__body hero__body">
-              <h1 id="title" class="hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
-              <p class="hero__lede"><xsl:apply-templates select="s:lede/node()"/></p>
+              <h1 id="title" class="hero__headline">
+                <xsl:apply-templates select="s:headline/node()"/>
+              </h1>
+              <p class="hero__lede">
+                <xsl:apply-templates select="s:lede/node()"/>
+              </p>
               <xsl:variable name="exhibit" select="f:hero-exhibit(.)"/>
               <xsl:apply-templates select="s:stats, s:progress, s:author, s:install, s:actions, s:playground">
                 <xsl:with-param name="exclude" select="$exhibit"/>
@@ -630,23 +651,25 @@
     </section>
     <xsl:apply-templates select="s:latest-post"/>
   </xsl:template>
-
   <!-- An application page: the tool's name for screen readers, then the
        application, full-bleed below the site's header. -->
   <xsl:template match="s:app">
     <section class="app" aria-labelledby="title">
-      <h1 id="title" class="app__name"><xsl:apply-templates select="s:name/node()"/></h1>
+      <h1 id="title" class="app__name">
+        <xsl:apply-templates select="s:name/node()"/>
+      </h1>
       <xsl:apply-templates select="s:playground"/>
     </section>
   </xsl:template>
-
   <!-- A reference page: its name, the facts the reader came for, then
        the blocks, with no hero to scroll past. -->
   <xsl:template match="s:reference">
     <section class="reference" aria-labelledby="title">
       <div class="wrap">
         <header class="reference__head">
-          <h1 id="title" class="reference__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
+          <h1 id="title" class="reference__headline">
+            <xsl:apply-templates select="s:headline/node()"/>
+          </h1>
           <xsl:apply-templates select="s:versions"/>
         </header>
         <div class="section__body">
@@ -655,17 +678,20 @@
       </div>
     </section>
   </xsl:template>
-
   <!-- Each package's newest version, linking to its release below. -->
   <xsl:template match="s:versions">
     <ul class="versions">
       <xsl:for-each select="$site/s:packages/s:package">
         <xsl:variable name="release" select="f:releases(.)[1]"/>
-        <li><a href="#{@id}-{translate($release?version, '.', '-')}"><xsl:sequence select="f:platform(.)"/><code>{.} {$release?version}</code></a></li>
+        <li>
+          <a href="#{@id}-{translate($release?version, '.', '-')}">
+            <xsl:sequence select="f:platform(.)"/>
+            <code>{.} {$release?version}</code>
+          </a>
+        </li>
       </xsl:for-each>
     </ul>
   </xsl:template>
-
   <!-- Who wrote the page: the portrait beside the name, which links to
        where to find them. The portrait's alt is empty: the name is next
        to it. -->
@@ -676,12 +702,10 @@
       <xsl:apply-templates select="../s:published"/>
     </p>
   </xsl:template>
-
   <!-- A post's date, beside its author's name. -->
   <xsl:template match="s:published">
     <time class="hero__date" datetime="{.}">{f:date(.)}</time>
   </xsl:template>
-
   <!-- The news, newest first: each post and each release, its kind's
        word beside its date. A post links its page by its headline and
        names its author; a release links its section on the changelog
@@ -694,21 +718,33 @@
           <xsl:choose>
             <xsl:when test="?kind = 'post'">
               <xsl:variable name="post" select="?page"/>
-              <h2 class="news__title"><a href="{$post/@path}"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></a></h2>
+              <h2 class="news__title">
+                <a href="{$post/@path}">
+                  <xsl:apply-templates select="$post/s:hero/s:headline/node()"/>
+                </a>
+              </h2>
               <p class="news__meta"><span class="news__kind">{normalize-space($news/s:post)}</span> <time datetime="{?date}">{f:date(?date)}</time> · {normalize-space($post/s:hero/s:author)}</p>
               <p class="news__summary">{normalize-space($post/s:description)}</p>
             </xsl:when>
             <xsl:otherwise>
-              <h2 class="news__title"><a href="{?href}">{?title}</a></h2>
-              <p class="news__meta"><span class="news__kind">{normalize-space($news/s:release)}</span> <time datetime="{?date}">{f:date(?date)}</time></p>
-              <xsl:if test="?summary"><p class="news__summary"><xsl:sequence select="f:inline(?summary)"/></p></xsl:if>
+              <h2 class="news__title">
+                <a href="{?href}">{?title}</a>
+              </h2>
+              <p class="news__meta">
+                <span class="news__kind">{normalize-space($news/s:release)}</span>
+                <time datetime="{?date}">{f:date(?date)}</time>
+              </p>
+              <xsl:if test="?summary">
+                <p class="news__summary">
+                  <xsl:sequence select="f:inline(?summary)"/>
+                </p>
+              </xsl:if>
             </xsl:otherwise>
           </xsl:choose>
         </li>
       </xsl:for-each>
     </ol>
   </xsl:template>
-
   <!-- The newest post, in one line across the page: one link of its
        picture and the headline, which the whole row is (the link's
        overlay covers it), then its date at the right, a toggle between
@@ -738,7 +774,9 @@
               <img class="latest__avatar" src="{f:image-path($post/s:hero/s:author/@src)}" alt="" width="40" height="40"/>
             </xsl:otherwise>
           </xsl:choose>
-          <span class="latest__title"><xsl:apply-templates select="$post/s:hero/s:headline/node()"/></span>
+          <span class="latest__title">
+            <xsl:apply-templates select="$post/s:hero/s:headline/node()"/>
+          </span>
         </a>
         <ta-when class="latest__when">
           <button type="button" aria-pressed="true" disabled="">
@@ -749,20 +787,19 @@
       </div>
     </aside>
   </xsl:template>
-
   <!-- A post's picture, with what it shows as its alt, and its caption
        under it. -->
   <xsl:template match="s:image">
     <figure class="image">
       <img src="{f:image-path(@src)}" alt="{normalize-space(@alt)}" loading="lazy" decoding="async"/>
       <xsl:for-each select="s:caption">
-        <figcaption class="image__caption"><xsl:apply-templates/></figcaption>
+        <figcaption class="image__caption">
+          <xsl:apply-templates/>
+        </figcaption>
       </xsl:for-each>
     </figure>
   </xsl:template>
-
   <!-- ===================================================== audiences -->
-
   <!-- Each audience of site.xml as /audiences/<id>.xml, and their index,
        in the format of schema/audience.xsd (copied beside them by the
        build): what a page's <link rel="audience"> names. -->
@@ -787,9 +824,7 @@
       </audiences>
     </xsl:result-document>
   </xsl:template>
-
   <!-- ===================================================== voices -->
-
   <!-- Each voice of site.xml as /voices/<id>.xml, its rules whole (an
        extended voice's first, those of the same id replaced), and their
        index, in the format of schema/voice.xsd (copied beside them by the
@@ -814,7 +849,6 @@
       </voices>
     </xsl:result-document>
   </xsl:template>
-
   <!-- A voice's rules in order: those of the voice it extends, each
        replaced by its own of the same id, then its others. -->
   <xsl:function name="f:voice-rules" as="element(s:rule)*">
@@ -823,41 +857,46 @@
     <xsl:variable name="inherited" select="if ($base) then f:voice-rules($base) else ()"/>
     <xsl:sequence select="$inherited ! (let $r := . return ($voice/s:rule[@id = $r/@id], $r)[1]),                           $voice/s:rule[not(@id = $inherited/@id)]"/>
   </xsl:function>
-
   <!-- The voice a kind of page is written in. -->
   <xsl:function name="f:voice" as="element(s:voice)">
     <xsl:param name="kind" as="xs:string"/>
     <xsl:sequence select="$site/s:voices/s:voice[not(@role = 'alternate')][tokenize(@kinds) = $kind]"/>
   </xsl:function>
-
   <!-- ===================================================== sections -->
-
   <!-- The numbers behind the hero's claim: each value large, its label
        under it, linking to where it was measured. -->
   <xsl:template match="s:stats">
     <dl class="stats">
       <xsl:for-each select="s:stat">
         <div class="stats__item">
-          <dt class="stats__value"><xsl:apply-templates select="s:value/node()"/></dt>
-          <dd class="stats__label"><a href="{f:href(.)}">{normalize-space(s:label)}</a></dd>
+          <dt class="stats__value">
+            <xsl:apply-templates select="s:value/node()"/>
+          </dt>
+          <dd class="stats__label">
+            <a href="{f:href(.)}">{normalize-space(s:label)}</a>
+          </dd>
         </div>
       </xsl:for-each>
     </dl>
   </xsl:template>
-
   <!-- Claims of equal weight, side by side as cards: the name links to
        the proof, and the whole card follows it. -->
   <xsl:template match="s:features">
     <ul class="features features--{count(s:feature)}" role="list">
       <xsl:for-each select="s:feature">
         <li class="feature">
-          <h3 class="feature__name"><a class="feature__link" href="{f:href(.)}"><xsl:apply-templates select="s:name/node()"/></a></h3>
-          <p class="feature__text"><xsl:apply-templates select="s:text/node()"/></p>
+          <h3 class="feature__name">
+            <a class="feature__link" href="{f:href(.)}">
+              <xsl:apply-templates select="s:name/node()"/>
+            </a>
+          </h3>
+          <p class="feature__text">
+            <xsl:apply-templates select="s:text/node()"/>
+          </p>
         </li>
       </xsl:for-each>
     </ul>
   </xsl:template>
-
   <!-- A <progress> or <comparison>'s data: its XML file (data/*.xml,
        valid against kit/schema/bars.xsd), and the rows `rows` names, in
        that order, else all of them. -->
@@ -882,7 +921,6 @@
     <xsl:param name="ratio" as="xs:double"/>
     <xsl:sequence select="format-number(100 * $ratio, '0.0') || '%'"/>
   </xsl:function>
-
   <!-- How the first competitor of a comparison row compares with the second,
        shared between <comparison> and inline <metric as="delta">. -->
   <xsl:function name="f:comparison-verdict" as="xs:string">
@@ -894,7 +932,6 @@
     <xsl:variable name="times" select="$values[2] div $values[1]"/>
     <xsl:sequence select="if ($data/@measure = 'time')                           then (if ($times ge 1) then format-number($times, '0.0') || '× faster'                                 else format-number(1 div $times, '0.0') || '× slower')                           else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')                           else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
   </xsl:function>
-
   <!-- Resolve an inline <metric> against its bars.xsd data file: returns
        { text, raw, about } so HTML renders <data class="metric" value title>
        and Markdown renders the exact same resolved string. -->
@@ -944,17 +981,14 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:function>
-
   <xsl:function name="f:metric" as="xs:string">
     <xsl:param name="metric" as="element(s:metric)"/>
     <xsl:sequence select="f:metric-resolved($metric)?text"/>
   </xsl:function>
-
   <xsl:template match="s:metric">
     <xsl:variable name="m" select="f:metric-resolved(.)"/>
     <data class="metric" value="{$m?raw}" title="{$m?about}">{$m?text}</data>
   </xsl:template>
-
   <!-- Progress: the first row large, the rest below it, each a bar on a
        ruled track and its percentage, with the counts it is made of. -->
   <xsl:template match="s:progress">
@@ -964,14 +998,17 @@
         <div class="progress__row{if (position() = 1) then ' progress__row--lead' else ''}">
           <span class="progress__label">{@label}</span>
           <span class="progress__value">{f:percent($share)}</span>
-          <span class="progress__track" role="img" aria-label="{@label}: {f:percent($share)}"><span class="progress__fill" style="width: {format-number(100 * $share, '0.##')}%"/></span>
+          <span class="progress__track" role="img" aria-label="{@label}: {f:percent($share)}">
+            <span class="progress__fill" style="width: {format-number(100 * $share, '0.##')}%"/>
+          </span>
           <span class="progress__count">{format-number(xs:integer(@done), '#,##0')} of {format-number(xs:integer(@of), '#,##0')}</span>
         </div>
       </xsl:for-each>
-      <figcaption class="progress__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+      <figcaption class="progress__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- A comparison: per task, a bar for each competitor scaled to the
        task's largest value, and how the subject compares with the second. -->
   <xsl:template match="s:comparison">
@@ -1004,10 +1041,11 @@
           </li>
         </xsl:for-each>
       </ul>
-      <figcaption class="comparison__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+      <figcaption class="comparison__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- A layout (style/memory.css): the regions as one band of cells in
        their kinds' tones, as the design system's MemoryLayout draws a
        struct, the legend, then a row per region, numbered as the band is. -->
@@ -1017,7 +1055,9 @@
     <figure class="ta-mem layout">
       <ol class="layout__band" role="list" aria-hidden="true">
         <xsl:for-each select="$data/l:region">
-          <li class="layout__cell layout__cell--{$tone(@kind)}" title="{@name}"><span>{position()}</span></li>
+          <li class="layout__cell layout__cell--{$tone(@kind)}" title="{@name}">
+            <span>{position()}</span>
+          </li>
         </xsl:for-each>
       </ol>
       <ul class="layout__legend" role="list">
@@ -1029,16 +1069,19 @@
         <xsl:for-each select="$data/l:region">
           <li class="layout__region layout__region--{$tone(@kind)}">
             <span class="layout__index">{position()}</span>
-            <span class="layout__name"><code>{@name}</code></span>
+            <span class="layout__name">
+              <code>{@name}</code>
+            </span>
             <span class="layout__detail">{@detail}{if (@when) then ', when ' else ''}<xsl:if test="@when"><code>{@when}</code></xsl:if></span>
             <span class="layout__holds">{.}</span>
           </li>
         </xsl:for-each>
       </ol>
-      <figcaption class="layout__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+      <figcaption class="layout__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- A board (style/board.css): cards grouped in boxes, each in its
        status's state colour, with a legend that counts them. A card is a
        button that opens its details to a row of its own
@@ -1089,15 +1132,30 @@
                         <dt>{@label}</dt>
                         <dd>
                           <xsl:choose>
-                            <xsl:when test="self::bd:list"><ul><xsl:for-each select="bd:item"><li>{.}</li></xsl:for-each></ul></xsl:when>
+                            <xsl:when test="self::bd:list">
+                              <ul>
+                                <xsl:for-each select="bd:item">
+                                  <li>{.}</li>
+                                </xsl:for-each>
+                              </ul>
+                            </xsl:when>
                             <xsl:when test="self::bd:ref">
                               <xsl:for-each select="current-group()">
                                 <xsl:if test="position() gt 1">, </xsl:if>
                                 <a href="#{@card}" class="board__ref">{@card}</a>
                               </xsl:for-each>
                             </xsl:when>
-                            <xsl:when test="self::bd:link"><xsl:for-each select="current-group()"><xsl:if test="position() gt 1">, </xsl:if><a href="{@href}">{.}</a></xsl:for-each></xsl:when>
-                            <xsl:otherwise><xsl:for-each select="current-group()"><p>{.}</p></xsl:for-each></xsl:otherwise>
+                            <xsl:when test="self::bd:link">
+                              <xsl:for-each select="current-group()">
+                                <xsl:if test="position() gt 1">, </xsl:if>
+                                <a href="{@href}">{.}</a>
+                              </xsl:for-each>
+                            </xsl:when>
+                            <xsl:otherwise>
+                              <xsl:for-each select="current-group()">
+                                <p>{.}</p>
+                              </xsl:for-each>
+                            </xsl:otherwise>
                           </xsl:choose>
                         </dd>
                       </div>
@@ -1109,10 +1167,11 @@
           </section>
         </xsl:for-each>
       </div>
-      <figcaption class="board__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+      <figcaption class="board__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- An exchange (style/memory.css): two lanes, and each message a card
        in its sender's lane, as the design system's MailboxStack draws a
        message (ta-mbox__msg, __row, __note), numbered in the order sent. -->
@@ -1126,30 +1185,43 @@
         <xsl:for-each select="s:message">
           <li class="exchange__message exchange__message--{@by}">
             <div class="ta-mbox__msg exchange__card">
-              <span class="ta-mbox__row"><span>{@label}</span><span class="exchange__who">{if (@by = 'from') then ../@from else ../@to} · {position()}</span></span>
-              <pre class="exchange__code"><code data-language="{s:code/@language}">{normalize-space(s:code)}</code></pre>
-              <span class="exchange__note"><xsl:apply-templates select="s:note/node()"/></span>
+              <span class="ta-mbox__row">
+                <span>{@label}</span>
+                <span class="exchange__who">{if (@by = 'from') then ../@from else ../@to} · {position()}</span>
+              </span>
+              <pre class="exchange__code">
+                <code data-language="{s:code/@language}">{normalize-space(s:code)}</code>
+              </pre>
+              <span class="exchange__note">
+                <xsl:apply-templates select="s:note/node()"/>
+              </span>
             </div>
           </li>
         </xsl:for-each>
       </ol>
-      <figcaption class="exchange__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+      <figcaption class="exchange__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- A glossary: each term a definition with an anchor a link names
        (#id), which the term's name links to itself. -->
   <xsl:template match="s:glossary">
     <dl class="glossary">
       <xsl:for-each select="s:term">
         <div class="glossary__term" id="{@id}">
-          <dt><a class="glossary__anchor" href="#{@id}"><xsl:apply-templates select="s:name/node()"/></a></dt>
-          <dd><xsl:apply-templates select="s:text/node()"/></dd>
+          <dt>
+            <a class="glossary__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:name/node()"/>
+            </a>
+          </dt>
+          <dd>
+            <xsl:apply-templates select="s:text/node()"/>
+          </dd>
         </div>
       </xsl:for-each>
     </dl>
   </xsl:template>
-
   <!-- A split section: its heading and words in one column, the one thing
        it shows in the other. -->
   <xsl:template match="s:section[@layout = 'split']" priority="2">
@@ -1158,7 +1230,11 @@
       <div class="wrap split">
         <div class="split__words">
           <header class="section__head">
-            <h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2>
+            <h2 id="{@id}-heading">
+              <a class="section__anchor" href="#{@id}">
+                <xsl:apply-templates select="s:heading/node()"/>
+              </a>
+            </h2>
           </header>
           <div class="section__body">
             <xsl:apply-templates select="* except (s:heading, $shown)"/>
@@ -1170,24 +1246,28 @@
       </div>
     </section>
   </xsl:template>
-
   <!-- The page's last word: set apart, centred, with what to do next. -->
   <xsl:template match="s:section[@layout = 'closing']" priority="2">
     <section id="{@id}" class="section section--closing" aria-labelledby="{@id}-heading">
       <div class="wrap">
         <div class="closing">
-          <h2 id="{@id}-heading" class="closing__heading"><xsl:apply-templates select="s:heading/node()"/></h2>
+          <h2 id="{@id}-heading" class="closing__heading">
+            <xsl:apply-templates select="s:heading/node()"/>
+          </h2>
           <xsl:apply-templates select="* except s:heading"/>
         </div>
       </div>
     </section>
   </xsl:template>
-
   <xsl:template match="s:section">
     <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
       <div class="wrap">
         <header class="section__head">
-          <h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2>
+          <h2 id="{@id}-heading">
+            <a class="section__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:heading/node()"/>
+            </a>
+          </h2>
         </header>
         <div class="section__body">
           <xsl:apply-templates select="* except s:heading"/>
@@ -1195,33 +1275,38 @@
       </div>
     </section>
   </xsl:template>
-
   <xsl:template match="s:section/s:p | s:reference/s:p">
-    <p class="prose"><xsl:apply-templates/></p>
+    <p class="prose">
+      <xsl:apply-templates/>
+    </p>
   </xsl:template>
-
   <!-- A problem: what the section solves, set apart under its heading. -->
   <xsl:template match="s:section/s:problem">
-    <p class="problem"><xsl:apply-templates/></p>
+    <p class="problem">
+      <xsl:apply-templates/>
+    </p>
   </xsl:template>
-
   <!-- A passage: the explanation voice's paragraph, set for reading at length. -->
   <xsl:template match="s:section/s:passage">
-    <p class="prose passage"><xsl:apply-templates/></p>
+    <p class="prose passage">
+      <xsl:apply-templates/>
+    </p>
   </xsl:template>
-
   <!-- Questions a reader asks: each opens to its answer. -->
   <xsl:template match="s:list[@as = 'questions']" priority="2">
     <div class="questions">
       <xsl:for-each select="s:item">
         <details class="question">
-          <summary class="question__ask"><xsl:apply-templates select="s:term/node()"/></summary>
-          <p class="question__answer"><xsl:apply-templates select="s:text/node()"/></p>
+          <summary class="question__ask">
+            <xsl:apply-templates select="s:term/node()"/>
+          </summary>
+          <p class="question__answer">
+            <xsl:apply-templates select="s:text/node()"/>
+          </p>
         </details>
       </xsl:for-each>
     </div>
   </xsl:template>
-
   <xsl:template match="s:list">
     <xsl:element name="{if (@ordered = 'true') then 'ol' else 'ul'}">
       <!-- terms that are all code (options, commands) take the width they need -->
@@ -1229,14 +1314,17 @@
       <xsl:for-each select="s:item">
         <li>
           <xsl:if test="s:term">
-            <span class="items__term"><xsl:apply-templates select="s:term/node()"/></span>
+            <span class="items__term">
+              <xsl:apply-templates select="s:term/node()"/>
+            </span>
           </xsl:if>
-          <span class="items__text"><xsl:apply-templates select="s:text/node()"/></span>
+          <span class="items__text">
+            <xsl:apply-templates select="s:text/node()"/>
+          </span>
         </li>
       </xsl:for-each>
     </xsl:element>
   </xsl:template>
-
   <!-- Code, in the design system's code block: a head naming the file (or
        "output"), then the text as written. -->
   <!-- A chart read from a file: its document, or the whole chart as an
@@ -1258,7 +1346,6 @@
       <div role="tabpanel" id="{$id}-panel-2" aria-labelledby="{$id}-tab-2" class="chart__diagram" data-src="{f:url(@src)}" hidden="hidden"/>
     </ta-tabs>
   </xsl:template>
-
   <xsl:template match="s:code[parent::s:section or parent::s:example or parent::s:program]">
     <xsl:variable name="viewable" select="@role = 'output' and @language = $output-formats"/>
     <figure class="ta-code code{if (@role = 'output') then ' code--output' else ''}">
@@ -1278,16 +1365,18 @@
       </figcaption>
       <xsl:choose>
         <xsl:when test="$viewable">
-          <ta-output class="output" data-format="{@language}"><xsl:sequence select="f:copyable(f:pre(.))"/></ta-output>
+          <ta-output class="output" data-format="{@language}">
+            <xsl:sequence select="f:copyable(f:pre(.))"/>
+          </ta-output>
         </xsl:when>
-        <xsl:otherwise><xsl:sequence select="f:copyable(f:pre(.))"/></xsl:otherwise>
+        <xsl:otherwise>
+          <xsl:sequence select="f:copyable(f:pre(.))"/>
+        </xsl:otherwise>
       </xsl:choose>
     </figure>
   </xsl:template>
-
   <!-- The formats an output can be previewed in (components/output.mjs). -->
   <xsl:variable name="output-formats" as="xs:string+" select="('markdown', 'json', 'jsonl', 'xml')"/>
-
   <!-- What a command's example prints: what its line asks for with
        format, the protocol's JSON lines of run, the SCXML fmt writes;
        else the command's default answer, Markdown. -->
@@ -1297,7 +1386,6 @@
     <xsl:variable name="format" select="replace($line, '^.*(-f|--format)[ =]?([a-z]+).*$', '$2')[matches($line, '(-f|--format)[ =]?[a-z]+')]"/>
     <xsl:sequence select="if ($format = ('json', 'xml', 'markdown')) then $format                           else if ($format = 'svg') then 'xml'                           else if ($command = 'run') then 'jsonl'                           else if ($command = 'fmt') then 'xml'                           else 'markdown'"/>
   </xsl:function>
-
   <!-- A live example: the button runs the module's export; until the
        components load, it stays disabled. -->
   <xsl:template match="s:live">
@@ -1307,12 +1395,14 @@
         <span class="live__status" aria-live="polite"/>
       </p>
       <figure class="ta-code code code--output live__output" hidden="hidden">
-        <figcaption class="ta-code__head"><span>output</span><span class="code__language">in your browser</span></figcaption>
+        <figcaption class="ta-code__head">
+          <span>output</span>
+          <span class="code__language">in your browser</span>
+        </figcaption>
         <xsl:sequence select="f:copyable(f:pre(()))"/>
       </figure>
     </ta-live>
   </xsl:template>
-
   <!-- A table transcluded from a guide: its first row is the head. -->
   <!-- A table written in the content: the head, then each row, its
        first cell naming it. -->
@@ -1321,15 +1411,29 @@
       <div class="table__scroll" tabindex="0">
         <table>
           <thead>
-            <tr><xsl:for-each select="s:head/s:cell"><th scope="col"><xsl:apply-templates/></th></xsl:for-each></tr>
+            <tr>
+              <xsl:for-each select="s:head/s:cell">
+                <th scope="col">
+                  <xsl:apply-templates/>
+                </th>
+              </xsl:for-each>
+            </tr>
           </thead>
           <tbody>
             <xsl:for-each select="s:row">
               <tr>
                 <xsl:for-each select="s:cell">
                   <xsl:choose>
-                    <xsl:when test="position() = 1"><th scope="row"><xsl:apply-templates/></th></xsl:when>
-                    <xsl:otherwise><td><xsl:apply-templates/></td></xsl:otherwise>
+                    <xsl:when test="position() = 1">
+                      <th scope="row">
+                        <xsl:apply-templates/>
+                      </th>
+                    </xsl:when>
+                    <xsl:otherwise>
+                      <td>
+                        <xsl:apply-templates/>
+                      </td>
+                    </xsl:otherwise>
                   </xsl:choose>
                 </xsl:for-each>
               </tr>
@@ -1338,26 +1442,41 @@
         </table>
       </div>
       <xsl:if test="s:caption">
-        <figcaption class="table__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+        <figcaption class="table__caption">
+          <xsl:apply-templates select="s:caption/node()"/>
+        </figcaption>
       </xsl:if>
     </figure>
   </xsl:template>
-
   <xsl:template match="s:table">
     <xsl:variable name="rows" select="f:table(.)"/>
     <figure class="table">
       <div class="table__scroll" tabindex="0">
         <table>
           <thead>
-            <tr><xsl:for-each select="f:cells($rows[1])"><th scope="col"><xsl:sequence select="f:inline(.)"/></th></xsl:for-each></tr>
+            <tr>
+              <xsl:for-each select="f:cells($rows[1])">
+                <th scope="col">
+                  <xsl:sequence select="f:inline(.)"/>
+                </th>
+              </xsl:for-each>
+            </tr>
           </thead>
           <tbody>
             <xsl:for-each select="$rows[position() gt 2]">
               <tr>
                 <xsl:for-each select="f:cells(.)">
                   <xsl:choose>
-                    <xsl:when test="position() = 1"><th scope="row"><xsl:sequence select="f:inline(.)"/></th></xsl:when>
-                    <xsl:otherwise><td><xsl:sequence select="f:inline(.)"/></td></xsl:otherwise>
+                    <xsl:when test="position() = 1">
+                      <th scope="row">
+                        <xsl:sequence select="f:inline(.)"/>
+                      </th>
+                    </xsl:when>
+                    <xsl:otherwise>
+                      <td>
+                        <xsl:sequence select="f:inline(.)"/>
+                      </td>
+                    </xsl:otherwise>
                   </xsl:choose>
                 </xsl:for-each>
               </tr>
@@ -1366,19 +1485,21 @@
         </table>
       </div>
       <xsl:if test="s:caption">
-        <figcaption class="table__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+        <figcaption class="table__caption">
+          <xsl:apply-templates select="s:caption/node()"/>
+        </figcaption>
       </xsl:if>
     </figure>
   </xsl:template>
-
   <!-- A playground: the module mounts itself into the element. Without
        scripts, the description says what it shows. -->
   <xsl:template match="s:playground">
     <ta-playground class="playground{if (parent::s:hero) then ' hero__scene' else ''}" src="{f:url(@src)}">
-      <p class="playground__description"><xsl:apply-templates select="s:description/node()"/></p>
+      <p class="playground__description">
+        <xsl:apply-templates select="s:description/node()"/>
+      </p>
     </ta-playground>
   </xsl:template>
-
   <!-- A figure: its SVG written into the page, so its classes take the
        design system's colors; the description is its caption and its
        accessible name. -->
@@ -1386,12 +1507,17 @@
     <xsl:variable name="id" select="'figure-' || generate-id()"/>
     <xsl:choose>
       <xsl:when test="starts-with(@src, '../images/news/')">
-        <xsl:apply-templates select="." mode="post-figure"><xsl:with-param name="id" select="$id"/></xsl:apply-templates>
+        <xsl:apply-templates select="." mode="post-figure">
+          <xsl:with-param name="id" select="$id"/>
+        </xsl:apply-templates>
       </xsl:when>
-      <xsl:otherwise><xsl:apply-templates select="." mode="site-figure"><xsl:with-param name="id" select="$id"/></xsl:apply-templates></xsl:otherwise>
+      <xsl:otherwise>
+        <xsl:apply-templates select="." mode="site-figure">
+          <xsl:with-param name="id" select="$id"/>
+        </xsl:apply-templates>
+      </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-
   <!-- A post's drawing (uploaded with the post): written into the page
        through an allow-list. Its elements, attributes and class names are
        the drawing vocabulary of the schema's `figure`; anything else stops
@@ -1403,7 +1529,6 @@
   <!-- What a drawing's animation may change, and the shape of its other attributes' values (tinyactors-support's lib/news/drawing.mjs says the same). -->
   <xsl:variable name="f:svg-animated" select="('opacity', 'fill-opacity', 'stroke-opacity', 'stroke-dashoffset', 'stroke-dasharray')"/>
   <xsl:variable name="f:svg-values" as="map(xs:string, xs:string)" select="map {     'values': '^[0-9.;\s-]*$', 'keyTimes': '^[0-9.;\s]*$', 'keyPoints': '^[0-9.;\s]*$', 'keySplines': '^[0-9.;,\s]*$',     'calcMode': '^(discrete|linear|paced|spline)$', 'dur': '^[0-9]+(\.[0-9]+)?(ms|s)$', 'repeatCount': '^(indefinite|[0-9]+(\.[0-9]+)?)$',     'path': '^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]*$', 'rotate': '^(auto|auto-reverse|-?[0-9]+(\.[0-9]+)?)$'}"/>
-
   <xsl:template match="s:figure" mode="post-figure">
     <xsl:param name="id"/>
     <xsl:variable name="file" select="resolve-uri(@src, base-uri(.))"/>
@@ -1415,13 +1540,13 @@
           <xsl:with-param name="label" select="$id" tunnel="yes"/>
         </xsl:apply-templates>
       </div>
-      <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
+      <figcaption class="figure__caption" id="{$id}">
+        <xsl:apply-templates select="s:description/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- The drawing's preview colours, for Obsidian and file viewers: the page has its own. -->
   <xsl:template match="*:style[parent::*[not(parent::*)]]" mode="post-svg" priority="2"/>
-
   <xsl:template match="*" mode="post-svg">
     <xsl:param name="file" tunnel="yes"/>
     <xsl:param name="label" tunnel="yes"/>
@@ -1437,7 +1562,6 @@
       <xsl:apply-templates select="node()" mode="post-svg"/>
     </xsl:element>
   </xsl:template>
-
   <xsl:template match="@*" mode="post-svg">
     <xsl:param name="prefix" tunnel="yes"/>
     <xsl:param name="file" tunnel="yes"/>
@@ -1475,10 +1599,10 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-
-  <xsl:template match="text()" mode="post-svg"><xsl:value-of select="."/></xsl:template>
+  <xsl:template match="text()" mode="post-svg">
+    <xsl:value-of select="."/>
+  </xsl:template>
   <xsl:template match="comment() | processing-instruction()" mode="post-svg"/>
-
   <xsl:template match="s:figure" mode="site-figure">
     <xsl:param name="id"/>
     <figure class="figure">
@@ -1492,10 +1616,11 @@
           </xsl:copy>
         </xsl:for-each>
       </div>
-      <figcaption class="figure__caption" id="{$id}"><xsl:apply-templates select="s:description/node()"/></figcaption>
+      <figcaption class="figure__caption" id="{$id}">
+        <xsl:apply-templates select="s:description/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <!-- A demo: the video, its caption, and its steps, each seeking the
        video (components/demo.mjs; without scripts, the times read as text). -->
   <xsl:template match="s:demo">
@@ -1509,24 +1634,32 @@
         <ol class="demo__steps">
           <xsl:for-each select="s:step">
             <xsl:variable name="seconds" select="xs:integer(substring-before(@at, ':')) * 60 + xs:integer(substring-after(@at, ':'))"/>
-            <li><button type="button" class="demo__at" data-at="{$seconds}"><xsl:value-of select="@at"/></button>
-              <span class="demo__text"><xsl:apply-templates/></span></li>
+            <li>
+              <button type="button" class="demo__at" data-at="{$seconds}">
+                <xsl:value-of select="@at"/>
+              </button>
+              <span class="demo__text">
+                <xsl:apply-templates/>
+              </span>
+            </li>
           </xsl:for-each>
         </ol>
       </ta-demo>
-      <figcaption class="demo__caption"><xsl:apply-templates select="s:description/node()"/></figcaption>
+      <figcaption class="demo__caption">
+        <xsl:apply-templates select="s:description/node()"/>
+      </figcaption>
     </figure>
   </xsl:template>
-
   <xsl:template match="s:example">
     <div class="example">
       <xsl:apply-templates select="s:code"/>
       <xsl:if test="s:caption">
-        <p class="example__caption"><xsl:apply-templates select="s:caption/node()"/></p>
+        <p class="example__caption">
+          <xsl:apply-templates select="s:caption/node()"/>
+        </p>
       </xsl:if>
     </div>
   </xsl:template>
-
   <!-- One program for several packages: a tab per package, whose choice
        is the install commands' (data-group: the reader's platform holds),
        and in each a tab per file, a chart's file followed by its diagram
@@ -1539,14 +1672,20 @@
         <xsl:if test="count(s:in) gt 1">
           <div role="tablist" class="ta-tabs ta-tabs--segmented" aria-label="Program for" data-group="Install for">
             <xsl:for-each select="s:in">
-              <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}"><xsl:sequence select="f:platform(f:package(.))"/></button>
+              <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}">
+                <xsl:sequence select="f:platform(f:package(.))"/>
+              </button>
             </xsl:for-each>
           </div>
         </xsl:if>
         <xsl:for-each select="s:in">
           <div class="program__panel" role="{if (count(../s:in) gt 1) then 'tabpanel' else 'group'}" id="{$id}-panel-{position()}" aria-labelledby="{$id}-tab-{position()}">
-            <xsl:if test="count(../s:in) = 1"><xsl:attribute name="aria-label" select="'Program for ' || f:package(.)/@for"/></xsl:if>
-            <xsl:if test="position() gt 1"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+            <xsl:if test="count(../s:in) = 1">
+              <xsl:attribute name="aria-label" select="'Program for ' || f:package(.)/@for"/>
+            </xsl:if>
+            <xsl:if test="position() gt 1">
+              <xsl:attribute name="hidden" select="'hidden'"/>
+            </xsl:if>
             <xsl:apply-templates select="." mode="files"/>
           </div>
         </xsl:for-each>
@@ -1554,7 +1693,6 @@
       <xsl:apply-templates select="s:code"/>
     </div>
   </xsl:template>
-
   <!-- A program's files for one package, a tab each; a chart's diagram is
        a tab after its file. -->
   <xsl:template match="s:in" mode="files">
@@ -1582,7 +1720,9 @@
           <xsl:when test="exists(?chart)">
             <xsl:variable name="diagram" select="?chart/../../s:diagram[@chart = current()?chart/@file]"/>
             <div role="tabpanel" id="{?id}-panel" aria-labelledby="{?id}-tab" class="chart__diagram" data-src="{f:url(?chart/@src)}">
-              <xsl:if test="position() != $first"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+              <xsl:if test="position() != $first">
+                <xsl:attribute name="hidden" select="'hidden'"/>
+              </xsl:if>
               <xsl:if test="$diagram/s:event">
                 <xsl:attribute name="data-event-data" select="serialize(map:merge($diagram/s:event ! map { string(@name): parse-json(@data) }, map { 'duplicates': 'use-first' }), map { 'method': 'json' })"/>
               </xsl:if>
@@ -1593,7 +1733,9 @@
           </xsl:when>
           <xsl:otherwise>
             <div role="tabpanel" id="{?id}-panel" aria-labelledby="{?id}-tab">
-              <xsl:if test="position() != $first"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+              <xsl:if test="position() != $first">
+                <xsl:attribute name="hidden" select="'hidden'"/>
+              </xsl:if>
               <xsl:sequence select="f:copyable(f:pre(?code))"/>
             </div>
           </xsl:otherwise>
@@ -1601,28 +1743,26 @@
       </xsl:for-each>
     </ta-tabs>
   </xsl:template>
-
   <!-- The command's commands, from its help: its usage, then a list of
        its commands, each linked to its page with its summary. -->
   <xsl:template match="s:commands">
     <xsl:apply-templates select="f:commands-blocks()"/>
   </xsl:template>
-
   <!-- An API reference: the package's own declarations and doc comments
        (mise/api.rb, build/api/api.xml), as blocks of their own. -->
   <xsl:template match="s:api">
     <xsl:apply-templates select="f:api-blocks(.)"/>
   </xsl:template>
-
   <!-- The table of contents: each group of each part, linked, with the
        names it declares. -->
   <xsl:template match="s:api-contents">
     <nav class="api-contents" aria-labelledby="api-contents">
-      <h2 id="api-contents" class="api-contents__name"><xsl:apply-templates select="s:name/node()"/></h2>
+      <h2 id="api-contents" class="api-contents__name">
+        <xsl:apply-templates select="s:name/node()"/>
+      </h2>
       <xsl:apply-templates select="s:list"/>
     </nav>
   </xsl:template>
-
   <!-- A part (the package's largest grouping) and a group of it: a heading
        that links to itself, its text, then what it declares. -->
   <xsl:template match="s:api-part | s:api-group">
@@ -1630,47 +1770,59 @@
     <div class="{local-name()}" id="{@id}">
       <xsl:element name="{$level}">
         <xsl:attribute name="class" select="local-name() || '__name'"/>
-        <a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:name/node()"/></a>
+        <a class="section__anchor" href="#{@id}">
+          <xsl:apply-templates select="s:name/node()"/>
+        </a>
       </xsl:element>
       <xsl:apply-templates select="* except s:name"/>
     </div>
   </xsl:template>
-
   <!-- A declaration: its name, its signature (each overload's, with its
        own doc comment), then its members. -->
   <xsl:template match="s:api-item">
     <article class="api-item" id="{@id}" aria-labelledby="{@id}-name">
-      <h4 class="api-item__name" id="{@id}-name"><a class="section__anchor" href="#{@id}"><code>{@name}</code></a><span class="api-item__kind">{@kind}</span></h4>
+      <h4 class="api-item__name" id="{@id}-name">
+        <a class="section__anchor" href="#{@id}">
+          <code>{@name}</code>
+        </a>
+        <span class="api-item__kind">{@kind}</span>
+      </h4>
       <xsl:apply-templates select="* except s:api-member-group"/>
       <xsl:if test="s:api-member-group">
-        <div class="api-members"><xsl:apply-templates select="s:api-member-group"/></div>
+        <div class="api-members">
+          <xsl:apply-templates select="s:api-member-group"/>
+        </div>
       </xsl:if>
     </article>
   </xsl:template>
-
   <xsl:template match="s:api-member-group">
-    <xsl:if test="s:name"><p class="api-members__group"><xsl:apply-templates select="s:name/node()"/></p></xsl:if>
+    <xsl:if test="s:name">
+      <p class="api-members__group">
+        <xsl:apply-templates select="s:name/node()"/>
+      </p>
+    </xsl:if>
     <xsl:apply-templates select="s:api-member"/>
   </xsl:template>
-
   <xsl:template match="s:api-member">
     <div class="api-member" id="{@id}">
       <xsl:apply-templates/>
     </div>
   </xsl:template>
-
   <xsl:template match="s:signature">
-    <pre class="api-signature" tabindex="0"><code data-language="{@language}">{string(.)}</code></pre>
+    <pre class="api-signature" tabindex="0">
+      <code data-language="{@language}">{string(.)}</code>
+    </pre>
   </xsl:template>
-
   <xsl:template match="s:api-intro">
-    <div class="api-intro"><xsl:apply-templates/></div>
+    <div class="api-intro">
+      <xsl:apply-templates/>
+    </div>
   </xsl:template>
-
   <xsl:template match="s:api-intro/s:p | s:api-part/s:p | s:api-group/s:p | s:api-item/s:p | s:api-member/s:p">
-    <p class="prose"><xsl:apply-templates/></p>
+    <p class="prose">
+      <xsl:apply-templates/>
+    </p>
   </xsl:template>
-
   <!-- The reference's blocks, from the capture of the package `api` names:
        its version, the introduction, the contents, then each part. -->
   <xsl:function name="f:api-blocks" as="element()*" cache="yes">
@@ -1679,16 +1831,32 @@
     <xsl:variable name="ids" select="$capture//(item, member)/@id ! string()"/>
     <xsl:variable name="blocks" as="element()*">
       <s:api-intro>
-        <s:p><s:code>{$capture/@package} {$capture/@version}</s:code></s:p>
-        <xsl:apply-templates select="$capture/intro/*" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/></xsl:apply-templates>
+        <s:p>
+          <s:code>{$capture/@package} {$capture/@version}</s:code>
+        </s:p>
+        <xsl:apply-templates select="$capture/intro/*" mode="api">
+          <xsl:with-param name="api" select="$api" tunnel="yes"/>
+          <xsl:with-param name="ids" select="$ids" tunnel="yes"/>
+        </xsl:apply-templates>
       </s:api-intro>
       <s:api-contents>
-        <s:name><xsl:sequence select="$api/s:contents/node()"/></s:name>
+        <s:name>
+          <xsl:sequence select="$api/s:contents/node()"/>
+        </s:name>
         <s:list>
           <xsl:for-each select="$capture/part/group">
             <s:item>
-              <s:term><s:link href="#{if (@title = ../@title) then ../@id else @id}">{(@title, normalize-space($api/s:others))[1]}</s:link></s:term>
-              <s:text><xsl:for-each select="item"><xsl:if test="position() gt 1">, </xsl:if><s:link href="#{@id}"><s:code>{@name}</s:code></s:link></xsl:for-each></s:text>
+              <s:term>
+                <s:link href="#{if (@title = ../@title) then ../@id else @id}">{(@title, normalize-space($api/s:others))[1]}</s:link>
+              </s:term>
+              <s:text>
+                <xsl:for-each select="item">
+                  <xsl:if test="position() gt 1">, </xsl:if>
+                  <s:link href="#{@id}">
+                    <s:code>{@name}</s:code>
+                  </s:link>
+                </xsl:for-each>
+              </s:text>
             </s:item>
           </xsl:for-each>
         </s:list>
@@ -1697,12 +1865,20 @@
         <xsl:variable name="groups" as="element()*">
           <!-- a part of one group of its name holds its declarations itself -->
           <xsl:for-each select="group[@title = ../@title]">
-            <xsl:apply-templates select="item" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/><xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/></xsl:apply-templates>
+            <xsl:apply-templates select="item" mode="api">
+              <xsl:with-param name="api" select="$api" tunnel="yes"/>
+              <xsl:with-param name="ids" select="$ids" tunnel="yes"/>
+              <xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/>
+            </xsl:apply-templates>
           </xsl:for-each>
           <xsl:for-each select="group[not(@title = ../@title)]">
             <s:api-group id="{@id}">
               <s:name>{(@title, normalize-space($api/s:others))[1]}</s:name>
-              <xsl:apply-templates select="doc/*, item" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/><xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/></xsl:apply-templates>
+              <xsl:apply-templates select="doc/*, item" mode="api">
+                <xsl:with-param name="api" select="$api" tunnel="yes"/>
+                <xsl:with-param name="ids" select="$ids" tunnel="yes"/>
+                <xsl:with-param name="language" select="string($capture/@language)" tunnel="yes"/>
+              </xsl:apply-templates>
             </s:api-group>
           </xsl:for-each>
         </xsl:variable>
@@ -1710,17 +1886,21 @@
           <xsl:when test="@title">
             <s:api-part id="{@id}">
               <s:name>{@title}</s:name>
-              <xsl:apply-templates select="doc/*" mode="api"><xsl:with-param name="api" select="$api" tunnel="yes"/><xsl:with-param name="ids" select="$ids" tunnel="yes"/></xsl:apply-templates>
+              <xsl:apply-templates select="doc/*" mode="api">
+                <xsl:with-param name="api" select="$api" tunnel="yes"/>
+                <xsl:with-param name="ids" select="$ids" tunnel="yes"/>
+              </xsl:apply-templates>
               <xsl:sequence select="$groups"/>
             </s:api-part>
           </xsl:when>
-          <xsl:otherwise><xsl:sequence select="$groups"/></xsl:otherwise>
+          <xsl:otherwise>
+            <xsl:sequence select="$groups"/>
+          </xsl:otherwise>
         </xsl:choose>
       </xsl:for-each>
     </xsl:variable>
     <xsl:sequence select="$blocks"/>
   </xsl:function>
-
   <!-- The capture's elements as the content's: a declaration, a member,
        a signature in the package's language, a paragraph, a list, an
        example (the content names it), a link to a declaration on the page
@@ -1732,7 +1912,9 @@
   </xsl:template>
   <xsl:template match="member-group" mode="api">
     <s:api-member-group>
-      <xsl:if test="@title"><s:name>{@title}</s:name></xsl:if>
+      <xsl:if test="@title">
+        <s:name>{@title}</s:name>
+      </xsl:if>
       <xsl:apply-templates select="member" mode="api"/>
     </s:api-member-group>
   </xsl:template>
@@ -1749,25 +1931,48 @@
   <xsl:template match="doc" mode="api">
     <xsl:apply-templates select="*" mode="api"/>
   </xsl:template>
-  <xsl:template match="p" mode="api"><s:p><xsl:apply-templates mode="api"/></s:p></xsl:template>
+  <xsl:template match="p" mode="api">
+    <s:p>
+      <xsl:apply-templates mode="api"/>
+    </s:p>
+  </xsl:template>
   <xsl:template match="list" mode="api">
-    <s:list><xsl:for-each select="item"><s:item><s:text><xsl:apply-templates mode="api"/></s:text></s:item></xsl:for-each></s:list>
+    <s:list>
+      <xsl:for-each select="item">
+        <s:item>
+          <s:text>
+            <xsl:apply-templates mode="api"/>
+          </s:text>
+        </s:item>
+      </xsl:for-each>
+    </s:list>
   </xsl:template>
   <xsl:template match="example" mode="api">
     <xsl:param name="api" tunnel="yes" as="element(s:api)"/>
     <xsl:param name="language" tunnel="yes" as="xs:string"/>
-    <s:example><s:code language="{$language}" file="{normalize-space($api/s:examples)}">{string(.)}</s:code></s:example>
+    <s:example>
+      <s:code language="{$language}" file="{normalize-space($api/s:examples)}">{string(.)}</s:code>
+    </s:example>
   </xsl:template>
-  <xsl:template match="code" mode="api"><s:code>{string(.)}</s:code></xsl:template>
+  <xsl:template match="code" mode="api">
+    <s:code>{string(.)}</s:code>
+  </xsl:template>
   <xsl:template match="link" mode="api">
     <xsl:param name="ids" tunnel="yes" as="xs:string*"/>
     <xsl:choose>
-      <xsl:when test="@anchor = $ids"><s:link href="#{@anchor}"><xsl:apply-templates mode="api"/></s:link></xsl:when>
-      <xsl:otherwise><xsl:apply-templates mode="api"/></xsl:otherwise>
+      <xsl:when test="@anchor = $ids">
+        <s:link href="#{@anchor}">
+          <xsl:apply-templates mode="api"/>
+        </s:link>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:apply-templates mode="api"/>
+      </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-  <xsl:template match="text()" mode="api"><xsl:value-of select="."/></xsl:template>
-
+  <xsl:template match="text()" mode="api">
+    <xsl:value-of select="."/>
+  </xsl:template>
   <!-- A picture a command drew: a help example's SVG, from the capture (href),
        or one under examples/ (src), such as the tutorial's graph;
        alt says what it shows. -->
@@ -1778,22 +1983,29 @@
       </div>
     </figure>
   </xsl:template>
-
   <!-- Claims: each a card with its statement, why, and where to check it. -->
   <xsl:template match="s:claims">
     <div class="claims">
       <xsl:for-each select="s:claim">
         <article class="ta-card claim">
           <div class="ta-card__body">
-            <h3 class="claim__statement"><xsl:apply-templates select="s:statement/node()"/></h3>
+            <h3 class="claim__statement">
+              <xsl:apply-templates select="s:statement/node()"/>
+            </h3>
             <xsl:for-each select="s:p">
-              <p class="claim__text"><xsl:apply-templates/></p>
+              <p class="claim__text">
+                <xsl:apply-templates/>
+              </p>
             </xsl:for-each>
             <p class="claim__sources">
               <span class="claim__label">Source:</span>
               <xsl:for-each select="s:source">
-                <xsl:if test="position() gt 1"><span class="claim__sep" aria-hidden="true"> · </span></xsl:if>
-                <a href="{f:href(.)}"><xsl:apply-templates/></a>
+                <xsl:if test="position() gt 1">
+                  <span class="claim__sep" aria-hidden="true"> · </span>
+                </xsl:if>
+                <a href="{f:href(.)}">
+                  <xsl:apply-templates/>
+                </a>
               </xsl:for-each>
             </p>
           </div>
@@ -1801,7 +2013,6 @@
       </xsl:for-each>
     </div>
   </xsl:template>
-
   <!-- Install commands do one thing in different words: one shows at a
        time, behind tabs (components/tabs.mjs); without its script the
        first shows. A single command needs no tabs. -->
@@ -1816,26 +2027,30 @@
       </details>
     </ta-copy>
   </xsl:template>
-
   <xsl:function name="f:prompt-text" as="xs:string">
     <xsl:param name="prompt" as="element(s:prompt)"/>
     <xsl:sequence select="replace(string($prompt/s:text), '^\s+|\s+$', '')"/>
   </xsl:function>
-
   <xsl:template match="s:install">
     <xsl:variable name="id" select="generate-id()"/>
     <ta-tabs class="install">
       <xsl:if test="count(s:command) gt 1">
         <div role="tablist" class="ta-tabs ta-tabs--segmented" aria-label="Install for">
           <xsl:for-each select="s:command">
-            <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}"><xsl:sequence select="f:platform(f:package(.))"/></button>
+            <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}">
+              <xsl:sequence select="f:platform(f:package(.))"/>
+            </button>
           </xsl:for-each>
         </div>
       </xsl:if>
       <xsl:for-each select="s:command">
         <div class="install__panel" role="{if (count(../s:command) gt 1) then 'tabpanel' else 'group'}" id="{$id}-panel-{position()}" aria-labelledby="{$id}-tab-{position()}">
-          <xsl:if test="count(../s:command) = 1"><xsl:attribute name="aria-label" select="'Install for ' || f:package(.)/@for"/></xsl:if>
-          <xsl:if test="position() gt 1"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+          <xsl:if test="count(../s:command) = 1">
+            <xsl:attribute name="aria-label" select="'Install for ' || f:package(.)/@for"/>
+          </xsl:if>
+          <xsl:if test="position() gt 1">
+            <xsl:attribute name="hidden" select="'hidden'"/>
+          </xsl:if>
           <xsl:variable name="package" select="f:package(.)"/>
           <xsl:variable name="release" select="f:releases($package)[1]"/>
           <xsl:variable name="command" as="element()">
@@ -1853,7 +2068,6 @@
       </xsl:for-each>
     </ta-tabs>
   </xsl:template>
-
   <!-- Every package's releases, behind the install commands' tabs (the
        same tablist name, so the reader's platform holds): the newest
        release open, the older ones folded, each the hand-written part of
@@ -1865,13 +2079,17 @@
     <ta-tabs class="changelog">
       <div role="tablist" class="ta-tabs ta-tabs--segmented" aria-label="Install for">
         <xsl:for-each select="$packages">
-          <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}"><xsl:sequence select="f:platform(.)"/></button>
+          <button type="button" role="tab" class="ta-tab" id="{$id}-tab-{position()}" aria-controls="{$id}-panel-{position()}" aria-selected="{position() = 1}" tabindex="{if (position() = 1) then 0 else -1}">
+            <xsl:sequence select="f:platform(.)"/>
+          </button>
         </xsl:for-each>
       </div>
       <xsl:for-each select="$packages">
         <xsl:variable name="package" select="."/>
         <div class="changelog__panel" role="tabpanel" id="{$id}-panel-{position()}" aria-labelledby="{$id}-tab-{position()}">
-          <xsl:if test="position() gt 1"><xsl:attribute name="hidden" select="'hidden'"/></xsl:if>
+          <xsl:if test="position() gt 1">
+            <xsl:attribute name="hidden" select="'hidden'"/>
+          </xsl:if>
           <xsl:for-each select="f:releases($package)">
             <xsl:variable name="release" select="."/>
             <xsl:variable name="title" select="$package || ' ' || ?version || ', ' || f:date(?date)"/>
@@ -1879,7 +2097,9 @@
               <blockquote class="changelog__quote">
                 <xsl:sequence select="f:release-body(?lines)"/>
               </blockquote>
-              <p class="changelog__more"><a href="{f:release-href($package, $release)}">{$changelog/s:more}</a></p>
+              <p class="changelog__more">
+                <a href="{f:release-href($package, $release)}">{$changelog/s:more}</a>
+              </p>
             </xsl:variable>
             <xsl:choose>
               <xsl:when test="position() = 1">
@@ -1900,7 +2120,6 @@
       </xsl:for-each>
     </ta-tabs>
   </xsl:template>
-
   <!-- The first action is the one the page wants taken: the primary button. -->
   <xsl:template match="s:actions">
     <xsl:param name="exclude" as="element(s:action)*" select="()"/>
@@ -1912,44 +2131,57 @@
       </xsl:for-each>
     </p>
   </xsl:template>
-
   <!-- ===================================================== inline -->
-
-  <xsl:template match="s:em"><em><xsl:apply-templates/></em></xsl:template>
-  <xsl:template match="s:strong"><strong><xsl:apply-templates/></strong></xsl:template>
-  <xsl:template match="s:code"><code><xsl:apply-templates/></code></xsl:template>
-  <xsl:template match="s:link">
-    <a href="{f:href(.)}"><xsl:apply-templates select="." mode="text"/></a>
+  <xsl:template match="s:em">
+    <em>
+      <xsl:apply-templates/>
+    </em>
   </xsl:template>
-
+  <xsl:template match="s:strong">
+    <strong>
+      <xsl:apply-templates/>
+    </strong>
+  </xsl:template>
+  <xsl:template match="s:code">
+    <code>
+      <xsl:apply-templates/>
+    </code>
+  </xsl:template>
+  <xsl:template match="s:link">
+    <xsl:variable name="glossary-target" select="$pages[@id = current()/@to][.//s:glossary/s:term[@id = current()/@section]]"/>
+    <a href="{f:href(.)}">
+      <xsl:if test="exists($glossary-target)">
+        <xsl:attribute name="class" select="'glossary-trigger'"/>
+        <xsl:attribute name="data-glossary-term" select="@section"/>
+      </xsl:if>
+      <xsl:apply-templates select="." mode="text"/>
+    </a>
+  </xsl:template>
   <!-- A link's text: its own, or the title of the page it names. -->
   <xsl:template match="s:link | s:action" mode="text">
     <xsl:choose>
-      <xsl:when test="normalize-space(.) != ''"><xsl:apply-templates/></xsl:when>
+      <xsl:when test="normalize-space(.) != ''">
+        <xsl:apply-templates/>
+      </xsl:when>
       <xsl:otherwise>{normalize-space($pages[@id = current()/@to]/s:title)}</xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-
   <!-- ===================================================== functions -->
-
   <!-- Where a page is written: "/" and "/x/" as index.html in their
        directory, "/x" as x.html. -->
   <xsl:function name="f:file" as="xs:string">
     <xsl:param name="path" as="xs:string"/>
     <xsl:sequence select="if (ends-with($path, '/')) then substring($path, 2) || 'index.html' else substring($path, 2) || '.html'"/>
   </xsl:function>
-
   <!-- Where the site serves a file of examples/. -->
   <xsl:function name="f:url" as="xs:string">
     <xsl:param name="src" as="xs:string"/>
     <xsl:sequence select="replace($src, '^.*?examples/', '/examples/')"/>
   </xsl:function>
-
   <xsl:function name="f:href" as="xs:string">
     <xsl:param name="link" as="element()"/>
     <xsl:sequence select="if ($link/@href) then string($link/@href)                           else $pages[@id = $link/@to]/@path || (if ($link/@section) then '#' || $link/@section else '')"/>
   </xsl:function>
-
   <!-- A code block's text: the file `src` names, or its own text with the
        blank first and last lines and the common indentation removed. -->
   <xsl:function name="f:code" as="xs:string">
@@ -1965,13 +2197,11 @@
     <xsl:variable name="indent" select="min($lines[normalize-space(.) != ''] ! string-length(replace(., '^( *).*$', '$1')))"/>
     <xsl:sequence select="string-join($lines ! substring(., $indent + 1), '&#xA;')"/>
   </xsl:function>
-
   <!-- ===================================================== Markdown
        What the site transcludes from the repository's guides. A section
        runs from its "## heading" line to the next "## " line; a fence is
        the lines between two "```" lines; a table is a run of lines that
        start with "|". mise/tasks/test reads them the same way. -->
-
   <xsl:function name="f:section" as="xs:string*">
     <xsl:param name="node" as="element()"/>
     <xsl:variable name="lines" select="tokenize(unparsed-text(resolve-uri($node/@src, base-uri($node))), '\r?\n')"/>
@@ -1983,7 +2213,6 @@
     <xsl:variable name="end" select="(index-of($after ! starts-with(., '## '), true())[1], count($after) + 1)[1]"/>
     <xsl:sequence select="subsequence($after, 1, $end - 1)"/>
   </xsl:function>
-
   <xsl:function name="f:fence" as="xs:string">
     <xsl:param name="code" as="element(s:code)"/>
     <xsl:variable name="lines" select="f:section($code)"/>
@@ -1994,7 +2223,6 @@
     </xsl:if>
     <xsl:sequence select="string-join(subsequence($lines, $marks[2 * $n - 1] + 1, $marks[2 * $n] - $marks[2 * $n - 1] - 1), '&#xA;')"/>
   </xsl:function>
-
   <xsl:function name="f:table" as="xs:string*">
     <xsl:param name="table" as="element(s:table)"/>
     <xsl:variable name="lines" select="f:section($table)"/>
@@ -2009,34 +2237,34 @@
     <xsl:variable name="length" select="(index-of($rest, false())[1] - 1, count($rest))[1]"/>
     <xsl:sequence select="subsequence($lines, $from, $length)"/>
   </xsl:function>
-
   <xsl:function name="f:cells" as="xs:string*">
     <xsl:param name="row" as="xs:string"/>
     <xsl:sequence select="tokenize(replace($row, '^\s*\|\s*|\s*\|\s*$', ''), '\s*\|\s*')"/>
   </xsl:function>
-
   <!-- A cell's Markdown: `code` and **strong** kept, a link's text only. -->
   <xsl:function name="f:inline" as="node()*">
     <xsl:param name="text" as="xs:string"/>
     <xsl:analyze-string select="$text" regex="`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\([^)]+\)">
       <xsl:matching-substring>
         <xsl:choose>
-          <xsl:when test="regex-group(1)"><code>{regex-group(1)}</code></xsl:when>
-          <xsl:when test="regex-group(2)"><strong>{regex-group(2)}</strong></xsl:when>
+          <xsl:when test="regex-group(1)">
+            <code>{regex-group(1)}</code>
+          </xsl:when>
+          <xsl:when test="regex-group(2)">
+            <strong>{regex-group(2)}</strong>
+          </xsl:when>
           <xsl:otherwise>{regex-group(3)}</xsl:otherwise>
         </xsl:choose>
       </xsl:matching-substring>
       <xsl:non-matching-substring>{.}</xsl:non-matching-substring>
     </xsl:analyze-string>
   </xsl:function>
-
   <!-- ===================================================== changelogs
        A package's CHANGELOG.md (docs/adr/0002-changelogs.md): a release is
        a "## [version] - date" section, newest first; its hand-written part
        ("### Summary", "### Upgrading": paragraphs and "- " items, a line
        each) runs to the "<!-\- Generated" line, the generated lists after
        it. -->
-
   <xsl:function name="f:package" as="element(s:package)">
     <xsl:param name="command" as="element()"/>
     <xsl:variable name="package" select="$site/s:packages/s:package[@id = $command/@package]"/>
@@ -2045,7 +2273,6 @@
     </xsl:if>
     <xsl:sequence select="$package"/>
   </xsl:function>
-
   <!-- Each release of a package, newest first: {version, date, lines}. -->
   <xsl:function name="f:releases" as="map(*)*" cache="yes">
     <xsl:param name="package" as="element(s:package)"/>
@@ -2061,26 +2288,35 @@
       <xsl:sequence select="map {         'heading': substring($lines[current()], 4),         'version': replace($lines[current()], '^## \[([^\]]+)\].*$', '$1'),         'date': replace($lines[current()], '^.* - ', ''),         'lines': subsequence($section, 1, $end - 1)       }"/>
     </xsl:for-each>
   </xsl:function>
-
   <xsl:function name="f:date" as="xs:string">
     <xsl:param name="date" as="xs:string"/>
     <xsl:sequence select="format-date(xs:date($date), '[D] [MNn] [Y]', 'en', (), ())"/>
   </xsl:function>
-
   <!-- A release's hand-written part: "### " headings, paragraphs, lists. -->
   <xsl:function name="f:release-body" as="node()*">
     <xsl:param name="lines" as="xs:string*"/>
     <xsl:for-each-group select="$lines[normalize-space()]" group-adjacent="if (starts-with(., '- ')) then 'item' else if (starts-with(., '### ')) then 'heading' else 'p' || position()">
       <xsl:choose>
-        <xsl:when test="current-grouping-key() = 'heading'"><h4>{substring(., 5)}</h4></xsl:when>
-        <xsl:when test="current-grouping-key() = 'item'">
-          <ul><xsl:for-each select="current-group()"><li><xsl:sequence select="f:inline(substring(., 3))"/></li></xsl:for-each></ul>
+        <xsl:when test="current-grouping-key() = 'heading'">
+          <h4>{substring(., 5)}</h4>
         </xsl:when>
-        <xsl:otherwise><p><xsl:sequence select="f:inline(.)"/></p></xsl:otherwise>
+        <xsl:when test="current-grouping-key() = 'item'">
+          <ul>
+            <xsl:for-each select="current-group()">
+              <li>
+                <xsl:sequence select="f:inline(substring(., 3))"/>
+              </li>
+            </xsl:for-each>
+          </ul>
+        </xsl:when>
+        <xsl:otherwise>
+          <p>
+            <xsl:sequence select="f:inline(.)"/>
+          </p>
+        </xsl:otherwise>
       </xsl:choose>
     </xsl:for-each-group>
   </xsl:function>
-
   <!-- A release's whole section in the changelog on main, which holds
        every release (an early tag can predate the file): GitHub's anchor
        of the heading. -->
@@ -2091,7 +2327,6 @@
     <xsl:variable name="anchor" select="replace(replace(lower-case($release?heading), '[^a-z0-9 -]', ''), ' ', '-')"/>
     <xsl:sequence select="$site/s:packages/@source || '/blob/main/' || $directory || '/CHANGELOG.md#' || $anchor"/>
   </xsl:function>
-
   <!-- The changelog's Atom feed (RFC 4287), beside the page that holds
        the changelogs ("/changelog/" as /changelog/feed.xml), which links it
        in its head: an entry per release of each package, newest first, its
@@ -2118,14 +2353,18 @@
           <link rel="self" type="application/atom+xml" href="{$origin}{f:feed-path($page)}"/>
           <link rel="alternate" type="text/html" href="{$origin}{$page/@path}"/>
           <updated>{$newest-first[1]?date}T00:00:00Z</updated>
-          <author><name>{normalize-space($site/s:name)}</name></author>
+          <author>
+            <name>{normalize-space($site/s:name)}</name>
+          </author>
           <xsl:for-each select="$newest-first">
             <xsl:variable name="release" select="."/>
             <xsl:variable name="package" select="?package"/>
             <xsl:variable name="href" select="$origin || $page/@path || '#' || $package/@id || '-' || translate(?version, '.', '-')"/>
             <xsl:variable name="body" as="node()*">
               <xsl:sequence select="f:release-body(?lines)"/>
-              <p xmlns=""><a href="{f:release-href($package, $release)}">{normalize-space($changelog/s:more)}</a></p>
+              <p xmlns="">
+                <a href="{f:release-href($package, $release)}">{normalize-space($changelog/s:more)}</a>
+              </p>
             </xsl:variable>
             <entry>
               <title>{$package} {?version}</title>
@@ -2139,7 +2378,6 @@
       </xsl:result-document>
     </xsl:if>
   </xsl:template>
-
   <!-- The news's Atom feed (RFC 4287), beside the page that lists the
        news ("/news/" as /news/feed.xml), which links it in its head, as
        every post does: an entry per post and per release, newest first. A
@@ -2158,7 +2396,9 @@
           <link rel="self" type="application/atom+xml" href="{$origin}{f:feed-path($page)}"/>
           <link rel="alternate" type="text/html" href="{$origin}{$page/@path}"/>
           <updated>{($entries[1]?date, f:lastmod($page), '2026-01-01')[1]}T00:00:00Z</updated>
-          <author><name>{normalize-space($site/s:name)}</name></author>
+          <author>
+            <name>{normalize-space($site/s:name)}</name>
+          </author>
           <xsl:for-each select="$entries">
             <xsl:choose>
               <xsl:when test="?kind = 'post'">
@@ -2169,7 +2409,10 @@
                   <link rel="alternate" type="text/html" href="{$origin}{$post/@path}"/>
                   <published>{?date}T00:00:00Z</published>
                   <updated>{?date}T00:00:00Z</updated>
-                  <author><name>{normalize-space($post/s:hero/s:author)}</name><uri>{$post/s:hero/s:author/@href}</uri></author>
+                  <author>
+                    <name>{normalize-space($post/s:hero/s:author)}</name>
+                    <uri>{$post/s:hero/s:author/@href}</uri>
+                  </author>
                   <category term="post" label="{normalize-space($page//s:news/s:post)}"/>
                   <summary>{normalize-space($post/s:description)}</summary>
                 </entry>
@@ -2191,7 +2434,6 @@
       </xsl:result-document>
     </xsl:if>
   </xsl:template>
-
   <!-- The news, newest first, as maps: a post's {kind: 'post', date,
        page}, a release's {kind: 'release', date, title, href, summary},
        one per release of each changelog of site.xml's packages (packages
@@ -2219,7 +2461,6 @@
       <xsl:sort select="?date" order="descending"/>
     </xsl:perform-sort>
   </xsl:function>
-
   <!-- Where the build serves an image of content/images/ ("../images/x.jpg"
        from a page, "../images/news/name/x.png" from a post): under
        /assets/images/. -->
@@ -2227,25 +2468,21 @@
     <xsl:param name="src" as="xs:string"/>
     <xsl:sequence select="replace($src, '^(\.\./)+images/', '/assets/images/')"/>
   </xsl:function>
-
   <!-- The site's posts (each page whose hero has a published date),
        newest first. -->
   <xsl:function name="f:posts" as="element(s:page)*">
     <xsl:sequence select="sort($pages[s:hero/s:published], (), function($post) { xs:date($post/s:hero/s:published) }) => reverse()"/>
   </xsl:function>
-
   <!-- The page whose feed a page links in its head: its own, for the page
        of the changelogs or of the news; the news's, for a post. -->
   <xsl:function name="f:feed-page" as="element(s:page)?">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:sequence select="if ($page//(s:changelog, s:news)) then $page                           else if ($page/s:hero/s:published) then $pages[.//s:news][1]                           else ()"/>
   </xsl:function>
-
   <xsl:function name="f:feed-path" as="xs:string">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:sequence select="$page/@path || 'feed.xml'"/>
   </xsl:function>
-
   <!-- The page that holds the changelogs, at the newest release of `package`. -->
   <xsl:function name="f:changelog-href" as="xs:string">
     <xsl:param name="package" as="element(s:package)"/>
@@ -2255,14 +2492,16 @@
     </xsl:if>
     <xsl:sequence select="$page/@path || '#' || $package/@id || '-' || translate(f:releases($package)[1]?version, '.', '-')"/>
   </xsl:function>
-
   <!-- A code block's text: highlighted later by components/highlight.mjs
        (its language), the live example's output written by its run. -->
   <xsl:function name="f:pre" as="element()">
     <xsl:param name="code" as="element(s:code)?"/>
-    <pre tabindex="0"><code><xsl:if test="$code"><xsl:attribute name="data-language" select="$code/@language"/>{f:code($code)}</xsl:if></code></pre>
+    <pre tabindex="0">
+      <code>
+        <xsl:if test="$code"><xsl:attribute name="data-language" select="$code/@language"/>{f:code($code)}</xsl:if>
+      </code>
+    </pre>
   </xsl:function>
-
   <!-- A block of code a reader can copy (components/copy.mjs): a button
        over its top right corner, shown on hover, focus or a tap, that copies
        its text but what is aria-hidden (a command's prompt). Hidden until
@@ -2279,7 +2518,6 @@
       <span class="copy__status visually-hidden" role="status"/>
     </ta-copy>
   </xsl:function>
-
   <!-- A Lucide icon, from the site's lucide-static (its package.json). -->
   <xsl:function name="f:lucide" as="element()" cache="yes">
     <xsl:param name="name" as="xs:string"/>
@@ -2290,7 +2528,6 @@
       <xsl:copy-of select="$svg/*"/>
     </svg>
   </xsl:function>
-
   <!-- ===================================================== platforms
        A package's platforms as their icons (its `runs-on`; icons/platforms/,
        served at /assets/platforms/): a logo as an image of its own (their
@@ -2298,15 +2535,15 @@
        a browser inlined, so it takes the text's colour. The package's `for`
        is the accessible name, as text a screen reader reads and the tabs
        compare (components/tabs.mjs), and the tooltip. -->
-
   <xsl:function name="f:platform" as="element()">
     <xsl:param name="package" as="element(s:package)"/>
     <span class="platform" title="{$package/@for}">
-      <xsl:for-each select="tokenize($package/@runs-on)"><xsl:sequence select="f:icon(.)"/></xsl:for-each>
+      <xsl:for-each select="tokenize($package/@runs-on)">
+        <xsl:sequence select="f:icon(.)"/>
+      </xsl:for-each>
       <span class="visually-hidden">{$package/@for}</span>
     </span>
   </xsl:function>
-
   <xsl:function name="f:icon" as="element()" cache="yes">
     <xsl:param name="platform" as="xs:string"/>
     <xsl:choose>
@@ -2318,23 +2555,22 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:function>
-
   <xsl:function name="f:inline-icon" as="element()">
     <xsl:param name="platform" as="xs:string"/>
     <xsl:variable name="svg" select="doc(resolve-uri('../icons/platforms/' || $platform || '.svg', static-base-uri()))/*"/>
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="{$svg/@viewBox}" class="platform__icon platform__icon--{$platform}" aria-hidden="true" focusable="false">
       <xsl:copy-of select="$svg/(@fill, @stroke, @stroke-width, @stroke-linecap, @stroke-linejoin)"/>
-      <xsl:if test="empty($svg/@fill)"><xsl:attribute name="fill" select="'currentColor'"/></xsl:if>
+      <xsl:if test="empty($svg/@fill)">
+        <xsl:attribute name="fill" select="'currentColor'"/>
+      </xsl:if>
       <xsl:copy-of select="$svg/* except $svg/*:title"/>
     </svg>
   </xsl:function>
-
   <!-- Every need of these audiences, as "audience.need". -->
   <xsl:function name="f:needs" as="xs:string*">
     <xsl:param name="audiences" as="element(s:audience)*"/>
     <xsl:sequence select="$audiences ! (let $a := @id return (s:want, s:task, s:objection) ! ($a || '.' || @id))"/>
   </xsl:function>
-
   <xsl:function name="f:where" as="xs:string">
     <xsl:param name="node" as="element()"/>
     <xsl:sequence select="replace(base-uri($node), '^.*/content/', 'content/')"/>
@@ -2347,14 +2583,12 @@
        (<commands>), each command's page at the commands page's path
        followed by its name, its id the page's followed by "-" and its
        name. -->
-
   <!-- A namespace URI's path on the site, when the URI is of $origin or
        of the alias that redirects to it; empty otherwise. -->
   <xsl:function name="f:namespace-path" as="xs:string?">
     <xsl:param name="uri" as="xs:string"/>
     <xsl:sequence select="($origins[starts-with($uri, . || '/')] ! substring-after($uri, .))[1]"/>
   </xsl:function>
-
   <!-- A page per namespace of site.xml's `namespaces`, at its URI's
        path: a reference whose headline is the namespace's title. -->
   <xsl:function name="f:namespace-pages" as="element(s:page)*">
@@ -2363,13 +2597,14 @@
       <s:page id="ns-{translate(substring-after($path, '/ns/'), '/', '-')}" path="{$path}">
         <xsl:sequence select="s:title, s:description"/>
         <s:reference>
-          <s:headline><xsl:sequence select="s:title/node()"/></s:headline>
+          <s:headline>
+            <xsl:sequence select="s:title/node()"/>
+          </s:headline>
           <xsl:sequence select="* except (s:title, s:description)"/>
         </s:reference>
       </s:page>
     </xsl:for-each>
   </xsl:function>
-
   <!-- When a page's content last changed, as a date: its own entry in
        $dates, a command's page its commands page's, any other page (a
        namespace's) site.xml's. Empty when the build gave no dates. -->
@@ -2378,7 +2613,6 @@
     <xsl:variable name="commands-path" select="string($commands/ancestor::s:page/@path)"/>
     <xsl:sequence select="($dates-doc/page[@path = $page/@path]/@date,                            if ($commands-path != '' and starts-with($page/@path, $commands-path)) then $dates-doc/page[@path = $commands-path]/@date else (),                            $dates-doc/@site)[1] ! string(.)"/>
   </xsl:function>
-
   <xsl:function name="f:command-pages" as="element(s:page)*">
     <xsl:variable name="page" select="$commands/ancestor::s:page"/>
     <xsl:for-each select="$cli-doc/command">
@@ -2389,20 +2623,36 @@
         <s:description>{f:sentence($help/@summary)}</s:description>
         <s:purpose kind="reference" for="{$commands/@for}"/>
         <s:hero>
-          <s:headline><s:code>{$cli-doc/help/@name} {$name}</s:code></s:headline>
-          <s:lede><xsl:sequence select="f:help-text(f:sentence($help/@summary))"/></s:lede>
+          <s:headline>
+            <s:code>{$cli-doc/help/@name} {$name}</s:code>
+          </s:headline>
+          <s:lede>
+            <xsl:sequence select="f:help-text(f:sentence($help/@summary))"/>
+          </s:lede>
         </s:hero>
         <s:section id="usage">
           <s:heading>{normalize-space($commands/s:usage)}</s:heading>
           <s:code language="shell">{$help/@usage}</s:code>
-          <xsl:if test="normalize-space($help/@description)"><s:p><xsl:sequence select="f:help-text($help/@description)"/></s:p></xsl:if>
+          <xsl:if test="normalize-space($help/@description)">
+            <s:p>
+              <xsl:sequence select="f:help-text($help/@description)"/>
+            </s:p>
+          </xsl:if>
         </s:section>
         <s:section id="options">
           <s:heading>{normalize-space($commands/s:options)}</s:heading>
-          <xsl:if test="$help/options/option"><xsl:sequence select="f:options-list($help/options/option)"/></xsl:if>
+          <xsl:if test="$help/options/option">
+            <xsl:sequence select="f:options-list($help/options/option)"/>
+          </xsl:if>
           <xsl:choose>
-            <xsl:when test="$commands/s:shared"><s:p><xsl:sequence select="$commands/s:shared/node()"/></s:p></xsl:when>
-            <xsl:otherwise><xsl:sequence select="f:options-list($help/programOptions/option)"/></xsl:otherwise>
+            <xsl:when test="$commands/s:shared">
+              <s:p>
+                <xsl:sequence select="$commands/s:shared/node()"/>
+              </s:p>
+            </xsl:when>
+            <xsl:otherwise>
+              <xsl:sequence select="f:options-list($help/programOptions/option)"/>
+            </xsl:otherwise>
           </xsl:choose>
         </s:section>
         <xsl:if test="runs/example">
@@ -2412,8 +2662,14 @@
               <xsl:variable name="caption" select="string-join((                   if (normalize-space(@caption)) then f:sentence(replace(normalize-space(@caption), ':$', '')) else (),                   if (@status != 0) then f:fill($commands/s:status, 'status', @status) else ()), ' ')"/>
               <s:example>
                 <s:code language="shell">{@line}</s:code>
-                <xsl:if test="normalize-space(output)"><s:code language="{f:output-language(@line, $name)}" role="output">{output}</s:code></xsl:if>
-                <xsl:if test="$caption"><s:caption><xsl:sequence select="f:help-text($caption)"/></s:caption></xsl:if>
+                <xsl:if test="normalize-space(output)">
+                  <s:code language="{f:output-language(@line, $name)}" role="output">{output}</s:code>
+                </xsl:if>
+                <xsl:if test="$caption">
+                  <s:caption>
+                    <xsl:sequence select="f:help-text($caption)"/>
+                  </s:caption>
+                </xsl:if>
               </s:example>
               <xsl:for-each select="svg">
                 <s:drawing href="{$page/@path}{@href}" alt="{../@line}" file="{@file}"/>
@@ -2430,8 +2686,12 @@
             <s:list>
               <xsl:for-each select="$statuses">
                 <s:item>
-                  <s:term><s:code>{(@status, @code)[1]}</s:code></s:term>
-                  <s:text><xsl:sequence select="f:help-text(f:sentence((@description, @meaning, @when, string(.))[normalize-space()][1]))"/></s:text>
+                  <s:term>
+                    <s:code>{(@status, @code)[1]}</s:code>
+                  </s:term>
+                  <s:text>
+                    <xsl:sequence select="f:help-text(f:sentence((@description, @meaning, @when, string(.))[normalize-space()][1]))"/>
+                  </s:text>
                 </s:item>
               </xsl:for-each>
             </s:list>
@@ -2445,18 +2705,30 @@
             <s:heading>{normalize-space($commands/s:see)}</s:heading>
             <s:list>
               <xsl:for-each select="$see">
-                <s:item><s:text>
-                  <xsl:choose>
-                    <xsl:when test="self::s:related"><xsl:sequence select="s:link"/></xsl:when>
-                    <xsl:otherwise><s:link href="{$page/@path}{@file}">{normalize-space(.)}</s:link></xsl:otherwise>
-                  </xsl:choose>
-                </s:text></s:item>
+                <s:item>
+                  <s:text>
+                    <xsl:choose>
+                      <xsl:when test="self::s:related">
+                        <xsl:sequence select="s:link"/>
+                      </xsl:when>
+                      <xsl:otherwise>
+                        <s:link href="{$page/@path}{@file}">{normalize-space(.)}</s:link>
+                      </xsl:otherwise>
+                    </xsl:choose>
+                  </s:text>
+                </s:item>
               </xsl:for-each>
               <xsl:for-each select="$siblings">
                 <xsl:variable name="command" select="$cli-doc/help/commands/command[@command = current()]"/>
                 <s:item>
-                  <s:term><s:link to="{$page/@id}-{.}"><s:code>{$cli-doc/help/@name} {.}</s:code></s:link></s:term>
-                  <s:text><xsl:sequence select="f:help-text(f:sentence($command/@summary))"/></s:text>
+                  <s:term>
+                    <s:link to="{$page/@id}-{.}">
+                      <s:code>{$cli-doc/help/@name} {.}</s:code>
+                    </s:link>
+                  </s:term>
+                  <s:text>
+                    <xsl:sequence select="f:help-text(f:sentence($command/@summary))"/>
+                  </s:text>
                 </s:item>
               </xsl:for-each>
             </s:list>
@@ -2467,7 +2739,6 @@
       </s:page>
     </xsl:for-each>
   </xsl:function>
-
   <!-- A command's page ends with the way to the others: the one before and
        the one after it in the help's order, then every command, this one
        marked. -->
@@ -2479,15 +2750,27 @@
     <xsl:variable name="current" select="string(@current)"/>
     <xsl:variable name="groups" as="map(*)*" select="if ($commands/s:job)         then $commands/s:job ! map { 'name': s:name, 'names': tokenize(normalize-space(@commands), ' ') }         else map { 'name': (), 'names': $names }"/>
     <nav class="command-sidebar" aria-labelledby="command-sidebar-title">
-      <p class="command-sidebar__title" id="command-sidebar-title"><a href="{$page/@path}">{normalize-space($commands/s:all)}</a></p>
+      <p class="command-sidebar__title" id="command-sidebar-title">
+        <a href="{$page/@path}">{normalize-space($commands/s:all)}</a>
+      </p>
       <xsl:for-each select="$groups">
-        <p class="command-sidebar__label"><xsl:apply-templates select="?name/node()"/></p>
+        <p class="command-sidebar__label">
+          <xsl:apply-templates select="?name/node()"/>
+        </p>
         <ul class="command-sidebar__list">
           <xsl:for-each select="?names">
             <li>
               <xsl:choose>
-                <xsl:when test=". = $current"><a href="{$page/@path}{.}/" aria-current="page"><code>{.}</code></a></xsl:when>
-                <xsl:otherwise><a href="{$page/@path}{.}/"><code>{.}</code></a></xsl:otherwise>
+                <xsl:when test=". = $current">
+                  <a href="{$page/@path}{.}/" aria-current="page">
+                    <code>{.}</code>
+                  </a>
+                </xsl:when>
+                <xsl:otherwise>
+                  <a href="{$page/@path}{.}/">
+                    <code>{.}</code>
+                  </a>
+                </xsl:otherwise>
               </xsl:choose>
             </li>
           </xsl:for-each>
@@ -2495,7 +2778,6 @@
       </xsl:for-each>
     </nav>
   </xsl:template>
-
   <!-- The command before and the one after, in the help's order, at the
        page's end. -->
   <xsl:template match="s:command-nav" mode="steps">
@@ -2505,14 +2787,19 @@
     <xsl:variable name="program" select="string($cli-doc/help/@name)"/>
     <nav class="command-steps wrap" aria-label="{normalize-space($commands/s:all)}">
       <xsl:if test="$at gt 1">
-        <a class="command-steps__step" rel="prev" href="{$page/@path}{$names[$at - 1]}/"><span aria-hidden="true">← </span><code>{$program} {$names[$at - 1]}</code></a>
+        <a class="command-steps__step" rel="prev" href="{$page/@path}{$names[$at - 1]}/">
+          <span aria-hidden="true">← </span>
+          <code>{$program} {$names[$at - 1]}</code>
+        </a>
       </xsl:if>
       <xsl:if test="$at lt count($names)">
-        <a class="command-steps__step command-steps__step--next" rel="next" href="{$page/@path}{$names[$at + 1]}/"><code>{$program} {$names[$at + 1]}</code><span aria-hidden="true"> →</span></a>
+        <a class="command-steps__step command-steps__step--next" rel="next" href="{$page/@path}{$names[$at + 1]}/">
+          <code>{$program} {$names[$at + 1]}</code>
+          <span aria-hidden="true"> →</span>
+        </a>
       </xsl:if>
     </nav>
   </xsl:template>
-
   <!-- Options as a list of terms: each one's names, then what it does,
        then the values it takes (the help's own words; the content's word
        for "values"). A list, not a table: a description wraps, and on a
@@ -2523,33 +2810,45 @@
       <xsl:for-each select="$options">
         <xsl:variable name="values" select="tokenize(@values, ',\s*')[. != '']"/>
         <s:item>
-          <s:term><s:code>{@option}</s:code></s:term>
-          <s:text><xsl:sequence select="f:help-text(f:sentence(@description))"/><xsl:if test="exists($values) and not(contains(@description, normalize-space($commands/s:values) || ':'))">
-              <xsl:text> </xsl:text>{normalize-space($commands/s:values)}: <xsl:for-each select="$values"><xsl:if test="position() gt 1">, </xsl:if><s:code>{.}</s:code></xsl:for-each>.</xsl:if></s:text>
+          <s:term>
+            <s:code>{@option}</s:code>
+          </s:term>
+          <s:text>
+            <xsl:sequence select="f:help-text(f:sentence(@description))"/>
+            <xsl:if test="exists($values) and not(contains(@description, normalize-space($commands/s:values) || ':'))">
+              <xsl:text> </xsl:text>{normalize-space($commands/s:values)}: <xsl:for-each select="$values"><xsl:if test="position() gt 1">, </xsl:if><s:code>{.}</s:code></xsl:for-each>.</xsl:if>
+          </s:text>
         </s:item>
       </xsl:for-each>
     </s:list>
   </xsl:function>
-
   <!-- The commands page's blocks: the program's usage, then each command
        (in a section of their own, as the templates of a section's blocks match them). -->
   <xsl:function name="f:commands-blocks" as="element()*">
     <xsl:variable name="page" select="$commands/ancestor::s:page"/>
     <xsl:variable name="blocks" as="element(s:section)">
       <s:section id="commands">
-        <s:p><s:code>{$cli-doc/help/@usage}</s:code></s:p>
+        <s:p>
+          <s:code>{$cli-doc/help/@usage}</s:code>
+        </s:p>
         <xsl:choose>
           <!-- by job, as the content groups them -->
           <xsl:when test="$commands/s:job">
             <xsl:for-each select="$commands/s:job">
               <s:command-group id="{@id}">
-                <s:name><xsl:sequence select="s:name/node()"/></s:name>
-                <s:summary><xsl:sequence select="s:summary/node()"/></s:summary>
+                <s:name>
+                  <xsl:sequence select="s:name/node()"/>
+                </s:name>
+                <s:summary>
+                  <xsl:sequence select="s:summary/node()"/>
+                </s:summary>
                 <xsl:sequence select="f:command-items(tokenize(normalize-space(@commands), ' '))"/>
               </s:command-group>
             </xsl:for-each>
           </xsl:when>
-          <xsl:otherwise><xsl:sequence select="f:command-items($cli-doc/help/commands/command/@command ! string())"/></xsl:otherwise>
+          <xsl:otherwise>
+            <xsl:sequence select="f:command-items($cli-doc/help/commands/command/@command ! string())"/>
+          </xsl:otherwise>
         </xsl:choose>
         <!-- the options every command takes, once, where each command's page links -->
         <s:command-group id="program-options">
@@ -2560,7 +2859,6 @@
     </xsl:variable>
     <xsl:sequence select="$blocks/*"/>
   </xsl:function>
-
   <!-- The commands named, each linked to its page with its summary. -->
   <xsl:function name="f:command-items" as="element(s:list)">
     <xsl:param name="names" as="xs:string*"/>
@@ -2569,27 +2867,38 @@
       <xsl:for-each select="$names">
         <xsl:variable name="command" select="$cli-doc/help/commands/command[@command = current()]"/>
         <s:item>
-          <s:term><s:link to="{$page/@id}-{.}"><s:code>{$cli-doc/help/@name} {.}</s:code></s:link></s:term>
-          <s:text><xsl:sequence select="f:help-text(f:sentence($command/@summary))"/></s:text>
+          <s:term>
+            <s:link to="{$page/@id}-{.}">
+              <s:code>{$cli-doc/help/@name} {.}</s:code>
+            </s:link>
+          </s:term>
+          <s:text>
+            <xsl:sequence select="f:help-text(f:sentence($command/@summary))"/>
+          </s:text>
         </s:item>
       </xsl:for-each>
     </s:list>
   </xsl:function>
-
   <!-- A group of the commands page: its name as a heading that links to
        itself, what the group is for, and its commands or options. -->
   <xsl:template match="s:command-group">
     <div class="command-group" id="{@id}">
-      <h3 class="command-group__name"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:name/node()"/></a></h3>
-      <xsl:if test="s:summary"><p class="prose command-group__summary"><xsl:apply-templates select="s:summary/node()"/></p></xsl:if>
+      <h3 class="command-group__name">
+        <a class="section__anchor" href="#{@id}">
+          <xsl:apply-templates select="s:name/node()"/>
+        </a>
+      </h3>
+      <xsl:if test="s:summary">
+        <p class="prose command-group__summary">
+          <xsl:apply-templates select="s:summary/node()"/>
+        </p>
+      </xsl:if>
       <xsl:apply-templates select="s:list"/>
     </div>
   </xsl:template>
-
   <!-- The placeholders the command's usage lines and options name (INPUT,
        DIR, FORMAT, ...), which its prose refers to; "ID" is a word too. -->
   <xsl:variable name="metavariables" as="xs:string*" select="distinct-values(       ($cli-doc//@usage, $cli-doc//option/@option) ! tokenize(., '[^A-Z0-9_]+')[matches(., '^[A-Z][A-Z0-9_]+$')][. != 'ID'])"/>
-
   <!-- The help's prose with what a reader types set as code: an option
        (a dash or two and a name, with its =VALUE), a placeholder of the usage (INPUT,
        NAME=VALUE), a file or an extension (order.scxml, .tai) and an
@@ -2603,10 +2912,11 @@
         <xsl:value-of select="regex-group(1)"/>
         <s:code>{regex-group(2)}</s:code>
       </xsl:matching-substring>
-      <xsl:non-matching-substring><xsl:value-of select="."/></xsl:non-matching-substring>
+      <xsl:non-matching-substring>
+        <xsl:value-of select="."/>
+      </xsl:non-matching-substring>
     </xsl:analyze-string>
   </xsl:function>
-
   <!-- The content's words with "{name}" filled in. -->
   <xsl:function name="f:fill" as="xs:string">
     <xsl:param name="words" as="element()"/>
@@ -2614,7 +2924,6 @@
     <xsl:param name="value" as="xs:string"/>
     <xsl:sequence select="replace(normalize-space($words), '{' || $name || '}', $value, 'q')"/>
   </xsl:function>
-
   <!-- The help's lowercase summary as a sentence. -->
   <xsl:function name="f:sentence" as="xs:string">
     <xsl:param name="text" as="xs:string"/>

@@ -2605,13 +2605,13 @@ main:has(ta-playground) #run .section__body > .prose {
 .zine-band--pine .home-band__intro p {
   color: #d8e8df;
 }
-.zine-band--pine .home-band__intro a:not(.ta-btn) {
+.zine-band--pine .home-band__intro a:not(.ta-btn):not(.glossary-trigger) {
   color: #f0db4f;
   text-decoration: underline;
   text-decoration-color: rgba(240, 219, 79, 0.6);
   text-underline-offset: 3px;
 }
-.zine-band--pine .home-band__intro a:not(.ta-btn):hover {
+.zine-band--pine .home-band__intro a:not(.ta-btn):not(.glossary-trigger):hover {
   color: #faf6ee;
   text-decoration-color: #faf6ee;
 }
@@ -2835,6 +2835,30 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 .zine-closing-band__actions .actions {
   justify-content: flex-end;
+}
+
+/* Band-aware glossary underline contrast on Signal Yellow, Deep Pine, and Deep Umber */
+.zine-hero .glossary-trigger,
+.zine-band--yellow .glossary-trigger {
+  text-decoration-color: rgba(25, 77, 61, 0.72);
+}
+.zine-hero .glossary-trigger:hover,
+.zine-hero .glossary-trigger[aria-expanded="true"],
+.zine-band--yellow .glossary-trigger:hover,
+.zine-band--yellow .glossary-trigger[aria-expanded="true"] {
+  color: #194d3d;
+  text-decoration-color: #194d3d;
+}
+.zine-band--pine .glossary-trigger,
+.zine-band--ink .glossary-trigger {
+  text-decoration-color: rgba(240, 219, 79, 0.72);
+}
+.zine-band--pine .glossary-trigger:hover,
+.zine-band--pine .glossary-trigger[aria-expanded="true"],
+.zine-band--ink .glossary-trigger:hover,
+.zine-band--ink .glossary-trigger[aria-expanded="true"] {
+  color: #f0db4f;
+  text-decoration-color: #f0db4f;
 }
 
 /* Dark theme polarity for /preview/home/ */
