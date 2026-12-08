@@ -3566,8 +3566,54 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
     return TA_BC_STEP_RELOAD;
 }
 
+/* A Map's, Set's, WeakMap's or WeakSet's get, has, set, add or delete called on the collection itself,
+ * run at once as ta_call_window would run it (ta_invoke_collection_method), the result in *out. False,
+ * with nothing changed, when the general call must make it: another receiver, a weak key the
+ * collection cannot hold (a TypeError), or a heap that may collect while it adds. */
+static __attribute__((noinline)) bool ta_bc_collection_call(ta_tinyscript_executor *invocation, const ta_method_call *call,
+                                                            ta_binary64 *out)
+{
+    uint32_t id = call->id;
+    if (id < TA_NATIVE_SET_ADD || id > TA_NATIVE_WEAK_SET_DELETE || id == TA_NATIVE_SET_CLEAR || id == TA_NATIVE_MAP_CLEAR)
+        return false;
+    if (ta_tag_kind(call->receiver.bits) != ta_native_method_at(id)->owner) return false;
+    bool adds = id == TA_NATIVE_SET_ADD || id == TA_NATIVE_MAP_SET || id == TA_NATIVE_WEAK_MAP_SET || id == TA_NATIVE_WEAK_SET_ADD;
+    if (adds && invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) return false;
+    if ((id == TA_NATIVE_WEAK_MAP_SET || id == TA_NATIVE_WEAK_SET_ADD) && !ta_object_type(ta_tag_kind(call->argument.bits)))
+        return false;
+    uint32_t base = invocation->hot.value_count;
+    if (base + 3u > TA_VALUE_DEPTH) return false;
+    if (!ta_invoke_collection_method(invocation, call)) {
+        /* Only running out of memory is left: the general call reports it again. */
+        invocation->hot.value_count = base;
+        invocation->hot.status = TA_TINYSCRIPT_YIELD;
+        return false;
+    }
+    *out = invocation->hot.values[--invocation->hot.value_count];
+    invocation->hot.value_count = base;
+    return true;
+}
+
 static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
 {
+    {
+        /* A collection's method on the collection itself, without the native call's window. */
+        const ta_bc_op *call_ip = step->ip;
+        const ta_binary64 *call_locals = step->frame->locals;
+        const uint8_t *call_regs = step->frame->function->bc_args + ta_bc_args_offset(call_ip);
+        ta_binary64 callee = call_locals[call_regs[1]];
+        uint32_t nid = (uint32_t)callee.bits, supplied = call_ip->a;
+        if (ta_tag_kind(callee.bits) == TA_NATIVE && nid >= TA_NATIVE_SET_ADD && nid <= TA_NATIVE_WEAK_SET_DELETE) {
+            ta_binary64 undefined = ta_pack_value(TA_VOID, 0), out;
+            ta_method_call collection = {nid, call_locals[call_regs[0]], supplied ? call_locals[call_regs[2]] : undefined,
+                                         supplied > 1u ? call_locals[call_regs[3]] : undefined};
+            if (ta_bc_collection_call(invocation, &collection, &out)) {
+                step->frame->locals[call_ip->dst] = out;
+                step->remaining -= step->remaining < call_ip->cost ? step->remaining : call_ip->cost;
+                return TA_BC_STEP_CONTINUE;
+            }
+        }
+    }
     ta_frame *frame = step->frame;
     const ta_prepared_function *fn = frame->function;
     const ta_bc_op *ip = step->ip;
