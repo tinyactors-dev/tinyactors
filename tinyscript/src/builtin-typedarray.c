@@ -1947,6 +1947,18 @@ bool ta_typed_copy_intrinsic(ta_tinyscript_executor *state)
     if (count > 0 && ta_detached_view(state, receiver)) return ta_detached_error(state);
     double end = start + count, length = ta_typed_length(state, receiver);
     if (end > length) end = length;
+    const ta_byte_box *source = ta_byte_array_at(state, receiver);
+    const ta_byte_box *target = ta_byte_array_at(state, made);
+    if (source && target && source->type == target->type && end > start) {
+        /* The same type: the bytes copied one by one from the first, as the specification's loop
+         * does even over a shared buffer, a NaN's payload with them (23.2.3.27 step 14.b). */
+        size_t size = ta_element_size(source->type);
+        uint8_t *to = ta_element_at(target, 0);
+        const uint8_t *from = source->bytes.data + (size_t)start * size;
+        size_t bytes = (size_t)(end - start) * size;
+        for (size_t index = 0; index < bytes; ++index) to[index] = from[index];
+        return ta_push_slot(state, made);
+    }
     for (double index = start; index < end; ++index) {
         ta_binary64 value;
         if (!ta_typed_read(state, &(ta_typed_slot){.array = receiver, .index = index}, &value) ||

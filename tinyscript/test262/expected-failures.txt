@@ -21,7 +21,7 @@ language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
 
-# staging/sm: 24 failing (0 run now: none; 24 not run)
+# staging/sm: 23 failing (0 run now: none; 23 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
@@ -40,7 +40,6 @@ staging/sm/Symbol/realms.js
 staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js
 staging/sm/TypedArray/from_realms.js
 staging/sm/TypedArray/of.js
-staging/sm/TypedArray/slice-bitwise-same.js
 staging/sm/async-functions/await-in-arrow-parameters.js
 staging/sm/extensions/dataview.js
 staging/sm/regress/regress-610026.js
