@@ -1422,7 +1422,23 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
 
 bool ta_native_iterator_guest(ta_tinyscript_executor *state, ta_binary64 value)
 {
-    const ta_object *object = ta_tag_kind(value.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(value)) : NULL;
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_STRING || kind == TA_MAP || kind == TA_SET) {
+        /* A string's, a Map's or a Set's @@iterator the program replaced (on the prototype, or the
+         * collection's own) is guest code. A failed read leaves the walk to bytecode too. */
+        ta_binary64 holder = value;
+        if (kind == TA_STRING) {
+            if (!ta_get_primitive_prototype(state, kind)) return true;
+            holder = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (!ta_function_properties(state, &holder) || (ta_tag_kind(holder.bits) == kind && !ta_parent_of(state, value, &holder)))
+            return true;
+        ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){holder, &key}, &method);
+        uint32_t expected = kind == TA_STRING ? TA_NATIVE_PROTO_STRING_ITERATOR : kind == TA_MAP ? TA_NATIVE_PROTO_MAP_ENTRIES : TA_NATIVE_PROTO_SET_VALUES;
+        return method != ta_pack_value(TA_NATIVE, expected).bits;
+    }
+    const ta_object *object = kind == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(value)) : NULL;
     return object && ta_regexp_string_guest(state, object->value.iterator);
 }
 

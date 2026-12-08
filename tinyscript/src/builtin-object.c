@@ -715,6 +715,10 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     if (!ta_function_properties(state, &object)) return false;
     uint8_t kind = ta_tag_kind(object.bits);
     if (kind == TA_NAMESPACE) return ta_define_namespace_property(state, method, (ta_own_definition){object, &key, &input});
+    if (ta_collection_type(kind) || ta_weak_collection_type(kind)) { /* Its first own property makes its properties record. */
+        if (!ta_collection_properties(state, &object, true)) return false;
+        kind = ta_tag_kind(object.bits);
+    }
     if (kind != TA_RECORD && kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     bool length = kind == TA_ARRAY && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
     if (length && ta_desc_has(&input, TA_DESC_VALUE)) {

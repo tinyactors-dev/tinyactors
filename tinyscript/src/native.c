@@ -2131,7 +2131,7 @@ elements_route:
         uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
         bool fast = items == TA_ARRAY || items == TA_STRING || items == TA_MAP || items == TA_SET || items == TA_ITERATOR;
         if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || !fast ||
-            ta_has_guest_accessors(state) || (items == TA_ITERATOR && ta_native_iterator_guest(state, frame[2])))
+            ta_has_guest_accessors(state) || (items != TA_ARRAY && ta_native_iterator_guest(state, frame[2])))
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))

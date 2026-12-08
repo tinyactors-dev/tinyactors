@@ -1163,7 +1163,8 @@ typedef struct { ta_binary64 value; bool more; } ta_list_step;
 bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator);
 bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step);
 /* Whether value is an iterator of the engine's whose steps call guest code (a RegExp String Iterator
- * over a program's exec), which a native's walk leaves to bytecode. */
+ * over a program's exec), or a string, Map or Set whose @@iterator is not the built-in one, which a
+ * native's walk leaves to bytecode. */
 bool ta_native_iterator_guest(ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call);
 

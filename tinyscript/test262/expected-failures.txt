@@ -3,8 +3,6 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 3 failing (runtime-error 1, timeout 2); most often instruction budget exhausted
-
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
@@ -24,12 +22,8 @@ language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
 
-# staging: 1 failing (unsupported 1); most often unsupported runtime operation
-staging/set-is-subset-table-receiver-cleared.js
-
-# staging/sm: 38 failing (0 run now: none; 38 not run)
+# staging/sm: 34 failing (0 run now: none; 34 not run)
 staging/sm/Array/from_realms.js
-staging/sm/Array/from_string.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
@@ -49,9 +43,6 @@ staging/sm/RegExp/constructor-regexp.js
 staging/sm/RegExp/match-local-tolength-recompilation.js
 staging/sm/RegExp/replace-global-unicode.js
 staging/sm/RegExp/replace-local-tolength-recompilation.js
-staging/sm/Set/difference.js
-staging/sm/Set/symmetric-difference.js
-staging/sm/Set/union.js
 staging/sm/String/internalUsage.js
 staging/sm/String/replace-math.js
 staging/sm/Symbol/realms.js

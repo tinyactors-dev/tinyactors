@@ -74,11 +74,14 @@ export function collSetMethod(receiver: unknown, other: unknown, method: unknown
     const mine = coll_set_size(self) as number;
     if (mode === 4 && mine > theirs) return false;
     if (mode === 5 && mine < theirs) return false;
-    const result = mode <= 3 ? coll_set_new(mode === 1 ? undefined : self) : undefined;
-    // Walk this Set, calling has with each element.
+    // difference and intersection make their result before has or keys runs; union and
+    // symmetricDifference copy this Set once keys and its next are read (24.2.4.5, 24.2.4.15).
+    let result = mode === 1 || mode === 2 ? coll_set_new(mode === 1 ? undefined : self) : undefined;
+    // Walk this Set, calling has with each element: difference walks its copy (24.2.4.5 step 5).
     if (mode === 4 || ((mode === 1 || mode === 2 || mode === 6) && mine <= theirs)) {
-        for (let index = coll_set_next(self, 0) as number; index >= 0; index = coll_set_next(self, index + 1) as number) {
-            const element = coll_set_element(self, index);
+        const walked = mode === 2 ? coll_set_new(self) : self;
+        for (let index = coll_set_next(walked, 0) as number; index >= 0; index = coll_set_next(walked, index + 1) as number) {
+            const element = coll_set_element(walked, index);
             const inOther = collHas(record, element);
             if (mode === 4 && !inOther) return false;
             if (mode === 6 && inOther) return false;
@@ -89,6 +92,7 @@ export function collSetMethod(receiver: unknown, other: unknown, method: unknown
     }
     // Walk the set-like's keys.
     const keys = collKeys(record);
+    if (mode === 0 || mode === 3) result = coll_set_new(self);
     for (;;) {
         const step = iterStep(keys) as any;
         if (step.done) return mode <= 3 ? result : true;
