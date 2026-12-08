@@ -1582,4 +1582,17 @@ console.log(JSON.stringify(receipt), JSON.stringify({ receipt, lazy }), JSON.str
     <command args="run main.js"><stdout>"receipt-7" {"receipt":"receipt-7","lazy":{"total":12}} [{"total":12},null]
 </stdout></command>
   </case>
+  <case id="url-converts-in-natives">
+    <description>A URL given to a built-in that converts its arguments (parseInt, Math.round, isNaN, Date, JSON.parse, BigInt, atob, encodeURIComponent, btoa) converts by URL.prototype.toString as Node does, where it was refused as an object converted by its own toString.</description>
+    <file name="main.js"><![CDATA[const checkout = new URL("https://shop.example/orders?id=7#total");
+const t = (f) => { try { return String(f()); } catch (e) { return "ERR:" + e.name; } };
+console.log(t(() => parseInt(checkout)), t(() => Math.round(checkout)), t(() => isNaN(checkout)), t(() => new Date(checkout).getTime()));
+console.log(t(() => JSON.parse(checkout)), t(() => BigInt(checkout)), t(() => BigInt.asIntN(8, checkout)), t(() => atob(checkout)));
+console.log(encodeURIComponent(checkout), btoa(checkout));
+]]></file>
+    <command args="run main.js"><stdout>NaN NaN true NaN
+ERR:SyntaxError ERR:SyntaxError ERR:SyntaxError ERR:InvalidCharacterError
+https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGUvb3JkZXJzP2lkPTcjdG90YWw=
+</stdout></command>
+  </case>
 </cases>

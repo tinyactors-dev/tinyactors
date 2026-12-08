@@ -355,10 +355,12 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
 }
 
 /* ToPrimitive that ta_primitive_by_methods left with no value, status or error: neither method
- * callable is a TypeError (OrdinaryToPrimitive, 7.1.1.1 step 6); a native that converts nothing
- * here is refused. */
-static bool ta_primitive_unconverted(ta_tinyscript_executor *state, const ta_record *record)
+ * callable is a TypeError (OrdinaryToPrimitive, 7.1.1.1 step 6); a method that converts nothing here
+ * (a native such as URL.prototype.toString) is called on a restartable native's replay driver, as a
+ * guest one is, *value then its primitive; any other native refuses it. */
+static bool ta_primitive_unconverted(ta_tinyscript_executor *state, const ta_primitive_call *call)
 {
+    const ta_record *record = call->record;
     uint32_t status = state->hot.status;
     if (state->hot.pending_error || status == TA_TINYSCRIPT_UNSUPPORTED || status == TA_TINYSCRIPT_TRAP || status == TA_TINYSCRIPT_LIMIT)
         return false;
@@ -368,7 +370,8 @@ static bool ta_primitive_unconverted(ta_tinyscript_executor *state, const ta_rec
         /* Object.prototype.valueOf answers the object itself, which OrdinaryToPrimitive passes over. */
         if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}) &&
             method != ta_pack_value(TA_NATIVE, TA_NATIVE_VALUEOF).bits)
-            return ta_unsupported(state, "an object converted by its own toString or valueOf");
+            return ta_primitive_replayed(state, &(ta_replayed_conversion){ta_pack_value(TA_RECORD, record->identity),
+                call->hint == TA_HINT_TEXT ? TA_HINT_STRING : call->hint, false}, call->result);
     }
     return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
 }
@@ -380,8 +383,8 @@ bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t method = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, (ta_record_key){record, &special}, &method);
-    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, value}) ||
-        ta_primitive_unconverted(state, record);
+    ta_primitive_call call = {record, hint, method, value};
+    return ta_primitive_by_methods(state, call) || ta_primitive_unconverted(state, &call);
 }
 
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
@@ -389,8 +392,8 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
     if (ta_tag_kind(value->bits) != TA_RECORD) return ta_binary_primitive(state, value, hint);
     const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
     if (!record) return false;
-    if (!ta_primitive_by_methods(state, (ta_primitive_call){record, hint, ta_tag_prefix(TA_VOID), value}))
-        return ta_primitive_unconverted(state, record);
+    ta_primitive_call call = {record, hint, ta_tag_prefix(TA_VOID), value};
+    if (!ta_primitive_by_methods(state, call)) return ta_primitive_unconverted(state, &call);
     uint8_t kind = ta_tag_kind(value->bits);
     if (kind != TA_OBJECT_TAG_TEXT && kind != TA_ERROR_TEXT && kind != TA_BOXED_PRIMITIVE_TEXT) return true;
     if (!ta_value_string(state, *value)) return false;
