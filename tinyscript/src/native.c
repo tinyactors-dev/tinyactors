@@ -1965,7 +1965,12 @@ replace_route:
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_STATIC_ITERATOR_ZIP || id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_zip_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* zip.c */
+    { /* builtins/iterator.ts, iterZip */
+        const ta_binary64 operands[] = {ta_pack_value(TA_BOOLEAN, id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED), count ? frame[2] : ta_pack_value(TA_VOID, 0),
+            count > 1 ? frame[3] : ta_pack_value(TA_VOID, 0)};
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_ZIP, operands, 3, truth_result, TA_RETURN_PLAIN});
+    }
     if (!construct && (id == TA_NATIVE_PROTO_ARRAY_SLICE || id == TA_NATIVE_PROTO_ARRAY_SPLICE || id == TA_NATIVE_PROTO_ARRAY_CONCAT ||
                        id == TA_NATIVE_PROTO_ARRAY_FLAT ||
                        id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY || id == TA_NATIVE_PROTO_ARRAYBUFFER_SLICE ||

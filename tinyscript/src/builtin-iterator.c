@@ -471,6 +471,34 @@ uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 va
     return array->elements.values;
 }
 
+/* The leaves of builtins/iterator.ts's zip helper: iter_helper_make(kind, record) makes a helper of
+ * that kind whose callback slot holds record, suspended at its start; iter_helper_state(helper,
+ * state) sets its generator state; iter_result(value, done) is CreateIterResultObject. */
+bool ta_iterator_helper_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), undefined = ta_pack_value(TA_VOID, 0);
+    switch (intrinsic) {
+    case TA_INTRINSIC_ITER_HELPER_MAKE: {
+        const ta_binary64 slots[TA_HELPER_SLOTS] = {
+            [TA_HELPER_UNDERLYING] = undefined, [TA_HELPER_NEXT] = undefined, [TA_HELPER_CALLBACK] = second,
+            [TA_HELPER_COUNTER] = {.number = 0}, [TA_HELPER_KIND] = first, [TA_HELPER_STATE] = {.number = TA_HELPER_SUSPENDED_START},
+            [TA_HELPER_INNER] = undefined, [TA_HELPER_INNER_NEXT] = undefined,
+        };
+        return ta_iterator_helper_make(state, slots);
+    }
+    case TA_INTRINSIC_ITER_HELPER_STATE: {
+        uint64_t *slots = ta_iterator_helper_slots(state, first);
+        if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        slots[TA_HELPER_STATE] = second.bits;
+        return ta_push_slot(state, undefined);
+    }
+    case TA_INTRINSIC_ITER_RESULT:
+        if (!ta_iteration_result(state, first, second.bits == ta_pack_value(TA_BOOLEAN, 1).bits)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
 /* The leaves of builtins/array.ts's arrIterStep, an array iterator's step over a Proxy or a length
  * getter: arr_iter_read(iterator, field) reads its source (0), its next index (1) or its kind (2:
  * TA_ITER_KEYS, VALUES or ENTRIES); arr_iter_write(iterator, field, value) sets its next index (1),

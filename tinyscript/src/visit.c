@@ -2397,7 +2397,13 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
             return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state))) && (!call->truth_result || ta_boolean_result(state));
         }
         unsigned kind = (unsigned)((ta_binary64){.bits = slots[TA_HELPER_KIND]}).number;
-        if (kind == TA_HELPER_ZIP) return ta_zip_resume(state, call); /* zip.c */
+        if (kind == TA_HELPER_ZIP) { /* builtins/iterator.ts, iterZipStep: a return before the first next completes it first. */
+            bool closing = id == TA_NATIVE_ITERATOR_HELPER_RETURN;
+            slots[TA_HELPER_STATE] = ta_iterate_number(closing && now == TA_HELPER_SUSPENDED_START ? TA_HELPER_COMPLETED : TA_HELPER_RUNNING).bits;
+            const ta_binary64 operands[] = {receiver, {.bits = slots[TA_HELPER_CALLBACK]}, ta_pack_value(TA_BOOLEAN, closing)};
+            state->hot.value_count = call->base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_ZIP_STEP, operands, 3, call->truth_result, TA_RETURN_PLAIN});
+        }
         slots[TA_HELPER_STATE] = ta_iterate_number(TA_HELPER_RUNNING).bits;
         state->hot.value_count = call->base;
         return ta_iterate_start(state, &(ta_iterate_request){.iterable = {.bits = slots[TA_HELPER_UNDERLYING]}, .method = {.bits = slots[TA_HELPER_NEXT]},

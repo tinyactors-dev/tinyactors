@@ -1289,6 +1289,8 @@ bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *s
  * driver (visit.c, ta_array_from_start). */
 bool ta_from_makes_array(ta_binary64 constructor);
 uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);
+/* builtins/iterator.ts's helper leaves, iter_helper_make, iter_helper_state and iter_result. */
+bool ta_iterator_helper_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype);
 /* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */
 typedef struct { ta_binary64 receiver, value; uint32_t method; bool truth_result; uint8_t return_mode; } ta_generator_call;

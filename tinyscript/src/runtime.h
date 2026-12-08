@@ -960,7 +960,7 @@ typedef enum {
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
     TA_DRIVER_ARRAY_STEP, /* Retired: builtins/array.ts, arrIterStep. */
     TA_DRIVER_REGEXP, /* Retired: the RegExp protocol runs in bytecode (builtins/regexp-protocol.ts); its ordinal is kept. */
-    TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
+    TA_DRIVER_ZIP, /* Retired: Iterator.zip and zipKeyed are builtins/iterator.ts (iterZip, iterZipStep). */
     TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (retired: builtins/array.ts arrSpecies, builtins/typed-array.ts taView). */
@@ -1079,12 +1079,6 @@ typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bo
 /* An error of a kind with a message, made as a value (an iterator's close rethrows it). */
 typedef struct { uint32_t kind; const char *message; } ta_iterate_error;
 bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value);
-/* zip.c: Iterator.zip and Iterator.zipKeyed on the driver TA_DRIVER_ZIP, which reads the options and
- * the iterables and makes an iterator helper; ta_zip_resume runs the helper's next or return, the
- * helper neither running nor completed. */
-bool ta_zip_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_zip_resume(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* array-guest.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and
  * ArrayBuffer.prototype.slice (the native's id, its frame and count) as arrSpecies or taView in
  * bytecode when the receiver, its species or an item to concat reads through guest code; driven is

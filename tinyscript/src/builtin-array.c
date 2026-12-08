@@ -1722,6 +1722,7 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     default:
         if (intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) return ta_collection_intrinsic(state, intrinsic);
         if (intrinsic >= TA_INTRINSIC_ARR_ITER_READ && intrinsic <= TA_INTRINSIC_ARR_ITER_ANSWER) return ta_array_iterator_intrinsic(state, intrinsic);
+        if (intrinsic >= TA_INTRINSIC_ITER_HELPER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT) return ta_iterator_helper_intrinsic(state, intrinsic);
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

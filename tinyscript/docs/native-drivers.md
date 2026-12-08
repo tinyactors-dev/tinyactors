@@ -466,6 +466,15 @@ receiver's kind's, are `taView` in `builtins/typed-array.ts`: SpeciesConstructor
 receiver's kind (`ta_view_default`), and the result is checked (`ta_view_check`) and, for a
 buffer, filled with the receiver's bytes still in it (`ta_view_copy`).
 
+## Iterator.zip in bytecode
+
+`Iterator.zip` and `Iterator.zipKeyed` are `iterZip` in `builtins/iterator.ts`: the options, the
+iterables (each by GetIteratorFlattenable) and the padding are read in the specification's order, an
+abrupt completion closing the iterators opened so far, last first (IteratorCloseAll). The result is
+an iterator helper of the kind `TA_HELPER_ZIP` (`iter_helper_make`) whose callback slot holds the
+zip's record; its `next` and `return` are `iterZipStep`, one round of IteratorZip's closure, which
+sets the helper's generator state (`iter_helper_state`) and answers through `iter_result`.
+
 ## Built-ins in bytecode
 
 A reentrant built-in can instead be written in TypeScript under `builtins/NAME.ts`. The build
