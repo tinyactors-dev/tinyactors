@@ -166,6 +166,26 @@ static bool ta_dispatch_direct(ta_tinyscript_executor *state, uint32_t *callee)
     return true;
 }
 
+/* Clears a new frame's roots from first and copies its constants in. The counts are read once:
+ * a store into the frame could alias the function record, so a loop bound read through it is
+ * reloaded on every slot and the loop is never vectorized. */
+static inline __attribute__((always_inline)) void ta_fill_frame(ta_binary64 *locals, const ta_prepared_function *function,
+                                                                uint32_t first)
+{
+    typedef struct { uint64_t words[4]; } ta_frame_block;
+    uint32_t roots = function->root_count, count = function->constant_count;
+    const double *source = function->constants;
+    ta_binary64 *constants = locals + function->const_base;
+    for (uint32_t k = first; k < roots; ++k) locals[k].bits = 0;
+    uint32_t k = 0;
+    for (; k + 4u <= count; k += 4u) {
+        ta_frame_block block;
+        __builtin_memcpy(&block, source + k, sizeof block);
+        __builtin_memcpy(constants + k, &block, sizeof block);
+    }
+    for (; k < count; ++k) constants[k].number = source[k];
+}
+
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function)
 {
     if (invocation->hot.value_count < function->type->count) return false;
@@ -188,12 +208,7 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
         for (uint32_t i = param_count - 3u; i < param_count; ++i) locals[i] = from[i];
     } else
         for (uint32_t i = 0; i < param_count; ++i) locals[i] = from[i];
-    for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
-    if (function->constant_count != 0) {
-        ta_binary64 *dst = locals + function->const_base;
-        const double *src = function->constants;
-        for (uint32_t i = 0; i < function->constant_count; ++i) dst[i].number = src[i];
-    }
+    ta_fill_frame(locals, function, param_count);
     return true;
 }
 
@@ -2377,13 +2392,7 @@ static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_p
     locals[lanes + 1] = call.window[1];
     locals[lanes + 2] = undef;
     locals[lanes + 3].number = (double)call.supplied;
-    uint32_t param_count = lanes + 4u;
-    for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
-    if (function->constant_count != 0) {
-        ta_binary64 *dst = locals + function->const_base;
-        const double *src = function->constants;
-        for (uint32_t i = 0; i < function->constant_count; ++i) dst[i].number = src[i];
-    }
+    ta_fill_frame(locals, function, lanes + 4u);
     return true;
 }
 
@@ -3112,8 +3121,7 @@ static bool ta_bc_tail_guest(ta_tinyscript_executor *invocation, ta_bc_tail_call
     next->return_mode = TA_RETURN_PLAIN;
     next->value_base = base;
     for (uint32_t k = 0; k < argc; ++k) next->locals[k] = moved[k];
-    for (uint32_t k = argc; k < target->root_count; ++k) next->locals[k].bits = 0;
-    for (uint32_t k = 0; k < target->constant_count; ++k) next->locals[target->const_base + k].number = target->constants[k];
+    ta_fill_frame(next->locals, target, argc);
     return true;
 }
 
@@ -3169,8 +3177,7 @@ static __attribute__((noinline)) bool ta_bc_tail_frame(ta_tinyscript_executor *i
     into[lanes + 1u] = callee;
     into[lanes + 2u] = undefined;
     into[lanes + 3u].number = (double)supplied;
-    for (uint32_t k = lanes + 4u; k < target->root_count; ++k) into[k].bits = 0;
-    for (uint32_t k = 0; k < target->constant_count; ++k) into[target->const_base + k].number = target->constants[k];
+    ta_fill_frame(into, target, lanes + 4u);
     return true;
 }
 
@@ -3908,8 +3915,7 @@ static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor 
     next_locals[lanes + 1u] = callee;
     next_locals[lanes + 2u] = undef;
     next_locals[lanes + 3u].number = (double)supplied;
-    for (uint32_t k = lanes + 4u; k < target->root_count; ++k) next_locals[k].bits = 0;
-    for (uint32_t k = 0; k < target->constant_count; ++k) next_locals[target->const_base + k].number = target->constants[k];
+    ta_fill_frame(next_locals, target, lanes + 4u);
     return true;
 }
 
@@ -5473,12 +5479,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 if (argc >= 1u) next_locals[0] = locals[ip->a];
                                 if (argc >= 2u) next_locals[1] = locals[ip->b];
                             }
-                            for (uint32_t k = argc; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
-                            if (target_fn->constant_count != 0) {
-                                ta_binary64 *cdst = next_locals + target_fn->const_base;
-                                const double *csrc = target_fn->constants;
-                                for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
-                            }
+                            ta_fill_frame(next_locals, target_fn, argc);
                             remaining -= cost;
                             frame = next;
                             fn = target_fn;
@@ -5559,12 +5560,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                             next_locals[lanes + 1u] = callee;
                                             next_locals[lanes + 2u] = undef;
                                             next_locals[lanes + 3u].number = (double)supplied;
-                                            for (uint32_t k = lanes + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
-                                            if (target_fn->constant_count != 0) {
-                                                ta_binary64 *cdst = next_locals + target_fn->const_base;
-                                                const double *csrc = target_fn->constants;
-                                                for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
-                                            }
+                                            ta_fill_frame(next_locals, target_fn, lanes + 4u);
                                             remaining -= cost;
                                             frame = next;
                                             fn = target_fn;
