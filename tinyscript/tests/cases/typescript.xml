@@ -638,4 +638,101 @@ export function main() {
   return [Math.round(ok * 10), evals, dynArr, dynNum, dynStr, dynProxy, side].join(",");
 }
 </file><command args="run guarded.ts"><stdout>"432,1,22,35,7,12,5"</stdout></command><command args="inspect guarded.ts"><matches pattern=" call_guest "/></command></case>
-</cases>
+<case id="unboxed-typed-locals"><description>Definitely-assigned uninitialized let locals annotated with number or boolean (including through top-level type aliases) stay unboxed without widening callers, while partially assigned, read-before-write, self-referencing, or dynamically widened locals preserve JavaScript undefined and runtime values.</description><file name="locals.ts">type Dollars = number;
+type Line = { unitPrice: number; qty: number };
+type Lines = Line[];
+
+function quote(tier: number, weight: number, express: boolean): Dollars {
+  let rate: Dollars;
+  if (tier === 2) {
+    rate = 0;
+  } else if (tier === 1) {
+    rate = 1.5;
+  } else {
+    rate = 3.25;
+  }
+  let fast: boolean;
+  if (express) {
+    fast = weight &lt;= 8;
+  } else {
+    fast = false;
+  }
+  let fee!: number;
+  if (fast) fee = rate * weight + 12;
+  else fee = rate * weight + 4;
+  return fee;
+}
+
+function withEarlyExit(flag: boolean): number {
+  let amount: number;
+  if (!flag) {
+    return -1;
+  } else {
+    amount = 42;
+  }
+  return amount;
+}
+
+function sumLines(lines: Lines): Dollars {
+  let total: Dollars = 0;
+  for (let i = 0; i &lt; lines.length; i++) total += lines[i].unitPrice * lines[i].qty;
+  return total;
+}
+
+function partial(flag: boolean): any {
+  let x: number;
+  if (flag) {
+    x = 10;
+  }
+  return x;
+}
+
+function readBeforeWrite(): any {
+  let x: number;
+  const before = x;
+  x = 9;
+  return String(before) + ":" + String(x);
+}
+
+function selfReadRhs(): number {
+  let x: number;
+  x = (x as any) ?? 7;
+  return x;
+}
+
+function widened(flag: boolean): any {
+  let x: number;
+  if (flag) {
+    x = "override" as any;
+  } else {
+    x = 5;
+  }
+  return x;
+}
+
+function shadowedAlias(v: any): any {
+  type Dollars = string;
+  let label: Dollars;
+  if (v) label = "ok";
+  else label = "no";
+  return label;
+}
+
+export function main() {
+  const q = quote(2, 4, true) + quote(1, 10, true) + quote(0, 2, false);
+  const s = sumLines([{ unitPrice: 3, qty: 4 }, { unitPrice: 5, qty: 2 }]);
+  return [
+    q,
+    withEarlyExit(true),
+    withEarlyExit(false),
+    s,
+    String(partial(false)),
+    String(partial(true)),
+    readBeforeWrite(),
+    selfReadRhs(),
+    widened(true),
+    widened(false),
+    shadowedAlias(true),
+  ].join(",");
+}
+</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case></cases>

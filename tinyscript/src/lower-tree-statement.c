@@ -9,6 +9,7 @@
  * whose dispatch then goes on to the exit, through the next cleanup out if there is one: any number
  * of exits through any number of finally blocks. */
 #include "lower-tree.h"
+#include "hints.h"
 
 /* The completion kinds a finally's dispatch tests; each exit through it takes the next number. */
 enum { TA_TREE_NORMAL = 0, TA_TREE_THROWN = 1, TA_TREE_FIRST_EXIT = 2 };
@@ -731,6 +732,263 @@ static bool ta_tree_async_body(const ta_tree_lowering *lowering);
 static uint32_t ta_tree_using_form(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 static bool ta_tree_async_body(const ta_tree_lowering *lowering);
 
+typedef enum {
+    TA_DEFINITE_NONE = 0,
+    TA_DEFINITE_ASSIGNED = 1,
+    TA_DEFINITE_DIVERGES = 2,
+    TA_DEFINITE_BLOCKED = 3,
+} ta_definite_outcome;
+
+typedef struct {
+    uint32_t binding;
+    uint32_t start;
+    uint32_t end;
+} ta_binding_span;
+
+static bool ta_tree_span_mentions(const ta_resolved_source *resolved, const ta_binding_span *span)
+{
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        const ta_resolved_reference *reference = &resolved->references[i];
+        if (reference->binding == span->binding && reference->start >= span->start && reference->start < span->end)
+            return true;
+    }
+    return false;
+}
+
+static bool ta_tree_statement_trivia(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_TOKEN_LEFT_BRACE || symbol == TA_GRAMMAR_TOKEN_RIGHT_BRACE ||
+           symbol == TA_GRAMMAR_Space || symbol == TA_GRAMMAR_line_comment ||
+           symbol == TA_GRAMMAR_block_comment || symbol == TA_GRAMMAR_semi ||
+           symbol == TA_GRAMMAR_TOKEN_SEMICOLON || symbol == TA_GRAMMAR_kw_else;
+}
+
+static bool ta_tree_first_statement_child(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (ta_tree_statement_trivia(ta_symbol(syntax, cursor)))
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    return true;
+}
+
+static bool ta_tree_next_statement_sibling(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor))
+        if (!ta_tree_statement_trivia(ta_symbol(syntax, cursor))) return true;
+    return false;
+}
+
+static bool ta_tree_is_widened(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    for (uint32_t i = 0; i < lowering->widening->count; ++i)
+        if (lowering->widening->bindings[i] == binding) return true;
+    return false;
+}
+
+static uint32_t ta_tree_reference_binding(const ta_resolved_source *resolved, uint32_t start)
+{
+    uint32_t found = ta_resolve_find(
+        (ta_resolve_table){resolved->references, resolved->reference_count, sizeof(ta_resolved_reference)}, start);
+    return found == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[found].binding;
+}
+
+static bool ta_tree_assigns_binding(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *statement,
+    uint32_t binding)
+{
+    tinyparse_tree_cursor_storage expression = *statement;
+    if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&expression)) return false;
+    tinyparse_tree_cursor_storage extra = expression;
+    if (ta_tree_next_statement_sibling(lowering->syntax, (tinyparse_tree_cursor *)&extra)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&expression) == TA_GRAMMAR_expression) {
+        if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&expression)) return false;
+        extra = expression;
+        if (ta_tree_next_statement_sibling(lowering->syntax, (tinyparse_tree_cursor *)&extra)) return false;
+    }
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&expression) != TA_GRAMMAR_assignment_expression)
+        return false;
+    tinyparse_tree_cursor_storage left = expression, operator = expression, right = expression;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator) ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right))
+        return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&operator) != TA_GRAMMAR_TOKEN_EQUALS ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) != TA_GRAMMAR_identifier)
+        return false;
+    uint32_t target = ta_tree_reference_binding(lowering->resolved,
+        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&left));
+    if (target != binding) return false;
+    return !ta_tree_span_mentions(lowering->resolved, &(ta_binding_span){
+        binding,
+        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&right),
+        tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&right),
+    });
+}
+
+enum { TA_DEFINITE_DEPTH = 16, TA_DEFINITE_STEP_BLOCK = 0, TA_DEFINITE_STEP_THEN = 1, TA_DEFINITE_STEP_ELSE = 2 };
+
+typedef struct {
+    tinyparse_tree_cursor_storage cursor;
+    uint8_t step;
+    uint8_t saved;
+} ta_definite_frame;
+
+static ta_definite_outcome ta_tree_definite_assign_check(const ta_tree_lowering *lowering,
+    const tinyparse_tree_cursor_storage *root, uint32_t binding)
+{
+    ta_definite_frame stack[TA_DEFINITE_DEPTH];
+    uint32_t depth = 0;
+    tinyparse_tree_cursor_storage current = *root;
+    bool has_current = true;
+    ta_definite_outcome outcome = TA_DEFINITE_NONE;
+
+    for (;;) {
+        if (has_current) {
+            uint32_t start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&current);
+            uint32_t end = tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&current);
+            ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&current);
+            if (!ta_tree_span_mentions(lowering->resolved, &(ta_binding_span){binding, start, end})) {
+                outcome = symbol == TA_GRAMMAR_return_statement || symbol == TA_GRAMMAR_throw_statement
+                    ? TA_DEFINITE_DIVERGES : TA_DEFINITE_NONE;
+                has_current = false;
+            } else if (symbol == TA_GRAMMAR_expression_statement) {
+                outcome = ta_tree_assigns_binding(lowering, &current, binding) ? TA_DEFINITE_ASSIGNED : TA_DEFINITE_BLOCKED;
+                has_current = false;
+            } else if (symbol == TA_GRAMMAR_statement_block) {
+                tinyparse_tree_cursor_storage child = current;
+                if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&child)) {
+                    outcome = TA_DEFINITE_NONE;
+                    has_current = false;
+                } else if (depth == TA_DEFINITE_DEPTH) {
+                    return TA_DEFINITE_BLOCKED;
+                } else {
+                    stack[depth++] = (ta_definite_frame){.cursor = child, .step = TA_DEFINITE_STEP_BLOCK};
+                    current = child;
+                }
+            } else if (symbol == TA_GRAMMAR_if_statement) {
+                tinyparse_tree_cursor_storage condition = current, consequence = current, alternative = current;
+                if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_condition, &condition) ||
+                    !ta_tree_child(lowering, TA_GRAMMAR_FIELD_consequence, &consequence) ||
+                    ta_tree_span_mentions(lowering->resolved, &(ta_binding_span){
+                        binding,
+                        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&condition),
+                        tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&condition)})) {
+                    outcome = TA_DEFINITE_BLOCKED;
+                    has_current = false;
+                } else if (depth == TA_DEFINITE_DEPTH) {
+                    return TA_DEFINITE_BLOCKED;
+                } else {
+                    bool has_else = false;
+                    tinyparse_tree_cursor_storage scan = current;
+                    if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&scan)) {
+                        do {
+                            if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&scan) == TA_GRAMMAR_else_clause) {
+                                alternative = scan;
+                                has_else = ta_tree_child(lowering, TA_GRAMMAR_FIELD_alternative, &alternative);
+                                break;
+                            }
+                        } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&scan));
+                    }
+                    if (has_else) {
+                        stack[depth++] = (ta_definite_frame){.cursor = alternative, .step = TA_DEFINITE_STEP_THEN};
+                        current = consequence;
+                    } else {
+                        stack[depth++] = (ta_definite_frame){.step = TA_DEFINITE_STEP_ELSE, .saved = TA_DEFINITE_NONE};
+                        current = consequence;
+                    }
+                }
+            } else {
+                outcome = TA_DEFINITE_BLOCKED;
+                has_current = false;
+            }
+            continue;
+        }
+        if (depth == 0) return outcome;
+        ta_definite_frame *top = &stack[depth - 1];
+        if (top->step == TA_DEFINITE_STEP_BLOCK) {
+            if (outcome != TA_DEFINITE_NONE) {
+                --depth;
+            } else if (ta_tree_next_statement_sibling(lowering->syntax, (tinyparse_tree_cursor *)&top->cursor)) {
+                current = top->cursor;
+                has_current = true;
+            } else {
+                --depth;
+                outcome = TA_DEFINITE_NONE;
+            }
+        } else if (top->step == TA_DEFINITE_STEP_THEN) {
+            if (outcome == TA_DEFINITE_BLOCKED) {
+                --depth;
+            } else {
+                top->saved = (uint8_t)outcome;
+                top->step = TA_DEFINITE_STEP_ELSE;
+                current = top->cursor;
+                has_current = true;
+            }
+        } else {
+            uint8_t left = top->saved;
+            --depth;
+            if (left == TA_DEFINITE_BLOCKED || outcome == TA_DEFINITE_BLOCKED)
+                outcome = TA_DEFINITE_BLOCKED;
+            else if (left == TA_DEFINITE_DIVERGES && outcome == TA_DEFINITE_DIVERGES)
+                outcome = TA_DEFINITE_DIVERGES;
+            else if ((left == TA_DEFINITE_ASSIGNED || left == TA_DEFINITE_DIVERGES) &&
+                     (outcome == TA_DEFINITE_ASSIGNED || outcome == TA_DEFINITE_DIVERGES))
+                outcome = TA_DEFINITE_ASSIGNED;
+            else
+                outcome = TA_DEFINITE_NONE;
+        }
+    }
+}
+
+/* Unboxes an uninitialized `let x: number;` or `let ok: boolean;` when definitely assigned before
+ * any read in its enclosing block, not captured, and not widened; 0 leaves it dynamic undefined. */
+static uint32_t ta_tree_uninitialized_typed_let(ta_tree_lowering *lowering, const ta_tree_frame *frame,
+    const tinyparse_tree_cursor_storage *target)
+{
+    if (lowering->function == TA_RESOLVE_NONE || lowering->frame_count < 3) return 0;
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (resolved == NULL || resolved->functions[lowering->function].sees_eval) return 0;
+    tinyparse_tree_cursor_storage name = *target;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_binding_target) {
+        if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return 0;
+    }
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) != TA_GRAMMAR_identifier) return 0;
+    uint32_t binding = ta_tree_declared(lowering, &name);
+    if (binding == TA_RESOLVE_NONE || ta_tree_is_widened(lowering, binding) || ta_tree_module_binding(lowering, binding))
+        return 0;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->kind != TA_BIND_LET || entry->captured) return 0;
+    const ta_tree_frame *parent = ta_tree_frame_at(lowering, lowering->frame_count - 2);
+    const ta_tree_frame *block = ta_tree_frame_at(lowering, lowering->frame_count - 3);
+    if (block->symbol != TA_GRAMMAR_statement_block) return 0;
+    uint8_t hint = ta_hint_declarator_primitive(&(ta_hint_node_query){
+        .syntax = lowering->syntax, .resolved = resolved, .text = lowering->text, .node = &frame->node});
+    if (hint == 0) return 0;
+
+    uint32_t declaration_end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)&parent->node);
+    bool has_reference = false;
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        const ta_resolved_reference *reference = &resolved->references[i];
+        if (reference->binding != binding || reference->start == entry->start) continue;
+        if (reference->start < declaration_end) return 0;
+        has_reference = true;
+    }
+    if (!has_reference) return 0;
+
+    tinyparse_tree_cursor_storage statement = block->node;
+    if (!ta_tree_first_statement_child(lowering->syntax, (tinyparse_tree_cursor *)&statement)) return 0;
+    do {
+        if (tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&statement) < declaration_end) continue;
+        ta_definite_outcome outcome = ta_tree_definite_assign_check(lowering, &statement, binding);
+        if (outcome == TA_DEFINITE_BLOCKED) return 0;
+        if (outcome == TA_DEFINITE_ASSIGNED || outcome == TA_DEFINITE_DIVERGES) {
+            if (hint == TA_NUMBER)
+                return ta_ir_f64_const(&lowering->ir, (ta_ir_f64_const_fields){.f64 = 0.0});
+            return ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN});
+        }
+    } while (ta_tree_next_statement_sibling(lowering->syntax, (tinyparse_tree_cursor *)&statement));
+    return 0;
+}
+
 static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
@@ -747,6 +1005,8 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
         .kind = symbol == TA_GRAMMAR_kw_let ? TA_TREE_BIND_LET : symbol == TA_GRAMMAR_kw_var ? TA_TREE_BIND_VAR : TA_TREE_BIND_CONST};
     request.target = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &request.target)) return false;
+    if (values.count == 0 && symbol == TA_GRAMMAR_kw_let)
+        request.value = ta_tree_uninitialized_typed_let(lowering, frame, &request.target);
     return ta_tree_bind(lowering, &request);
 }
 

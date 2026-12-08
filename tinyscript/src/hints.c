@@ -46,7 +46,37 @@ static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_n
     return kind;
 }
 
-/* A named type: a declared name, Record or a shape utility is dynamic; a collection its kind. */
+/* Looks up a unique top-level non-generic `type Name = Value;` declaration and returns its value node. */
+static bool ta_top_type_alias(const ta_source_tree *tree, ta_bytes name, ta_syntax_node *out)
+{
+    ta_syntax_node root = {.syntax = tree->syntax};
+    tinyparse_tree_cursor_reset((tinyparse_tree_cursor *)&root.storage, tree->syntax->tree);
+    if (!ta_node_first(&root)) return false;
+    uint32_t matches = 0;
+    ta_syntax_node found = root;
+    do {
+        ta_syntax_node statement = root;
+        if (ta_node_symbol(&statement) == TA_GRAMMAR_export_statement && !ta_node_first(&statement)) continue;
+        if (ta_node_symbol(&statement) == TA_GRAMMAR_declaration && !ta_node_first(&statement)) continue;
+        ta_grammar_symbol symbol = ta_node_symbol(&statement);
+        if (symbol != TA_GRAMMAR_type_alias_declaration && symbol != TA_GRAMMAR_interface_declaration &&
+            symbol != TA_GRAMMAR_class_declaration)
+            continue;
+        ta_syntax_node decl_name = statement;
+        if (!ta_node_field(&decl_name, TA_GRAMMAR_FIELD_name)) continue;
+        if (!ta_equal(ta_node_text(tree, &decl_name), name)) continue;
+        if (symbol != TA_GRAMMAR_type_alias_declaration) return false;
+        ta_syntax_node params = statement;
+        if (ta_node_field(&params, TA_GRAMMAR_FIELD_type_parameters)) return false;
+        found = statement;
+        if (++matches > 1) return false;
+    } while (ta_node_next(&root));
+    if (matches != 1) return false;
+    return ta_node_field(&found, TA_GRAMMAR_FIELD_value) && (*out = found, true);
+}
+
+/* A named type: a declared name (resolving non-generic top-level type aliases), Record or a shape
+ * utility is dynamic; a collection its kind. */
 static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *head, const ta_syntax_node *arguments)
 {
     static const struct { const char *name; uint8_t kind; } collections[] = {
@@ -54,8 +84,22 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
         {"WeakMap", TA_WEAK_MAP}, {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
     };
     ta_bytes name = ta_node_text(reading->tree, head);
-    if (ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head)) || ta_equal(name, ta_text("Record")) ||
-        ta_shape_utility(name) || (arguments == NULL && ta_equal(name, ta_text("Function")))) return TA_DYNAMIC;
+    const ta_ts_declaration *declared = ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head));
+    if (arguments == NULL && (declared == NULL || declared->scope_end == 0)) {
+        ta_syntax_node alias_value;
+        if (ta_top_type_alias(reading->tree, name, &alias_value)) {
+            bool saved = reading->refused;
+            uint8_t kind = ta_read_type(reading, &alias_value, NULL);
+            if (reading->refused && !saved) {
+                reading->refused = false;
+                return TA_DYNAMIC;
+            }
+            return kind;
+        }
+    }
+    if (declared != NULL || ta_equal(name, ta_text("Record")) || ta_shape_utility(name) ||
+        (arguments == NULL && ta_equal(name, ta_text("Function"))))
+        return TA_DYNAMIC;
     /* An enum's name: its members' representation, when they share one (d-typescript-enums). */
     uint8_t enumeration = arguments == NULL ? ta_enum_annotation(reading->tree->facts, name, ta_node_start(head)) : 0;
     if (enumeration != 0) return enumeration;
@@ -1601,7 +1645,7 @@ static ta_hint_shape ta_hint_expression(ta_hint_context *context, const ta_synta
 static uint8_t ta_hint_primitive_type(const ta_hint_context *context, const ta_syntax_node *node)
 {
     ta_syntax_node inner = *node;
-    for (uint32_t step = 0; step < 8; ++step) {
+    for (uint32_t step = 0; step < 32; ++step) {
         ta_grammar_symbol symbol = ta_node_symbol(&inner);
         if (symbol == TA_GRAMMAR_type || symbol == TA_GRAMMAR_conditional_or_type || symbol == TA_GRAMMAR_union_type ||
             symbol == TA_GRAMMAR_intersection_type || symbol == TA_GRAMMAR_primary_type ||
@@ -1621,11 +1665,32 @@ static uint8_t ta_hint_primitive_type(const ta_hint_context *context, const ta_s
             if (ta_equal(text, ta_text("number"))) return TA_NUMBER;
             if (ta_equal(text, ta_text("boolean"))) return TA_BOOLEAN;
             if (ta_equal(text, ta_text("string"))) return TA_STRING;
+            ta_syntax_node decl;
+            if (symbol == TA_GRAMMAR_type_identifier && ta_hint_find_type_decl(context, text, &decl) &&
+                ta_node_symbol(&decl) == TA_GRAMMAR_type_alias_declaration) {
+                ta_syntax_node type_params = decl;
+                if (!ta_hint_cursor_field(&type_params, TA_GRAMMAR_FIELD_type_parameters) &&
+                    ta_hint_cursor_field(&decl, TA_GRAMMAR_FIELD_value)) {
+                    inner = decl;
+                    continue;
+                }
+            }
             return 0;
         }
         return 0;
     }
     return 0;
+}
+
+uint8_t ta_hint_declarator_primitive(const ta_hint_node_query *query)
+{
+    if (query == NULL || query->syntax == NULL || query->resolved == NULL || query->node == NULL) return 0;
+    ta_syntax_node type = {query->syntax, *query->node};
+    if (!ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type) || !ta_hint_cursor_field(&type, TA_GRAMMAR_FIELD_type))
+        return 0;
+    ta_hint_context context = {.syntax = query->syntax, .resolved = query->resolved, .text = query->text};
+    uint8_t primitive = ta_hint_primitive_type(&context, &type);
+    return primitive == TA_NUMBER || primitive == TA_BOOLEAN ? primitive : 0;
 }
 
 ta_hint_field ta_hint_member_field(const ta_hint_member_query *query)
