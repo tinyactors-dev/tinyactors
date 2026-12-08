@@ -2555,6 +2555,7 @@ typedef struct {
     ta_binary64 first;
     ta_binary64 second;
     ta_binary64 result;
+    const ta_bc_op *site; /* The read's instruction, for the site cache (ta_bc_record_read); NULL for none. */
 } ta_bc_cache_outcome;
 
 /* Whether a value of the kind is a Map, a Set, a WeakMap or a WeakSet, a table whose methods its
@@ -2827,9 +2828,54 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
  * symbol of a handle is ta_bc_symbol_read's. */
 static __attribute__((noinline)) bool ta_bc_symbol_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read);
 
+/* Notes at the read's site what it found for a shaped record of the key (found's): the own field's
+ * slot, or the data value its prototype's chain answered (read's result), which a record of the
+ * same layout and prototype reads alike while no prototype is written. A live name (length,
+ * lastIndex), an accessor or a Proxy's chain is not noted. */
+typedef struct { const ta_record *record; const ta_key *key; uint32_t slot; /* UINT32_MAX: not searched yet. */ } ta_bc_site_found;
+
+static void ta_bc_site_note(ta_tinyscript_executor *invocation, const ta_bc_cache_outcome *read, ta_bc_site_found found)
+{
+    const ta_record *record = found.record;
+    if (!read->site || record->field_count != TA_RECORD_SHAPED || record->indices != TA_INDICES_NONE) return;
+    ta_site_read *entry = &invocation->hot.site_reads[ta_site_read_at(read->site)];
+    /* A site that reads records of several layouts keeps the first it noted (until the epoch moves). */
+    if (entry->site == read->site && entry->key == read->second.bits && entry->epoch == invocation->hot.field_epoch) return;
+    const ta_record_shape *shape = record->compact.shape;
+    uint32_t slot = found.slot != UINT32_MAX ? found.slot : ta_shape_find(shape, found.key), parent = 0;
+    uint64_t value = read->result.bits;
+    if (slot >= shape->count) {
+        /* An index is an array's element on the chain, which its writes change without an epoch. */
+        if (found.key->type == TA_NUMBER ||
+            ta_tag_kind(record->prototype.bits) != TA_RECORD || (uint32_t)record->prototype.bits == 0 ||
+            ta_tag_kind(value) == 0 || ta_tag_kind(value) == TA_ACCESSOR ||
+            (found.key->type == TA_STRING && ta_bc_live_name(found.key->tail))) return;
+        parent = (uint32_t)record->prototype.bits;
+    }
+    *entry = (ta_site_read){read->site, read->second.bits, value, shape->identity, parent, invocation->hot.field_epoch, slot};
+}
+
 static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
 {
     const ta_record *record = ta_record_at(invocation, (double)(uint32_t)read->first.bits);
+    /* The site's answer for records of this layout: its own field's slot, or the value inherited
+     * from the same prototype, while no prototype has been written since. */
+    if (record != NULL && read->site != NULL && record->field_count == TA_RECORD_SHAPED && record->indices == TA_INDICES_NONE) {
+        const ta_site_read *site = &invocation->hot.site_reads[ta_site_read_at(read->site)];
+        if (site->site == read->site && site->key == read->second.bits && site->layout == record->compact.shape->identity &&
+            site->epoch == invocation->hot.field_epoch) {
+            if (site->parent == 0) {
+                uint64_t value = ta_field_value(record, site->slot);
+                if (__builtin_expect(ta_tag_kind(value) != TA_ACCESSOR, 1)) {
+                    read->result.bits = value;
+                    return true;
+                }
+            } else if (record->prototype.bits == ta_pack_value(TA_RECORD, site->parent).bits) {
+                read->result.bits = site->value;
+                return true;
+            }
+        }
+    }
     /* A shaped record's layout lists every own key, so an inherited read cached for its layout, its
      * prototype and the name answers before the key is made: the name is none of its own. */
     if (record != NULL && record->field_count == TA_RECORD_SHAPED && record->indices == TA_INDICES_NONE &&
@@ -2841,8 +2887,8 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
             &invocation->hot.inherited[ta_layout_cache_index(layout ^ parent * UINT32_C(0x9E3779B1), name) & (TA_INHERITED_CACHE_SIZE - 1u)];
         if (inherited->layout == layout && inherited->prototype == parent && inherited->name == name &&
             inherited->epoch == invocation->hot.field_epoch) {
+            /* Answered for the layout: no entry per instance, which would push other reads out. */
             read->result.bits = inherited->value;
-            if (read->opcode == TA_BC_PROPERTY_READ) ta_bc_cache_slow_result(invocation, read);
             return true;
         }
     }
@@ -2855,13 +2901,18 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
      * symbol's name (-64 to -1) is no static string's, so it is cached as a name is. */
     int32_t name = (int32_t)read->second.bits;
     bool cacheable = key.type == TA_STRING || (key.type == TA_SYMBOL && name < 0 && name >= -64);
-    if (__builtin_expect(!cacheable && key.type == TA_SYMBOL, 0)) return ta_bc_symbol_read(invocation, read); /* A handle's. */
+    if (__builtin_expect(!cacheable && key.type == TA_SYMBOL, 0)) { /* A handle's. */
+        if (!ta_bc_symbol_read(invocation, read)) return false;
+        ta_bc_site_note(invocation, read, (ta_bc_site_found){record, &key, UINT32_MAX});
+        return true;
+    }
     uint32_t parent = (uint32_t)record->prototype.bits, layout = UINT32_MAX;
     const uint64_t *own = NULL; /* The record's own field of the name, when it is found here. */
     uint64_t table_value;
     bool shaped = record->field_count == TA_RECORD_SHAPED;
+    uint32_t slot = UINT32_MAX;
     if (shaped) {
-        uint32_t slot = ta_shape_find(record->compact.shape, &key);
+        slot = ta_shape_find(record->compact.shape, &key);
         if (slot < record->compact.shape->count) own = ta_field_address((ta_record *)(uintptr_t)record, slot);
         else layout = record->compact.shape->identity;
     } else if (record->field_count < TA_RECORD_TABLE) {
@@ -2893,6 +2944,7 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
             *inherited = (ta_inherited_read){layout, parent, invocation->hot.field_epoch, name, value};
     }
     read->result.bits = value;
+    if (shaped) ta_bc_site_note(invocation, read, (ta_bc_site_found){record, &key, slot});
     if (read->opcode == TA_BC_VALUE_READ_FIELD) {
         if (shaped && own) {
             read->opcode = TA_BC_PROPERTY_READ; /* Its slot in the layout cache, as the property read's. */
@@ -4475,7 +4527,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                      * inherited one: the record lookup, without the operand stack. */
                     if (ta_bc_static_string(name) &&
                         invocation->hot.managed.capacity - invocation->hot.managed.used >= invocation->collect_below) {
-                        ta_bc_cache_outcome read = {.opcode = TA_BC_VALUE_READ_FIELD, .first = receiver, .second = ta_pack_value(TA_STRING, name)};
+                        ta_bc_cache_outcome read = {.opcode = TA_BC_VALUE_READ_FIELD, .first = receiver,
+                                                    .second = ta_pack_value(TA_STRING, name), .site = ip};
                         if (ta_bc_record_read(invocation, &read)) {
                             locals[ip->dst] = read.result;
                             remaining -= cost;
@@ -4944,7 +4997,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 if (rkind == TA_RECORD && (kkind == TA_STRING ? ta_bc_static_string((int32_t)key.bits)
                                                               : kkind == TA_SYMBOL && (int32_t)key.bits >= -64)) {
-                    ta_bc_cache_outcome read = {.opcode = TA_BC_PROPERTY_READ, .first = receiver, .second = key};
+                    ta_bc_cache_outcome read = {.opcode = TA_BC_PROPERTY_READ, .first = receiver, .second = key, .site = ip};
                     if (ta_bc_record_read(invocation, &read)) {
                         locals[ip->dst] = read.result;
                         remaining -= cost;

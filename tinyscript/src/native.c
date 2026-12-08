@@ -1699,6 +1699,7 @@ void ta_load_native_routes(ta_tinyscript_executor *state)
         ta_set_entry(entries, TA_NATIVE_PROTO_REGEXP_REPLACE, TA_ENTRY_REGEXP_VISITOR);
     /* The answers natives and constructions remember start empty with the executor. */
     ta_zero(state->hot.function_prototypes, sizeof state->hot.function_prototypes);
+    ta_zero(state->hot.site_reads, sizeof state->hot.site_reads);
     state->hot.descriptor_root.root = 0;
     state->hot.regexp_match_epoch = 0;
 }

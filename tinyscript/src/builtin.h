@@ -588,6 +588,16 @@ typedef struct { uint32_t prototype, epoch; int32_t name; } ta_plain_add;
 typedef struct { uint32_t from, to; int32_t name; } ta_shape_step;
 /* An export a named read of a module namespace found: by its descriptor and the read's static name. */
 typedef struct { const void *descriptor; int32_t name; uint32_t export_index; } ta_namespace_read;
+/* A record read at site (its instruction) of key (the read's key word): for records of layout, its
+ * own field's slot when parent is 0, else value, found on the chain of a record whose prototype is
+ * parent; valid in field_epoch's epoch. */
+typedef struct { const void *site; uint64_t key, value; uint32_t layout, parent, epoch, slot; } ta_site_read;
+enum { TA_SITE_CACHE_SIZE = 512 };
+/* A site's entry: instructions are eight bytes, so a function's sites take consecutive entries. */
+static inline uint32_t ta_site_read_at(const void *site)
+{
+    return (uint32_t)((uintptr_t)site >> 3) & (TA_SITE_CACHE_SIZE - 1u);
+}
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
     TA_ARRAY_CACHE_SIZE = 64, TA_COLLECTION_CACHE_SIZE = 16, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
     TA_INHERITED_CACHE_SIZE = 256, TA_NAMESPACE_CACHE_SIZE = 32, TA_PLAIN_ADD_CACHE_SIZE = 256 };
@@ -677,6 +687,11 @@ typedef struct {
     /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
      * layouts are collected and their handles reused. */
     ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
+    /* A record read's answer by its site (an instruction of a loaded module, ta_site_read_at) for
+     * records of one layout: its own field's slot, or the value an inherited read found on its
+     * prototype's chain, while no prototype has been written and nothing collected since
+     * (field_epoch, which a swap of sessions moves too). The executor's, as the caches above. */
+    ta_site_read site_reads[TA_SITE_CACHE_SIZE];
     /* Exports found by name (ta_bc_namespace_read); cleared when a linked image is dropped or a
      * session of another module comes in. */
     ta_namespace_read namespace_reads[TA_NAMESPACE_CACHE_SIZE];
@@ -2785,6 +2800,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->plain_adds, sizeof hot->plain_adds);
         ta_zero(hot->collection_fields, sizeof hot->collection_fields);
         ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
+        ta_zero(hot->site_reads, sizeof hot->site_reads);
         hot->keyless.prototype = 0;
         hot->descriptor_root.root = 0;
         hot->regexp_exec_epoch = hot->regexp_match_epoch = 0;
