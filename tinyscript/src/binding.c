@@ -149,10 +149,10 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         ta_syntax_node node;
         if (lifted == 0) continue;
         bool value = binding->kind != TA_BIND_FUNCTION;
-        if (value ? !(ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_arrow_function}, &node) ||
-                      ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_expression}, &node)) ||
+        if (value ? !(ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_arrow_function, NULL}, &node) ||
+                      ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_expression, NULL}, &node)) ||
                         !ta_lifted_value(reader, &node, binding)
-                  : !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration}, &node))
+                  : !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration, NULL}, &node))
             continue;
         ta_place place = ta_tree_place(reader->compilation, reader->tree, lifted - 1);
         if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
@@ -822,7 +822,7 @@ static ta_literal ta_inferred(const ta_closure_walk *walk, const ta_syntax_node 
         TA_GRAMMAR_identifier, TA_GRAMMAR_private_property_identifier};
     const uint8_t kinds[] = {TA_LITERAL_STRING, TA_LITERAL_NUMBER, TA_WORD, TA_WORD, TA_WORD};
     for (size_t k = 0; k < sizeof symbols / sizeof symbols[0]; ++k)
-        if (ta_node_at(walk->tree->syntax, (ta_node_sought){function.inferred_name, symbols[k]}, &key))
+        if (ta_node_at(walk->tree->syntax, (ta_node_sought){function.inferred_name, symbols[k], node}, &key))
             return (ta_literal){ta_node_text(walk->tree, &key), kinds[k]};
     return (ta_literal){0};
 }
@@ -1205,9 +1205,9 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
             const ta_class_entry *owner_class = &walk->classes[walk->class_depth - 1];
             bool derived = false;
             ta_syntax_node class_node;
-            if (ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_declaration}, &class_node) ||
-                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_expression}, &class_node) ||
-                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_abstract_class_declaration}, &class_node)) {
+            if (ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_declaration, node}, &class_node) ||
+                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_class_expression, node}, &class_node) ||
+                ta_node_at(walk->tree->syntax, (ta_node_sought){plan->start, TA_GRAMMAR_abstract_class_declaration, node}, &class_node)) {
                 ta_syntax_node heritage = class_node;
                 for (bool more = ta_node_first(&heritage); more; more = ta_node_next(&heritage))
                     if (ta_node_symbol(&heritage) == TA_GRAMMAR_class_heritage && ta_heritage_extends(&heritage)) derived = true;

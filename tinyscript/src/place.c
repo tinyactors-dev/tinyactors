@@ -104,8 +104,13 @@ bool ta_node_at(const ta_syntax *syntax, ta_node_sought sought, ta_syntax_node *
     uint32_t offset = sought.offset;
     ta_grammar_symbol symbol = sought.symbol;
     ta_syntax_node at = {syntax, {0}};
-    tinyparse_tree_cursor_init(&at.storage, syntax->tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&at.storage;
+    if (sought.near) {
+        /* A node that starts at offset and is not in this subtree is an ancestor of it, so starts where
+         * it does: up to one that starts before offset (or the root), whose subtree holds them all. */
+        at = *sought.near;
+        while ((ta_node_start(&at) >= offset || ta_node_end(&at) <= offset) && tinyparse_tree_cursor_goto_parent(cursor)) {}
+    } else tinyparse_tree_cursor_init(&at.storage, syntax->tree);
     bool found = false;
     for (;;) {
         if (ta_node_start(&at) == offset && ta_node_symbol(&at) == symbol) {
