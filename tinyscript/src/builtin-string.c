@@ -841,6 +841,10 @@ static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_argumen
     uint8_t kind = ta_tag_kind(call->receiver.bits);
     if (kind == TA_VOID || kind == TA_NULL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.match requires a receiver");
+    if (!all && kind == TA_STRING && ta_tag_kind(call->first.bits) == TA_RECORD) {
+        ta_bc_binary_op op = {.left = call->first, .right = call->receiver};
+        if (ta_regexp_string_match(state, &op)) return ta_push_slot(state, op.result);
+    }
     bool regexp = false;
     uint32_t flags = 0;
     if (all && (!ta_is_regexp(state, call->first, &regexp) || (regexp && !ta_regexp_flags(state, call->first, &flags)))) return false;

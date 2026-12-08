@@ -1805,6 +1805,24 @@ static void ta_regexp_chain_note(ta_tinyscript_executor *state, ta_binary64 rece
     ta_regexp_note(state, (ta_regexp_fact_note){ta_regexp_plain_prototype(state, receiver), TA_REGEXP_PLAIN_PROTOTYPE});
 }
 
+/* Whether prototype's flags getter and flag getters, found on its chain, are the built-in ones. */
+static bool ta_regexp_getters_builtin(ta_tinyscript_executor *state, uint32_t prototype)
+{
+    ta_binary64 holder = ta_pack_value(TA_RECORD, prototype);
+    ta_key key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    if (!ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw) || raw != (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER))
+        return false;
+    for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
+        ta_regexp_flag_name name;
+        ta_regexp_flag_key(bit, &name);
+        raw = ta_tag_prefix(TA_VOID);
+        if (!ta_chain_lookup(state, (ta_key_query){holder, &name.key}, &raw) ||
+            raw != (ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit))) return false;
+    }
+    return true;
+}
+
 /* The flags of a RegExp whose only own property is lastIndex, read from its program, when its
  * prototype's flags getter and flag getters are the built-in ones (then Get(R, "flags") runs no
  * guest code and gives its flag set's letters); false when they may not be. */
@@ -1817,22 +1835,35 @@ static bool ta_regexp_builtin_flags(ta_tinyscript_executor *state, ta_binary64 r
         ta_record_pairs(record)[0].key.value != (double)TA_FIELD_LAST_INDEX) return false;
     ta_regexp_fact_note note = {prototype, TA_REGEXP_BUILTIN_PROTOTYPE};
     if (!ta_regexp_noted(state, note)) {
-        ta_binary64 holder = ta_pack_value(TA_RECORD, prototype);
-        ta_key key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        if (!ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw) || raw != (ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER))
-            return false;
-        for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
-            ta_regexp_flag_name name;
-            ta_regexp_flag_key(bit, &name);
-            raw = ta_tag_prefix(TA_VOID);
-            if (!ta_chain_lookup(state, (ta_key_query){holder, &name.key}, &raw) ||
-                raw != (ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit))) return false;
-        }
+        if (!ta_regexp_getters_builtin(state, prototype)) return false;
         ta_regexp_note(state, note);
     }
     *flags = ta_regexp_set(state, descriptor) & ((1u << TA_REGEX_FLAG_GETTERS) - 1);
     return true;
+}
+
+bool ta_regexp_string_match(ta_tinyscript_executor *state, ta_bc_binary_op *op)
+{
+    /* R's only own property is lastIndex, a data property (ta_regexp_plain_prototype), and its
+     * prototype's @@match, exec, flags getter and flag getters are the built-in ones: Get(R, @@match),
+     * ToString(Get(R, "flags")) and Get(R, "exec") run no guest code (22.1.3.13, 22.2.6.8 steps 4 and
+     * 6, 22.2.7.1), and without g or y the steps left are RegExpBuiltinExec's alone. */
+    uint32_t prototype = ta_regexp_plain_prototype(state, op->left), descriptor = ta_regexp_descriptor(state, op->left);
+    if (!prototype || !descriptor || ta_record_at(state, ta_unpack_scalar(op->left))->field_count != 1 ||
+        (ta_regexp_set(state, descriptor) & (TA_REGEXP_GLOBAL | TA_REGEXP_STICKY))) return false;
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->regexp_match_epoch != hot->field_epoch) {
+        ta_binary64 holder = ta_pack_value(TA_RECORD, prototype);
+        ta_key match = ta_protocol_key(TA_WELL_KNOWN_MATCH), exec = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+        uint64_t found = ta_tag_prefix(TA_VOID), method = ta_tag_prefix(TA_VOID);
+        if (!ta_chain_lookup(state, (ta_key_query){holder, &match}, &found) ||
+            found != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_MATCH).bits ||
+            !ta_chain_lookup(state, (ta_key_query){holder, &exec}, &method) ||
+            method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits ||
+            !ta_regexp_getters_builtin(state, prototype)) return false;
+        hot->regexp_match_epoch = hot->field_epoch;
+    }
+    return ta_bc_regexp_exec(state, op, TA_REGEXP_EXEC_ARRAY);
 }
 
 /* Whether a property of an object is a guest accessor on its chain (a built-in getter is none). */

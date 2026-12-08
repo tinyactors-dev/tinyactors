@@ -1700,6 +1700,7 @@ void ta_load_native_routes(ta_tinyscript_executor *state)
     /* The answers natives and constructions remember start empty with the executor. */
     ta_zero(state->hot.function_prototypes, sizeof state->hot.function_prototypes);
     state->hot.descriptor_root.root = 0;
+    state->hot.regexp_match_epoch = 0;
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)

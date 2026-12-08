@@ -648,6 +648,9 @@ typedef struct {
     struct { uint32_t prototype, epoch; } keyless;
     /* The field_epoch at which RegExp.prototype.exec was last found to be the built-in (ta_bc_plain_regexp). */
     uint32_t regexp_exec_epoch;
+    /* The field_epoch at which RegExp.prototype's @@match, exec, flags getter and flag getters were
+     * last found to be the built-in ones (ta_regexp_string_match). */
+    uint32_t regexp_match_epoch;
     /* A prototype whose chain holds no index accessor and no Proxy, while no prototype has been
      * written since (field_epoch): an array that inherits from it and has no accessor of its own
      * runs Array.prototype's element methods in the native (ta_elements_plain). */
@@ -2042,6 +2045,9 @@ bool ta_string_replace_matches(ta_tinyscript_executor *state, const ta_method_ca
  * null, a match gives the RegExp itself in place of the match array, which nobody else sees. */
 typedef enum { TA_REGEXP_EXEC_ARRAY, TA_REGEXP_EXEC_FOR_TEST } ta_regexp_exec_use;
 bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_regexp_exec_use use);
+/* String.prototype.match of op's right (a string) with op's left, answered as ta_bc_regexp_exec answers
+ * it when RegExp.prototype[@@match] would read nothing a guest sees; false leaves it to the protocol. */
+bool ta_regexp_string_match(ta_tinyscript_executor *state, ta_bc_binary_op *op);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };
 /* hot.pending_error while a native is paused: the run that paused ends, and the next run of the
@@ -2781,7 +2787,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
         hot->keyless.prototype = 0;
         hot->descriptor_root.root = 0;
-        hot->regexp_exec_epoch = 0;
+        hot->regexp_exec_epoch = hot->regexp_match_epoch = 0;
         hot->plain_chain.parent = 0;
         hot->array_methods.parent = 0;
         hot->field_epoch = 1;
