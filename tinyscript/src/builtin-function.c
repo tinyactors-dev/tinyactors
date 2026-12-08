@@ -284,6 +284,20 @@ static bool ta_generator_prototype_base(ta_tinyscript_executor *state, ta_binary
     return true;
 }
 
+/* A guest realm's prototype of a function kind, once registered (making the function object reads
+ * it), takes as its constructor the realm's own function object for the kind's constructor, so
+ * other.GeneratorFunction !== GeneratorFunction, as other realms' built-ins are (p4-realms). */
+static bool ta_realm_kind_constructor(ta_tinyscript_executor *state, ta_binary64 prototype, uint32_t native)
+{
+    if (!ta_running_realm(state)) return true;
+    if (!ta_push_realm_native(state, native)) return false;
+    ta_record *record = ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(prototype)));
+    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_key back = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+    back.read_only = true;
+    return ta_hidden_field(state, record, (ta_property_entry){.key = back, .value = ta_pop_slot(state)});
+}
+
 /* %GeneratorFunction.prototype% (27.3.3), the [[Prototype]] of every generator function: over
  * Function.prototype, its prototype %GeneratorPrototype% (whose constructor it is) and its
  * @@toStringTag "GeneratorFunction". The function registry keeps it under index 1, which names
@@ -317,7 +331,7 @@ static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_bi
     registry = ta_get_function_registry(state);
     if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return true;
+    return ta_realm_kind_constructor(state, *prototype, TA_NATIVE_GENERATOR_FUNCTION);
 }
 
 /* %AsyncFunction.prototype% (27.7.3), the [[Prototype]] of every async function: over
@@ -343,7 +357,7 @@ static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary
     registry = ta_get_function_registry(state);
     if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return true;
+    return ta_realm_kind_constructor(state, *prototype, TA_NATIVE_ASYNC_FUNCTION);
 }
 
 /* %AsyncGeneratorPrototype% (27.6.1), over %AsyncIteratorPrototype% (27.1.3), whose @@asyncIterator
@@ -406,7 +420,7 @@ static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state,
     registry = ta_get_function_registry(state);
     if (!registry || !ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return true;
+    return ta_realm_kind_constructor(state, *prototype, TA_NATIVE_ASYNC_GENERATOR_FUNCTION);
 }
 
 /* Whether a value is %AsyncFunction%, %GeneratorFunction% or %AsyncGeneratorFunction%: constructors

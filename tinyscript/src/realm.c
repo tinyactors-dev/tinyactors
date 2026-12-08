@@ -524,6 +524,22 @@ ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, u
     return ta_tag_kind(word) == TA_FUNCTION ? (ta_binary64){.bits = word} : shared;
 }
 
+bool ta_push_realm_native(ta_tinyscript_executor *state, uint32_t native)
+{
+    uint32_t realm = state->guest_realm;
+    ta_binary64 held = ta_realm_intrinsic(state, native, realm);
+    if (!realm || ta_tag_kind(held.bits) == TA_FUNCTION) return ta_push_slot(state, held);
+    ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, ta_guest_realm_table(state)});
+    uint64_t list = record ? record->elements.values[TA_GUEST_REALM_NATIVES] : 0;
+    if (ta_tag_kind(list) != TA_ARRAY) return ta_push_slot(state, held);
+    if (!ta_make_realm_native(state, native, realm)) return false;
+    /* Read again: making the function object may have moved the array. */
+    ta_array *natives = ta_writable_array(state, ta_array_at(state, (uint32_t)list), (uint32_t)list);
+    if (!natives || !natives->elements.dense || native >= natives->elements.size) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    natives->elements.values[native] = ta_peek(state, 0)->bits;
+    return true;
+}
+
 uint32_t ta_well_known_realm(ta_tinyscript_executor *state, uint32_t id, uint32_t handle)
 {
     if (handle && id < TA_WELL_KNOWN_COUNT && state->hot.well_known[id] == handle) return state->guest_realm;

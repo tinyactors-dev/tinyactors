@@ -8,17 +8,6 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
-built-ins/AsyncFunction/proto-from-ctor-realm.js
-
-# built-ins/AsyncGeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object AsyncGeneratorFunction]», «[object AsyncGeneratorFunction]») to be true
-built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
-built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
-
-# built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object GeneratorFunction]», «[object GeneratorFunction]») to be true
-built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
-built-ins/GeneratorFunction/proto-from-ctor-realm.js
-
 # built-ins/Proxy: 1 failing (unsupported 1); most often unsupported runtime operation: a Proxy construct trap compiled at run time
 built-ins/Proxy/construct/arguments-realm.js
 

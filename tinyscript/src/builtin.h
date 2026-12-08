@@ -1040,6 +1040,9 @@ bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char
 /* realm.c: a native as a guest realm holds it, its function object there (ta_realm_native); the
  * native itself in the program's realm (0), or where the realm holds none. */
 ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);
+/* realm.c: pushes the running realm's function object for a native, made and kept in the realm's
+ * natives when it holds none yet (a built-in its walk never met, such as %GeneratorFunction%). */
+bool ta_push_realm_native(ta_tinyscript_executor *state, uint32_t native);
 /* realm.c: the guest realm whose well-known id is handle (whose Error.prototype an object is), else
  * the running one. */
 uint32_t ta_well_known_realm(ta_tinyscript_executor *state, uint32_t id, uint32_t handle);
