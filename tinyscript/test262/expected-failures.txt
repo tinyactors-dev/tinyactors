@@ -22,12 +22,11 @@ language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
 
-# staging/sm: 34 failing (0 run now: none; 34 not run)
+# staging/sm: 31 failing (0 run now: none; 31 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
-staging/sm/BigInt/property-name.js
 staging/sm/Date/non-iso.js
 staging/sm/Function/constructor-binding.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
@@ -36,7 +35,6 @@ staging/sm/PrivateName/proxy-init-set.js
 staging/sm/Proxy/proxy-with-revoked-arguments.js
 staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js
-staging/sm/RegExp/RegExpExec-exec-type-check.js
 staging/sm/RegExp/constructor-constructor.js
 staging/sm/RegExp/constructor-ordering.js
 staging/sm/RegExp/constructor-regexp.js
@@ -52,7 +50,6 @@ staging/sm/TypedArray/of.js
 staging/sm/TypedArray/slice-bitwise-same.js
 staging/sm/async-functions/await-in-arrow-parameters.js
 staging/sm/extensions/dataview.js
-staging/sm/extensions/error-tostring-function.js
 staging/sm/regress/regress-610026.js
 staging/sm/regress/regress-636364.js
 staging/sm/strict/primitive-this-getter.js

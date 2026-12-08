@@ -213,7 +213,7 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot destructure 'undefined' or 'null'");
     /* The list is the pattern's own: its excluded keys become property keys in place (a number literal's
-     * key its string), and the source's place undefined, which no key equals. */
+     * key its string, as a BigInt literal's), and the source's place undefined, which no key equals. */
     double ref = ta_unpack_scalar(call->list);
     ta_array *keys = ta_writable_array(state, list, ref);
     if (!keys) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -223,7 +223,7 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
         ta_binary64 excluded = {.bits = ta_array_at(state, ref)->elements.values[i]};
         uint8_t type = ta_tag_kind(excluded.bits);
         if (type == TA_STRING || type == TA_SYMBOL) continue;
-        if (type != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (type != TA_NUMBER && type != TA_BIGINT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_value_string(state, excluded)) return false;
         double text = ta_pop(state);
         ta_writable_array(state, ta_array_at(state, ref), ref)->elements.values[i] = ta_pack_value(TA_STRING, text).bits;

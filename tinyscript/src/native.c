@@ -1604,7 +1604,7 @@ static const uint16_t ta_regexp_entries[] = {
     TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
     TA_NATIVE_PROTO_REGEXP_MATCHALL, TA_NATIVE_GET_REGEXP_FLAGS, TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT,
     TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL, TA_NATIVE_PROTO_STRING_SEARCH,
-    TA_NATIVE_PROTO_REGEXP_TOSTRING,
+    TA_NATIVE_PROTO_REGEXP_TOSTRING, TA_NATIVE_PROTO_REGEXP_TEST,
 };
 static const uint16_t ta_replace_entries[] = {TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL};
 static const uint16_t ta_elements_entries[] = {
@@ -1992,7 +1992,7 @@ regexp_route:
         (id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_MATCH || id == TA_NATIVE_PROTO_REGEXP_SPLIT ||
          id == TA_NATIVE_PROTO_REGEXP_MATCHALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE || id == TA_NATIVE_GET_REGEXP_FLAGS ||
          id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_STRING_MATCH || id == TA_NATIVE_PROTO_STRING_MATCHALL ||
-         id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TOSTRING)) {
+         id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TOSTRING || id == TA_NATIVE_PROTO_REGEXP_TEST)) {
         bool plain; /* Steps that run guest code run in bytecode (builtins/regexp-protocol.ts). */
         ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
         if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[0], count ? frame[2] : undefined, count > 1 ? frame[3] : undefined}, &plain))
@@ -2005,7 +2005,7 @@ regexp_route:
                 id == TA_NATIVE_PROTO_REGEXP_MATCH ? TA_BUILTIN_BC_RX_MATCH : id == TA_NATIVE_PROTO_REGEXP_SPLIT ? TA_BUILTIN_BC_RX_SPLIT :
                 id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_BUILTIN_BC_RX_MATCH_ALL : id == TA_NATIVE_PROTO_REGEXP_REPLACE ? TA_BUILTIN_BC_RX_REPLACE :
                 id == TA_NATIVE_GET_REGEXP_FLAGS ? TA_BUILTIN_BC_RX_FLAGS : id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? TA_BUILTIN_BC_RX_TO_STRING :
-                TA_BUILTIN_BC_RX_ITERATOR_NEXT;
+                id == TA_NATIVE_PROTO_REGEXP_TEST ? TA_BUILTIN_BC_P6R_RX_TEST : TA_BUILTIN_BC_RX_ITERATOR_NEXT;
             uint32_t entry_width = on_text || id == TA_NATIVE_PROTO_REGEXP_SPLIT || id == TA_NATIVE_PROTO_REGEXP_REPLACE ? 3 :
                 id == TA_NATIVE_GET_REGEXP_FLAGS || id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? 1 : 2;
             state->hot.value_count = base;
@@ -2284,6 +2284,13 @@ invoke:;
         bool handled;
         if (!ta_iterator_ignoring_set(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
+    }
+    /* Error.prototype.toString of an object with no record of its own (a function, an array) reads its
+     * name and message as any Get does, in builtins/object.ts. */
+    if (!construct && id == TA_NATIVE_ERROR_TOSTRING && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        ta_object_type(ta_tag_kind(frame[0].bits)) && ta_tag_kind(frame[0].bits) != TA_RECORD) {
+        int row = ta_builtin_route(id);
+        return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     }
     /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts; OrdinaryHasInstance
      * of a bound function asks its target's instanceof, as the native does. */

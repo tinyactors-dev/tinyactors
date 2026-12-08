@@ -74,6 +74,13 @@ function rxExec(rx: unknown, text: string): unknown {
     return invokeCallback(rx, regexpExec, text); // RegExpBuiltinExec, a TypeError for no RegExp.
 }
 
+// RegExp.prototype.test (22.2.6.16) whose RegExpExec calls an exec of the program's, or runs on an
+// object that is no RegExp (builtin-regexp.c answers a RegExp with the built-in exec).
+export function p6rRxTest(rx: unknown, string: unknown): unknown {
+    rxRequireObject(rx);
+    return rxExec(rx, `${string}`) !== null;
+}
+
 // GetMethod (7.3.11).
 function rxMethod(value: unknown, key: unknown): unknown {
     const method = (value as any)[key as PropertyKey];
