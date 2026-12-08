@@ -709,6 +709,11 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
          * the built-ins call, past every yield's path. */
         --invocation->next_request;
         return ta_promises_web_intrinsic(invocation, intrinsic);
+    } else if (intrinsic - TA_ARRAYS_INTRINSIC_FIRST < TA_ARRAYS_INTRINSIC_COUNT) {
+        /* No effects: the leaves of the Array, TypedArray, Iterator, collection and disposable
+         * built-ins in bytecode (block 384..447), which only the built-ins call, past every yield's path. */
+        --invocation->next_request;
+        return ta_arrays_intrinsic(invocation, intrinsic);
     }
     /* Version 2 sends console.write as a notification, which takes no request id and no reply, and
      * clock.now and random.next as requests. */
@@ -1734,7 +1739,6 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_CALL_OVERFLOW: return ta_take_overflow(invocation);
     default: break;
     }
-    if (intrinsic >= TA_ARRAYS_INTRINSIC_FIRST && intrinsic < TA_ARRAYS_INTRINSIC_FIRST + TA_ARRAYS_INTRINSIC_COUNT) return ta_arrays_intrinsic(invocation, intrinsic);
     if ((intrinsic >= TA_INTRINSIC_ARRAY_NEW && intrinsic <= TA_INTRINSIC_ARRAY_UNPACK) ||
         intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
         (intrinsic >= TA_INTRINSIC_ARRAY_POP && intrinsic <= TA_INTRINSIC_ARRAY_IS_ARRAY))
