@@ -14,11 +14,12 @@ enum {
     CLASSES = 27u,
     COMPILE_SCRATCH_BYTES = 16u * 1024u * 1024u,
     IMAGE_BYTES = 4u * 1024u * 1024u,
-    MODULE_BYTES = 8u * 1024u * 1024u,
-    EXECUTOR_BYTES = 2u * 1024u * 1024u,
+    PROGRAM_BYTES = 8u * 1024u * 1024u,
+    ENGINE_BYTES = 2u * 1024u * 1024u,
     COMPILE_CACHE_BYTES = 4u * 1024u * 1024u,
     HOST_BUFFER_BYTES = 64u * 1024u,
-    REALM_LIMIT_BYTES = 64u * 1024u * 1024u,
+    HOST_SCRATCH_BYTES = 512u * 1024u,
+    SESSION_LIMIT_BYTES = 64u * 1024u * 1024u,
     RESULT_BYTES = 512u * 1024u,
     SCRATCH_BYTES = 512u * 1024u,
     MAX_FIXTURE_FILES = 32u,
@@ -114,16 +115,16 @@ static void allocator_release(void *context, void *pointer, size_t size)
 
 static uint8_t *compile_scratch;
 static uint8_t *image_storage;
-static uint8_t *module_storage;
-static uint8_t *executor_storage;
+static uint8_t *program_storage;
+static uint8_t *engine_storage;
 static uint8_t *host_packet;
 static uint8_t *host_scratch;
 static uint8_t *result_storage;
 static uint8_t *cbor_scratch;
-static ta_tinyscript_executor *shared_executor;
-static ta_tinyscript_module *active_module;
-static ta_tinyscript_invocation *active_realm;
-static ta_tinyscript_outcome last_outcome;
+static ta_tinyscript_engine *shared_engine;
+static ta_tinyscript_program *active_program;
+static ta_tinyscript_session *active_session;
+static ta_tinyscript_step last_step;
 static const uint8_t *output_pointer;
 static size_t output_length;
 static uint32_t output_kind;
@@ -184,23 +185,25 @@ static int ensure_buffers(void)
 {
     if (!compile_scratch) compile_scratch = wasm_alloc(COMPILE_SCRATCH_BYTES, 8u);
     if (!image_storage) image_storage = wasm_alloc(IMAGE_BYTES, 8u);
-    if (!module_storage) module_storage = wasm_alloc(MODULE_BYTES, 8u);
-    if (!executor_storage) executor_storage = wasm_alloc(EXECUTOR_BYTES, 8u);
+    if (!program_storage) program_storage = wasm_alloc(PROGRAM_BYTES, 8u);
+    if (!engine_storage) engine_storage = wasm_alloc(ENGINE_BYTES, 8u);
     if (!host_packet) host_packet = wasm_alloc(HOST_BUFFER_BYTES, 8u);
-    if (!host_scratch) host_scratch = wasm_alloc(HOST_BUFFER_BYTES, 8u);
+    if (!host_scratch) host_scratch = wasm_alloc(HOST_SCRATCH_BYTES, 8u);
     if (!result_storage) result_storage = wasm_alloc(RESULT_BYTES, 8u);
     if (!cbor_scratch) cbor_scratch = wasm_alloc(SCRATCH_BYTES, 8u);
-    if (!compile_scratch || !image_storage || !module_storage || !executor_storage ||
+    if (!compile_scratch || !image_storage || !program_storage || !engine_storage ||
         !host_packet || !host_scratch || !result_storage || !cbor_scratch) {
         return 0;
     }
-    if (!shared_executor) {
-        ta_tinyscript_executor_request request = {
-            .workspace = {executor_storage, EXECUTOR_BYTES, 0},
+    if (!shared_engine) {
+        ta_tinyscript_engine_request request = {
+            .workspace = {engine_storage, ENGINE_BYTES, 0},
             .allocator = {NULL, allocator_allocate, allocator_release},
             .compile_cache_bytes = COMPILE_CACHE_BYTES,
+            .host_packet = {host_packet, HOST_BUFFER_BYTES, 0},
+            .host_scratch = {host_scratch, HOST_SCRATCH_BYTES, 0},
         };
-        if (ta_tinyscript_open_executor(&request, &shared_executor) != TA_TINYSCRIPT_OK) return 0;
+        if (ta_tinyscript_engine_open(&request, &shared_engine) != TA_TINYSCRIPT_OK) return 0;
     }
     return 1;
 }
@@ -231,8 +234,7 @@ static void copy_output(ta_tinyscript_bytes bytes, uint32_t kind)
 static void read_done_output(void)
 {
     ta_tinyscript_buffer output = {result_storage, RESULT_BYTES, 0};
-    ta_tinyscript_buffer scratch = {cbor_scratch, SCRATCH_BYTES, 0};
-    ta_tinyscript_status read_status = ta_tinyscript_read_result_cbor(active_realm, scratch, &output);
+    ta_tinyscript_status read_status = ta_tinyscript_read_result_cbor(active_session, &output);
     if (read_status == TA_TINYSCRIPT_OK) {
         output_pointer = result_storage;
         output_length = output.length;
@@ -252,7 +254,7 @@ static void read_thrown_output(void)
 {
     ta_tinyscript_buffer storage = {cbor_scratch, SCRATCH_BYTES, 0};
     ta_tinyscript_exception exception = {0};
-    if (ta_tinyscript_read_exception(active_realm, &storage, &exception) != TA_TINYSCRIPT_OK) {
+    if (ta_tinyscript_read_exception(active_session, &storage, &exception) != TA_TINYSCRIPT_OK) {
         set_text("uncaught exception");
         return;
     }
@@ -282,37 +284,31 @@ static void read_thrown_output(void)
 
 void tinyscript_close(void)
 {
-    if (active_realm != NULL) {
-        ta_tinyscript_close_realm(active_realm);
-        active_realm = NULL;
+    if (active_session != NULL) {
+        ta_tinyscript_session_close(active_session);
+        active_session = NULL;
     }
-    active_module = NULL;
+    if (active_program != NULL) {
+        ta_tinyscript_program_close(active_program);
+        active_program = NULL;
+    }
 }
 
-static uint32_t open_realm_for_module(void)
+static uint32_t open_session_for_program(void)
 {
-    if (active_realm != NULL) {
-        ta_tinyscript_close_realm(active_realm);
-        active_realm = NULL;
+    if (active_session != NULL) {
+        ta_tinyscript_session_close(active_session);
+        active_session = NULL;
     }
-    ta_tinyscript_realm_request open = {
-        .module = active_module,
-        .workspace = {NULL, REALM_LIMIT_BYTES, 0},
+    ta_tinyscript_session_request open = {
+        .program = active_program,
+        .engine = shared_engine,
+        .workspace = {NULL, SESSION_LIMIT_BYTES, 0},
         .slot_count = 0,
-        .executor = shared_executor,
     };
-    ta_tinyscript_status status = ta_tinyscript_open_realm(&open, &active_realm);
+    ta_tinyscript_status status = ta_tinyscript_session_open(&open, &active_session);
     if (status != TA_TINYSCRIPT_OK) {
-        set_text("failed to open realm");
-        return (uint32_t)status;
-    }
-    status = ta_tinyscript_set_host_buffers(active_realm,
-        (ta_tinyscript_buffer){host_packet, HOST_BUFFER_BYTES, 0},
-        (ta_tinyscript_buffer){host_scratch, HOST_BUFFER_BYTES, 0});
-    if (status != TA_TINYSCRIPT_OK) {
-        ta_tinyscript_close_realm(active_realm);
-        active_realm = NULL;
-        set_text("failed to configure host buffers");
+        set_text("failed to open session");
         return (uint32_t)status;
     }
     return (uint32_t)TA_TINYSCRIPT_OK;
@@ -355,21 +351,21 @@ uint32_t tinyscript_compile(const uint8_t *source, size_t length, uint32_t mode)
         set_text(compiled.diagnostic.message != NULL ? compiled.diagnostic.message : "compilation failed");
         return (uint32_t)status;
     }
-    ta_tinyscript_prepare_request prepare = {
+    ta_tinyscript_program_request open_prog = {
         .image = {image_storage, compiled.image.length},
-        .workspace = {module_storage, MODULE_BYTES, 0},
+        .workspace = {program_storage, PROGRAM_BYTES, 0},
     };
-    ta_tinyscript_prepare_result prepared = {0};
-    status = ta_tinyscript_prepare(&prepare, &prepared);
+    ta_tinyscript_diagnostic diagnostic = {0};
+    status = ta_tinyscript_program_open(&open_prog, &active_program, &diagnostic);
     if (status != TA_TINYSCRIPT_OK) {
-        set_text(prepared.diagnostic.message != NULL ? prepared.diagnostic.message : "prepare failed");
+        set_text(diagnostic.message != NULL ? diagnostic.message : "program open failed");
         return (uint32_t)status;
     }
-    active_module = prepared.module;
     if (mode == MODE_PLAYGROUND) {
-        uint32_t opened = open_realm_for_module();
+        uint32_t opened = open_session_for_program();
         if (opened != (uint32_t)TA_TINYSCRIPT_OK) {
-            active_module = NULL;
+            ta_tinyscript_program_close(active_program);
+            active_program = NULL;
             return opened;
         }
     }
@@ -382,45 +378,36 @@ uint32_t tinyscript_start(uint32_t mode)
 {
     static const uint8_t main_name[] = "main";
     if (mode == MODE_PLAYGROUND) {
-        if (active_realm == NULL) {
-            set_text("no open realm");
+        if (active_session == NULL) {
+            set_text("no open session");
             return (uint32_t)TA_TINYSCRIPT_INVALID;
         }
         ta_tinyscript_call_request call = {
             .name = {main_name, sizeof main_name - 1u},
         };
-        ta_tinyscript_status status = ta_tinyscript_call(active_realm, &call);
+        ta_tinyscript_status status = ta_tinyscript_call(active_session, &call);
         if (status != TA_TINYSCRIPT_OK) {
             set_text("export main() not found or invalid");
             return (uint32_t)status;
         }
         return (uint32_t)TA_TINYSCRIPT_OK;
     }
-    if (active_module == NULL) {
-        set_text("no prepared module");
+    if (active_program == NULL) {
+        set_text("no open program");
         return (uint32_t)TA_TINYSCRIPT_INVALID;
     }
-    if (active_realm != NULL) {
-        ta_tinyscript_close_realm(active_realm);
-        active_realm = NULL;
-    }
-    ta_tinyscript_invoke_request invoke = {
+    uint32_t opened = open_session_for_program();
+    if (opened != (uint32_t)TA_TINYSCRIPT_OK) return opened;
+    ta_tinyscript_status status = ta_tinyscript_call(active_session, &(ta_tinyscript_call_request){
         .name = {main_name, sizeof main_name - 1u},
-        .workspace = {NULL, REALM_LIMIT_BYTES, 0},
-        .executor = shared_executor,
-    };
-    ta_tinyscript_status status = ta_tinyscript_start_program(active_module, &invoke, &active_realm);
-    if (status != TA_TINYSCRIPT_OK) {
-        set_text("failed to start program");
-        return (uint32_t)status;
+    });
+    if (status == TA_TINYSCRIPT_INVALID) {
+        status = ta_tinyscript_call(active_session, &(ta_tinyscript_call_request){0});
     }
-    status = ta_tinyscript_set_host_buffers(active_realm,
-        (ta_tinyscript_buffer){host_packet, HOST_BUFFER_BYTES, 0},
-        (ta_tinyscript_buffer){host_scratch, HOST_BUFFER_BYTES, 0});
     if (status != TA_TINYSCRIPT_OK) {
-        ta_tinyscript_close_realm(active_realm);
-        active_realm = NULL;
-        set_text("failed to configure host buffers");
+        ta_tinyscript_session_close(active_session);
+        active_session = NULL;
+        set_text("failed to start program");
         return (uint32_t)status;
     }
     output_length = 0;
@@ -430,17 +417,17 @@ uint32_t tinyscript_start(uint32_t mode)
 
 uint32_t tinyscript_step(uint32_t fuel)
 {
-    if (active_realm == NULL) return (uint32_t)TA_TINYSCRIPT_INVALID;
-    ta_tinyscript_status status = ta_tinyscript_run(active_realm, (uint64_t)fuel, &last_outcome);
+    if (active_session == NULL) return (uint32_t)TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_status status = ta_tinyscript_run(active_session, (uint64_t)fuel, &last_step);
     if (status == TA_TINYSCRIPT_DONE) {
         read_done_output();
     } else if (status == TA_TINYSCRIPT_THROWN) {
         read_thrown_output();
     } else if (status == TA_TINYSCRIPT_UNSUPPORTED) {
-        if (last_outcome.message.length > 0) copy_output(last_outcome.message, OUTPUT_TEXT);
+        if (last_step.message.length > 0) copy_output(last_step.message, OUTPUT_TEXT);
         else set_text("unsupported feature");
     } else if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
-        copy_output(last_outcome.message, OUTPUT_CBOR);
+        copy_output(last_step.message, OUTPUT_CBOR);
     } else if (status == TA_TINYSCRIPT_SUSPENDED) {
         set_text("generators are not supported in the playground");
     } else if (status == TA_TINYSCRIPT_LIMIT) {
@@ -453,8 +440,8 @@ uint32_t tinyscript_step(uint32_t fuel)
 
 uint32_t tinyscript_reply(const uint8_t *message, size_t length)
 {
-    if (active_realm == NULL) return (uint32_t)TA_TINYSCRIPT_INVALID;
-    return (uint32_t)ta_tinyscript_reply(active_realm, (ta_tinyscript_bytes){message, length});
+    if (active_session == NULL) return (uint32_t)TA_TINYSCRIPT_INVALID;
+    return (uint32_t)ta_tinyscript_reply(active_session, (ta_tinyscript_bytes){message, length});
 }
 
 uint32_t tinyscript_compile_wasm_host(const uint8_t *source, size_t length, uint32_t debug)
@@ -501,20 +488,20 @@ uint32_t tinyscript_load_image(const uint8_t *image, size_t length)
     }
     tinyscript_close();
     for (size_t index = 0; index < length; ++index) image_storage[index] = image[index];
-    ta_tinyscript_prepare_request prepare = {
+    ta_tinyscript_program_request open_prog = {
         .image = {image_storage, length},
-        .workspace = {module_storage, MODULE_BYTES, 0},
+        .workspace = {program_storage, PROGRAM_BYTES, 0},
     };
-    ta_tinyscript_prepare_result prepared = {0};
-    ta_tinyscript_status status = ta_tinyscript_prepare(&prepare, &prepared);
+    ta_tinyscript_diagnostic diagnostic = {0};
+    ta_tinyscript_status status = ta_tinyscript_program_open(&open_prog, &active_program, &diagnostic);
     if (status != TA_TINYSCRIPT_OK) {
-        set_text(prepared.diagnostic.message != NULL ? prepared.diagnostic.message : "prepare failed");
+        set_text(diagnostic.message != NULL ? diagnostic.message : "program open failed");
         return (uint32_t)status;
     }
-    active_module = prepared.module;
-    uint32_t opened = open_realm_for_module();
+    uint32_t opened = open_session_for_program();
     if (opened != (uint32_t)TA_TINYSCRIPT_OK) {
-        active_module = NULL;
+        ta_tinyscript_program_close(active_program);
+        active_program = NULL;
         return opened;
     }
     output_length = 0;
@@ -522,14 +509,13 @@ uint32_t tinyscript_load_image(const uint8_t *image, size_t length)
     return (uint32_t)TA_TINYSCRIPT_OK;
 }
 
-uint64_t tinyscript_last_instructions(void) { return last_outcome.instructions; }
+uint64_t tinyscript_last_instructions(void) { return last_step.instructions; }
 
 size_t tinyscript_collect_bytes(void)
 {
-    if (active_realm == NULL || cbor_scratch == NULL) return 0u;
+    if (active_session == NULL) return 0u;
     ta_tinyscript_collection stats = {0};
-    ta_tinyscript_status status = ta_tinyscript_collect(
-        active_realm, (ta_tinyscript_buffer){cbor_scratch, SCRATCH_BYTES, 0}, &stats);
+    ta_tinyscript_status status = ta_tinyscript_collect(active_session, &stats);
     if (status != TA_TINYSCRIPT_OK) return 0u;
     return stats.after_bytes;
 }

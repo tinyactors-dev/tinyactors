@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run images from tinyscript's C at the pinned commit: do not edit. -->
-<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="dea7d5bb87fc0992592b7fd7f5f7afb49e138028">
-  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit dea7d5bb with tree-sitter</about>
+<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="f679e709f849665f2d9766080d86ab9f4c3f0714">
+  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit f679e709 with tree-sitter</about>
   <image file="checkout.wasm" source="website/sites/tinyscript/examples/anatomy/checkout"/>
   <image file="bigint.wasm" source="tinyscript/examples/bigint"/>
   <image file="deadline.wasm" source="tinyscript/bench/deadline.js"/>
@@ -141,8 +141,8 @@
         slot = (slot + 1) &amp; module-&gt;literal_mask;
     }
 }</code>
-    <code role="use" file="src/realm.c" line="926" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
-    <code role="use" file="src/realm.c" line="931" function="ta_open_state">    if (module-&gt;memory_writable) {
+    <code role="use" file="src/realm.c" line="969" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
+    <code role="use" file="src/realm.c" line="974" function="ta_open_state">    if (module-&gt;memory_writable) {
         for (uint32_t i = 0; i &lt; module-&gt;segment_count; ++i)
             ta_linear_copy(state, module-&gt;segments[i].offset, module-&gt;segments[i].bytes);
         if (module-&gt;input_memory) {
@@ -152,19 +152,43 @@
             ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state-&gt;input);
         }
     }</code>
-    <code role="use" file="src/realm.c" line="982" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
-                                              ta_tinyscript_invocation **realm)
+    <code role="use" file="src/realm.c" line="1368" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
-    if (!realm) return TA_TINYSCRIPT_INVALID;
-    *realm = NULL;
-    if (!request || !request-&gt;module || !request-&gt;executor) return TA_TINYSCRIPT_INVALID;
-    if (!request-&gt;module-&gt;explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    ta_buffer workspace = request-&gt;workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
-        ta_open_state(request, (ta_session_setup){.executor = request-&gt;executor,
-            .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
-    if (status == TA_TINYSCRIPT_OK) ++request-&gt;executor-&gt;realms;
-    return status;
+    ta_heap_safe_point(realm);
+    if (!ta_between_calls(realm) || !request || (request-&gt;name.length &amp;&amp; !request-&gt;name.data)) return TA_TINYSCRIPT_INVALID;
+    uint32_t sources = (request-&gt;slots != NULL) + (request-&gt;values != NULL) + (request-&gt;cbor_args.data != NULL);
+    if (request-&gt;argument_count ? sources != 1 : sources &gt; 1) return TA_TINYSCRIPT_INVALID;
+    /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
+    realm-&gt;module = realm-&gt;program;
+    ta_guest_realm_home(realm);
+    /* An image without tinyscript's export ABI takes only values (its raw lanes). */
+    if (!realm-&gt;module-&gt;explicit_abi &amp;&amp; !request-&gt;values &amp;&amp; request-&gt;argument_count) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (realm-&gt;initializing) return (ta_tinyscript_status)realm-&gt;hot.status;
+    /* An empty name runs the module start alone. */
+    const ta_prepared_function *function = ta_find_export(realm-&gt;module, request-&gt;name);
+    if ((request-&gt;name.length &amp;&amp; !function) || (function ? function-&gt;type-&gt;count : 0) != request-&gt;argument_count)
+        return TA_TINYSCRIPT_INVALID;
+    ta_clear_frames(realm);
+    realm-&gt;hot.value_count = 0;
+    uint32_t previous = realm-&gt;hot.status;
+    ta_tinyscript_status placed = function ? ta_place_arguments(realm, request, function) : TA_TINYSCRIPT_OK;
+    if (placed != TA_TINYSCRIPT_OK) {
+        realm-&gt;hot.value_count = 0;
+        realm-&gt;hot.status = previous;
+        return placed;
+    }
+    realm-&gt;result_type = !function ? TA_VOID : function-&gt;source_signature ? function-&gt;source_signature[0] : function-&gt;type-&gt;result;
+    realm-&gt;result_bits = 0;
+    realm-&gt;effect = (ta_tinyscript_outcome){0};
+    /* The session request's input and command-line arguments are its first call's. */
+    if (!realm-&gt;fresh) {
+        realm-&gt;input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+        realm-&gt;cli_arguments = (ta_wire_join){0};
+    }
+    realm-&gt;fresh = false;
+    realm-&gt;resume_kind = TA_TINYSCRIPT_NEXT;
+    realm-&gt;hot.status = TA_TINYSCRIPT_YIELD;
+    return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }</code>
   </section>
   <section name="tinyscript.dispatch" kind="when-used" detail="custom section" when="image->dispatch">
@@ -552,8 +576,8 @@
         slot = (slot + 1) &amp; module-&gt;literal_mask;
     }
 }</code>
-    <code role="use" file="src/realm.c" line="926" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
-    <code role="use" file="src/realm.c" line="931" function="ta_open_state">    if (module-&gt;memory_writable) {
+    <code role="use" file="src/realm.c" line="969" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
+    <code role="use" file="src/realm.c" line="974" function="ta_open_state">    if (module-&gt;memory_writable) {
         for (uint32_t i = 0; i &lt; module-&gt;segment_count; ++i)
             ta_linear_copy(state, module-&gt;segments[i].offset, module-&gt;segments[i].bytes);
         if (module-&gt;input_memory) {
@@ -563,19 +587,43 @@
             ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state-&gt;input);
         }
     }</code>
-    <code role="use" file="src/realm.c" line="982" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
-                                              ta_tinyscript_invocation **realm)
+    <code role="use" file="src/realm.c" line="1368" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
-    if (!realm) return TA_TINYSCRIPT_INVALID;
-    *realm = NULL;
-    if (!request || !request-&gt;module || !request-&gt;executor) return TA_TINYSCRIPT_INVALID;
-    if (!request-&gt;module-&gt;explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    ta_buffer workspace = request-&gt;workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
-        ta_open_state(request, (ta_session_setup){.executor = request-&gt;executor,
-            .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
-    if (status == TA_TINYSCRIPT_OK) ++request-&gt;executor-&gt;realms;
-    return status;
+    ta_heap_safe_point(realm);
+    if (!ta_between_calls(realm) || !request || (request-&gt;name.length &amp;&amp; !request-&gt;name.data)) return TA_TINYSCRIPT_INVALID;
+    uint32_t sources = (request-&gt;slots != NULL) + (request-&gt;values != NULL) + (request-&gt;cbor_args.data != NULL);
+    if (request-&gt;argument_count ? sources != 1 : sources &gt; 1) return TA_TINYSCRIPT_INVALID;
+    /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
+    realm-&gt;module = realm-&gt;program;
+    ta_guest_realm_home(realm);
+    /* An image without tinyscript's export ABI takes only values (its raw lanes). */
+    if (!realm-&gt;module-&gt;explicit_abi &amp;&amp; !request-&gt;values &amp;&amp; request-&gt;argument_count) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (realm-&gt;initializing) return (ta_tinyscript_status)realm-&gt;hot.status;
+    /* An empty name runs the module start alone. */
+    const ta_prepared_function *function = ta_find_export(realm-&gt;module, request-&gt;name);
+    if ((request-&gt;name.length &amp;&amp; !function) || (function ? function-&gt;type-&gt;count : 0) != request-&gt;argument_count)
+        return TA_TINYSCRIPT_INVALID;
+    ta_clear_frames(realm);
+    realm-&gt;hot.value_count = 0;
+    uint32_t previous = realm-&gt;hot.status;
+    ta_tinyscript_status placed = function ? ta_place_arguments(realm, request, function) : TA_TINYSCRIPT_OK;
+    if (placed != TA_TINYSCRIPT_OK) {
+        realm-&gt;hot.value_count = 0;
+        realm-&gt;hot.status = previous;
+        return placed;
+    }
+    realm-&gt;result_type = !function ? TA_VOID : function-&gt;source_signature ? function-&gt;source_signature[0] : function-&gt;type-&gt;result;
+    realm-&gt;result_bits = 0;
+    realm-&gt;effect = (ta_tinyscript_outcome){0};
+    /* The session request's input and command-line arguments are its first call's. */
+    if (!realm-&gt;fresh) {
+        realm-&gt;input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+        realm-&gt;cli_arguments = (ta_wire_join){0};
+    }
+    realm-&gt;fresh = false;
+    realm-&gt;resume_kind = TA_TINYSCRIPT_NEXT;
+    realm-&gt;hot.status = TA_TINYSCRIPT_YIELD;
+    return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }</code>
   </section>
   <section name="type" kind="always" detail="section 1">
@@ -1411,8 +1459,8 @@
         slot = (slot + 1) &amp; module-&gt;literal_mask;
     }
 }</code>
-    <code role="use" file="src/realm.c" line="926" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
-    <code role="use" file="src/realm.c" line="931" function="ta_open_state">    if (module-&gt;memory_writable) {
+    <code role="use" file="src/realm.c" line="969" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
+    <code role="use" file="src/realm.c" line="974" function="ta_open_state">    if (module-&gt;memory_writable) {
         for (uint32_t i = 0; i &lt; module-&gt;segment_count; ++i)
             ta_linear_copy(state, module-&gt;segments[i].offset, module-&gt;segments[i].bytes);
         if (module-&gt;input_memory) {
@@ -1422,19 +1470,43 @@
             ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state-&gt;input);
         }
     }</code>
-    <code role="use" file="src/realm.c" line="982" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
-                                              ta_tinyscript_invocation **realm)
+    <code role="use" file="src/realm.c" line="1368" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
-    if (!realm) return TA_TINYSCRIPT_INVALID;
-    *realm = NULL;
-    if (!request || !request-&gt;module || !request-&gt;executor) return TA_TINYSCRIPT_INVALID;
-    if (!request-&gt;module-&gt;explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    ta_buffer workspace = request-&gt;workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
-        ta_open_state(request, (ta_session_setup){.executor = request-&gt;executor,
-            .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
-    if (status == TA_TINYSCRIPT_OK) ++request-&gt;executor-&gt;realms;
-    return status;
+    ta_heap_safe_point(realm);
+    if (!ta_between_calls(realm) || !request || (request-&gt;name.length &amp;&amp; !request-&gt;name.data)) return TA_TINYSCRIPT_INVALID;
+    uint32_t sources = (request-&gt;slots != NULL) + (request-&gt;values != NULL) + (request-&gt;cbor_args.data != NULL);
+    if (request-&gt;argument_count ? sources != 1 : sources &gt; 1) return TA_TINYSCRIPT_INVALID;
+    /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
+    realm-&gt;module = realm-&gt;program;
+    ta_guest_realm_home(realm);
+    /* An image without tinyscript's export ABI takes only values (its raw lanes). */
+    if (!realm-&gt;module-&gt;explicit_abi &amp;&amp; !request-&gt;values &amp;&amp; request-&gt;argument_count) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (realm-&gt;initializing) return (ta_tinyscript_status)realm-&gt;hot.status;
+    /* An empty name runs the module start alone. */
+    const ta_prepared_function *function = ta_find_export(realm-&gt;module, request-&gt;name);
+    if ((request-&gt;name.length &amp;&amp; !function) || (function ? function-&gt;type-&gt;count : 0) != request-&gt;argument_count)
+        return TA_TINYSCRIPT_INVALID;
+    ta_clear_frames(realm);
+    realm-&gt;hot.value_count = 0;
+    uint32_t previous = realm-&gt;hot.status;
+    ta_tinyscript_status placed = function ? ta_place_arguments(realm, request, function) : TA_TINYSCRIPT_OK;
+    if (placed != TA_TINYSCRIPT_OK) {
+        realm-&gt;hot.value_count = 0;
+        realm-&gt;hot.status = previous;
+        return placed;
+    }
+    realm-&gt;result_type = !function ? TA_VOID : function-&gt;source_signature ? function-&gt;source_signature[0] : function-&gt;type-&gt;result;
+    realm-&gt;result_bits = 0;
+    realm-&gt;effect = (ta_tinyscript_outcome){0};
+    /* The session request's input and command-line arguments are its first call's. */
+    if (!realm-&gt;fresh) {
+        realm-&gt;input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+        realm-&gt;cli_arguments = (ta_wire_join){0};
+    }
+    realm-&gt;fresh = false;
+    realm-&gt;resume_kind = TA_TINYSCRIPT_NEXT;
+    realm-&gt;hot.status = TA_TINYSCRIPT_YIELD;
+    return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }</code>
   </section>
   <section name="tinyscript.data" kind="when-used" detail="custom section" when="(image->data.length != 0 || image->export_memory) &amp;&amp; ta_host_abi(image)">
@@ -1550,8 +1622,8 @@
         slot = (slot + 1) &amp; module-&gt;literal_mask;
     }
 }</code>
-    <code role="use" file="src/realm.c" line="926" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
-    <code role="use" file="src/realm.c" line="931" function="ta_open_state">    if (module-&gt;memory_writable) {
+    <code role="use" file="src/realm.c" line="969" function="ta_open_state">    state-&gt;collect_below = module-&gt;explicit_abi ? state-&gt;hot.managed.capacity / 2 : 0;</code>
+    <code role="use" file="src/realm.c" line="974" function="ta_open_state">    if (module-&gt;memory_writable) {
         for (uint32_t i = 0; i &lt; module-&gt;segment_count; ++i)
             ta_linear_copy(state, module-&gt;segments[i].offset, module-&gt;segments[i].bytes);
         if (module-&gt;input_memory) {
@@ -1561,19 +1633,43 @@
             ta_linear_copy(state, TA_INPUT_ADDRESS + 4, state-&gt;input);
         }
     }</code>
-    <code role="use" file="src/realm.c" line="982" function="ta_tinyscript_open_realm">ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
-                                              ta_tinyscript_invocation **realm)
+    <code role="use" file="src/realm.c" line="1368" function="ta_executor_call">static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
-    if (!realm) return TA_TINYSCRIPT_INVALID;
-    *realm = NULL;
-    if (!request || !request-&gt;module || !request-&gt;executor) return TA_TINYSCRIPT_INVALID;
-    if (!request-&gt;module-&gt;explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
-    ta_buffer workspace = request-&gt;workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, (ta_bytes){0}, realm) :
-        ta_open_state(request, (ta_session_setup){.executor = request-&gt;executor,
-            .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
-    if (status == TA_TINYSCRIPT_OK) ++request-&gt;executor-&gt;realms;
-    return status;
+    ta_heap_safe_point(realm);
+    if (!ta_between_calls(realm) || !request || (request-&gt;name.length &amp;&amp; !request-&gt;name.data)) return TA_TINYSCRIPT_INVALID;
+    uint32_t sources = (request-&gt;slots != NULL) + (request-&gt;values != NULL) + (request-&gt;cbor_args.data != NULL);
+    if (request-&gt;argument_count ? sources != 1 : sources &gt; 1) return TA_TINYSCRIPT_INVALID;
+    /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
+    realm-&gt;module = realm-&gt;program;
+    ta_guest_realm_home(realm);
+    /* An image without tinyscript's export ABI takes only values (its raw lanes). */
+    if (!realm-&gt;module-&gt;explicit_abi &amp;&amp; !request-&gt;values &amp;&amp; request-&gt;argument_count) return TA_TINYSCRIPT_UNSUPPORTED;
+    if (realm-&gt;initializing) return (ta_tinyscript_status)realm-&gt;hot.status;
+    /* An empty name runs the module start alone. */
+    const ta_prepared_function *function = ta_find_export(realm-&gt;module, request-&gt;name);
+    if ((request-&gt;name.length &amp;&amp; !function) || (function ? function-&gt;type-&gt;count : 0) != request-&gt;argument_count)
+        return TA_TINYSCRIPT_INVALID;
+    ta_clear_frames(realm);
+    realm-&gt;hot.value_count = 0;
+    uint32_t previous = realm-&gt;hot.status;
+    ta_tinyscript_status placed = function ? ta_place_arguments(realm, request, function) : TA_TINYSCRIPT_OK;
+    if (placed != TA_TINYSCRIPT_OK) {
+        realm-&gt;hot.value_count = 0;
+        realm-&gt;hot.status = previous;
+        return placed;
+    }
+    realm-&gt;result_type = !function ? TA_VOID : function-&gt;source_signature ? function-&gt;source_signature[0] : function-&gt;type-&gt;result;
+    realm-&gt;result_bits = 0;
+    realm-&gt;effect = (ta_tinyscript_outcome){0};
+    /* The session request's input and command-line arguments are its first call's. */
+    if (!realm-&gt;fresh) {
+        realm-&gt;input = (ta_bytes){(const uint8_t *)ta_default_input, sizeof ta_default_input - 1};
+        realm-&gt;cli_arguments = (ta_wire_join){0};
+    }
+    realm-&gt;fresh = false;
+    realm-&gt;resume_kind = TA_TINYSCRIPT_NEXT;
+    realm-&gt;hot.status = TA_TINYSCRIPT_YIELD;
+    return ta_enter_export(realm, function) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }</code>
   </section>
   <section name="data" kind="when-used" detail="section 11" when="image->data.length != 0">
@@ -1635,7 +1731,7 @@
         return !section-&gt;failed &amp;&amp; ta_find_position(module-&gt;position_records, &amp;probe);
     }</code>
     <code role="use" file="src/linked.c" line="1296" function="ta_linked_instance_for">        module-&gt;position_records = code-&gt;position_records;</code>
-    <code role="use" file="src/realm.c" line="2338" function="ta_frame_position">static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
+    <code role="use" file="src/realm.c" line="2355" function="ta_frame_position">static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
 {
     const ta_tinyscript_module *module = state-&gt;program;
     if (function == NULL) return false;
@@ -1682,7 +1778,7 @@
         return !section-&gt;failed &amp;&amp; ta_find_position(module-&gt;bc_position_records, &amp;probe);
     }</code>
     <code role="use" file="src/linked.c" line="1297" function="ta_linked_instance_for">        module-&gt;bc_position_records = code-&gt;bc_position_records;</code>
-    <code role="use" file="src/realm.c" line="2338" function="ta_frame_position">static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
+    <code role="use" file="src/realm.c" line="2355" function="ta_frame_position">static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
 {
     const ta_tinyscript_module *module = state-&gt;program;
     if (function == NULL) return false;

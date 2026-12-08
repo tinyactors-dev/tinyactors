@@ -55,7 +55,7 @@
       <claim>
         <statement>The host owns the buffers</statement>
         <p>A host request is written into a packet buffer the host supplies, and the host answers it with a reply.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_set_host_buffers</code></source>
+        <s:source xmlns:s="https://www.tinyactors.dev/ns/site" href="https://github.com/tinyactors-dev/tinyactors/blob/f679e709f849665f2d9766080d86ab9f4c3f0714/tinyscript/include/tinyscript.h">tinyscript, <s:code>include/tinyscript.h</s:code>, <s:code>ta_tinyscript_engine_open</s:code></s:source>
       </claim>
     </claims>
   </section>

@@ -96,26 +96,7 @@
     </claims>
   </section>
 
-  <section id="buffers">
-    <heading>Buffers have explicit owners and lifetimes</heading>
-    <problem>Calling an engine "zero-allocator" means little until you know which buffers you allocate, who holds them and when you can free or reuse them.</problem>
-    <passage>tinyscript splits memory into five layers by lifetime. You own every backing buffer, and a buffer that is too small returns <code>TA_TINYSCRIPT_LIMIT</code> so you can retry without corrupting state.</passage>
-    <passage>The compiler takes a reusable parser workspace plus transient compile scratch, writing an independent image buffer. Preparation retains its workspace (decoded code, register blocks and ~37 KiB of shared read-only intrinsics) and borrows the image bytes for the life of every realm on it.</passage>
-    <passage>One executor per host thread retains ~333 KiB for call frames, the value stack and run-loop caches. Each realm takes either a fixed exclusive buffer or an optional allocator with a hard ceiling, starting at 1,024 bytes and packing down to 811 to 1,740 bytes at 10,000 sessions.</passage>
-    <passage>Host effects use two disjoint buffers — packet and scratch — installed via <code>ta_tinyscript_set_host_buffers</code>. While an <code>EFFECT</code> is pending, <code>outcome.message</code> borrows the packet buffer until <code>ta_tinyscript_reply</code> or the next executor call, and neither buffer can overlap the realm or be replaced mid-effect.</passage>
-    <table>
-      <head><cell>Buffer</cell><cell>Scope</cell><cell>Typical size and lifetime</cell></head>
-      <row><cell>Compiler &amp; scratch</cell><cell>Per compile</cell><cell>~1–2 MiB reusable parser; scratch freed on return</cell></row>
-      <row><cell>Prepared module</cell><cell>Shared read-only</cell><cell>~37 KiB kept intrinsics + code; outlives realms</cell></row>
-      <row><cell>Executor workspace</cell><cell>Per host thread</cell><cell>~333 KiB frames &amp; caches; outlives its realms</cell></row>
-      <row><cell>Realm workspace</cell><cell>Per session</cell><cell>Fixed exclusive buffer, or allocator up to ceiling</cell></row>
-      <row><cell>Host packet &amp; scratch</cell><cell>Per realm</cell><cell>Disjoint CBOR buffers; locked while EFFECT pending</cell></row>
-    </table>
-    <actions>
-      <action to="docs-protocol" section="buffers">Read full buffer contract</action>
-      <action to="docs-protocol">Read host protocol</action>
-    </actions>
-  </section>
+  <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="buffers"><s:heading>Buffers have explicit owners and lifetimes</s:heading><s:problem>Calling an engine "zero-allocator" means little until you know which buffers you allocate, who holds them and when you can free or reuse them.</s:problem><s:passage>tinyscript splits memory into four runtime nouns by lifetime: <s:code>Program</s:code>, <s:code>Engine</s:code>, <s:code>Session</s:code> and <s:code>Step</s:code>. You own every backing buffer, and a short buffer returns <s:code>TA_TINYSCRIPT_LIMIT</s:code> without corrupting state.</s:passage><s:passage>The compiler takes a reusable parser workspace plus transient compile scratch, writing an independent image buffer. <s:code>ta_tinyscript_program_open</s:code> retains its workspace (decoded code and ~37 KiB of shared read-only intrinsics) and borrows the image bytes while sessions remain open.</s:passage><s:passage>One <s:code>Engine</s:code> per host thread retains ~90 KiB for call frames, the value stack and run-loop caches, plus shared <s:code>host_packet</s:code> and <s:code>host_scratch</s:code> CBOR buffers. Each <s:code>Session</s:code> takes a fixed exclusive workspace or the engine's allocator up to a ceiling.</s:passage><s:passage>While a step pauses on <s:code>EFFECT</s:code> or <s:code>NOTIFY</s:code>, <s:code>step.message</s:code> borrows the engine's <s:code>host_packet</s:code> until the next call into that engine, <s:code>ta_tinyscript_collect</s:code> included. Neither host buffer may overlap any workspace.</s:passage><s:table><s:head><s:cell>Buffer</s:cell><s:cell>Scope</s:cell><s:cell>Typical size and lifetime</s:cell></s:head><s:row><s:cell>Compiler &amp; scratch</s:cell><s:cell>Per compile</s:cell><s:cell>Reusable parser workspace; scratch freed on return</s:cell></s:row><s:row><s:cell>Program workspace</s:cell><s:cell>Shared read-only</s:cell><s:cell>~37 KiB kept intrinsics + code; outlives sessions</s:cell></s:row><s:row><s:cell>Engine workspace</s:cell><s:cell>Per host thread</s:cell><s:cell>~90 KiB frames &amp; caches; outlives its sessions</s:cell></s:row><s:row><s:cell>Host packet &amp; scratch</s:cell><s:cell>Per engine</s:cell><s:cell>Disjoint CBOR buffers passed to <s:code>ta_tinyscript_engine_open</s:code></s:cell></s:row><s:row><s:cell>Session workspace</s:cell><s:cell>Per session</s:cell><s:cell>Fixed exclusive buffer, or engine allocator up to ceiling</s:cell></s:row></s:table><s:actions><s:action to="docs-protocol" section="buffers">Read full buffer contract</s:action><s:action to="docs-embedding">Read embedding guide</s:action></s:actions></s:section>
 
   <section id="why">
     <heading>One tree and one IR, not a pipeline</heading>
