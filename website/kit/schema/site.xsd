@@ -16,20 +16,15 @@
   checked when the site is built, since a schema sees one document at a
   time.
 -->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns="https://www.tinyactors.dev/ns/site"
-           targetNamespace="https://www.tinyactors.dev/ns/site"
-           elementFormDefault="qualified"
-           xpathDefaultNamespace="##targetNamespace"
-           version="1.1">
-
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/site" targetNamespace="https://www.tinyactors.dev/ns/site" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
   <!-- ===================================================== the site -->
-
   <xs:element name="site">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The site: its name, origin, navigation, the pages it is made of (in the
       order the sitemap lists them) and its footer.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="plain"/>
@@ -41,11 +36,15 @@
           <xs:complexType>
             <xs:sequence>
               <xs:element name="page" maxOccurs="unbounded">
-                <xs:annotation><xs:documentation>A page file, relative to site.xml.</xs:documentation></xs:annotation>
+                <xs:annotation>
+                  <xs:documentation>A page file, relative to site.xml.</xs:documentation>
+                </xs:annotation>
                 <xs:complexType>
                   <xs:attribute name="src" type="path" use="required"/>
                   <xs:attribute name="preview-path">
-                    <xs:annotation><xs:documentation>Optional second address for reviewing a page's presentation. It uses the same content and canonical address and is excluded from discovery.</xs:documentation></xs:annotation>
+                    <xs:annotation>
+                      <xs:documentation>Optional second address for reviewing a page's presentation. It uses the same content and canonical address and is excluded from discovery.</xs:documentation>
+                    </xs:annotation>
                     <xs:simpleType>
                       <xs:restriction base="xs:token">
                         <xs:pattern value="/preview/[a-z0-9-]+/"/>
@@ -55,18 +54,22 @@
                 </xs:complexType>
               </xs:element>
               <xs:element name="posts" minOccurs="0">
-                <xs:annotation><xs:documentation>
+                <xs:annotation>
+                  <xs:documentation>
                   A directory of posts (`src`, relative to site.xml, ending
                   in "/": "news/"): every `*.xml` file in it is a page, a
                   post (its hero has `published`), served at the path it
                   names, in the order of the files' names. A post is added
                   by writing its file there; site.xml does not list it. The
                   directory must exist, empty or not.
-                </xs:documentation></xs:annotation>
+                </xs:documentation>
+                </xs:annotation>
                 <xs:complexType>
                   <xs:attribute name="src" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="path"><xs:pattern value="[a-z0-9-]+/"/></xs:restriction>
+                      <xs:restriction base="path">
+                        <xs:pattern value="[a-z0-9-]+/"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                 </xs:complexType>
@@ -95,23 +98,29 @@
         </xs:simpleType>
       </xs:attribute>
       <xs:attribute name="source">
-        <xs:annotation><xs:documentation>
+        <xs:annotation>
+          <xs:documentation>
           The repository the site's project is in, where a vulnerability
           is reported (/.well-known/security.txt), for a site with no
           `packages` (whose `source` says it otherwise).
-        </xs:documentation></xs:annotation>
+        </xs:documentation>
+        </xs:annotation>
         <xs:simpleType>
-          <xs:restriction base="xs:anyURI"><xs:pattern value="https://\S+"/></xs:restriction>
+          <xs:restriction base="xs:anyURI">
+            <xs:pattern value="https://\S+"/>
+          </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
       <xs:attribute name="alias">
-        <xs:annotation><xs:documentation>
+        <xs:annotation>
+          <xs:documentation>
           Another origin of the site, which redirects to `origin` with the
           path and query kept (https://www.tinyactors.dev to
           https://tinyactors.dev). Nothing is linked at it, but a namespace's
           URI may name it: a namespace is a name, and a name minted under the
           alias stays, its page served at the same path on `origin`.
-        </xs:documentation></xs:annotation>
+        </xs:documentation>
+        </xs:annotation>
         <xs:simpleType>
           <xs:restriction base="xs:anyURI">
             <xs:pattern value="https://[a-z0-9.-]+"/>
@@ -119,7 +128,9 @@
         </xs:simpleType>
       </xs:attribute>
       <xs:assert test="exists(packages/@source) or exists(@source)">
-        <xs:annotation><xs:documentation>A site names its repository: its packages' `source`, or its own.</xs:documentation></xs:annotation>
+        <xs:annotation>
+          <xs:documentation>A site names its repository: its packages' `source`, or its own.</xs:documentation>
+        </xs:annotation>
       </xs:assert>
     </xs:complexType>
     <xs:key name="voice-ids">
@@ -143,7 +154,6 @@
       <xs:field xpath="@src"/>
     </xs:unique>
   </xs:element>
-
   <!-- What a site adds to the kit's vocabulary: elements at the end of its
        site.xml, which its own schema names by overriding this group
        (xs:override, tinyactors.dev's schema/site.xsd: the presence ants)
@@ -151,40 +161,49 @@
   <xs:group name="site-extension">
     <xs:choice/>
   </xs:group>
-
   <!-- ===================================================== the build -->
-
   <xs:element name="build">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       How the kit builds this site, beyond its pages: the brand files it
       serves, the packages it vendors for the browser and the import map
       that names them, the addresses that moved, and the features it
       turns on. Nothing here is words a reader reads.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="brand" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The brand files served at /assets/brand/: each `file` its
             name there, `src` the file in the design's directory (the
             design system's by default). The pages name favicon.svg,
             favicon.ico, apple-touch-icon.png, logo-mark.svg and
             logo-mark-dark.svg.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="file" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:attribute name="name" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:pattern value="[a-z0-9-]+\.[a-z0-9]+"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="[a-z0-9-]+\.[a-z0-9]+"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="src" type="path" use="required"/>
                   <xs:attribute name="from" default="design">
-                    <xs:annotation><xs:documentation>Where `src` is: in the design system (`design`), or in the site's own directory (`site`), for a site with a mark of its own.</xs:documentation></xs:annotation>
+                    <xs:annotation>
+                      <xs:documentation>Where `src` is: in the design system (`design`), or in the site's own directory (`site`), for a site with a mark of its own.</xs:documentation>
+                    </xs:annotation>
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:enumeration value="design"/><xs:enumeration value="site"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:enumeration value="design"/>
+                        <xs:enumeration value="site"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                 </xs:complexType>
@@ -197,30 +216,39 @@
           </xs:unique>
         </xs:element>
         <xs:element name="design" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The site's own values of design tokens, over the kit's
             (kit/design/tokens.xml, the tinyactors design system's): each
             `token` by its name without the leading "--", its CSS value,
             and the theme it is for (light by default, or dark). A site
             that sets none looks like tinyactors.dev.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="token" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:attribute name="name" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:pattern value="[a-z][a-z0-9-]*"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="[a-z][a-z0-9-]*"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="value" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:string"><xs:pattern value="[^;{}&lt;&gt;]+"/></xs:restriction>
+                      <xs:restriction base="xs:string">
+                        <xs:pattern value="[^;{}&lt;>]+"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="theme" default="light">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:enumeration value="light"/><xs:enumeration value="dark"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:enumeration value="light"/>
+                        <xs:enumeration value="dark"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                 </xs:complexType>
@@ -229,7 +257,8 @@
           </xs:complexType>
         </xs:element>
         <xs:element name="vendor" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The npm packages the pages load in the browser, each copied
             to /vendor/`id`/: only `files` (globs in the package, a
             browser's files and the licence). `name` is the package's
@@ -237,7 +266,8 @@
             the lockfiles of the live examples, which must agree on its
             version. Each `import` names an entry point in the pages'
             import map, as a reader's code imports it.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="package" maxOccurs="unbounded">
@@ -252,7 +282,9 @@
                   </xs:sequence>
                   <xs:attribute name="id" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:pattern value="[a-z0-9.-]+"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="[a-z0-9.-]+"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="name" type="xs:token" use="required"/>
@@ -263,7 +295,9 @@
                   </xs:attribute>
                   <xs:attribute name="from">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:enumeration value="live"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:enumeration value="live"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                 </xs:complexType>
@@ -276,23 +310,29 @@
           </xs:unique>
         </xs:element>
         <xs:element name="redirects" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             Addresses that moved, each `from` to where its page is now,
             permanently (a 301 in _redirects), so a link someone kept
             still lands. A `from` ending in "/*" covers every path under it.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="moved" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:attribute name="from" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:pattern value="/\S*"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="/\S*"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                   <xs:attribute name="to" use="required">
                     <xs:simpleType>
-                      <xs:restriction base="xs:token"><xs:pattern value="/\S*"/></xs:restriction>
+                      <xs:restriction base="xs:token">
+                        <xs:pattern value="/\S*"/>
+                      </xs:restriction>
                     </xs:simpleType>
                   </xs:attribute>
                 </xs:complexType>
@@ -305,21 +345,22 @@
           </xs:unique>
         </xs:element>
         <xs:element name="copywriter" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The copywriter (copywriter/): its page at /copywriter/, not
             indexed, and on every page the loader of its widget, which
             runs on a device that turned it on there.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType/>
         </xs:element>
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <!-- ===================================================== namespaces -->
-
   <xs:element name="namespaces">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The XML namespaces the site names under its own origin (the site's
       content, its stylesheet's functions, the audience and voice files it
       publishes), each published at its own URI, so a reader who opens a
@@ -329,7 +370,8 @@
       as ns/audience.html) and stops at a URI of neither; `mise run test`
       fails when a document of the build or its sources names a namespace
       of either with no page.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="namespace" maxOccurs="unbounded"/>
@@ -340,14 +382,15 @@
       <xs:field xpath="@uri"/>
     </xs:unique>
   </xs:element>
-
   <xs:element name="namespace">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One namespace: `uri` is the namespace's name and where its page is
       served; `title` and `description` are the page's, as a page's are; the
       blocks say what the namespace names and link its schema and the
       documentation of its convention.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="title" type="title"/>
@@ -362,38 +405,39 @@
         </xs:simpleType>
       </xs:attribute>
       <xs:assert test="(: a claim's statement is one to eight words :) every $t in .//statement satisfies count(tokenize(normalize-space($t), ' ')) le 8"/>
-      <xs:assert test="(: at most three sentences in a paragraph :) every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 3"/>
-      <xs:assert test="(: at most 30 words a sentence of a paragraph :) every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 30)"/>
-      <xs:assert test="(: at most five sentences in a passage :) every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 5"/>
-      <xs:assert test="(: at most 32 words a sentence of a passage :) every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32)"/>
+      <xs:assert test="(: at most three sentences in a paragraph :) every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 3"/>
+      <xs:assert test="(: at most 30 words a sentence of a paragraph :) every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 30)"/>
+      <xs:assert test="(: at most five sentences in a passage :) every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 5"/>
+      <xs:assert test="(: at most 32 words a sentence of a passage :) every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 32)"/>
     </xs:complexType>
   </xs:element>
-
   <!-- ===================================================== audiences -->
-
   <xs:element name="audiences">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Who reads the site, defined once. Each page names its audiences in
       its `purpose`, and each section names the needs it answers, by these
       ids. The build publishes each audience as /audiences/&lt;id&gt;.xml
       (schema/audience.xsd), which every page's head links to.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="audience" maxOccurs="unbounded"/>
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="audience">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One kind of reader: who they are (`name`, `description`), what they
       know already (`knows`), and their needs, one line each: what they
       want to find (`want`), what they came to do (`task`), and what makes
       them doubt (`objection`, in their words). A need's id is short and
       stable; a page names it as "audience.need" ("tech-lead.host-dies"),
       so it is unique within its audience.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="plain"/>
@@ -410,15 +454,15 @@
       <xs:field xpath="@id"/>
     </xs:unique>
   </xs:element>
-
   <!-- ===================================================== voices -->
-
   <xs:element name="voices">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       How the site writes, with one default voice for each kind of page.
       The build publishes every voice as /voices/&lt;id&gt;.xml
       (schema/voice.xsd), its rules whole. Pages link their kind's default.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="voice" maxOccurs="unbounded"/>
@@ -426,15 +470,16 @@
       <xs:assert test="(: every kind of page has exactly one default voice :) every $k in ('pitch', 'tutorial', 'how-to', 'reference', 'explanation', 'news') satisfies count(voice[not(@role = 'alternate')][tokenize(@kinds) = $k]) eq 1"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="voice">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One way of writing: its `name`, what it is for (`description`) and
       its rules, one line each with a short, stable id. `kinds` are the
       kinds of page written in it. A voice that `extends` another keeps
       that voice's rules, in order, and replaces those of the same id;
       its other rules come after them.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="plain"/>
@@ -447,8 +492,12 @@
           <xs:list>
             <xs:simpleType>
               <xs:restriction base="xs:token">
-                <xs:enumeration value="pitch"/><xs:enumeration value="tutorial"/><xs:enumeration value="how-to"/>
-                <xs:enumeration value="reference"/><xs:enumeration value="explanation"/><xs:enumeration value="news"/>
+                <xs:enumeration value="pitch"/>
+                <xs:enumeration value="tutorial"/>
+                <xs:enumeration value="how-to"/>
+                <xs:enumeration value="reference"/>
+                <xs:enumeration value="explanation"/>
+                <xs:enumeration value="news"/>
               </xs:restriction>
             </xs:simpleType>
           </xs:list>
@@ -456,7 +505,11 @@
       </xs:attribute>
       <xs:attribute name="extends" type="audience-id"/>
       <xs:attribute name="role">
-        <xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="alternate"/></xs:restriction></xs:simpleType>
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="alternate"/>
+          </xs:restriction>
+        </xs:simpleType>
       </xs:attribute>
       <xs:assert test="(: a voice does not extend itself :) not(@extends = @id)"/>
     </xs:complexType>
@@ -465,34 +518,36 @@
       <xs:field xpath="@id"/>
     </xs:unique>
   </xs:element>
-
   <xs:complexType name="need">
-    <xs:annotation><xs:documentation>One line with an id: a need of an audience, or a rule of a voice, unique within it.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>One line with an id: a need of an audience, or a rule of a voice, unique within it.</xs:documentation>
+    </xs:annotation>
     <xs:simpleContent>
       <xs:extension base="words">
         <xs:attribute name="id" type="audience-id" use="required"/>
       </xs:extension>
     </xs:simpleContent>
   </xs:complexType>
-
   <xs:simpleType name="audience-id">
-    <xs:annotation><xs:documentation>An audience's or a need's id: lowercase words joined by hyphens ("agent-platform", "host-dies").</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>An audience's or a need's id: lowercase words joined by hyphens ("agent-platform", "host-dies").</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:token">
       <xs:pattern value="[a-z][a-z0-9]*(-[a-z0-9]+)*"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="words">
-    <xs:annotation><xs:documentation>Plain text with no markup, which may wrap across lines.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Plain text with no markup, which may wrap across lines.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:token">
       <xs:minLength value="1"/>
     </xs:restriction>
   </xs:simpleType>
-
   <!-- ===================================================== purposes -->
-
   <xs:element name="purpose">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What a page is for, and whom: its kind, and its audiences in order,
       the first its main audience (`for`, ids of site.xml's audiences).
       `answers` names needs the page answers as a whole ("audience.need"),
@@ -500,16 +555,17 @@
       wins: a need of another kind or audience is linked to the page that
       answers it, never squeezed in. The build checks every id against
       site.xml, since a schema sees one document at a time.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:attribute name="kind" type="kind" use="required"/>
       <xs:attribute name="for" type="audience-ids" use="required"/>
       <xs:attribute name="answers" type="need-references"/>
     </xs:complexType>
   </xs:element>
-
   <xs:simpleType name="kind">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What a reader came to do on a page or a section, from Diátaxis's four
       kinds of documentation and one more:
       `pitch`: decide whether to adopt the idea; a claim, a demonstration
@@ -523,7 +579,8 @@
       it, so the length limits of the other kinds (words a heading,
       sentences a paragraph, words a sentence) do not apply to it; every
       other rule does. Only a post is news, and every post is.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:token">
       <xs:enumeration value="pitch"/>
       <xs:enumeration value="tutorial"/>
@@ -533,18 +590,22 @@
       <xs:enumeration value="news"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="audience-ids">
-    <xs:annotation><xs:documentation>Audience ids, in order, each once.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Audience ids, in order, each once.</xs:documentation>
+    </xs:annotation>
     <xs:restriction>
-      <xs:simpleType><xs:list itemType="audience-id"/></xs:simpleType>
+      <xs:simpleType>
+        <xs:list itemType="audience-id"/>
+      </xs:simpleType>
       <xs:minLength value="1"/>
       <xs:assertion test="(: each audience once :) count($value) eq count(distinct-values($value))"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="need-references">
-    <xs:annotation><xs:documentation>Needs, each as "audience.need" ("tech-lead.host-dies"), each once.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Needs, each as "audience.need" ("tech-lead.host-dies"), each once.</xs:documentation>
+    </xs:annotation>
     <xs:restriction>
       <xs:simpleType>
         <xs:list>
@@ -559,9 +620,9 @@
       <xs:assertion test="(: each need once :) count($value) eq count(distinct-values($value))"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:element name="packages">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What a reader installs, one package per platform, each named for the
       reader (`for`: "Node.js and Bun", "Python", "C") and with the
       platforms it runs on (`runs-on`), which the pages show as their icons
@@ -574,7 +635,8 @@
       changelogs are in, on its branch main.
       `changes` is the words of the link from an install command to its
       changelog.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="changes" type="plain"/>
@@ -613,31 +675,35 @@
       </xs:sequence>
       <xs:attribute name="source" use="required">
         <xs:simpleType>
-          <xs:restriction base="xs:anyURI"><xs:pattern value="https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9-]+"/></xs:restriction>
+          <xs:restriction base="xs:anyURI">
+            <xs:pattern value="https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9-]+"/>
+          </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
     </xs:complexType>
   </xs:element>
-
   <xs:complexType name="navigation">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The site's navigation, in order: links, and groups of links (which
       may nest further groups). The header's row shows each link and each
       top-level group's `label`; a menu shows each group as its label,
       which opens to its links and nested groups in place.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:choice maxOccurs="unbounded">
       <xs:element name="link" type="link"/>
       <xs:element name="group" type="nav-group"/>
     </xs:choice>
   </xs:complexType>
-
   <xs:complexType name="nav-group">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Pages that belong together, such as the guides or reference areas:
       the first link is the group's own page (the index), which its label
       links to; the rest are links or nested groups under it.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:sequence>
       <xs:element name="link" type="link"/>
       <xs:choice minOccurs="1" maxOccurs="unbounded">
@@ -647,28 +713,31 @@
     </xs:sequence>
     <xs:attribute name="label" type="plain-attribute" use="required"/>
   </xs:complexType>
-
   <xs:complexType name="links">
     <xs:sequence>
       <xs:element name="link" type="link" maxOccurs="unbounded"/>
     </xs:sequence>
   </xs:complexType>
-
   <!-- ===================================================== a page -->
-
   <xs:element name="page">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One page. `path` is where it is served: "/" or "/name/" for a
       directory, "/404" for a file of its own (404.html). Its sections come
       in reading order; each has an id, which is its anchor.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="title" type="plain">
-          <xs:annotation><xs:documentation>The document's title, as a browser tab and a search result show it.</xs:documentation></xs:annotation>
+          <xs:annotation>
+            <xs:documentation>The document's title, as a browser tab and a search result show it.</xs:documentation>
+          </xs:annotation>
         </xs:element>
         <xs:element name="description" type="sentence">
-          <xs:annotation><xs:documentation>One or two sentences for search results, link previews and llms.txt.</xs:documentation></xs:annotation>
+          <xs:annotation>
+            <xs:documentation>One or two sentences for search results, link previews and llms.txt.</xs:documentation>
+          </xs:annotation>
         </xs:element>
         <xs:element ref="purpose" minOccurs="0"/>
         <xs:element ref="share" minOccurs="0"/>
@@ -691,7 +760,9 @@
         </xs:simpleType>
       </xs:attribute>
       <xs:attribute name="preview" type="xs:boolean" default="false">
-        <xs:annotation><xs:documentation>A page for direct review, omitted from public indexes.</xs:documentation></xs:annotation>
+        <xs:annotation>
+          <xs:documentation>A page for direct review, omitted from public indexes.</xs:documentation>
+        </xs:annotation>
       </xs:attribute>
       <xs:assert test="(: never 'formal verification': there is no model checker :) not(contains(lower-case(normalize-space(.)), 'formal verification'))"/>
       <xs:assert test="(: a passage is the explanation, the tutorial or the news voice, for explanation, tutorial and news pages only :) not(.//passage) or purpose/@kind = ('explanation', 'tutorial', 'news')"/>
@@ -705,22 +776,22 @@
            "?" or "!" followed by a space; words are what spaces separate,
            code included. -->
       <xs:assert test="(: a headline, a heading or a claim's statement is one to eight words, but in news :) purpose/@kind = 'news' or (every $t in (.//headline, .//heading, .//statement) satisfies count(tokenize(normalize-space($t), ' ')) le 8)"/>
-      <xs:assert test="(: at most three sentences in a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 3)"/>
-      <xs:assert test="(: at most 30 words a sentence of a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 30))"/>
-      <xs:assert test="(: at most five sentences in a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;')) le 5)"/>
-      <xs:assert test="(: at most 32 words a sentence of a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32))"/>
+      <xs:assert test="(: at most three sentences in a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 3)"/>
+      <xs:assert test="(: at most 30 words a sentence of a paragraph, but in news :) purpose/@kind = 'news' or (every $p in .//p satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 30))"/>
+      <xs:assert test="(: at most five sentences in a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies count(tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 5)"/>
+      <xs:assert test="(: at most 32 words a sentence of a passage, but in news :) purpose/@kind = 'news' or (every $p in .//passage satisfies (every $sentence in tokenize(replace(normalize-space($p), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 32))"/>
       <xs:assert test="(: a problem opens a section of an explanation page, right under its heading :) not(.//problem) or (purpose/@kind = 'explanation' and (every $p in .//problem satisfies $p/preceding-sibling::*[1][self::heading]))"/>
       <xs:assert test="(: every page but the 404 declares its purpose :) exists(purpose) or @path = '/404'"/>
       <xs:assert test="(: a section's kind differs from its page's :) every $kind in section/@kind satisfies $kind != string(purpose/@kind)"/>
-      <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
-      <xs:assert test="(: a post's drawing is from its own directory, content/images/news/&lt;slug&gt;/ :) every $f in .//figure[starts-with(@src, '../images/news/')] satisfies (hero/published and matches($f/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.svg$'))"/>
+      <xs:assert test="(: an image is a post's, from its own directory, content/images/news/&lt;slug>/ :) not(.//image) or (hero/published and (every $i in .//image satisfies matches($i/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$')))"/>
+      <xs:assert test="(: a post's drawing is from its own directory, content/images/news/&lt;slug>/ :) every $f in .//figure[starts-with(@src, '../images/news/')] satisfies (hero/published and matches($f/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.svg$'))"/>
       <xs:assert test="(: a post's share image is one of the images it shows, or says what it shows :) not(share) or share/@src = .//image/@src or normalize-space(share/@alt) != ''"/>
-      <xs:assert test="(: a mood image is a post's, from its own directory, content/images/news/&lt;slug&gt;/ :) not(mood) or (hero/published and matches(mood/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$'))"/>
+      <xs:assert test="(: a mood image is a post's, from its own directory, content/images/news/&lt;slug>/ :) not(mood) or (hero/published and matches(mood/@src, '^\.\./images/news/' || tokenize(@path, '/')[last() - 1] || '/[a-z0-9-]+\.(png|jpg|webp)$'))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="share">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The picture a link to the page shows when it is shared (its
       `og:image` and its large Twitter card): `src` names an image of the
       post's own directory. When the post shows it, the share takes that
@@ -728,29 +799,31 @@
       post does not show, says what it shows in its own `alt`. Only a post
       has images, so only a post has one; a page without it is shared with
       its title and description alone.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:attribute name="src" type="path" use="required"/>
       <xs:attribute name="alt" type="xs:string"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="mood">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A post's mood image: a picture its writer chose to set the post's
       tone, drawn behind the page, around the paper the post is printed
       on. It says nothing the post does not say, so it has no alt text and
       no place in the page's Markdown; a reader who cannot see it misses
       nothing. `src` is an image of the post's own directory, which the
       post need not show. Only a post has one.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:attribute name="src" type="path" use="required"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="hero">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What the page is about, said once: the headline, one lede paragraph,
       how to install, and what to do next. No label above the headline: the
       headline says it. A `playground` here is the page's picture, a live
@@ -759,7 +832,8 @@
       for a reader who asked for reduced motion, and takes no focus. Its
       `description` says what the scene shows, for a reader without
       scripts and for the Markdown.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="headline" type="heading"/>
@@ -776,16 +850,17 @@
       <xs:assert test="(: a post names who wrote it :) not(published) or exists(author)"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="app">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A page that is one application, a tool the reader works in (the
       snapshot inspector): no headline to read past, no prose, no actions.
       `name` is the tool's short name, said once for screen readers and the
       Markdown; the `playground` is the application, which fills the window
       below the site's header. Its `description` says what a reader without
       scripts would have seen, and is what an agent reads of the page.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="title"/>
@@ -793,14 +868,15 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="reference">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A page the reader comes to look something up on, not to be won over:
       it has no hero. Its headline is the page's name ("Changelog"); the
       facts the reader came for come at once below it (`versions`, each
       package's newest), then the blocks that hold the rest.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="headline" type="heading"/>
@@ -809,28 +885,32 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="versions">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The newest version of each package of site.xml's `packages`, read from
       its changelog, each linking to that release on the page's changelog.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType/>
   </xs:element>
-
   <xs:element name="author">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Who wrote a page that speaks in the first person: the name (the
       element's text), a portrait (`src`, an image under content/images/,
       served at /assets/images/) and where to find them (`href`, https).
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:simpleContent>
         <xs:extension base="plain-attribute">
           <xs:attribute name="src" type="path" use="required"/>
           <xs:attribute name="href" use="required">
             <xs:simpleType>
-              <xs:restriction base="xs:string"><xs:pattern value="https://.+"/></xs:restriction>
+              <xs:restriction base="xs:string">
+                <xs:pattern value="https://.+"/>
+              </xs:restriction>
             </xs:simpleType>
           </xs:attribute>
           <xs:assert test="(: a portrait from content/images :) matches(@src, '^\.\./images/[a-z0-9-]+\.(jpg|png|webp)$')"/>
@@ -838,9 +918,9 @@
       </xs:simpleContent>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="published" type="xs:date">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The day a post was published, which makes its page a post: an
       announcement or an essay with a named author (the hero's `author`,
       which a post must have) and a date, in the voice of its kind (an
@@ -849,17 +929,19 @@
       (content/news/NAME.xml), served under the path of the page that
       lists the news (`news`: "/news/NAME/"), which lists it by this date
       and puts it in the news's Atom feed.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
   </xs:element>
-
   <xs:element name="stats">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The measured numbers that back the hero's claim, read before anything
       else: two to four, each a `value` (the number and its unit, as short
       as "530 B") and a `label` (what was measured, 2 to 8 words). Each
       links (`to` and `section`, or `href`) to where it was measured: no
       number without its source.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="stat" minOccurs="2" maxOccurs="4">
@@ -879,15 +961,16 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="features">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Several claims of equal weight, each a `feature`: a `name` (a
       heading's words) and a `text` (a paragraph), linking (`to` and
       `section`) to the page that proves it. The page shows them side by
       side as cards, so a reader sees all of them at once and follows the
       one they doubt. Two to six.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="feature" minOccurs="2" maxOccurs="6">
@@ -903,9 +986,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="progress">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       How far something has come, as bars: each row a part and how many of
       its items are done, shown as a bar and its percentage, with the counts
       beside it. The rows are data, not words: `src` names an XML file,
@@ -916,7 +999,8 @@
       is the headline: larger, above the rest. The `caption` says what was
       counted, where and when, and links the source. In a hero it stands
       under the stats.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline"/>
@@ -926,9 +1010,9 @@
       <xs:assert test="ends-with(@src, '.xml')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="layout">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The regions of a file, a message or a block of memory, in order, as
       the design system's MemoryLayout draws a struct: a band of cells, one
       per region, each in its kind's tone, then a row per region with its
@@ -937,7 +1021,8 @@
       that a site's task writes from its sources (a `layout` of
       kit/schema/layout.xsd). The `caption` says what is laid out and links
       the source.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline"/>
@@ -946,9 +1031,9 @@
       <xs:assert test="ends-with(@src, '.xml')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="board">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Pieces of work as small cards, grouped in larger boxes (phases,
       milestones), each card in the design system's colour of its status,
       with a legend that counts them. Tapping a card opens it to a row of
@@ -958,7 +1043,8 @@
       to this document, that a site's task writes from its sources (a
       `board` of kit/schema/board.xsd). The `caption` says what the board
       shows and links the source.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline"/>
@@ -967,9 +1053,9 @@
       <xs:assert test="ends-with(@src, '.xml')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="exchange">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Messages between two parties, in the order they are sent, as the
       design system's MailboxStack draws messages: two lanes, named by
       `from` and `to` (the first message's sender is `from`), and each
@@ -977,7 +1063,8 @@
       in a word or two), its bytes or call (`code`, a line in its
       `language`) and a `note` on what it does. The `caption` says what the
       exchange shows and where it is specified.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="message" minOccurs="2" maxOccurs="unbounded">
@@ -1012,9 +1099,9 @@
       <xs:assert test="(: the first message is the sender's :) *:message[1]/@by = 'from'"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="comparison">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Competitors measured on the same tasks, as bars side by side: per
       task, one bar per competitor scaled to the task's largest value; the
       first competitor is the subject, drawn in the accent, and each row
@@ -1025,7 +1112,8 @@
       `comparison` of kit/schema/bars.xsd, which mise run validate checks).
       `rows` picks some, by id, in that order. The `caption` says what was
       measured, on what and with what, and links the source.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline"/>
@@ -1035,14 +1123,15 @@
       <xs:assert test="ends-with(@src, '.xml')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="glossary">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The words a site uses, each a `term`: its `name` as a reader meets it
       in the text and a `text` saying what it is (a paragraph), with an
       `id` a link names (`to` the page, `section` the term). A reader looks
       a word up, so the terms are in alphabetical order.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="term" maxOccurs="unbounded">
@@ -1056,13 +1145,12 @@
         </xs:element>
       </xs:sequence>
       <xs:assert test="(: every term once :) count(distinct-values(*:term/@id)) = count(*:term)"/>
-      <xs:assert test="(: terms in alphabetical order :) every $i in 2 to count(*:term) satisfies
-                       lower-case(normalize-space(*:term[$i - 1]/*:name)) le lower-case(normalize-space(*:term[$i]/*:name))"/>
+      <xs:assert test="(: terms in alphabetical order :) every $i in 2 to count(*:term) satisfies                        lower-case(normalize-space(*:term[$i - 1]/*:name)) le lower-case(normalize-space(*:term[$i]/*:name))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="news">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The news, newest first, in two kinds of entry, each marked with its
       kind: every post of the site (each page whose hero has a `published`
       date: its headline linking to it, its date, its author and its
@@ -1075,7 +1163,8 @@
       writes that page's Atom feed beside it ("/news/" as /news/feed.xml),
       an entry per post and per release, and the page and every post link
       the feed in their head.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="post" type="plain"/>
@@ -1083,9 +1172,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="latest-post">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The site's newest post, in one line under the hero, across the whole
       width: when it was published, its author's portrait and its headline,
       all but the date one link to it. The date reads as a person says it
@@ -1093,12 +1182,13 @@
       post's date, and a tap on it shows the date itself (2026-12-04);
       without scripts the date itself shows. It has no words of its own:
       the post gives them. The build refuses it on a site with no post.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType/>
   </xs:element>
-
   <xs:element name="section">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A part of a page: a heading, then its blocks. `kind` is the section's
       own kind, only where it differs from its page's (a pitch's section of
       reference numbers); `answers` names the needs of site.xml's audiences
@@ -1108,7 +1198,8 @@
       first code, example, program, figure or playground, which must come
       after the words), "closing" makes it the page's last word, its heading,
       one paragraph, install and actions set apart at the end.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="heading" type="heading"/>
@@ -1125,15 +1216,11 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
-      <xs:assert test="(: a split section shows one thing beside its words :) not(@layout = 'split')
-                       or count((code, example, program, figure, playground)) = 1"/>
-      <xs:assert test="(: a closing section is short :) not(@layout = 'closing')
-                       or (every $b in * except heading satisfies $b/(self::p, self::install, self::actions, self::prompt))"/>
+      <xs:assert test="(: a split section shows one thing beside its words :) not(@layout = 'split')                        or count((code, example, program, figure, playground)) = 1"/>
+      <xs:assert test="(: a closing section is short :) not(@layout = 'closing')                        or (every $b in * except heading satisfies $b/(self::p, self::install, self::actions, self::prompt))"/>
     </xs:complexType>
   </xs:element>
-
   <!-- ===================================================== blocks -->
-
   <xs:group name="blocks">
     <xs:choice>
       <xs:element name="p" type="prose"/>
@@ -1165,16 +1252,20 @@
       <xs:element ref="glossary"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>
+      <xs:element ref="diptych"/>
+      <xs:element ref="verdict"/>
+      <xs:element ref="exhibit"/>
     </xs:choice>
   </xs:group>
-
   <xs:element name="prompt">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Instructions a reader can give to a coding agent. The label names the
       copy action, copied confirms it and preview opens the readable text.
       The text is plain multiline content. Its internal whitespace is kept
       in the preview, on the clipboard and in the page's Markdown.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="label" type="plain"/>
@@ -1185,9 +1276,9 @@
       <xs:assert test="(: a prompt has instructions to copy :) normalize-space(text) != ''"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="figure">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A drawing of how parts fit together (a host and its segments): an SVG
       file under content/images/ (`src`), written into the page itself so
       it takes the design system's colors in both themes. Its shapes carry
@@ -1200,7 +1291,8 @@
       only what the drawing vocabulary allows (shapes, text, patterns,
       markers; no script, style, link or color of its own), and the build
       stops on anything else, naming the file.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="description" type="inline"/>
@@ -1209,9 +1301,9 @@
       <xs:assert test="(: a drawing from content/images, or a post's from its own directory :) matches(@src, '^\.\./images/([a-z0-9-]+|news/[a-z0-9-]+/[a-z0-9-]+)\.svg$')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="image">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A picture in a post: a screenshot, a photograph, a chart someone
       drew. `src` is a PNG, JPEG or WebP file of the post's own directory,
       content/images/news/NAME/ for the post content/news/NAME.xml
@@ -1220,7 +1312,8 @@
       share card. `caption`, when there is one, is shown under it. Only a
       post has images (the page's assertion); a drawing of the site's own
       is a `figure`.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline" minOccurs="0"/>
@@ -1229,9 +1322,9 @@
       <xs:attribute name="alt" type="plain-attribute" use="required"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="demo">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A video demo: a recording of tinyactors doing something end to end,
       made by a program in the repository (website/demos/NAME/, `mise run
       demo NAME`), never filmed by hand. `src` is the MP4 under
@@ -1241,7 +1334,8 @@
       and each `step` is a moment of it: `at` its time (m:ss), the text what
       the video says then. The steps are the transcript: the page lists
       them, each one seeking the video, and the Markdown keeps them.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="description" type="inline"/>
@@ -1251,7 +1345,9 @@
               <xs:extension base="inline">
                 <xs:attribute name="at" use="required">
                   <xs:simpleType>
-                    <xs:restriction base="xs:string"><xs:pattern value="[0-9]+:[0-5][0-9]"/></xs:restriction>
+                    <xs:restriction base="xs:string">
+                      <xs:pattern value="[0-9]+:[0-5][0-9]"/>
+                    </xs:restriction>
                   </xs:simpleType>
                 </xs:attribute>
               </xs:extension>
@@ -1265,9 +1361,9 @@
       <xs:assert test="(: its poster beside it :) @poster = replace(@src, '\.mp4$', '.jpg')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="drawing">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A picture a program drew, shown as it drew it: an SVG file under
       examples/ (`src`) that a page's commands wrote, such as the
       tutorial's `tinyactors graph -f svg` (mise run test compares the file
@@ -1275,22 +1371,24 @@
       reader who cannot see it and for the page's Markdown. The command
       pages' drawings (an example of the help that writes an SVG) are made
       by the build, with `href` in place of `src`.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:attribute name="src" type="path" use="required"/>
       <xs:attribute name="alt" type="plain-attribute" use="required"/>
       <xs:assert test="(: an SVG under examples/ :) matches(@src, '^(\.\./)+examples/[a-z0-9/-]+\.svg$')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="playground">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A program the reader plays with, in the browser, with controls of its
       own: `src` names a module under examples/ that exports
       `mount(element)`. Its logic is tested as any example's is (its
       `main.mjs` runs the same code in Node.js); `description` says what a
       reader without scripts would have seen.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="description" type="inline"/>
@@ -1299,9 +1397,9 @@
       <xs:assert test="contains(@src, 'examples/') and ends-with(@src, '.mjs')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="table">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A table of measurements or options. Either written here, a `head` row
       and then each `row`, every row as many `cell`s as the head (the first
       cell of a row names it); or transcluded from a guide of the
@@ -1309,7 +1407,8 @@
       `src` headed `section`, read at every build, so the site shows what
       the guide says now. `caption` says what was measured, when and on
       what.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caption" type="inline" minOccurs="0"/>
@@ -1325,15 +1424,15 @@
       <xs:assert test="(: every row as wide as the head :) every $row in *:row satisfies count($row/*:cell) = count(*:head/*:cell)"/>
     </xs:complexType>
   </xs:element>
-
   <xs:complexType name="cells">
     <xs:sequence>
       <xs:element name="cell" type="cell" maxOccurs="unbounded"/>
     </xs:sequence>
   </xs:complexType>
-
   <xs:complexType name="cell" mixed="true">
-    <xs:annotation><xs:documentation>A table's cell: running text, which may be empty.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>A table's cell: running text, which may be empty.</xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="emphasis"/>
       <xs:element name="strong" type="emphasis"/>
@@ -1342,9 +1441,9 @@
       <xs:element name="metric" type="metric"/>
     </xs:choice>
   </xs:complexType>
-
   <xs:element name="live">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       An example that runs in the reader's browser. `src` names a module
       under examples/ (the build serves it with the packages it imports),
       and `call` one of its exports, which a button runs: its label is the
@@ -1352,7 +1451,8 @@
       spans of a traced run as a trace view. The module's code is tested
       like any example's: the same functions run in Node.js under
       `mise run test`.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="label" type="plain"/>
@@ -1362,14 +1462,15 @@
       <xs:assert test="contains(@src, 'examples/') and ends-with(@src, '.mjs')"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="list">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Items in no particular order, or in order with ordered="true". An item
       may lead with a term: the thing the rest of the item is about. With
       as="questions" each item's term is a question a reader asks and its
       text the answer, shown under the question when the reader opens it.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="item" maxOccurs="unbounded">
@@ -1384,15 +1485,17 @@
       <xs:attribute name="ordered" type="xs:boolean" default="false"/>
       <xs:attribute name="as">
         <xs:simpleType>
-          <xs:restriction base="xs:token"><xs:enumeration value="questions"/></xs:restriction>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="questions"/>
+          </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
       <xs:assert test="(: a question has its words :) not(@as = 'questions') or (every $i in item satisfies exists($i/term))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="code">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Code exactly as written, shown verbatim. Either its text is here (the
       build removes the common leading indentation and blank first and last
       lines), or `src` names a file, relative to this document, whose text it
@@ -1400,25 +1503,30 @@
       page shows is code that ran. `file` names it as a reader would save
       it; `language` is what it is written in; `role` is "output" for what a
       program prints.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:simpleContent>
         <xs:extension base="xs:string">
           <xs:attribute name="src" type="path"/>
           <xs:attribute name="section" type="plain-attribute">
-            <xs:annotation><xs:documentation>
+            <xs:annotation>
+              <xs:documentation>
               With a Markdown `src` (a guide of the repository): the heading
               of its section ("Turning it on", the text after "## "), whose
               `fence`-th fenced block, counted from 1, this is. The guides'
               examples are run by `mise run test` against their output.
-            </xs:documentation></xs:annotation>
+            </xs:documentation>
+            </xs:annotation>
           </xs:attribute>
           <xs:attribute name="fence" type="xs:positiveInteger"/>
           <xs:attribute name="lines">
-            <xs:annotation><xs:documentation>
+            <xs:annotation>
+              <xs:documentation>
               With `src`: the lines of the file to show, "first-last",
               counted from 1, for an excerpt of a program that runs whole.
-            </xs:documentation></xs:annotation>
+            </xs:documentation>
+            </xs:annotation>
             <xs:simpleType>
               <xs:restriction base="xs:token">
                 <xs:pattern value="[1-9][0-9]*-[1-9][0-9]*"/>
@@ -1442,12 +1550,13 @@
       </xs:simpleContent>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="example">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Code that belongs together, read in order: a chart and the program that
       runs it, then what it prints.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="code" maxOccurs="unbounded"/>
@@ -1455,9 +1564,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="program">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One program, written for several packages of site.xml's `packages`:
       how a reader's code uses tinyactors, not how a chart is written. Each
       `in` is the program for one package (`package`, its id), as its files:
@@ -1467,7 +1576,8 @@
       one output the block ends with. The page shows one package at a time,
       behind tabs whose choice is the install commands' (the reader's
       platform holds), and one file at a time behind tabs of its own.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="in" maxOccurs="unbounded">
@@ -1488,9 +1598,9 @@
       <xs:assert test="(: it ends with what the programs print :) *:code[last()]/@role = 'output'"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="diagram">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       How the diagram of a program's chart (`chart`, its file) is run by a
       reader. An `event` is one the reader may send, with its `data` (a JSON
       object): the first `event` of a name is what clicking that event's
@@ -1500,7 +1610,8 @@
       I/O processor the chart sends to by clicking the label of its reply.
       With first="true" the diagram is the program's first view, before
       its files: the program is shown for what it does.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="event" maxOccurs="unbounded">
@@ -1520,14 +1631,15 @@
       <xs:attribute name="first" type="xs:boolean" default="false"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="claims">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Statements a reader may doubt, each with what backs it. A claim says
       one thing; its text says what makes it true; its sources are where a
       reader checks it (a file in a repository, a decision record, a
       measurement). A claim with no source does not validate.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="claim" maxOccurs="unbounded">
@@ -1542,9 +1654,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="install">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       How to install: one command per package of site.xml's `packages`
       (`package`, its id), which names it for the reader and gives its
       version: the command shows the version and date, with a link to the
@@ -1552,7 +1664,8 @@
       has the guide to read next (`guide`). The commands do the same thing
       in different words, so a page shows one at a time, behind tabs, and
       the reader's choice holds for every install on the page.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="command" maxOccurs="unbounded">
@@ -1568,9 +1681,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="changelog">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Every package's releases, newest first, behind the same tabs as the
       install commands (the reader's platform holds): each release's
       version, date and the hand-written part of its changelog section
@@ -1579,16 +1692,17 @@
       link to its whole section (every commit, every API change) in the
       changelog on the repository's main branch. One page holds it: the install
       commands link there.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="more" type="plain"/>
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="api">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The API reference of a package (`package`, its name as one of
       site.xml's `packages` gives it), made from the package as the
       site's examples pin it: their package-lock.json for @tinyactors/node,
@@ -1612,7 +1726,8 @@
       of the table of contents; `examples`, the label of a doc comment's
       example; `others`, the heading of the names the package's own
       groups leave out (required when there are any: the build says so).
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="contents" type="title"/>
@@ -1622,9 +1737,9 @@
       <xs:attribute name="package" type="plain" use="required"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="commands">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The tinyactors command's commands, as the released command describes
       itself: the build runs the binary website/mise.toml pins (mise/cli.rb;
       TINYACTORS_CLI names another, for development), reads its help as XML
@@ -1660,7 +1775,8 @@
       commands page's path followed by `file`, linked with its words from
       the page of its `command`. The build stops at a `command` the binary
       does not have.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="title" type="with-command"/>
@@ -1674,21 +1790,25 @@
         <xs:element name="values" type="plain"/>
         <xs:element name="status" type="with-status"/>
         <xs:element name="shared" type="inline" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The sentence each command's page shows in place of the options every
             command takes, linking to where this page lists them (its
             section "program-options").
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
         </xs:element>
         <xs:element name="job" minOccurs="0" maxOccurs="unbounded">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             A job the command does, and the commands that do it (`commands`,
             names separated by spaces; a command may do two jobs): this page
             lists the commands by job, under its `name` and `summary`, and
             each command's page ends with every job's commands. With jobs,
             every command of the help must be in one: the build stops
             otherwise, so a new command cannot drop out of the reference.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="name" type="title"/>
@@ -1718,7 +1838,9 @@
                 <xs:attribute name="arguments" type="plain-attribute" use="required"/>
                 <xs:attribute name="file" use="required">
                   <xs:simpleType>
-                    <xs:restriction base="xs:token"><xs:pattern value="[a-z0-9][a-z0-9.-]*\.[a-z]+"/></xs:restriction>
+                    <xs:restriction base="xs:token">
+                      <xs:pattern value="[a-z0-9][a-z0-9.-]*\.[a-z]+"/>
+                    </xs:restriction>
                   </xs:simpleType>
                 </xs:attribute>
               </xs:extension>
@@ -1729,27 +1851,28 @@
       <xs:attribute name="for" type="audience-ids" use="required"/>
     </xs:complexType>
   </xs:element>
-
   <xs:simpleType name="command-name">
-    <xs:restriction base="xs:token"><xs:pattern value="[a-z]+"/></xs:restriction>
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[a-z]+"/>
+    </xs:restriction>
   </xs:simpleType>
-
   <xs:element name="actions">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What to do next, most important first: the first action is the one
       the page wants the reader to take.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="action" type="link" maxOccurs="3"/>
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <!-- ===================================================== inline -->
-
   <xs:complexType name="metric">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A number cited inline from a data file of kit/schema/bars.xsd
       (a `progress` or `comparison` document, `src` relative to this
       document, as `&lt;progress&gt;` and `&lt;comparison&gt;` read them),
@@ -1760,7 +1883,8 @@
       ("49,767"), `fraction` ("33,218 of 49,767"), `delta` (default for a
       `comparison` row, "66.7% fewer" or "2.1× faster"), or `wins` (a
       whole `comparison`, no `row`, "16 of 17").
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:attribute name="src" type="path" use="required"/>
     <xs:attribute name="row" type="xs:NMTOKEN"/>
     <xs:attribute name="as">
@@ -1778,20 +1902,22 @@
     <xs:assert test="(: data file is XML :) ends-with(@src, '.xml')"/>
     <xs:assert test="(: wins counts the whole comparison; every other format names a row :) if (@as = 'wins') then not(@row) else exists(@row)"/>
   </xs:complexType>
-
   <xs:complexType name="stat-value" mixed="true">
-    <xs:annotation><xs:documentation>A hero stat's short figure: plain text or an inline `&lt;metric&gt;`.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>A hero stat's short figure: plain text or an inline `&lt;metric&gt;`.</xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="metric" type="metric"/>
     </xs:choice>
     <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
   </xs:complexType>
-
   <xs:complexType name="inline" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Running text: emphasis, a strong word, code, a link, or an inline
       metric. No line breaks, no styling.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="emphasis"/>
       <xs:element name="strong" type="emphasis"/>
@@ -1801,37 +1927,39 @@
     </xs:choice>
     <xs:assert test="normalize-space(.) != '' or exists(.//metric)"/>
   </xs:complexType>
-
   <xs:complexType name="paragraph" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A feature's text or a command's summary: one to three sentences, each at most 30 words
       (the reference voice's "rhythm" and "paragraphs" rules, content/site.xml).
       A sentence ends at ".", "?" or "!" followed by a space; words are what
       spaces separate, code included. Write more as another paragraph, or
       as a list.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="inline">
-        <xs:assert test="(: at most three sentences :) count(tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;')) le 3"/>
-        <xs:assert test="(: at most 30 words a sentence :) every $sentence in tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 30"/>
+        <xs:assert test="(: at most three sentences :) count(tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 3"/>
+        <xs:assert test="(: at most 30 words a sentence :) every $sentence in tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 30"/>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="prose" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A paragraph of a section or of a claim: one to three sentences, each
       at most 30 words, with the sentence rules of `paragraph`. The page
       checks the limits (its assertions), since a news page, written by
       people, has none: there a paragraph is as long as its writer needs.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="inline"/>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="passage" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A paragraph in the explanation, tutorial or news voice
       (website/AGENTS.md): the prose of an explanation page that a reader
       follows from start to end, as a chapter of a book, of a tutorial
@@ -1840,59 +1968,64 @@
       rules as a paragraph, but in news, which has no limits. Only
       explanation, tutorial and news pages have them; the page checks both
       (its assertions).
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="inline"/>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="problem" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The problem a section of an explanation page solves, stated as the
       reader meets it: a concrete situation with its stakes ("A deploy
       must not stop the orders already paying"), never a question. One to
       three sentences of at most 32 words; it stands right under the
       section's heading, and the page sets it apart. The passages after
       it answer it.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="inline">
-        <xs:assert test="(: one to three sentences :) count(tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;')) le 3"/>
-        <xs:assert test="(: at most 32 words a sentence :) every $sentence in tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#10;'), '&#10;') satisfies count(tokenize($sentence, ' ')) le 32"/>
+        <xs:assert test="(: one to three sentences :) count(tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#xA;'), '&#xA;')) le 3"/>
+        <xs:assert test="(: at most 32 words a sentence :) every $sentence in tokenize(replace(normalize-space(.), '([.?!]) ', '$1&#xA;'), '&#xA;') satisfies count(tokenize($sentence, ' ')) le 32"/>
         <xs:assert test="(: a statement, not a question :) not(contains(., '?'))"/>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="heading" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A headline, a section's heading or a claim's statement: words in
       sentence case, never empty, with no period at the end ("Build a team
       chat"). A question keeps its question mark. One to eight words, which
       the page checks (its assertions), but in news, written by people.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="emphasis">
         <xs:assert test="(: no period at the end :) not(ends-with(normalize-space(.), '.'))"/>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="title" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A heading's text that is one to eight words wherever it stands: an
       app's or a feature's name, a namespace's title, the words of the
       API and command pages.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexContent>
       <xs:extension base="heading">
         <xs:assert test="(: one to eight words :) count(tokenize(normalize-space(.), ' ')) le 8"/>
       </xs:extension>
     </xs:complexContent>
   </xs:complexType>
-
   <xs:complexType name="emphasis" mixed="true">
-    <xs:annotation><xs:documentation>A heading's or a statement's text: words, one of them emphasised, code, or an inline metric.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>A heading's or a statement's text: words, one of them emphasised, code, or an inline metric.</xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="plain"/>
       <xs:element name="code" type="nonempty"/>
@@ -1900,14 +2033,15 @@
     </xs:choice>
     <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
   </xs:complexType>
-
   <xs:complexType name="link" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       A link names a page of the site (`to`, its id, with an optional
       `section` for an anchor) or a location elsewhere (`href`), never both.
       Its text is what the reader clicks; a link to a page may leave it
       empty, and gets the page's title.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="plain"/>
       <xs:element name="code" type="nonempty"/>
@@ -1919,14 +2053,15 @@
     <xs:assert test="not(@section) or @to"/>
     <xs:assert test="@to or normalize-space(.) != ''"/>
   </xs:complexType>
-
   <xs:complexType name="source" mixed="true">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       Where a claim can be checked: the text names it; `to` (and `section`)
       a page of this site that shows the evidence, or `href` a primary
       source elsewhere (a standard). A page of the site is the better one:
       the reader stays here.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="code" type="nonempty"/>
     </xs:choice>
@@ -1937,71 +2072,71 @@
     <xs:assert test="not(@section) or @to"/>
     <xs:assert test="normalize-space(.) != ''"/>
   </xs:complexType>
-
   <!-- ===================================================== simple types -->
-
   <xs:simpleType name="nonempty">
     <xs:restriction base="xs:string">
       <xs:pattern value=".*\S.*"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="plain">
-    <xs:annotation><xs:documentation>Text with no markup, on one line.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Text with no markup, on one line.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:string">
       <xs:pattern value="\s*\S[^\n]*"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="with-command">
-    <xs:annotation><xs:documentation>Plain text that holds {command}, where a command page puts the command's name.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Plain text that holds {command}, where a command page puts the command's name.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:string">
       <xs:pattern value="[^\n]*\{command\}[^\n]*"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="with-status">
-    <xs:annotation><xs:documentation>Plain text that holds {status}, where a command page puts an example's exit status.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Plain text that holds {status}, where a command page puts an example's exit status.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:string">
       <xs:pattern value="[^\n]*\{status\}[^\n]*"/>
     </xs:restriction>
   </xs:simpleType>
-
-
   <xs:simpleType name="plain-attribute">
     <xs:restriction base="xs:token">
       <xs:minLength value="1"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="sentence">
-    <xs:annotation><xs:documentation>Plain text that ends as a sentence does, at most 200 characters.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>Plain text that ends as a sentence does, at most 200 characters.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:string">
       <xs:pattern value="\s*\S[\s\S]*[.!?]\s*"/>
       <xs:maxLength value="200"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="external">
-    <xs:annotation><xs:documentation>An absolute https URL: links to pages of this site use `to`.</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>An absolute https URL: links to pages of this site use `to`.</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:anyURI">
       <xs:pattern value="https://\S+"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="path">
     <xs:restriction base="xs:token">
       <xs:pattern value="[A-Za-z0-9._/-]+"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="glob">
-    <xs:annotation><xs:documentation>A path that may hold * (any name), ** (any directories) and {a,b} (either).</xs:documentation></xs:annotation>
+    <xs:annotation>
+      <xs:documentation>A path that may hold * (any name), ** (any directories) and {a,b} (either).</xs:documentation>
+    </xs:annotation>
     <xs:restriction base="xs:token">
       <xs:pattern value="[A-Za-z0-9._/*{},-]+"/>
     </xs:restriction>
   </xs:simpleType>
-
   <xs:simpleType name="language">
     <xs:restriction base="xs:token">
       <xs:enumeration value="xml"/>
@@ -2019,4 +2154,84 @@
       <xs:enumeration value="text"/>
     </xs:restriction>
   </xs:simpleType>
+  <xs:element name="diptych">
+    <xs:annotation>
+      <xs:documentation>
+            A side-by-side architectural comparison on one topic: one heading,
+            two contrasting sides (`of="competitor"` and `of="tinyscript"`),
+            and optional source citations.
+          </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="heading" type="heading"/>
+        <xs:element name="side" minOccurs="2" maxOccurs="2">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="p" type="prose" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="of" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="competitor"/>
+                  <xs:enumeration value="tinyscript"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="label" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="source" type="source" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:assert test="side[@of = 'competitor'] and side[@of = 'tinyscript']"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="verdict">
+    <xs:annotation>
+      <xs:documentation>
+            A two-column decision block at the end of a comparison: when to
+            choose the competitor and when to choose tinyscript, each with its
+            criteria and optional primary action link.
+          </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="when" minOccurs="2" maxOccurs="2">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="heading" type="heading"/>
+              <xs:element name="item" type="inline" maxOccurs="unbounded"/>
+              <xs:element name="action" type="link" minOccurs="0"/>
+            </xs:sequence>
+            <xs:attribute name="of" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="competitor"/>
+                  <xs:enumeration value="tinyscript"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="when[@of = 'competitor'] and when[@of = 'tinyscript']"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="exhibit">
+    <xs:annotation>
+      <xs:documentation>
+            An interactive comparison exhibit mounted by client-side script.
+            `kind` selects the visualization module; `title` names the
+            contrast; optional `p` provides a plain-text summary for Markdown
+            and non-script readers.
+          </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="p" type="prose" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="kind" type="xs:NCName" use="required"/>
+      <xs:attribute name="title" type="xs:string" use="required"/>
+    </xs:complexType>
+  </xs:element>
 </xs:schema>

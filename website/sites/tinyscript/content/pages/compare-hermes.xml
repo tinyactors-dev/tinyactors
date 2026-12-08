@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<s:page xmlns:s="https://www.tinyactors.dev/ns/site" id="compare-hermes" path="/compare/hermes/">
+  <s:title>tinyscript and Hermes · Compare</s:title>
+  <s:description>How tinyscript compares with Hermes, Meta's ahead-of-time JavaScript engine for React Native: mobile app startup and native compilation vs dense multi-session sandboxing, fuel and strict test262.</s:description>
+  <s:purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
+  <s:hero>
+    <s:headline>tinyscript and Hermes</s:headline>
+    <s:lede>Hermes is Meta's C++17 JavaScript engine for React Native: ahead-of-time bytecode memory-mapped at launch, a concurrent garbage collector, an optional baseline JIT and native compilation via shermes. tinyscript compiles strict JavaScript and TypeScript into zero-JIT C11 bytecode or standalone WebAssembly for thousands of isolated ~1 KB sessions. Both bet on ahead-of-time compilation, for different host worlds.</s:lede>
+    <s:actions>
+      <s:action to="compare-hermes" section="choose">Skip to the verdict</s:action>
+      <s:action to="compare">Compare every engine</s:action>
+    </s:actions>
+  </s:hero>
+  <s:section id="what">
+    <s:heading>What Hermes does well</s:heading>
+    <s:problem>Mobile apps pay a heavy startup tax when an embedded engine parses and compiles megabytes of JavaScript on every cold launch.</s:problem>
+    <s:passage>Hermes moves parsing and whole-program optimization to build time, emitting compact .hbc register bytecode that the runtime memory-maps and runs immediately. It has been React Native's default engine on Android and iOS since 2021, and active development now ships as Hermes V1 from the static_h branch.</s:passage>
+    <s:passage>For interactive apps, its Hades garbage collector marks and sweeps the old generation on a background thread so UI frames stay smooth. Hermes V1 also mixes bytecode with an optional baseline JIT and shermes, which compiles JavaScript ahead of time to native code.</s:passage>
+    <s:passage>Outside React Native, Hermes embeds in C++17 programs through JSI, runs unmodified Node-API native addons and builds to WebAssembly via Emscripten. Static typing for Flow and TypeScript is in active development on the same codebase, alongside a --transform-ts flag that strips TypeScript types today.</s:passage>
+    <s:claims>
+      <s:claim>
+        <s:statement>Four execution modes in one runtime</s:statement>
+        <s:p>Hermes V1 executes source, memory-mapped AOT bytecode, an optional baseline JIT and shermes native code within one runtime, and strips TypeScript via --transform-ts.</s:p>
+        <s:source href="https://github.com/facebook/hermes/blob/static_h/README.md">Hermes, README (static_h)</s:source>
+        <s:source href="https://github.com/facebook/hermes/blob/static_h/doc/blog/2026-06-05-new-hermes-stable-release.md">Hermes, 2026-06-05 release notes</s:source>
+      </s:claim>
+      <s:claim>
+        <s:statement>Concurrent generational GC built for mobile UIs</s:statement>
+        <s:p>Hades collects the old generation concurrently on a background thread over 4 MiB aligned heap segments to keep mobile UI pauses low.</s:p>
+        <s:source href="https://github.com/facebook/hermes/blob/main/doc/Hades.md">Hermes, doc/Hades.md</s:source>
+        <s:source href="https://github.com/facebook/hermes/blob/main/doc/GenGC.md">Hermes, doc/GenGC.md</s:source>
+      </s:claim>
+    </s:claims>
+  </s:section>
+  <section xmlns="https://www.tinyactors.dev/ns/site" id="differences">
+    <s:heading>One app heap vs dense untrusted sessions</s:heading>
+    <s:problem>Optimizing one trusted mobile app bundle for cold start and frame rate pulls an engine away from isolating thousands of untrusted server sessions.</s:problem>
+    <exhibit kind="hermes-heaps" title="4 MiB mmap segments &amp; Hades GC vs ~1 KiB sessions">
+      <p>Compare Hermes 4 MiB aligned memory-mapped segments and concurrent Hades GC against tinyscript's 37 KiB shared image, ~1 KiB isolated sessions and database hibernation.</p>
+    </exhibit>
+    <s:table>
+      <s:head>
+        <s:cell>Dimension</s:cell>
+        <s:cell>Hermes (V1)</s:cell>
+        <s:cell>tinyscript</s:cell>
+      </s:head>
+      <s:row>
+        <s:cell>Primary job</s:cell>
+        <s:cell>Mobile app engine (React Native)</s:cell>
+        <s:cell>Dense multi-session sandbox</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Execution</s:cell>
+        <s:cell>AOT .hbc, optional JIT, shermes native</s:cell>
+        <s:cell>Zero-JIT C11 bytecode or standalone .wasm</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Language defaults</s:cell>
+        <s:cell>ES2025 core; no ESM/Temporal/Intl</s:cell>
+        <s:cell><s:metric src="../../data/test262.xml" row="in-scope"/> strict test262; ESM, Temporal, Intl</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Heap model</s:cell>
+        <s:cell>4 MiB aligned segments; Hades GC</s:cell>
+        <s:cell>Caller buffers; ~1 KB idle, 0 B hibernated</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Untrusted code</s:cell>
+        <s:cell>Hardened config drops Proxy/eval</s:cell>
+        <s:cell>Zero ambient I/O; CBOR message buffers</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Bounding a call</s:cell>
+        <s:cell>Wall-clock watchTimeLimit (aborts)</s:cell>
+        <s:cell>Exact fuel (pauses and resumes)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Snapshots</s:cell>
+        <s:cell>DevTools .heapsnapshot profiler only</s:cell>
+        <s:cell>Pure CBOR hibernation; frame saves</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Embedding</s:cell>
+        <s:cell>C++17 JSI, Node-API, Emscripten</s:cell>
+        <s:cell>Freestanding C11, standalone .wasm</s:cell>
+      </s:row>
+    </s:table>
+    <diptych>
+      <heading>Session density and hibernation</heading>
+      <side of="competitor" label="Hermes (V1)">
+        <p>Allocates its JS heap in 4 MiB aligned segments via <code>mmap</code> or <code>VirtualAlloc</code> and pairs it with a background Hades GC thread. That fits one large mobile app, not 100,000 idle tenant realms, and <code>createSnapshotToFile</code> exports Chrome DevTools JSON profiles rather than restorable state.</p>
+      </side>
+      <side of="tinyscript" label="tinyscript">
+        <p>Shares one compiled image, one read-only intrinsic heap and one per-thread executor across all sessions in caller-owned C11 memory. Idle sessions pack down to ~1 KB resident and hibernate to zero engine bytes as pure CBOR values. Generators and async functions suspend with frame saves.</p>
+      </side>
+      <source href="https://github.com/facebook/hermes/blob/main/doc/GenGC.md">Hermes GenGC.md</source>
+      <source href="https://github.com/facebook/hermes/blob/main/doc/MemoryProfilers.md">Hermes MemoryProfilers.md</source>
+    </diptych>
+    <diptych>
+      <heading>Sandboxing and call bounds</heading>
+      <side of="competitor" label="Hermes (V1)">
+        <p>Assumes a trusted app bundle by default. <code>hardenedHermesRuntimeConfig()</code> disables <code>eval</code> and ES6 <code>Proxy</code>, while <code>HermesSandboxRuntime</code> requires a separate sandboxed build. Execution limits use wall-clock <code>watchTimeLimit()</code> or <code>asyncTriggerTimeout()</code>, which abort the call.</p>
+      </side>
+      <side of="tinyscript" label="tinyscript">
+        <p>Runs untrusted code without disabling <code>Proxy</code> or <code>eval</code>, routing every external call, clock read and random number through explicit CBOR host messages. Exact instruction fuel meters loops, allocations, regexes and built-ins, pausing cleanly on <code>YIELD</code> and resuming on the next call.</p>
+      </side>
+      <source href="https://github.com/facebook/hermes/blob/main/API/hermes/hermes.cpp">API/hermes/hermes.cpp</source>
+      <source href="https://github.com/facebook/hermes/blob/static_h/API/hermes_sandbox/HermesSandboxRuntime.h">HermesSandboxRuntime.h</source>
+    </diptych>
+    <diptych>
+      <heading>ECMAScript defaults</heading>
+      <side of="competitor" label="Hermes (V1)">
+        <p>Omits a runtime ES module loader, <code>Temporal</code>, <code>Symbol.species</code>, <code>using</code> and default <code>Intl</code> (<code>HERMES_ENABLE_INTL</code> is <code>OFF</code>) to keep AOT bytecode small. TDZ checks and per-iteration <code>let</code> block scoping also stay off unless compiler flags are passed.</p>
+      </side>
+      <side of="tinyscript" label="tinyscript">
+        <p>Passes 100.0% of in-scope strict test262 (49,690 of 49,690 tests) with ES modules and <code>Temporal</code> enabled by default. Host-pluggable <code>Intl</code> needs zero bundled ICU or tzdata, and <code>using</code>, TDZ and block scoping stay on.</p>
+      </side>
+      <source href="https://github.com/facebook/hermes/blob/static_h/doc/Features.md">doc/Features.md (static_h)</source>
+      <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript test262</source>
+    </diptych>
+  </section>
+  <section xmlns="https://www.tinyactors.dev/ns/site" id="choose">
+    <s:heading>Which one to choose</s:heading>
+    <s:problem>Both compile JavaScript ahead of time into compact register bytecode, so the decision turns on whether you host one trusted app or thousands of untrusted sessions.</s:problem>
+    <verdict>
+      <when of="competitor">
+        <heading>Use Hermes when…</heading>
+        <item>You build a React Native or C++17 mobile or desktop app whose JS bundle you trust.</item>
+        <item>You want instant cold start from memory-mapped <code>.hbc</code> bytecode and low-pause Hades GC.</item>
+        <item>You want an optional baseline JIT, <code>shermes</code> native AOT compilation or Node-API native addons.</item>
+        <action href="https://github.com/facebook/hermes">Visit Hermes</action>
+      </when>
+      <when of="tinyscript">
+        <heading>Use tinyscript when…</heading>
+        <item>You run untrusted modern JS or TypeScript across thousands of isolated sessions (~1 KB idle, 0 B hibernated).</item>
+        <item>You need exact resumable instruction fuel and zero ambient I/O behind a CBOR host protocol.</item>
+        <item>You want ES modules, <code>Temporal</code> and <code>Intl</code> out of the box without bundling ICU or tzdata.</item>
+        <action to="playground">Try in Playground</action>
+      </when>
+    </verdict>
+  </section>
+</s:page>

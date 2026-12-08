@@ -767,8 +767,30 @@ node protocol/harness.mjs --side=engine \
   <!-- Menus include Home and every page's document table of contents. -->
   <xsl:template match="s:hero[parent::s:page[starts-with(@id, 'compare-') and exists($compared[@id = substring-after(current()/../@id, 'compare-')]/r:logo)]]">
     <xsl:variable name="comp-id" select="substring-after(../@id, 'compare-')"/>
-    <xsl:variable name="logo" select="$compared[@id = $comp-id]/r:logo"/>
-    <section class="hero hero--versus" aria-labelledby="title">
+    <xsl:variable name="comp" select="$compared[@id = $comp-id]"/>
+    <xsl:variable name="logo" select="$comp/r:logo"/>
+    <xsl:variable name="accent" select="($comp/@accent, '#2bb673')[1]"/>
+    <nav class="compare-rail compare-page" id="compare-rail" aria-label="Comparison chapters" data-chapter="what" style="--compare-accent: {$accent}">
+      <div class="wrap compare-rail__inner">
+        <div class="compare-rail__title">
+          <span class="compare-rail__dot" aria-hidden="true"/>
+          <span>tinyscript vs <xsl:value-of select="$comp/r:name"/></span>
+        </div>
+        <div class="compare-rail__steps">
+          <a class="compare-rail__step" href="#what" data-step="what">
+            <xsl:value-of select="$comp/r:name"/>
+          </a>
+          <xsl:if test="..//s:exhibit">
+            <a class="compare-rail__step" href="#lab" data-step="lab">Visual</a>
+          </xsl:if>
+          <a class="compare-rail__step" href="#differences" data-step="differences">Differences</a>
+          <a class="compare-rail__step" href="#choose" data-step="choose">Verdict</a>
+        </div>
+      </div>
+      <div class="compare-rail__bar" aria-hidden="true"/>
+    </nav>
+    <section class="hero hero--versus compare-hero compare-page" id="top" aria-labelledby="title" style="--compare-accent: {$accent}">
+      <canvas class="compare-hero__shader" id="compare-shader" data-accent="{$accent}" aria-hidden="true"/>
       <div class="wrap">
         <div class="ta-sheet ta-sheet--grid hero__sheet">
           <div class="ta-sheet__frame">
@@ -784,11 +806,10 @@ node protocol/harness.mjs --side=engine \
               <p class="hero__lede">
                 <xsl:apply-templates select="s:lede/node()"/>
               </p>
-              <xsl:variable name="exhibit" select="f:hero-exhibit(.)"/>
-              <xsl:apply-templates select="s:stats, s:progress, s:author, s:install, s:actions, s:playground">
-                <xsl:with-param name="exclude" select="$exhibit"/>
-              </xsl:apply-templates>
-              <xsl:apply-templates select="$exhibit" mode="hero-exhibit"/>
+              <div class="actions">
+                <a class="ta-btn ta-btn--primary" href="#choose">Skip to the verdict</a>
+                <a class="ta-btn" href="/compare/">Compare all <xsl:value-of select="count($compared)"/> engines</a>
+              </div>
             </div>
             <div class="hero-vs" aria-hidden="true">
               <div class="hero-vs__logos">
@@ -831,6 +852,9 @@ node protocol/harness.mjs --side=engine \
     <xsl:for-each select="$site/s:analytics">
       <script defer="" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{{&quot;token&quot;: &quot;{@token}&quot;}}"/>
     </xsl:for-each>
+    <xsl:if test="starts-with(@id, 'compare-')">
+      <script type="module" src="/assets/components/compare.mjs?v={$version}"/>
+    </xsl:if>
   </xsl:template>
   <xsl:template name="nav-links">
     <xsl:param name="current" as="element(s:page)"/>
@@ -1908,5 +1932,177 @@ node protocol/harness.mjs --side=engine \
         <xsl:apply-templates select="s:caption/node()"/>
       </figcaption>
     </figure>
+  </xsl:template>
+  <xsl:template match="s:section[@id = 'what' and parent::s:page[starts-with(@id, 'compare-')]]">
+    <xsl:variable name="comp" select="$compared[@id = substring-after(current()/../@id, 'compare-')]"/>
+    <xsl:variable name="accent" select="($comp/@accent, '#2bb673')[1]"/>
+    <section id="what" class="compare-band compare-band--competitor compare-page" aria-labelledby="what-heading" style="--compare-accent: {$accent}">
+      <div class="wrap">
+        <div class="compare-head compare-reveal">
+          <h2 id="what-heading">
+            <xsl:apply-templates select="s:heading/node()"/>
+          </h2>
+          <xsl:if test="s:problem">
+            <p class="compare-thesis">
+              <xsl:apply-templates select="s:problem[1]/node()"/>
+            </p>
+          </xsl:if>
+        </div>
+        <div class="compare-profile">
+          <div class="compare-prose compare-reveal">
+            <xsl:for-each select="s:passage | s:p">
+              <p>
+                <xsl:apply-templates select="node()"/>
+              </p>
+            </xsl:for-each>
+          </div>
+          <xsl:if test="s:claims">
+            <aside class="compare-claims compare-reveal" aria-label="Sourced capabilities">
+              <xsl:for-each select="s:claims/s:claim">
+                <article class="compare-claim">
+                  <h3 class="compare-claim__title">
+                    <xsl:apply-templates select="s:statement/node()"/>
+                  </h3>
+                  <xsl:for-each select="s:p">
+                    <p>
+                      <xsl:apply-templates select="node()"/>
+                    </p>
+                  </xsl:for-each>
+                  <div class="compare-claim__src">Source: <xsl:for-each select="s:source"><xsl:if test="position() > 1"> · </xsl:if><a href="{@href}"><xsl:apply-templates select="node()"/></a></xsl:for-each></div>
+                </article>
+              </xsl:for-each>
+            </aside>
+          </xsl:if>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template match="s:section[@id = 'differences' and parent::s:page[starts-with(@id, 'compare-')]]">
+    <xsl:variable name="comp" select="$compared[@id = substring-after(current()/../@id, 'compare-')]"/>
+    <xsl:variable name="accent" select="($comp/@accent, '#2bb673')[1]"/>
+    <section id="differences" class="compare-band compare-band--sand compare-page" aria-labelledby="differences-heading" style="--compare-accent: {$accent}">
+      <div class="wrap">
+        <div class="compare-head compare-reveal">
+          <h2 id="differences-heading">
+            <xsl:apply-templates select="s:heading/node()"/>
+          </h2>
+          <xsl:if test="s:problem">
+            <p class="compare-thesis">
+              <xsl:apply-templates select="s:problem[1]/node()"/>
+            </p>
+          </xsl:if>
+        </div>
+        <xsl:apply-templates select="s:exhibit"/>
+        <xsl:for-each select="s:table">
+          <div class="compare-matrix compare-reveal">
+            <xsl:apply-templates select="."/>
+          </div>
+        </xsl:for-each>
+        <xsl:if test="s:diptych">
+          <div class="compare-diptychs">
+            <xsl:apply-templates select="s:diptych"/>
+          </div>
+        </xsl:if>
+        <xsl:if test="not(s:diptych) and (s:passage or s:p)">
+          <div class="compare-prose compare-reveal" style="margin-bottom: 2rem;">
+            <xsl:for-each select="s:passage | s:p">
+              <p>
+                <xsl:apply-templates select="node()"/>
+              </p>
+            </xsl:for-each>
+          </div>
+        </xsl:if>
+        <xsl:apply-templates select="s:comparison | s:progress"/>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template match="s:section[@id = 'choose' and parent::s:page[starts-with(@id, 'compare-')]]">
+    <xsl:variable name="comp" select="$compared[@id = substring-after(current()/../@id, 'compare-')]"/>
+    <xsl:variable name="accent" select="($comp/@accent, '#2bb673')[1]"/>
+    <section id="choose" class="compare-band compare-band--ink compare-page" aria-labelledby="choose-heading" style="--compare-accent: {$accent}">
+      <div class="wrap">
+        <div class="compare-head compare-head--ink compare-reveal">
+          <h2 id="choose-heading">
+            <xsl:apply-templates select="s:heading/node()"/>
+          </h2>
+          <xsl:if test="s:problem">
+            <p class="compare-thesis compare-thesis--ink">
+              <xsl:apply-templates select="s:problem[1]/node()"/>
+            </p>
+          </xsl:if>
+        </div>
+        <xsl:apply-templates select="s:verdict"/>
+        <xsl:if test="not(s:verdict)">
+          <xsl:apply-templates select="s:list | s:actions"/>
+        </xsl:if>
+        <nav class="compare-foot" aria-label="Compare navigation">
+          <div class="compare-foot__slot compare-foot__slot--next">
+            <a class="docs-pager__link docs-pager__link--next" href="/compare/">
+              <span class="docs-pager__dir">All comparisons →</span>
+              <span class="docs-pager__title">Compare all <xsl:value-of select="count($compared)"/> engines</span>
+            </a>
+          </div>
+        </nav>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template match="s:exhibit">
+    <div class="compare-lab compare-reveal" id="lab" data-exhibit="{@kind}" data-title="{@title}">
+      <xsl:if test="s:p">
+        <p class="compare-lab__caption" style="padding: 1rem 1.25rem;">
+          <xsl:apply-templates select="s:p/node()"/>
+        </p>
+      </xsl:if>
+    </div>
+  </xsl:template>
+  <xsl:template match="s:diptych">
+    <article class="compare-diptych compare-reveal" data-spotlight="">
+      <div class="compare-diptych__head">
+        <h3>
+          <xsl:apply-templates select="s:heading/node()"/>
+        </h3>
+        <xsl:if test="s:source">
+          <span class="compare-diptych__src">Sources: <xsl:for-each select="s:source"><xsl:if test="position() > 1"> · </xsl:if><a href="{@href}"><xsl:apply-templates select="node()"/></a></xsl:for-each></span>
+        </xsl:if>
+      </div>
+      <div class="compare-diptych__cols">
+        <xsl:for-each select="s:side">
+          <div class="compare-diptych__col {if (@of = 'tinyscript') then 'compare-diptych__col--ts' else ''}">
+            <span class="compare-diptych__who">
+              <xsl:value-of select="@label"/>
+            </span>
+            <xsl:for-each select="s:p">
+              <p>
+                <xsl:apply-templates select="node()"/>
+              </p>
+            </xsl:for-each>
+          </div>
+        </xsl:for-each>
+      </div>
+    </article>
+  </xsl:template>
+  <xsl:template match="s:verdict">
+    <div class="compare-verdict-grid">
+      <xsl:for-each select="s:when">
+        <div class="compare-verdict-card {if (@of = 'tinyscript') then 'compare-verdict-card--ts' else 'compare-verdict-card--comp'} compare-reveal" data-spotlight="" data-tilt="">
+          <h3>
+            <xsl:apply-templates select="s:heading/node()"/>
+          </h3>
+          <ul class="compare-verdict-list">
+            <xsl:for-each select="s:item">
+              <li>
+                <xsl:apply-templates select="node()"/>
+              </li>
+            </xsl:for-each>
+          </ul>
+          <xsl:for-each select="s:action">
+            <div class="compare-verdict-cta">
+              <xsl:variable name="href" select="f:href(.)"/>
+              <a class="compare-btn {if (../@of = 'tinyscript') then 'compare-btn--yellow' else 'compare-btn--ghost'}" href="{$href}"><xsl:apply-templates select="node()"/> →</a>
+            </div>
+          </xsl:for-each>
+        </div>
+      </xsl:for-each>
+    </div>
   </xsl:template>
 </xsl:stylesheet>

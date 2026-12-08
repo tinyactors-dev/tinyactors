@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Competitor research for tinyscript's comparison guides
-  (content/pages/compare-*.xml). Its schema is schema/research.xsd. Facts
-  were gathered from each project's own pages on 2026-12-05; the GitHub
-  figures (licence, latest release, last commit) were read the same day.
--->
-<research xmlns="https://www.tinyactors.dev/ns/research" date="2026-12-05">
-  <purpose>Give a technical writer everything needed to write a neutral comparison of tinyscript with each engine a reader shopping for embedded or sandboxed JavaScript considers: what each excels at, where tinyscript is ahead, where it struggles, and when to choose which.</purpose>
-  <axes>
+<r:research xmlns:r="https://www.tinyactors.dev/ns/research" date="2026-12-08">
+  <purpose xmlns="https://www.tinyactors.dev/ns/research">Give a technical writer everything needed to write a neutral comparison of tinyscript with each engine a reader shopping for embedded or sandboxed JavaScript considers: what each excels at, where tinyscript is ahead, where it struggles, and when to choose which.</purpose>
+  <axes xmlns="https://www.tinyactors.dev/ns/research">
     <axis id="language">
       <name>Language coverage</name>
       <question>Will my JavaScript and TypeScript run unchanged?</question>
@@ -54,7 +48,7 @@
       <measure>The hosts and languages it embeds in: C, a WebAssembly engine, Node.js, a browser, a native binary. More, with less around it, is better.</measure>
     </axis>
   </axes>
-  <subject>
+  <subject xmlns="https://www.tinyactors.dev/ns/research">
     <name>tinyscript</name>
     <sources>
       <source id="header" href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, include/tinyscript.h</source>
@@ -177,7 +171,7 @@
       <fact source="spec">d-distribution specifies five artifacts from the same freestanding C11 engine: WebAssembly, Node-API, Swift, Android/Kotlin and a C source amalgamation.</fact>
     </position>
   </subject>
-  <competitor id="djs" href="https://github.com/earendil-works/djs" kind="wasm-sandboxed-interpreter">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#e07b39" id="djs" href="https://github.com/earendil-works/djs" kind="wasm-sandboxed-interpreter">
     <name>djs</name>
     <logo file="logos/djs.svg" href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/crates/djs-docs/assets/elanor/logos/favicon.svg" alt="djs (Earendil) logo">Official Earendil star emblem from djs-docs (crates/djs-docs/assets/elanor/logos/favicon.svg).</logo>
     <maker>earendil-works, the makers of the pi coding agent</maker>
@@ -300,7 +294,7 @@
     <guidance>Be precise on djs's ES modules and snapshots: full ES modules work in Rust hosts but not in the JS Sandbox (leading host-module imports only), and cross-process snapshots are named records at idle points verified by bytecode hash (not continuation dumps).</guidance>
     <guidance>Released pi packages (1.8.0) still use quickjs-wasi; djs's pi integration is described in its guide, not shipped in pi's packages.</guidance>
   </competitor>
-  <competitor id="psychoscript" href="https://psychoscript.com" kind="interpreter">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#c94f7c" id="psychoscript" href="https://psychoscript.com" kind="interpreter">
     <name>Psychoscript</name>
     <logo file="logos/psychoscript.svg" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/website/site/art/favicon.svg" alt="Psychoscript logo">Official Psychoscript emblem from website/site/art/favicon.svg in anomalyco/psychoscript.</logo>
     <maker>Anomaly, the makers of opencode</maker>
@@ -411,7 +405,7 @@
     <guidance>Do not understate the Rust implementation: it is a published crate with incremental GC, max_heap_bytes, slice_ms, wasm32 and iOS/Android bindings — still without user-facing fuel or interruptible regex.</guidance>
     <guidance>Its test262 numbers count its own filtered manifest (19,802 in README, 19,984 in rust/AGENTS.md post-DataView); never set them beside tinyscript's strict-mode share as one measure.</guidance>
   </competitor>
-  <competitor id="quickjs-wasi" href="https://github.com/vercel-labs/quickjs-wasi" kind="wasm-sandboxed-interpreter">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#d9534f" id="quickjs-wasi" href="https://github.com/vercel-labs/quickjs-wasi" kind="wasm-sandboxed-interpreter">
     <name>quickjs-wasi</name>
     <logo file="logos/quickjs-wasi.jpg" href="https://avatars.githubusercontent.com/u/149480552?v=4" alt="quickjs-ng logo">Official quickjs-ng GitHub organization avatar (quickjs-wasi bundles quickjs-ng and has no standalone logo).</logo>
     <maker>Vercel Labs (mainly Nathan Rajlich)</maker>
@@ -515,7 +509,7 @@
     <guidance>Watch stale lines inside quickjs-wasi's own README: its Makefile and source confirm ~620 KB wasm (not 1.4 MB), ~1.2 MB baseline linear memory from the 1 MiB stack (not 256 KB), 12 imports (not 7), ES module support, maxStackSize, and quickjs-ng's 10,000-tick interrupt counter (not every instruction).</guidance>
     <guidance>It bundles quickjs-ng v0.18.0, not Bellard's QuickJS; cite bench/report.xml (commit e0af6be6) directly when comparing native tinyscript against quickjs-wasi@3.7.1, including the workloads tinyscript loses.</guidance>
   </competitor>
-  <competitor id="isolates" href="https://v8.dev" kind="jit-engine">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#4b8bf5" id="isolates" href="https://v8.dev" kind="jit-engine">
     <name>V8 isolates</name>
     <logo file="logos/isolates.svg" href="https://v8.dev/_img/v8.svg" alt="V8 logo">Official V8 JavaScript engine logo from v8.dev (_img/v8.svg).</logo>
     <maker>Google (V8); used by Cloudflare Workers (workerd) and isolated-vm</maker>
@@ -630,7 +624,7 @@
     <guidance>Quote V8's SECURITY.md accurately: credit the V8 Sandbox (write containment on 64-bit at ~1% overhead) alongside its explicit requirement for an OS-sandboxed process and its non-protection against Spectre reads.</guidance>
     <guidance>Keep Cloudflare's 2018 (~3 MB, 5 ms) and 2025–2026 updates (V8 Sandbox + MPK, 12 bit/s Spectre audit, "a few megabytes" Dynamic Workers) dated clearly, and do not cite Deno Deploy as a live isolate-only cloud (it moved to Linux microVMs and sunsets in April 2027).</guidance>
   </competitor>
-  <competitor id="scriptc" href="https://github.com/vercel-labs/scriptc" kind="aot-compiler">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#3b9b90" id="scriptc" href="https://github.com/vercel-labs/scriptc" kind="aot-compiler">
     <name>scriptc</name>
     <logo file="logos/scriptc.svg" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/src/app/og/labs-logo.svg" alt="Vercel Labs (scriptc) logo">Official Vercel Labs logo used in the scriptc.dev header and social cards (docs/src/app/og/labs-logo.svg).</logo>
     <maker>Vercel Labs</maker>
@@ -735,7 +729,7 @@
     <guidance>scriptc is not a sandbox competitor; frame it as the other half of ahead-of-time TypeScript compilation, built for trusted programs you ship.</guidance>
     <guidance>Do not repeat removed v0.2 facts: --dynamic quickjs-ng was removed in v0.3.0 (replaced by the native dynamic tier and lazy libnode Node islands), and the ~320 KB / ~4 ms claims were removed from scriptc.dev.</guidance>
   </competitor>
-  <competitor id="duktape" href="https://duktape.org" kind="interpreter">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#8e6cd1" id="duktape" href="https://duktape.org" kind="interpreter">
     <name>Duktape</name>
     <logo file="logos/duktape.png" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/website/logo/duktape-logo-600x400.png" alt="Duktape logo">Official Duktape logo PNG from svaarala/duktape (website/logo/duktape-logo-600x400.png).</logo>
     <maker>Sami Vaarala</maker>
@@ -833,7 +827,7 @@
     <guidance>Its last release (2.7.0) is from 2022; state that neutrally as context, not as criticism.</guidance>
     <guidance>Separate minimum single-engine MCU footprint (where Duktape wins at 1.5 to 78 kB RAM / 96 to 187 kB flash) from multi-session server density with isolation and hibernation (where tinyscript wins at 811 to 1,740 B resident and 0 B hibernated).</guidance>
   </competitor>
-  <competitor id="assemblyscript" href="https://www.assemblyscript.org" kind="language">
+  <competitor xmlns="https://www.tinyactors.dev/ns/research" accent="#007acc" id="assemblyscript" href="https://www.assemblyscript.org" kind="language">
     <name>AssemblyScript</name>
     <logo file="logos/assemblyscript.svg" href="https://github.com/AssemblyScript/website/blob/0ba60362c5498eddfc4b1204395778415168be2e/src/.vuepress/public/images/icon.svg" alt="AssemblyScript logo">Official AssemblyScript icon SVG from AssemblyScript/website (src/.vuepress/public/images/icon.svg).</logo>
     <maker>The AssemblyScript project</maker>
@@ -933,4 +927,110 @@
     <guidance>Do not present AssemblyScript as a broken JavaScript engine; it explicitly rejects an interpreter mode and waits for WebAssembly proposals to stay a thin layer over WebAssembly.</guidance>
     <guidance>Keep its runtime details accurate: incremental is ITCMS (Incremental Tri-Color Mark &amp; Sweep) with a 32 KiB shadow stack, minimal is manual TCMS, and stub is a bump allocator — not reference counting.</guidance>
   </competitor>
-</research>
+  <r:competitor accent="#2bb673" id="hermes" href="https://github.com/facebook/hermes" kind="interpreter">
+    <r:name>Hermes</r:name>
+    <r:logo file="logos/hermes.svg" href="https://github.com/facebook/hermes/blob/static_h/doc/img/logo.svg" alt="Hermes logo">Official Hermes full-color winged H logo SVG from facebook/hermes (doc/img/logo.svg).</r:logo>
+    <r:maker>Meta</r:maker>
+    <r:licence>MIT</r:licence>
+    <r:maturity>Default engine in React Native on Android and iOS since 2021. Active development lives on the static_h branch, released as Hermes V1 with date-and-bytecode versioning (such as 260318099.0.0); the legacy 0.x line on main is in maintenance.</r:maturity>
+    <r:summary>A C++17 JavaScript engine built by Meta for fast mobile app start-up and low memory use in React Native. It compiles JavaScript ahead of time to memory-mappable register bytecode, runs a concurrent generational garbage collector (Hades), and in Hermes V1 adds an optional baseline JIT, TypeScript stripping and shermes ahead-of-time compilation to native code.</r:summary>
+    <r:sources>
+      <r:source id="readme" href="https://github.com/facebook/hermes/blob/static_h/README.md">Hermes, README (static_h)</r:source>
+      <r:source id="design" href="https://github.com/facebook/hermes/blob/main/doc/Design.md">Hermes, doc/Design.md</r:source>
+      <r:source id="features" href="https://github.com/facebook/hermes/blob/static_h/doc/Features.md">Hermes, doc/Features.md (static_h)</r:source>
+      <r:source id="hades" href="https://github.com/facebook/hermes/blob/main/doc/Hades.md">Hermes, doc/Hades.md</r:source>
+      <r:source id="gengc" href="https://github.com/facebook/hermes/blob/main/doc/GenGC.md">Hermes, doc/GenGC.md</r:source>
+      <r:source id="branches" href="https://github.com/facebook/hermes/blob/static_h/doc/Branches.md">Hermes, doc/Branches.md</r:source>
+      <r:source id="api" href="https://github.com/facebook/hermes/blob/main/API/hermes/hermes.h">Hermes, API/hermes/hermes.h</r:source>
+      <r:source id="apicpp" href="https://github.com/facebook/hermes/blob/main/API/hermes/hermes.cpp">Hermes, API/hermes/hermes.cpp</r:source>
+      <r:source id="sandbox" href="https://github.com/facebook/hermes/blob/static_h/API/hermes_sandbox/HermesSandboxRuntime.h">Hermes, API/hermes_sandbox/HermesSandboxRuntime.h</r:source>
+      <r:source id="profilers" href="https://github.com/facebook/hermes/blob/main/doc/MemoryProfilers.md">Hermes, doc/MemoryProfilers.md</r:source>
+      <r:source id="blog" href="https://github.com/facebook/hermes/blob/static_h/doc/blog/2026-06-05-new-hermes-stable-release.md">Hermes, 2026-06-05 stable release notes</r:source>
+    </r:sources>
+    <r:goals>
+      <r:goal id="mobile-startup" source="readme">
+        <r:name>Fast mobile start-up via ahead-of-time bytecode</r:name>
+        <r:text>Move parsing and whole-program optimization to build time so mobile apps memory-map compact .hbc bytecode and execute immediately at launch.</r:text>
+      </r:goal>
+      <r:goal id="low-pause-gc" source="hades">
+        <r:name>Low-pause garbage collection for interactive mobile UIs</r:name>
+        <r:text>Run old-generation marking and sweeping concurrently on a background thread (Hades) to avoid long UI frame drops in large React Native apps.</r:text>
+      </r:goal>
+      <r:goal id="native-and-jit" source="readme">
+        <r:name>Optional baseline JIT and native ahead-of-time compilation</r:name>
+        <r:text>Mix bytecode, an optional baseline JIT for hot functions and shermes native compilation inside one runtime, with sound static typing for Flow and TypeScript under active development.</r:text>
+      </r:goal>
+      <r:goal id="jsi-and-napi" source="readme">
+        <r:name>C++ JSI embedding and Node-API compatibility</r:name>
+        <r:text>Embed cleanly in React Native and C++17 applications via JSI, support unmodified Node-API addons, and compile to WebAssembly via Emscripten.</r:text>
+      </r:goal>
+      <r:goal id="no-local-eval-or-intl" kind="non-goal" source="features">
+        <r:name>Direct eval, Symbol.species and bundled ICU</r:name>
+        <r:text>Local eval(), Symbol.species and a bundled ICU Intl implementation are intentionally excluded or disabled by default to preserve AOT optimization and mobile binary size.</r:text>
+      </r:goal>
+    </r:goals>
+    <r:tradeoffs>
+      <r:tradeoff id="aot-hbc-mmap" goals="mobile-startup no-local-eval-or-intl" axes="startup language speed" source="features">
+        <r:name>Whole-program AOT bytecode with deliberate ES deviations</r:name>
+        <r:choice>Compile whole bundles ahead of time into memory-mapped .hbc register bytecode, omitting local eval(), Symbol.species, a runtime ES module loader and default TDZ/block-scoping checks.</r:choice>
+        <r:gains>Instant cold launch from mmap without runtime parsing, compact bytecode and strong whole-program optimization.</r:gains>
+        <r:gives-up>Strict ECMAScript conformance out of the box (for-let closure capture and TDZ require flags, ES modules, Temporal and Intl are absent by default, and Function.prototype.toString returns a bytecode placeholder).</r:gives-up>
+      </r:tradeoff>
+      <r:tradeoff id="hades-4mb-segments" goals="low-pause-gc mobile-startup" axes="density speed" source="gengc">
+        <r:name>Concurrent generational GC over 4 MiB aligned heap segments</r:name>
+        <r:choice>Allocate the JS heap in fixed 4 MiB mmap/VirtualAlloc segments (configurable at build time) collected by Hades with a background GC thread.</r:choice>
+        <r:gains>Low pause times and aggressive OS memory return for one large, long-lived mobile application heap.</r:gains>
+        <r:gives-up>Per-runtime overhead sized for an app rather than hundreds of thousands of isolated ~1 KB multi-tenant sessions, and no session hibernation.</r:gives-up>
+      </r:tradeoff>
+      <r:tradeoff id="jsi-and-sandbox-split" goals="jsi-and-napi native-and-jit" axes="isolation bounding hosts" source="api">
+        <r:name>C++17 JSI embedding with opt-in hardening and wall-clock timeouts</r:name>
+        <r:choice>Expose a C++17 JSI runtime tuned for trusted app bundles, offering hardenedHermesRuntimeConfig() (which disables eval and Proxy), a separate HermesSandboxRuntime build and wall-clock watchTimeLimit().</r:choice>
+        <r:gains>Tight native integration with React Native, C++ hosts and Node-API addons, plus optional JIT and shermes native code.</r:gains>
+        <r:gives-up>No single-architecture zero-I/O message sandbox by default, and wall-clock termination instead of deterministic resumable fuel.</r:gives-up>
+      </r:tradeoff>
+    </r:tradeoffs>
+    <r:excels>Fast mobile app start-up from memory-mapped AOT bytecode, concurrent low-pause GC (Hades), deep React Native and C++17 JSI integration, optional baseline JIT and shermes native compilation.</r:excels>
+    <r:assessment axis="language" verdict="tinyscript">
+      <r:fact source="features">Hermes V1 supports ES2015 through ES2025 language and many library features plus --transform-ts type stripping, but intentionally excludes local eval(), Symbol.species, a runtime ES module loader, Temporal, using/Symbol.dispose, SharedArrayBuffer/Atomics and default Intl (HERMES_ENABLE_INTL is OFF).</r:fact>
+      <r:fact source="features">TDZ checks (-Xenable-tdz), per-iteration let/const block scoping (-Xes6-block-scoping) and async generators (-Xasync-generators) are off by default; Function.prototype.toString() returns "[bytecode]" without a source directive.</r:fact>
+      <r:text>Hermes covers what React Native bundles need, trading away ES modules, Intl, Temporal and several strict ES semantics for AOT size and speed; tinyscript passes full in-scope strict test262 with ES modules, Temporal, host-pluggable Intl and using enabled by default.</r:text>
+    </r:assessment>
+    <r:assessment axis="speed" verdict="competitor">
+      <r:fact source="readme">Hermes V1 combines whole-program AOT register bytecode with an optional baseline JIT and shermes ahead-of-time compilation to native machine code (with sound static typing in development).</r:fact>
+      <r:text>With an optional baseline JIT and shermes native AOT compilation, Hermes has higher peak throughput on long-running application code than tinyscript's zero-JIT C11 interpreter.</r:text>
+    </r:assessment>
+    <r:assessment axis="isolation" verdict="tinyscript">
+      <r:fact source="apicpp">hardenedHermesRuntimeConfig() tries to make a runtime safer for untrusted JS by disabling eval and ES6 Proxy and randomizing memory layout.</r:fact>
+      <r:fact source="sandbox">HermesSandboxRuntime is a separate sandboxed build imposing safety checks that prevent VM bugs from being exploited, though they may still abort the runtime.</r:fact>
+      <r:text>Default Hermes assumes a trusted app bundle, and hardening trades away eval and Proxy or requires a separate sandboxed build; tinyscript isolates sessions in caller-owned buffers behind explicit CBOR host messages without disabling language features.</r:text>
+    </r:assessment>
+    <r:assessment axis="density" verdict="tinyscript">
+      <r:fact source="gengc">Hermes allocates its JS heap in 4 MiB aligned segments via mmap or VirtualAlloc (configurable via -DHERMESVM_HEAP_SEGMENT_SIZE_KB), with young generation occupying a segment and Hades running a background GC thread.</r:fact>
+      <r:text>Hermes is engineered for one large mobile app runtime with low GC pauses, not tens of thousands of isolated ~1 KB sessions per process; tinyscript shares one prepared image at ~1 KB resident per live session and 0 B hibernated.</r:text>
+    </r:assessment>
+    <r:assessment axis="startup" verdict="competitor">
+      <r:fact source="readme">Apps ship precompiled .hbc bytecode that Hermes memory-maps and executes immediately at launch without runtime parsing or compilation.</r:fact>
+      <r:text>Instant cold start from memory-mapped AOT bytecode is Hermes's core design goal and is proven at scale in React Native; tinyscript also compiles ahead of time, but has no standalone cold-start benchmark against Hermes.</r:text>
+    </r:assessment>
+    <r:assessment axis="determinism" verdict="tinyscript">
+      <r:fact source="readme">Hermes embeds via C++ JSI and Node-API with standard OS-backed Date and Math.random(), leaving host I/O to the embedder or React Native bridge.</r:fact>
+      <r:text>Hermes omits ambient filesystem and network APIs, but still uses OS time and PRNG by default; tinyscript routes clock, randomness and every external effect through deterministic CBOR host messages.</r:text>
+    </r:assessment>
+    <r:assessment axis="bounding" verdict="tinyscript">
+      <r:fact source="apicpp">HermesRuntime exposes watchTimeLimit(timeoutInMs) and asyncTriggerTimeout() via TimeLimitMonitor to terminate execution with an asynchronous timeout error.</r:fact>
+      <r:text>Hermes bounds calls by wall-clock timeout and aborts them; tinyscript meters exact deterministic fuel (including built-ins) and pauses and resumes calls cleanly.</r:text>
+    </r:assessment>
+    <r:assessment axis="snapshots" verdict="tinyscript">
+      <r:fact source="profilers">createSnapshotToFile and createSnapshotToStream export Chrome DevTools .heapsnapshot JSON graphs for memory profiling, not restorable execution snapshots.</r:fact>
+      <r:text>Hermes heap snapshots are diagnostic profiles rather than session persistence; tinyscript hibernates idle sessions to upgrade-safe CBOR values and suspends generators and async functions via frame saves.</r:text>
+    </r:assessment>
+    <r:assessment axis="hosts" verdict="competitor">
+      <r:fact source="readme">Hermes runs on Android, iOS, macOS, Linux and Windows via C++17 JSI, runs unmodified Node-API native addons and compiles to WebAssembly via Emscripten.</r:fact>
+      <r:text>Hermes is production-proven across mobile and desktop platforms with JSI and Node-API support; tinyscript offers a smaller freestanding C11 core and standalone WebAssembly output, with a younger packaging ecosystem.</r:text>
+    </r:assessment>
+    <r:use-when choose="competitor">Use Hermes when you build a React Native or C++17 mobile/desktop app whose JS bundle you trust and want instant memory-mapped start-up, low-pause concurrent GC and optional JIT or shermes native compilation.</r:use-when>
+    <r:use-when choose="tinyscript">Use tinyscript when you embed untrusted modern JS or TypeScript across thousands of isolated sessions in one process (~1 KB resident, 0 B hibernated), need exact resumable fuel and deterministic CBOR effects, or want ES modules, Temporal and Intl without bundling ICU.</r:use-when>
+    <r:guidance>Cover Hermes V1 (static_h branch, date-and-bytecode releases like 260318099.0.0) rather than the legacy 0.x main branch; note clearly that Static Hermes is not a separate engine but Hermes V1's development line.</r:guidance>
+    <r:guidance>Credit Hermes's genuine strengths — memory-mapped AOT startup, Hades concurrent GC, optional baseline JIT, shermes native AOT and React Native maturity — before contrasting its 4 MiB segment app-heap model and default ES deviations against tinyscript's multi-session sandbox.</r:guidance>
+  </r:competitor>
+</r:research>

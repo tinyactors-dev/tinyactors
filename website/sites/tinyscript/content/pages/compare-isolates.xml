@@ -1,8 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-isolates" path="/compare/isolates/">
   <title>tinyscript and V8 isolates · Compare</title>
   <description>How tinyscript compares with V8 isolates (Cloudflare Workers, workerd, isolated-vm): JIT speed, V8 Sandbox and OS isolation, megabytes vs kilobytes per session, bounding and snapshots.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
-
   <hero>
     <headline>tinyscript and V8 isolates</headline>
     <lede>V8 isolates run the full JavaScript and WebAssembly standards at four-tier JIT speed, powering Cloudflare Workers at global scale. tinyscript compiles JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, with a separate WebAssembly backend, for hundreds of thousands of tiny, resumable sessions. One optimizes for peak JIT throughput; the other for density and control.</lede>
@@ -11,7 +11,6 @@
       <action to="compare">Compare every engine</action>
     </actions>
   </hero>
-
   <section id="what">
     <heading>What V8 isolates do well</heading>
     <problem>Most JavaScript in production was written for V8 and expects full ECMAScript, Intl and WebAssembly at full JIT speed.</problem>
@@ -30,23 +29,51 @@
       </claim>
     </claims>
   </section>
-
-  <section id="differences">
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Putting untrusted tenant code inside a multi-tier JIT engine demands an OS sandbox, megabytes per tenant and timers that kill runaway work.</problem>
+    <exhibit kind="isolates-coldstart" title="V8 isolates &amp; JIT tiers vs zero-JIT ~1 KiB realms"/>
     <passage>The first split is the security boundary. Bare V8 has no ambient OS I/O, yet V8's security policy states untrusted code must always run inside an OS-sandboxed process. An isolate is not a process boundary, roughly half of exploited V8 bugs hit its JIT compilers, and the V8 Sandbox does not stop Spectre reads.</passage>
     <passage>Cloudflare's open-source workerd warns it is not a hardened sandbox on its own. Running multi-tenant isolates safely takes seccomp, namespaces, frozen timers, dynamic process isolation and rotating Intel MPK keys. Even so, Cloudflare's 2024–2025 audit leaked 12 bit/s across isolates before its 2025 hardening, and Deno Deploy moved from isolate pools to Linux microVMs.</passage>
     <passage>tinyscript drops the JIT compiler and RWX code pages completely: it runs in caller-owned C11 memory buffers and reaches the host only through explicit packet buffers. Any in-process C engine running hostile tenants beside secrets still faces Spectre and memory-safety risks without an outer OS sandbox, and tinyscript has no external audit yet.</passage>
     <passage>The second split is density. Cloudflare reported ~3 MB per empty Worker isolate in 2018 and "a few megabytes" in March 2026, while isolated-vm defaults to 128 MB (8 MB minimum). Each V8 Sandbox also reserves 8 GiB to 1 TiB of virtual address space, constraining how many isolate groups pack into one 64-bit process. tinyscript shares one compiled module and intrinsic heap at 811 to 1,740 bytes resident per session (10,000 sessions) and zero bytes when hibernated.</passage>
     <passage>Bounding and snapshots diverge sharply too. V8 terminates runaway calls asynchronously with TerminateExecution (and OOM can crash the host process), while startup snapshots carry compiled machine code and are strictly trusted inputs. tinyscript pauses on exact fuel to continue later, hibernates idle sessions as upgrade-safe pure CBOR values, and suspends in-flight generators or async functions with image-tied frame saves.</passage>
     <table>
-      <head><cell>Dimension</cell><cell>V8 isolates</cell><cell>tinyscript</cell></head>
-      <row><cell>Language and speed</cell><cell>Full ES + WASM, 4-tier JIT</cell><cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262; interpreter</cell></row>
-      <row><cell>Boundary</cell><cell>Needs OS sandbox; JIT surface</cell><cell>No JIT; C11 buffers (unaudited)</cell></row>
-      <row><cell>Memory per unit</cell><cell>Few MB (8–128 MB isolated-vm)</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
-      <row><cell>Bounding a call</cell><cell>Async timer kills execution</cell><cell>Exact fuel; pauses and resumes</cell></row>
-      <row><cell>Snapshots</cell><cell>Trusted boot snapshots only</cell><cell>Pure values idle; frame saves</cell></row>
-      <row><cell>Embedding</cell><cell>~600k LoC C++; isolated-vm maint.</cell><cell>Zero-allocator C11 library</cell></row>
+      <head>
+        <cell>Dimension</cell>
+        <cell>V8 isolates</cell>
+        <cell>tinyscript</cell>
+      </head>
+      <row>
+        <cell>Language and speed</cell>
+        <cell>Full ES + WASM, 4-tier JIT</cell>
+        <cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262; interpreter</cell>
+      </row>
+      <row>
+        <cell>Boundary</cell>
+        <cell>Needs OS sandbox; JIT surface</cell>
+        <cell>No JIT; C11 buffers (unaudited)</cell>
+      </row>
+      <row>
+        <cell>Memory per unit</cell>
+        <cell>Few MB (8–128 MB isolated-vm)</cell>
+        <cell>811 to 1,740 B; 0 B hibernated</cell>
+      </row>
+      <row>
+        <cell>Bounding a call</cell>
+        <cell>Async timer kills execution</cell>
+        <cell>Exact fuel; pauses and resumes</cell>
+      </row>
+      <row>
+        <cell>Snapshots</cell>
+        <cell>Trusted boot snapshots only</cell>
+        <cell>Pure values idle; frame saves</cell>
+      </row>
+      <row>
+        <cell>Embedding</cell>
+        <cell>~600k LoC C++; isolated-vm maint.</cell>
+        <cell>Zero-allocator C11 library</cell>
+      </row>
     </table>
     <claims>
       <claim>
@@ -79,17 +106,20 @@
       <caption>How far tinyscript has come on strict-mode test262 during its compiler rebuild, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
     </progress>
   </section>
-
-  <section id="choose">
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
     <heading>Which one to choose</heading>
     <problem>Choose between peak JIT throughput inside a hardened multi-process stack and ultra-dense, resumable sessions inside one process.</problem>
-    <list>
-      <item><term>Use V8 isolates when</term><text>you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers), and killing a runaway call is acceptable.</text></item>
-      <item><term>Use tinyscript when</term><text>you host hundreds of thousands of long-lived sessions in one process (~1 KB resident vs megabytes per isolate), want zero-allocator C11 embedding without a JIT engine, and need exact resumable fuel and value-only hibernation (once the rebuild reaches your coverage bar).</text></item>
-    </list>
-    <actions>
-      <action href="https://v8.dev">Visit V8</action>
-      <action to="compare">Compare every engine</action>
-    </actions>
+    <verdict>
+      <when of="competitor">
+        <heading>Use V8 isolates when…</heading>
+        <item>you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers), and killing a runaway call is acceptable.</item>
+        <action href="https://v8.dev">Visit V8 isolates</action>
+      </when>
+      <when of="tinyscript">
+        <heading>Use tinyscript when…</heading>
+        <item>you host hundreds of thousands of long-lived sessions in one process (~1 KB resident vs megabytes per isolate), want zero-allocator C11 embedding without a JIT engine, and need exact resumable fuel and value-only hibernation (once the rebuild reaches your coverage bar).</item>
+        <action to="playground">Try in Playground</action>
+      </when>
+    </verdict>
   </section>
 </page>

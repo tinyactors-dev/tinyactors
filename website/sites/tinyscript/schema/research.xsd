@@ -9,20 +9,16 @@
   what the competitor excels at and what it optimizes for as plainly as
   where tinyscript does. mise run validate checks it.
 -->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns="https://www.tinyactors.dev/ns/research"
-           targetNamespace="https://www.tinyactors.dev/ns/research"
-           elementFormDefault="qualified"
-           xpathDefaultNamespace="##targetNamespace"
-           version="1.1">
-
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/research" targetNamespace="https://www.tinyactors.dev/ns/research" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
   <xs:element name="research">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One report: whom it compares (`subject`), when it was researched
       (`date`), the axes, tinyscript's own position on each, and the
       competitors. Every competitor assesses every axis exactly once, and
       every axis is assessed by tinyscript.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="purpose" type="prose"/>
@@ -41,16 +37,17 @@
       <xs:assert test="(: every tradeoff's axes name declared axes :) every $t in .//tradeoff, $a in tokenize(normalize-space(string($t/@axes)), ' ') satisfies $a = axes/axis/@id"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="axes">
     <xs:complexType>
       <xs:sequence>
         <xs:element name="axis" maxOccurs="unbounded">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             One dimension of the comparison: its `name`, the reader's
             question it answers (`question`), and how to judge it
             (`measure`): what counts as better, in units where there are any.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:sequence>
               <xs:element name="name" type="text"/>
@@ -63,14 +60,15 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="subject">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       tinyscript: its sources, its goals and non-goals, the architectural
       tradeoffs it makes, and its position on each axis, as designed
       (`design`) and as today's build measures (`today`), so a comparison
       can write the design with confidence and show the progress honestly.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="text"/>
@@ -90,9 +88,9 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="competitor">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One engine compared. `id` is the comparison page's suffix
       (compare-ID); `kind` what it is. Its `summary` says what it is in its
       own project's terms; `goals` what it optimizes for and rules out;
@@ -103,16 +101,19 @@
       mind (a claim easy to overstate, a source that is old). `status`
       "unrelated" marks a project researched and found not to be a
       JavaScript engine: it gets no page.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="text"/>
         <xs:element name="logo" minOccurs="0">
-          <xs:annotation><xs:documentation>
+          <xs:annotation>
+            <xs:documentation>
             The competitor's official logo stored under `research/logos/`
             (`file`, relative to `research/`), its upstream `href` and
             accessible `alt` label, with a short provenance note as text.
-          </xs:documentation></xs:annotation>
+          </xs:documentation>
+          </xs:annotation>
           <xs:complexType>
             <xs:simpleContent>
               <xs:extension base="text">
@@ -158,6 +159,18 @@
       </xs:sequence>
       <xs:attribute name="id" type="xs:NCName" use="required"/>
       <xs:attribute name="href" type="https" use="required"/>
+      <xs:attribute name="accent">
+        <xs:annotation>
+          <xs:documentation>
+          Hex brand color used to tint the competitor's comparison page hero shader and accents.
+        </xs:documentation>
+        </xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:pattern value="#[0-9a-fA-F]{6}"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
       <xs:attribute name="kind" use="required">
         <xs:simpleType>
           <xs:restriction base="xs:token">
@@ -183,13 +196,14 @@
       <xs:assert test="(: an unrelated project has no goals, tradeoffs or assessments :) not(@status = 'unrelated') or (empty(goals) and empty(tradeoffs) and empty(assessment))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="goals">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       What an engine is built to achieve (`kind="goal"`) and what it
       explicitly rules out (`kind="non-goal"`). Each entry has a scoped `id`
       that tradeoffs reference and stands on a declared `source`.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="goal" maxOccurs="unbounded">
@@ -216,15 +230,16 @@
       <xs:assert test="(: goal ids are unique within an engine :) count(goal/@id) = count(distinct-values(goal/@id))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="tradeoffs">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The consequential architectural bets an engine makes to reach its
       goals: a short `name`, the mechanism chosen (`choice`), what it buys
       (`gains`) and what it gives up (`gives-up`). Each tradeoff links to
       the engine's `goals` it serves or enforces, the comparison `axes` it
       couples, and the declared `source` that documents it.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element name="tradeoff" maxOccurs="unbounded">
@@ -246,14 +261,15 @@
       <xs:assert test="(: tradeoff ids are unique within an engine :) count(tradeoff/@id) = count(distinct-values(tradeoff/@id))"/>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="assessment">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       The competitor on one axis: its facts, each with its source, then the
       verdict against tinyscript's design (`verdict`): "competitor" when it
       is ahead, "tinyscript" when tinyscript is, "even", or "unknown" when
       the sources do not settle it. The text says why, fairly.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:sequence>
         <xs:element ref="fact" minOccurs="0" maxOccurs="unbounded"/>
@@ -272,7 +288,6 @@
       </xs:attribute>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="sources">
     <xs:complexType>
       <xs:sequence>
@@ -290,13 +305,14 @@
       </xs:sequence>
     </xs:complexType>
   </xs:element>
-
   <xs:element name="fact">
-    <xs:annotation><xs:documentation>
+    <xs:annotation>
+      <xs:documentation>
       One claim, as its source states it (`source`, an id of the
       competitor's sources). `verified` "false" marks what the research
       inferred or could not confirm: a writer never states it as fact.
-    </xs:documentation></xs:annotation>
+    </xs:documentation>
+    </xs:annotation>
     <xs:complexType>
       <xs:simpleContent>
         <xs:extension base="prose">
@@ -306,7 +322,6 @@
       </xs:simpleContent>
     </xs:complexType>
   </xs:element>
-
   <xs:simpleType name="id-list">
     <xs:restriction>
       <xs:simpleType>
@@ -316,12 +331,19 @@
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="text">
-    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="\S(.*\S)?"/>
+    </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="prose">
-    <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:pattern value="[\s\S]*\S[\s\S]*"/>
+    </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="https">
-    <xs:restriction base="xs:anyURI"><xs:pattern value="https://\S+"/></xs:restriction>
+    <xs:restriction base="xs:anyURI">
+      <xs:pattern value="https://\S+"/>
+    </xs:restriction>
   </xs:simpleType>
 </xs:schema>

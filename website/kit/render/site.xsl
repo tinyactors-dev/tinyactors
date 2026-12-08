@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   The site, from its content (content/site.xml and the pages it lists) to
   HTML in the design system (style/site.css over the design system's
   styles.css). Run on content/site.xml with a result directory:
@@ -17,8 +16,7 @@
 
   Everything about how a page looks is here and in style/; nothing about it
   is in the content.
--->
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
   <xsl:include href="markdown.xsl"/>
   <xsl:include href="search.xsl"/>
   <xsl:output method="html" html-version="5" indent="no"/>
@@ -2457,7 +2455,7 @@
     <xsl:sequence select="$site/s:nav/s:group[@label = ('Docs', 'Guides', 'CLI', 'Reference', 'Compare')]"/>
   </xsl:function>
   <xsl:function name="f:docs-page-ids" as="xs:string*">
-    <xsl:sequence select="distinct-values(f:docs-nav-groups()//s:link/@to ! string())"/>
+    <xsl:sequence select="distinct-values(f:docs-nav-groups()[not(@label = 'Compare')]//s:link/@to ! string())"/>
   </xsl:function>
   <xsl:function name="f:is-docs-page" as="xs:boolean">
     <xsl:param name="page" as="element(s:page)"/>

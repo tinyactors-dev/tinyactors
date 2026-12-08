@@ -1,8 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="compare-assemblyscript" path="/compare/assemblyscript/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-assemblyscript" path="/compare/assemblyscript/">
   <title>tinyscript and AssemblyScript · Compare</title>
   <description>How tinyscript compares with AssemblyScript, a strict TypeScript variant compiled to WebAssembly: goals, no-interpreter tradeoff, linear-memory GC, language limits and bounds.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
-
   <hero>
     <headline>tinyscript and AssemblyScript</headline>
     <lede>AssemblyScript compiles a strict, TypeScript-like language straight to WebAssembly through Binaryen, with concrete numeric types and no JavaScript interpreter. tinyscript compiles real JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, plus a separate WebAssembly backend. Both emit standard WebAssembly — for very different code.</lede>
@@ -11,7 +11,6 @@
       <action to="compare">Compare every engine</action>
     </actions>
   </hero>
-
   <section id="what">
     <heading>What AssemblyScript does well</heading>
     <problem>Writing WebAssembly kernels in Rust or C++ is a steep jump for teams who already read TypeScript every day.</problem>
@@ -33,25 +32,60 @@
       </claim>
     </claims>
   </section>
-
-  <section id="differences">
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
     <heading>A WebAssembly language vs a JavaScript engine</heading>
     <problem>Refusing to embed a JavaScript interpreter keeps binaries tiny, yet rules out nearly every dynamic JavaScript program people already write.</problem>
+    <exhibit kind="as-compile" title="Static TS-subset AOT vs full dynamic JS/TS runtime"/>
     <passage>The core split is an explicit non-goal. AssemblyScript's FAQ states that supporting full TypeScript's dynamic JavaScript semantics would require an interpreter mode, which it rejects by design. It calls itself part a subset, part a superset — a separate language.</passage>
     <passage>tinyscript targets strict JavaScript as written — dynamic objects, closures, generators, try/catch and Promises — using TypeScript annotations purely as optimization hints. Today it passes <metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262, and unmodified npm packages are its release gate. With <code>--target wasm</code>, real JS and TS programs compile ahead of time into one standalone <code>.wasm</code> module matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
-    
     <passage>The runtime tradeoffs split cleanly as well. AssemblyScript's FAQ notes it is not always faster than JavaScript on managed-object-heavy code (paying linear-memory GC and a 32 KiB shadow stack) or frequent JS-to-WASM string copies. It caps linear memory at compile time (--maximumMemory), leaves CPU bounding, multi-instance density and future async stack switching to the host engine, and explicitly objects to WASI.</passage>
     <passage>tinyscript ships the execution environment inside one freestanding C11 library: exact resumable fuel and 811 to 1,740 bytes resident per session at 10,000 sessions. Idle sessions hibernate as pure values at zero engine bytes, while suspended generators and async functions use image-tied frame saves.</passage>
     <table>
-      <head><cell>Dimension</cell><cell>AssemblyScript</cell><cell>tinyscript</cell></head>
-      <row><cell>What it is</cell><cell>Typed WASM language</cell><cell>JS/TS compiler + C11 VM</cell></row>
-      <row><cell>Language</cell><cell>No JS/npm compat</cell><cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262</cell></row>
-      <row><cell>Closures/async</cell><cell>No closures or Promises</cell><cell>Closures, async, gen.</cell></row>
-      <row><cell>Exceptions</cell><cell>No try/catch (aborts)</cell><cell>try/catch/finally</cell></row>
-      <row><cell>Speed</cell><cell>Direct WASM/SIMD</cell><cell>C11 VM or AOT .wasm</cell></row>
-      <row><cell>Bounding</cell><cell>Memory cap; host CPU</cell><cell>Exact resumable fuel</cell></row>
-      <row><cell>Snapshots</cell><cell>None (needs stacks)</cell><cell>Pure values; frame saves</cell></row>
-      <row><cell>Hosts today</cell><cell>Any WASM (no WASI)</cell><cell>C11, Node.js, Wasmtime</cell></row>
+      <head>
+        <cell>Dimension</cell>
+        <cell>AssemblyScript</cell>
+        <cell>tinyscript</cell>
+      </head>
+      <row>
+        <cell>What it is</cell>
+        <cell>Typed WASM language</cell>
+        <cell>JS/TS compiler + C11 VM</cell>
+      </row>
+      <row>
+        <cell>Language</cell>
+        <cell>No JS/npm compat</cell>
+        <cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262</cell>
+      </row>
+      <row>
+        <cell>Closures/async</cell>
+        <cell>No closures or Promises</cell>
+        <cell>Closures, async, gen.</cell>
+      </row>
+      <row>
+        <cell>Exceptions</cell>
+        <cell>No try/catch (aborts)</cell>
+        <cell>try/catch/finally</cell>
+      </row>
+      <row>
+        <cell>Speed</cell>
+        <cell>Direct WASM/SIMD</cell>
+        <cell>C11 VM or AOT .wasm</cell>
+      </row>
+      <row>
+        <cell>Bounding</cell>
+        <cell>Memory cap; host CPU</cell>
+        <cell>Exact resumable fuel</cell>
+      </row>
+      <row>
+        <cell>Snapshots</cell>
+        <cell>None (needs stacks)</cell>
+        <cell>Pure values; frame saves</cell>
+      </row>
+      <row>
+        <cell>Hosts today</cell>
+        <cell>Any WASM (no WASI)</cell>
+        <cell>C11, Node.js, Wasmtime</cell>
+      </row>
     </table>
     <claims>
       <claim>
@@ -74,17 +108,20 @@
     </claims>
     <passage>AssemblyScript wins peak throughput on numeric and SIMD kernels and runs in any WebAssembly host today, while tinyscript ships a C11 library mid-rebuild. Their overlap is smaller than the TypeScript syntax makes it look: one compiles new numeric code for WebAssembly, the other hosts real JavaScript.</passage>
   </section>
-
-  <section id="choose">
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
     <heading>Which one to choose</heading>
     <problem>The choice is rarely about tuning: it is whether you are writing new typed WebAssembly kernels or running JavaScript that already exists.</problem>
-    <list>
-      <item><term>Use AssemblyScript when</term><text>you are writing new, strictly typed numeric or low-level compute kernels specifically for WebAssembly and want predictable, interpreter-free modules.</text></item>
-      <item><term>Use tinyscript when</term><text>you run JavaScript or TypeScript that already exists — or that users and models write — with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process (once the rebuild reaches your coverage bar).</text></item>
-    </list>
-    <actions>
-      <action href="https://www.assemblyscript.org">Visit AssemblyScript</action>
-      <action to="compare">Compare every engine</action>
-    </actions>
+    <verdict>
+      <when of="competitor">
+        <heading>Use AssemblyScript when…</heading>
+        <item>you are writing new, strictly typed numeric or low-level compute kernels specifically for WebAssembly and want predictable, interpreter-free modules.</item>
+        <action href="https://www.assemblyscript.org">Visit AssemblyScript</action>
+      </when>
+      <when of="tinyscript">
+        <heading>Use tinyscript when…</heading>
+        <item>you run JavaScript or TypeScript that already exists — or that users and models write — with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process (once the rebuild reaches your coverage bar).</item>
+        <action to="playground">Try in Playground</action>
+      </when>
+    </verdict>
   </section>
 </page>
