@@ -28,8 +28,9 @@ function jsonContains(list: unknown[], count: number, value: unknown): boolean {
 // SerializeJSONProperty (25.5.2.2): the text of holder[key], or undefined when it has none.
 function jsonProperty(state: JSONState, holder: unknown, key: string, indent: string): unknown {
     let value: unknown = (holder as any)[key];
-    if (value !== null && (typeof value === "object" || typeof value === "bigint")) {
-        const toJSON = (value as any).toJSON; // GetV(value, "toJSON")
+    // An Object, a function or a callable Proxy too, or a BigInt: GetV(value, "toJSON").
+    if (value !== null && (typeof value === "object" || typeof value === "function" || typeof value === "bigint")) {
+        const toJSON = (value as any).toJSON;
         if (typeof toJSON === "function") value = invokeCallback(value, toJSON, key);
     }
     if (state.replacer !== undefined) value = invokeCallback(holder, state.replacer, key, value);

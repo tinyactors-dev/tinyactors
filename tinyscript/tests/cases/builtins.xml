@@ -1573,4 +1573,13 @@ console.log(tag(prices));
 [object Int32Array]
 </stdout></command>
   </case>
+  <case id="json-stringify-function-tojson">
+    <description>JSON.stringify reads toJSON from a function and from a callable Proxy, at the top and as a member, before it skips an unserializable function (SerializeJSONProperty), as Node does.</description>
+    <file name="main.js"><![CDATA[const receipt = Object.assign(function receipt() {}, { toJSON() { return "receipt-7"; } });
+const lazy = new Proxy(function () {}, { get: (target, key) => (key === "toJSON" ? () => ({ total: 12 }) : target[key]) });
+console.log(JSON.stringify(receipt), JSON.stringify({ receipt, lazy }), JSON.stringify([lazy, function () {}]));
+]]></file>
+    <command args="run main.js"><stdout>"receipt-7" {"receipt":"receipt-7","lazy":{"total":12}} [{"total":12},null]
+</stdout></command>
+  </case>
 </cases>

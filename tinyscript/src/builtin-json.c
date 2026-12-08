@@ -369,6 +369,7 @@ static bool ta_json_needs_guest(const ta_tinyscript_executor *state, ta_binary64
     if (kind == TA_ACCESSOR || kind == TA_BIGINT) return true;
     if (!ta_object_type(kind)) return false;
     if (kind != TA_RECORD && kind != TA_ARRAY && kind != TA_FUNCTION && kind != TA_NATIVE) return true;
+    if (kind == TA_FUNCTION && ta_proxy_object(state, value)) return true; /* A callable Proxy's toJSON is its get trap's. */
     if (kind == TA_RECORD && cache->root_plain && !cache->root_has_tojson) {
         const ta_record *record = ta_record_at(state, ta_unpack_scalar(value));
         if (record != NULL) {
@@ -624,7 +625,8 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             else {
                 if (!ta_json_select(state, frame, (ta_json_position){keys, i, &field})) return false;
                 value.bits = field.value;
-                if (ta_json_omitted(ta_tag_kind(value.bits))) continue;
+                /* A function's toJSON runs before it is skipped (25.5.2.2 step 2): the loop's top takes it to bytecode. */
+                if (ta_json_omitted(ta_tag_kind(value.bits)) && !ta_json_needs_guest(state, value, &guest_cache)) continue;
             }
             if ((frame->wrote && !ta_json_ascii(&out, ta_text(","))) || !ta_json_indent(&out, indent.units, depth))
                 return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -750,7 +752,7 @@ bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_b
                     if (field.key.type != TA_STRING || field.key.hidden) continue;
                 }
                 value.bits = field.value;
-                if (ta_json_omitted(ta_tag_kind(value.bits))) continue;
+                if (ta_json_omitted(ta_tag_kind(value.bits)) && !ta_json_needs_guest(state, value, &guest_cache)) continue;
             }
             if (hot->managed.capacity - hot->managed.used < 512u) return false;
             if (frame->wrote && !ta_json_ascii(&out, ta_text(","))) return false;
