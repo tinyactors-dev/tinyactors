@@ -343,6 +343,14 @@ static uint32_t ta_vm_backreference(const ta_machine *machine, const uint8_t *in
         } else if (machine->length - position < length) return UINT32_MAX;
         for (uint32_t index = 0; index < length; ++index)
             if (ta_vm_input_unit(machine, position + index) != ta_vm_input_unit(machine, start + index)) return UINT32_MAX;
+        /* Under u or v the input is code points: the units matched may not end or begin inside a pair. */
+        if (machine->unicode) {
+            uint32_t edge = backward ? position : position + length;
+            if (edge > 0 && edge < machine->length && ta_vm_input_unit(machine, edge - 1) >= 0xD800 &&
+                ta_vm_input_unit(machine, edge - 1) <= 0xDBFF && ta_vm_input_unit(machine, edge) >= 0xDC00 &&
+                ta_vm_input_unit(machine, edge) <= 0xDFFF)
+                return UINT32_MAX;
+        }
         return backward ? position : position + length;
     }
     uint32_t captured = backward ? end : start;

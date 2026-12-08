@@ -45,14 +45,18 @@ enum {
     TA_LINKED_PREPARE_SLACK = 64,
     TA_LINKED_CODE_SECTION = 10,
 };
-/* What a compile costs in fuel, charged before it starts (d-linked-images), calibrated with Callgrind
- * at about eleven machine instructions a step: a compile takes about 9.5 million instructions and 14
- * thousand more a byte of its key, a hit about seven a key byte. A key above the cap is refused. */
-static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 1300;
-static const size_t TA_LINKED_SOURCE_LIMIT = (size_t)256 << 10;
-/* A compilation's workspace, from the allocator for the call; the image gets a 32nd of the
- * workspace, which a larger image outgrows into the second. */
-static const size_t ta_linked_workspaces[] = {(size_t)16 << 20, (size_t)64 << 20};
+/* What a compile costs in fuel (d-linked-images), calibrated with Callgrind at about eleven machine
+ * instructions a step. Before it starts: the base, which pays for the image every compile makes
+ * (its generic entry and drivers, about 4 KiB of register code), and the scan of its key, about 50
+ * instructions a byte. After it: the lowering of the code its source made, about 5,300 instructions
+ * a byte of register code past the base's. A hit costs about seven instructions a key byte. */
+static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 8, TA_LINKED_FUEL_PER_CODE_BYTE = 500;
+static const size_t TA_LINKED_BASE_CODE = 4096;
+/* A compilation's first workspace, from the allocator for the call; the image gets a 32nd of the
+ * workspace. A larger image, or a source above an eighth of it, outgrows it into one four times
+ * larger, up to the first of at least 64 MiB that holds the source 128 times: its syntax tree takes
+ * about a hundred bytes a byte of source (d-tree-memory). */
+static const size_t TA_LINKED_WORKSPACE = (size_t)16 << 20, TA_LINKED_WORKSPACE_FLOOR = (size_t)64 << 20;
 static const char ta_linked_head[] = "export function main(){return function anonymous(";
 /* Eval code: a function main calls with the global this, which the compiler knows as eval code
  * (ta_wrapped_function.eval) and makes return its completion value. */
@@ -218,6 +222,12 @@ static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta
 
 static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed);
 
+/* The UTF-16 unit at of a string's units (the records, a source). */
+static uint16_t ta_record_unit(ta_bytes records, size_t at)
+{
+    return (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
+}
+
 /* A direct eval's main has returned its closure (ta_direct_head): the stack holds, below where its
  * result goes, the call's environment closure, its this and its records. Each cell the closure holds
  * is one of main's declarations, whose value is its index in the records: it becomes the caller's
@@ -289,6 +299,104 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
     return ta_linked_call(state, &(ta_linked_site){base, base, 0, false, link->truth_result});
 }
 
+/* Eval code that takes no compile (PerformEval, 19.2.1.1): a source of white space and comments
+ * alone, whose completion is undefined, or one regular expression literal between them, optionally
+ * with a semicolon, whose completion is RegExpCreate of its body and flags (13.2.7.3), which throws
+ * the SyntaxError the literal's early errors would. A program of such a shape compiles to an image
+ * that dwarfs its own work, and a program that builds sources in a loop runs thousands of them. Any
+ * other source, or one the scan is not sure of (an HTML-like comment, a line terminator or a slash
+ * in the literal's class, a flag that is no ASCII letter), goes to ta_compile_source. */
+typedef struct {
+    ta_binary64 source;
+    bool truth_result;
+    bool done; /* Set when the result, or the exception, is the call's. */
+} ta_eval_shortcut;
+
+static bool ta_eval_space(uint16_t unit)
+{
+    return unit == 0x09 || unit == 0x0b || unit == 0x0c || unit == 0x20 || unit == 0xa0 || unit == 0xfeff ||
+        unit == 0x1680 || (unit >= 0x2000 && unit <= 0x200a) || unit == 0x202f || unit == 0x205f || unit == 0x3000 ||
+        unit == 0x0a || unit == 0x0d || unit == 0x2028 || unit == 0x2029;
+}
+
+/* The index past white space and comments from at; SIZE_MAX when the source ends in an unclosed
+ * comment, which the compiler reports. */
+static size_t ta_eval_skip(ta_bytes units, size_t at)
+{
+    size_t count = units.length / 2;
+    while (at < count) {
+        uint16_t unit = ta_record_unit(units, at);
+        if (ta_eval_space(unit)) { ++at; continue; }
+        if (unit != '/' || at + 1 >= count) return at;
+        uint16_t next = ta_record_unit(units, at + 1);
+        if (next == '/') {
+            for (at += 2; at < count; ++at) {
+                uint16_t inside = ta_record_unit(units, at);
+                if (inside == 0x0a || inside == 0x0d || inside == 0x2028 || inside == 0x2029) break;
+            }
+        } else if (next == '*') {
+            size_t end = at + 2;
+            while (end + 1 < count && !(ta_record_unit(units, end) == '*' && ta_record_unit(units, end + 1) == '/')) ++end;
+            if (end + 1 >= count) return SIZE_MAX;
+            at = end + 2;
+        } else return at;
+    }
+    return at;
+}
+
+static bool ta_eval_shortcut_run(ta_tinyscript_executor *state, ta_eval_shortcut *shortcut)
+{
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(shortcut->source), &view)) return true;
+    ta_bytes units = view.units;
+    size_t count = units.length / 2, at = ta_eval_skip(units, 0);
+    if (at == SIZE_MAX) return true;
+    if (at == count) {
+        shortcut->done = true;
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && (!shortcut->truth_result || ta_boolean_result(state));
+    }
+    if (ta_record_unit(units, at) != '/') return true;
+    /* RegularExpressionBody (12.9.5): its first character is not *, which ta_eval_skip took as a comment. */
+    size_t body = at + 1, end = body;
+    bool in_class = false;
+    for (;; ++end) {
+        if (end >= count) return true;
+        uint16_t unit = ta_record_unit(units, end);
+        if (unit == 0x0a || unit == 0x0d || unit == 0x2028 || unit == 0x2029) return true;
+        if (unit == '\\') {
+            if (end + 1 >= count) return true;
+            uint16_t escaped = ta_record_unit(units, end + 1);
+            if (escaped == 0x0a || escaped == 0x0d || escaped == 0x2028 || escaped == 0x2029) return true;
+            ++end;
+        } else if (unit == '[') in_class = true;
+        else if (unit == ']') in_class = false;
+        else if (unit == '/') {
+            if (in_class) return true; /* Its source would be escaped by the constructor, not by the literal. */
+            break;
+        }
+    }
+    size_t flags = end + 1, flags_end = flags;
+    while (flags_end < count) {
+        uint16_t unit = ta_record_unit(units, flags_end);
+        if ((unit | 0x20) >= 'a' && (unit | 0x20) <= 'z') { ++flags_end; continue; }
+        if ((unit >= '0' && unit <= '9') || unit == '_' || unit == '$' || unit == '\\' || unit >= 0x80) return true;
+        break;
+    }
+    size_t rest = ta_eval_skip(units, flags_end);
+    if (rest != SIZE_MAX && rest < count && ta_record_unit(units, rest) == ';') rest = ta_eval_skip(units, rest + 1);
+    if (rest != count || end == body) return true;
+    /* The literal's text is held only by the source, whose units the strings below copy. */
+    double input = ta_unpack_scalar(shortcut->source);
+    shortcut->done = true;
+    if (!ta_regexp_substring(state, &(ta_regexp_range){input, (uint32_t)body, (uint32_t)end}) ||
+        !ta_regexp_substring(state, &(ta_regexp_range){input, (uint32_t)flags, (uint32_t)flags_end}) ||
+        !ta_regexp_create(state, *ta_peek(state, 1), *ta_peek(state, 0)))
+        return false;
+    ta_binary64 made = ta_pop_slot(state);
+    ta_drop(state, 2);
+    return ta_push_slot(state, made) && (!shortcut->truth_result || ta_boolean_result(state));
+}
+
 /* A direct eval (19.2.1.1, strict): its source compiled as eval code whose free names include the
  * caller's (the records), linked to the caller's cells when main returns (ta_direct_eval_link). A
  * source that is no string is the result as it is. */
@@ -305,6 +413,9 @@ bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call)
     if (ta_tag_kind(source.bits) != TA_STRING)
         return ta_push_slot(state, source) && (!call->truth_result || ta_boolean_result(state));
     if (ta_tag_kind(records.bits) != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_eval_shortcut shortcut = {.source = source, .truth_result = call->truth_result};
+    bool shortcut_ran = ta_eval_shortcut_run(state, &shortcut);
+    if (shortcut.done) return shortcut_ran;
     if (!ta_push_slot(state, environment) || !ta_push_slot(state, call->receiver) || !ta_push_slot(state, records) ||
         !ta_push_slot(state, records) || !ta_push(state, TA_LINKED_KIND_DIRECT_EVAL + (call->truth_result ? 256u : 0u)) ||
         !ta_push_slot(state, source))
@@ -764,11 +875,6 @@ typedef struct {
     uint32_t frames[TA_EVAL_FRAME_NAMES]; /* One past the line of each 'f' record, 0 for none. */
 } ta_direct_modules;
 
-static uint16_t ta_record_unit(ta_bytes records, size_t at)
-{
-    return (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
-}
-
 static bool ta_direct_module_bindings(ta_bytes records, ta_direct_modules *modules)
 {
     size_t count = records.length / 2, lines = 0, name_bytes = 0;
@@ -832,6 +938,17 @@ static bool ta_linked_syntax_error(ta_tinyscript_executor *state, const char *me
     return ta_throw_pending(state, error);
 }
 
+/* At least the UTF-8 bytes of units: three a unit above 0x7FF, which a pair's four are below. */
+static size_t ta_linked_utf8_bound(ta_bytes units)
+{
+    size_t bytes = 0, count = units.length / 2;
+    for (size_t at = 0; at < count; ++at) {
+        uint16_t unit = ta_record_unit(units, at);
+        bytes += unit < 0x80 ? 1u : unit < 0x800 ? 2u : 3u;
+    }
+    return bytes;
+}
+
 static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_linked_source *source)
 {
     ta_linked_cache *cache = state->linked;
@@ -847,12 +964,18 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     size_t text_bytes = head.length + template_shift + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
         sizeof ta_direct_class_head + sizeof ta_direct_class_open + sizeof ta_direct_class_middle +
-        (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
+        ta_linked_utf8_bound(source->parameters) + ta_linked_utf8_bound(source->body) +
+        (direct ? source->parameters.length / 2 * 24 : 0);
     bool use_cached = state->compile_cache_bytes >= (2u << 20) &&
         text_bytes <= TA_LINKED_SCRATCH_BYTES / 8;
-    for (unsigned attempt = use_cached ? 0u : 1u; attempt <= sizeof ta_linked_workspaces / sizeof ta_linked_workspaces[0]; ++attempt) {
-        bool cached_attempt = attempt == 0u;
-        size_t bytes = cached_attempt ? TA_LINKED_SCRATCH_BYTES : ta_linked_workspaces[attempt - 1u];
+    size_t largest = TA_LINKED_WORKSPACE;
+    while (largest < TA_LINKED_WORKSPACE_FLOOR || largest / 128 < text_bytes) {
+        if (largest > SIZE_MAX / 4) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
+        largest *= 4;
+    }
+    size_t bytes = use_cached ? TA_LINKED_SCRATCH_BYTES : TA_LINKED_WORKSPACE;
+    for (bool cached_attempt = use_cached; bytes <= largest;
+         bytes = cached_attempt ? TA_LINKED_WORKSPACE : bytes * 4, cached_attempt = false) {
         if (text_bytes > bytes / 8) continue;
         ta_tinyscript_compiler *compiler = NULL;
         uint8_t *scratch = NULL;
@@ -1187,10 +1310,6 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
      * program (d-eval-session-variables). */
     ta_bytes variables = state->program->session_variable_records;
     size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length + variables.length;
-    if (params.length > TA_LINKED_SOURCE_LIMIT || text.length > TA_LINKED_SOURCE_LIMIT || key_length > TA_LINKED_SOURCE_LIMIT) {
-        state->hot.value_count -= operands;
-        return ta_unsupported(state, "compiling at run time a source above 256 KiB");
-    }
     ta_linked_cache *cache = ta_linked_open(state);
     if (!cache) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (state->module->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE) {
@@ -1246,6 +1365,11 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
             entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, params, text, variables, arity, debug, (uint8_t)kind});
         }
         if (!entry) return false;
+        /* The lowering of the code the source made, which only the build knows: charged now, the run
+         * ending spent when it is above the fuel left. */
+        size_t code = entry->module->bc_records.length;
+        uint64_t lowered = code > TA_LINKED_BASE_CODE ? TA_LINKED_FUEL_PER_CODE_BYTE * (uint64_t)(code - TA_LINKED_BASE_CODE) : 0;
+        *fuel = lowered > *fuel ? 0 : *fuel - lowered;
     }
     if (realm != caller && !ta_guest_realm_switch(state, realm)) return false;
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
@@ -1382,6 +1506,9 @@ bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call
     state->hot.value_count = call->base;
     if (ta_tag_kind(source.bits) != TA_STRING)
         return ta_push_slot(state, source) && (!call->truth_result || ta_boolean_result(state));
+    ta_eval_shortcut shortcut = {.source = source, .truth_result = call->truth_result};
+    bool shortcut_ran = ta_eval_shortcut_run(state, &shortcut);
+    if (shortcut.done) return shortcut_ran;
     if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) ||
         !ta_push(state, TA_LINKED_KIND_EVAL + (call->truth_result ? 256u : 0u)) || !ta_push_slot(state, source))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

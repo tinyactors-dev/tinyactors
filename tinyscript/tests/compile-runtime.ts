@@ -82,10 +82,10 @@ export function paced(seed: number): number {
     return triple(seed);
 }
 
-// A source above the cap (256 KiB of UTF-16) is not compiled.
+// A source above 256 KiB of UTF-16 compiles in a workspace sized for it.
 export function huge(seed: number): number {
-    compile("", " ".repeat(140000));
-    return seed;
+    const five = compile(" ".repeat(140000), "return 5;") as () => number;
+    return five();
 }
 
 // A library body that constructs (JSON.stringify's TypeError) prepares, and reads the program's

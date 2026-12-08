@@ -5,18 +5,12 @@
 
 # annexB/built-ins: 3 failing (runtime-error 1, timeout 2); most often instruction budget exhausted
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
-annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
-annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
 # built-ins/Proxy: 1 failing (unsupported 1); most often unsupported runtime operation: a Proxy construct trap compiled at run time
 built-ins/Proxy/construct/arguments-realm.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
-
-# language/comments: 2 failing (timeout 2); most often instruction budget exhausted
-language/comments/S7.4_A5.js
-language/comments/S7.4_A6.js
 
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
@@ -30,12 +24,6 @@ language/identifiers/start-unicode-10.0.0-class.js
 language/import/dup-bound-names.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
-
-# language/literals: 4 failing (timeout 4); most often instruction budget exhausted
-language/literals/regexp/S7.8.5_A1.1_T2.js
-language/literals/regexp/S7.8.5_A1.4_T2.js
-language/literals/regexp/S7.8.5_A2.1_T2.js
-language/literals/regexp/S7.8.5_A2.4_T2.js
 
 # language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
@@ -92,18 +80,12 @@ staging/sm/RegExp/constructor-regexp.js
 staging/sm/RegExp/match-local-tolength-recompilation.js
 staging/sm/RegExp/replace-global-unicode.js
 staging/sm/RegExp/replace-local-tolength-recompilation.js
-staging/sm/RegExp/unicode-back-reference.js
-staging/sm/RegExp/unicode-braced.js
-staging/sm/RegExp/unicode-class-braced.js
-staging/sm/RegExp/unicode-class-raw.js
-staging/sm/RegExp/unicode-raw.js
 staging/sm/Set/difference.js
 staging/sm/Set/symmetric-difference.js
 staging/sm/Set/union.js
 staging/sm/String/defaultvalue.js
 staging/sm/String/internalUsage.js
 staging/sm/String/replace-math.js
-staging/sm/String/unicode-braced.js
 staging/sm/Symbol/realms.js
 staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js
 staging/sm/TypedArray/constructor-buffer-sequence.js
