@@ -321,26 +321,29 @@
           <xsl:with-param name="current" select="."/>
         </xsl:call-template>
         <main id="main">
-          <xsl:choose>
-            <xsl:when test="s:command-nav">
-              <xsl:apply-templates select="s:hero"/>
-              <div class="wrap command-layout">
-                <xsl:apply-templates select="s:command-nav" mode="sidebar"/>
-                <div class="command-layout__body">
-                  <xsl:apply-templates select="s:section"/>
-                  <xsl:apply-templates select="s:command-nav" mode="steps"/>
-                </div>
-              </div>
-            </xsl:when>
-            <xsl:otherwise>
-              <xsl:apply-templates select="s:hero, s:section, s:reference, s:app"/>
-            </xsl:otherwise>
-          </xsl:choose>
+          <xsl:apply-templates select="." mode="main-content"/>
         </main>
         <xsl:call-template name="footer"/>
         <xsl:apply-templates select="." mode="body-end"/>
       </body>
     </html>
+  </xsl:template>
+  <xsl:template match="s:page" mode="main-content">
+    <xsl:choose>
+      <xsl:when test="s:command-nav">
+        <xsl:apply-templates select="s:hero"/>
+        <div class="wrap command-layout">
+          <xsl:apply-templates select="s:command-nav" mode="sidebar"/>
+          <div class="command-layout__body">
+            <xsl:apply-templates select="s:section"/>
+            <xsl:apply-templates select="s:command-nav" mode="steps"/>
+          </div>
+        </div>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:apply-templates select="s:hero, s:section, s:reference, s:app"/>
+      </xsl:otherwise>
+    </xsl:choose>
   </xsl:template>
   <!-- ===================================================== a site's hooks
 

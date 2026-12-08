@@ -1904,4 +1904,232 @@ node protocol/harness.mjs --side=engine \
       </figcaption>
     </figure>
   </xsl:template>
+  <xsl:template match="s:page[@id = 'preview-docs']" mode="head-after-styles">
+    <script type="module" src="/assets/components/docs-toc.mjs?v={$version}"/>
+  </xsl:template>
+  <xsl:template match="s:page[@id = 'preview-docs']" mode="main-content">
+    <xsl:variable name="active-id" select="if (@id = 'preview-docs') then 'docs-embedding' else string(@id)"/>
+    <xsl:variable name="docs-group" select="$site/s:nav/s:group[@label = 'Docs']"/>
+    <xsl:variable name="ref-group" select="$docs-group/s:group[@label = 'Reference']"/>
+    <xsl:variable name="compare-group" select="$site/s:nav/s:group[@label = 'Compare']"/>
+    <xsl:variable name="guide-ids" select="('docs-embedding', 'docs-protocol', 'docs-anatomy', 'architecture')"/>
+    <xsl:variable name="bg-ids" select="('why', 'compatibility', 'glossary', 'wip')"/>
+    <xsl:variable name="ordered-links" select="$docs-group/s:link[@to = ($guide-ids, $bg-ids)]"/>
+    <xsl:variable name="pos" select="index-of($ordered-links/@to, $active-id)[1]"/>
+    <xsl:variable name="prev-link" select="if ($pos gt 1) then $ordered-links[$pos - 1] else ()"/>
+    <xsl:variable name="next-link" select="if ($pos lt count($ordered-links)) then $ordered-links[$pos + 1] else ()"/>
+    <xsl:variable name="sections" select="s:section[@id][s:heading]"/>
+    <div class="docs-local-bar">
+      <div class="docs-local-bar__inner">
+        <details class="docs-mobile-disclosure docs-mobile-disclosure--menu">
+          <summary class="docs-mobile-disclosure__trigger">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" x2="20" y1="6" y2="6"/>
+              <line x1="4" x2="20" y1="12" y2="12"/>
+              <line x1="4" x2="14" y1="18" y2="18"/>
+            </svg>
+            <span>Menu</span>
+          </summary>
+          <div class="docs-mobile-disclosure__panel">
+            <xsl:call-template name="docs-sidebar-nav">
+              <xsl:with-param name="active-id" select="$active-id"/>
+              <xsl:with-param name="docs-group" select="$docs-group"/>
+              <xsl:with-param name="ref-group" select="$ref-group"/>
+              <xsl:with-param name="compare-group" select="$compare-group"/>
+              <xsl:with-param name="guide-ids" select="$guide-ids"/>
+              <xsl:with-param name="bg-ids" select="$bg-ids"/>
+            </xsl:call-template>
+          </div>
+        </details>
+        <xsl:if test="exists($sections)">
+          <details class="docs-mobile-disclosure docs-mobile-disclosure--toc">
+            <summary class="docs-mobile-disclosure__trigger">
+              <span>On this page</span>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6"/>
+              </svg>
+            </summary>
+            <div class="docs-mobile-disclosure__panel">
+              <nav class="docs-toc__nav" aria-label="On this page">
+                <ul class="docs-toc__list" role="list">
+                  <xsl:for-each select="$sections">
+                    <li>
+                      <a class="docs-toc__link" href="#{@id}">
+                        <xsl:value-of select="normalize-space(s:heading)"/>
+                      </a>
+                    </li>
+                  </xsl:for-each>
+                </ul>
+              </nav>
+            </div>
+          </details>
+        </xsl:if>
+      </div>
+    </div>
+    <div class="docs-shell">
+      <aside class="docs-sidebar" aria-label="Documentation">
+        <div class="docs-sidebar__inner">
+          <xsl:call-template name="docs-sidebar-nav">
+            <xsl:with-param name="active-id" select="$active-id"/>
+            <xsl:with-param name="docs-group" select="$docs-group"/>
+            <xsl:with-param name="ref-group" select="$ref-group"/>
+            <xsl:with-param name="compare-group" select="$compare-group"/>
+            <xsl:with-param name="guide-ids" select="$guide-ids"/>
+            <xsl:with-param name="bg-ids" select="$bg-ids"/>
+          </xsl:call-template>
+        </div>
+      </aside>
+      <article class="docs-article" aria-labelledby="title">
+        <div class="docs-article__inner">
+          <nav class="docs-crumbs" aria-label="Breadcrumb">
+            <a href="/docs/embedding/">Docs</a>
+            <span class="docs-crumbs__sep" aria-hidden="true">/</span>
+            <span>Guides</span>
+            <span class="docs-crumbs__sep" aria-hidden="true">/</span>
+            <span class="docs-crumbs__current" aria-current="page">Embedding</span>
+          </nav>
+          <header class="docs-header">
+            <h1 id="title" class="docs-header__title">
+              <xsl:apply-templates select="s:hero/s:headline/node()"/>
+            </h1>
+            <xsl:if test="exists(s:hero/s:lede)">
+              <p class="docs-header__lede">
+                <xsl:apply-templates select="s:hero/s:lede/node()"/>
+              </p>
+            </xsl:if>
+          </header>
+          <div class="docs-content">
+            <xsl:apply-templates select="s:section"/>
+          </div>
+          <footer class="docs-article__foot">
+            <div class="docs-article__meta">
+              <a class="docs-meta-link" href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/content/pages/docs-embedding.xml">Edit this page on GitHub ↗</a>
+              <a class="docs-meta-link" href="/docs/embedding/index.md">View as Markdown</a>
+            </div>
+            <xsl:if test="exists($prev-link) or exists($next-link)">
+              <nav class="docs-pager" aria-label="Page navigation">
+                <div class="docs-pager__slot">
+                  <xsl:if test="exists($prev-link)">
+                    <a class="docs-pager__link docs-pager__link--prev" href="{f:href($prev-link)}">
+                      <span class="docs-pager__dir">← Previous</span>
+                      <span class="docs-pager__title">
+                        <xsl:value-of select="normalize-space($prev-link)"/>
+                      </span>
+                    </a>
+                  </xsl:if>
+                </div>
+                <div class="docs-pager__slot docs-pager__slot--next">
+                  <xsl:if test="exists($next-link)">
+                    <a class="docs-pager__link docs-pager__link--next" href="{f:href($next-link)}">
+                      <span class="docs-pager__dir">Next →</span>
+                      <span class="docs-pager__title">
+                        <xsl:value-of select="normalize-space($next-link)"/>
+                      </span>
+                    </a>
+                  </xsl:if>
+                </div>
+              </nav>
+            </xsl:if>
+          </footer>
+        </div>
+      </article>
+      <aside class="docs-toc" aria-label="On this page">
+        <div class="docs-toc__inner">
+          <p class="docs-toc__title">On this page</p>
+          <xsl:if test="exists($sections)">
+            <nav class="docs-toc__nav" aria-label="Table of contents">
+              <ul class="docs-toc__list" role="list">
+                <xsl:for-each select="$sections">
+                  <li>
+                    <a class="docs-toc__link" href="#{@id}">
+                      <xsl:value-of select="normalize-space(s:heading)"/>
+                    </a>
+                  </li>
+                </xsl:for-each>
+              </ul>
+            </nav>
+          </xsl:if>
+          <div class="docs-toc__util">
+            <a href="/docs/embedding/index.md">View as Markdown</a>
+            <a href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/content/pages/docs-embedding.xml">Edit on GitHub ↗</a>
+            <a href="#main">Back to top ↑</a>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </xsl:template>
+  <xsl:template name="docs-sidebar-nav">
+    <xsl:param name="active-id" as="xs:string"/>
+    <xsl:param name="docs-group" as="element(s:group)?"/>
+    <xsl:param name="ref-group" as="element(s:group)?"/>
+    <xsl:param name="compare-group" as="element(s:group)?"/>
+    <xsl:param name="guide-ids" as="xs:string*"/>
+    <xsl:param name="bg-ids" as="xs:string*"/>
+    <nav class="docs-nav" aria-label="Documentation sections">
+      <div class="docs-nav__group">
+        <p class="docs-nav__heading">Guides</p>
+        <ul class="docs-nav__list" role="list">
+          <xsl:for-each select="$docs-group/s:link[@to = $guide-ids]">
+            <li>
+              <a class="docs-nav__link{if (@to = $active-id) then ' docs-nav__link--active' else ''}" href="{f:href(.)}">
+                <xsl:if test="@to = $active-id">
+                  <xsl:attribute name="aria-current">page</xsl:attribute>
+                </xsl:if>
+                <xsl:value-of select="normalize-space(.)"/>
+              </a>
+            </li>
+          </xsl:for-each>
+        </ul>
+      </div>
+      <div class="docs-nav__group">
+        <p class="docs-nav__heading">Background</p>
+        <ul class="docs-nav__list" role="list">
+          <xsl:for-each select="$docs-group/s:link[@to = $bg-ids]">
+            <li>
+              <a class="docs-nav__link{if (@to = $active-id) then ' docs-nav__link--active' else ''}" href="{f:href(.)}">
+                <xsl:if test="@to = $active-id">
+                  <xsl:attribute name="aria-current">page</xsl:attribute>
+                </xsl:if>
+                <xsl:value-of select="normalize-space(.)"/>
+              </a>
+            </li>
+          </xsl:for-each>
+        </ul>
+      </div>
+      <xsl:if test="exists($ref-group)">
+        <details class="docs-nav__details" open="open">
+          <summary class="docs-nav__summary">Reference</summary>
+          <ul class="docs-nav__list" role="list">
+            <xsl:for-each select="$ref-group/s:link">
+              <li>
+                <a class="docs-nav__link{if (@to = $active-id) then ' docs-nav__link--active' else ''}" href="{f:href(.)}">
+                  <xsl:if test="@to = $active-id">
+                    <xsl:attribute name="aria-current">page</xsl:attribute>
+                  </xsl:if>
+                  <xsl:value-of select="normalize-space(.)"/>
+                </a>
+              </li>
+            </xsl:for-each>
+          </ul>
+        </details>
+      </xsl:if>
+      <xsl:if test="exists($compare-group)">
+        <details class="docs-nav__details">
+          <summary class="docs-nav__summary">Compare</summary>
+          <ul class="docs-nav__list" role="list">
+            <xsl:for-each select="$compare-group/s:link | $compare-group/s:group/s:link">
+              <li>
+                <a class="docs-nav__link{if (@to = $active-id) then ' docs-nav__link--active' else ''}" href="{f:href(.)}">
+                  <xsl:if test="@to = $active-id">
+                    <xsl:attribute name="aria-current">page</xsl:attribute>
+                  </xsl:if>
+                  <xsl:value-of select="if (parent::s:group/@label = 'Psychoscript') then concat('Psychoscript · ', normalize-space(.)) else normalize-space(.)"/>
+                </a>
+              </li>
+            </xsl:for-each>
+          </ul>
+        </details>
+      </xsl:if>
+    </nav>
+  </xsl:template>
 </xsl:stylesheet>

@@ -1,7 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
-
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
        the use cases QuickJS is not a great fit for. Pages name them in
        their purpose, sections the needs they answer. -->
@@ -57,7 +57,6 @@
       <objection id="rewrite">Do I have to rewrite my code for it?</objection>
     </audience>
   </audiences>
-
   <!-- One voice per kind of page, as on tinyactors.dev: the reference
        voice's rules hold in every other. -->
   <voices>
@@ -144,12 +143,47 @@
       <rule id="examples">Examples are things people build: an order, a payment, a retry policy, a chat session; never a door, a light switch or a traffic light.</rule>
     </voice>
   </voices>
-
-  <nav><group label="Docs"><link to="docs-embedding">Embedding</link><link to="docs-protocol">Host protocol</link><link to="docs-anatomy">Anatomy of an image</link><link to="architecture">Architecture</link><link to="why">Why tinyscript</link><link to="compatibility">Compatibility</link><link to="glossary">Glossary</link><link to="wip">WIP</link><group label="Reference"><link to="reference">All areas</link><link to="reference-language">Language</link><link to="reference-statements">Statements and declarations</link><link to="reference-expressions">Expressions</link><link to="reference-operators">Operators</link><link to="reference-built-in">Built-in objects</link><link to="reference-web-platform">Web platform APIs</link><link to="reference-typescript">TypeScript</link></group></group><link to="playground">Playground</link><group label="Compare"><link to="compare">All engines</link><link to="compare-djs">djs</link><group label="Psychoscript"><link to="compare-psychoscript">Overview</link><link to="compare-psychoscript-support">Support map</link></group><link to="compare-quickjs-wasi">quickjs-wasi</link><link to="compare-isolates">V8 isolates</link><link to="compare-scriptc">scriptc</link><link to="compare-duktape">Duktape</link><link to="compare-assemblyscript">AssemblyScript</link></group><link to="news">News</link></nav>
-
+  <nav>
+    <group label="Docs">
+      <link to="docs-embedding">Embedding</link>
+      <link to="docs-protocol">Host protocol</link>
+      <link to="docs-anatomy">Anatomy of an image</link>
+      <link to="architecture">Architecture</link>
+      <link to="why">Why tinyscript</link>
+      <link to="compatibility">Compatibility</link>
+      <link to="glossary">Glossary</link>
+      <link to="wip">WIP</link>
+      <group label="Reference">
+        <link to="reference">All areas</link>
+        <link to="reference-language">Language</link>
+        <link to="reference-statements">Statements and declarations</link>
+        <link to="reference-expressions">Expressions</link>
+        <link to="reference-operators">Operators</link>
+        <link to="reference-built-in">Built-in objects</link>
+        <link to="reference-web-platform">Web platform APIs</link>
+        <link to="reference-typescript">TypeScript</link>
+      </group>
+    </group>
+    <link to="playground">Playground</link>
+    <group label="Compare">
+      <link to="compare">All engines</link>
+      <link to="compare-djs">djs</link>
+      <group label="Psychoscript">
+        <link to="compare-psychoscript">Overview</link>
+        <link to="compare-psychoscript-support">Support map</link>
+      </group>
+      <link to="compare-quickjs-wasi">quickjs-wasi</link>
+      <link to="compare-isolates">V8 isolates</link>
+      <link to="compare-scriptc">scriptc</link>
+      <link to="compare-duktape">Duktape</link>
+      <link to="compare-assemblyscript">AssemblyScript</link>
+    </group>
+    <link to="news">News</link>
+  </nav>
   <pages>
     <page src="pages/home.xml"/>
     <page src="pages/preview-home.xml"/>
+    <page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/preview-docs.xml"/>
     <page src="pages/why.xml"/>
     <page src="pages/compare-djs.xml"/>
     <page src="pages/compare-psychoscript.xml"/>
@@ -168,7 +202,6 @@
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>
-
   <footer>
     <note>tinyscript is part of <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed and maintained by <link href="https://x.com/_dhamidi">_dhamidi</link> at <link href="https://ampcode.com">Amp</link>.</note>
     <links>
@@ -176,7 +209,6 @@
       <link href="https://tinyactors.dev">tinyactors</link>
     </links>
   </footer>
-
   <!-- How the kit builds the site (website/kit/schema/site.xsd, <build>). -->
   <build>
     <!-- tinyscript's mark (brand/): the tinyactors ant on JavaScript's
@@ -225,7 +257,6 @@
     </vendor>
     <copywriter/>
   </build>
-
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
   <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="0882661e6be5bb5324be400432e05639457ba101" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>

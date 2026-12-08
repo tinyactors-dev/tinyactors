@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-docs" path="/preview/docs/" preview="true">
+  <title>Embedding · Docs · tinyscript</title>
+  <description>How your application talks to a tinyscript VM: it runs each call for some fuel, and a script reaches the outside world only through messages your host answers.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
+  <hero>
+    <headline>Talk to a VM in messages</headline>
+    <lede>Your application never hands tinyscript a file handle, a socket or a clock. It runs a call for some fuel and reads back a status; when the script wants something, it parks on a message and waits for your answer.</lede>
+    <actions>
+      <action to="docs-embedding" section="loop">See the loop</action>
+      <action to="docs-anatomy">Look inside an image</action>
+    </actions>
+  </hero>
+  <section id="loop">
+    <heading>One loop drives every call</heading>
+    <problem>A script you did not write can loop forever, block on I/O or throw. Your event loop has to keep turning through all three.</problem>
+    <passage>So tinyscript never takes the thread. You call <code>ta_tinyscript_run</code> with an amount of fuel, and it comes back with a status before the fuel is gone.</passage>
+    <passage>Each status tells you exactly one thing to do next. I like that a lot: there is no callback that fires while you are not looking.</passage>
+    <table>
+      <head>
+        <cell>Status</cell>
+        <cell>What happened</cell>
+        <cell>What you do</cell>
+      </head>
+      <row>
+        <cell>
+          <code>YIELD</code>
+        </cell>
+        <cell>The fuel ran out mid-call</cell>
+        <cell>Run again to continue where it stopped, or abandon the call</cell>
+      </row>
+      <row>
+        <cell>
+          <code>EFFECT</code>
+        </cell>
+        <cell>The script asked the host for something</cell>
+        <cell>Read the request, then reply when you have the answer</cell>
+      </row>
+      <row>
+        <cell>
+          <code>SUSPENDED</code>
+        </cell>
+        <cell>A generator yielded a value</cell>
+        <cell>Resume it with next, return or throw</cell>
+      </row>
+      <row>
+        <cell>
+          <code>DONE</code>
+        </cell>
+        <cell>The call returned</cell>
+        <cell>Read the result</cell>
+      </row>
+      <row>
+        <cell>
+          <code>THROWN</code>
+        </cell>
+        <cell>The call threw and nothing caught it</cell>
+        <cell>Read the exception</cell>
+      </row>
+    </table>
+    <claims>
+      <claim>
+        <statement>A run never outlives its fuel</statement>
+        <p>A run that spends its fuel returns <code>YIELD</code>; running again continues the same call, and any other call into the realm abandons it.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
+      </claim>
+    </claims>
+  </section>
+  <section id="messages">
+    <heading>The outside world is a message away</heading>
+    <problem>A sandbox that blocks file and network access has to find every way out. Miss one, and a plugin reads your environment.</problem>
+    <passage>tinyscript has one way out, and you write the other end of it. A script imports <code>request</code> from <code>tinyscript:host</code> and calls it with a method name and its arguments.</passage>
+    <passage>The VM encodes that as CBOR in a packet buffer you gave it, parks the call and returns <code>EFFECT</code>. You decide whether to answer, how and when; the call resumes at the same expression with your value.</passage>
+    <exchange from="Script in the VM" to="Your host">
+      <message by="from" label="Request">
+        <code language="javascript">const rows = request("queue.read", [{queue, after: cursor}, 32]).rows;</code>
+        <note>The script calls the host by method name. The run returns <code>EFFECT</code>.</note>
+      </message>
+      <message by="from" label="On the wire">
+        <code language="text">[1, 7, "queue.read", [{"queue": "orders", "after": 4120}, 32]]</code>
+        <note>The request as CBOR in your packet buffer: kind 1, request 7, the method and its arguments.</note>
+      </message>
+      <message by="to" label="Reply">
+        <code language="text">[1, 7, {"rows": [...]}]</code>
+        <note>Your answer to request 7, passed to <code>ta_tinyscript_reply</code>. A stale or malformed reply is refused and the call stays parked.</note>
+      </message>
+      <message by="to" label="Or a throw">
+        <code language="text">[2, 7, {"name": "TypeError", "message": "no such queue"}]</code>
+        <note>The request throws that error inside the script, where a try block can catch it.</note>
+      </message>
+      <caption>One request and its two possible answers, as tinyscript's README and specification define the wire.</caption>
+    </exchange>
+    <claims>
+      <claim>
+        <statement>Every effect crosses the message boundary</statement>
+        <p>The core has no ambient filesystem, clock, output or random source; a call parks on a request and resumes on a validated reply with the same request number.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/README.md">tinyscript, <code>README.md</code></source>
+      </claim>
+    </claims>
+  </section>
+  <section id="buffers">
+    <heading>Your buffers, your memory</heading>
+    <problem>An engine that allocates for itself can grow until the process falls over. One hostile tenant then costs every other tenant.</problem>
+    <passage>tinyscript calls no allocator of its own. The compiler, the image and each session work inside buffers you hand over, and a buffer that is too short is a status, never a truncation.</passage>
+    <passage>The packet and scratch buffers for requests are yours too: <code>ta_tinyscript_set_host_buffers</code> gives them to a realm. Because a session is just bytes you own, you can copy it, store it and put it under a microscope.</passage>
+  </section>
+  <section id="everywhere">
+    <heading>The same protocol in every build</heading>
+    <problem>Most engines speak one API in C, another in Node.js and a third in Swift. A host written for one is rewritten for the next.</problem>
+    <passage>tinyscript's engine is freestanding and deterministic, so it runs anywhere a C compiler or a WebAssembly engine does. Every build ships the same engine and speaks the same messages; only the language around them changes.</passage>
+    <passage>The C library with its CLI ships today as development snapshots. The other builds come from the same source, as the specification records them.</passage>
+    <table>
+      <head>
+        <cell>Build</cell>
+        <cell>For</cell>
+        <cell>Published as</cell>
+      </head>
+      <row>
+        <cell>WebAssembly</cell>
+        <cell>Browsers and restricted contexts</cell>
+        <cell>A WebAssembly module and its JavaScript host</cell>
+      </row>
+      <row>
+        <cell>napi</cell>
+        <cell>Servers, through Node-API</cell>
+        <cell>A native addon</cell>
+      </row>
+      <row>
+        <cell>Swift</cell>
+        <cell>Apple platforms</cell>
+        <cell>A Swift package, from GitHub releases</cell>
+      </row>
+      <row>
+        <cell>Kotlin</cell>
+        <cell>Android</cell>
+        <cell>A binding, from GitHub releases</cell>
+      </row>
+      <row>
+        <cell>Amalgamation</cell>
+        <cell>Any C or C++ project</cell>
+        <cell>One C file and one header, in the style of SQLite</cell>
+      </row>
+    </table>
+    <claims>
+      <claim>
+        <statement>Five builds, one host protocol</statement>
+        <p>Every build speaks the same host protocol: requests and replies as messages through the packet and scratch buffers.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/spec/tinyscript.xml">tinyscript's specification, decision <code>d-distribution</code></source>
+      </claim>
+    </claims>
+    <actions>
+      <action to="docs-protocol">Read the host protocol</action>
+      <action to="docs-anatomy">Look inside an image</action>
+      <action to="architecture">Read the architecture</action>
+    </actions>
+  </section>
+</page>
