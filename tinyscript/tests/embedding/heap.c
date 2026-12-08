@@ -129,6 +129,42 @@ static int growing_heap(regions memory)
     return parsed && limited;
 }
 
+/* Repeated calls that each allocate a burst and keep little of it, under a ceiling a call's blocks
+ * reach: once they do, the next collection moves the few live payloads down into the main block
+ * and gives every overflow block back, so every call finishes and the realm keeps no more than its
+ * cap. Before, such a collection had no room under the ceiling for a new block, every settle
+ * failed, and a later call stopped with LIMIT though little of the heap was live. */
+static int repeated_bursts(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (!check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK, "an executor with an allocator"))
+        return 0;
+    enum { CAP = 4 << 20, CALLS = 20 };
+    ta_tinyscript_invocation *realm = NULL;
+    int ok = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor,
+        .module = module, .workspace = {NULL, CAP, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK, "a realm capped at 4 MB");
+    for (uint32_t call = 0; ok && call < CALLS; ++call) {
+        uint32_t rows = 2000 * (1 + call % 5);
+        double expected = 0;
+        for (uint32_t i = 0; i < rows; ++i) {
+            char label[32];
+            expected += (double)i + i + 1 - snprintf(label, sizeof label, "order %u", i);
+        }
+        const ta_tinyscript_value size = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = rows};
+        ta_tinyscript_outcome out;
+        ta_tinyscript_status status = ta_tinyscript_write_slot(realm, 0, &size) == TA_TINYSCRIPT_OK ?
+            run_to_end(realm, (slot_call){.name = "keep", .slot = 0}, &out) : TA_TINYSCRIPT_INVALID;
+        if (status != TA_TINYSCRIPT_DONE || out.number != expected)
+            ok = check(0, "a burst under the ceiling finishes with its rows' values"), fprintf(stderr, "  call %u status %d\n", call, status);
+    }
+    if (realm) ta_tinyscript_close_realm(realm);
+    return ok && check(count.blocks == 0 && count.bytes == 0, "closing the realm gives back every block");
+}
+
 /* A session whose live size alternates between two sizes, collected after each change, settles on
  * one main block: the keep rule of d-heap-sizing does not move it at every collection. The host
  * writes a string of one size or the other into a slot, so nothing runs and no garbage spills: each

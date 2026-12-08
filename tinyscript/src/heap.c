@@ -937,7 +937,8 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
 {
     if (trace->linear) {
         if (destination) return ta_heap_copy_out(trace, destination, destination);
-        uint8_t *staging = trace->live_bytes ? ta_allocate(&trace->scratch, trace->live_bytes, 8) : trace->heap.payload.data;
+        uint8_t *staging = trace->staging ? trace->staging
+            : trace->live_bytes ? ta_allocate(&trace->scratch, trace->live_bytes, 8) : trace->heap.payload.data;
         if (staging) {
             if (!ta_heap_copy_out(trace, staging, trace->heap.payload.data)) return false;
             trace->heap.payload.capacity = (size_t)((uint8_t *)(trace->heap.end - trace->heap.count) - trace->heap.payload.data);

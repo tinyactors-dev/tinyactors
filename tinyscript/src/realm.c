@@ -2431,6 +2431,41 @@ static bool ta_collect_in_place(ta_heap_overflow *overflow, ta_heap_trace *trace
     return true;
 }
 
+/* A collection of a heap in blocks that the ceiling leaves no room to move into a new one: the live
+ * payloads move down into the main block, below its live handles, when they fit there, staged in
+ * the collection's scratch as an in-place collection's are (or, when it has no room, in a block
+ * taken for the copy alone), and every overflow block goes back. Without it a heap whose blocks
+ * reach the ceiling could never settle again, however little of it is live. False when they do not
+ * fit or no staging block is to be had: the heap goes on in its blocks. */
+static bool ta_collect_into_main(ta_tinyscript_executor *state, ta_heap_trace *trace)
+{
+    ta_arena_spill *spill = state->hot.managed.spill;
+    uint8_t *start = trace->heap.payload.data;
+    size_t below = (size_t)((uint8_t *)(trace->heap.end - trace->live_high) - start), bytes = trace->live_bytes;
+    if (!trace->linear || bytes > below) return false;
+    ta_tinyscript_allocator *allocator = ta_spill_allocator(spill);
+    /* The collection's scratch first, which a settle borrows from the run's workspace. */
+    uint8_t *scratch = bytes ? ta_allocate(&trace->scratch, bytes, 8) : NULL;
+    uint8_t *staging = scratch || !bytes ? scratch : allocator->allocate(allocator->context, bytes, 8);
+    if (bytes && !staging) return false;
+    trace->staging = staging;
+    bool moved = ta_heap_apply(trace, NULL);
+    trace->staging = NULL;
+    if (staging && !scratch) allocator->release(allocator->context, staging, bytes);
+    if (!moved) return false;
+    size_t freed = 0;
+    for (ta_overflow *old = state->overflow.blocks, *next; old; old = next) {
+        next = old->next;
+        freed += old->bytes;
+        allocator->release(allocator->context, old->start, old->bytes);
+    }
+    spill->total = (uint32_t)(spill->total - freed);
+    state->overflow = (ta_heap_overflow){0};
+    size_t gap = below - trace->live_bytes;
+    state->collect_below = state->pressure || state->packing ? TA_HEAP_MINIMUM_FREE : gap / 2;
+    return true;
+}
+
 /* A young collection at a park: the pinned payloads stay, and the others move into one exact block.
  * With the handles still in the pinned block (the main block), that block is the tail, of payloads
  * only; otherwise it is the new main block, of those payloads and the handles, and the pinned block
@@ -2603,12 +2638,13 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         spill->pinned_main = true;
     }
     if (total > room) total = room - room % 8;
-    if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
+    if (total < live + sizeof(ta_object))
+        return state->overflow.blocks ? ta_collect_into_main(state, trace) : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
     state->collect_below = pin_pack ? 0 : state->packing || state->pressure ? TA_HEAP_MINIMUM_FREE : least < gap ? least : gap / 2;
     if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
-    if (!block) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
+    if (!block) return state->overflow.blocks ? ta_collect_into_main(state, trace) : ta_collect_in_place(&state->overflow, trace);
     ta_object *old_objects = trace->heap.end;
     if (!ta_heap_apply(trace, block)) {
         ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, block, total);

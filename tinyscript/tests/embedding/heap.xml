@@ -2,6 +2,7 @@
 <group name="heap">
   <test function="unzeroed_executor"/>
   <test function="growing_heap"/>
+  <test function="repeated_bursts"/>
   <test function="growing_invocation"/>
   <test function="alternating_heap"/>
   <test function="layouts_across_swaps"/>

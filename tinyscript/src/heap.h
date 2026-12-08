@@ -64,6 +64,9 @@ typedef struct {
     uint32_t live_high;  /* The highest live handle: handles above it are dropped. */
     size_t pinned_live;  /* The live payloads in heap.pinned: known after ta_heap_plan. */
     bool linear;         /* Planned without ranges[] for linear out-of-place copying. */
+    /* Where a linear plan applied in place copies the payloads first: live_bytes of the caller's, or
+     * NULL for the scratch's. */
+    uint8_t *staging;
 } ta_heap_trace;
 
 /* Zero denotes an image-resident identity or an empty weak reference. */
