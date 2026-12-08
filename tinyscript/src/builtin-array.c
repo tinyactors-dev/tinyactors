@@ -1692,8 +1692,23 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_RANGEERROR, {&message, 1}, ta_pack_value(TA_VOID, 0)})) return false;
         return ta_throw_pending(state, ta_pop_slot(state));
     }
+    case TA_INTRINSIC_ARR_IS_CONSTRUCTOR: { /* arr_is_constructor(value): IsConstructor. */
+        ta_binary64 value = ta_pop_slot(state);
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_callable(value) && ta_constructs(state, value)));
+    }
+    case TA_INTRINSIC_ARR_KIND: /* arr_kind(value): its tag's kind (TA_PROXY, TA_ARRAY, ...), as a number. */
+        return ta_push_slot(state, (ta_binary64){.number = ta_tag_kind(ta_pop_slot(state).bits)});
+    case TA_INTRINSIC_ARR_NATIVE: { /* arr_native(path): the realm's static built-in of that path ("Reflect.defineProperty"). */
+        ta_string_view path;
+        if (!ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &path)) return false;
+        for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
+            if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
+                return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
     default:
         if (intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) return ta_collection_intrinsic(state, intrinsic);
+        if (intrinsic >= TA_INTRINSIC_ARR_ITER_READ && intrinsic <= TA_INTRINSIC_ARR_ITER_ANSWER) return ta_array_iterator_intrinsic(state, intrinsic);
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

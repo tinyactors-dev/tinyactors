@@ -512,20 +512,19 @@ empty collection in C and fills it with `collFill` (AddEntriesFromIterable), who
 An entry point a native calls takes every parameter as `unknown`: C passes tagged values, and a
 parameter typed `boolean` or `number` would be compiled unboxed.
 
-## The array-step driver
+## Array iterators and Array.fromAsync in bytecode
 
-The kind `TA_DRIVER_ARRAY_STEP` (`src/array-step.c`) is one step of an array iterator over a Proxy,
-the iterator `Array.prototype`'s `keys`, `values`, `entries` and `@@iterator` make of one (they keep
-the proxy, as they keep any receiver). The step reads the proxy's `length` with `ta_driver_get` (its
-get trap, a request), ToLength of an object a request of `Number`; past the length the iterator is
-done; for keys the index is the value, otherwise the element is read with `ta_driver_get` too, and
-entries pair it with its index. A native `next()` call starts it and answers the iteration result;
-a for-of's step (`TA_INTRINSIC_ITER_STEP`) starts it and answers the value, or the done marker.
-`ta_iterator_advance` answers false for such an iterator, with no error and no getter taken, so a
-step in C never reads a proxy without its traps, and a built-in that steps iterators in C refuses
-one.
+An array iterator's step over a Proxy, or over an array-like whose `length` is a getter, is
+`arrIterStep` in `builtins/array.ts`: it reads the iterator's source, index and kind through
+`arr_iter_read`, the source's `length` and element as property reads (the proxy's traps, the
+getters), sets the next index before the element is read through `arr_iter_write`, and answers the
+iteration result for `next()` or the value or done marker for a for-of's step through
+`arr_iter_answer`.
 
-Its operands: the iterator and what the step answers.
+`Array.fromAsync` is `arrFromAsync`, an async function: its awaits are the async function's, every
+abrupt completion rejects its promise, and a sync iterator is stepped as CreateAsyncFromSyncIterator
+steps it, a rejected value closing the iterator. A constructor `this` (`arr_is_constructor`) makes
+the result; a Proxy result is defined into through `Reflect.defineProperty` (`arr_native`).
 
 ## Built-ins in bytecode
 

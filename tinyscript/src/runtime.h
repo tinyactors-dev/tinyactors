@@ -966,10 +966,10 @@ typedef enum {
     TA_DRIVER_LISTING,
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
-    TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
+    TA_DRIVER_ARRAY_STEP, /* Retired: builtins/array.ts, arrIterStep. */
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
-    TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
+    TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
     TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (typed-fill.c). */
@@ -1098,10 +1098,6 @@ bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_erro
 bool ta_zip_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_resume(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* from-async.c: Array.fromAsync on the driver TA_DRIVER_FROM_ASYNC, answering a promise that every abrupt
- * completion rejects; its awaits end the driver's run and promise jobs start it again. */
-bool ta_from_async_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_from_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* species.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and ArrayBuffer.prototype.slice (the native's id, its frame and count) on the driver
  * TA_DRIVER_SPECIES when the receiver, its species or an item to concat reads through guest code;
  * driven is false for every other call, which the array native answers. */
@@ -1193,8 +1189,6 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
 bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-/* array-step.c: the steps of an array iterator's step over a Proxy (ta_array_step_start, builtin.h). */
-bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_typed_fill_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 typedef struct { const ta_typed_fill *fill; bool truth_result; } ta_typed_fill_request;
 bool ta_typed_fill_start(ta_tinyscript_executor *state, const ta_typed_fill_request *request);

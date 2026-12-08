@@ -1248,8 +1248,8 @@ bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver
 /* Calls the getter a step took on a guest frame (d-native-reentry), whose return makes the step's
  * value, the entry's pair or the iteration result (TA_RETURN_ITERATION and the entry modes). */
 bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *it, ta_index_getter getter);
-/* array-step.c: an array iterator's step over a Proxy, whose length and element are Gets (its traps),
- * on the driver TA_DRIVER_ARRAY_STEP: the iterator, whether it answers the iteration result (a
+/* An array iterator's step over a Proxy, whose length and element are Gets (its traps), in bytecode
+ * (builtins/array.ts, arrIterStep): the iterator, whether it answers the iteration result (a
  * next()) or the value or done marker (a for-of's step), and the driver frame's truth conversion
  * and return mode. */
 enum { TA_ARRAY_STEP_RESULT = 1, TA_ARRAY_STEP_VALUE };
@@ -1258,6 +1258,8 @@ bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *req
 /* Whether the iterator's next step runs on the driver: an array-like that is a Proxy, or whose length
  * is an accessor (not a typed array's). */
 bool ta_array_step_by_driver(const ta_tinyscript_executor *state, const ta_iterator *it);
+/* The arr_iter_* leaves of arrIterStep (ta_arrays_intrinsic's). */
+bool ta_array_iterator_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);

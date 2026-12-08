@@ -1885,7 +1885,13 @@ elements_route:
     if (entry == TA_ENTRY_ELEMENTS) goto invoke;
     if (entry == TA_ENTRY_ELEMENTS_VISITOR) goto visitor;
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROMASYNC && ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_from_async_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* from-async.c */
+    {
+        /* An async built-in: every abrupt completion rejects its promise (builtins/array.ts). */
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        const ta_binary64 operands[] = {frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef, count > 2 ? frame[4] : undef};
+        state->hot.value_count = base;
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ARR_FROM_ASYNC, operands, 4, truth_result, TA_RETURN_PLAIN});
+    }
     if (!construct && (id == TA_NATIVE_PROTO_ITERATOR_DISPOSE || id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 self = frame[0];
         state->hot.value_count = base;

@@ -45,7 +45,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_VISIT_ARRAYLIKE] = ta_visit_steps,
     [TA_DRIVER_LISTING] = ta_listing_steps,
     [TA_DRIVER_SETLIKE] = NULL, /* Retired: builtins/collections.ts. */
-    [TA_DRIVER_ARRAY_STEP] = ta_array_step_steps,
+    [TA_DRIVER_ARRAY_STEP] = NULL, /* Retired: builtins/array.ts. */
     [TA_DRIVER_TYPED_FILL] = ta_typed_fill_steps,
     [TA_DRIVER_ELEMENTS] = ta_elements_steps,
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
@@ -62,7 +62,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_EVENTS] = ta_events_steps,
     [TA_DRIVER_REGEXP] = ta_regexp_guest_steps,
     [TA_DRIVER_ZIP] = ta_zip_steps,
-    [TA_DRIVER_FROM_ASYNC] = ta_from_async_steps,
+    [TA_DRIVER_FROM_ASYNC] = NULL, /* Retired: builtins/array.ts. */
     [TA_DRIVER_SHADOW_REALM] = NULL, /* Retired: builtins/shadow-realm.ts. */
     [TA_DRIVER_SPECIES] = ta_species_steps,
 };

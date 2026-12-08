@@ -470,3 +470,51 @@ uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 va
     if (!array || !array->elements.dense || array->elements.size != TA_HELPER_SLOTS) return NULL;
     return array->elements.values;
 }
+
+/* The leaves of builtins/array.ts's arrIterStep, an array iterator's step over a Proxy or a length
+ * getter: arr_iter_read(iterator, field) reads its source (0), its next index (1) or its kind (2:
+ * TA_ITER_KEYS, VALUES or ENTRIES); arr_iter_write(iterator, field, value) sets its next index (1),
+ * its current value (2) or marks it done (3); arr_iter_answer(iterator, answer) gives the step's
+ * answer, the iteration result for next() (TA_ARRAY_STEP_RESULT) or the value or the done marker for
+ * a for-of's step. */
+bool ta_array_iterator_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    if (intrinsic == TA_INTRINSIC_ARR_ITER_WRITE) value = ta_pop_slot(state);
+    unsigned field = (unsigned)ta_pop_slot(state).number;
+    ta_binary64 iterator = ta_pop_slot(state);
+    const ta_object *object = ta_tag_kind(iterator.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(iterator)) : NULL;
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_iterator *it = object->value.iterator;
+    switch (intrinsic) {
+    case TA_INTRINSIC_ARR_ITER_READ:
+        if (field == 0) return ta_push_slot(state, ta_pack_value(it->source, it->receiver));
+        return ta_push_slot(state, (ta_binary64){.number = field == 1 ? (double)it->index : (double)it->mode});
+    case TA_INTRINSIC_ARR_ITER_WRITE:
+        if (field == 1) it->index = (uint64_t)value.number;
+        else if (field == 2) it->current = value.bits;
+        else {
+            it->done = true;
+            it->current = ta_tag_prefix(TA_VOID);
+        }
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    default: /* TA_INTRINSIC_ARR_ITER_ANSWER */
+        if (field == TA_ARRAY_STEP_VALUE) return ta_push_slot(state, (ta_binary64){.bits = it->done ? ta_tag_prefix(0) : it->current});
+        if (!ta_iteration_result(state, (ta_binary64){.bits = it->current}, it->done)) return false;
+        return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+    }
+}
+
+bool ta_array_step_by_driver(const ta_tinyscript_executor *state, const ta_iterator *it)
+{
+    if (!it->array_like || it->done || it->source == TA_REGEXPSTRING) return false;
+    ta_binary64 source = ta_pack_value(it->source, it->receiver);
+    if (ta_proxy_object(state, source)) return true;
+    /* A length getter is guest code; a typed array's length is TypedArrayLength, never a Get. */
+    if (it->source != TA_RECORD || !ta_has_guest_accessors(state)) return false;
+    const ta_record *record = ta_record_at(state, it->receiver);
+    ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+    uint64_t raw;
+    return record && !ta_typed_indices(record) && ta_chain_lookup(state, (ta_key_query){source, &key}, &raw) &&
+        ta_tag_kind(raw) == TA_ACCESSOR;
+}

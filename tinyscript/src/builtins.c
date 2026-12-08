@@ -59,3 +59,11 @@ bool ta_builtins_literal(uint32_t reference, ta_bytes *units)
     return reference >= TA_BUILTINS_LITERAL_BASE &&
         ta_literal_utf16_at(ta_builtins_module.data, reference - TA_BUILTINS_LITERAL_BASE, units);
 }
+
+/* An array iterator's step over a Proxy or a length getter (builtin.h), in builtins/array.ts. */
+bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *request)
+{
+    const ta_binary64 operands[] = {request->iterator, {.number = request->answer}};
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ARR_ITER_STEP, operands, 2, request->truth_result,
+        request->return_mode});
+}
