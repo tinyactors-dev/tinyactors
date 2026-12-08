@@ -446,13 +446,23 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     }
 }
 
-static void ta_locals(ta_writer *writer, const ta_function *function)
+/* A body's local declarations: one {count, type} per run of locals of one type, then the runs of
+ * tail (count and type byte pairs, each count below 128) as they are. */
+static void ta_locals(ta_writer *writer, const ta_function *function, ta_bytes tail)
 {
-    ta_write_unsigned(writer, function->local_count);
-    for (uint32_t index = 0; index < function->local_count; ++index) {
-        ta_write_byte(writer, 1);
-        ta_write_byte(writer, ta_wasm_type(ta_local_type(function, index)));
+    uint32_t runs = 0;
+    for (uint32_t index = 0; index < function->local_count; ++index)
+        if (index == 0 || ta_wasm_type(ta_local_type(function, index)) != ta_wasm_type(ta_local_type(function, index - 1)))
+            ++runs;
+    ta_write_unsigned(writer, runs + (uint32_t)(tail.length / 2));
+    for (uint32_t index = 0, start = 0; index < function->local_count; ++index) {
+        uint8_t type = ta_wasm_type(ta_local_type(function, index));
+        if (index + 1 < function->local_count && ta_wasm_type(ta_local_type(function, index + 1)) == type) continue;
+        ta_write_unsigned(writer, index + 1 - start);
+        ta_write_byte(writer, type);
+        start = index + 1;
     }
+    ta_write(writer, tail);
 }
 
 /* The global's lane: a binding's, or a TDZ flag's i32 (and the shadow pointer's, past them). */
@@ -561,15 +571,11 @@ static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_bo
     }
     if (!rewritten.rewritten) return false;
     static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN, 1, TA_NUMBER};
+    _Static_assert(sizeof frame / 2 == TA_SHADOW_EXTRA_LOCALS, "one run per extra local");
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5 + sizeof frame];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
     ta_writer locals = {&local_output, false};
-    ta_write_unsigned(&locals, function->local_count + TA_SHADOW_EXTRA_LOCALS);
-    for (uint32_t index = 0; index < function->local_count; ++index) {
-        ta_write_byte(&locals, 1);
-        ta_write_byte(&locals, ta_wasm_type(ta_local_type(function, index)));
-    }
-    ta_write(&locals, (ta_bytes){frame, sizeof frame});
+    ta_locals(&locals, function, (ta_bytes){frame, sizeof frame});
     if (locals.failed) writer->failed = true;
     ta_write_unsigned(writer, (uint32_t)(local_output.length + scratch->length));
     ta_write(writer, (ta_bytes){local_bytes, local_output.length});
@@ -577,8 +583,22 @@ static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_bo
     return true;
 }
 
+/* Whether only the register machine runs the definition: an image for this tinyscript whose
+ * register code for it survived linking (ta_bc_link), so prepare never decodes its WebAssembly body,
+ * and a function that is neither the dispatch nor a table's slot 1, whose bodies prepare reads as
+ * patterns for the direct dispatch call (ta_plain_dispatch, ta_plain_native_entry). Its body is the
+ * stub ta_tree_attempt writes, with its locals, which give the register frame its width. */
+static bool ta_register_only(const ta_image *image, uint32_t definition)
+{
+    if (image->target != TA_TINYSCRIPT_TARGET_DEFAULT && image->target != TA_TINYSCRIPT_TARGET_BYTECODE) return false;
+    if (image->functions[definition].bc_code.length == 0) return false;
+    if (image->dispatch == image->import_count + definition + 1) return false;
+    return image->table_count <= 1 || image->table_functions[1] != definition + 1;
+}
+
 static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts parts)
 {
+    static const uint8_t unreached[] = {TA_OP_UNREACHABLE, TA_OP_END};
     ta_buffer *scratch = parts.scratch;
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
@@ -602,10 +622,11 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
             parts.shadow->rewritten[index] = true;
             continue;
         }
-        ta_locals(&locals, function);
-        ta_write_unsigned(writer, (uint32_t)(local_output.length + function->code.length));
+        ta_bytes code = ta_register_only(image, index) ? (ta_bytes){unreached, sizeof unreached} : function->code;
+        ta_locals(&locals, function, (ta_bytes){0});
+        ta_write_unsigned(writer, (uint32_t)(local_output.length + code.length));
         ta_write(writer, (ta_bytes){local_bytes, local_output.length});
-        ta_write(writer, function->code);
+        ta_write(writer, code);
         local_output.length = 0;
     }
     if (ta_host_abi(image)) {

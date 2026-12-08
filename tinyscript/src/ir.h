@@ -145,6 +145,10 @@ bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
 /* The calls the tree's WebAssembly would make, with nothing written: its intrinsics imported and
  * its definitions' call sites listed, as ta_ir_emit does, for a body register code stands in for. */
 bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root);
+/* A whole function's tree, without its closing end: for an image the register machine runs, its
+ * register code, and where it has some (body->function->bc_only) a WebAssembly body of unreachable
+ * that only makes its calls known; otherwise its WebAssembly, and register code beside it. */
+bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root);
 /* Writes the tree at root into body->function->bc_code as direct register bytecode (Backend A). */
 /* With body->bc_series open, the tree is appended to the function's bytecode instead. */
 bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root);

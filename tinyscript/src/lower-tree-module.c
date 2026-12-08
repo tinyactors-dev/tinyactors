@@ -931,11 +931,18 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     body->place = lowering->place;
     uint32_t root = ta_module_build(lowering, program, script);
     bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
-        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root) &&
-        ta_ir_emit(&lowering->ir, body, root);
-    if (written && script) ta_write_byte(&body->writer, TA_OP_END);
+        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root);
+    /* A script's top level is a function of its own (ta_ir_emit_code); a module's is a tree of the
+     * start's series, whose WebAssembly stays until its register code is linked (emit.c). */
+    if (script) {
+        body->function->bc_only = false;
+        written = written && ta_ir_emit_code(&lowering->ir, body, root);
+        if (written) ta_write_byte(&body->writer, TA_OP_END);
+    } else {
+        written = written && ta_ir_emit(&lowering->ir, body, root);
+    }
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
-    if (written && (script || body->bc_series)) (void)ta_ir_emit_bc(&lowering->ir, body, root);
+    if (written && !script && body->bc_series) (void)ta_ir_emit_bc(&lowering->ir, body, root);
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK; /* A workspace too small for its register code. */
     lowering->image_full = body->writer.failed;
     body->place = saved;

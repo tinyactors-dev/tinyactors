@@ -304,6 +304,22 @@ bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
     return !body->writer.failed;
 }
 
+bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    uint32_t target = body->program->target;
+    bool registers = body->bc_series == NULL &&
+        (target == TA_TINYSCRIPT_TARGET_DEFAULT || target == TA_TINYSCRIPT_TARGET_BYTECODE);
+    body->function->bc_only = registers && ta_ir_emit_bc(ir, body, root);
+    if (body->function->bc_only) {
+        if (!ta_ir_record_calls(ir, body, root)) return false;
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        return !body->writer.failed;
+    }
+    if (!ta_ir_emit(ir, body, root)) return false;
+    if (!registers) (void)ta_ir_emit_bc(ir, body, root);
+    return !body->writer.failed;
+}
+
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
