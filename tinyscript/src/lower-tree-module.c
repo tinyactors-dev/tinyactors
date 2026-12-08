@@ -1419,17 +1419,20 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
     /* A module the program lacks, or a graph that does not link: its rejection evaluated nothing. */
     bool missing = entry->namespace == TA_IMPORT_MISSING || ta_tree_graph_link_error(program, entry->namespace, NULL) != NULL;
     uint32_t evaluator = entry->namespace == TA_IMPORT_MISSING ? program->import_missing : program->plans[entry->namespace].evaluator;
-    uint32_t arguments[5] = {
+    uint32_t ready = entry->namespace == TA_IMPORT_MISSING || missing ? 0 : program->plans[entry->namespace].ready;
+    uint32_t arguments[6] = {
         ta_tree_definition_value(lowering, evaluator - 1, site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),
         options,
         ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->type}), site),
         !missing && program->functions[evaluator - 1].async ?
             ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}), site) :
-            ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site)};
-    if (!arguments[0] || !arguments[1]) return false;
+            ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site),
+        ready ? ta_tree_definition_value(lowering, ready - 1, site) :
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})};
+    if (!arguments[0] || !arguments[1] || !arguments[5]) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
-        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 5}}));
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 6}}));
 }
 
 static const ta_tree_case ta_tree_module_rows[] = {

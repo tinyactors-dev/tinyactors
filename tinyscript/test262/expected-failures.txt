@@ -14,7 +14,6 @@ language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
 # language/import: 3 failing (runtime-error 1, unsupported 2); most often execution trapped or output failed
-language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
 
 # language/statements: 3 failing (0 run now: none; 3 not run)

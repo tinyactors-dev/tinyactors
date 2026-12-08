@@ -1278,11 +1278,12 @@ static bool ta_named_import(const ta_module_reader *reader, const ta_syntax_node
 /* ---- import() (ECMA-262 13.3.10): the module it names is read with the program, and evaluated
  * only when an import() of it runs, in a job: dynamicImport, a generated module's function, calls
  * the namespace module's evaluator (ta_plan_dynamic_imports) from a reaction. An evaluation that
- * threw throws again for its own module; after it, any other import() refuses (traps), since a
- * module it shares may be left half evaluated. */
+ * threw throws again for its own module; after it, an import() whose graph holds a module begun and
+ * never finished refuses (traps), since that module is left half evaluated: its module's ready
+ * function says (ta_tree_ready), and a computed import(), which passes none, always refuses. */
 static const char ta_import_helper_name[] = "tinyscript:import.ts";
 static const char ta_import_helper_text[] =
-    "export function dynamicImport(evaluate: any, refuse: any, options: any, expected: any, missing: any): any {\n"
+    "export function dynamicImport(evaluate: any, refuse: any, options: any, expected: any, missing: any, ready?: any): any {\n"
     "  if (options !== undefined) {\n"
     "    let type: any = undefined;\n"
     "    try {\n"
@@ -1313,7 +1314,7 @@ static const char ta_import_helper_text[] =
     "      return await evaluate.promise;\n"
     "    }\n"
     "    if (evaluate.failed) throw evaluate.error;\n"
-    "    if (dynamicImport.failed && !evaluate.done) refuse();\n"
+    "    if (dynamicImport.failed && !evaluate.done && !(ready && ready())) refuse();\n"
     "    try {\n"
     "      const namespace = evaluate();\n"
     "      evaluate.done = true;\n"

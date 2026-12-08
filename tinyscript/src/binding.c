@@ -1940,6 +1940,29 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
                 if (!started[d->source] && !program->plans[d->source].evaluator) work[pending++] = d->source;
         }
     }
+    /* Each literal import()'s module gets a ready function too, over its graph's flags: once an
+     * evaluation has thrown, an import() whose graph holds a module begun and never finished refuses
+     * (the helper's dynamicImport), since that module is left half evaluated; any other evaluates. */
+    for (const ta_dynamic_import *e = program->dynamic_imports; e; e = e->next) {
+        if (e->namespace >= TA_IMPORT_SOURCE || !program->plans[e->namespace].evaluator || program->plans[e->namespace].ready) continue;
+        ta_zero(seen, sources);
+        pending = 0;
+        work[pending++] = e->namespace;
+        seen[e->namespace] = true;
+        while (pending) {
+            ta_module_plan *plan = &program->plans[work[--pending]];
+            if (!plan->entered) {
+                plan->entered = program->binding_count + ++program->flag_count;
+                plan->finished = program->binding_count + ++program->flag_count;
+            }
+            for (const ta_dependency *dep = plan->dependency; dep; dep = dep->next)
+                if (!seen[dep->source]) { seen[dep->source] = true; work[pending++] = dep->source; }
+        }
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
+        program->functions[program->function_count++] = (ta_function){.source = e->namespace, .name = ta_text("ready"),
+            .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_READY, .callable_kind = TA_JS_CALLABLE};
+        program->plans[e->namespace].ready = program->function_count;
+    }
     if (!ta_async_evaluators(compilation, program)) return false;
     uint32_t helper = program->import_helper - 1;
     if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
