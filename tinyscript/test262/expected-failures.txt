@@ -53,5 +53,4 @@ staging/sm/extensions/dataview.js
 staging/sm/regress/regress-610026.js
 staging/sm/regress/regress-636364.js
 staging/sm/strict/primitive-this-getter.js
-staging/sm/syntax/yield-as-identifier.js
 
