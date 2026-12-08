@@ -326,9 +326,8 @@ typedef struct {
     bool session; /* slot names a realm slot: a session variable of the request. */
 } ta_binding;
 
-/* The pattern temporaries a finished destructuring gave back, for the next one to take
- * (lower-tree.h's lowering), and as many a linked start function's modules hand on. */
-enum { TA_TREE_SPARE = 256 };
+/* The ranges of slots a linked start function's modules hand on to the next (ta_body). */
+enum { TA_MODULE_SPARE_RANGES = 8 };
 
 /* The Backend A bytecode of a function written as several trees (src/emit-bc.c). */
 typedef struct ta_bc_series ta_bc_series;
@@ -342,9 +341,10 @@ typedef struct {
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
     uint32_t argument_slot_count;
     /* A linked program's start function lowers its modules' top levels one after another: the frame
-     * slots the modules before took, free once they ran, which the next module's lowering starts with:
-     * the first TA_TREE_SPARE, as many as a lowering takes. */
-    uint16_t module_spare[TA_TREE_SPARE];
+     * slots the modules before took, free once they ran, which the next module's lowering starts with,
+     * as ranges [first, end) of slots, a module's joined to the one before when they meet (they do
+     * unless code between them took slots); past TA_MODULE_SPARE_RANGES the latest replaces the last. */
+    struct { uint32_t first, end; } module_spare[TA_MODULE_SPARE_RANGES];
     uint32_t module_spare_count;
     bool original_intrinsics, effectful;
     /* Calls are recorded, their intrinsics imported and their sites listed, with nothing written:

@@ -38,6 +38,8 @@ enum {
      * current tree when its constants are placed: past them its frame no longer fits, and the
      * function keeps its stack code only. */
     TA_BC_SERIES_GROWTH = 64u,
+    /* The operand lists ta_bc_push_args remembers to share, by hash. */
+    TA_BC_ARG_LISTS = 64u,
 };
 
 typedef struct {
@@ -111,6 +113,7 @@ typedef struct {
     uint16_t *args;
     uint32_t arg_count;
     uint32_t arg_capacity;
+    uint32_t arg_lists[TA_BC_ARG_LISTS]; /* One past a list's offset, or 0 (ta_bc_push_args). */
     uint64_t *constants;
     uint32_t constant_count;
     uint64_t *pool;
@@ -333,21 +336,41 @@ static bool ta_bc_flow_ended(const ta_bc_emitter *emitter)
     return last == TA_BC_RETURN || last == TA_BC_JMP || last == TA_BC_THROW || last == TA_BC_TRAP;
 }
 
+/* An operand list's offset in the function's lists. A list written before with the same registers is
+ * shared (the lists are read-only and remapped register by register), found through a small table of
+ * the lists last written by hash: a run of calls that differ only in what they load into the same
+ * temporaries (a class's thousands of private names) takes one list, not one per call. */
 static uint16_t ta_bc_push_args(ta_bc_emitter *emitter, const uint16_t *registers, uint32_t count)
 {
-    if (emitter->declined || emitter->arg_count + count > emitter->arg_capacity) {
+    if (emitter->declined || count > 127u) {
         emitter->declined = true;
         return 0;
     }
-    uint16_t start = (uint16_t)emitter->arg_count;
+    uint16_t list[127];
     uint16_t dead = TA_BC_NO_REG;
+    uint32_t hash = count;
     for (uint32_t index = 0; index < count; ++index) {
         uint16_t reg = registers[index];
         /* No value: an operand that never completes (it throws), so the instruction never runs; a
          * register nothing writes stands in for it. */
         if (reg == TA_BC_NO_REG) reg = dead = dead == TA_BC_NO_REG ? ta_bc_alloc_temp(emitter) : dead;
-        emitter->args[emitter->arg_count++] = reg;
+        list[index] = reg;
+        hash = (hash ^ reg) * 0x01000193u;
     }
+    uint32_t *seen = &emitter->arg_lists[(hash >> 7) & (TA_BC_ARG_LISTS - 1u)];
+    if (*seen != 0) {
+        uint32_t start = *seen - 1u;
+        bool same = start + count <= emitter->arg_count;
+        for (uint32_t index = 0; same && index < count; ++index) same = emitter->args[start + index] == list[index];
+        if (same) return (uint16_t)start;
+    }
+    if (emitter->arg_count + count > emitter->arg_capacity) {
+        emitter->declined = true;
+        return 0;
+    }
+    uint16_t start = (uint16_t)emitter->arg_count;
+    for (uint32_t index = 0; index < count; ++index) emitter->args[emitter->arg_count++] = list[index];
+    *seen = start + 1u;
     return start;
 }
 

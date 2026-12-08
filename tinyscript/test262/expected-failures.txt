@@ -9,10 +9,6 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 
-# language/identifiers: 2 failing (unsupported 2); most often unsupported runtime operation: a function without register code: a --target wasm image runs in a WebAssembly host (build it with --target wasm-host for Node.js or Wasmtime)
-language/identifiers/start-unicode-10.0.0-class-escaped.js
-language/identifiers/start-unicode-10.0.0-class.js
-
 # language/import: 3 failing (runtime-error 1, unsupported 2); most often execution trapped or output failed
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
 

@@ -32,8 +32,7 @@ typedef struct {
     ta_pattern_frame frames[TA_PATTERN_DEPTH];
     uint32_t keys[TA_PATTERN_KEYS];
     uint32_t depth, key_count;
-    uint32_t taken[TA_TREE_SPARE]; /* The temporaries it took, given back when it is done. */
-    uint32_t taken_count;
+    ta_tree_slots taken; /* The temporaries it took, given back when it is done. */
     bool shared;          /* A collection's construction: its locals are the function's collection slots. */
     uint32_t shared_used; /* Those it took, by index. */
 } ta_pattern_walk;
@@ -90,17 +89,8 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
         lowering->collection_slots[lowering->collection_slot_count++] = slot;
         return slot;
     }
-    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
-            slot = lowering->spare[i];
-            lowering->spare[i] = lowering->spare[--lowering->spare_count];
-        }
-    if (slot == UINT32_MAX) {
-        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
-        slot = function->parameter_count + function->local_count;
-        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
-    }
-    if (walk->taken_count < TA_TREE_SPARE) walk->taken[walk->taken_count++] = slot;
+    slot = ta_tree_slot(lowering, type);
+    if (slot != UINT32_MAX && !ta_tree_keep_slot(lowering, &walk->taken, slot)) return UINT32_MAX;
     return slot;
 }
 
@@ -108,8 +98,7 @@ static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
 static bool ta_pattern_done(ta_pattern_walk *walk, bool built)
 {
     ta_tree_lowering *lowering = walk->lowering;
-    for (uint32_t i = 0; built && i < walk->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
-        lowering->spare[lowering->spare_count++] = walk->taken[i];
+    for (uint32_t i = 0; built && i < walk->taken.count; ++i) ta_tree_keep_slot(lowering, &lowering->spare, walk->taken.slots[i]);
     return built;
 }
 
@@ -1087,13 +1076,14 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding)
 {
     /* Not cleared: every declaration binds through here, and its arrays are written below depth,
-     * key_count and taken_count before they are read. */
+     * key_count and taken before they are read. */
     ta_pattern_walk walk;
     walk.lowering = lowering;
     walk.ir = &lowering->ir;
     walk.kind = binding->kind;
     walk.site = ta_tree_site(lowering, &binding->target);
-    walk.depth = walk.key_count = walk.taken_count = walk.shared_used = 0;
+    walk.depth = walk.key_count = walk.shared_used = 0;
+    walk.taken = (ta_tree_slots){0};
     walk.shared = false;
     ta_ir *ir = &lowering->ir;
     ta_pattern_element element;

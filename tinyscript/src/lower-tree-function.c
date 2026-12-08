@@ -19,22 +19,12 @@
  * is full. */
 static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, bool cell)
 {
-    ta_function *function = lowering->body->function;
     uint8_t type = cell ? TA_BOOLEAN : TA_DYNAMIC;
     if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     /* A slot a scope or a statement gave back, of the type (a class's private names' cells, once
      * the class ended), before a new one. */
-    uint32_t slot = UINT32_MAX;
-    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
-            slot = lowering->spare[i];
-            lowering->spare[i] = lowering->spare[--lowering->spare_count];
-        }
-    if (slot == UINT32_MAX) {
-        slot = function->parameter_count + function->local_count;
-        if (slot >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
-        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
-    }
+    uint32_t slot = ta_tree_slot(lowering, type);
+    if (slot == UINT32_MAX) return slot;
     if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = TA_DYNAMIC, .cell = cell})) return UINT32_MAX;
     return slot;
 }

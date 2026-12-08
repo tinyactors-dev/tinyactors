@@ -1728,4 +1728,15 @@ console.log(checkout());
     <command args="run --script main.js"><stdout>15 1 2 TypeError
 </stdout></command>
   </case>
+  <case id="class-many-private-fields">
+    <description>A class of 9000 private fields gets register code: its fields' calls, which differ only in what they load into the same registers, share their operand lists, which a 16-bit offset addresses.</description>
+    <file name="main.js">class Order {
+<repeat count="9000" from="1">  #line<i/> = <i/>;
+</repeat>  total() { return this.#line1 + this.#line9000; }
+}
+console.log(new Order().total());
+</file>
+    <command args="run --script main.js"><stdout>9001
+</stdout></command>
+  </case>
 </cases>

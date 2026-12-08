@@ -279,7 +279,7 @@ typedef struct { const void *entries; uint32_t count, *capacity; size_t size; } 
 static void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_table table)
 {
     ta_arena *arena = lowering->program->scratch;
-    uint32_t capacity = *table.capacity * 2;
+    uint32_t capacity = *table.capacity ? *table.capacity * 2 : TA_TREE_FIRST_ENTRIES;
     void *grown = capacity > *table.capacity ? ta_grow_table(arena, (ta_bytes){table.entries, (size_t)table.count * table.size},
         (size_t)capacity * table.size) : NULL;
     if (grown == NULL) return lowering->ir.failed = lowering->ir.exhausted = true, NULL; /* LIMIT, never "not lowered yet". */
@@ -326,6 +326,34 @@ bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry)
     }
     lowering->locals[lowering->local_count++] = entry;
     return true;
+}
+
+bool ta_tree_keep_slot(ta_tree_lowering *lowering, ta_tree_slots *slots, uint32_t slot)
+{
+    if (slots->count == slots->capacity) {
+        uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_table){slots->slots, slots->count, &slots->capacity, sizeof *grown});
+        if (grown == NULL) return false;
+        slots->slots = grown;
+    }
+    slots->slots[slots->count++] = slot;
+    return true;
+}
+
+uint32_t ta_tree_slot(ta_tree_lowering *lowering, uint8_t type)
+{
+    ta_function *function = lowering->body->function;
+    /* The latest of the type: a statement's temporaries come back together and are taken again
+     * together by the next, so the search ends near the top. */
+    for (uint32_t i = lowering->spare.count; i-- > 0;) {
+        uint32_t slot = lowering->spare.slots[i];
+        if (ta_local_type(function, slot - function->parameter_count) != type) continue;
+        lowering->spare.slots[i] = lowering->spare.slots[--lowering->spare.count];
+        return slot;
+    }
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
+    uint32_t slot = function->parameter_count + function->local_count;
+    if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
+    return slot;
 }
 
 /* Keeps a temporary the walk took, for its statement to give back (ta_tree_close). */
@@ -524,7 +552,6 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
 
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type)
 {
-    ta_function *function = lowering->body->function;
     if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
     if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
     const ta_resolved_source *resolved = lowering->resolved;
@@ -535,18 +562,9 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
     if (again != UINT32_MAX) return again;
     /* The first of several declarations holds whatever each assigns: two functions, a function and a var. */
     if (ta_tree_widened(lowering, binding) || ta_tree_named_again(resolved, binding)) type = TA_DYNAMIC;
-    uint32_t slot = UINT32_MAX;
     /* A slot a scope or a statement gave back, of the type. */
-    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
-            slot = lowering->spare[i];
-            lowering->spare[i] = lowering->spare[--lowering->spare_count];
-        }
-    if (slot == UINT32_MAX) {
-        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
-        slot = function->parameter_count + function->local_count;
-        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
-    }
+    uint32_t slot = ta_tree_slot(lowering, type);
+    if (slot == UINT32_MAX) return slot;
     if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = type})) return UINT32_MAX;
     return slot;
 }
@@ -683,19 +701,8 @@ static bool ta_tree_completion_reset(uint16_t symbol)
 
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type)
 {
-    ta_function *function = lowering->body->function;
-    uint32_t slot = UINT32_MAX;
-    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
-        if (ta_local_type(function, lowering->spare[i] - function->parameter_count) == type) {
-            slot = lowering->spare[i];
-            lowering->spare[i] = lowering->spare[--lowering->spare_count];
-        }
-    if (slot == UINT32_MAX) {
-        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
-        slot = function->parameter_count + function->local_count;
-        if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
-    }
-    ta_tree_take_entry(lowering, slot);
+    uint32_t slot = ta_tree_slot(lowering, type);
+    if (slot != UINT32_MAX) ta_tree_take_entry(lowering, slot);
     return slot;
 }
 
@@ -776,8 +783,8 @@ static void ta_tree_release_scope(ta_tree_lowering *lowering, const ta_tree_fram
          * hold their cells, not the slots. */
         bool own = scope != NULL && scope->kind == TA_SCOPE_CLASS;
         if (((!local.cell && lexical && (scope->kind == TA_SCOPE_BLOCK || scope->kind == TA_SCOPE_CATCH)) || own) &&
-            scope->symbol == frame->symbol && scope->start >= start && scope->end <= end && lowering->spare_count < TA_TREE_SPARE) {
-            lowering->spare[lowering->spare_count++] = local.slot;
+            scope->symbol == frame->symbol && scope->start >= start && scope->end <= end) {
+            ta_tree_keep_slot(lowering, &lowering->spare, local.slot);
             continue;
         }
         lowering->locals[kept++] = local;
@@ -809,18 +816,13 @@ static bool ta_tree_close(ta_tree_lowering *lowering)
             .body = {(uint32_t[]){reset, statement}, 2}});
     }
     if (ta_tree_block_scope(frame->symbol)) ta_tree_release_scope(lowering, frame);
-    if (ta_tree_statement_scoped(lowering)) {
-        for (uint32_t i = frame->taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
-            lowering->spare[lowering->spare_count++] = lowering->taken[i];
-        lowering->taken_count = frame->taken;
-    }
+    if (ta_tree_statement_scoped(lowering)) ta_tree_give_back(lowering, frame->taken);
     return true;
 }
 
 void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken)
 {
-    for (uint32_t i = taken; i < lowering->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
-        lowering->spare[lowering->spare_count++] = lowering->taken[i];
+    for (uint32_t i = taken; i < lowering->taken_count; ++i) ta_tree_keep_slot(lowering, &lowering->spare, lowering->taken[i]);
     if (taken < lowering->taken_count) lowering->taken_count = taken;
 }
 

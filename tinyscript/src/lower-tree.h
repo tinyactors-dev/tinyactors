@@ -26,6 +26,12 @@
 typedef struct ta_tree_lowering ta_tree_lowering;
 typedef struct ta_tree_frame ta_tree_frame;
 
+/* Frame slots kept in a table that doubles at the arena's top as it fills (ta_tree_keep_slot). */
+typedef struct {
+    uint32_t *slots;
+    uint32_t count, capacity;
+} ta_tree_slots;
+
 /* The bindings a function lowers as dynamic (ta_tree_widen): at most TA_TREE_WIDENED, past which a
  * binding that needs widening is refused, as it was when a frame held no more locals than that. */
 enum { TA_TREE_WIDENED = 256 };
@@ -196,12 +202,11 @@ struct ta_tree_lowering {
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     bool image_full; /* The last attempt's code found its writer full: a LIMIT (ta_tree_function). */
-    uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
+    ta_tree_slots spare; /* Frame slots no pattern, scope or statement uses any more (ta_tree_slot). */
     /* The frame slots every spread of an iterable of the function shares for the iterator protocol
      * (ta_tree_spread): that code runs no expression of the frame, so two never overlap. */
     uint32_t collection_slots[TA_TREE_COLLECTION_SLOTS];
     uint32_t collection_slot_count;
-    uint32_t spare_count;
     /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
      * those it took when it is lowered (ta_tree_close). */
     uint32_t *taken; /* Growing as locals does (ta_tree_take_entry). */
@@ -451,6 +456,12 @@ uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
 /* A frame local of the type for a value an expression keeps a while: a spare one of the type (a
  * slot a finished statement or pattern gave back), else a new one; UINT32_MAX when the frame is full. */
 uint32_t ta_tree_take_temporary(ta_tree_lowering *lowering, uint8_t type);
+/* A frame slot of the type: the spare one given back last, else a new local; UINT32_MAX when the
+ * frame is full. Nothing records it: the caller gives it back (ta_tree_keep_slot to lowering->spare). */
+uint32_t ta_tree_slot(ta_tree_lowering *lowering, uint8_t type);
+/* Appends slot to slots, the table doubled at the arena's top when full; false when the workspace
+ * has no room (the IR is then failed, a LIMIT). */
+bool ta_tree_keep_slot(ta_tree_lowering *lowering, ta_tree_slots *slots, uint32_t slot);
 /* A completion local's write of value: undefined for a statement of no value (ta_tree_completes). */
 uint32_t ta_tree_completion_write(ta_tree_lowering *lowering, uint32_t value);
 /* The temporaries taken since lowering->taken_count was taken, given back as spares. */

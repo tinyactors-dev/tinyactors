@@ -918,6 +918,11 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_tree_frames(lowering, stacks);
     ta_tree_tables(lowering, stacks + TA_TREE_FRAME_BYTES);
     lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
+    /* The slots the modules lowered before this one took: their top levels ran to their end
+     * before this one starts, and what outlives them is in globals and cells, not slots. */
+    for (uint32_t i = 0; i < body->module_spare_count; ++i)
+        for (uint32_t slot = body->module_spare[i].first; slot < body->module_spare[i].end; ++slot)
+            if (!ta_tree_keep_slot(lowering, &lowering->spare, slot)) return arena->capacity = top, false;
     ta_ir_begin(&lowering->ir, arena);
     const ta_place *saved = body->place;
     body->place = lowering->place;
@@ -969,15 +974,17 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
             .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .function = TA_RESOLVE_NONE,
             .text = {compilation->sources[source].text.data, compilation->sources[source].text.length}, .cases = cases,
             .value_capacity = TA_MODULE_VALUES, .widening = &widening};
-        /* The slots the modules lowered before this one took: their top levels ran to their end
-         * before this one starts, and what outlives them is in globals and cells, not slots. */
-        for (uint32_t i = 0; i < body->module_spare_count && lowering.spare_count < TA_TREE_SPARE; ++i)
-            lowering.spare[lowering.spare_count++] = body->module_spare[i];
         widening.asked = false;
         if (ta_module_attempt(&lowering, &program, target->script)) {
-            uint32_t end = body->function->parameter_count + body->function->local_count;
-            for (uint32_t slot = first; slot < end && body->module_spare_count < TA_TREE_SPARE; ++slot)
-                body->module_spare[body->module_spare_count++] = (uint16_t)slot;
+            uint32_t end = body->function->parameter_count + body->function->local_count, last = body->module_spare_count;
+            if (first == end) return true;
+            if (last && body->module_spare[last - 1].end == first) body->module_spare[last - 1].end = end;
+            else {
+                if (last == TA_MODULE_SPARE_RANGES) --last;
+                body->module_spare[last].first = first;
+                body->module_spare[last].end = end;
+                body->module_spare_count = last + 1;
+            }
             return true;
         }
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
