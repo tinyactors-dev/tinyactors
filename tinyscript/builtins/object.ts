@@ -681,3 +681,9 @@ export function objReflectSetPrototypeOf(target: unknown, prototype: unknown): u
     if (prototype !== null && !objIsObject(prototype)) type_error("Object prototype may only be an Object or null");
     return objSetPrototypeOf(target, prototype);
 }
+
+// ToPrimitive(input, hint) of a Proxy that a restartable native met (value.c, ta_proxy_primitive):
+// its traps run here as guest code, and the replay driver logs the result in the native's journal.
+export function p6rToPrimitive(input: unknown, hint: unknown): unknown {
+    return objToPrimitive(input, hint);
+}

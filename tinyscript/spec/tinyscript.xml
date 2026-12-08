@@ -1810,7 +1810,7 @@
     <intrinsic id="85" name="symbol_description" type="handle-to-value" extension="symbol"/>
     <intrinsic id="86" name="property_read" coerce-hint="string" coerce-mask="2" type="value-pair" extension="property"/>
     <intrinsic id="87" name="property_write" coerce-hint="string" coerce-mask="2" type="three-values" extension="property"/>
-    <intrinsic id="88" name="property_has" type="values-to-test" extension="property"/>
+    <intrinsic id="88" name="property_has" type="values-to-test" extension="property" coerce-hint="string" coerce-mask="1"/>
     <intrinsic id="89" name="object_create" type="values-to-test" extension="object"/>
     <intrinsic id="90" name="object_prototype" type="tagged-to-tagged" extension="object"/>
     <intrinsic id="91" name="object_set_prototype" type="value-pair" extension="object"/>

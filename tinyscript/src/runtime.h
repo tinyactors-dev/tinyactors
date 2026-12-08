@@ -933,10 +933,6 @@ bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
  * coercion driver's guest frame, as it does an ordinary object. An array's is too when one of its
  * elements' ToString is (ta_text_guest): its join, run on the element driver, converts it. */
 bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value);
-/* Whether ToString of a value can run guest code, looked at one level deep: a Proxy, an object whose
- * @@toPrimitive, toString or valueOf is the program's, an array or a function whose conversion
- * methods are, or an array that holds an object (its own join then decides for its elements). */
-bool ta_text_guest(const ta_tinyscript_executor *state, ta_binary64 value);
 /* Whether a dense array holds an element whose ToString can run guest code (ta_text_guest). */
 bool ta_elements_text_guest(const ta_tinyscript_executor *state, const ta_array *array);
 bool ta_loose_equal(ta_tinyscript_executor *state);

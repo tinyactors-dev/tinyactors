@@ -34,7 +34,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 92 failing (0 run now: none; 92 not run)
+# staging/sm: 81 failing (0 run now: none; 81 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
 staging/sm/Array/pop-no-has-trap.js
@@ -42,7 +42,6 @@ staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
 staging/sm/BigInt/property-name.js
-staging/sm/Date/defaultvalue.js
 staging/sm/Date/non-iso.js
 staging/sm/Function/bound-length-and-name.js
 staging/sm/Function/bound-non-constructable.js
@@ -55,8 +54,6 @@ staging/sm/Iterator/prototype/map/proxy-abrupt-completion.js
 staging/sm/Iterator/prototype/map/proxy-accesses.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
 staging/sm/JSON/parse-with-source.js
-staging/sm/JSON/stringify-boxed-primitives.js
-staging/sm/Number/defaultvalue.js
 staging/sm/PrivateName/proxy-init-set.js
 staging/sm/Proxy/global-receiver.js
 staging/sm/Proxy/ownkeys-linear.js
@@ -74,7 +71,6 @@ staging/sm/RegExp/replace-local-tolength-recompilation.js
 staging/sm/Set/difference.js
 staging/sm/Set/symmetric-difference.js
 staging/sm/Set/union.js
-staging/sm/String/defaultvalue.js
 staging/sm/String/internalUsage.js
 staging/sm/String/replace-math.js
 staging/sm/Symbol/realms.js
@@ -97,7 +93,6 @@ staging/sm/class/superPropDestructuring.js
 staging/sm/class/superPropFor.js
 staging/sm/class/uninitializedThisError.js
 staging/sm/destructuring/order-super.js
-staging/sm/expressions/ToPropertyKey-symbols.js
 staging/sm/expressions/destructuring-array-lexical.js
 staging/sm/expressions/object-literal-__proto__.js
 staging/sm/expressions/optional-chain-first-expression.js

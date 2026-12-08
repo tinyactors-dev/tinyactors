@@ -542,6 +542,10 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     for (;;) {
         if (depth && ta_json_needs_guest(state, value, &guest_cache)) return ta_json_guest(state);
         const ta_binary64 *boxed = ta_boxed_primitive(state, value);
+        /* A Number or String object converts by ToNumber or ToString (25.5.2.2 step 4), whose
+         * valueOf or toString may be the program's: the serializer in bytecode calls it. */
+        if (boxed && (ta_tag_kind(boxed->bits) == TA_NUMBER || ta_tag_kind(boxed->bits) == TA_STRING) && ta_text_guest(state, value))
+            return ta_json_guest(state);
         if (boxed && ta_tag_kind(boxed->bits) == TA_NUMBER) {
             double n;
             if (!ta_require_number(state, value, &n)) return false;

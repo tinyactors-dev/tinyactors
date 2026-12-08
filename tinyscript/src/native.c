@@ -602,6 +602,41 @@ static bool ta_error_options_proxy(const ta_tinyscript_executor *state, const ta
     return true;
 }
 
+/* The restartable natives that read their arguments only by converting them (ToPrimitive, then
+ * ToNumber, ToString, ToBigInt, ToPropertyKey): a Proxy argument converts by its traps on the
+ * native's replay (value.c, ta_proxy_primitive), so the call runs as for any object. A Proxy
+ * receiver, or an argument that only inherits from one, still takes the Proxy gate. */
+static bool ta_native_converts_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    uint32_t id = (uint32_t)invocation->method.bits;
+    if (ta_tag_kind(invocation->method.bits) != TA_NATIVE || id >= TA_NATIVE_COUNT || !ta_native_restartable[id]) return false;
+    switch (id) {
+        case TA_NATIVE_STATIC_MATH_ABS: case TA_NATIVE_STATIC_MATH_ACOS: case TA_NATIVE_STATIC_MATH_ACOSH: case TA_NATIVE_STATIC_MATH_ASIN:
+        case TA_NATIVE_STATIC_MATH_ASINH: case TA_NATIVE_STATIC_MATH_ATAN: case TA_NATIVE_STATIC_MATH_ATAN2: case TA_NATIVE_STATIC_MATH_ATANH:
+        case TA_NATIVE_STATIC_MATH_CBRT: case TA_NATIVE_STATIC_MATH_CEIL: case TA_NATIVE_STATIC_MATH_CLZ32: case TA_NATIVE_STATIC_MATH_COS:
+        case TA_NATIVE_STATIC_MATH_COSH: case TA_NATIVE_STATIC_MATH_EXP: case TA_NATIVE_STATIC_MATH_EXPM1: case TA_NATIVE_STATIC_MATH_F16ROUND:
+        case TA_NATIVE_STATIC_MATH_FLOOR: case TA_NATIVE_STATIC_MATH_FROUND: case TA_NATIVE_STATIC_MATH_HYPOT: case TA_NATIVE_STATIC_MATH_IMUL:
+        case TA_NATIVE_STATIC_MATH_LOG: case TA_NATIVE_STATIC_MATH_LOG10: case TA_NATIVE_STATIC_MATH_LOG1P: case TA_NATIVE_STATIC_MATH_LOG2:
+        case TA_NATIVE_STATIC_MATH_MAX: case TA_NATIVE_STATIC_MATH_MIN: case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_ROUND:
+        case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_SIN: case TA_NATIVE_STATIC_MATH_SINH: case TA_NATIVE_STATIC_MATH_SQRT:
+        case TA_NATIVE_STATIC_MATH_TAN: case TA_NATIVE_STATIC_MATH_TANH: case TA_NATIVE_STATIC_MATH_TRUNC:
+        case TA_NATIVE_GLOBAL_PARSEINT: case TA_NATIVE_GLOBAL_PARSEFLOAT: case TA_NATIVE_GLOBAL_ISNAN: case TA_NATIVE_GLOBAL_ISFINITE:
+        case TA_NATIVE_GLOBAL_ENCODEURI: case TA_NATIVE_GLOBAL_ENCODEURICOMPONENT: case TA_NATIVE_GLOBAL_DECODEURI:
+        case TA_NATIVE_GLOBAL_DECODEURICOMPONENT: case TA_NATIVE_GLOBAL_ESCAPE: case TA_NATIVE_GLOBAL_UNESCAPE:
+        case TA_NATIVE_GLOBAL_NUMBER: case TA_NATIVE_GLOBAL_STRING: case TA_NATIVE_GLOBAL_BIGINT: case TA_NATIVE_STATIC_BIGINT_ASINTN:
+        case TA_NATIVE_STATIC_BIGINT_ASUINTN: case TA_NATIVE_GLOBAL_SYMBOL: case TA_NATIVE_STATIC_SYMBOL_FOR: case TA_NATIVE_GLOBAL_DATE:
+        case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_ARRAY_AT:
+        case TA_NATIVE_PROTO_TYPEDARRAY_AT: case TA_NATIVE_GLOBAL_ERROR: case TA_NATIVE_GLOBAL_EVALERROR: case TA_NATIVE_GLOBAL_RANGEERROR:
+        case TA_NATIVE_GLOBAL_REFERENCEERROR: case TA_NATIVE_GLOBAL_SYNTAXERROR: case TA_NATIVE_GLOBAL_TYPEERROR: case TA_NATIVE_GLOBAL_URIERROR:
+            break;
+        default: return false;
+    }
+    if (ta_proxy_reached(state, invocation->receiver)) return false;
+    for (uint32_t i = 0; i < invocation->args.count; ++i)
+        if (ta_proxy_reached(state, invocation->args.values[i]) && !ta_proxy_object(state, invocation->args.values[i])) return false;
+    return true;
+}
+
 /* Whether a native call's receiver or an argument is a Proxy or inherits from one (d-proxy-slice). */
 static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
@@ -1253,6 +1288,16 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
             if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_GETTER)
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_REPLAY_OBJECT],
                     driver->locals[TA_REPLAY_RECEIVER], NULL, 0, TA_REPLAY_GOT});
+            if (ta_proxy_object(state, driver->locals[TA_REPLAY_OBJECT])) {
+                /* A Proxy's conversion reads its methods by its traps: all of it in bytecode
+                 * (builtins/object.ts), whose primitive the journal logs. */
+                unsigned hint = ta_replay_local(driver, TA_REPLAY_HOW) & ~(unsigned)TA_REPLAY_EXOTIC;
+                if (!ta_ascii_value(state, ta_text(hint == TA_HINT_DEFAULT ? "default" : hint == TA_HINT_NUMBER ? "number" : "string")))
+                    return false;
+                const ta_binary64 operands[] = {driver->locals[TA_REPLAY_OBJECT], ta_pop_slot(state)};
+                ta_driver_await(driver, TA_REPLAY_GOT);
+                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_TO_PRIMITIVE, operands, 2, false, TA_RETURN_PLAIN});
+            }
             if (!(ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)) return ta_replay_ordinary(state, driver);
             ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
             uint64_t method = ta_tag_prefix(TA_VOID);
@@ -2262,6 +2307,7 @@ invoke:;
         !(id == TA_NATIVE_PROTO_TYPEDARRAY_SET && !construct && count && ta_proxy_object(state, args.values[0]) &&
           !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
+        !ta_native_converts_proxy(state, &(ta_native_invocation){construct ? ta_pack_value(TA_VOID, 0) : frame[0], frame[1], args}) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         /* A Web native given a Proxy: its arguments converted by their traps in bytecode, then the
          * native over them, or the whole of it there (builtins/web.ts). */

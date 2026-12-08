@@ -154,7 +154,7 @@ static bool ta_chain_native(const ta_tinyscript_executor *state, ta_binary64 val
 static bool ta_conversion_methods(const ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
 {
     bool array = ta_tag_kind(value.bits) == TA_ARRAY;
-    if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_converted. */
+    if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_primitive. */
     const ta_array *elements = array ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
     const ta_hot_state *hot = ta_hot_view(state);
     /* An index getter of its own or of an array on its chain (Array.prototype) is guest code in join
@@ -365,7 +365,9 @@ static bool ta_primitive_unconverted(ta_tinyscript_executor *state, const ta_rec
     for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {
         ta_key name = ta_native_key(id);
         uint64_t method = ta_tag_prefix(TA_VOID);
-        if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}))
+        /* Object.prototype.valueOf answers the object itself, which OrdinaryToPrimitive passes over. */
+        if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}) &&
+            method != ta_pack_value(TA_NATIVE, TA_NATIVE_VALUEOF).bits)
             return ta_unsupported(state, "an object converted by its own toString or valueOf");
     }
     return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
@@ -646,16 +648,18 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
 }
 
 /* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as
- * guest code that no conversion here can call: refused, where its tag would otherwise answer. A
- * callable proxy without a get trap reads its function target's methods, and Function.prototype
- * .toString of a proxy is NativeFunction text, which its tag answers. */
-static bool ta_proxy_converted(ta_tinyscript_executor *state, ta_binary64 value)
+ * guest code: a restartable native's replay converts it in bytecode (builtins/object.ts's
+ * p6rToPrimitive) and *value becomes its primitive; any other native refuses it. A callable proxy
+ * without a get trap reads its function target's methods, and Function.prototype.toString of a proxy
+ * is NativeFunction text, which its tag answers: *value stays. */
+static bool ta_proxy_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
-    uint8_t kind = ta_tag_kind(value.bits);
-    if ((kind != TA_PROXY && kind != TA_FUNCTION) || !ta_proxy_object(state, value)) return false;
+    uint8_t kind = ta_tag_kind(value->bits);
+    if ((kind != TA_PROXY && kind != TA_FUNCTION) || !ta_proxy_object(state, *value)) return true;
     bool untrapped = false;
-    if (kind == TA_FUNCTION && !ta_proxy_untrapped_get(state, value, &untrapped)) return true;
-    return !untrapped && !ta_unsupported(state, "converting a Proxy to a primitive (its methods are read through its traps)");
+    if (kind == TA_FUNCTION && !ta_proxy_untrapped_get(state, *value, &untrapped)) return false;
+    if (untrapped) return true;
+    return ta_primitive_replayed(state, &(ta_replayed_conversion){*value, hint == TA_HINT_TEXT ? TA_HINT_STRING : hint, false}, value);
 }
 
 /* Write UTF-16 once into the free arena. Array traversal frames grow
@@ -679,7 +683,15 @@ again:;
     ta_join_frame *frame = NULL;
     value = original;
     for (;;) {
-        if (ta_proxy_converted(state, value)) return false;
+        ta_binary64 unconverted = value;
+        if (!ta_proxy_primitive(state, &value, TA_HINT_STRING)) {
+            arena->used = before;
+            return false;
+        }
+        if (value.bits != unconverted.bits && ta_tag_kind(value.bits) == TA_SYMBOL) {
+            arena->used = before;
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+        }
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD) {
             if (!ta_record_primitive(state, &value, TA_HINT_STRING))
@@ -792,7 +804,7 @@ bool ta_numeric_type_error(ta_tinyscript_executor *state, ta_binary64 value, con
 bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count];
-    if (ta_proxy_converted(state, value)) return false;
+    if (!ta_proxy_primitive(state, &value, TA_HINT_NUMBER)) return false;
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
     if (kind == TA_RECORD) {
@@ -863,7 +875,8 @@ bool ta_same_value(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 
 bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
-    if (ta_proxy_converted(state, *value)) return false;
+    if (!ta_proxy_primitive(state, value, hint)) return false;
+    if (!ta_object_type(ta_tag_kind(value->bits))) return true;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
         if (!ta_record_primitive(state, value, hint)) return ta_primitive_refused(state);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT && ta_tag_kind(value->bits) != TA_ERROR_TEXT &&
