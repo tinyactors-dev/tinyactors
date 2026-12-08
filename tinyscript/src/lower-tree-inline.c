@@ -1,6 +1,7 @@
-/* Inlining of leaf callees (d-inline-leaves): a direct call of a small function with no calls (but
- * of scalar intrinsics that cannot throw), cells, loops or locals of its own (its switches' br_table
- * included) is a copy of the callee's tree, its parameters bound to fresh
+/* Inlining of leaf callees (d-inline-leaves): a direct call of a small function of the same source
+ * with no calls (but of intrinsics that read nothing of the frame: scalar ones, value operators,
+ * property, array and string reads), cells, loops or locals of its own but scalar ones (its
+ * switches' br_table included) is a copy of the callee's tree, its parameters bound to fresh
  * locals of the caller and each return a branch out of a block around the body. The callee's tree
  * is kept, in preorder, in the compilation's arena once its function is lowered, and only when it
  * qualifies; each call site grafts a fresh copy, which the caller's representation pass and
@@ -19,16 +20,32 @@ static bool ta_tree_inline_kind(uint8_t kind)
     case TA_IR_LOCAL_GET: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
     case TA_IR_I32_CONST: case TA_IR_I64_CONST: case TA_IR_F64_CONST:
     case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_BR_TABLE: case TA_IR_CASE:
+    case TA_IR_GLOBAL_GET: /* A module binding's value or its flag. */
         return true;
     default: return false;
     }
 }
 
-/* Whether a call of this intrinsic may be in a kept tree: one that computes a scalar from scalars,
- * never throws and reads nothing of its frame, so a copy in the caller does what the call did. */
+/* Whether a call of this intrinsic may be in a kept tree: one that reads nothing of its frame (no
+ * receiver, cell, environment or arguments), only its operands and the heap, so a copy in the
+ * caller does what the call did. One that throws throws the same error at the same point: an
+ * error records no frames, and its site, a byte of the source, is the callee's own in the caller's
+ * source (ta_tree_inline_call inlines a callee of the same source only). */
 static bool ta_tree_inline_intrinsic(uint32_t intrinsic)
 {
-    return intrinsic == TA_INTRINSIC_NUMBER_CASE_INDEX || intrinsic == TA_INTRINSIC_NUMBER_REMAINDER;
+    switch (intrinsic) {
+    case TA_INTRINSIC_NUMBER_CASE_INDEX: case TA_INTRINSIC_NUMBER_REMAINDER:
+    case TA_INTRINSIC_VALUE_NUMBER: case TA_INTRINSIC_VALUE_TRUTH: case TA_INTRINSIC_VALUE_TYPEOF:
+    case TA_INTRINSIC_VALUE_EQUAL: case TA_INTRINSIC_VALUE_LOOSE_EQUAL: case TA_INTRINSIC_VALUE_ADD:
+    case TA_INTRINSIC_VALUE_ARITHMETIC: case TA_INTRINSIC_VALUE_RELATIONAL: case TA_INTRINSIC_VALUE_TO_NUMBER:
+    case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_STRING: case TA_INTRINSIC_STRING_COERCE:
+    case TA_INTRINSIC_STRING_EQUAL: case TA_INTRINSIC_STRING_CONCAT: case TA_INTRINSIC_STRING_LENGTH:
+    case TA_INTRINSIC_STRING_CHAR_CODE_AT: case TA_INTRINSIC_PROPERTY_READ: case TA_INTRINSIC_VALUE_READ_FIELD:
+    case TA_INTRINSIC_OBJECT_READ_FIELD: case TA_INTRINSIC_SHAPE_READ: case TA_INTRINSIC_ARRAY_LENGTH:
+    case TA_INTRINSIC_ARRAY_READ: case TA_INTRINSIC_MODULE_INITIALIZED:
+        return true;
+    default: return false;
+    }
 }
 
 /* Whether a node branches to a label: its target is a node of the kept tree. */
@@ -69,7 +86,7 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
     const ta_ir *ir = &lowering->ir;
     if (lowering->body->generic_source || lowering->body->library || function->local_count > TA_TREE_INLINE_LOCALS ||
         function->generator || function->async || function->names_arguments || function->rest_parameter ||
-        function->arguments_main || !ta_tree_inline_scalar(function->result_type))
+        function->arguments_main || !(ta_tree_inline_scalar(function->result_type) || function->result_type == TA_DYNAMIC))
         return;
     for (uint32_t index = 0; index < function->local_count; ++index)
         if (!ta_tree_inline_scalar(function->local_types[index])) return;
@@ -104,7 +121,8 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
     ta_ir *ir = &lowering->ir;
     const ta_ir_node *kept = callee->inline_nodes;
     uint32_t count = callee->inline_count, parameters = callee->parameter_count, own_locals = 0;
-    if (kept == NULL || count == 0 || count > TA_TREE_INLINE_NODES || site.arguments.count != parameters) return 0;
+    if (kept == NULL || count == 0 || count > TA_TREE_INLINE_NODES || site.arguments.count != parameters ||
+        callee->source != lowering->body->function->source) return 0;
     bool parameter_written[TA_MAX_PARAMETERS] = {0};
     /* The callee's own locals are the ones its kept tree names: the temporaries its optimized tree
      * appended later (ta_ir_share_boxes) are not in the copy. */
@@ -179,7 +197,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
     uint32_t mark = ir->count;
     for (uint32_t index = first; index < end; ++index) {
         ta_ir_node node = kept[index];
-        node.site = node.site ? site.site : 0;
+        /* Its own site: what it throws is where the call would have thrown (the same source). */
         if (index == 0) { /* The body's sequence becomes the block its returns leave. */
             node.kind = TA_IR_BLOCK;
             node.type = callee->result_type;

@@ -79,6 +79,39 @@ console.log(log.join(' '));
     <command args="build --target wasm-host --no-link -o host.wasm hoist.js"/>
     <command args="host.wasm"><stdout>ReferenceError 27 44 3 3</stdout></command>
   </case>
+  <case id="inlined-helpers">
+    <description>A small helper of the same source that reads properties, arrays, strings or module consts is inlined where it is called (7 calls left of 11): a getter it reads runs, an operator converts as it did, and what it throws is the TypeError the call threw, at the helper's own line and column. From source and from an image of either target.</description>
+    <file name="helpers.js">
+const K = 3;
+function get(o) { return o.v; }
+function len(s) { return s.length + K; }
+function isNum(x) { return typeof x === 'number'; }
+function self() { return this; }
+function boom(o) { return o.missing.deep; }
+function add(a, b) { return a + b; }
+export function main() {
+  let t = 0, s = '';
+  const objs = [{ v: 1 }, { v: 'x' }, { get v() { t += 100; return 2; } }];
+  for (let i = 0; i &lt; 3; i++) { const v = get(objs[i]); t += isNum(v) ? v : len(v); s = add(s, v); }
+  let caught = '';
+  try { boom({}); } catch (e) { caught = e.constructor.name; }
+  return [t, s, self() === undefined, caught, add(1, 2), add('a', 1)].join('|');
+}
+    </file>
+    <file name="thrown.js">function first(o) { return o.a.b; }
+export function main() {
+    return 1 + first({});
+}
+</file>
+    <command args="run helpers.js"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
+    <command args="inspect helpers.js"><matches pattern=" call_guest " count="7"/></command>
+    <command args="build -o helpers.wasm helpers.js"/>
+    <command args="helpers.wasm"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
+    <command args="build --target wasm-host --no-link -o host.wasm helpers.js"/>
+    <command args="host.wasm"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
+    <command args="run thrown.js"><exit>failure</exit><matches stream="stderr" pattern="at thrown.js:1:32$"/></command>
+    <command args="inspect thrown.js"><matches pattern=" call_guest " count="0"/></command>
+  </case>
   <case id="max-memory">
     <description>A compile that runs out of its workspace or image buffer compiles again with it doubled, up to --max-memory (bytes, or K, M or G) or the machine's memory.</description>
     <command args="run --max-memory 64M tests/conversions.js"><stdout>0</stdout></command>
