@@ -45,7 +45,6 @@
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="modules"><xs:complexType><xs:sequence><xs:element name="module" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="path" use="required"/><xs:attribute name="layer" use="required"/><xs:attribute name="needs" type="xs:string"/><xs:attribute name="uses" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
         <xs:element name="dependencies"><xs:complexType><xs:sequence><xs:element name="dependency" type="named-text" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
-        <xs:element name="api"><xs:complexType><xs:sequence><xs:element name="function" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="named-text"><xs:attribute name="header" type="xs:string"/><xs:attribute name="returns" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
         <xs:element name="host-protocol"><xs:complexType><xs:sequence>
           <xs:element name="frame" maxOccurs="2"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
             <xs:attribute name="kind" use="required"/>

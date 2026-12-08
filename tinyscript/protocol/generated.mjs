@@ -150,5 +150,13 @@ export const transitions = Object.freeze([
   { from: "WAITING", call: "ta_tinyscript_run", returns: "UNSUPPORTED", to: "UNSUPPORTED", case: "none" },
   { from: "WAITING", call: "ta_tinyscript_reply", returns: "OK", to: "WAITING", case: "async-reply" },
   { from: "WAITING", call: "ta_tinyscript_reply", returns: "INVALID", to: "WAITING", case: "refused" },
+  { from: "YIELD", call: "ta_tinyscript_cancel", returns: "OK", to: "OK", case: "none" },
+  { from: "EFFECT", call: "ta_tinyscript_cancel", returns: "OK", to: "OK", case: "none" },
+  { from: "NOTIFY", call: "ta_tinyscript_cancel", returns: "OK", to: "OK", case: "none" },
+  { from: "SUSPENDED", call: "ta_tinyscript_cancel", returns: "OK", to: "OK", case: "none" },
+  { from: "WAITING", call: "ta_tinyscript_cancel", returns: "OK", to: "TRAP", case: "none" },
+  { from: "OK", call: "ta_tinyscript_cancel", returns: "OK", to: "OK", case: "none" },
+  { from: "DONE", call: "ta_tinyscript_cancel", returns: "OK", to: "DONE", case: "none" },
+  { from: "THROWN", call: "ta_tinyscript_cancel", returns: "OK", to: "THROWN", case: "none" },
 ]);
 

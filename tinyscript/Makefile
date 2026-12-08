@@ -25,10 +25,10 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/unicode.inc \
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint aot-server-test protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts FORCE
+.PHONY: all clean test spec lint aot-server-test protocol-test protocol-generate api-generate cli-docs test-gates count-w3c count-transcripts FORCE
 FORCE:
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a $(BUILD)/libtinyscript-runtime.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh $(BUILD)/api-lint $(BUILD)/api-fresh
 
 $(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
@@ -65,6 +65,43 @@ $(BUILD)/host-protocol-fresh: spec/host-protocol-v2.xml spec/host-protocol-gener
 	done
 	touch $@
 
+# The embedding API's contract (spec/api.xml): valid; the same as the headers as clang reads them
+# (tools/api-describe.rb) and as the protocol's state table (spec/api-lint.xq); its binding tables,
+# written by spec/api-generate.xq and checked in, fresh (api-generate writes them); and its
+# scenarios as C tables for the embedding suite's api group.
+API_GENERATED := json:api/api.json js:api/api.mjs
+
+$(BUILD)/api.valid: spec/api.xml spec/api.xsd | $(BUILD)
+	$(SXML) validate --schema=spec/api.xsd $<
+	touch $@
+
+$(BUILD)/tinyscript.api.json: include/tinyscript.h tools/api-describe.rb | $(BUILD)
+	ruby tools/api-describe.rb include/tinyscript.h ta_tinyscript_ > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/datamodel.api.json: datamodel/datamodel.h tools/api-describe.rb | $(BUILD)
+	ruby tools/api-describe.rb datamodel/datamodel.h ta_tinyscript_datamodel_ include $(CORE)/include > $@.tmp
+	mv $@.tmp $@
+
+$(BUILD)/api-lint: spec/api.xml spec/api-lint.xq spec/host-protocol-v2.xml $(BUILD)/tinyscript.api.json $(BUILD)/datamodel.api.json | $(BUILD)/api.valid
+	$(SXML) xquery --context-item=spec/api.xml --param=described='$(BUILD)/tinyscript.api.json $(BUILD)/datamodel.api.json' spec/api-lint.xq
+	touch $@
+
+api-generate: | $(BUILD)/api.valid
+	for pair in $(API_GENERATED); do \
+		$(SXML) xquery --context-item=spec/api.xml --param=target=$${pair%%:*} spec/api-generate.xq --output=$${pair#*:} --force || exit 1; \
+	done
+
+$(BUILD)/api-fresh: spec/api.xml spec/api-generate.xq spec/host-protocol-v2.xml $(foreach pair,$(API_GENERATED),$(lastword $(subst :, ,$(pair)))) | $(BUILD)/api.valid
+	for pair in $(API_GENERATED); do \
+		$(SXML) xquery --context-item=spec/api.xml --param=target=$${pair%%:*} spec/api-generate.xq --output=$@.tmp --force || exit 1; \
+		cmp -s $@.tmp $${pair#*:} || { echo "$${pair#*:} is stale: run mise run api-generate"; exit 1; }; \
+	done
+	touch $@
+
+$(BUILD)/api-scenarios.inc: spec/api.xml spec/api-generate.xq | $(BUILD)/api.valid
+	$(SXML) xquery --context-item=spec/api.xml --param=target=c spec/api-generate.xq --output=$@ --force
+
 $(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
@@ -79,7 +116,7 @@ $(BUILD)/ir.inc: spec/tinyscript.xml spec/ir.xsl | $(BUILD)/spec.valid
 $(BUILD)/ir-rewrite.inc: spec/tinyscript.xml spec/ir-rewrite.xsl | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/ir-rewrite.xsl $<
 
-$(BUILD)/reference.md: spec/tinyscript.xml spec/reference.xsl | $(BUILD)/spec.valid
+$(BUILD)/reference.md: spec/tinyscript.xml spec/reference.xsl spec/api.xml | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/reference.xsl $<
 
 $(BUILD)/unicode.inc: grammar/unicode.xml spec/unicode.xsl | $(BUILD)
@@ -261,6 +298,8 @@ $(BUILD)/embedding/support.o: tests/embedding/support.c $(BUILD)/embedding-suite
 
 $(BUILD)/embedding/%.o: tests/embedding/%.c $(BUILD)/embedding/%.inc | $(GENERATED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
+
+$(BUILD)/embedding/api.o: $(BUILD)/api-scenarios.inc
 
 # heap/shared_threads runs two executors on two threads (the test, not the library, starts them).
 $(BUILD)/embedding-test: $(EMBEDDING_OBJ) $(BUILD)/libtinyscript.a

@@ -313,23 +313,6 @@ let $native-names := (
   $root/member-coverage/member[@setter-name]/@path ! ('SET_' || upper-case(translate(., '.@', '_'))),
   $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'),
   $root/native-methods/intrinsic-object/@name ! string(.))
-let $api := $root/api/function[not(@header)]/@name ! string(.)
-let $datamodel-api := $root/api/function[@header = 'datamodel/datamodel.h']/@name ! string(.)
-(: Every function datamodel.h declares, whatever its return type and wherever its name falls: the
-   header without its comments holds no call, so each name followed by a parenthesis is one. :)
-let $datamodel-functions := analyze-string(replace(unparsed-text('datamodel/datamodel.h'), '/\*.*?\*/', '', 's'),
-  '(ta_tinyscript_datamodel_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
-let $header := unparsed-text('include/tinyscript.h')
-let $prototypes := analyze-string($header, 'ta_tinyscript_[a-z_]+\s+\**(ta_tinyscript_[a-z0-9_]+)\s*\(([^()]*)\)\s*;')/*:match
-let $wide-functions := $prototypes[count(tokenize(string(*:group[@nr=2]), ',')) gt 3] ! string(*:group[@nr=1])
-(: Every function the header declares, whatever it returns; one that returns no status has its
-   return type in its api entry's returns. :)
-let $declared := analyze-string($header, '\n([a-z0-9_]+)\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match[*:group[@nr=1] != 'typedef']
-let $public-functions := for $match in $declared
-  let $name := string($match/*:group[@nr=2]), $returns := string($match/*:group[@nr=1])
-  (: A return type the entry does not name keeps the function out of the inventory's match. :)
-  return if ($returns = 'ta_tinyscript_status' or $returns = $root/api/function[@name = $name]/@returns) then $name
-         else $name || ' returning ' || $returns
 let $plan := $root/plan
 let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
@@ -436,8 +419,6 @@ return
   else if (some $module in $root/modules/module[starts-with(@path, 'src/builtin')]
            satisfies analyze-string(unparsed-text(string($module/@path)), '#include\s+"([^"]+)"')/*:match/*:group = ('runtime.h', 'heap.h'))
     then error((), 'A built-in includes builtin.h, not the run loop''s or the heap''s own header')
-  else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
-  else if (not(deep-equal(sort($datamodel-api), sort($datamodel-functions)))) then error((), 'The datamodel API inventory must match datamodel/datamodel.h')
   else if (not(deep-equal(sort($native-abi/@name ! string(.)), sort($native-names))) or
     (: Ascending and unique from 1; a gap is an id a packet's block (d-native-blocks) has not used yet. :)
     xs:integer($native-abi[1]/@id) lt 1 or
@@ -492,8 +473,6 @@ return
     then error((), 'A corpus project is listed twice, or the census query is missing')
   else if (not(deep-equal($readme-rows, $plan-rows)))
     then error((), 'The progress table in README.md differs from the plan')
-  else if (exists($wide-functions))
-    then error((), 'A public function takes more than three parameters: ' || string-join($wide-functions, ', '))
   else if (exists($keys[not(. = $tier-keys)]) or exists($tier-keys[not(. = $keys)]))
     then error((), 'spec/tiers.xml is stale: run mise run census (features differ: ' || string-join(($keys[not(. = $tier-keys)], $tier-keys[not(. = $keys)]), ', ') || ')')
   else if (exists($tiers/(feature | member)[@tier != (if (xs:integer(@everyday-projects) ge xs:integer($tiers/@everyday-projects)) then 'everyday' else 'complete')]))

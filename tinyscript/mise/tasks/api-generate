@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Write the embedding API's binding tables (api/api.json, api/api.mjs) from spec/api.xml"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+Tinyscript.make('api-generate')

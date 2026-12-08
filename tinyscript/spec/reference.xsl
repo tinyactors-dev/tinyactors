@@ -25,7 +25,7 @@
     <xsl:text>&#10;## Dependencies&#10;&#10;</xsl:text>
     <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#10;'"/></xsl:for-each>
     <xsl:text>&#10;## C API&#10;&#10;</xsl:text>
-    <xsl:for-each select="api/function"><xsl:value-of select="'- `' || @name || '`. ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:for-each select="doc('api.xml')/*:api/*:operations/*:operation"><xsl:value-of select="'- `' || @name || '`. ' || *:summary || '&#10;'"/></xsl:for-each>
     <xsl:value-of select="'&#10;## Host protocol&#10;&#10;CBOR version ' || host-protocol/@version || '.&#10;&#10;'"/>
     <xsl:for-each select="host-protocol/frame"><xsl:value-of select="'- ' || @kind || ' `' || . || '`&#10;'"/></xsl:for-each>
     <xsl:text>&#10;</xsl:text>
