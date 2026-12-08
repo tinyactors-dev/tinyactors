@@ -6,12 +6,11 @@
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 
-# staging/sm: 19 failing (0 run now: none; 19 not run)
+# staging/sm: 18 failing (0 run now: none; 18 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
 staging/sm/AsyncGenerators/for-await-of-error.js
-staging/sm/Function/constructor-binding.js
 staging/sm/JSON/parse-with-source.js
 staging/sm/Proxy/proxy-with-revoked-arguments.js
 staging/sm/Reflect/construct.js

@@ -2126,7 +2126,8 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
 uint32_t ta_find_function(const ta_program *program, uint32_t source, ta_bytes name)
 {
     for (uint32_t index = 0; index < program->function_count; ++index)
-        if (!program->functions[index].script && !program->functions[index].rebound && program->functions[index].source == source &&
+        if (!program->functions[index].script && !program->functions[index].rebound && !program->functions[index].closure_entry &&
+            program->functions[index].source == source &&
             ta_equal(program->functions[index].name, name))
             return index;
     return UINT32_MAX;

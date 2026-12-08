@@ -372,6 +372,9 @@ typedef struct {
     /* A module's function declaration whose name is written (d-module-function-binding): a module
      * binding holds it, which the start sets before any module runs; ta_find_function skips it. */
     bool rebound;
+    /* A closure's generic entry (protocol.c): its name is the closure's own, which only the closure's
+     * binding of it reaches, so ta_find_function skips it too. */
+    bool closure_entry;
     bool infer_result;
     bool arguments_main;
     bool generator;

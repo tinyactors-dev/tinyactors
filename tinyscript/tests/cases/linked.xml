@@ -3,6 +3,22 @@
     <description>tests/function-constructor.js prints tests/function-constructor.expected.</description>
     <command args="run --script tests/function-constructor.js"><stdout file="tests/function-constructor.expected"/></command>
   </case>
+  <case id="dynamic-function-name-binds-nothing">
+    <description>A function Function, GeneratorFunction or AsyncFunction makes is named anonymous and its source text says so, but the name binds nothing in its body, its nested functions or a direct eval there (CreateDynamicFunction parses an anonymous function): typeof anonymous is undefined, and a var of that name is the body's own. The expected text is Node 26's, in strict mode.</description>
+    <file name="orders.js"><![CDATA[const AsyncFunction = (async function () {}).constructor, GeneratorFunction = (function* () {}).constructor;
+const total = new Function("order", "return [typeof anonymous, order.qty * order.price]");
+console.log(total({ qty: 3, price: 4 }).join(), total.name, JSON.stringify(String(total)));
+console.log(new Function("return function () { return typeof anonymous; }")()(), new Function("return () => { eval(''); return typeof anonymous; }")()());
+const steps = GeneratorFunction("yield typeof anonymous");
+console.log(steps().next().value, steps.name, new Function("var anonymous = 'line'; return anonymous")());
+AsyncFunction("return typeof anonymous")().then((kind) => console.log(kind));
+]]></file>
+    <command args="run --script orders.js"><stdout>undefined,12 anonymous "function anonymous(order\n) {\nreturn [typeof anonymous, order.qty * order.price]\n}"
+undefined undefined
+undefined anonymous line
+undefined
+</stdout></command>
+  </case>
   <case id="linked-async">
     <description>tests/linked-async.js prints tests/linked-async.expected.</description>
     <command args="run --script tests/linked-async.js"><stdout file="tests/linked-async.expected"/></command>

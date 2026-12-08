@@ -1309,12 +1309,24 @@ static void ta_visit_using_of_of(ta_resolve_walk *walk, const ta_node_view *view
     if (binding != TA_RESOLVE_NONE && target) out->bindings[binding].assigned = true;
 }
 
+/* The name of the function CreateDynamicFunction makes (20.2.1.1.1): its source text says
+ * "function anonymous(", but the function is parsed as an anonymous FunctionExpression and only then
+ * named, so the name binds nothing in its body and refers to nothing (linked.c's head). It is the one
+ * function expression's name before the wrapper's parameters. */
+static bool ta_dynamic_function_name(const ta_resolve_walk *walk, const ta_node_view *view)
+{
+    const ta_wrapped_function *wrapped = &walk->request->compilation->wrapped;
+    return wrapped->sloppy_this && walk->request->source == 0 && view->field == TA_GRAMMAR_FIELD_name &&
+        view->parent == TA_GRAMMAR_function_expression && view->start < wrapped->parameters_open;
+}
+
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
     if (view->symbol == TA_GRAMMAR_private_property_identifier) {
         ta_visit_private(walk, view);
         return;
     }
+    if (ta_dynamic_function_name(walk, view)) return;
     if (view->parent == TA_GRAMMAR_for_in_of && view->field == TA_GRAMMAR_FIELD_left) {
         tinyparse_tree_cursor_storage parent = walk->storage;
         if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) && ta_using_of_of(walk, parent)) return;
