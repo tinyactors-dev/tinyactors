@@ -1551,6 +1551,18 @@ export async function main() { return [await f(), await g(), await K.m(), v, new
     <command args="run arrow.js"><exit>failure</exit><contains stream="stderr">arrow.js:1:36: syntax error: await outside an async function</contains></command>
     <command args="run valid.js"><stdout>[[1,2],3,4,5,6]</stdout></command>
   </case>
+  <case id="await-in-script">
+    <description>A Script's top level, and the body of an arrow that is not async, read await as a name ([~Await]): there it is bound and divided, also in an arrow inside an async function, whose parameters still read await as an operator. A Module's top level reads it as an operator.</description>
+    <file name="script.js">var await = 12, r = 2, g = 3;
+async function f() { const h = () =&gt; { const await = 42; return await; }; return [h(), (() =&gt; await/r/g)()]; }
+f().then(v =&gt; console.log(JSON.stringify([await/r/g, v])));</file>
+    <file name="parameters.js">async function f() { (a = await/r/g) =&gt; {}; }</file>
+    <file name="module.js">export async function main() { return await/x/g.source; }
+const top = await/y/.source;</file>
+    <command args="run --script script.js"><stdout>[2,[42,2]]</stdout></command>
+    <command args="run --script parameters.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+    <command args="run module.js"><stdout>"x"</stdout></command>
+  </case>
   <case id="private-name-misplaced">
     <description>A private name is no destructuring key and no for-in or for-of target: either is a syntax error, even in a method nothing calls; #x in o still tests.</description>
     <file name="pattern.js">class Account { #balance = 7; take() { const { #balance: b } = this; return b; } }

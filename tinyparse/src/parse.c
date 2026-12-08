@@ -108,6 +108,7 @@ tinyparse_result tinyparse_parser_new(
     parser->diagnostics.capacity = 0;
     parser->tree = 0;
     parser->push_failed  = TINYPARSE_OK;
+    parser->context      = 0;
     parser->slot_save_stack    = 0;
     parser->slot_save_count    = 0;
     parser->slot_save_capacity = 0;
@@ -123,6 +124,38 @@ tinyparse_result tinyparse_parser_new(
         return TINYPARSE_OUT_OF_MEMORY;
 
     *out_parser = parser;
+    return TINYPARSE_OK;
+}
+
+/* ** Set (set != 0) or clear the context flag `flag' for the parse to come. Every
+** engine starts the parse from parser->context; a name the grammar's rules do
+** not use is INVALID, as is a parser that has already parsed. */
+tinyparse_result tinyparse_parser_set_flag(tinyparse_parser *parser,
+                                           tinyparse_string flag,
+                                           int set)
+{
+    const tp_context_flags *flags;
+    uint32_t symbol, bit;
+
+    if (parser == 0)
+        return TINYPARSE_INVALID;
+    if (parser->state != TP_PARSER_ACCEPTING) {
+        parser->engine->fault = tp_text("context flags are set before the parse");
+        return TINYPARSE_INVALID;
+    }
+    flags = &parser->grammar->context_flags;
+    if (!tp_intern_find(&parser->grammar->interner, flag, &symbol))
+        symbol = TP_NO_SYMBOL;
+    for (bit = 0; bit < flags->count && flags->names[bit] != symbol; bit++)
+        ;
+    if (symbol == TP_NO_SYMBOL || bit == flags->count) {
+        parser->engine->fault = tp_text("the grammar has no context flag of that name");
+        return TINYPARSE_INVALID;
+    }
+    if (set != 0)
+        parser->context |= 1u << bit;
+    else
+        parser->context &= ~(1u << bit);
     return TINYPARSE_OK;
 }
 

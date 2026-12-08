@@ -1033,7 +1033,7 @@ ta_tinyscript_status ta_estree_write(ta_tinyscript_compiler *compiler, const ta_
 {
     if (!compiler || !request || !request->source || !request->output || !diagnostic) return TA_TINYSCRIPT_INVALID;
     *diagnostic = (ta_tinyscript_diagnostic){0};
-    ta_parsed_tree parsed = {0};
+    ta_parsed_tree parsed = {.module = request->module};
     ta_tinyscript_status status = ta_parse_tree(compiler, request->source, &parsed);
     if (status != TA_TINYSCRIPT_OK) {
         *diagnostic = parsed.diagnostic;

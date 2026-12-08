@@ -272,6 +272,18 @@ TINYPARSE_API tinyparse_result tinyparse_parser_new(
     tinyparse_parser  **out_parser
 );
 
+/* ** Set (set != 0) or clear the grammar's context flag `flag' for this
+** parser's parse, which otherwise starts with every flag clear: a host that
+** knows what a grammar cannot read from the input, such as whether a source
+** is a module, says so here. Call it before the parse runs. A name no
+** `with', `without', `if' or `unless' form of the grammar uses, or a parser
+** that has parsed, returns INVALID with a fault. */
+TINYPARSE_API tinyparse_result tinyparse_parser_set_flag(
+    tinyparse_parser *parser,
+    tinyparse_string  flag,
+    int               set
+);
+
 /* ** Return the parser's memory (input, tree, diagnostics, cursors) to the
 ** engine for later parses. The parser, its tree, its diagnostics and every
 ** cursor over the tree are invalid afterward. */

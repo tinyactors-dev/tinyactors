@@ -695,6 +695,7 @@ typedef struct {
     const ta_grammar_table *grammar;
     ta_tinyscript_status status;
     ta_tinyscript_diagnostic diagnostic; /* Its source is the caller's to set. */
+    bool module; /* In: the source is module code, its top level [+Await] (ta_source_module). */
 } ta_tree_parsed;
 
 /* source.c: parses a source again for lowering; NULL when it cannot, with parsed's status and diagnostic

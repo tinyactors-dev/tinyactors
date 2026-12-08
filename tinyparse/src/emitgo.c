@@ -3779,6 +3779,7 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tcontentEnd   int\n"
         "\tactiveGoal   int32\n"
         "\tcontext      uint32\n"
+        "\tflags        uint32\n"
         "\tnoExtras     bool\n"
         "\tfastPeek     bool\n"
         "\tfarthest     int\n"
@@ -3819,6 +3820,34 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "}\n\n"
         "func (p *Parser) Parse(input []byte) (*Tree, []Diagnostic, bool) {\n"
         "\treturn p.g0_parse(input)\n"
+        "}\n\n"
+        "// SetFlag sets or clears the grammar's context flag name for the parses to\n"
+        "// come, which otherwise start with every flag clear. It reports false for a\n"
+        "// name no with, without, if or unless form of the grammar uses.\n"
+        "func (p *Parser) SetFlag(name string, set bool) bool {\n"
+        "\tvar bit uint32\n"
+        "\tswitch name {\n");
+    {
+        uint32_t flag;
+        for (flag = 0; flag < root_grammar->context_flags.count; flag++) {
+            tp_go_text(cursor, "\tcase ");
+            tp_go_string_literal(cursor, tp_intern_name(&root_grammar->interner,
+                                                        root_grammar->context_flags.names[flag]));
+            tp_go_text(cursor, ":\n\t\tbit = 1 << ");
+            tp_go_u32(cursor, flag);
+            tp_go_text(cursor, "\n");
+        }
+    }
+    tp_go_text(cursor,
+        "\tdefault:\n"
+        "\t\treturn false\n"
+        "\t}\n"
+        "\tif set {\n"
+        "\t\tp.flags |= bit\n"
+        "\t} else {\n"
+        "\t\tp.flags &^= bit\n"
+        "\t}\n"
+        "\treturn true\n"
         "}\n\n");
 
     tp_go_text(cursor,
@@ -4378,7 +4407,7 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tp.pos = 0\n"
         "\tp.contentEnd = 0\n"
         "\tp.activeGoal = noSym\n"
-        "\tp.context = 0\n"
+        "\tp.context = p.flags\n"
         "\tp.noExtras = false\n"
         "\tp.fastPeek = fastPeek\n"
         "\tp.farthest = 0\n"
@@ -4533,7 +4562,15 @@ static void tp_go_emit_cli_main(tp_go_emit *emit)
         "\tif err != nil {\n"
         "\t\tos.Exit(1)\n"
         "\t}\n"
-        "\ttree, diags, ok := Parse(input)\n"
+        "\tparser := NewParser()\n"
+        "\tfor i := 1; i < len(os.Args); i++ {\n"
+        "\t\tif os.Args[i] != \"--flag\" || i+1 == len(os.Args) || !parser.SetFlag(os.Args[i+1], true) {\n"
+        "\t\t\t_, _ = os.Stderr.WriteString(\"error: usage: [--flag NAME]... naming the grammar's context flags\\n\")\n"
+        "\t\t\tos.Exit(1)\n"
+        "\t\t}\n"
+        "\t\ti++\n"
+        "\t}\n"
+        "\ttree, diags, ok := parser.Parse(input)\n"
         "\tif !ok && len(diags) > 0 && (diags[len(diags)-1].Code == \"parse.syntax\" || diags[len(diags)-1].Code == \"parse.trailing\") {\n"
         "\t\twriteDiags(diags)\n"
         "\t\tos.Exit(1)\n"

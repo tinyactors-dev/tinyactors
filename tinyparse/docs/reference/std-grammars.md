@@ -127,12 +127,14 @@ silently, with a wrong tree and exit status 0.
 - **`await`:** the context flag `await` is ECMA-262's `[Await]`
   ([Context flags](grammar.md#context-flags)). Where it is set, `await` is the
   `kw_await` operator of a `prefixed_unary_expression`; where it is clear,
-  `await` is an `identifier`, so `await/r/g` divides. The top level sets it,
-  since the grammar does not know whether it parses a module or a script; an
-  async function, method or arrow sets it around its parameters and body, any
-  other function or method clears it, a class static block sets it, and an
-  arrow keeps the flag of the code around it. An async method's head is an
-  `async_method_head` rule shown as `method_head`.
+  `await` is an `identifier`, so `await/r/g` divides. A parse starts with it
+  clear, as a Script's top level; a host parsing a Module sets it first
+  ([`tinyparse_parser_set_flag`](c-api.md#tinyparse_parser_set_flag),
+  `tinyparse run --flag await`). An async function, method or arrow sets it
+  around its parameters and body, any other function or method clears it, a
+  class static block sets it, and any other arrow keeps the flag of the code
+  around it in its parameters and clears it in its body. An async method's
+  head is an `async_method_head` rule shown as `method_head`.
 - **Semicolons:** each statement that JavaScript ends with `;` ends in a `semi`
   node holding an optional `;`. Where the source omits it and automatic
   semicolon insertion puts one, before a line break, a `}` or the end of the

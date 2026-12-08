@@ -198,6 +198,7 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     sub.diagnostics.capacity = 0;
     sub.tree         = 0;
     sub.push_failed  = TINYPARSE_OK;
+    sub.context      = 0;
     sub.slot_save_stack    = 0;
     sub.slot_save_count    = 0;
     sub.slot_save_capacity = 0;

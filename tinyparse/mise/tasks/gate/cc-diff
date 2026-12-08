@@ -18,7 +18,8 @@
 #   - examples/heredoc and std.shell's here-documents: deferred slots, the
 #     parametrized (parse-deferred) drain, several heredocs on one line;
 #   - examples/context and test/gates/context.scm: context flags set,
-#     cleared and tested across rules, inline and around rule calls;
+#     cleared and tested across rules, inline and around rule calls, and
+#     the latter again with a flag the host set before the parse (--flag);
 #   - the family base fixture;
 #   - the suite's shell corpus (two inputs in the fast pass) and, with
 #     --full, every input of the shell, JavaScript and TypeScript corpora,
@@ -78,18 +79,22 @@ Tinyparse::Gate.run('cc-diff', 'compiled-parser differential: generated parser v
   cases << [ROOT.join('test/suite/family/fixtures/base.scm'), gate.write('family/base.input', 'hello world')]
   families = gate.full? ? Tinyparse::Corpus::FAMILIES.keys : %w[shellfamily]
   families.each { |family| cases.concat(Tinyparse::Corpus.family(family, all: gate.full?)) }
+  # The same context forms with the flag set before the parse (--flag on).
+  CONTEXT_FORMS.each_with_index do |bytes, index|
+    cases << [ROOT.join('test/gates/context.scm'), gate.write("context/flagged-#{index + 1}.input", bytes), %w[--flag on]]
+  end
 
   grammars = cases.map(&:first).uniq
   puts "  #{grammars.size} generated parsers, #{cases.size} inputs"
   parsers = grammars.zip(gate.each_parallel(grammars) { |grammar| gate.parser(grammar) }).to_h
-  runs = gate.each_parallel(cases) do |grammar, input|
+  runs = gate.each_parallel(cases) do |grammar, input, flags = []|
     next unless parsers[grammar]
 
-    [grammar, input, gate.vm_tree(grammar, input), gate.execute([parsers[grammar]], stdin: input)]
+    [grammar, input, flags, gate.vm_tree(grammar, input, *flags), gate.execute([parsers[grammar], *flags], stdin: input)]
   end
-  runs.compact.each do |grammar, input, vm, generated|
+  runs.compact.each do |grammar, input, flags, vm, generated|
     name = grammar.is_a?(Pathname) ? Tinyparse.relative(grammar) : grammar
-    gate.compare("#{name} / #{File.basename(input.to_s)}", vm, generated)
+    gate.compare("#{name} / #{File.basename(input.to_s)}#{" #{flags.join(' ')}" unless flags.empty?}", vm, generated)
   end
   gate.check(grammars.all? { |grammar| parsers[grammar] }, 'a generated parser did not build')
   gate.result

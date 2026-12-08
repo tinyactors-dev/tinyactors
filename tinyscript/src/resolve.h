@@ -190,6 +190,11 @@ typedef struct {
  * (the compilation's status says so). */
 bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out);
 
+/* Whether a compilation's source is module code, whose top level is [+Await] and reserves await
+ * (16.2.1.1): every source but a Script entry that is not a module instance's, and code compiled at
+ * run time (eval, Function: its source 0), which is a Script's. */
+bool ta_source_module(const ta_compilation *compilation, uint32_t source);
+
 /* A table to search: its entries (each beginning with its uint32_t start), their count and size. */
 typedef struct {
     const void *entries;

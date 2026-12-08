@@ -278,6 +278,13 @@ typedef enum tp_context_mode {
 /* ** The most context flags one grammar names: the bits of the context word. */
 enum { TP_CONTEXT_FLAG_LIMIT = 32 };
 
+/* ** The context flags a grammar names, in the order its rules first name them;
+** a flag's bit is its index, and names[bit] its interned name. */
+typedef struct tp_context_flags {
+    uint32_t names[TP_CONTEXT_FLAG_LIMIT];
+    uint32_t count;
+} tp_context_flags;
+
 /* ** A 256-bit byte class with a negation flag, for regex character classes
 ** like [a-z] or [^()]. */
 typedef struct tp_class {
@@ -1147,6 +1154,10 @@ struct tinyparse_grammar {
     /* Count of parametrized lex_goal entries (is_parametrized != 0); the compact
     ** param-stack dimension. Recomputed on load (lex-goal-implementation). */
     uint32_t       param_goal_count;
+    /* The context flags the rules name, by bit: what tinyparse_parser_set_flag
+    ** looks a name up in. Not serialized: a packed grammar's loader reads it
+    ** back from its context forms (tp_note_context_flags). */
+    tp_context_flags context_flags;
     uint32_t       start_symbol;
     /* W59 bytecode-VM program cache. The IR->bytecode lowering is a pure function
     ** of (grammar, start symbol), so it is done once and memoised here, then reused
@@ -1464,6 +1475,10 @@ struct tinyparse_parser {
     ** generated parser's run) returns this code instead of parsing. */
     tinyparse_result         push_failed;
 
+    /* The context word a parse starts with: the flags tinyparse_parser_set_flag
+    ** set. Every engine copies it into its state at the start of a parse. */
+    uint32_t                   context;
+
     /* Deferred-slot / parametrized-goal runtime state (lex-goal-implementation). */
     struct tp_param_stack *param_stacks;   /* one per parametrized goal entry; arena */
     uint32_t  *slot_save_stack;            /* arena, grows by doubling */
@@ -1485,6 +1500,10 @@ struct tinyparse_parser {
 tp_ir *tp_compile_pattern(const tinyparse_engine *engine, tp_arena *arena,
                           tp_interner *interner, const tp_form *form,
                           const char **error, uint32_t *error_byte);
+
+/* ** Rebuild grammar->context_flags from the bits its context forms carry: the
+** loader of a packed grammar, whose compiler numbered them. In grammar.c. */
+void tp_note_context_flags(tinyparse_grammar *grammar);
 
 /* ** Resolve and compile the grammar named by an (inject grammar: NAME ...) form
 ** into its own grammar handle, through the engine's module resolver (W62). Lives

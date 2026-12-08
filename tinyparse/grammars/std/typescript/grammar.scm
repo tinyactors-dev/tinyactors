@@ -402,7 +402,8 @@
   ; neither re-parses the other. `async => …` (parameter named `async`) still
   ; parses: the async branch finds no `=>` after the keyword and the choice falls
   ; through to the non-async branch.
-  ; An async arrow sets `await` around its head and body, as in std.javascript.
+  ; An async arrow sets `await` around its head and body; any other arrow
+  ; inherits it in its head and clears it in its body, as in std.javascript.
   (override (rule arrow_function
     (choice
       (seq kw_async
@@ -419,7 +420,7 @@
                   (field parameters: formal_parameters)
                   (optional (field return_type: return_type_annotation)))
              (field parameters: identifier))
-           (not line_break_next (seq "=>" arrow_body))))))
+           (not line_break_next (seq "=>" (without await: arrow_body)))))))
 
   ; catch (e: T) { ... }
   (override (rule catch_clause

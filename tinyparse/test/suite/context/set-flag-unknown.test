@@ -1,0 +1,10 @@
+# A flag no context form of the grammar names is refused before the parse.
+<<<grammar
+examples/context/async.scm
+<<<input
+fn plain { a; }
+<<<args
+--flag awaits
+<<<assert
+exit 1
+err-contains --flag awaits: the grammar has no context flag of that name

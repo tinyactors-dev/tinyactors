@@ -1,0 +1,12 @@
+# A Script's top level is [~Await]: a parse starts with every flag clear, so
+# `await` is a name there, bound by `const await = 7` and divided in
+# `await/r/g`, while an async function in the script still awaits.
+<<<grammar
+std.javascript
+<<<input
+"use strict"; const await = 7; await/r/g; async function f() { await /r/g }
+<<<assert
+exit 0
+out-count 2 operator: Div
+out-count 1 operator: kw_await
+out-order operator: Div ~ operator: Div ~ operator: kw_await

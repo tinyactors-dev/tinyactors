@@ -7,7 +7,8 @@
 #
 #   test/suite/jsfamily/inputs/<file>__<n>.js   the case's input bytes, verbatim
 #   test/suite/jsfamily/<file>__<n>.test        a harness test that runs
-#       `tinyparse run std.javascript --input <that file> --dump-tree`
+#       `tinyparse run std.javascript --input <that file> --dump-tree --flag await`
+#       (a module: tree-sitter reads `await` as an operator at the top level)
 #       and asserts exit 0 with no ERROR / no MISSING in the dumped tree.
 #
 # The committed .js fixtures make the suite reproducible in a fresh container,
@@ -30,7 +31,7 @@ os.makedirs(INPUTS, exist_ok=True)
 
 TEST_TEMPLATE = """\
 <<<cmd
-"$TP" run std.javascript --input test/suite/jsfamily/inputs/%s --dump-tree
+"$TP" run std.javascript --input test/suite/jsfamily/inputs/%s --dump-tree --flag await
 <<<assert
 exit 0
 out-absent ERROR

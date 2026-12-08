@@ -184,6 +184,8 @@ Every backend consumes the following analyses from `src/plan.c`:
   entry/exit, and slot-save push/restore/commit around speculative combinators.
 - **Reusable parser and public Go API:** `NewParser().Parse([]byte)` reuses
   the flat `nodes`/`frames`/`saves`/`sinks`/`held` slices across parses.
+  `SetFlag(name, set)` sets a context flag for the parses to come, as
+  `tinyparse_parser_set_flag` does in C.
   `Tree` exposes `NodeCount`, `Kind`, `Field`, `StartByte`, `EndByte`,
   `Parent`, `FirstChild`, `NextSibling`, `ChildCount`, `IsMissing`,
   `SymbolName`, `KindName`, `FieldName`, and `LanguageName`.

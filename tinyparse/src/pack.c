@@ -574,6 +574,7 @@ static tinyparse_result tp_load_image(
     grammar->lex_goals         = 0;
     grammar->lex_goal_count    = 0;
     grammar->param_goal_count  = 0;
+    grammar->context_flags.count = 0;
     grammar->start_symbol      = TP_NO_SYMBOL;
     grammar->vm_program        = 0;
     grammar->vm_program_start  = TP_NO_SYMBOL;
@@ -690,6 +691,7 @@ static tinyparse_result tp_load_image(
     for (i = 0; i < grammar->lex_goal_count; i++)
         if (grammar->lex_goals[i].is_parametrized != 0)
             grammar->param_goal_count++;
+    tp_note_context_flags(grammar);
 
     /* Embedded-grammars section (W17-1). Read each nested image through this same
     ** loader (recursion bounded by injection nesting), collecting language_symbol

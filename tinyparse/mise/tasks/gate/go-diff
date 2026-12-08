@@ -8,7 +8,8 @@
 # (CGO_ENABLED=0). It must build the exact same tree, diagnostics, and exit
 # status as the C bytecode VM (`tinyparse run`), including multi-grammar
 # injection (std.fence), deferred slots & parametrized lex goals (heredoc,
-# std.shell), context flags (examples/context, test/gates/context.scm),
+# std.shell), context flags (examples/context, test/gates/context.scm, and
+# flags set before the parse with --flag),
 # recovery, and O(1) Go stack on deeply nested inputs.
 
 require_relative '../../lib/gate'
@@ -70,20 +71,28 @@ Tinyparse::Gate.run('go-diff', 'Go AOT differential: generated Go parser vs VM')
       cases << [grammar, input, false]
     end
   end
+  # Flags the host sets before the parse (--flag): the context forms with `on`
+  # set, and std.javascript's top level as a Script (clear) and a Module (set).
+  CONTEXT_FORMS.each_with_index do |bytes, index|
+    cases << [ROOT.join('test/gates/context.scm'), gate.write("context/flagged-#{index + 1}.input", bytes), false, %w[--flag on]]
+  end
+  top_level = gate.write('javascript/top-level-await.input', "await/r/g;\nfunction f() { await/r/g }\nasync function g() { () => await/r/g }\n")
+  cases << ['std.javascript', top_level, false, []]
+  cases << ['std.javascript', top_level, false, %w[--flag await]]
 
   grammars = cases.map(&:first).uniq
   puts "  #{grammars.size} generated Go parsers, #{cases.size} inputs"
   parsers = grammars.zip(gate.each_parallel(grammars) { |grammar| gate.go_parser(grammar) }).to_h
-  runs = gate.each_parallel(cases) do |grammar, input, separate|
+  runs = gate.each_parallel(cases) do |grammar, input, separate, flags = []|
     next unless parsers[grammar]
 
-    [grammar, input,
-     gate.vm_tree(grammar, input, separate: separate),
-     gate.execute([parsers[grammar]], stdin: input, separate: separate)]
+    [grammar, input, flags,
+     gate.vm_tree(grammar, input, *flags, separate: separate),
+     gate.execute([parsers[grammar], *flags], stdin: input, separate: separate)]
   end
-  runs.compact.each do |grammar, input, vm, generated|
+  runs.compact.each do |grammar, input, flags, vm, generated|
     name = grammar.is_a?(Pathname) ? Tinyparse.relative(grammar) : grammar
-    gate.compare("#{name} / #{File.basename(input.to_s)}", vm, generated)
+    gate.compare("#{name} / #{File.basename(input.to_s)}#{" #{flags.join(' ')}" unless flags.empty?}", vm, generated)
   end
 
   # Stack-safety check: deeply nested inputs must parse with O(1) Go call stack.

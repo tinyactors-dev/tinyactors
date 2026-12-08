@@ -570,7 +570,7 @@ static void print_usage(FILE *stream)
         "\n"
         "commands:\n"
         "  check <grammar>                 validate a grammar\n"
-        "  run <grammar> --input <file> [--dump-tree] [--chunk N] [--trace]\n"
+        "  run <grammar> --input <file> [--dump-tree] [--chunk N] [--trace] [--flag NAME]...\n"
         "                                  parse input against a grammar\n"
         "  pack <grammar.scm> --out <file.tpg>\n"
         "                                  compile and write a binary grammar\n"
@@ -1621,6 +1621,16 @@ static int command_run(int argc, char **argv)
         fprintf(stderr, "error: %.*s\n", (int)fault.length,
                 (const char *)fault.pointer);
         return 1;
+    }
+    /* --flag NAME starts the parse with the grammar's context flag NAME set. */
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--flag") == 0 && i + 1 < argc &&
+            tinyparse_parser_set_flag(parser, cli_text(argv[++i]), 1) != TINYPARSE_OK) {
+            tinyparse_string fault = tinyparse_fault(engine);
+            fprintf(stderr, "error: --flag %s: %.*s\n", argv[i], (int)fault.length,
+                    (const char *)fault.pointer);
+            return 1;
+        }
     }
 
     /* Push the input, optionally split into N-byte chunks to exercise the

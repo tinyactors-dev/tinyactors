@@ -1417,16 +1417,15 @@ static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_sto
 }
 
 /* Whether code at the cursor reserves await: an async function's parameters and body, or a class
- * static block's statements (15.7.1), arrows inherit both; any other function ends the search. An
- * arrow's body inside a static block does not: ConciseBody is ~Await, and the static block's early
- * error does not cross function boundaries (15.7.1, ContainsAwait); its parameters still do. A class
- * field's initializer is evaluated as a method of its own (15.7.10): await is no keyword there. */
+ * static block's statements (15.7.1). A non-async arrow's parameters inherit it, its body does not:
+ * ConciseBody is [~Await] (15.3), and the static block's early error does not cross function
+ * boundaries (15.7.1, ContainsAwait); any other function ends the search. A class field's
+ * initializer is evaluated as a method of its own (15.7.10): await is no keyword there. */
 static bool ta_await_reserved_here(const ta_resolve_walk *walk)
 {
     const ta_syntax *syntax = walk->request->syntax;
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    bool arrow_body = false;
     /* A function declaration's own name is bound around it: it is checked from outside the function. */
     bool declared_name = ta_field(syntax, cursor) == TA_GRAMMAR_FIELD_name;
     for (ta_grammar_symbol from = ta_symbol(syntax, cursor);;) {
@@ -1434,16 +1433,16 @@ static bool ta_await_reserved_here(const ta_resolve_walk *walk)
         if (!tinyparse_tree_cursor_goto_parent(cursor)) break;
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (symbol == TA_GRAMMAR_field_definition && below == TA_GRAMMAR_FIELD_value) return false;
-        arrow_body = arrow_body || (symbol == TA_GRAMMAR_arrow_function && from == TA_GRAMMAR_arrow_body);
+        bool through_body = symbol == TA_GRAMMAR_arrow_function && from == TA_GRAMMAR_arrow_body;
         from = symbol;
         if (declared_name && symbol == TA_GRAMMAR_function_declaration) { declared_name = false; continue; }
         declared_name = false;
-        if (symbol == TA_GRAMMAR_class_static_block) return !arrow_body;
+        if (symbol == TA_GRAMMAR_class_static_block) return true;
         bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
         if (!function) continue;
         if (ta_async_function(syntax, storage)) return true;
-        if (symbol != TA_GRAMMAR_arrow_function) return false;
+        if (symbol != TA_GRAMMAR_arrow_function || through_body) return false;
     }
     return false;
 }
@@ -1789,6 +1788,16 @@ static void *ta_table(ta_compilation *compilation, uint32_t count, size_t size)
     return ta_allocate(&compilation->arena, (size_t)count * size + 1, 8);
 }
 
+bool ta_source_module(const ta_compilation *compilation, uint32_t source)
+{
+    bool module = true;
+    for (uint32_t i = 0; i < compilation->request->script_count; ++i)
+        if (compilation->request->scripts[i].source == source) module = compilation->wrapped.module_instance;
+    /* Code compiled at run time (eval, Function: its source 0) is a Script's, though it is read as a module. */
+    if (source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) module = false;
+    return module;
+}
+
 bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
 {
     ta_compilation *compilation = request->compilation;
@@ -1796,11 +1805,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     ta_resolve_counts counts = ta_count(request->syntax, out);
     ta_resolve_walk walk = {.request = request, .out = out, .text = compilation->sources[request->source].text,
         .frame_capacity = counts.depth + 1};
-    walk.module = true;
-    for (uint32_t i = 0; i < compilation->request->script_count; ++i)
-        if (compilation->request->scripts[i].source == request->source) walk.module = compilation->wrapped.module_instance;
-    /* Code compiled at run time (eval, Function: its source 0) is a Script's, though it is read as a module. */
-    if (request->source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) walk.module = false;
+    walk.module = ta_source_module(compilation, request->source);
     out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
     out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
     out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);

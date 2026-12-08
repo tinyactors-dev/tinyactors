@@ -686,7 +686,9 @@ the rules below replaces it.
   `unless`](#with-without-if-unless) form names it. Flags share one namespace
   across the grammar and its imports and base grammars, so `(with await: …)` in
   one file and `(if await: …)` in another name the same flag.
-- **Scope:** every flag is clear when the start rule begins. A `with` or
+- **Scope:** every flag is clear when the start rule begins, unless the host
+  set it before the parse ([`tinyparse_parser_set_flag`](c-api.md#tinyparse_parser_set_flag),
+  `tinyparse run --flag NAME`, a Go parser's `SetFlag`). A `with` or
   `without` changes the flag for every rule its pattern calls, until a nested
   `with` or `without` changes it again, and restores it when its pattern ends.
   An [injected](#inject) grammar starts with its own flags clear.

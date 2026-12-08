@@ -3534,7 +3534,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->recover_fired = 0;
     state->recover_start = 0;
     state->active_goal   = TP_NO_SYMBOL;
-    state->context       = 0;
+    state->context       = parser->context;
     state->no_extras     = 0;
     /* The held `attach: leading' trivia buffer starts empty; it grows lazily from
     ** parser->arena the first time a LEADING comment is scanned. */
@@ -3657,7 +3657,7 @@ void tp_vm_state_reset_retry(tp_vm_state *state, uint32_t root)
     state->recover_fired  = 0;
     state->recover_start  = 0;
     state->active_goal    = TP_NO_SYMBOL;
-    state->context        = 0;
+    state->context        = parser->context;
     state->no_extras      = 0;
     state->held_base      = 0;
     state->held_count     = 0;

@@ -906,7 +906,7 @@ bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source)
         ta_tree_free(kept); /* parsed from a text the source no longer has */
     }
     ta_tree_vacate(trees); /* before the parse, which may need what it frees */
-    ta_tree_parsed parsed = {0};
+    ta_tree_parsed parsed = {.module = ta_source_module(unit->compilation, source)};
     tinyparse_parser *parser = ta_tree_parse(unit->scanner, &unit->compilation->sources[source], &parsed);
     /* The pool reuses its freed chunks without merging them, and kept trees hold some of it, so a parse
      * that once fit can run out: every kept tree is freed, and with no parser alive the engine starts

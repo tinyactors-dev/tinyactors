@@ -301,12 +301,14 @@
   ; The context flag `await` is ECMA-262's [Await] parameter: set, `await` is a
   ; unary operator (prefixed_unary_expression); clear, it is an identifier, so
   ; `await/r/g` divides. An async function, method or arrow sets it around its
-  ; parameters and body, any other function and method clears it, an arrow
-  ; inherits it, and a class static block sets it. The top level sets it: a
-  ; module's top level is [+Await], and the grammar does not know whether it
-  ; parses a module or a script, whose host tells them apart.
+  ; parameters and body, any other function and method clears it, any other
+  ; arrow inherits it in its parameters and clears it in its body, and a class
+  ; static block sets it. The top level leaves it as the
+  ; host started the parse: clear for a Script, whose top level is [~Await];
+  ; a host parsing a Module, whose top level is [+Await], sets it first
+  ; (tinyparse_parser_set_flag, `tinyparse run --flag await`).
   (rule program
-    (seq (optional hash_bang) (with await: (repeat statement)) EOF))
+    (seq (optional hash_bang) (repeat statement) EOF))
 
   ; A statement terminator: `;`, or nothing where automatic semicolon insertion
   ; (12.10) puts one. Every use is written `(not same_line_next semi)`, so it
@@ -678,13 +680,15 @@
   ; named `async`: the async branch fails to find a `=>` after consuming `async`
   ; as the keyword, and the choice falls through to the non-async branch.
   ;
-  ; An async arrow sets `await` around its parameters and body; any other arrow
-  ; inherits it from the code around it, so `(a = await/r/g) => {}` awaits a
-  ; regular expression in an async function and divides in any other.
+  ; An async arrow sets `await` around its parameters and body. Any other arrow
+  ; inherits it in its parameters, so `(a = await/r/g) => {}` awaits a regular
+  ; expression in an async function and divides in any other, and clears it in
+  ; its body (ECMA-262's ConciseBody is [~Await]), so `() => await/r/g` divides
+  ; even inside an async function.
   (rule arrow_function
     (choice
       (seq kw_async (with await: (seq (not line_break_next (field parameters: (choice formal_parameters identifier))) (not line_break_next (seq "=>" arrow_body)))))
-      (seq (field parameters: (choice formal_parameters identifier)) (not line_break_next (seq "=>" arrow_body)))))
+      (seq (field parameters: (choice formal_parameters identifier)) (not line_break_next (seq "=>" (without await: arrow_body))))))
 
   (rule arrow_body (field body: (choice statement_block assignment_expression)))
 

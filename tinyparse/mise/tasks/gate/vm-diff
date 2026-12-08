@@ -59,6 +59,11 @@ EXAMPLES = {
   'lexgoal' => [EXAMPLES_DIR.join('lexgoal/mini-js.scm'), 'a = /ab/ ; b = c / d ;'],
   'context' => [EXAMPLES_DIR.join('context/async.scm'),
                 "fn plain { await / r / g; }\nasync fn fetch { await /r/g; fn inner { await / r; } }\n"],
+  # Flags the host sets before the parse: the memo's key holds the context
+  # word from the first rule on.
+  'context-flagged' => [ROOT.join('test/gates/context.scm'), "+ * a + # b - / c - # # d <e> [f] w\n* a\n# a\n", '--flag', 'on'],
+  'javascript-module' => ['std.javascript', "await/r/g;\nfunction f() { await/r/g }\nasync function g() { () => await/r/g }\n",
+                          '--flag', 'await'],
   'import' => [EXAMPLES_DIR.join('import/main.scm'), 'a b c'],
   'bindings-class' => [EXAMPLES_DIR.join('bindings/ident.scm'), 'foo bar123 x'],
   'jit' => [EXAMPLES_DIR.join('jit/jit.scm'), 'int f(int x){return x*x+1;}'],

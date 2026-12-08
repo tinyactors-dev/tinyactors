@@ -1825,3 +1825,28 @@ replaced by `(goal expr …)` at every primary expression.
   arrow's body `[~Await]`; inheriting keeps `await` an operator there inside
   async code, which the compiler refuses either way. An async method's head is
   the rule `async_method_head`, aliased `method_head`, so trees are unchanged.
+
+## Host-set context flags; a Script's top level (2026-12)
+
+The entry above had std.javascript set `await` at the top level and let a
+plain arrow inherit it into its body. Both read code wrongly that ECMA-262
+accepts: in a Script, `"use strict"; await/r/g;` divides and
+`const await = 7` binds a name, and in an async function
+`() => { const await = 42; return await; }` is a plain arrow whose
+ConciseBody is `[~Await]`.
+
+- **A host sets flags before the parse.** `tinyparse_parser_set_flag(parser,
+  name, set)` (Go: `Parser.SetFlag`; CLI and generated standalone parsers:
+  `--flag NAME`) sets the context word a parse starts with. The grammar keeps
+  its flag names by bit (`context_flags`): the compiler fills it, a packed
+  grammar's loader rebuilds it from the bits its context forms carry, so the
+  packed format stays version 5, and the generated tables and Go parsers
+  carry it. Rejected: a second start rule per goal, since a generated parser
+  has one start rule, and a marker the host pushes before the input, which
+  would put a host's choice into the bytes being parsed.
+- **std.javascript starts as a Script.** Its top level leaves `await` as the
+  host started it, clear unless the host sets it for a Module. The vendored
+  tree-sitter corpus is module code, so its suite cases pass `--flag await`.
+- **A plain arrow clears `await` in its body.** Its parameters still inherit
+  it, so `(a = await/r/g) => {}` awaits inside async code, and its body is
+  `(without await: arrow_body)`, so `() => await/r/g` divides there.

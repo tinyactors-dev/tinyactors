@@ -478,6 +478,25 @@ static void tp_tables_field(tp_parser_cursor *cursor, const char *name, uint32_t
     tp_tables_text(cursor, "u");
 }
 
+/* ** `, .context_flags = {...}' naming the grammar's context flags by bit, when
+** it has any: tinyparse_parser_set_flag looks a name up in it. */
+static void tp_tables_context_flags(tp_parser_cursor *cursor, const tp_context_flags *flags)
+{
+    uint32_t i;
+    if (flags->count == 0)
+        return;
+    tp_tables_text(cursor, ",\n    .context_flags = {.names = {");
+    for (i = 0; i < flags->count; i++) {
+        if (i > 0)
+            tp_tables_byte(cursor, ',');
+        tp_tables_u32(cursor, flags->names[i]);
+        tp_tables_text(cursor, "u");
+    }
+    tp_tables_text(cursor, "}, .count = ");
+    tp_tables_u32(cursor, flags->count);
+    tp_tables_text(cursor, "u}");
+}
+
 /* ** `, .NAME = {b0, b1, ...}' for a 32-byte set, when it is not all zero. */
 static void tp_tables_set(tp_parser_cursor *cursor, const char *name, const uint8_t *set)
 {
@@ -1149,6 +1168,7 @@ static void tp_tables_emit_grammar(const tp_tables_out *out, uint32_t which)
     tp_tables_array_field(out, which, (tp_tables_array){"lex_goals", "tp_lex_goal *", "_lex_goals", grammar->lex_goal_count});
     tp_tables_field(cursor, "lex_goal_count", grammar->lex_goal_count);
     tp_tables_field(cursor, "param_goal_count", grammar->param_goal_count);
+    tp_tables_context_flags(cursor, &grammar->context_flags);
     tp_tables_text(cursor, ",\n    .start_symbol = ");
     tp_tables_u32(cursor, grammar->start_symbol);
     tp_tables_text(cursor, "u");
@@ -1297,6 +1317,7 @@ void tp_tables_emit_minimal(tp_parser_cursor *cursor, const char *prefix,
     tp_tables_text(cursor, "u");
     tp_tables_array_field(&out, 0, (tp_tables_array){"extras", "tp_extra *", "_extras", grammar->extra_count});
     tp_tables_field(cursor, "extra_count", grammar->extra_count);
+    tp_tables_context_flags(cursor, &grammar->context_flags);
     tp_tables_text(cursor, ",\n    .start_symbol = ");
     tp_tables_u32(cursor, grammar->start_symbol);
     tp_tables_text(cursor, "u, .vm_program_start = ");

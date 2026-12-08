@@ -14,6 +14,7 @@ typedef struct {
     tinyparse_parser *parser; /* NULL on failure; the caller frees it */
     const ta_grammar_table *grammar;
     ta_tinyscript_diagnostic diagnostic;
+    bool module; /* In: parse as module code, whose top level is [+Await]. */
 } ta_parsed_tree;
 
 ta_tinyscript_status ta_parse_tree(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,

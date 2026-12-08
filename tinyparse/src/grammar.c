@@ -41,6 +41,7 @@ static tinyparse_grammar *tp_grammar_new(tinyparse_engine *engine)
     grammar->lex_goals        = 0;
     grammar->lex_goal_count   = 0;
     grammar->param_goal_count = 0;
+    grammar->context_flags.count = 0;
     grammar->start_symbol     = TP_NO_SYMBOL;
     grammar->vm_program       = 0;
     grammar->vm_program_start = TP_NO_SYMBOL;
@@ -734,12 +735,33 @@ static int tp_resolve_refs(const tinyparse_grammar *grammar, const tp_ir *ir,
     return 1;
 }
 
-/* ** The context flags a grammar names, in the order its rules first name them;
-** a flag's bit is its index. */
-typedef struct tp_context_flags {
-    uint32_t names[TP_CONTEXT_FLAG_LIMIT];
-    uint32_t count;
-} tp_context_flags;
+/* ** Record the flag of every context form under `ir' at its bit: a packed
+** grammar's forms carry their bits, so its loader rebuilds the table the
+** compiler numbered. */
+static void tp_note_context_forms(tp_context_flags *flags, const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return;
+    if (ir->op == TP_OP_CONTEXT) {
+        uint32_t bit = 0;
+        while (bit + 1u < TP_CONTEXT_FLAG_LIMIT && (ir->min >> bit) != 1u)
+            bit++;
+        flags->names[bit] = ir->symbol;
+        if (flags->count <= bit)
+            flags->count = bit + 1u;
+    }
+    for (i = 0; i < ir->child_count; i++)
+        tp_note_context_forms(flags, ir->children[i]);
+}
+
+void tp_note_context_flags(tinyparse_grammar *grammar)
+{
+    uint32_t i;
+    grammar->context_flags.count = 0;
+    for (i = 0; i < grammar->rule_count; i++)
+        tp_note_context_forms(&grammar->context_flags, grammar->rules[i].body);
+}
 
 /* ** Whether `ir' holds a node of operation `op'. */
 static int tp_ir_holds(const tp_ir *ir, tp_op op)
@@ -1641,14 +1663,13 @@ tinyparse_result tinyparse_compile_scheme(
     /* Number the context flags across the merged rules, imports included, and
     ** refuse them in token patterns. */
     {
-        tp_context_flags flags;
-        flags.count = 0;
+        grammar->context_flags.count = 0;
         for (i = 0; i < grammar->token_count; i++)
             if (tp_ir_holds(grammar->tokens[i].pattern, TP_OP_CONTEXT))
                 return tp_grammar_fail(engine,
                     "with, without, if and unless match in rules, not in token patterns");
         for (i = 0; i < grammar->rule_count; i++)
-            if (!tp_assign_context_flags(&flags, grammar->rules[i].body, &error))
+            if (!tp_assign_context_flags(&grammar->context_flags, grammar->rules[i].body, &error))
                 return tp_grammar_fail(engine, error);
     }
 

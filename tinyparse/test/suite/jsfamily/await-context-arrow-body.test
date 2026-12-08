@@ -1,0 +1,14 @@
+# A plain arrow inherits `await` in its parameters but reads its body with it
+# clear (ECMA-262's ConciseBody is [~Await]): in an async function the default
+# `await/r/g` awaits, while the expression body `await/r/g` and the block body's
+# `let await` and `await / x` are an identifier. An async arrow's body sets it.
+<<<grammar
+std.javascript
+<<<input
+async function f() { (a = await/r/g) => await/r/g; () => { let await = 1; return await / x }; async () => await/r/g }
+<<<assert
+exit 0
+out-count 2 operator: kw_await
+out-count 2 argument: regex
+out-count 3 operator: Div
+out-order operator: kw_await ~ operator: Div ~ operator: Div ~ operator: Div ~ operator: kw_await

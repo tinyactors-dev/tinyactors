@@ -202,8 +202,17 @@ static bool ta_wrapped_expression(const ta_syntax *syntax, uint32_t length)
     return false;
 }
 
-/* What to parse: a source, and whether it is one expression (parsed in parentheses). */
-typedef struct { const ta_tinyscript_source *source; bool expression; } ta_parse_request;
+/* What to parse: a source, whether it is one expression (parsed in parentheses), and whether it is
+ * module code, whose top level is [+Await] (16.2.1.1): the grammar's await flag, set before the parse. */
+typedef struct { const ta_tinyscript_source *source; bool expression; bool module; } ta_parse_request;
+
+/* Starts a parse of module code with the grammar's await flag set, where await is an operator. */
+static tinyparse_result ta_parse_goal(tinyparse_parser *parser, bool module)
+{
+    static const char await_flag[] = "await";
+    if (!module) return TINYPARSE_OK;
+    return tinyparse_parser_set_flag(parser, (tinyparse_string){(const uint8_t *)await_flag, sizeof await_flag - 1}, 1);
+}
 /* Where a parse goes: the parser that holds the tree, and the diagnostic of a source that does not parse. */
 typedef struct { tinyparse_parser **parser; ta_tinyscript_diagnostic *diagnostic; } ta_parse_output;
 
@@ -244,18 +253,24 @@ static const char *ta_syntax_reason(ta_bytes text, uint32_t offset)
     return ends && starts ? "missing semicolon" : "unsupported token or invalid source";
 }
 
-/* The start of the word `await` that ends just before offset on its line, or UINT32_MAX. Outside
- * an async function the grammar reads `await` as a name (ECMA-262's [~Await]), so `await 1` fails
- * after it as two expressions with no semicolon between them. */
+/* The start of the word `await` nearest before offset, the farthest failure, on its line, when an
+ * operand follows it (a name, a literal, `(` or `[`); else UINT32_MAX. Outside async code the
+ * grammar reads await as a name ([~Await]), so `await 1` fails at or after the operand: an await
+ * expression where none may be. */
 static uint32_t ta_await_before(ta_bytes text, uint32_t offset)
 {
     static const char await_word[] = "await";
-    uint32_t end = offset;
-    while (end > 0 && (text.data[end - 1] == ' ' || text.data[end - 1] == '\t')) --end;
-    if (end < 5) return UINT32_MAX;
-    uint32_t start = end - 5;
-    if (start > 0 && ta_word_byte(text.data[start - 1])) return UINT32_MAX;
-    return ta_equal((ta_bytes){text.data + start, 5}, (ta_bytes){(const uint8_t *)await_word, 5}) ? start : UINT32_MAX;
+    for (uint32_t end = offset; end >= 5 && text.data[end - 1] != '\n' && text.data[end - 1] != '\r'; --end) {
+        uint32_t start = end - 5;
+        if ((start > 0 && ta_word_byte(text.data[start - 1])) || (end < text.length && ta_word_byte(text.data[end])) ||
+            !ta_equal((ta_bytes){text.data + start, 5}, (ta_bytes){(const uint8_t *)await_word, 5})) continue;
+        uint32_t operand = end;
+        while (operand < text.length && (text.data[operand] == ' ' || text.data[operand] == '\t')) ++operand;
+        if (operand == end || operand >= text.length) return UINT32_MAX;
+        uint8_t next = text.data[operand];
+        return ta_word_byte(next) || next == '"' || next == '\'' || next == '`' || next == '(' || next == '[' ? start : UINT32_MAX;
+    }
+    return UINT32_MAX;
 }
 
 /* The scanner's message from tinyparse's help, "expected `)`, kw_new or identifier", with each
@@ -287,13 +302,15 @@ static bool ta_expected_message(ta_tinyscript_compiler *scanner, ta_bytes help)
 
 /* Whether a JavaScript source that does not parse would parse as TypeScript: its syntax error is
  * then the dialect's (a type annotation in a .js file), said as such. Only on the error path. */
-static bool ta_parses_as_typescript(ta_tinyscript_compiler *scanner, ta_bytes text)
+static bool ta_parses_as_typescript(ta_tinyscript_compiler *scanner, ta_parse_request request)
 {
+    ta_bytes text = request.source->text;
     tinyparse_grammar *grammar = NULL;
     tinyparse_parser *parser = NULL;
     ta_lexical_view view = {.invalid = SIZE_MAX};
     tinyparse_result status = typescript_load(scanner->engine, &grammar);
     if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
+    if (status == TINYPARSE_OK) status = ta_parse_goal(parser, request.module);
     if (text.length && status == TINYPARSE_OK) status = ta_push_source(parser, text, &view);
     if (status == TINYPARSE_OK && view.invalid == SIZE_MAX) status = typescript_run(parser);
     bool parsed = status == TINYPARSE_OK && view.invalid == SIZE_MAX && !tinyparse_parser_diagnostic_count(parser);
@@ -314,6 +331,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     tinyparse_result status = typescript ? typescript_load(scanner->engine, &grammar) : javascript_load(scanner->engine, &grammar);
     ta_lexical_view view = {.invalid = SIZE_MAX};
     if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
+    if (status == TINYPARSE_OK) status = ta_parse_goal(parser, request.module);
     if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"(", 1});
     if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
     if (view.invalid != SIZE_MAX) {
@@ -344,9 +362,8 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     bool limit = status == TINYPARSE_OUT_OF_MEMORY;
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     const char *reason = syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed";
-    static const char missing_semicolon[] = "missing semicolon";
     uint32_t await_start = syntax ? ta_await_before(source->text, offset) : UINT32_MAX;
-    if (await_start != UINT32_MAX && ta_equal(ta_text(reason), ta_text(missing_semicolon))) {
+    if (await_start != UINT32_MAX) {
         reason = "await outside an async function";
         offset = await_start;
     }
@@ -355,7 +372,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     static const char generic[] = "unsupported token or invalid source";
     if (syntax && d != NULL && d->help.length > 0 && ta_equal(ta_text(reason), ta_text(generic)) &&
         ta_expected_message(scanner, (ta_bytes){d->help.pointer, d->help.length})) reason = scanner->message;
-    if (syntax && !typescript && !expression && ta_parses_as_typescript(scanner, source->text))
+    if (syntax && !typescript && !expression && await_start == UINT32_MAX && ta_parses_as_typescript(scanner, request))
         reason = "TypeScript syntax in a JavaScript source (a .ts file reads it)";
     *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" : reason, 0, offset, {0}};
     if (parser) tinyparse_parser_free(parser);
@@ -366,7 +383,8 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
                                 ta_tree_parsed *parsed)
 {
     tinyparse_parser *parser = NULL;
-    parsed->status = ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&parser, &parsed->diagnostic});
+    parsed->status = ta_parse_source(scanner, (ta_parse_request){.source = source, .module = parsed->module},
+                                     (ta_parse_output){&parser, &parsed->diagnostic});
     if (parsed->status != TA_TINYSCRIPT_OK) return NULL;
     parsed->grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
     return parser;
@@ -406,7 +424,7 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
     bool expression = goal == TA_TINYSCRIPT_EXPRESSION_SYNTAX;
     if (source->text.length > UINT32_MAX - (expression ? 3u : 0u)) return TA_TINYSCRIPT_LIMIT;
     tinyparse_parser *parser = NULL;
-    ta_tinyscript_status status = ta_parse_source(compiler, (ta_parse_request){source, expression}, (ta_parse_output){&parser, diagnostic});
+    ta_tinyscript_status status = ta_parse_source(compiler, (ta_parse_request){.source = source, .expression = expression}, (ta_parse_output){&parser, diagnostic});
     if (status == TA_TINYSCRIPT_OK && !expression) {
         const ta_grammar_table *tables = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
         uint32_t misplaced = ta_misplaced_return(&(ta_syntax){tinyparse_parser_tree(parser), tables});
@@ -458,13 +476,13 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     uint32_t index = request.source;
     tinyparse_parser *parser = NULL;
     ta_tinyscript_diagnostic diagnostic;
-    ta_tinyscript_status status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
+    ta_tinyscript_status status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index], .module = ta_source_module(compilation, index)}, (ta_parse_output){&parser, &diagnostic});
     /* The pool reuses its freed chunks without merging them, and kept trees hold some of it, so after
      * many sources a parse can run out of a grant it fits: every kept tree is freed (no lowering is
      * running during a scan), and with no parser alive the engine starts over. */
     if (status == TA_TINYSCRIPT_LIMIT && compilation->trees) ta_tree_release(compilation->trees);
     if (status == TA_TINYSCRIPT_LIMIT && ta_scanner_reset(scanner))
-        status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index]}, (ta_parse_output){&parser, &diagnostic});
+        status = ta_parse_source(scanner, (ta_parse_request){.source = &compilation->sources[index], .module = ta_source_module(compilation, index)}, (ta_parse_output){&parser, &diagnostic});
     if (status == TA_TINYSCRIPT_OK && index == 0 && compilation->wrapped.body_close &&
         !ta_wrapped_parts(&(ta_syntax){tinyparse_parser_tree(parser), ta_typescript_source(&compilation->sources[index]) ?
                                        &ta_typescript_grammar : &ta_javascript_grammar}, &compilation->wrapped)) {
@@ -531,5 +549,6 @@ ta_tinyscript_status ta_parse_tree(ta_tinyscript_compiler *scanner, const ta_tin
 {
     tree->grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
     tree->parser = NULL;
-    return ta_parse_source(scanner, (ta_parse_request){.source = source}, (ta_parse_output){&tree->parser, &tree->diagnostic});
+    return ta_parse_source(scanner, (ta_parse_request){.source = source, .module = tree->module},
+                           (ta_parse_output){&tree->parser, &tree->diagnostic});
 }

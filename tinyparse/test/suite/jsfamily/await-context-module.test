@@ -1,0 +1,15 @@
+# A Module's top level is [+Await]: the host sets the flag before the parse
+# (`--flag await`, tinyparse_parser_set_flag), so the top-level `await/r/g`
+# awaits a regular expression, and a plain function nested in it clears it.
+<<<grammar
+std.javascript
+<<<input
+await/r/g; function f() { await/r/g }
+<<<args
+--flag await
+<<<assert
+exit 0
+out-count 1 operator: kw_await
+out-count 1 argument: regex
+out-count 2 operator: Div
+out-order operator: kw_await ~ operator: Div ~ operator: Div
