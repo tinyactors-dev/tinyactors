@@ -119,6 +119,10 @@ typedef struct {
     uint64_t *pool;
     uint32_t pool_count;
     uint32_t pool_capacity;
+    /* The pool by value (ta_bc_pool_slot): pool_mask + 1 entries, more than pool_capacity, each
+     * TA_BC_NO_POOL or an index in pool. */
+    uint32_t *pool_slots;
+    uint32_t pool_mask;
     ta_bc_pending_call *calls;
     uint32_t call_count;
     uint32_t call_capacity;
@@ -199,15 +203,48 @@ static uint16_t ta_bc_choose_destination(ta_bc_emitter *emitter, uint16_t hint)
 static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op);
 
 /* A temporary TA_BC_CONST loads the pooled constant into: a constant past the register window. */
+static const uint32_t TA_BC_NO_POOL = UINT32_MAX;
+
+/* The slot of bits in the pool's index: the one holding its pool entry, or the empty one it goes in. */
+static uint32_t ta_bc_pool_slot(const ta_bc_emitter *emitter, uint64_t bits)
+{
+    uint64_t hash = bits * UINT64_C(0x9e3779b97f4a7c15);
+    uint32_t slot = (uint32_t)(hash >> 32) & emitter->pool_mask;
+    while (emitter->pool_slots[slot] != TA_BC_NO_POOL && emitter->pool[emitter->pool_slots[slot]] != bits)
+        slot = (slot + 1) & emitter->pool_mask;
+    return slot;
+}
+
+/* The pool's index for capacity entries in slots, from the pool's entries so far. */
+static void ta_bc_pool_index(ta_bc_emitter *emitter, uint32_t *slots, uint32_t slot_count)
+{
+    emitter->pool_slots = slots;
+    emitter->pool_mask = slot_count - 1;
+    for (uint32_t slot = 0; slot < slot_count; ++slot) slots[slot] = TA_BC_NO_POOL;
+    for (uint32_t index = 0; index < emitter->pool_count; ++index)
+        slots[ta_bc_pool_slot(emitter, emitter->pool[index])] = index;
+}
+
+/* The index's size for capacity pool entries: a power of two above it, so a slot is always empty.
+ * No larger: the walk's block holds it, and a block too large for the scratch leaves a function
+ * without register code. Pools fill far less than their capacity, so probes stay short. */
+static uint32_t ta_bc_pool_slots(uint32_t capacity)
+{
+    uint32_t count = 16;
+    while (count <= capacity && count < (UINT32_C(1) << 31)) count *= 2;
+    return count;
+}
+
 static __attribute__((noinline)) uint16_t ta_bc_pool_constant(ta_bc_emitter *emitter, uint64_t bits)
 {
-    uint32_t index = 0;
-    while (index < emitter->pool_count && emitter->pool[index] != bits) ++index;
-    if (index == emitter->pool_count) {
+    uint32_t slot = ta_bc_pool_slot(emitter, bits), index = emitter->pool_slots[slot];
+    if (index == TA_BC_NO_POOL) {
         if (emitter->pool_count >= emitter->pool_capacity) {
             emitter->declined = true;
             return 0;
         }
+        index = emitter->pool_count;
+        emitter->pool_slots[slot] = index;
         emitter->pool[emitter->pool_count++] = bits;
     }
     uint16_t loaded = ta_bc_alloc_temp(emitter);
@@ -2070,8 +2107,15 @@ static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
     emitter->site_capacity = arrays[3].capacity;
     emitter->handlers = grown[4];
     series->handler_capacity = arrays[4].capacity;
+    bool regrown = emitter->pool_slots == NULL || emitter->pool_capacity != arrays[5].capacity;
     emitter->pool = grown[5];
     emitter->pool_capacity = arrays[5].capacity;
+    if (regrown) {
+        uint32_t slot_count = ta_bc_pool_slots(emitter->pool_capacity);
+        uint32_t *slots = ta_allocate(series->arena, (size_t)slot_count * sizeof *slots, _Alignof(uint32_t));
+        if (slots == NULL) return false;
+        ta_bc_pool_index(emitter, slots, slot_count);
+    }
     return true;
 }
 
@@ -2138,7 +2182,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
         op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
         call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
-        limit * sizeof(ta_bc_raw_handler), limit * sizeof(uint64_t),
+        limit * sizeof(ta_bc_raw_handler), limit * sizeof(uint64_t), ta_bc_pool_slots(limit) * sizeof(uint32_t),
     };
     enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0], TA_BC_WALK_BUFFERS = 4 };
     uint32_t buffer_count = series ? TA_BC_WALK_BUFFERS : TA_BC_BUFFERS;
@@ -2173,6 +2217,8 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         .handlers = buffers[9],
         .pool = buffers[10],
         .pool_capacity = limit,
+        .pool_slots = buffers[11],
+        .pool_mask = ta_bc_pool_slots(limit) - 1,
         .max_temp = TA_BC_TEMP_BASE,
         .temp_reserve = TA_BC_TEMP_RESERVE,
         .far = far,
@@ -2189,6 +2235,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     emitter.local_count = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
     emitter.total_locals = total_locals;
     emitter.temp_top = TA_BC_TEMP_BASE;
+    if (!series) ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1);
     ta_bc_emitter fresh = emitter;
     size_t mark = program->scratch->used;
     uint16_t value = ta_bc_walk(&emitter, root);
@@ -2202,6 +2249,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         program->scratch->used = mark;
         fresh.temp_reserve = temporaries + 8u * (walk + 1u);
         emitter = fresh;
+        ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1); /* The walk before filled it. */
         value = ta_bc_walk(&emitter, root);
     }
     bool emitted;
