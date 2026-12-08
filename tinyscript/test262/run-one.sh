@@ -112,6 +112,13 @@ for test in "$@"; do
     fi
     append "$harness/assert.js" assert.js
     append "$harness/sta.js" sta.js
+    # The CLI names an uncaught exception by its name property, which sta.js's Test262Error
+    # lacks: a negative runtime test that expects one gives its prototype the name, so that
+    # the classification below tells it from an Error or a thrown object (d-strict-harness).
+    if test "$negative_phase" = runtime && test "$negative_type" = Test262Error; then
+        printf 'Test262Error.prototype.name = "Test262Error";\n' > "$work/name.js"
+        append "$work/name.js" host:name
+    fi
     test "$async" = yes && append "$harness/doneprintHandle.js" doneprintHandle.js
     # A module's function declarations are the module's, not the global object's: asyncHelpers.js
     # finds $DONE on globalThis, as a Script's declaration would put it.
@@ -151,7 +158,9 @@ for test in "$@"; do
     # early error ECMA-262 defines is a "syntax error", a construct outside the profile
     # "outside the supported profile" (unsupported), and only the first is the compile
     # error a negative test expects (d-list-honest). An import the CLI could not read is
-    # neither.
+    # neither. An operation the executor refuses at run time ("unsupported runtime
+    # operation") is unsupported too, never the runtime error a negative test expects
+    # (d-strict-harness).
     kind=
     if test "$status" -eq 124 || test "$status" -eq 137; then
         kind=timeout
@@ -160,7 +169,7 @@ for test in "$@"; do
             kind=compile-error
         elif grep -q -E "^tinyscript: [^ ]*:[0-9]+:[0-9]+: could not read imported source " "$work/stderr"; then
             kind=unreadable-import
-        elif grep -q -E "^tinyscript: ([^ ]*:[0-9]+:[0-9]+: |could not compile)" "$work/stderr"; then
+        elif grep -q -E "^tinyscript: ([^ ]*:[0-9]+:[0-9]+: |could not compile|unsupported runtime operation)" "$work/stderr"; then
             kind=unsupported
         elif grep -q 'instruction budget exhausted' "$work/stderr"; then
             kind=timeout
@@ -195,6 +204,10 @@ for test in "$@"; do
         END { if (NR == 0 && status > 128 && status != 137) print "signal " (status - 128) }
     ' "$work/stderr")
 
+    # A negative test passes only with the error of its phase and of its type: a compile error
+    # is a SyntaxError (the CLI's "syntax error"), and a runtime error is an uncaught exception
+    # whose name is the type, as the CLI prints it ("uncaught exception: TypeError: ...", or
+    # "... in main's promise: ..." for a module's rejected evaluation).
     outcome=pass; reason=
     if test -n "$negative_phase"; then
         case $negative_phase in
@@ -205,6 +218,13 @@ for test in "$@"; do
             outcome=fail
             if test -n "$kind"; then reason=$kind
             else reason=wrong-output; detail="expected a $negative_phase $negative_type"; fi
+        elif test "$expected" = compile-error && test "$negative_type" != SyntaxError; then
+            outcome=fail; reason=wrong-output
+            detail="expected a $negative_phase $negative_type, not a SyntaxError: $detail"
+        elif test "$expected" = runtime-error &&
+            ! grep -q -E "^tinyscript: uncaught exception( in main's promise)?: $negative_type(: |\$)" "$work/stderr"; then
+            outcome=fail; reason=wrong-output
+            detail="expected a $negative_phase $negative_type: $detail"
         fi
     elif test -n "$kind"; then
         outcome=fail; reason=$kind

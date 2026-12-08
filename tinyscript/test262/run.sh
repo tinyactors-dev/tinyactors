@@ -5,7 +5,7 @@
 #   test262/run.sh [options] [path-or-glob...]
 #
 # Paths are relative to test262's test/ directory (built-ins/Array,
-# 'language/statements/class/*.js'); with none, every directory but staging.
+# 'language/statements/class/*.js'); with none, every directory, staging included.
 # Options:
 #   --build DIR    Tinyscript's build directory (default build/t262, or $BUILD);
 #                  results go to DIR/test262/
@@ -66,7 +66,7 @@ export TINYSCRIPT TEST262 TEST262_SCRATCH TEST262_TIMEOUT TEST262_SKIPS SXML
 (
     cd "$TEST262/test"
     if test $# -eq 0; then
-        set -- annexB built-ins harness intl402 language
+        set -- annexB built-ins harness intl402 language staging
     fi
     for pattern in "$@"; do
         pattern=${pattern#test/}
