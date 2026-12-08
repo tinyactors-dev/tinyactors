@@ -568,6 +568,20 @@ Its operands: the target, the event, the list it holds, the next listener's inde
 second pass; an abort's dispatch, which returns undefined; whether a listener threw; the position
 in the abort's queue), the abort's queue of signals, and the first error a listener threw.
 
+## ShadowRealm in bytecode
+
+ShadowRealm.prototype's `evaluate` and `importValue` and a WrappedFunction's call are built-ins in
+bytecode (`builtins/shadow-realm.ts`); `src/shadow-realm.c` checks the receiver and enters them, and
+keeps their leaves, the privileged intrinsics `sr_*` of the block 512 to 575. `sr_eval` compiles a
+source in a realm as eval code, or as a module whose result is its exports record, and starts its run
+as a call of the built-in's frame, so the evaluation's throw is an ordinary exception there; a source
+that does not compile marks the array it is given, so that the caller's SyntaxError passes while every
+other abrupt completion becomes a TypeError of the caller's realm (`sr_error`). GetWrappedValue reads a
+callable's length and name as ordinary property reads (a getter or a proxy's trap is a call), and
+`sr_wrap` makes the WrappedFunction in the receiving realm. `importValue`'s outcome settles a promise
+of the caller's realm (`sr_settle`). `prom_static` gives the built-ins a static function such as
+`Reflect.apply` that a program cannot replace.
+
 ## The RegExp driver
 
 The kind `TA_DRIVER_REGEXP` (`src/regexp-protocol.c`) runs `RegExp.prototype[Symbol.search]`,

@@ -1400,6 +1400,11 @@ bool ta_type_error_intrinsic(ta_tinyscript_executor *state);
  * builtins/array.ts, typed-array.ts, iterator.ts, collections.ts and disposable.ts (builtin-array.c). */
 enum { TA_ARRAYS_INTRINSIC_FIRST = 384, TA_ARRAYS_INTRINSIC_COUNT = 64 };
 bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* promise.c: the privileged intrinsics of the block 512 to 575 (Promise, ShadowRealm and the Web
+ * platform's built-ins in bytecode); shadow-realm.c the ShadowRealm's among them. */
+enum { TA_PROMISES_WEB_INTRINSIC_FIRST = 512, TA_PROMISES_WEB_INTRINSIC_COUNT = 64 };
+bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+bool ta_shadow_realm_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* Where an error is made, recorded for its uncaught report (interpreter.c). */
 void ta_error_site(ta_tinyscript_executor *state, uint64_t bits);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);

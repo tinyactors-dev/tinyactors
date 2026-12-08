@@ -1147,11 +1147,9 @@ typedef struct { ta_binary64 promise, value; bool rejected; } ta_promise_conclus
 bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion);
 typedef struct { ta_binary64 value; const ta_binary64 *operands; uint8_t kind; uint32_t fulfilled, rejected, step; bool *waiting; } ta_driver_await_spec;
 bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_await_spec *spec);
-/* shadow-realm.c: ShadowRealm.prototype.evaluate and a WrappedFunction's call, the frame and count as
- * ta_iterator_method's, on the driver TA_DRIVER_SHADOW_REALM: the evaluation, each WrappedFunction's
- * reads of its target's length and name, and the target's call are requests. */
+/* shadow-realm.c: ShadowRealm.prototype.evaluate and importValue and a WrappedFunction's call, the
+ * frame and count as ta_iterator_method's: the receiver checked, then builtins/shadow-realm.ts. */
 bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
-bool ta_shadow_realm_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* events.c: EventTarget.prototype.dispatchEvent and AbortController.prototype.abort, the frame and
  * count as ta_iterator_method's: answered at once when the target has no listener, else on the
  * driver TA_DRIVER_EVENTS, which calls each listener as a request. */

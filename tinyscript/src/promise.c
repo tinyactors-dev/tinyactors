@@ -2419,3 +2419,23 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
     state->module = state->program; /* A driver of code compiled at run time ran it. */
     ta_guest_realm_home(state); /* And maybe in another guest realm (p4-realms). */
 }
+
+/* The privileged intrinsics of the block 512 to 575, the leaves of the Promise, ShadowRealm and Web
+ * platform built-ins in bytecode (builtins/promise.ts, shadow-realm.ts and web.ts), each named in the
+ * specification's wasm-intrinsics. */
+bool ta_promises_web_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
+{
+    if (intrinsic >= TA_INTRINSIC_SR_EVAL && intrinsic <= TA_INTRINSIC_SR_HAS_EXPORT) return ta_shadow_realm_intrinsic(state, intrinsic);
+    switch (intrinsic) {
+    case TA_INTRINSIC_PROM_STATIC: { /* prom_static(path): the static built-in function at path, as "Reflect.apply". */
+        ta_string_view path;
+        ta_binary64 name = ta_pop_slot(state);
+        if (ta_tag_kind(name.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(name), &path)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
+            if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
+                return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}

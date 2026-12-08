@@ -1715,6 +1715,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     default: break;
     }
     if (intrinsic >= TA_ARRAYS_INTRINSIC_FIRST && intrinsic < TA_ARRAYS_INTRINSIC_FIRST + TA_ARRAYS_INTRINSIC_COUNT) return ta_arrays_intrinsic(invocation, intrinsic);
+    if (intrinsic - TA_PROMISES_WEB_INTRINSIC_FIRST < TA_PROMISES_WEB_INTRINSIC_COUNT) return ta_promises_web_intrinsic(invocation, intrinsic);
     if ((intrinsic >= TA_INTRINSIC_ARRAY_NEW && intrinsic <= TA_INTRINSIC_ARRAY_UNPACK) ||
         intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
         (intrinsic >= TA_INTRINSIC_ARRAY_POP && intrinsic <= TA_INTRINSIC_ARRAY_IS_ARRAY))
