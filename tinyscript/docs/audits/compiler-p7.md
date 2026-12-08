@@ -16,7 +16,7 @@ save, with the code that each saving changes.
 
 ## Tinyscript trails on zod, semver, yaml and xstate
 
-Instructions are Callgrind `Ir` inside one warm call of `main()`, after one warm-up call, in a
+Instructions are the instructions Callgrind counts as retired (Ir below) inside one warm call of `main()`, after one warm-up call, in a
 realm opened once (the bundle's top level runs once, outside the count). Wall clock is the median
 of 11 warm calls. Both engines run the same esbuild bundle and return the same number. QuickJS-ng
 is the vendored copy in `tinyactors-core/third_party/quickjs-ng`, built `-O2` with the pinned clang
