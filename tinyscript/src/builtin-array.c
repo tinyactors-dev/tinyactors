@@ -1842,6 +1842,7 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     case TA_INTRINSIC_TA_VIEW_DEFAULT: return ta_view_default_intrinsic(state);
     case TA_INTRINSIC_TA_TYPED_CREATE: return ta_typed_create_intrinsic(state);
     case TA_INTRINSIC_TA_TYPED_CHECK: return ta_typed_check_intrinsic(state);
+    case TA_INTRINSIC_TA_TYPED_COPY: return ta_typed_copy_intrinsic(state);
     case TA_INTRINSIC_MATH_SUM_LIST: return ta_sum_list_intrinsic(state);
     case TA_INTRINSIC_TA_VIEW_CHECK: return ta_view_check_intrinsic(state);
     case TA_INTRINSIC_TA_VIEW_COPY: return ta_view_copy_intrinsic(state);
@@ -1862,7 +1863,8 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     default:
-        if ((intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) || intrinsic == TA_INTRINSIC_COLL_GROUP)
+        if ((intrinsic >= TA_INTRINSIC_COLL_SET_VALUE && intrinsic <= TA_INTRINSIC_COLL_SET_PUT) || intrinsic == TA_INTRINSIC_COLL_GROUP ||
+            intrinsic == TA_INTRINSIC_COLL_ENTRY || intrinsic == TA_INTRINSIC_COLL_PUT)
             return ta_collection_intrinsic(state, intrinsic);
         if (intrinsic >= TA_INTRINSIC_ARR_ITER_READ && intrinsic <= TA_INTRINSIC_ARR_ITER_ANSWER) return ta_array_iterator_intrinsic(state, intrinsic);
         if (intrinsic >= TA_INTRINSIC_ITER_HELPER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT) return ta_iterator_helper_intrinsic(state, intrinsic);

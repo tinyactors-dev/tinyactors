@@ -1004,46 +1004,40 @@ bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, c
 bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-/* visit.c: Array's callback methods as the driver TA_DRIVER_VISIT. A call of one, its receiver
+/* visit.c: Array's and %TypedArray%.prototype's callback methods. A call of one, its receiver
  * already an object: the visitor mode (ta_visitor_modes), the callback, thisArg or a reduce's
  * initial value and whether it was given, the call's base and truth conversion. */
 typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t base; bool provided, truth_result, typed; } ta_visit_request;
-/* Starts the driver when it takes the call (an array receiver, and %Array% as a map's or filter's
- * species): true in *started; else the guest visitor answers. A typed request is a call of one of
- * %TypedArray%.prototype's callback methods, which the driver always takes. */
+/* Answers the call (true in *started): a dense array's or a typed array's loop with a fast callback
+ * in C, the rest of it or any other in bytecode (arrVisit, taVisit). A mode it does not know leaves
+ * *started false. */
 bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
 /* The visitor mode of one of %TypedArray%.prototype's callback methods, or 0 for another native. */
 unsigned ta_visit_typed_mode(uint32_t id);
-/* %TypedArray%.from(source, mapfn, thisArg) with this as its constructor: on the visit driver unless
+/* %TypedArray%.from(source, mapfn, thisArg) with this as its constructor: taFrom in bytecode unless
  * the native copies it (an intrinsic constructor, no mapfn, a source that is not an iterable other
  * than an array or a typed array). A constructor that is no constructor and a mapfn that is not
  * callable are TypeErrors before either. */
 typedef struct { ta_binary64 constructor, source, mapfn, option; uint32_t base; bool truth_result; } ta_typed_from;
 bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *from, bool *started);
-/* %TypedArray%.prototype.slice: on the visit driver when its TypedArraySpeciesCreate is not the
+/* %TypedArray%.prototype.slice: taSlice in bytecode when its TypedArraySpeciesCreate is not the
  * intrinsic constructor by plain reads; else *started is false and the native copies. */
 typedef struct { ta_binary64 receiver; ta_native_arguments args; uint32_t base; bool truth_result; } ta_typed_slice;
 bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *slice, bool *started);
-/* The same driver from a range the native already converted (ta_replay_slice): its species
- * constructor is read, called and checked, and the elements copied. */
+/* taSlice from a range the native already converted (ta_replay_slice): its species constructor
+ * is read, called and checked, and the elements copied. */
 bool ta_visit_slice_run(ta_tinyscript_executor *state, const ta_typed_slice *slice, ta_typed_range range);
-/* URLSearchParams.prototype.forEach(callback, thisArg) on the visit driver: the receiver's list is
- * read again at each index, so pairs the callback adds or removes are seen. */
-bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request *request);
-/* Array.prototype.flatMap(mapper, thisArg) on the visit driver (request's mode ignored), on the
- * terms of map's (an array or a plain array-like receiver, %Array% as its species); else *started is
- * false and the wider visitor's body answers. Each mapped array is spread one level into the result. */
+/* Array.prototype.flatMap(mapper, thisArg) as arrVisit in bytecode (request's mode ignored). */
 bool ta_visit_flatmap_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
-/* Map.prototype.forEach and Set.prototype.forEach (owner TA_MAP or TA_SET) on the visit driver: the
- * receiver, or the collection a subclass's instance boxes, is walked live, each entry's callback a
- * request unless it runs fast; the callback's third argument is the receiver. */
+/* Map.prototype.forEach and Set.prototype.forEach (owner TA_MAP or TA_SET): the receiver, or the
+ * collection a subclass's instance boxes, is walked live, each entry's callback run here while it
+ * runs fast, the rest collForEach in bytecode; the callback's third argument is the receiver. */
 typedef struct { ta_binary64 receiver, callback, option; uint8_t owner; uint32_t base; bool truth_result; } ta_collection_visit;
 bool ta_visit_collection_start(ta_tinyscript_executor *state, const ta_collection_visit *request);
 /* getOrInsertComputed(key, callback) of Map and WeakMap (owner TA_MAP or TA_WEAK_MAP), option the
  * key: a present key's value is answered at once; a missing key's callback runs here when it runs
- * fast, else as the visit driver's request; its value is stored for the key and returned. */
+ * fast, else in bytecode (collCompute); its value is stored for the key and returned. */
 bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_visit *request);
 
 /* A native call handed to a start function: the native's id, its frame (receiver, callee,
@@ -1110,12 +1104,6 @@ bool ta_events_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 typedef struct { ta_iterator_method call; bool construct; } ta_web_request;
 int ta_web_kind(uint32_t id, bool construct);
 bool ta_web_start(ta_tinyscript_executor *state, const ta_web_request *request);
-/* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
- * is called and a proxy or an exotic object is read through Reflect.get, each a request whose
- * outcome step takes (REQUESTED); FAILED with an error pending. */
-typedef enum { TA_DRIVER_GET_FAILED, TA_DRIVER_GET_VALUE, TA_DRIVER_GET_REQUESTED } ta_driver_got;
-typedef struct { ta_binary64 object, key; uint32_t step; ta_binary64 *value; } ta_driver_read;
-ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_read *read);
 
 /* visit.c: %TypedArray%.prototype.sort and toSorted with a callable comparator, and
  * Array.prototype.sort and toSorted with one or over a receiver whose reads or ToString meet guest

@@ -749,6 +749,33 @@ bool ta_collection_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
         }
         return ta_push_slot(state, group);
     }
+    case TA_INTRINSIC_COLL_ENTRY: { /* coll_entry(collection, cursor): the next live entry past cursor [after, hint, value, key], written into it. */
+        ta_binary64 cursor = ta_pop_slot(state), collection = ta_pop_slot(state);
+        uint8_t kind = ta_tag_kind(collection.bits);
+        const ta_ordered_table *table = kind == TA_MAP || kind == TA_SET ? ta_table_at(state, ta_unpack_scalar(collection), kind) : NULL;
+        ta_array *at = ta_tag_kind(cursor.bits) == TA_ARRAY ? ta_new_array_at(state, ta_unpack_scalar(cursor)) : NULL;
+        if (!table || !at || at->length < 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_table_cursor position = {(uint64_t)((ta_binary64){.bits = ta_array_element(state, at, 0)}).number,
+            (uint32_t)((ta_binary64){.bits = ta_array_element(state, at, 1)}).number};
+        uint32_t slot = ta_table_advance(table, &position);
+        if (!slot) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        const ta_key *entry = &table->entries[slot - 1].key;
+        ta_binary64 key = ta_pack_value(entry->type, entry->value);
+        ta_binary64 value = kind == TA_MAP ? (ta_binary64){.bits = table->values[slot - 1]} : key;
+        const ta_binary64 fields[4] = {{.number = (double)position.after}, {.number = position.hint}, value, key};
+        for (uint32_t i = 0; i < 4; ++i)
+            if (!ta_array_put(state, at, &(ta_map_pair){.key = ta_index_key(i), .value = fields[i].bits})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 1));
+    }
+    case TA_INTRINSIC_COLL_PUT: { /* coll_put(map, key, value): the value stored for the key of a Map or WeakMap. */
+        ta_binary64 value = ta_pop_slot(state), key = ta_pop_slot(state), map = ta_pop_slot(state);
+        uint8_t kind = ta_tag_kind(map.bits);
+        ta_map_pair pair = {.key = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)}, .value = value.bits};
+        ta_ordered_table *table = kind == TA_MAP || kind == TA_WEAK_MAP ? ta_table_at(state, ta_unpack_scalar(map), kind) : NULL;
+        if (!table || !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_map_put(table, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

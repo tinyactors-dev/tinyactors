@@ -22,6 +22,82 @@ export function taFill(source: unknown, target: unknown, index: unknown, length:
     return answer;
 }
 
+// SpeciesConstructor(O, defaultConstructor) (7.3.22), the default ta_view_default(O, mode)'s: the
+// receiver's own typed array constructor (mode 4), %ArrayBuffer% (5) or %SharedArrayBuffer% (6).
+function taSpeciesConstructor(receiver: unknown, mode: number): unknown {
+    let constructor = (receiver as any).constructor;
+    if (constructor === undefined) return ta_view_default(receiver, mode);
+    if (!iterIsObject(constructor)) type_error("object.constructor is not an object");
+    constructor = constructor[arr_symbol(-9) as symbol];
+    if (constructor === undefined || constructor === null) return ta_view_default(receiver, mode);
+    if (!arr_is_constructor(constructor)) type_error("object.constructor[Symbol.species] is not a constructor");
+    return constructor;
+}
+
+// TypedArraySpeciesCreate(exemplar, « length ») (23.2.4.1).
+function taSpeciesCreate(exemplar: unknown, length: number): any {
+    const constructor = taSpeciesConstructor(exemplar, 4);
+    return ta_typed_check(new (constructor as any)(length), exemplar, length);
+}
+
+// %TypedArray%.prototype.slice (23.2.3.27) once its start and count are converted, with a species of
+// the program's: the result made, then the receiver's elements from start that it still holds copied.
+export function taSlice(receiver: unknown, start: unknown, count: unknown): unknown {
+    const made = taSpeciesCreate(receiver, count as number);
+    return ta_typed_copy(receiver, made, start, count);
+}
+
+// %TypedArray%.prototype's callback methods (mode as arrVisit's) for what the C loop leaves
+// (src/visit.c), the receiver validated: resume is [len, k, A (map: undefined until the species makes
+// it; filter: the kept elements) or the accumulator, whether a reduce has its accumulator].
+export function taVisit(method: unknown, receiver: unknown, callback: unknown, option: unknown, resume: unknown): unknown {
+    const mode = method as number;
+    const object = receiver as any;
+    const state = resume as unknown[];
+    const length = state[0] as number;
+    let k = state[1] as number;
+    if (mode === 10 || mode === 11) {
+        const step = mode === 10 ? 1 : -1;
+        let accumulator = state[2];
+        if (state[3] !== true) {
+            if (!(k >= 0 && k < length)) type_error("Reduce of empty array with no initial value");
+            accumulator = object[k];
+            k += step;
+        }
+        for (; k >= 0 && k < length; k += step) accumulator = invokeCallback(undefined, callback, accumulator, object[k], k, object);
+        return accumulator;
+    }
+    if (mode >= 6 && mode <= 9) {
+        const backward = mode === 7 || mode === 9;
+        for (; backward ? k >= 0 : k < length; k += backward ? -1 : 1) {
+            const value = object[k];
+            if (invokeCallback(option, callback, value, k, object)) return mode <= 7 ? value : k;
+        }
+        return mode <= 7 ? undefined : -1;
+    }
+    let made: any = state[2];
+    if (mode === 2 && made === undefined) made = taSpeciesCreate(object, length);
+    for (; k < length; k++) {
+        const value = object[k];
+        const answer = invokeCallback(option, callback, value, k, object);
+        if (mode === 2) made[k] = answer;
+        else if (mode === 3) {
+            if (answer) defineResult(made, made.length, value);
+        } else if (mode === 4) {
+            if (answer) return true;
+        } else if (mode === 5) {
+            if (!answer) return false;
+        }
+    }
+    if (mode === 4) return false;
+    if (mode === 5) return true;
+    if (mode !== 3) return made;
+    const kept = made as unknown[];
+    const result = taSpeciesCreate(object, kept.length);
+    for (let n = 0; n < kept.length; n++) result[n] = kept[n];
+    return result;
+}
+
 // %TypedArray%.prototype.subarray (23.2.3.30), ArrayBuffer.prototype.slice (25.1.6.7) and
 // SharedArrayBuffer.prototype.slice (25.2.5.6) when a start or end is an object or the species is
 // the program's. mode: 4 subarray, 5 ArrayBuffer, 6 SharedArrayBuffer. length is the receiver's
@@ -35,15 +111,7 @@ export function taView(method: unknown, receiver: unknown, args: unknown, length
     const omitted = arrArg(list, 1) === undefined;
     const end = omitted ? total : arrClamp(arrInteger(arrArg(list, 1)), total);
     const count = end > start ? end - start : 0;
-    // SpeciesConstructor(O, defaultConstructor) (7.3.22).
-    let constructor = (receiver as any).constructor;
-    if (constructor === undefined) constructor = ta_view_default(receiver, mode);
-    else {
-        if (!iterIsObject(constructor)) type_error("object.constructor is not an object");
-        constructor = constructor[arr_symbol(-9) as symbol];
-        if (constructor === undefined || constructor === null) constructor = ta_view_default(receiver, mode);
-        else if (!arr_is_constructor(constructor)) type_error("object.constructor[Symbol.species] is not a constructor");
-    }
+    const constructor = taSpeciesConstructor(receiver, mode);
     if (mode === 4) {
         const begin = (offset as number) + start * (size as number);
         const made = tracking === true && omitted ? new (constructor as any)(buffer, begin) : new (constructor as any)(buffer, begin, count);

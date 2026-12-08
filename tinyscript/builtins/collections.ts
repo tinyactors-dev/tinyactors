@@ -99,3 +99,22 @@ export function collSetMethod(receiver: unknown, other: unknown, method: unknown
         else if (mode === 3) coll_set_put(result, value, !inThis);
     }
 }
+
+// Map.prototype.forEach and Set.prototype.forEach (24.1.3.5, 24.2.3.6) from the cursor where the C
+// loop stopped (src/visit.c): cursor is [after, hint, value, key], coll_entry's, which reads the
+// table again at each entry, so an entry the callback adds is visited and one it deletes is not.
+export function collForEach(collection: unknown, callback: unknown, thisArg: unknown, receiver: unknown, cursor: unknown): unknown {
+    while (coll_entry(collection, cursor)) {
+        const at = cursor as unknown[];
+        invokeCallback(thisArg, callback, at[2], at[3], receiver);
+    }
+    return undefined;
+}
+
+// getOrInsertComputed of a Map or a WeakMap (24.1.3.8, 24.3.3.4) for a missing key (-0 as +0
+// already): the callback's value, stored for the key over an entry the callback added.
+export function collCompute(collection: unknown, key: unknown, callback: unknown): unknown {
+    const value = invokeCallback(undefined, callback, key);
+    coll_put(collection, key, value);
+    return value;
+}

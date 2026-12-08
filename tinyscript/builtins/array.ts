@@ -533,16 +533,18 @@ export function arrSpecies(method: unknown, receiver: unknown, args: unknown): u
     return made;
 }
 
-// Array.prototype's callback methods over a receiver the C loop leaves (23.1.3): a Proxy, a generic
-// array-like, a String object, a species of the program's; and flatMap. mode, as src/visit.c numbers
-// them: 1 forEach, 2 map, 3 filter, 4 some, 5 every, 6 find, 7 findLast, 8 findIndex,
-// 9 findLastIndex, 10 reduce, 11 reduceRight, 16 flatMap. option is thisArg, or a reduce's initial
-// value when provided is true.
-export function arrVisit(method: unknown, receiver: unknown, callback: unknown, option: unknown, provided: unknown): unknown {
+// Array.prototype's callback methods (mode: 1 forEach, 2 map, 3 filter, 4 some, 5 every, 6 find,
+// 7 findLast, 8 findIndex, 9 findLastIndex, 10 reduce, 11 reduceRight, 16 flatMap) for what the C
+// loop leaves (src/visit.c): from the start (resume undefined) for a receiver whose length or
+// elements C does not read, a species of the program's or flatMap; else from where the C loop
+// stopped, resume being [len, k, A or the accumulator, whether a reduce has its accumulator].
+export function arrVisit(method: unknown, receiver: unknown, callback: unknown, option: unknown, provided: unknown, resume: unknown): unknown {
     const mode = method as number;
     const object = receiver as any;
-    const length = arrToLength(object.length);
-    requireCallable(callback);
+    const fresh = resume === undefined;
+    const state = (fresh ? [] : resume) as unknown[];
+    const length = fresh ? arrToLength(object.length) : state[0] as number;
+    if (fresh) requireCallable(callback);
     if (mode === 16) {
         const made = arrSpeciesCreate(object, 0);
         arrFlatten(made, object, length, 0, 1, callback, option);
@@ -550,9 +552,9 @@ export function arrVisit(method: unknown, receiver: unknown, callback: unknown, 
     }
     if (mode === 10 || mode === 11) {
         const step = mode === 10 ? 1 : -1;
-        let k = mode === 10 ? 0 : length - 1;
-        let accumulator = option;
-        if (provided !== true) {
+        let k = fresh ? (mode === 10 ? 0 : length - 1) : state[1] as number;
+        let accumulator = fresh ? option : state[2];
+        if (!(fresh ? provided === true : state[3] === true)) {
             let found = false;
             for (; !found && k >= 0 && k < length; k += step) {
                 if (k in object) {
@@ -568,15 +570,17 @@ export function arrVisit(method: unknown, receiver: unknown, callback: unknown, 
     }
     if (mode >= 6 && mode <= 9) {
         const backward = mode === 7 || mode === 9;
-        for (let k = backward ? length - 1 : 0; backward ? k >= 0 : k < length; k += backward ? -1 : 1) {
+        for (let k = fresh ? (backward ? length - 1 : 0) : state[1] as number; backward ? k >= 0 : k < length; k += backward ? -1 : 1) {
             const value = object[k];
             if (invokeCallback(option, callback, value, k, object)) return mode <= 7 ? value : k;
         }
         return mode <= 7 ? undefined : -1;
     }
-    const made = mode === 2 ? arrSpeciesCreate(object, length) : mode === 3 ? arrSpeciesCreate(object, 0) : undefined;
-    let to = 0;
-    for (let k = 0; k < length; k++) {
+    let made: any = undefined;
+    if (fresh) made = mode === 2 ? arrSpeciesCreate(object, length) : mode === 3 ? arrSpeciesCreate(object, 0) : undefined;
+    else made = state[2];
+    let to = fresh || mode !== 3 ? 0 : made.length as number;
+    for (let k = fresh ? 0 : state[1] as number; k < length; k++) {
         if (!(k in object)) continue;
         const value = object[k];
         const answer = invokeCallback(option, callback, value, k, object);
@@ -591,6 +595,7 @@ export function arrVisit(method: unknown, receiver: unknown, callback: unknown, 
     }
     if (mode === 4) return false;
     if (mode === 5) return true;
+    if (mode === 2 && !fresh && made.length < length) made.length = length; // ArraySpeciesCreate(O, len)'s length; its holes stay.
     return made;
 }
 

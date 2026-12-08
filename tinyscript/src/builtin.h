@@ -669,9 +669,6 @@ typedef struct {
     /* By native id, four bits: where ta_call_window sends it when called (ta_invoke_native at once, its
      * one route's test, or every test), made when the executor opens (ta_load_native_routes). */
     uint8_t native_entries[(TA_NATIVE_COUNT + 1) / 2];
-    /* The callback whose fast run bailed in the visit of that driver frame (ta_visit_fast), which its later
-     * elements call through the driver rather than try again. */
-    const void *visit_bailed, *visit_bailed_driver;
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)
@@ -1251,6 +1248,7 @@ bool ta_array_joining(ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_view_default_intrinsic(ta_tinyscript_executor *state);
 bool ta_typed_create_intrinsic(ta_tinyscript_executor *state);
 bool ta_typed_check_intrinsic(ta_tinyscript_executor *state);
+bool ta_typed_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_check_intrinsic(ta_tinyscript_executor *state);
 bool ta_view_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);

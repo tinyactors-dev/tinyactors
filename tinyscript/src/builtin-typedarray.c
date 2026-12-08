@@ -1926,3 +1926,21 @@ bool ta_typed_check_intrinsic(ta_tinyscript_executor *state)
     if (!ta_typed_species_result(state, &(ta_typed_species){made, exemplar, count.number})) return false;
     return ta_push_slot(state, made);
 }
+
+/* ta_typed_copy(receiver, made, start, count) (builtins/typed-array.ts, taSlice): slice's copy
+ * (23.2.3.27 step 14) once its species made the result: the receiver checked again, then its
+ * elements from start that it still holds read and set one by one. made pushed. */
+bool ta_typed_copy_intrinsic(ta_tinyscript_executor *state)
+{
+    double count = ta_pop_slot(state).number, start = ta_pop_slot(state).number;
+    ta_binary64 made = ta_pop_slot(state), receiver = ta_pop_slot(state);
+    if (count > 0 && ta_detached_view(state, receiver)) return ta_detached_error(state);
+    double end = start + count, length = ta_typed_length(state, receiver);
+    if (end > length) end = length;
+    for (double index = start; index < end; ++index) {
+        ta_binary64 value;
+        if (!ta_typed_read(state, &(ta_typed_slot){.array = receiver, .index = index}, &value) ||
+            !ta_typed_write(state, &(ta_typed_slot){made, index - start, value})) return false;
+    }
+    return ta_push_slot(state, made);
+}

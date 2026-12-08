@@ -171,53 +171,45 @@ through `Reflect.get`.
 
 ## Array's callback methods
 
-The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
-`find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver,
-or an ordinary object whose `length` is a data property holding a primitive, read and converted in
-C, when `map`'s and `filter`'s species is plainly `%Array%`. Their result is an array made in C
-(`map` past 2^32 - 1 elements is a RangeError, after the callback's check).
+`forEach`, `map`, `filter`, `some`, `every`, `find`, `findLast`, `findIndex`, `findLastIndex`,
+`reduce` and `reduceRight` have no driver kind of their own (`TA_DRIVER_VISIT` is retired; its
+entry in `ta_driver_kinds` is `NULL`). Over an array receiver, or an ordinary object whose `length`
+is a data property holding a primitive, read and converted in C, with `map`'s and `filter`'s
+species plainly `%Array%`, the native starts the loop in C (`ta_visit_start`, `src/visit.c`): the
+result is an array made in C (`map` past 2^32 - 1 elements is a RangeError, after the callback's
+check), and while the receiver is a dense array and the callback a pure register block, each call
+runs transactionally in the native (`ta_run_fast_function`), with no frame of its own, its cost
+taken from the run's fuel. The loop stops at a hole, an accessor, a receiver that is no longer
+dense, low fuel or a callback that bails; the rest runs in bytecode as `arrVisit`
+(`builtins/array.ts`) from that index, with the length read at the start, the result or the
+accumulator, and whether a reduce has one.
 
-Any other call runs in bytecode as `arrVisit` (`builtins/array.ts`): a receiver that is a Proxy, a
-String object, a function, a typed array given to an Array method, or an object whose length is a
-getter or an object; a species of the program's; and every `flatMap`. It reads LengthOfArrayLike,
-checks the callback, makes `map`'s, `filter`'s and `flatMap`'s result by ArraySpeciesCreate, and
-reads each element with HasProperty and Get (the `find` methods Get every index), so a proxy's traps
-run in the order the specification gives; the results are written with CreateDataPropertyOrThrow.
-`flatMap` is FlattenIntoArray at depth one with its mapper.
-
-Its operands are the receiver, the callback, `thisArg` (a reduce's accumulator), the length read
-once at the start, the index, the result (a reduce's flag for whether it has an accumulator) and
-the current element's value. The step word holds the method's visitor mode above its phase.
-
-The loop, the element reads and the result's writes are C. Each element is one step:
-
-- A dense element is read directly. A hole reads the prototype chain, and an absent index is
-  skipped, except by the `find` methods, which read every index as undefined. At most 256 absent
-  indices are skipped in one step, so a sparse array's scan is charged fuel too.
-- An element that is an accessor makes a request of its own: its getter's call, with the array as
-  the receiver.
-- The callback's call is a request, with `(value, index, array)` and `thisArg`, or a reduce's
-  `(accumulator, value, index, array)`.
-- Its result is taken at the next step: `map` defines it at the index, `filter` appends the
-  element when it is truthy, `some`, `every` and the `find` methods may return at once, and a
-  reduce keeps it as its accumulator.
-
-A callback that throws throws out of the method.
+Any other call runs in `arrVisit` from the start: a receiver that is a Proxy, a String object, a
+function, a typed array given to an Array method, or an object whose length is a getter or an
+object; a species of the program's; and every `flatMap`. It reads LengthOfArrayLike, checks the
+callback, makes `map`'s, `filter`'s and `flatMap`'s result by ArraySpeciesCreate, and reads each
+element with HasProperty and Get (the `find` methods Get every index), so a proxy's traps run in the
+order the specification gives; the results are written with CreateDataPropertyOrThrow. `flatMap`
+is FlattenIntoArray at depth one with its mapper. Each callback call is a call of the built-in's
+frame, so it may call back into a built-in, yield its fuel or wait for its host. A callback that
+throws throws out of the method.
 
 ## Typed arrays' callback methods
 
 %TypedArray%.prototype's `every`, `filter`, `find`, `findIndex`, `findLast`, `findLastIndex`,
-`forEach`, `map`, `reduce`, `reduceRight` and `some` run on the same kind, `TA_DRIVER_VISIT`, with
-the same operands; the receiver being a typed array selects their semantics (Array's methods never
-drive one). The receiver is validated first (a TypeError for another value or a detached buffer),
-then the callback. Every index below the length read at the start is visited, and its Get is
-undefined once the buffer is detached. `map` makes its result before the loop and `filter` after it,
-with the kept elements' count, by TypedArraySpeciesCreate as steps: the constructor's read, its
-`@@species`' read and a species constructor's construction are requests when they are guest code;
-the intrinsic `%TypedArray%[@@species]` answers in C, and the default constructor makes the result
-in C. The result of a species constructor must be a typed array, not detached, at least as long as
-asked, and of the receiver's content type. A mapped value is stored with the element type's
-conversion; one whose conversion needs guest code is refused.
+`forEach`, `map`, `reduce`, `reduceRight` and `some` start the same way: the receiver is validated
+first (a TypeError for another value or a detached buffer), then the callback, in C. With the
+default species (`ta_typed_default_species`), `map`'s result is made in C before the loop, and the
+fast loop runs as an array's does; the rest is `taVisit` (`builtins/typed-array.ts`), which visits
+every index below the length read at the start (its Get undefined once the buffer is detached),
+makes `map`'s result before the loop and `filter`'s after it, with the kept elements' count, by
+TypedArraySpeciesCreate (`taSpeciesCreate`: SpeciesConstructor, then `ta_typed_check`: a typed
+array, not detached, at least as long as asked, of the receiver's content type), and stores a
+mapped value with Set, its conversion guest code when it is an object.
+
+`%TypedArray%.prototype.slice` with a species of the program's is `taSlice`, after the native has
+converted its start and end: the result is made by TypedArraySpeciesCreate, then the receiver's
+elements from the start that it still holds are copied (`ta_typed_copy`).
 
 `%TypedArray%.from(source, mapfn, thisArg)` and `%TypedArray%.of` are `taFrom` and `taOf` in
 `builtins/typed-array.ts`: an iterable's values are listed first, the target is made with `this`
@@ -225,25 +217,18 @@ and checked (`ta_typed_check`: TypedArrayCreateFromConstructor), then each value
 `mapfn` is given, is Set. With no `mapfn`, an intrinsic constructor and a source that is no other
 iterable, the native copies it at once.
 
-`URLSearchParams.prototype.forEach(callback, thisArg)` is the mode `TA_VISIT_PARAMS` of the kind:
-it reads the URLSearchParams' list again at each index, so a pair appended during the loop is
-visited and one removed is not, and calls `callback(value, name, params)` with `thisArg` as a
-request per pair.
+`Map.prototype.forEach` and `Set.prototype.forEach` walk the collection (a subclass instance's
+boxed one) with a cursor of its ordered table (the insertion ordinal after the last entry visited
+and the slot hint), reading the table again at each entry: an entry added during the walk is
+visited, one deleted is not. Each entry calls `callback(value, key, receiver)` with `thisArg` (a Set
+passes the value as both), in C while the callback is a pure register block that runs fast; the
+rest is `collForEach` (`builtins/collections.ts`) from the cursor, which `coll_entry` advances.
 
-`Map.prototype.forEach` and `Set.prototype.forEach` are the mode `TA_VISIT_COLLECTION`. The
-collection (a subclass instance's boxed one) is the result operand, and the cursor of its ordered
-table (the insertion ordinal after the last entry visited and the slot hint) is held in k and len,
-so each step reads the table again: an entry added during the walk is visited, one deleted is
-not. Each entry calls `callback(value, key, receiver)` with `thisArg` (a Set passes the value as
-both), as a request, or at once in the step when the callback is a pure register block that runs
-fast (`ta_run_fast_function`), until it bails or the fuel is low.
-
-`Map.prototype.getOrInsertComputed` and `WeakMap.prototype.getOrInsertComputed` are the mode
-`TA_VISIT_COMPUTE`. The start checks the receiver, a WeakMap's key (an object or a symbol not in
-the registry), then the callback, and reads -0 as +0. A present key's value is answered with no
-driver; for a missing key the callback runs at once when it runs fast, else the driver's one
-request is `callback(key)`. Its value is then stored for the key, overwriting an entry the callback
-added, and returned.
+`Map.prototype.getOrInsertComputed` and `WeakMap.prototype.getOrInsertComputed` check the receiver,
+a WeakMap's key (an object or a symbol not in the registry), then the callback, and read -0 as +0.
+A present key's value is answered at once; for a missing key the callback runs in C when it runs
+fast, else `collCompute` calls it. Its value is then stored for the key (`coll_put`), overwriting
+an entry the callback added, and returned.
 
 ## Iteration in bytecode
 
