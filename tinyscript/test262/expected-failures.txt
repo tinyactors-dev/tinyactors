@@ -9,7 +9,7 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 
-# staging/sm: 20 failing (0 run now: none; 20 not run)
+# staging/sm: 19 failing (0 run now: none; 19 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/species.js
 staging/sm/ArrayBuffer/slice-species.js
@@ -21,7 +21,6 @@ staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js
 staging/sm/RegExp/constructor-constructor.js
 staging/sm/RegExp/constructor-regexp.js
-staging/sm/String/replace-math.js
 staging/sm/Symbol/realms.js
 staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js
 staging/sm/TypedArray/from_realms.js

@@ -1200,6 +1200,10 @@ typedef struct { ta_buffer *storage; size_t before, room; ta_writer writer; } ta
 bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder);
 bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder);
 bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder);
+/* builtin-string.c: whether a text of so many bytes can be a string, which holds at most INT32_MAX
+ * code units (6.1.4 lets an implementation choose); a RangeError when it cannot. */
+bool ta_text_within_limit(ta_tinyscript_executor *state, uint64_t bytes);
+static const uint64_t TA_TEXT_LIMIT_BYTES = (uint64_t)INT32_MAX * 2u;
 bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points);
 bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args);
 bool ta_require_number(ta_tinyscript_executor *state, ta_binary64 value, double *out);

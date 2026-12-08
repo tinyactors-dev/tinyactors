@@ -1538,6 +1538,21 @@ kind false
 TypeError undefined
 </stdout></command>
   </case>
+  <case id="replace-past-string-limit">
+    <description>A replacement whose result would pass a string's limit (INT32_MAX code units) throws a catchable RangeError before any of it is built: a RegExp's @@replace with one or many matches, and a string pattern's replaceAll. A result within the limit is built as before. The expected text is Node 26's, in strict mode.</description>
+    <file name="merge.js"><![CDATA[const line = "order-1042;".repeat(1 << 16);
+const merge = (f) => { try { return f().length; } catch (error) { return `${error.constructor.name}: ${error.message}`; } };
+console.log(merge(() => line.replace(/(.+)/, "$1".repeat(1 << 13))));
+console.log(merge(() => line.replace(/;/g, "$`")));
+console.log(merge(() => line.replaceAll(";", "$'")));
+console.log(merge(() => line.replace(/(.+)/, "<$1>")), merge(() => "a;b".replaceAll(";", "[$`|$']")));
+]]></file>
+    <command args="run --script merge.js"><stdout>RangeError: Invalid string length
+RangeError: Invalid string length
+RangeError: Invalid string length
+720898 7
+</stdout></command>
+  </case>
   <case id="builtins-meet-proxies">
     <description>Built-ins given a Proxy, or an object inheriting from one, run its traps or throw a catchable error as Node does: join, pop, spread and conversions of an inheriting object; a Proxy of a Date converted or stringified (TypeError from the brand check); a Proxy of a typed array's tag; callable Proxies in concat and slice; Array.of, Map, Set and JSON.parse given a Proxy, revoked or not.</description>
     <file name="main.js"><![CDATA[const order = Object.create(new Proxy(["sku-1", "sku-2"], {}));

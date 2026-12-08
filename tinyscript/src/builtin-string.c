@@ -33,6 +33,11 @@ bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder)
     return true;
 }
 
+bool ta_text_within_limit(ta_tinyscript_executor *state, uint64_t bytes)
+{
+    return bytes <= TA_TEXT_LIMIT_BYTES || ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid string length");
+}
+
 /* Pushes the finished string's reference. */
 bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
@@ -696,9 +701,11 @@ static ta_bytes ta_text_slice(ta_bytes text, size_t first, size_t last)
 typedef struct { ta_bytes text, search, replacement; } ta_replace_texts;
 
 /* GetSubstitution (ECMA-262, 22.1.3.19.1) for a string pattern, which has no captures: $$, $&, $`
- * and $' are replaced, and every other $ is literal. */
-static void ta_substitute(const ta_replace_texts *texts, size_t position, ta_writer *out)
+ * and $' are replaced, and every other $ is literal. Returns the bytes it writes, or would where
+ * they do not fit. */
+static uint64_t ta_substitute(const ta_replace_texts *texts, size_t position, ta_writer *out)
 {
+    uint64_t written = texts->replacement.length;
     size_t units = texts->replacement.length / 2, length = texts->text.length / 2;
     size_t tail = position + texts->search.length / 2, start = 0;
     for (size_t i = 0; i + 1 < units; ++i) {
@@ -713,25 +720,31 @@ static void ta_substitute(const ta_replace_texts *texts, size_t position, ta_wri
         }
         ta_write(out, ta_text_slice(texts->replacement, start, i));
         ta_write(out, piece);
+        written = written + piece.length - 4u; /* $ and its letter give way to the piece. */
         start = ++i + 1;
     }
     ta_write(out, ta_text_slice(texts->replacement, start, units));
+    return written;
 }
 
 typedef struct { ta_replace_texts texts; size_t first; bool all; } ta_replace_plan;
 
-/* The replaced text, from the first match on. */
-static void ta_replace_into(const ta_replace_plan *plan, ta_writer *out)
+/* The replaced text, from the first match on. Returns its bytes: once they outgrow out, the scan
+ * goes on to count them, until they pass a string's limit, so a text longer than a string can be
+ * is known before a larger room. */
+static uint64_t ta_replace_into(const ta_replace_plan *plan, ta_writer *out)
 {
     const ta_replace_texts *texts = &plan->texts;
     size_t width = texts->search.length / 2, length = texts->text.length / 2, previous = 0, position = plan->first;
+    uint64_t written = 0;
     do {
         ta_write(out, ta_text_slice(texts->text, previous, position));
-        ta_substitute(texts, position, out);
+        written += 2u * (uint64_t)(position - previous) + ta_substitute(texts, position, out);
         previous = position + width;
         position = !plan->all ? SIZE_MAX : ta_text_index(texts->text, texts->search, position + (width ? width : 1));
-    } while (position != SIZE_MAX && !out->failed);
+    } while (position != SIZE_MAX && !(out->failed && written > TA_TEXT_LIMIT_BYTES));
     ta_write(out, ta_text_slice(texts->text, previous, length));
+    return written + 2u * (uint64_t)(length - previous);
 }
 
 /* String.prototype.replace and replaceAll (ECMA-262, 22.1.3.19 and 22.1.3.20) with a string
@@ -766,7 +779,7 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     if (plan.first == SIZE_MAX) return ta_push(state, text);
     ta_text_builder builder;
     if (!ta_begin_text(state, &builder)) return false;
-    do ta_replace_into(&plan, &builder.writer);
+    do if (!ta_text_within_limit(state, ta_replace_into(&plan, &builder.writer))) return false;
     while (ta_text_again(state, &builder));
     return ta_end_text(state, &builder);
 }

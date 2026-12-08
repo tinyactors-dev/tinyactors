@@ -1356,9 +1356,11 @@ static bool ta_regexp_digit(ta_bytes units, size_t index)
     return unit >= '0' && unit <= '9';
 }
 
-static void ta_regexp_substitute(const ta_regexp_template *template, ta_writer *out)
+/* Returns the bytes it writes, or would where they do not fit. */
+static uint64_t ta_regexp_substitute(const ta_regexp_template *template, ta_writer *out)
 {
     ta_bytes text = template->replacement;
+    uint64_t written = text.length;
     size_t units = text.length / 2, length = template->input.length / 2, start = 0, index = 0;
     uint32_t captures = template->program->captures - 1, end = template->slots[1];
     while (index + 1 < units) {
@@ -1388,10 +1390,12 @@ static void ta_regexp_substitute(const ta_regexp_template *template, ta_writer *
         } else { ++index; continue; }
         ta_write(out, ta_regexp_slice(text, start, index));
         ta_write(out, piece);
+        written = written + piece.length - 2u * consumed; /* The $ form gives way to the piece. */
         index += consumed;
         start = index;
     }
     ta_write(out, ta_regexp_slice(text, start, units));
+    return written;
 }
 
 /* RegExp.prototype[@@replace] (22.2.6.11) with a string replacement; a function's is a guest call
@@ -1430,17 +1434,21 @@ static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_method_cal
         if (!ta_string_view_at(state, scan.input, &input) || !ta_string_view_at(state, replacement, &template_view))
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         size_t previous = 0;
+        /* Counted on once the text outgrows its room, until it passes a string's limit (ta_text_within_limit). */
+        uint64_t written = 0;
         ta_regexp_template template = {input.units, template_view.units, &scan.engine.program, scan.engine.slots};
-        while (matched && !builder.writer.failed) {
+        while (matched && !(builder.writer.failed && written > TA_TEXT_LIMIT_BYTES)) {
             if (scan.engine.slots[0] >= previous) {
                 ta_write(&builder.writer, ta_regexp_slice(input.units, previous, scan.engine.slots[0]));
-                ta_regexp_substitute(&template, &builder.writer);
+                written += 2u * (uint64_t)(scan.engine.slots[0] - previous) + ta_regexp_substitute(&template, &builder.writer);
                 previous = scan.engine.slots[1];
             }
             matched = false;
             if (global && !ta_regexp_scan_next(state, &scan, &matched)) return false;
         }
         ta_write(&builder.writer, ta_regexp_slice(input.units, previous, input.units.length / 2));
+        written += 2u * (uint64_t)(input.units.length / 2 - previous);
+        if (!ta_text_within_limit(state, written)) return false;
     } while (ta_text_again(state, &builder));
     if (!ta_end_text(state, &builder)) return false;
     ta_binary64 result = ta_pack_value(TA_STRING, ta_pop(state));
