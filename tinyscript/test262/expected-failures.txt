@@ -6,9 +6,6 @@
 # annexB/built-ins: 3 failing (runtime-error 1, timeout 2); most often instruction budget exhausted
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 
-# built-ins/Proxy: 1 failing (unsupported 1); most often unsupported runtime operation: a Proxy construct trap compiled at run time
-built-ins/Proxy/construct/arguments-realm.js
-
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
@@ -37,7 +34,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 98 failing (0 run now: none; 98 not run)
+# staging/sm: 92 failing (0 run now: none; 92 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
 staging/sm/Array/pop-no-has-trap.js
@@ -52,15 +49,10 @@ staging/sm/Function/bound-non-constructable.js
 staging/sm/Function/constructor-binding.js
 staging/sm/Iterator/from/proxy-wrap-next.js
 staging/sm/Iterator/from/proxy-wrap-return.js
-staging/sm/Iterator/prototype/every/error-from-correct-realm.js
-staging/sm/Iterator/prototype/find/error-from-correct-realm.js
-staging/sm/Iterator/prototype/forEach/error-from-correct-realm.js
 staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-iteratorValue.js
 staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-yield.js
 staging/sm/Iterator/prototype/map/proxy-abrupt-completion.js
 staging/sm/Iterator/prototype/map/proxy-accesses.js
-staging/sm/Iterator/prototype/reduce/error-from-correct-realm.js
-staging/sm/Iterator/prototype/some/error-from-correct-realm.js
 staging/sm/Iterator/prototype/toArray/create-in-current-realm.js
 staging/sm/JSON/parse-with-source.js
 staging/sm/JSON/stringify-boxed-primitives.js
@@ -69,7 +61,6 @@ staging/sm/PrivateName/proxy-init-set.js
 staging/sm/Proxy/global-receiver.js
 staging/sm/Proxy/ownkeys-linear.js
 staging/sm/Proxy/proxy-with-revoked-arguments.js
-staging/sm/Proxy/revoked-get-function-realm-typeerror.js
 staging/sm/Proxy/trap-null.js
 staging/sm/Reflect/construct.js
 staging/sm/Reflect/set.js

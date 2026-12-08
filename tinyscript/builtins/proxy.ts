@@ -301,7 +301,10 @@ export function proxyConstruct(proxy: unknown, list: unknown, newTarget: unknown
 // what the Object constructor makes for a new target other than itself (20.1.1.1 step 1).
 export function proxyReceiver(newTarget: unknown): unknown {
     const prototype = objGet(newTarget, "prototype", newTarget); // GetPrototypeFromConstructor (10.1.14).
-    if (typeof prototype !== "function" && (typeof prototype !== "object" || prototype === null)) return {};
+    if (typeof prototype !== "function" && (typeof prototype !== "object" || prototype === null)) {
+        p6r_function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
+        return {};
+    }
     return invokeCallback(undefined, arr_native("Object.create"), prototype);
 }
 
@@ -310,6 +313,7 @@ export function proxyReceiver(newTarget: unknown): unknown {
 // in newTarget's realm.
 export function proxyDynamicPrototype(made: unknown, newTarget: unknown, fallback: unknown): unknown {
     const prototype = objGet(newTarget, "prototype", newTarget);
+    if (!objIsObject(prototype)) p6r_function_realm(newTarget); // GetFunctionRealm: a revoked Proxy is a TypeError.
     objSetPrototypeOf(made, objIsObject(prototype) ? prototype : fallback);
     return made;
 }

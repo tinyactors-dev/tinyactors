@@ -1090,6 +1090,8 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
  * prototype of the intrinsic constructor (a native) in new_target's realm. */
 typedef struct { ta_binary64 new_target; uint32_t intrinsic; } ta_prototype_source;
 bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_prototype_source *source, ta_binary64 *prototype);
+/* builtin-function.c: GetFunctionRealm's TypeError for a revoked Proxy on the way to function; true when none is. */
+bool ta_function_realm_live(ta_tinyscript_executor *state, ta_binary64 function);
 /* A native function called or constructed: receiver is this, or new.target when constructing. */
 typedef struct { ta_binary64 receiver, method; ta_native_arguments args; } ta_native_invocation;
 bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native_invocation *invocation);

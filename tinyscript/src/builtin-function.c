@@ -143,6 +143,12 @@ bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_
     if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Bind requires a callable");
     if (target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_PROXY_REVOKE).bits) /* Proxy.revocable's revoker: length 0, name "". */
         return ta_make_revoker(state, args);
+    /* A guest realm's built-in reaches bind as its native (the realm's call unwraps a receiver of its
+     * own realm): the bound function keeps the realm's function object, so a call runs it there. */
+    if (ta_tag_kind(target.bits) == TA_NATIVE && ta_running_realm(state)) {
+        if (!ta_push_realm_native(state, (uint32_t)target.bits)) return false;
+        target = ta_pop_slot(state);
+    }
     ta_binary64 backing = target;
     if (!ta_function_properties(state, &backing)) return false;
     const ta_record *source = ta_record_at(state, ta_unpack_scalar(backing));
@@ -788,6 +794,7 @@ static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 new
     if (!ta_ensure_root(state)) return false;
     uint8_t kind = ta_tag_kind(prototype.bits);
     if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+    if (!ta_object_type(kind) && !ta_function_realm_live(state, new_target)) return false;
     uint32_t root = ta_object_type(kind) ? 0 : ta_constructor_realm_root(state, new_target);
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *instance = ta_new_record_at(state, ta_pop(state));
@@ -862,10 +869,26 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     return true;
 }
 
+/* GetFunctionRealm's TypeError (ECMA-262 7.3.24 step 4.a): a Proxy on the way to the function, bound
+ * targets followed, that is revoked, as the get trap that read its prototype may have left it. */
+bool ta_function_realm_live(ta_tinyscript_executor *state, ta_binary64 function)
+{
+    for (;;) { /* Bound targets and Proxy targets are fixed when made, so the chain ends. */
+        const ta_bound_function *bound = ta_bound_at(state, function);
+        const ta_object *proxy = bound ? NULL : ta_proxy_object(state, function);
+        if (bound && !ta_realm_native(bound)) function = bound->target;
+        else if (proxy && ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform GetFunctionRealm on a revoked Proxy");
+        else if (proxy) function = proxy->value.proxy.target;
+        else return true;
+    }
+}
+
 bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_prototype_source *source, ta_binary64 *prototype)
 {
     if (!ta_constructor_prototype(state, source->new_target, prototype)) return false;
     if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
+    if (!ta_function_realm_live(state, source->new_target)) return false;
     uint32_t caller;
     if (!ta_enter_function_realm(state, source->new_target, &caller)) return false;
     bool read = ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, source->intrinsic), prototype);

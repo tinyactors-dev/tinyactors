@@ -1828,11 +1828,15 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_binary64 target = frame[1];
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(target));
         if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        if (!slot && trap_mode != TA_TRAP_NONE) return ta_unsupported(state, "a Proxy construct trap compiled at run time");
-        if (!slot && constructed) return ta_unsupported(state, "Reflect.construct called through a value on a function compiled at run time");
         if (constructed) trap_mode = TA_RETURN_CONSTRUCTED;
-        if (!slot) return ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count,
-            construct, truth_result});
+        if (!slot) {
+            /* A function compiled at run time, or a built-in in bytecode: its frame checks a construct
+             * trap's result, or Reflect.construct's, as a program function's does. */
+            if (!ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count, construct, truth_result}))
+                return false;
+            if (trap_mode != TA_TRAP_NONE) ta_frame_top(state)->return_mode = trap_mode;
+            return true;
+        }
         const ta_prepared_function *fn = &state->program->functions[state->program->tables[0].slots[slot] - 1];
         /* The program's width, or a linked image's wider window: a program function takes no more
          * arguments than its width, as the program's own apply with more is refused. */
@@ -2618,6 +2622,8 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         if (object && !object->value.array->prototype.bits) ta_realm_array_prototype(state, object->value.array);
         return true;
     }
+    case TA_INTRINSIC_P6R_FUNCTION_REALM: /* p6r_function_realm(f): f, or GetFunctionRealm's TypeError for a revoked Proxy. */
+        return ta_function_realm_live(state, *ta_peek(state, 0));
     default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }

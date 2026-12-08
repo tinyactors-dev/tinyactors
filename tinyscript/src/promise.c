@@ -1871,7 +1871,7 @@ static bool ta_promise_create_intrinsic(ta_tinyscript_executor *state)
         if (!ta_promise_over(state, prototype)) return false;
     } else {
         uint32_t caller;
-        if (!ta_enter_function_realm(state, new_target, &caller)) return false;
+        if (!ta_function_realm_live(state, new_target) || !ta_enter_function_realm(state, new_target, &caller)) return false;
         bool made = ta_promise_over(state, prototype);
         if (!ta_leave_function_realm(state, caller) || !made) return false;
     }
