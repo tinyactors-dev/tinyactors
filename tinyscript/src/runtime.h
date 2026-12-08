@@ -961,7 +961,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT /* retired: arrSort */, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
     TA_DRIVER_VISIT_ARRAYLIKE, /* Retired: an Array method on a receiver C reads only as an array-like is arrVisit (builtins/array.ts). */
     TA_DRIVER_LISTING,
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
@@ -1155,15 +1155,12 @@ typedef enum { TA_DRIVER_GET_FAILED, TA_DRIVER_GET_VALUE, TA_DRIVER_GET_REQUESTE
 typedef struct { ta_binary64 object, key; uint32_t step; ta_binary64 *value; } ta_driver_read;
 ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_read *read);
 
-/* visit.c: the sort driver, TA_DRIVER_SORT: %TypedArray%.prototype.sort and toSorted, and
- * Array.prototype.sort and toSorted, with a callable comparator (a stable merge sort whose
- * comparisons are requests). Not started (*started false) for a comparator that is not callable, or
- * for sort of a proxy: the native or the guest body answers. TA_SORT_ARRAYLIKE is sort of any other
- * receiver that is no plain array, whose reads and writes are requests. */
-typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_ARRAYLIKE, TA_SORT_MODES } ta_sort_mode;
+/* visit.c: %TypedArray%.prototype.sort and toSorted with a callable comparator, and
+ * Array.prototype.sort and toSorted with one or over a receiver whose reads or ToString meet guest
+ * code, as arrSort in builtins/array.ts (*started true); else the native sorts. */
+typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_MODES } ta_sort_mode;
 typedef struct { ta_binary64 receiver, compare; unsigned mode; uint32_t base; bool truth_result; } ta_sort_request;
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started);
-bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* listing.c: a proxy's own-property listings on the driver TA_DRIVER_LISTING, by kind (the
  * listing natives' order in native.c's ta_listing_kind). Started for every proxy (*started false

@@ -543,3 +543,94 @@ export function arrVisit(method: unknown, receiver: unknown, callback: unknown, 
     if (mode === 5) return true;
     return made;
 }
+
+// SortCompare(x, y) (23.1.3.30.2) of two values neither undefined: comparefn's answer as a number,
+// NaN +0; without one, x and y are [string, value] pairs, each value keyed by its string once, and
+// their strings' code units order them.
+function arrSortCompare(compare: unknown, x: unknown, y: unknown): number {
+    if (compare !== undefined) {
+        const answer = +(invokeCallback(undefined, compare, x, y) as number);
+        return answer !== answer ? 0 : answer;
+    }
+    const left = (x as unknown[])[0] as string;
+    const right = (y as unknown[])[0] as string;
+    return left < right ? -1 : right < left ? 1 : 0;
+}
+
+// The values sorted, stable: a bottom-up merge, each run merged into a list defined afresh.
+function arrMergeSort(values: unknown[], compare: unknown): unknown[] {
+    let from = values;
+    const count = values.length;
+    for (let width = 1; width < count; width *= 2) {
+        const into: unknown[] = [];
+        let at = 0;
+        for (let start = 0; start < count; start += 2 * width) {
+            const middle = start + width < count ? start + width : count;
+            const end = start + 2 * width < count ? start + 2 * width : count;
+            let left = start;
+            let right = middle;
+            while (left < middle && right < end) {
+                if (arrSortCompare(compare, from[right], from[left]) < 0) defineResult(into, at++, from[right++]);
+                else defineResult(into, at++, from[left++]);
+            }
+            while (left < middle) defineResult(into, at++, from[left++]);
+            while (right < end) defineResult(into, at++, from[right++]);
+        }
+        from = into;
+    }
+    return from;
+}
+
+// %TypedArray%.prototype.sort and toSorted with a comparator, and Array.prototype.sort and toSorted
+// with a comparator or over a receiver whose reads, writes or ToString run guest code (23.1.3.30,
+// 23.1.3.34, 23.2.3.29, 23.2.3.33). mode: 1 typed sort, 2 typed toSorted, 3 sort, 4 toSorted. A
+// typed receiver comes validated with its length, toSorted's result made.
+export function arrSort(method: unknown, receiver: unknown, compare: unknown, size: unknown, result: unknown): unknown {
+    const mode = method as number;
+    const object = receiver as any;
+    const typed = mode <= 2;
+    let length = size as number;
+    if (!typed) {
+        length = arrToLength(object.length);
+        if (mode === 4 && length > 4294967295) arr_range_error("Invalid array length");
+    }
+    // SortIndexedProperties: sort skips holes; undefined sorts last, uncompared.
+    const values: unknown[] = [];
+    let undefineds = 0;
+    for (let k = 0; k < length; k++) {
+        if (mode === 3 && !(k in object)) continue;
+        const value = object[k];
+        if (value === undefined && !typed) undefineds++;
+        else defineResult(values, values.length, value);
+    }
+    let sorted: unknown[];
+    if (compare !== undefined) sorted = arrMergeSort(values, compare);
+    else {
+        const keyed: unknown[] = [];
+        for (let i = 0; i < values.length; i++) defineResult(keyed, i, [`${values[i]}`, values[i]]);
+        const ordered = arrMergeSort(keyed, undefined);
+        sorted = [];
+        for (let i = 0; i < ordered.length; i++) defineResult(sorted, i, (ordered[i] as unknown[])[1]);
+    }
+    if (typed) {
+        const target = mode === 2 ? (result as any) : object;
+        for (let j = 0; j < sorted.length; j++) target[j] = sorted[j];
+        return target;
+    }
+    if (mode === 4) {
+        const made = arrCreate(length);
+        let j = 0;
+        for (; j < sorted.length; j++) arrDefine(made, j, sorted[j]);
+        for (; j < length; j++) arrDefine(made, j, undefined);
+        return made;
+    }
+    let j = 0;
+    for (; j < sorted.length; j++) object[j] = sorted[j];
+    for (; j < sorted.length + undefineds; j++) object[j] = undefined;
+    for (; j < length; j++) {
+        if (arr_kind(object) === 23) {
+            if (!invokeCallback(undefined, arr_native("Reflect.deleteProperty"), object, j)) type_error("Cannot delete property");
+        } else delete object[j];
+    }
+    return object;
+}

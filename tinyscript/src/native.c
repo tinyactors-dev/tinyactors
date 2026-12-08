@@ -1977,7 +1977,7 @@ replace_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (((count || ta_proxy_object(state, frame[0])) && (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED)) ||
          id == TA_NATIVE_PROTO_ARRAY_SORT || id == TA_NATIVE_PROTO_ARRAY_TOSORTED)) {
-        /* A comparator, a proxy's traps, or an array's getters and guest ToString run on the sort driver (visit.c). */
+        /* A comparator, a proxy's traps, or an array's getters and guest ToString run as arrSort in bytecode (visit.c starts it). */
         unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
             TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
         const ta_byte_box *sorted = mode == TA_SORT_TYPED ? ta_byte_array_at(state, frame[0]) : NULL;

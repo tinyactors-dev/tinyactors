@@ -340,37 +340,17 @@ method the caller already read); the target (the list or the collection); the ad
 element type); the iteration result, then the entry; the entry's key (`TYPED`: the prototype); and
 the exception a close rethrows.
 
-## The sort driver
+## Sorting in bytecode
 
-The kind `TA_DRIVER_SORT` (`src/visit.c`) sorts with a callable comparator: %TypedArray%.prototype's
-`sort` and `toSorted`, and Array.prototype's `sort` and `toSorted`. A plain array (no getter among
-its elements or holes, not a proxy, a writable length) is read in C before the driver starts. Any
-other receiver, after ToObject, is read as the driver's first steps: LengthOfArrayLike (the Get with
-`ta_driver_get`, an object's ToNumber a request of `Number`; `toSorted`'s ArrayCreate refuses a length
-past 2^32 - 1), then each index's HasProperty for `sort` and Get, a getter a request, an exotic
-object's (a proxy, a String object, a typed array, a function) `Reflect.has` and `Reflect.get`
-requests; `sort` of such a receiver (the mode `TA_SORT_ARRAYLIKE`) writes back with `Reflect.set` and
-deletes the indices past its values with `Reflect.deleteProperty`, one request per index, a false
-answer a TypeError; for a proxy these requests run its `set` and `deleteProperty` traps, and a
-falsish trap result is the same TypeError. `sort` of a proxy without a comparator compares here too,
-by the code units of each value's ToString (a symbol is a TypeError). The values are read first (a typed array's every element; an array's present elements for `sort`, every
-index for `toSorted`, its undefined values counted apart), then merged bottom-up, which is stable:
-each comparison is the comparator's call with `(x, y)` and `undefined` as `this`, a request, or a
-transactional fast call when the comparator is a loop-free `fast_entry` function. Its answer is
-converted by ToNumber, NaN as +0, and the right value goes first when it is above 0. A copy without a
-comparison costs a step for at most 256 of them. At the end the values are written once: into the
-typed array (nothing for a detached one), its new copy, the array, or its new copy, followed for an
-array by its undefined values and, for `sort`, the deletion of the indices past them. A comparator
-that throws throws out of the method, and the receiver is left as it was.
-
-The operands: the object written (for an array, `[the array, its length, the count of undefined
-values]`), the comparator, the array merged from, the array merged into, the width of the runs and
-the two runs' cursors.
-
-`%TypedArray%.prototype.slice` with a species of its own is the visit driver's mode `TA_VISIT_SLICE`:
-the range is computed in C, the result made by TypedArraySpeciesCreate as for `map`, then the
-elements read and set one by one (a TypeError when the receiver's buffer was detached meanwhile).
-With the intrinsic species the native copies the bytes.
+`%TypedArray%.prototype.sort` and `toSorted` with a comparator, and `Array.prototype.sort` and
+`toSorted` with one or over a receiver whose reads, writes or ToString meet guest code (a Proxy, an
+object that is no array, an element that is an accessor or an object, an index accessor on a sparse
+array's chain), are `arrSort` in `builtins/array.ts`; every other call sorts in the native.
+`ta_sort_start` (`src/visit.c`) decides, validates a typed receiver and makes a typed `toSorted`'s
+result. `arrSort` is SortIndexedProperties: it reads the elements with HasProperty and Get (sort
+skips holes, undefined sorts last uncompared), merges bottom up, stably, each comparison a call of
+the comparator whose answer is ToNumber (NaN is +0) or the two values' strings' order, and writes
+the values back with Set, deleting the indices past them.
 
 ## JSON in bytecode
 
