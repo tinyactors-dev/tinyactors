@@ -39,9 +39,9 @@ function host(realm) {
       return null;
     },
     evalScript: realm.evalScript,
-    // A host without a collection it can be asked for throws, as INTERPRETING.md says.
+    // A collection of the session's heap, by the CLI while the request is parked (gc.collect).
     gc: function () {
-      throw new TypeError("$262.gc: this host cannot be asked to collect");
+      request("gc.collect", []);
     },
     global: realm.global,
     createRealm: function () {

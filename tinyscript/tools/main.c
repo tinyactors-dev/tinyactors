@@ -1320,6 +1320,27 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
     if (ta_equal(frame.method, text("timer.set")) || ta_equal(frame.method, text("timer.cancel")))
         return timer_frame(&frame, arguments, count);
+    /* gc.collect: test262's $262.gc (host-262.js) collects while the request is parked, with
+     * scratch grown until it fits, and is answered null. The collection drops the message, which
+     * only the frame's id is still needed from. */
+    if (frame.kind == TA_WIRE_REQUEST && count == 0 && ta_equal(frame.method, text("gc.collect"))) {
+        uint64_t id = frame.id;
+        ta_tinyscript_collection collection;
+        ta_tinyscript_status collected = TA_TINYSCRIPT_LIMIT;
+        for (size_t size = (size_t)1 << 20; collected == TA_TINYSCRIPT_LIMIT && size <= (size_t)1 << 32; size *= 2) {
+            void *scratch = malloc(size);
+            if (!scratch) return 0;
+            collected = ta_tinyscript_collect(invocation, (ta_tinyscript_buffer){scratch, size, 0}, &collection);
+            free(scratch);
+        }
+        uint8_t bytes[TA_WIRE_REPLY_BYTES];
+        ta_buffer output = {bytes, sizeof bytes, 0};
+        ta_writer writer = {&output, false};
+        ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
+        ta_wire_value_write(&writer, &(ta_wire_value){.kind = TA_WIRE_NULL}, NULL);
+        return collected == TA_TINYSCRIPT_OK && !writer.failed &&
+            ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+    }
     /* Atomics' waits and notifies, and test262's agents (tools/agents.c). */
     if ((frame.method.length > 8 && ta_equal((ta_bytes){frame.method.data, 8}, text("atomics."))) ||
         (frame.method.length > 6 && ta_equal((ta_bytes){frame.method.data, 6}, text("agent."))))

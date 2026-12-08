@@ -60,7 +60,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 109 failing (unsupported 39, runtime-error 65, timeout 4, compile-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# staging/sm: 100 failing (0 run now: none; 100 not run)
 staging/sm/Array/change-array-by-copy-cross-compartment-create.js
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
@@ -152,22 +152,13 @@ staging/sm/extensions/TypedArray-set-object-funky-length-detaches.js
 staging/sm/extensions/array-pop-proxy.js
 staging/sm/extensions/dataview.js
 staging/sm/extensions/error-tostring-function.js
-staging/sm/extensions/regress-650753.js
-staging/sm/extensions/typedarray-set-detach.js
-staging/sm/extensions/weakmap.js
 staging/sm/fields/await-identifier-module-3.js
 staging/sm/fields/await-identifier-script.js
-staging/sm/generators/gen-with-call-obj.js
 staging/sm/global/parenthesized-eval-is-direct.js
 staging/sm/lexical-environment/for-loop.js
 staging/sm/module/duplicate-exported-names-in-single-export-var-declaration.js
-staging/sm/object/clear-dictionary-accessor-getset.js
-staging/sm/regress/regress-1507322-deep-weakmap.js
-staging/sm/regress/regress-592556-c35.js
-staging/sm/regress/regress-596103.js
 staging/sm/regress/regress-610026.js
 staging/sm/regress/regress-636364.js
-staging/sm/statements/for-in-with-gc-and-unvisited-deletion.js
 staging/sm/strict/primitive-this-getter.js
 staging/sm/syntax/yield-as-identifier.js
 
