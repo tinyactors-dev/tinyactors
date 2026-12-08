@@ -175,9 +175,13 @@ function arrCreate(length: number): any {
     return [];
 }
 
-// Set(O, "length", length, true).
+// Set(O, "length", length, true): a Proxy's through Reflect.set, whose false is a TypeError.
 function arrSetLength(object: any, length: number): void {
-    object.length = length;
+    if (arr_kind(object) !== 23) { // TA_PROXY (src/internal.h)
+        object.length = length;
+        return;
+    }
+    if (!invokeCallback(undefined, arr_native("Reflect.set"), object, "length", length)) type_error("Cannot assign to read only property 'length'");
 }
 
 // The move of one element (copyWithin, unshift, shift): Set when from is present, else delete to.
@@ -351,4 +355,121 @@ export function arrLocales(callee: unknown, receiver: unknown, construct: unknow
     }
     if (construct === true) return invokeCallback(undefined, arr_native("Reflect.construct"), callee, [list, options], receiver);
     return invokeCallback(receiver, callee, list, options);
+}
+
+// IsArray(value): an array, or a Proxy whose target is one (its revoked handler throws).
+function arrIsArray(value: unknown): boolean {
+    const kind = arr_kind(value);
+    if (kind === 23) return invokeCallback(undefined, arr_native("Array.isArray"), value) as boolean; // TA_PROXY
+    return kind === 7; // TA_ARRAY (src/internal.h)
+}
+
+// ArraySpeciesCreate(original, length) (10.4.2.3).
+function arrSpeciesCreate(original: any, length: number): any {
+    if (!arrIsArray(original)) return arrCreate(length);
+    let constructor = original.constructor;
+    if (arr_other_realm_array(constructor)) constructor = undefined;
+    if (iterIsObject(constructor)) {
+        constructor = constructor[arr_symbol(-9) as symbol];
+        if (constructor === null) constructor = undefined;
+    }
+    if (constructor === undefined) return arrCreate(length);
+    if (!arr_is_constructor(constructor)) type_error("Array species constructor is not a constructor");
+    return new (constructor as any)(length);
+}
+
+// The elements of source from first to last copied into target from at, holes skipped: the
+// next index of target.
+function arrCopyInto(target: any, source: any, first: number, last: number, at: number): number {
+    for (let k = first; k < last; k++, at++)
+        if (k in source) arrDefine(target, at, source[k]);
+    return at;
+}
+
+// FlattenIntoArray(target, source, sourceLen, start, depth) (23.1.3.13.1), without a mapper.
+function arrFlatten(target: any, source: any, length: number, start: number, depth: number): number {
+    let at = start;
+    for (let k = 0; k < length; k++) {
+        if (!(k in source)) continue;
+        const element = source[k];
+        if (depth > 0 && arrIsArray(element)) {
+            at = arrFlatten(target, element, arrToLength(element.length), at, depth === 1 / 0 ? depth : depth - 1);
+            continue;
+        }
+        if (at >= 9007199254740991) type_error("Array-like length exceeds safe integer");
+        arrDefine(target, at, element);
+        at++;
+    }
+    return at;
+}
+
+// Array.prototype.slice, splice, concat and flat over a receiver whose steps run guest code (a
+// Proxy, a getter, a species of the program's), each in its specification's order. mode: 0 slice,
+// 1 splice, 2 concat, 3 flat; args holds the call's arguments.
+export function arrSpecies(method: unknown, receiver: unknown, args: unknown): unknown {
+    const mode = method as number;
+    const object = receiver as any;
+    const list = args as unknown[];
+    const count = list.length;
+    if (mode === 2) {
+        const made = arrSpeciesCreate(object, 0);
+        let n = 0;
+        for (let i = -1; i < count; i++) {
+            const item = i < 0 ? object : (list[i] as any);
+            let spread = false;
+            if (iterIsObject(item)) {
+                const flag = item[arr_symbol(-3) as symbol];
+                spread = flag !== undefined ? !!flag : arrIsArray(item);
+            }
+            if (spread) {
+                const length = arrToLength(item.length);
+                if (n + length > 9007199254740991) type_error("Concatenated length exceeds the safe integer range");
+                n = arrCopyInto(made, item, 0, length, n);
+            } else {
+                if (n >= 9007199254740991) type_error("Concatenated length exceeds the safe integer range");
+                arrDefine(made, n, item);
+                n++;
+            }
+        }
+        arrSetLength(made, n);
+        return made;
+    }
+    const length = arrToLength(object.length);
+    if (mode === 3) {
+        let depth = 1;
+        if (arrArg(list, 0) !== undefined) {
+            depth = arrInteger(arrArg(list, 0));
+            if (depth < 0) depth = 0;
+        }
+        const made = arrSpeciesCreate(object, 0);
+        arrFlatten(made, object, length, 0, depth);
+        return made;
+    }
+    const start = arrClamp(arrInteger(arrArg(list, 0)), length);
+    if (mode === 0) {
+        const end = arrArg(list, 1) === undefined ? length : arrClamp(arrInteger(arrArg(list, 1)), length);
+        const made = arrSpeciesCreate(object, end > start ? end - start : 0);
+        arrSetLength(made, arrCopyInto(made, object, start, end, 0));
+        return made;
+    }
+    const items = count > 2 ? count - 2 : 0;
+    let removed = 0;
+    if (count === 1) removed = length - start;
+    else if (count > 1) {
+        const wanted = arrInteger(arrArg(list, 1));
+        removed = wanted < 0 ? 0 : wanted > length - start ? length - start : wanted;
+    }
+    if (length + items - removed > 9007199254740991) type_error("Array-like length exceeds safe integer");
+    const made = arrSpeciesCreate(object, removed);
+    arrCopyInto(made, object, start, start + removed, 0);
+    arrSetLength(made, removed);
+    if (items < removed) {
+        for (let k = start; k < length - removed; k++) arrMove(object, k + removed, k + items);
+        for (let k = length; k > length - removed + items; k--) delete object[k - 1];
+    } else if (items > removed) {
+        for (let k = length - removed; k > start; k--) arrMove(object, k + removed - 1, k + items - 1);
+    }
+    for (let i = 0; i < items; i++) object[start + i] = list[i + 2];
+    arrSetLength(object, length - removed + items);
+    return made;
 }

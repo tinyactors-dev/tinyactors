@@ -64,7 +64,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_ZIP] = ta_zip_steps,
     [TA_DRIVER_FROM_ASYNC] = NULL, /* Retired: builtins/array.ts. */
     [TA_DRIVER_SHADOW_REALM] = NULL, /* Retired: builtins/shadow-realm.ts. */
-    [TA_DRIVER_SPECIES] = ta_species_steps,
+    [TA_DRIVER_SPECIES] = NULL, /* Retired: builtins/array.ts, builtins/typed-array.ts. */
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)

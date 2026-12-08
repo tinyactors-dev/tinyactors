@@ -971,7 +971,7 @@ typedef enum {
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
-    TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
+    TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (retired: builtins/array.ts arrSpecies, builtins/typed-array.ts taView). */
     TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (retired: builtins/typed-array.ts). */
     TA_DRIVER_ELEMENTS, /* Retired: builtins/array.ts, arrElements. */
     TA_DRIVER_KINDS
@@ -1096,9 +1096,10 @@ bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_erro
 bool ta_zip_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_resume(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* species.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and ArrayBuffer.prototype.slice (the native's id, its frame and count) on the driver
- * TA_DRIVER_SPECIES when the receiver, its species or an item to concat reads through guest code;
- * driven is false for every other call, which the array native answers. */
+/* array-guest.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and
+ * ArrayBuffer.prototype.slice (the native's id, its frame and count) as arrSpecies or taView in
+ * bytecode when the receiver, its species or an item to concat reads through guest code; driven is
+ * false for every other call, which the native answers. */
 bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
 /* elements.c: reverse, toReversed, with, toSpliced, copyWithin, fill, unshift, shift, push, includes,
  * indexOf and lastIndexOf on the driver TA_DRIVER_ELEMENTS when the receiver is a Proxy, or an index
@@ -1112,7 +1113,6 @@ bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool
 bool ta_elements_restart(ta_tinyscript_executor *state, const ta_iterator_method *call);
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool construct, truth_result; } ta_locales_request;
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request);
-bool ta_species_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */

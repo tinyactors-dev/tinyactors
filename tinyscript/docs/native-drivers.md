@@ -534,6 +534,21 @@ abrupt completion rejects its promise, and a sync iterator is stepped as CreateA
 steps it, a rejected value closing the iterator. A constructor `this` (`arr_is_constructor`) makes
 the result; a Proxy result is defined into through `Reflect.defineProperty` (`arr_native`).
 
+## Species in bytecode
+
+Array.prototype's `slice`, `splice`, `concat` and `flat` run in the array native unless the
+receiver or an item to concat is a Proxy, a `length` or `Symbol.isConcatSpreadable` is a getter, an
+index getter is on the way, or the receiver's species is not plainly `%Array%`
+(`ta_species_start` in `src/array-guest.c` decides). Then they are `arrSpecies` in
+`builtins/array.ts`: ArraySpeciesCreate reads `constructor` and its `@@species` as property reads,
+takes another realm's `%Array%` as undefined (`arr_other_realm_array`) and constructs the species
+with `new`; the elements are copied with HasProperty, Get and CreateDataPropertyOrThrow, and the
+result's `length` is set last (a Proxy's through `Reflect.set`). `%TypedArray%.prototype.subarray`
+and the buffers' `slice` with a start or end that is an object, or a species that is not plainly the
+receiver's kind's, are `taView` in `builtins/typed-array.ts`: SpeciesConstructor falls back to the
+receiver's kind (`ta_view_default`), and the result is checked (`ta_view_check`) and, for a
+buffer, filled with the receiver's bytes still in it (`ta_view_copy`).
+
 ## Built-ins in bytecode
 
 A reentrant built-in can instead be written in TypeScript under `builtins/NAME.ts`. The build

@@ -1988,7 +1988,7 @@ replace_route:
                        id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY || id == TA_NATIVE_PROTO_ARRAYBUFFER_SLICE ||
                        id == TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        bool driven; /* A species, a Proxy or a getter of the program's run on the species driver (species.c). */
+        bool driven; /* A species, a Proxy or a getter of the program's run as arrSpecies or taView in bytecode. */
         if (!ta_species_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }

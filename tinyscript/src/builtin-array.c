@@ -1698,6 +1698,11 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
     }
     case TA_INTRINSIC_ARR_JOINING: /* arr_joining(value): arrElements joins it below (ta_array_joining). */
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_array_joining(state, ta_pop_slot(state))));
+    case TA_INTRINSIC_ARR_OTHER_REALM_ARRAY: /* arr_other_realm_array(value): another realm's %Array% (ta_other_realm_array). */
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_other_realm_array(state, ta_pop_slot(state))));
+    case TA_INTRINSIC_TA_VIEW_DEFAULT: return ta_view_default_intrinsic(state);
+    case TA_INTRINSIC_TA_VIEW_CHECK: return ta_view_check_intrinsic(state);
+    case TA_INTRINSIC_TA_VIEW_COPY: return ta_view_copy_intrinsic(state);
     case TA_INTRINSIC_ARR_KIND: /* arr_kind(value): its tag's kind (TA_PROXY, TA_ARRAY, ...), as a number. */
         return ta_push_slot(state, (ta_binary64){.number = ta_tag_kind(ta_pop_slot(state).bits)});
     case TA_INTRINSIC_ARR_NATIVE: { /* arr_native(path): the realm's static built-in of that path ("Reflect.defineProperty"). */
