@@ -1567,8 +1567,9 @@ static bool ta_inventory_kept(const ta_module_inventory *module)
 {
     if (ta_inventory_module(module)) return true;
     ta_compilation *compilation = module->compilation;
-    if (compilation->status != TA_TINYSCRIPT_INVALID || !module->program->dynamic_imports) return false;
     ta_module_plan *plan = &module->program->plans[module->index];
+    bool unloaded = plan->unloaded != TA_TINYSCRIPT_OK && compilation->status == plan->unloaded;
+    if ((compilation->status != TA_TINYSCRIPT_INVALID && !unloaded) || !module->program->dynamic_imports) return false;
     plan->early = *compilation->diagnostic;
     plan->has_early = true;
     compilation->status = TA_TINYSCRIPT_OK;
@@ -1583,7 +1584,7 @@ static bool ta_settle_early_errors(ta_compilation *compilation, ta_program *prog
         ta_module_plan *plan = &program->plans[index];
         if (!plan->has_early) continue;
         if (ta_statically_reached(program, compilation->request, index)) {
-            ta_fail(compilation, TA_TINYSCRIPT_INVALID, plan->early);
+            ta_fail(compilation, plan->unloaded != TA_TINYSCRIPT_OK ? plan->unloaded : TA_TINYSCRIPT_INVALID, plan->early);
             return false;
         }
         if (!plan->link_error) plan->link_error = plan->early.message;

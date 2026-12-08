@@ -1016,9 +1016,11 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 
 /* The link error of a module in the graph an evaluator evaluates (the module, and what it imports that
  * the start leaves, and the module a deferred module defers, which is linked though not evaluated),
- * or NULL. */
-static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t module)
+ * or NULL. A module of the graph that does not load (an import naming no module) is its error before
+ * any link error, as loading the graph precedes linking it (16.2.1.5.1): *load is then true. */
+static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t module, bool *load)
 {
+    if (load) *load = false;
     uint32_t sources = program->source_capacity;
     bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
     uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
@@ -1027,14 +1029,19 @@ static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t 
     uint32_t pending = 0;
     work[pending++] = module;
     seen[module] = true;
+    const char *failure = NULL;
     while (pending) {
         const ta_module_plan *plan = &program->plans[work[--pending]];
-        if (plan->link_error) return plan->link_error;
+        if (plan->has_early && plan->unloaded != TA_TINYSCRIPT_OK) {
+            if (load) *load = true;
+            return plan->early.message;
+        }
+        if (plan->link_error && !failure) failure = plan->link_error;
         if (plan->deferred && !seen[plan->deferred - 1]) { seen[plan->deferred - 1] = true; work[pending++] = plan->deferred - 1; }
         for (const ta_dependency *d = plan->dependency; d; d = d->next)
             if (!seen[d->source] && program->plans[d->source].evaluated) { seen[d->source] = true; work[pending++] = d->source; }
     }
-    return NULL;
+    return failure;
 }
 
 /* An evaluator's error, thrown: a TypeError for a module the request lacks, a SyntaxError for a
@@ -1135,18 +1142,19 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     ta_ir *ir = ta_start_begin(&tree, body, TA_DYNAMIC);
     uint32_t root;
     const char *failure = NULL;
+    bool load = false;
     if (source->evaluator == TA_EVALUATOR_MISSING) {
         root = ta_evaluator_throw(at, ir, (ta_evaluator_error){TA_ERROR_TYPEERROR, "import() names a module that does not exist"});
     } else if (source->evaluator == TA_EVALUATOR_REFUSAL) {
         root = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
     } else if (source->evaluator == TA_EVALUATOR_READY) {
         if ((root = ta_tree_ready(ir, program, (ta_place){reader->compilation, NULL, source->source, 0})) == 0) return false;
-    } else if ((failure = ta_tree_graph_link_error(program, source->source)) != NULL) {
+    } else if ((failure = ta_tree_graph_link_error(program, source->source, &load)) != NULL) {
         /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
          * module's descriptor still names its function exports' slots. */
         for (const ta_namespace_plan *named = program->namespaces; named; named = named->next)
             if (named->module == source->source && !ta_tree_namespace_addresses(program, named)) return false;
-        root = ta_evaluator_throw(at, ir, (ta_evaluator_error){TA_ERROR_SYNTAXERROR, failure});
+        root = ta_evaluator_throw(at, ir, (ta_evaluator_error){load ? TA_ERROR_TYPEERROR : TA_ERROR_SYNTAXERROR, failure});
     } else {
         uint32_t module = source->source;
         const ta_module_plan *plan = &program->plans[module];
@@ -1338,7 +1346,7 @@ static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed
     for (uint32_t step = 0; step < 2 * compilation->source_count; ++step) {
         uint32_t pass = step / compilation->source_count, module = step % compilation->source_count;
         uint32_t target = program->namespace_target[module];
-        if (!target || !program->plans[module].evaluator || (ta_tree_graph_link_error(program, module) != NULL) != (pass == 1)) continue;
+        if (!target || !program->plans[module].evaluator || (ta_tree_graph_link_error(program, module, NULL) != NULL) != (pass == 1)) continue;
         ta_bytes name = compilation->sources[target - 1].name;
         if ((name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
             (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
@@ -1409,7 +1417,7 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
             .definition = source_import, .type = program->functions[source_import].result_type, .site = site, .arguments = {arguments, 2}}));
     }
     /* A module the program lacks, or a graph that does not link: its rejection evaluated nothing. */
-    bool missing = entry->namespace == TA_IMPORT_MISSING || ta_tree_graph_link_error(program, entry->namespace) != NULL;
+    bool missing = entry->namespace == TA_IMPORT_MISSING || ta_tree_graph_link_error(program, entry->namespace, NULL) != NULL;
     uint32_t evaluator = entry->namespace == TA_IMPORT_MISSING ? program->import_missing : program->plans[entry->namespace].evaluator;
     uint32_t arguments[5] = {
         ta_tree_definition_value(lowering, evaluator - 1, site),

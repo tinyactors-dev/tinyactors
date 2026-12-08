@@ -1802,6 +1802,7 @@ bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program
 
 static const ta_resolved_source *ta_reader_resolved(const ta_module_reader *reader);
 static bool ta_typescript_name(ta_bytes name);
+static bool ta_unloaded_import(const ta_module_reader *reader, const ta_place *place);
 
 /* Whether a module-scope import binding of this name is read or called anywhere in the source as a
  * value: a reference the resolver made to it. A name used only in types has none. */
@@ -1918,7 +1919,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
         bool host = quoted.length == 17 && ta_equal((ta_bytes){quoted.data + 1, 15}, ta_text("<module source>"));
         uint32_t found = host ? ta_import_path(reader, (ta_specifier){ta_text("\"tinyscript:module-source\""), place.offset}, false) :
             ta_import_source(reader, &specifier, false);
-        if (found == UINT32_MAX) return ta_error(&place, "import must name a supplied relative JS or TS file");
+        if (found == UINT32_MAX) return ta_unloaded_import(reader, &place);
         if (!host) return ta_early_error(&place, "a source text module has no source phase");
         if (!ta_add_dependency(reader, found)) return false;
         for (uint32_t index = start; index < program->import_count; ++index) program->imports[index].target = found;
@@ -1926,7 +1927,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     }
     uint32_t source = ta_import_source(reader, &specifier, false);
     place.offset = ta_node_start(&specifier);
-    if (source == UINT32_MAX) return ta_error(&place, "import must name a supplied relative JS or TS file");
+    if (source == UINT32_MAX) return ta_unloaded_import(reader, &place);
     source = ta_requested_module(reader, source, &request);
     if (source != UINT32_MAX && deferred) {
         /* The module is read with the program but is no dependency: its namespace module gets an
@@ -2554,6 +2555,18 @@ static bool ta_link_error(ta_program *program, const ta_place *at, const char *m
     if (ta_statically_reached(program, at->compilation->request, at->source_index)) return ta_early_error(at, message);
     if (!program->plans[at->source_index].link_error) program->plans[at->source_index].link_error = message;
     return true;
+}
+
+/* An import that names no module the program can have: refused, or the refusal already reported
+ * stands, and the module is marked unloaded: a module only an import() reaches is then not read
+ * further, and the import()s that reach it reject (ta_inventory_kept, ta_settle_early_errors). */
+static bool ta_unloaded_import(const ta_module_reader *reader, const ta_place *place)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_error(place, "import must name a supplied relative JS or TS file");
+    if (compilation->status == TA_TINYSCRIPT_INVALID || compilation->status == TA_TINYSCRIPT_UNSUPPORTED)
+        reader->program->plans[reader->tree->source].unloaded = compilation->status;
+    return false;
 }
 
 static bool ta_typescript_name(ta_bytes name)
