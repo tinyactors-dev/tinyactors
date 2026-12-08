@@ -688,14 +688,6 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     } else if (intrinsic == TA_INTRINSIC_PLANNED_GLOBAL) {
         --invocation->next_request; /* Off the path of every other effect: a refusal takes no request. */
         return ta_refuse_planned_global(invocation);
-    } else if (intrinsic - TA_INTRINSIC_GENERATOR_START <= TA_INTRINSIC_GENERATOR_RETURN - TA_INTRINSIC_GENERATOR_START ||
-               intrinsic == TA_INTRINSIC_GENERATOR_DELEGATE) {
-        /* No effect either: a generator object's frame switch, kept off every other intrinsic's path
-         * (yield*'s delegate came after the module namespace's id, so it is tested on its own). */
-        --invocation->next_request;
-        return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
-            intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
-            intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
     } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LINKED_CALL_FRAME - TA_INTRINSIC_PROMISE_OPERATION) {
         --invocation->next_request;
         return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) :
@@ -1408,6 +1400,12 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_start_frame(invocation, &invocation->module->functions[import->coercion - 1]) ||
             ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     switch (intrinsic) {
+    /* A generator object's frame switch, no effect: here, before the range tests and the request
+     * an effect builds. */
+    case TA_INTRINSIC_GENERATOR_START: return ta_generator_start(invocation);
+    case TA_INTRINSIC_GENERATOR_YIELD: return ta_generator_yield(invocation);
+    case TA_INTRINSIC_GENERATOR_RETURN: return ta_generator_return(invocation);
+    case TA_INTRINSIC_GENERATOR_DELEGATE: return ta_generator_delegate(invocation);
     case TA_INTRINSIC_VALUE_NUMBER: {
         ta_binary64 *slot = &invocation->hot.values[invocation->hot.value_count - 1];
         *slot = ta_pack_value(TA_NUMBER, slot->number);
@@ -1679,6 +1677,26 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         ta_binary64 target = invocation->hot.values[--invocation->hot.value_count];
         ta_binary64 callee_value = intrinsic == TA_INTRINSIC_CONSTRUCT_RECEIVER ? target :
                                    invocation->hot.values[--invocation->hot.value_count];
+        /* A guest base constructor that is its own new target, neither bound nor a Proxy, whose
+         * prototype is a record's data field: an ordinary object of it at once (OrdinaryCreateFromConstructor),
+         * without ta_construct_receiver's unwrapping. Anything else, untouched, takes that path. */
+        if (callee_value.bits == target.bits && ta_tag_kind(target.bits) == TA_FUNCTION && !ta_bound_at(invocation, target) &&
+            !ta_proxy_object(invocation, target) && ta_guest_function_value(invocation, ta_unpack_scalar(target))) {
+            uint8_t callable = ta_function_info(invocation, target).callable_kind;
+            ta_binary64 properties = target;
+            if ((callable == TA_JS_CONSTRUCTOR || callable == TA_JS_CLASS) && ta_function_properties(invocation, &properties)) {
+                ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+                uint64_t prototype = ta_tag_prefix(TA_VOID);
+                ta_record_lookup(invocation, (ta_record_key){ta_record_at(invocation, ta_unpack_scalar(properties)), &key}, &prototype);
+                if (ta_tag_kind(prototype) == TA_RECORD) {
+                    if (!ta_ensure_root(invocation) || !ta_new_record(invocation, NULL, NULL)) return false;
+                    ta_record *instance = ta_new_record_at(invocation, ta_pop(invocation));
+                    instance->prototype.bits = prototype;
+                    ta_mark_prototype(invocation, instance->prototype);
+                    return ta_push_slot(invocation, ta_record_ref(instance));
+                }
+            }
+        }
         return ta_construct_receiver(invocation, callee_value, target);
     }
     case TA_INTRINSIC_CONSTRUCT_RESULT: {
