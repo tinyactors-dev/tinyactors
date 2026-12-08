@@ -489,4 +489,54 @@ export function main() {
     <command args="build --target wasm-host --no-link -o host.wasm arrays.ts"/>
     <command args="host.wasm"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
   </case>
+  <case id="typed-collection-array-hints">
+    <description>Typed array annotations (Entry[], Array&lt;Entry&gt;, ReadonlyArray&lt;Entry&gt;, readonly number[], tuples) specialize to array_length and array_read for direct array callers while preserving dynamic JS fallback for non-array callers and keeping indexed access types (Entry["score"]) dynamic.</description>
+    <file name="collections.ts"><![CDATA[interface Entry { alpha: number; score: number; }
+function sumEntries(items: Entry[]): number {
+  let s = 0;
+  for (let i = 0; i < items.length; i++) s += items[i].score;
+  return s;
+}
+function sumGeneric(items: Array<Entry>): number {
+  let s = 0;
+  for (let i = 0; i < items.length; i++) s += items[i].score;
+  return s;
+}
+function sumReadonly(items: readonly number[]): number {
+  let s = 0;
+  for (let i = 0; i < items.length; i++) s += items[i];
+  return s;
+}
+function sumReadonlyArray(items: ReadonlyArray<number>): number {
+  let s = 0;
+  for (let i = 0; i < items.length; i++) s += items[i];
+  return s;
+}
+function sumPair(pair: [number, number]): number {
+  return pair[0] + pair[1];
+}
+function readIndexed(v: Entry["score"]): number {
+  return v + 1;
+}
+export function main() {
+  const entries: Entry[] = [{ alpha: 1, score: 10 }, { alpha: 2, score: 25 }];
+  const nums: number[] = [3, 4, 5];
+  const fake: any = { length: 2, 0: { score: 7 }, 1: { score: 8 } };
+  const fakeNums: any = { length: 2, 0: 100, 1: 200 };
+  const pair: [number, number] = [6, 9];
+  return [
+    sumEntries(entries),
+    sumGeneric(entries),
+    sumReadonly(nums),
+    sumReadonlyArray(nums),
+    sumPair(pair),
+    readIndexed(41),
+    sumEntries(fake),
+    sumReadonly(fakeNums),
+  ].join(',');
+}
+]]></file>
+    <command args="run collections.ts"><stdout>"35,35,12,12,15,42,15,300"</stdout></command>
+    <command args="inspect collections.ts"><matches pattern=" array_read "/><matches pattern=" array_length "/></command>
+  </case>
 </cases>

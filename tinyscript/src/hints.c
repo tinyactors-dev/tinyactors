@@ -3,11 +3,16 @@
  * its body and its end. */
 #include "compiler-internal.h"
 
-/* An annotation being read: the tree and whether a part the hints do not read was met. */
+/* An annotation being read: the tree, recursion depth and whether an unreadable part was met. */
+enum { TA_TYPE_READING_DEPTH = 16 };
+
 typedef struct {
     const ta_source_tree *tree;
+    uint8_t depth;
     bool refused;
 } ta_type_reading;
+
+static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type, bool *arguments);
 
 static bool ta_type_word(const ta_type_reading *reading, const ta_syntax_node *node, const char *word)
 {
@@ -19,31 +24,8 @@ static bool ta_shape_utility(ta_bytes name)
     return ta_equal(name, ta_text("Partial")) || ta_equal(name, ta_text("Required")) || ta_equal(name, ta_text("Readonly"));
 }
 
-/* A collection's type argument: a union of the primitive names the hints accept. */
-static bool ta_collection_argument(ta_type_reading *reading, const ta_syntax_node *type)
-{
-    static const char *const accepted[] = {"number", "string", "boolean", "bigint", "null", "undefined", "unknown", "any", "object", "symbol"};
-    ta_syntax_node node = *type;
-    while (ta_node_symbol(&node) == TA_GRAMMAR_type || ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type) {
-        ta_syntax_node only = node;
-        if (!ta_node_first(&only)) return false;
-        ta_syntax_node after = only;
-        if (ta_node_next(&after)) return false;
-        node = only;
-    }
-    if (ta_node_symbol(&node) != TA_GRAMMAR_union_type) return false;
-    ta_syntax_node member = node;
-    for (bool more = ta_node_first(&member); more; more = ta_node_next(&member)) {
-        if (ta_node_symbol(&member) == TA_GRAMMAR_TOKEN_BAR) continue;
-        bool known = false;
-        for (size_t at = 0; at < sizeof accepted / sizeof accepted[0] && !known; ++at)
-            known = ta_type_word(reading, &member, accepted[at]);
-        if (!known) return false;
-    }
-    return true;
-}
-
-/* A generic collection's kind once its type arguments are read: count arguments of accepted names. */
+/* A generic collection's kind once its type arguments are read: any valid element/entry types of the
+ * expected arity give the collection's own runtime representation (element types are erased). */
 static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_node *arguments, uint8_t kind)
 {
     unsigned wanted = kind == TA_MAP || kind == TA_WEAK_MAP ? 2u : 1u, count = 0;
@@ -51,12 +33,15 @@ static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_n
     for (bool more = ta_node_first(&argument); more; more = ta_node_next(&argument)) {
         ta_grammar_symbol symbol = ta_node_symbol(&argument);
         if (symbol == TA_GRAMMAR_TOKEN_LESS || symbol == TA_GRAMMAR_TOKEN_GREATER || symbol == TA_GRAMMAR_TOKEN_COMMA) continue;
-        if (++count > wanted || !ta_collection_argument(reading, &argument)) {
+        if (symbol != TA_GRAMMAR_type || ++count > wanted) {
             reading->refused = true;
             return TA_DYNAMIC;
         }
     }
-    if (count != wanted) reading->refused = true;
+    if (count != wanted) {
+        reading->refused = true;
+        return TA_DYNAMIC;
+    }
     return kind;
 }
 
@@ -64,8 +49,8 @@ static uint8_t ta_generic_collection(ta_type_reading *reading, const ta_syntax_n
 static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *head, const ta_syntax_node *arguments)
 {
     static const struct { const char *name; uint8_t kind; } collections[] = {
-        {"Array", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF}, {"WeakMap", TA_WEAK_MAP},
-        {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
+        {"Array", TA_ARRAY}, {"ReadonlyArray", TA_ARRAY}, {"Set", TA_SET}, {"WeakRef", TA_WEAK_REF},
+        {"WeakMap", TA_WEAK_MAP}, {"WeakSet", TA_WEAK_SET}, {"Map", TA_MAP},
     };
     ta_bytes name = ta_node_text(reading->tree, head);
     if (ta_type_name_lookup(reading->tree->facts, name, ta_node_start(head)) || ta_equal(name, ta_text("Record")) ||
@@ -81,7 +66,8 @@ static uint8_t ta_named_type(ta_type_reading *reading, const ta_syntax_node *hea
     return TA_DYNAMIC;
 }
 
-/* A primary type's head: a predefined or literal type, a named or generic type, an object type. */
+/* A primary type's head: a predefined or literal type, a named or generic type, an object type,
+ * a tuple type, or a parenthesized type. */
 static uint8_t ta_type_head(ta_type_reading *reading, const ta_syntax_node *primary)
 {
     static const struct { const char *name; uint8_t kind; } words[] = {
@@ -96,6 +82,14 @@ static uint8_t ta_type_head(ta_type_reading *reading, const ta_syntax_node *prim
     }
     ta_grammar_symbol symbol = ta_node_symbol(&head);
     if (symbol == TA_GRAMMAR_object_type) return TA_DYNAMIC;
+    if (symbol == TA_GRAMMAR_tuple_type) return TA_ARRAY;
+    if (symbol == TA_GRAMMAR_parenthesized_type) {
+        ta_syntax_node inner = head;
+        for (bool more = ta_node_first(&inner); more; more = ta_node_next(&inner))
+            if (ta_node_symbol(&inner) == TA_GRAMMAR_type) return ta_read_type(reading, &inner, NULL);
+        reading->refused = true;
+        return TA_DYNAMIC;
+    }
     if (symbol == TA_GRAMMAR_predefined_type || symbol == TA_GRAMMAR_literal_type) {
         for (size_t at = 0; at < sizeof words / sizeof words[0]; ++at)
             if (ta_type_word(reading, &head, words[at].name)) return words[at].kind;
@@ -116,31 +110,60 @@ static uint8_t ta_type_head(ta_type_reading *reading, const ta_syntax_node *prim
     return TA_DYNAMIC;
 }
 
-/* A primary type and its array suffixes: T, T[], T[][]. */
+/* A primary type and its array suffixes: T, T[], T[][]. An indexed access T[K] has a type between
+ * brackets and is not an array. */
 static uint8_t ta_type_member(ta_type_reading *reading, const ta_syntax_node *primary, bool *arguments)
 {
+    bool saved_refused = reading->refused;
     uint8_t element = ta_type_head(reading, primary);
+    bool element_refused = reading->refused && !saved_refused;
     uint32_t dimensions = 0;
+    bool bad_suffix = false;
     ta_syntax_node suffix = *primary;
     if (ta_node_first(&suffix)) {
         while (ta_node_next(&suffix)) {
             ta_grammar_symbol symbol = ta_node_symbol(&suffix);
             if (symbol == TA_GRAMMAR_TOKEN_LEFT_BRACKET) ++dimensions;
-            else if (symbol != TA_GRAMMAR_TOKEN_RIGHT_BRACKET) reading->refused = true;
+            else if (symbol != TA_GRAMMAR_TOKEN_RIGHT_BRACKET) bad_suffix = true;
         }
     }
+    if (bad_suffix) {
+        reading->refused = true;
+        return TA_DYNAMIC;
+    }
     if (!dimensions) return element;
-    if (arguments && dimensions == 1 && element == TA_STRING) {
+    /* Any T[] / T[][] is an Array at runtime even when T is an interface, alias or forward name. */
+    if (!saved_refused) reading->refused = false;
+    if (arguments && dimensions == 1 && !element_refused && element == TA_STRING) {
         *arguments = true;
         return TA_VOID;
     }
     return TA_ARRAY;
 }
 
+/* Unwraps a readonly type operator (`readonly T[]`, `readonly [A, B]`) to its primary_type operand. */
+static bool ta_unwrap_readonly(ta_syntax_node *node)
+{
+    if (ta_node_symbol(node) != TA_GRAMMAR_readonly_type) return ta_node_symbol(node) == TA_GRAMMAR_primary_type;
+    ta_syntax_node child = *node;
+    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
+        if (ta_node_symbol(&child) == TA_GRAMMAR_primary_type) {
+            *node = child;
+            return true;
+        }
+    }
+    return false;
+}
+
 /* A type: a union of intersections of primary types. An intersection, or a union of two
  * representations, is dynamic. */
 static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type, bool *arguments)
 {
+    if (reading->depth >= TA_TYPE_READING_DEPTH) {
+        reading->refused = true;
+        return TA_DYNAMIC;
+    }
+    ++reading->depth;
     ta_syntax_node node = *type;
     while (ta_node_symbol(&node) == TA_GRAMMAR_type || ta_node_symbol(&node) == TA_GRAMMAR_conditional_or_type) {
         ta_syntax_node only = node, after;
@@ -150,6 +173,7 @@ static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type
         node = only;
     }
     if (ta_node_symbol(&node) != TA_GRAMMAR_union_type) {
+        --reading->depth;
         reading->refused = true;
         return TA_DYNAMIC;
     }
@@ -159,25 +183,42 @@ static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type
     for (bool more = ta_node_first(&member); more; more = ta_node_next(&member)) {
         if (ta_node_symbol(&member) == TA_GRAMMAR_TOKEN_BAR) continue;
         if (ta_node_symbol(&member) != TA_GRAMMAR_intersection_type) {
+            --reading->depth;
             reading->refused = true;
             return TA_DYNAMIC;
         }
-        ta_syntax_node primary = member;
-        if (!ta_node_first(&primary) || ta_node_symbol(&primary) != TA_GRAMMAR_primary_type) {
+        ta_syntax_node operand = member;
+        if (!ta_node_first(&operand)) {
+            --reading->depth;
             reading->refused = true;
             return TA_DYNAMIC;
         }
-        ta_syntax_node next = primary;
+        if (ta_node_symbol(&operand) == TA_GRAMMAR_TOKEN_AMPERSAND && !ta_node_next(&operand)) {
+            --reading->depth;
+            reading->refused = true;
+            return TA_DYNAMIC;
+        }
+        ta_syntax_node primary = operand;
+        if (!ta_unwrap_readonly(&primary)) {
+            --reading->depth;
+            reading->refused = true;
+            return TA_DYNAMIC;
+        }
+        ta_syntax_node next = operand;
         bool intersection = ta_node_next(&next);
         uint8_t type_of = ta_type_member(reading, &primary, members == 0 ? arguments : NULL);
         if (members != 0 && arguments != NULL && *arguments) {
+            --reading->depth;
             reading->refused = true; /* main's string[] in a union or an intersection */
             return TA_DYNAMIC;
         }
         if (intersection) {
-            for (bool again = true; again; again = ta_node_next(&next))
-                if (ta_node_symbol(&next) == TA_GRAMMAR_primary_type) (void)ta_type_member(reading, &next, NULL);
+            for (bool again = true; again; again = ta_node_next(&next)) {
+                ta_syntax_node extra = next;
+                if (ta_unwrap_readonly(&extra)) (void)ta_type_member(reading, &extra, NULL);
+            }
             if (arguments != NULL && *arguments) {
+                --reading->depth;
                 reading->refused = true;
                 return TA_DYNAMIC;
             }
@@ -185,6 +226,7 @@ static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type
         }
         result = members++ == 0 ? type_of : result == type_of ? result : TA_DYNAMIC;
     }
+    --reading->depth;
     return result ? result : TA_DYNAMIC;
 }
 
@@ -194,7 +236,7 @@ uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *
     if (request->arguments) *request->arguments = false;
     ta_syntax_node type = *request->annotation;
     if (!ta_node_field(&type, TA_GRAMMAR_FIELD_type)) return TA_DYNAMIC;
-    ta_type_reading reading = {request->tree, false};
+    ta_type_reading reading = {request->tree, 0, false};
     uint8_t result = ta_read_type(&reading, &type, request->arguments);
     if (!reading.refused) return result;
     if (request->arguments) *request->arguments = false;
