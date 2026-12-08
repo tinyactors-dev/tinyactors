@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run images from tinyscript's C at the pinned commit: do not edit. -->
-<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="f679e709f849665f2d9766080d86ab9f4c3f0714">
-  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit f679e709 with tree-sitter</about>
+<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="36f847c6e7c01e98f14051ba580af2b9442973d5">
+  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit 36f847c6 with tree-sitter</about>
   <image file="checkout.wasm" source="website/sites/tinyscript/examples/anatomy/checkout"/>
   <image file="bigint.wasm" source="tinyscript/examples/bigint"/>
   <image file="deadline.wasm" source="tinyscript/bench/deadline.js"/>
@@ -18,7 +18,7 @@
     <code role="write" file="src/emit.c" line="750" function="ta_emit">    size_t available = (arena-&gt;capacity - arena-&gt;used) / (1u + (image-&gt;debug ? 1u : 0u) + (ta_host_abi(image) ? 2u : 0u));
     size_t capacity = available &lt; output-&gt;capacity ? available : output-&gt;capacity;
     uint8_t *storage = ta_allocate(arena, capacity, 1);
-    if (storage == NULL) return false;
+    if (storage == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
     ta_buffer section = {storage, capacity, 0};
     ta_writer body = {&amp;section, false};
     ta_writer module = {output, false};
@@ -717,7 +717,7 @@
   </section>
   <section name="import" kind="when-used" detail="section 2" when="image->import_count != 0 || ta_host_abi(image)">
     <holds>The runtime’s built-ins the program calls, by name: the only way out of the module.</holds>
-    <code role="write" file="src/emit.c" line="854" function="ta_emit">    if (ta_host_abi(image) &amp;&amp; !ta_shadow_plan_open(&amp;shadow, arena)) return false;
+    <code role="write" file="src/emit.c" line="854" function="ta_emit">    if (ta_host_abi(image) &amp;&amp; !ta_shadow_plan_open(&amp;shadow, arena)) return TA_EMIT_WORKSPACE_EXHAUSTED;
     if (image-&gt;import_count != 0 || ta_host_abi(image)) {
         ta_imports(&amp;body, image, &amp;types);
         ta_section(&amp;module, 2, &amp;body);
@@ -1237,7 +1237,7 @@
     <code role="write" file="src/emit.c" line="939" function="ta_emit">    if (ta_host_abi(image)) {
         /* The globals' functions are written in the arena's other half, beside the code section. */
         uint8_t *globals = ta_allocate(arena, capacity, 1);
-        if (globals == NULL) return false;
+        if (globals == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
         ta_buffer scratch = {globals, capacity, 0};
         ta_bodies(&amp;body, image, (ta_body_parts){&amp;scratch, ta_interpreted_types(image, &amp;types), &amp;shadow, arena});
     } else {
@@ -1933,7 +1933,7 @@
     <holds>The standard name section: each function’s name, for tools that read WebAssembly.</holds>
     <code role="write" file="src/emit.c" line="1018" function="ta_emit">    if (image-&gt;debug) {
         uint8_t *names = ta_allocate(arena, capacity, 1);
-        if (names == NULL) return false;
+        if (names == NULL) return TA_EMIT_WORKSPACE_EXHAUSTED;
         ta_buffer scratch = {names, capacity, 0};
         ta_names(&amp;body, image, &amp;scratch);
         ta_section(&amp;module, 0, &amp;body);

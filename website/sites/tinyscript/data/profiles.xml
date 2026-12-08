@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run workloads from tinyscript's bench/report.xml: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Median whole run of each execution profile in milliseconds, its load included, measured by mise run bench:report on 2026-12-05 at tinyscript commit 1910b834 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores), on the engines that ran every profile: tinyscript 1910b834, QuickJS-ng 0.17.0, quickjs-wasi 3.7.1; bench/report.xml at f679e709f849665f2d9766080d86ab9f4c3f0714</about>
+  <about>Median whole run of each execution profile in milliseconds, its load included, measured by mise run bench:report on 2026-12-08 at tinyscript commit 798c6a88 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores), on the engines that ran every profile: tinyscript 798c6a88, QuickJS-ng 0.17.0, quickjs-wasi 3.7.1; bench/report.xml at 36f847c6e7c01e98f14051ba580af2b9442973d5</about>
   <competitor>tinyscript</competitor>
   <competitor>QuickJS-ng</competitor>
   <competitor>quickjs-wasi</competitor>
   <row id="once" label="Load and execute once">
-    <value>100.384</value>
-    <value>2.387</value>
-    <value>11.689</value>
+    <value>7.019</value>
+    <value>2.623</value>
+    <value>9.671</value>
   </row>
   <row id="repeated" label="The same code 50 times">
-    <value>1987.718</value>
-    <value>62.854</value>
-    <value>159.016</value>
+    <value>65.82</value>
+    <value>70.924</value>
+    <value>185.583</value>
   </row>
   <row id="sessions" label="100 sessions, 10,000 events">
-    <value>3064.105</value>
-    <value>140.683</value>
-    <value>543.575</value>
+    <value>133.571</value>
+    <value>169.319</value>
+    <value>601.883</value>
   </row>
 </comparison>

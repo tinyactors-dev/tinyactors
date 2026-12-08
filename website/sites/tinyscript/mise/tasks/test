@@ -42,6 +42,8 @@ rows = site.out.glob('reference/*/index.html').sum { |file| file.read.scan(/<tr>
 failures << "the reference lists #{rows} features, the specification has #{features}" unless rows == features
 puts "tinyscript: the reference lists #{rows} of #{features} features"
 
+stale_report = site.report_staleness
+failures << stale_report if stale_report
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
 { site.instructions_file => [site.instructions_xml, 'workloads'], site.speed_file => [site.speed_xml, 'workloads'], site.profiles_file => [site.speed_xml('profile'), 'workloads'], site.anatomy_file => [site.anatomy_xml, 'anatomy'], site.test262_file => [site.test262_xml, 'progress'],

@@ -131,6 +131,32 @@ module Tinyscript
       JSON.parse(out)
     end
 
+    REPORT_COMMIT_QUERY = 'declare namespace r = "https://www.tinyactors.dev/ns/tinyscript/bench"; string(/r:report/@commit)'
+
+    # Returns nil when bench/report.xml at spec_commit has no tinyscript/src/
+    # changes since its measured @commit; otherwise a failure message.
+    def report_staleness(spec_commit = spec['commit'], report_commit = nil)
+      measured = report_commit
+      if measured.nil?
+        out, ok = capture('sxml', 'xquery', "--context-item=#{report!}", '--method=text', "--expression=#{REPORT_COMMIT_QUERY}")
+        fail!("reading bench/report.xml/@commit failed:\n#{out}") unless ok
+        measured = out.strip
+      end
+      return 'tinyscript/bench/report.xml has no @commit attribute' if measured.empty?
+
+      _, ancestor = capture('git', 'merge-base', '--is-ancestor', measured, spec_commit, chdir: Kit::REPO)
+      unless ancestor
+        return "tinyscript/bench/report.xml is stale: measured commit #{measured[0, 8]} is not an ancestor of pinned commit #{spec_commit[0, 8]} — rerun mise run bench:report in tinyscript/"
+      end
+
+      log, ok = capture('git', 'log', '--oneline', "#{measured}..#{spec_commit}", '--', 'tinyscript/src/', chdir: Kit::REPO)
+      fail!("git log for bench/report.xml staleness failed:\n#{log}") unless ok
+      changed = log.lines.map(&:strip).reject(&:empty?)
+      return nil if changed.empty?
+
+      "tinyscript/bench/report.xml is stale: measured at #{measured[0, 8]}, #{changed.size} commit(s) changed tinyscript/src/ up to #{spec_commit[0, 8]} (latest: #{changed.first}) — rerun mise run bench:report in tinyscript/"
+    end
+
     # The pages' speed comparison (data/speed.xml): the report through
     # render/speed.xsl.
     def speed_file = root.join('data/speed.xml')
@@ -522,10 +548,10 @@ module Tinyscript
     # test262/expected-failures.txt lists it. The checkout is fetched into
     # build/test262.
     def test262_file = root.join('data/test262.xml')
-    TEST262_AREAS = [['all', 'All of test262, in strict mode (incl. Stage-3 & skipped)', nil], ['language', 'Language syntax and semantics', 'language'],
+    TEST262_AREAS = [['all', 'All strict-mode test262', nil], ['language', 'Language syntax and semantics', 'language'],
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
-    TEST262_IN_SCOPE_AREAS = [['in-scope', 'In-scope test262 (excludes Stage-3 & skipped)', nil],
+    TEST262_IN_SCOPE_AREAS = [['in-scope', 'In-scope strict-mode test262', nil],
                               ['in-scope-language', 'Language syntax and semantics', 'language'],
                               ['in-scope-built-ins', 'Built-in objects', 'built-ins'],
                               ['in-scope-annexB', 'Annex B, web compatibility', 'annexB'],
@@ -699,13 +725,15 @@ module Tinyscript
         skipped = !match_test262_skip(skips, path, meta[:flags], meta[:features], meta[:includes]).nil?
         [path, !skipped && !failing.include?(path), skipped]
       end
+      skipped_total = outcomes.count { |_, _, skipped| skipped }
       in_scope_rows = TEST262_IN_SCOPE_AREAS.map do |id, label, area|
         here = area ? outcomes.select { |path, _, skipped| !skipped && path.start_with?("#{area}/") } : outcomes.reject { |_, _, skipped| skipped }
         { id: id, label: label, done: here.count { |_, ok, _| ok }, of: here.size }
       end
       all_rows = TEST262_AREAS.map do |id, label, area|
         here = area ? outcomes.select { |path, _, _| path.start_with?("#{area}/") } : outcomes
-        { id: id, label: label, done: here.count { |_, ok, _| ok }, of: here.size }
+        row_label = id == 'all' && skipped_total.positive? ? "#{label} (incl. #{skipped_total} skipped)" : label
+        { id: id, label: row_label, done: here.count { |_, ok, _| ok }, of: here.size }
       end
       { test262: pin['commit'], tinyscript: commit, rows: in_scope_rows + all_rows }
     end

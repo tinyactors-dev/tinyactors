@@ -725,7 +725,7 @@ node protocol/harness.mjs --side=engine \
       </s:section>
       <s:section id="skips">
         <s:heading>Skipped tests and scope</s:heading>
-        <s:p>The skip table (<s:link href="https://github.com/tinyactors-dev/tinyactors/blob/{$compat/@tinyscript-commit}/tinyscript/test262/skips.xml"><s:code>test262/skips.xml</s:code></s:link>) separates planned work, Stage-3 proposals and out-of-scope features from real failures. Every skipped test stays browsable and runnable in the catalogue above.</s:p>
+        <s:p>The skip table (<s:link href="https://github.com/tinyactors-dev/tinyactors/blob/{$compat/@tinyscript-commit}/tinyscript/test262/skips.xml"><s:code>test262/skips.xml</s:code></s:link>) lists every skipped test (today 35 browser-hook and 42 sloppy-mode tests; zero Stage-3 or planned skips). Every skipped test stays browsable and runnable in the catalogue above.</s:p>
         <s:table>
           <s:caption>Skip table rules from skips.xml at tinyscript commit {substring($compat/@tinyscript-commit, 1, 8)}; a test matching multiple rules is counted under the first rule.</s:caption>
           <s:head>
