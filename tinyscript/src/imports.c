@@ -1901,6 +1901,15 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
         program->import_count = start;
         return true;
     }
+    /* A name two imports of the module bind: an early error (16.2.1.1), found before the module the
+     * import names is read. */
+    for (uint32_t index = start; index < program->import_count; ++index)
+        for (uint32_t previous = 0; previous < index; ++previous)
+            if (program->imports[previous].source == program->imports[index].source &&
+                ta_equal(program->imports[previous].name, program->imports[index].name)) {
+                ta_place twice = ta_reader_place(reader, program->imports[index].offset);
+                return ta_early_error(&twice, "duplicate import");
+            }
     if (phased) {
         /* GetModuleSource (source phase imports): the host's one module source, which
          * "<module source>" names; a source text module has none, which is a SyntaxError of linking. */
@@ -2281,6 +2290,8 @@ static bool ta_module_declarator(const ta_module_reader *reader, const ta_syntax
     const ta_module_binding *repeated;
     ta_module_binding *b = ta_new_module_binding(reader, &(ta_module_name_request){&kind, text, ta_node_start(&name)}, &repeated);
     if (!b) return false;
+    /* export var a, a: a name the module exports twice (16.2.1.1, ExportedNames). */
+    if (repeated && flags.exported && repeated->exported) return ta_early_error(&place, "duplicate export name");
     uint8_t annotation = 0;
     ta_syntax_node type = *declarator;
     if (ta_node_field(&type, TA_GRAMMAR_FIELD_type))

@@ -484,7 +484,7 @@ the text, up to the executor request's `compile_cache_bytes`; with none, or
 without an allocator, `compile` ends the run with `TA_TINYSCRIPT_UNSUPPORTED`.
 Every session of the executor that compiles the same text shares the code,
 and a collection lets it go once no session reaches it. Text that does not
-parse throws a `SyntaxError`. A compile costs fuel, about 900,000 steps and
+parse throws a `SyntaxError`. A compile costs fuel, about 90,000 steps and
 8 a byte of text charged before it starts, and 500 a byte of the register
 code it made past its first 4 KiB charged when it ends (a cache hit half a
 step a byte): a run with less fuel left than the first part ends where the

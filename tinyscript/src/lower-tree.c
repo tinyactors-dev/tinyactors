@@ -118,19 +118,31 @@ static void ta_tree_eval_zones(ta_bytes text, ta_resolved_source *resolved)
         size_t at = reference->start;
         if (reference->binding != TA_RESOLVE_NONE || at + 4 > text.length ||
             !ta_equal((ta_bytes){text.data + at, 4}, ta_text("eval"))) continue;
-        at += 4;
-        while (at < text.length && (text.data[at] == ' ' || text.data[at] == '\t' || text.data[at] == '\n' || text.data[at] == '\r')) ++at;
-        if (at >= text.length || text.data[at] != '(') continue;
-        /* At the top level, the blocks around the call: their bindings, not the realm's. */
-        if (reference->function == TA_RESOLVE_NONE) {
-            for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
-                ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
-                if (scope->function == TA_RESOLVE_NONE && scope->kind != TA_SCOPE_MODULE &&
-                    scope->start <= reference->start && reference->start < scope->end)
-                    resolved->bindings[binding].captured = scope->sees_eval = true;
-            }
-            continue;
+        /* eval( or eval in parentheses of its own, (eval)( (ta_tree_direct_eval): as many ) after it as ( before. */
+        size_t opened = 0, before = at;
+        while (before > 0) {
+            uint8_t byte = text.data[before - 1];
+            if (byte == '(') ++opened;
+            else if (byte != ' ' && byte != '\t' && byte != '\n' && byte != '\r') break;
+            --before;
         }
+        at += 4;
+        for (;; ++at) {
+            while (at < text.length && (text.data[at] == ' ' || text.data[at] == '\t' || text.data[at] == '\n' || text.data[at] == '\r'))
+                ++at;
+            if (at >= text.length || text.data[at] != ')' || opened == 0) break;
+            --opened;
+        }
+        if (at >= text.length || text.data[at] != '(') continue;
+        /* The top level's blocks around the call, its function's too (a block's class whose field
+         * initializer evals): their bindings, not the realm's. */
+        for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
+            ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
+            if (scope->function == TA_RESOLVE_NONE && scope->kind != TA_SCOPE_MODULE &&
+                scope->start <= reference->start && reference->start < scope->end)
+                resolved->bindings[binding].captured = scope->sees_eval = true;
+        }
+        if (reference->function == TA_RESOLVE_NONE) continue;
         /* The function and those around it: each keeps its bindings in cells, and each closure on the
          * way captures every name in scope (ta_tree_capture), so the eval reaches them all. */
         for (uint32_t function = reference->function; function != TA_RESOLVE_NONE; function = resolved->functions[function].parent)

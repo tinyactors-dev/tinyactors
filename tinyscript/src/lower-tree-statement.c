@@ -894,6 +894,10 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
         return ta_tree_early_error(lowering, &initializer, "in inside a for statement's initializer");
     uint32_t part = 0, starts[3] = {lowering->value_count, 0, 0};
     ta_tree_head_locals locals = {lowering->local_count, lowering->local_count};
+    /* The head's captured bindings get their cells first, so a closure in an initializer captures
+     * the cell its declaration initializes (for (let x = () => x; ;), 14.7.4.2 step 4). */
+    const ta_tree_frame *loop = lowering->frame_count >= 2 ? ta_tree_frame_at(lowering, lowering->frame_count - 2) : NULL;
+    if (loop != NULL && loop->symbol == TA_GRAMMAR_for_statement && !ta_tree_block_cells(lowering, &loop->node, 0)) return false;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);

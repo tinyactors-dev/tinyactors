@@ -797,7 +797,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
         (fn->arrow ? 7u : fn->fields || fn->auto_accessor ? 1u : eval_code ? (uint32_t)TA_EVAL_FRAME_NAMES : 0u);
     /* A function around a direct eval captures every name in scope (ta_tree_capture). */
     const ta_resolved_source *resolved = walk->resolved;
-    uint32_t function = ta_resolve_function_of(resolved, fn->source.text_start, fn->source.text_end);
+    uint32_t function = ta_lexical_function(resolved, fn);
     if (function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval) capacity = TA_MAX_LOCALS;
     if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
     added->capture_capacity = capacity;
@@ -1435,6 +1435,12 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         if (found) ta_names_arguments(walk, start);
         if (function && function->method) uses |= TA_FRAME_SUPER_PROPERTY;
         if (found && function && function->source.callable_kind == TA_JS_DERIVED) uses |= TA_FRAME_SUPER_CALL;
+        /* Eval code's own direct eval: the super its caller passed it (eval("eval('super()')")). */
+        if (symbol == TA_GRAMMAR_identifier && function && function->eval_frame) {
+            const uint32_t *records = walk->scan->compilation->wrapped.frame_records;
+            if (records[TA_EVAL_FRAME_SUPER_HOME] != 0) uses |= TA_FRAME_SUPER_PROPERTY;
+            if (records[TA_EVAL_FRAME_SUPER_CALLEE] != 0) uses |= TA_FRAME_SUPER_CALL;
+        }
         if (symbol == TA_GRAMMAR_identifier && uses != 0) ta_frame_use(walk, start, uses);
     } else if (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "arguments") &&
                ta_field(node->syntax, (const tinyparse_tree_cursor *)&node->storage) != TA_GRAMMAR_FIELD_label) {
@@ -2289,6 +2295,15 @@ ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding 
 
 /* Whether a closure's frame holds one of the names an arrow shares with its parent, or a class's
  * fields: class.fields, new.target, super.callee, super.home, this. */
+uint32_t ta_lexical_function(const ta_resolved_source *resolved, const ta_lexical *fn)
+{
+    /* A class's constructor has its class's source text (15.7.15): it is the function its
+     * parameters begin in (site), whose key is plain, so no function starts between them. */
+    if (fn->method && fn->site != 0 && (fn->source.callable_kind == TA_JS_CLASS || fn->source.callable_kind == TA_JS_DERIVED))
+        return ta_resolve_function_before(resolved, fn->site - 1);
+    return ta_resolve_function_of(resolved, fn->source.text_start, fn->source.text_end);
+}
+
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name)
 {
     (void)program;

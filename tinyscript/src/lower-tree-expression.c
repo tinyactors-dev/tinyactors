@@ -516,7 +516,7 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
 }
 
 /* A read in a binding's dead zone: a ReferenceError naming it, as a value no one reads. */
-static uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_ir *ir = &lowering->ir;
     ta_bytes name = ta_tree_text(lowering, node);
@@ -545,16 +545,42 @@ typedef struct {
 
 static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_unbound *name);
 
+/* Whether the identifier at node names a binding in its dead zone here, which a read or a write of it
+ * throws for (9.1.1.1.6 GetBindingValue and 9.1.1.1.5 SetMutableBinding of an uninitialized
+ * binding): a parameter its own or an earlier parameter's default names; a let, const or class of
+ * this function named directly before it has a local (const x = x; a captured one is a cell, which
+ * checks itself); a class expression's own name in its heritage, before the class body (15.7.14
+ * step 5.b: the class scope's binding is created, not yet initialized). */
+bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    for (uint32_t i = 0; i < lowering->dead_read_count; ++i)
+        if (lowering->dead_reads[i] == start) return true;
+    if (lowering->early != NULL) return false;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, start);
+    uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+    if (binding == TA_RESOLVE_NONE || resolved->references[reference].function != lowering->function) return false;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    /* The class's own name, a cell when the heritage names it (ta_class_declaration); a function in
+     * the heritage reads it when called, perhaps after the class is made. */
+    if (entry->kind == TA_BIND_SELF && scope->kind == TA_SCOPE_CLASS) {
+        if (scope->function != lowering->function) return false;
+        uint32_t owner = ta_resolve_find((ta_resolve_table){resolved->classes, resolved->class_count, sizeof *resolved->classes}, scope->start);
+        return owner != TA_RESOLVE_NONE && start < resolved->classes[owner].body;
+    }
+    return ta_tree_resolve(lowering, node).kind == TA_TREE_NAME_NONE && scope->kind != TA_SCOPE_MODULE && !entry->captured &&
+        (entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST || entry->kind == TA_BIND_CLASS);
+}
+
 /* What the identifier at node reads: a local, a module's binding or a global; 0 for what the token
- * compiler reads (a function as a value, a captured binding, a name in its temporal dead zone). */
+ * compiler reads (a function as a value, a captured binding). */
 uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_ir *ir = &lowering->ir;
-    /* A parameter its own or an earlier parameter's default reads: in its dead zone, a ReferenceError
-     * (9.1.1.1.6 GetBindingValue of an uninitialized binding). */
-    uint32_t at = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
-    for (uint32_t i = 0; i < lowering->dead_read_count; ++i)
-        if (lowering->dead_reads[i] == at) return ta_tree_dead_zone_throw(lowering, node);
+    if (ta_tree_dead_name(lowering, node)) return ta_tree_dead_zone_throw(lowering, node);
     /* An enum member an initializer names, read from the enum's object (lower-tree-enum.c). */
     uint32_t member = lowering->enum_object != 0 ? ta_tree_enum_member_read(lowering, node) : 0;
     if (member != 0 || lowering->early != NULL) return member;
@@ -575,20 +601,6 @@ uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         return (void)ta_tree_early_error(lowering, node, "a const enum can only be read through its members"), 0;
     if (binding != TA_RESOLVE_NONE) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
-        /* A let, const or class of this function read directly before it has a local: before its
-         * declaration has run (const x = x), in its dead zone. A captured one is a cell. */
-        if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE && !entry->captured &&
-            resolved->references[reference].function == lowering->function &&
-            (entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST || entry->kind == TA_BIND_CLASS))
-            return ta_tree_dead_zone_throw(lowering, node);
-        /* A class expression's own name read in its heritage, before the class body: in its dead zone
-         * (15.7.14 step 5.b: the class scope's binding is created, not yet initialized). */
-        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
-        if (entry->kind == TA_BIND_SELF && scope->kind == TA_SCOPE_CLASS) {
-            uint32_t owner = ta_resolve_find((ta_resolve_table){resolved->classes, resolved->class_count,
-                sizeof *resolved->classes}, scope->start);
-            if (owner != TA_RESOLVE_NONE && start < resolved->classes[owner].body) return ta_tree_dead_zone_throw(lowering, node);
-        }
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
         /* A script's var of a session variable's name is the session variable. */
         if (ta_tree_session_var(lowering, binding)) return ta_tree_global_read(lowering, entry->name, site);
@@ -1433,7 +1445,8 @@ static bool ta_tree_simple_target(ta_tree_lowering *lowering, tinyparse_tree_cur
  * precedes (x = /\* c *\/ 1 has right: assignment_expression of the comment and left: 1); its value is
  * the expression's. */
 enum { TA_TREE_TARGET_LOCAL = 0, TA_TREE_TARGET_MEMBER = 1, TA_TREE_TARGET_PATTERN = 2, TA_TREE_TARGET_NONE = 3,
-    TA_TREE_TARGET_SELF = 4, TA_TREE_TARGET_IMPORT = 5, TA_TREE_TARGET_CONST = 6, TA_TREE_TARGET_CONST_LOGICAL = 7 };
+    TA_TREE_TARGET_SELF = 4, TA_TREE_TARGET_IMPORT = 5, TA_TREE_TARGET_CONST = 6, TA_TREE_TARGET_CONST_LOGICAL = 7,
+    TA_TREE_TARGET_DEAD = 8 };
 
 /* Whether the name at node is a function expression's own name (its SELF binding), which strict code
  * never assigns: the assignment throws a TypeError (15.2.5 CreateImmutableBinding, 9.1.1.1.5). */
@@ -1495,8 +1508,12 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
         kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) == TA_GRAMMAR_member_or_call ?
             TA_TREE_TARGET_MEMBER : TA_TREE_TARGET_LOCAL;
     } else if (ta_assignment_operators[row].opcode != 0) return ta_tree_early_error(lowering, &left, "invalid assignment target");
+    tinyparse_tree_cursor_storage named = left;
+    /* x = v, x op= v of a name in its dead zone: a ReferenceError (ta_tree_assignment_leave). */
+    if (kind == TA_TREE_TARGET_LOCAL && ta_tree_unwrap_target(lowering, &named) && ta_tree_dead_name(lowering, &named))
+        kind = TA_TREE_TARGET_DEAD;
     /* x = v of an import x: the binder evaluates v, then throws. */
-    if (kind == TA_TREE_TARGET_LOCAL && ta_assignment_operators[row].opcode == 0 && ta_tree_import_target(lowering, &left))
+    else if (kind == TA_TREE_TARGET_LOCAL && ta_assignment_operators[row].opcode == 0 && ta_tree_import_target(lowering, &left))
         kind = TA_TREE_TARGET_PATTERN;
     /* x op= v of an import x (op not a logical one, which may not write): x is read and the operation
      * done, then the write throws, as SetMutableBinding of an immutable binding does. */
@@ -1850,6 +1867,19 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
         return ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_unwrap_target(lowering, &left) &&
             ta_tree_member_assignment(lowering, frame, &left);
     if (frame->state[1] == TA_TREE_TARGET_CONST_LOGICAL) return ta_tree_const_logical(lowering, frame);
+    if (frame->state[1] == TA_TREE_TARGET_DEAD) {
+        /* x = v evaluates v, then PutValue throws; x op= v throws on reading x, before v (13.15.2). */
+        ta_ir_children assigned = ta_tree_values(lowering, frame);
+        ta_ir *ir = &lowering->ir;
+        uint32_t thrown = assigned.count == 1 && ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) &&
+            ta_tree_unwrap_target(lowering, &left) ? ta_tree_dead_zone_throw(lowering, &left) : 0;
+        if (thrown == 0) return false;
+        uint32_t value = assigned.nodes[0];
+        if (ta_assignment_operators[frame->state[0]].opcode != 0) return ta_tree_push(lowering, thrown);
+        if (!ta_tree_operand(ir->nodes[value].type)) return false;
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
+            ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}), thrown}, 2}}));
+    }
     if (frame->state[1] == TA_TREE_TARGET_SELF || frame->state[1] == TA_TREE_TARGET_IMPORT ||
         frame->state[1] == TA_TREE_TARGET_CONST) {
         /* The value is evaluated, then the write throws. */
@@ -2468,6 +2498,13 @@ static bool ta_tree_parenthesized_enter(ta_tree_lowering *lowering, ta_tree_fram
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail))
         return true;
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_kw_super) {
+        /* (super.m)() and (super[k])() keep super's this; (super())() is a call of what super() returns. */
+        tinyparse_tree_cursor_storage first = tail;
+        while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_call_tail)
+            if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first)) return true;
+        if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return true;
+        ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
+        if (opening != TA_GRAMMAR_TOKEN_DOT && opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET) return true;
         uint32_t receiver = UINT32_MAX, callee = ta_tree_super_reference(lowering, &inner, &receiver);
         if (callee == 0 || receiver == UINT32_MAX) return false;
         frame->visit = TA_TREE_NONE;
@@ -3386,8 +3423,11 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
             (inner == TA_RESOLVE_NONE || resolved->scopes[i].start >= resolved->scopes[inner].start)) inner = i;
     for (uint32_t at = inner; at != TA_RESOLVE_NONE; at = resolved->scopes[at].parent)
         for (uint32_t b = resolved->scopes[at].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
-            /* A script's top-level binding is the realm's: eval code reads it by its name. */
-            if (ta_tree_script_binding(lowering, b) || ta_tree_private_binding(&resolved->bindings[b])) continue;
+            /* A script's top-level binding is the realm's: eval code reads it by its name. Code compiled
+             * at run time has no module scope of its own: its names (main) are the wrapper's (linked.c). */
+            if (ta_tree_script_binding(lowering, b) || ta_tree_private_binding(&resolved->bindings[b]) ||
+                (resolved->scopes[at].kind == TA_SCOPE_MODULE &&
+                 (lowering->compilation->wrapped.eval || lowering->compilation->wrapped.body_close != 0))) continue;
             ta_tree_eval_binding module;
             ta_tree_eval_entry entry = {resolved->bindings[b].name, 'u', 0, true};
             if (ta_tree_eval_module(lowering, b, &module))
@@ -3800,13 +3840,33 @@ static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame
         .body = {steps, sizeof steps / sizeof steps[0]}}));
 }
 
-/* Whether the chain is a direct eval (13.3.6.1): the global eval, by its bare name, called first. */
+/* The expression a parenthesized expression holds alone, (eval) or ((eval)): false for a sequence. */
+static bool ta_tree_parenthesized_only(const ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage inner = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&inner;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || ta_trivia_symbol(ta_symbol(lowering->syntax, cursor)))
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    tinyparse_tree_cursor_storage close = inner;
+    do if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&close)) return false;
+    while (ta_trivia_symbol(ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&close)));
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&close) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) return false;
+    *node = inner;
+    return true;
+}
+
+/* Whether the chain is a direct eval (13.3.6.1): the global eval, by its bare name, called first. The
+ * name may stand in parentheses, which keep its reference: (eval)(x) is direct, (0, eval)(x) not. */
 static bool ta_tree_direct_eval(ta_tree_lowering *lowering, const ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = frame->node, tail;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier || !ta_tree_name_is(lowering, &head, ta_text("eval")) ||
-        ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE || ta_tree_module_name(lowering, &head).kind != TA_TREE_NAME_NONE ||
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
+    tinyparse_tree_cursor_storage name = head;
+    while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_parenthesized_expression)
+        if (!ta_tree_parenthesized_only(lowering, &name)) return false;
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) != TA_GRAMMAR_identifier || !ta_tree_name_is(lowering, &name, ta_text("eval")) ||
+        ta_tree_resolve(lowering, &name).kind != TA_TREE_NAME_NONE || ta_tree_module_name(lowering, &name).kind != TA_TREE_NAME_NONE ||
         ta_tree_session_name(lowering, ta_text("eval")).kind == TA_TREE_NAME_SESSION) return false;
     tail = head;
     do {

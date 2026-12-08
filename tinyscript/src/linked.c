@@ -47,10 +47,10 @@ enum {
 };
 /* What a compile costs in fuel (d-linked-images), calibrated with Callgrind at about eleven machine
  * instructions a step. Before it starts: the base, which pays for the image every compile makes
- * (its generic entry and drivers, about 4 KiB of register code), and the scan of its key, about 50
- * instructions a byte. After it: the lowering of the code its source made, about 5,300 instructions
+ * (its generic entry and drivers, about 4 KiB of register code, about a million instructions), and
+ * the scan of its key, about 50 instructions a byte. After it: the lowering of the code its source made, about 5,300 instructions
  * a byte of register code past the base's. A hit costs about seven instructions a key byte. */
-static const uint64_t TA_LINKED_FUEL_BASE = 900000, TA_LINKED_FUEL_PER_BYTE = 8, TA_LINKED_FUEL_PER_CODE_BYTE = 500;
+static const uint64_t TA_LINKED_FUEL_BASE = 90000, TA_LINKED_FUEL_PER_BYTE = 8, TA_LINKED_FUEL_PER_CODE_BYTE = 500;
 static const size_t TA_LINKED_BASE_CODE = 4096;
 /* A compilation's first workspace, from the allocator for the call; the image gets a 32nd of the
  * workspace. A larger image, or a source above an eighth of it, outgrows it into one four times

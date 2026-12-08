@@ -207,6 +207,9 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
  * TA_RESOLVE_NONE when none. */
 uint32_t ta_resolve_function_of(const ta_resolved_source *resolved, uint32_t start, uint32_t end);
 
+/* The last function to start at or before offset (the table is in document order), or TA_RESOLVE_NONE. */
+uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset);
+
 /* Whether two identifiers' texts are the same name: the same code points once their escapes are
  * read (ECMA-262 12.7.1), so b\u{63} is bc. Text without a backslash is compared as bytes. */
 bool ta_resolve_same_name(ta_bytes left, ta_bytes right);

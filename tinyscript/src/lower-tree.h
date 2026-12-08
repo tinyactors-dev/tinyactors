@@ -501,6 +501,12 @@ typedef struct {
 
 /* Reads the name at node (lower-tree-expression.c), or 0 on refusal. */
 uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The resolved function a closure is, found by its source text, a constructor by its parameters (binding.c). */
+uint32_t ta_lexical_function(const ta_resolved_source *resolved, const ta_lexical *fn);
+/* Whether the name at node is in its binding's dead zone here, which a read or a write throws for. */
+bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The ReferenceError of naming the binding at node in its dead zone, as a value no one reads; 0 on refusal. */
+uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* Binds the value to the target, destructuring it: leaves one statement (ta_tree_push); false
  * refuses ("not lowered yet"). A single name that a let or const declares

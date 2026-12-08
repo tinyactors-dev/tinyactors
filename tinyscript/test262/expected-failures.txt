@@ -18,7 +18,6 @@ language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
 # language/import: 3 failing (runtime-error 1, unsupported 2); most often execution trapped or output failed
-language/import/dup-bound-names.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
 
@@ -79,30 +78,10 @@ staging/sm/TypedArray/set-detached.js
 staging/sm/TypedArray/set-toobject.js
 staging/sm/TypedArray/slice-bitwise-same.js
 staging/sm/async-functions/await-in-arrow-parameters.js
-staging/sm/class/compPropNames.js
-staging/sm/class/derivedConstructorArrowEvalNestedSuperCall.js
-staging/sm/class/fields-static-class-name-binding-eval.js
-staging/sm/class/methDefn.js
-staging/sm/class/methDefnGen.js
-staging/sm/class/newTargetEval.js
-staging/sm/class/superPropDestructuring.js
-staging/sm/class/superPropFor.js
-staging/sm/class/uninitializedThisError.js
-staging/sm/destructuring/order-super.js
-staging/sm/expressions/destructuring-array-lexical.js
-staging/sm/expressions/object-literal-__proto__.js
-staging/sm/expressions/optional-chain-first-expression.js
-staging/sm/expressions/optional-chain-tdz.js
-staging/sm/expressions/short-circuit-compound-assignment-tdz.js
 staging/sm/extensions/TypedArray-set-object-funky-length-detaches.js
 staging/sm/extensions/array-pop-proxy.js
 staging/sm/extensions/dataview.js
 staging/sm/extensions/error-tostring-function.js
-staging/sm/fields/await-identifier-module-3.js
-staging/sm/fields/await-identifier-script.js
-staging/sm/global/parenthesized-eval-is-direct.js
-staging/sm/lexical-environment/for-loop.js
-staging/sm/module/duplicate-exported-names-in-single-export-var-declaration.js
 staging/sm/regress/regress-610026.js
 staging/sm/regress/regress-636364.js
 staging/sm/strict/primitive-this-getter.js

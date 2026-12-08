@@ -50,6 +50,8 @@ typedef struct {
 typedef struct {
     uint32_t object, key, present;
     bool member;
+    bool super; /* super.name or super[key]: this, its key and its base kept in place's locals. */
+    ta_tree_super_place place;
 } ta_pattern_reference;
 
 static ta_grammar_symbol ta_pattern_symbol(const ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node)
@@ -339,6 +341,13 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         if (binding == TA_RESOLVE_NONE || ta_tree_session_var(walk->lowering, binding)) return ta_pattern_undeclared_write(walk, bind);
         uint8_t kind = walk->lowering->resolved->bindings[binding].kind;
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
+        /* A name in its dead zone ([y] = [] in let y = ...): the value is computed, then the write
+         * throws a ReferenceError (9.1.1.1.5, SetMutableBinding of an uninitialized binding). */
+        if (ta_tree_dead_name(walk->lowering, &bind->name)) {
+            uint32_t thrown = ta_tree_dead_zone_throw(walk->lowering, &bind->name);
+            return thrown == 0 ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){
+                ta_ir_drop(ir, (ta_ir_drop_fields){.value = bind->value}), ta_ir_drop(ir, (ta_ir_drop_fields){.value = thrown})}, 2}});
+        }
         /* A const already initialized in this function (its local exists, as a read's does): the
          * value is computed, then the write throws (13.15.5.3, SetMutableBinding). */
         if (kind == TA_BIND_CONST && local != NULL) return ta_pattern_const_write(walk, bind->value);
@@ -409,6 +418,18 @@ static bool ta_pattern_prepare(ta_pattern_walk *walk, const tinyparse_tree_curso
     ta_tree_reference member;
     uint32_t pushed;
     if (!ta_pattern_mark(walk, target, &pushed)) return false;
+    /* [super.x] = v and for (super[k] of e): this, the key and the base, as super's reference has them
+     * (13.3.7.3 MakeSuperPropertyReference), written with this as the receiver. */
+    tinyparse_tree_cursor_storage head = *target;
+    if (ta_tree_child(walk->lowering, TA_GRAMMAR_FIELD_head, &head) && ta_pattern_symbol(walk, &head) == TA_GRAMMAR_kw_super) {
+        reference->place = (ta_tree_super_place){.read = false};
+        uint32_t setup = ta_tree_super_place_setup(walk->lowering, target, &reference->place);
+        walk->lowering->frame_count -= pushed;
+        if (setup == 0) return false;
+        ta_ir_attach(walk->ir, walk->frames[walk->depth - 1].list, setup);
+        reference->super = true;
+        return true;
+    }
     bool referenced = ta_tree_member_reference(walk->lowering, target, &member);
     walk->lowering->frame_count -= pushed;
     if (!referenced) return false;
@@ -1049,7 +1070,8 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
     if (!ta_pattern_default(walk, slot, &element)) return false;
     if (nested) return ta_pattern_push(walk, &element.target, slot);
     uint32_t value = ta_pattern_get(walk, slot, TA_DYNAMIC), statement;
-    if (reference.member) {
+    if (reference.super) statement = ta_tree_super_set(walk->lowering, &reference.place, value);
+    else if (reference.member) {
         uint32_t written[] = {ta_pattern_get(walk, reference.object, TA_DYNAMIC), ta_pattern_get(walk, reference.key, TA_DYNAMIC), value};
         statement = ta_ir_drop(ir, (ta_ir_drop_fields){.value =
             ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_WRITE, TA_DYNAMIC, (ta_ir_children){written, 3}})});
@@ -1104,7 +1126,8 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
         ta_pattern_reference reference;
         if (!ta_pattern_prepare(&walk, &element.target, &reference)) return false;
         uint32_t statement;
-        if (reference.member) {
+        if (reference.super) statement = ta_tree_super_set(lowering, &reference.place, ta_pattern_get(&walk, slot, TA_DYNAMIC));
+        else if (reference.member) {
             uint32_t written[] = {ta_pattern_get(&walk, reference.object, TA_DYNAMIC), ta_pattern_get(&walk, reference.key, TA_DYNAMIC),
                 ta_pattern_get(&walk, slot, TA_DYNAMIC)};
             statement = ta_ir_drop(ir, (ta_ir_drop_fields){.value =

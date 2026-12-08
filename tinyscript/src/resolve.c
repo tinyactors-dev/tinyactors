@@ -1407,7 +1407,8 @@ static bool ta_async_function(const ta_syntax *syntax, tinyparse_tree_cursor_sto
 /* Whether code at the cursor reserves await: an async function's parameters and body, or a class
  * static block's statements (15.7.1), arrows inherit both; any other function ends the search. An
  * arrow's body inside a static block does not: ConciseBody is ~Await, and the static block's early
- * error does not cross function boundaries (15.7.1, ContainsAwait); its parameters still do. */
+ * error does not cross function boundaries (15.7.1, ContainsAwait); its parameters still do. A class
+ * field's initializer is evaluated as a method of its own (15.7.10): await is no keyword there. */
 static bool ta_await_reserved_here(const ta_resolve_walk *walk)
 {
     const ta_syntax *syntax = walk->request->syntax;
@@ -1416,8 +1417,11 @@ static bool ta_await_reserved_here(const ta_resolve_walk *walk)
     bool arrow_body = false;
     /* A function declaration's own name is bound around it: it is checked from outside the function. */
     bool declared_name = ta_field(syntax, cursor) == TA_GRAMMAR_FIELD_name;
-    for (ta_grammar_symbol from = ta_symbol(syntax, cursor); tinyparse_tree_cursor_goto_parent(cursor);) {
+    for (ta_grammar_symbol from = ta_symbol(syntax, cursor);;) {
+        ta_grammar_field below = ta_field(syntax, cursor);
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) break;
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_field_definition && below == TA_GRAMMAR_FIELD_value) return false;
         arrow_body = arrow_body || (symbol == TA_GRAMMAR_arrow_function && from == TA_GRAMMAR_arrow_body);
         from = symbol;
         if (declared_name && symbol == TA_GRAMMAR_function_declaration) { declared_name = false; continue; }
@@ -1518,10 +1522,18 @@ static bool ta_misplaced_await(ta_resolve_walk *walk, const ta_node_view *view)
     const ta_syntax *syntax = walk->request->syntax;
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    for (ta_grammar_symbol from = view->symbol; tinyparse_tree_cursor_goto_parent(cursor);) {
+    for (ta_grammar_symbol from = view->symbol;;) {
+        ta_grammar_field field = ta_field(syntax, cursor);
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) break;
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor), below = from;
         from = symbol;
-        if (symbol == TA_GRAMMAR_field_definition) return false;
+        /* A field's initializer is no await context (15.7.1: an early error); its computed key is its class's. */
+        if (symbol == TA_GRAMMAR_field_definition && field == TA_GRAMMAR_FIELD_value) {
+            ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+                "await in a class field's initializer", walk->request->source, view->start, {0}});
+            return true;
+        }
+        if (symbol == TA_GRAMMAR_field_definition) continue;
         if (symbol == TA_GRAMMAR_method_definition && below == TA_GRAMMAR_method_head) continue;
         bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
@@ -1584,6 +1596,26 @@ static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *v
     return await && ta_misplaced_await(walk, view);
 }
 
+/* An expression statement that begins with { (14.5: ExpressionStatement's lookahead excludes it). The
+ * grammar tries a block first and reads { a(){} } as an object literal when the block fails. */
+static bool ta_brace_statement(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE || view->symbol != TA_GRAMMAR_expression_statement) return false;
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    for (bool more = tinyparse_tree_cursor_goto_first_child(cursor); more;) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (ta_trivia(symbol)) more = tinyparse_tree_cursor_goto_next_sibling(cursor);
+        else if (symbol == TA_GRAMMAR_TOKEN_LEFT_BRACE) {
+            ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+                "an expression statement cannot begin with {", walk->request->source, view->start, {0}});
+            return true;
+        } else more = tinyparse_tree_cursor_goto_first_child(cursor);
+    }
+    return false;
+}
+
 /* A let, const or using declaration, a class or a function where a statement stands alone: the body
  * of a loop, a label or a with, an if's consequence or an else's alternative. */
 static bool ta_lone_declaration(const ta_node_view *view)
@@ -1605,6 +1637,7 @@ static bool ta_enter(ta_resolve_walk *walk)
     if (ta_misplaced_private(walk, &view)) return false;
     if (ta_super_property(walk, &view)) return false;
     if (ta_rest_comma(walk, &view)) return false;
+    if (ta_brace_statement(walk, &view)) return false;
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (ta_identifier_node(view.symbol)) {
@@ -1884,8 +1917,7 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
     return TA_RESOLVE_NONE;
 }
 
-/* The last function to start at or before offset (the table is in document order), or TA_RESOLVE_NONE. */
-static uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset)
+uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset)
 {
     uint32_t low = 0, high = resolved->function_count;
     while (low < high) {
