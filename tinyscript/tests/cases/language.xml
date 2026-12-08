@@ -417,6 +417,22 @@ console.log(h());
     </file>
     <command args="run --script script-identity.js"><stdout>7</stdout></command>
   </case>
+  <case id="for-await-early-errors">
+    <description>for await is a SyntaxError outside an async function's body, an async arrow's or a module's top level (a Script, eval code, a function that is not async, a class static block), and with any head but for-of; eval throws it as a catchable SyntaxError. The expected text is Node 26's, in strict mode.</description>
+    <file name="lines.js"><![CDATA[const AsyncFunction = (async function () {}).constructor;
+const parse = (source) => { try { eval(source); return "ok"; } catch (error) { return error.constructor.name; } };
+const body = (source) => { try { AsyncFunction(source); return "ok"; } catch (error) { return error.constructor.name; } };
+console.log(parse("for await (const line of []) {}"), parse("function total() { for await (const line of []) {} }"), parse("class Cart { static { for await (const line of []) {} } }"));
+console.log(parse("async function total() { function inner() { for await (const line of []) {} } }"), parse("async function total() { for await await (const line of []) {} }"));
+console.log(parse("async function total() { for await (const line in {}) {} }"), parse("async function total() { for await (;;) {} }"));
+console.log(parse("async function total() { for await (const line of []) {} }"), parse("(async () => { for await (const line of []) {} })"), body("for await (const line of []) {}"));
+]]></file>
+    <command args="run --script lines.js"><stdout>SyntaxError SyntaxError SyntaxError
+SyntaxError SyntaxError
+SyntaxError SyntaxError
+ok ok ok
+</stdout></command>
+  </case>
   <case id="nested-await-in-default">
     <description>An async arrow nested in a parameter's default awaits in its own body.</description>
     <file name="nested-await.js">(async function (charge = async () =&gt; await 1) {}); console.log("ok");</file>

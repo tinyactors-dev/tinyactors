@@ -1608,6 +1608,40 @@ static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *v
     return await && ta_misplaced_await(walk, view);
 }
 
+/* for await (14.7.5): only of a for-of head, and only in an async function's body, an async arrow's,
+ * or a module's top level (ForInOfStatement's [+Await] parameter); in a Script, eval code, a function
+ * that is not async or a class static block, an early error. A misplaced await expression's check
+ * decides inside functions. */
+static bool ta_misplaced_for_await(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE || view->symbol != TA_GRAMMAR_kw_await || view->parent != TA_GRAMMAR_for_statement) return false;
+    tinyparse_tree_cursor_storage head = walk->storage;
+    while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&head) &&
+           ta_symbol(walk->request->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_for_in_of &&
+           ta_symbol(walk->request->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_for_classic) {}
+    tinyparse_tree_cursor_storage operator = head;
+    bool of = ta_symbol(walk->request->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_for_in_of &&
+        ta_goto_field(walk->request->syntax, (tinyparse_tree_cursor *)&operator, TA_GRAMMAR_FIELD_operator) &&
+        ta_symbol(walk->request->syntax, (tinyparse_tree_cursor *)&operator) == TA_GRAMMAR_kw_of;
+    if (!of) {
+        ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+            "for await takes only an of head", walk->request->source, view->start, {0}});
+        return true;
+    }
+    if (ta_misplaced_await(walk, view)) return true;
+    if (walk->module) return false;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    while (tinyparse_tree_cursor_goto_parent(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(walk->request->syntax, cursor);
+        if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
+            symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function) return false;
+    }
+    ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+        "for await outside an async function", walk->request->source, view->start, {0}});
+    return true;
+}
+
 /* An expression statement that begins with { (14.5: ExpressionStatement's lookahead excludes it). The
  * grammar tries a block first and reads { a(){} } as an object literal when the block fails. */
 static bool ta_brace_statement(ta_resolve_walk *walk, const ta_node_view *view)
@@ -1646,6 +1680,7 @@ static bool ta_enter(ta_resolve_walk *walk)
     ta_node_view view = ta_view(walk);
     if (ta_module_await(walk, &view)) return false;
     if (ta_parameter_suspension(walk, &view)) return false;
+    if (ta_misplaced_for_await(walk, &view)) return false;
     if (ta_misplaced_private(walk, &view)) return false;
     if (ta_super_property(walk, &view)) return false;
     if (ta_rest_comma(walk, &view)) return false;
