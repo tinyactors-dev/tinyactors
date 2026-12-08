@@ -1245,14 +1245,12 @@ module Tinyscript
       [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file]
     end
 
-    # Competitor logos (research/logos/), served at /assets/logos/, and the
-    # installer script served at /install.sh (preferring tinyscript/install.sh
-    # once it lands on main).
+    # Competitor logos (research/logos/), served at /assets/logos/, and
+    # tinyscript/install.sh served at /install.sh.
     def extra_assets(assets)
       logos = root.join('research/logos')
       FileUtils.cp_r(logos, assets.join('logos')) if logos.directory?
       install_script = Kit::REPO.join('tinyscript/install.sh')
-      install_script = root.join('install.sh') unless install_script.file?
       FileUtils.cp(install_script, out.join('install.sh')) if install_script.file?
     end
 
