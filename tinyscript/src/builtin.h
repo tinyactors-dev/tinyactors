@@ -1067,6 +1067,18 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
 /* IsConstructor(callee) (7.2.4), through bound functions and proxies. */
 bool ta_constructs(ta_tinyscript_executor *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target);
+/* A base constructor's this when new_target is a Proxy whose get trap reads its prototype and no
+ * journal can log the read: proxyReceiver in bytecode, its result the receiver (builtins.c). */
+bool ta_proxy_receiver_start(ta_tinyscript_executor *state, ta_binary64 new_target);
+/* A dynamic function's prototype when its new target is such a Proxy: proxyDynamicPrototype in
+ * bytecode sets made's prototype to new_target's, or fallback when that is no object, and
+ * answers made in return_mode (builtins.c). */
+typedef struct {
+    ta_binary64 made, new_target, fallback;
+    bool truth_result;
+    uint8_t return_mode;
+} ta_dynamic_prototype;
+bool ta_dynamic_prototype_start(ta_tinyscript_executor *state, const ta_dynamic_prototype *request);
 /* GetPrototypeFromConstructor's Get: new_target's prototype property, undefined when it has none. */
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype);
 /* GetPrototypeFromConstructor (10.1.14): new_target's prototype when it is an object, else the
@@ -1118,6 +1130,9 @@ bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item);
 typedef struct { ta_binary64 value; bool more; } ta_list_step;
 bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_binary64 *iterator);
 bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator, ta_list_step *step);
+/* Whether value is an iterator of the engine's whose steps call guest code (a RegExp String Iterator
+ * over a program's exec), which a native's walk leaves to bytecode. */
+bool ta_native_iterator_guest(ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call);
 
 /* builtin-string.c */
@@ -1997,6 +2012,11 @@ bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *cal
 bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call);
 /* The next step of a RegExp String Iterator: sets its current and done, as ta_iterator_advance. */
 bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator);
+/* Whether a RegExp String Iterator's next step calls its matcher's exec of the program's (which
+ * ta_regexp_string_next declines with no error): a step runs rxIteratorStep in bytecode instead. */
+bool ta_regexp_string_guest(ta_tinyscript_executor *state, const ta_iterator *iterator);
+/* That step, rxIteratorStep: the match, or the done marker, as ta_array_step_start's value answer. */
+bool ta_regexp_step_start(ta_tinyscript_executor *state, ta_binary64 iterator);
 /* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */
 bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
 /* The flag accessors of RegExp.prototype in the order the flags getter reads them (22.2.6.4), with

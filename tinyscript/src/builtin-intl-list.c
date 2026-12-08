@@ -167,7 +167,8 @@ static bool ta_lf_format(ta_tinyscript_executor *state, const uint64_t *slots, c
 
 bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 iterable)
 {
-    return ta_intl_slots(state, receiver, TA_INTL_KIND_LISTFORMAT) != NULL && ta_tag_kind(iterable.bits) == TA_RECORD;
+    return ta_intl_slots(state, receiver, TA_INTL_KIND_LISTFORMAT) != NULL &&
+        (ta_tag_kind(iterable.bits) == TA_RECORD || ta_native_iterator_guest(state, iterable));
 }
 
 bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result)

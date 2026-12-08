@@ -369,5 +369,25 @@ export function main() {
   // Reflect.has of an object whose chain holds a proxy asks that proxy's has trap for keys it lacks.
   const catalog = Object.create(new Proxy({}, {has(t, k) { return k === "sku"; }}));
   if (!Reflect.has(catalog, "sku") || Reflect.has(catalog, "price")) return 79;
+  // Constructing through a proxy whose get trap answers the prototype: a base class, a native
+  // constructor, a collection from an iterable and a dynamic function all take the trap's prototype.
+  function Invoice() { this.total = 5; }
+  function Draft() {}
+  const read = [];
+  const billing = new Proxy(Invoice, {get(t, k, r) { read.push(String(k)); return k === "prototype" ? Draft.prototype : Reflect.get(t, k, r); }});
+  const issued = new billing();
+  if (issued.total !== 5 || Object.getPrototypeOf(issued) !== Draft.prototype || read.join() !== "prototype") return 80;
+  if (Object.getPrototypeOf(Reflect.construct(Object, [], billing)) !== Draft.prototype ||
+      Object.getPrototypeOf(Reflect.construct(Array, [], billing)) !== Draft.prototype) return 81;
+  const shipments = Reflect.construct(Map, [[["sku", 2]]], new Proxy(Map, {get(t, k, r) { return Reflect.get(t, k, r); }}));
+  if (shipments.get("sku") !== 2 || !(shipments instanceof Map)) return 82;
+  const dynamicRule = Reflect.construct(Function, ["return 3"], billing);
+  if (dynamicRule() !== 3 || Object.getPrototypeOf(dynamicRule) !== Draft.prototype) return 83;
+  const untyped = new Proxy(function () {}, {get(t, k, r) { return k === "prototype" ? 1 : Reflect.get(t, k, r); }});
+  if (Object.getPrototypeOf(Reflect.construct(Function, [], untyped)) !== Function.prototype) return 84;
+  // Error.prototype.toString and Object.fromEntries read a proxy by its traps.
+  const failure = new Proxy({name: "PaymentError", message: "declined"}, {});
+  if (Error.prototype.toString.call(failure) !== "PaymentError: declined") return 85;
+  if (Object.fromEntries(new Proxy([["sku", 4]], {})).sku !== 4) return 86;
   return 0;
 }

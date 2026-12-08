@@ -37,5 +37,17 @@ export function main() {
   order = "";
   if (Number(number("a", "7")) !== 7 || order !== "a") return 14;
   if (Math.max(1, 5, 3) !== 5 || Math.min() !== Infinity || Math.hypot() !== 0) return 13;
+  // The other Math functions, atob and btoa replay a guest conversion, each argument once, in order.
+  order = "";
+  if (Math.floor(number("a", 2.5)) !== 2 || Math.pow(number("b", 2), number("c", 3)) !== 8 ||
+      Math.atan2(number("d", 0), number("e", 1)) !== 0 || Math.imul(number("f", 3), 4) !== 12 || order !== "abcdef") return 15;
+  try {
+    Math.pow(number("g", 2), { valueOf() { throw new Refused(); } });
+    return 16;
+  } catch (error) {
+    if (!(error instanceof Refused) || order !== "abcdefg") return 17;
+  }
+  const encoded = { toString() { order += "h"; return "aGk="; } };
+  if (atob(encoded) !== "hi" || btoa({ toString() { return "hi"; } }) !== "aGk=" || order !== "abcdefgh") return 18;
   return 0;
 }

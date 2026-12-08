@@ -355,8 +355,18 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
          * prototype, or the constructor's in the new target's realm. */
         value = ta_pack_value(TA_FUNCTION, value.number);
         uint32_t native = (uint32_t)(frame->locals[1].bits - TA_LINKED_BOX_CONSTRUCTED);
-        ta_binary64 prototype;
-        if (!ta_prototype_from_constructor(state, &(ta_prototype_source){state->hot.values[--base], native}, &prototype) ||
+        ta_binary64 new_target = state->hot.values[--base], prototype;
+        bool untrapped = true;
+        if (ta_proxy_object(state, new_target) && !ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
+        if (!untrapped) { /* Its get trap runs in bytecode (builtins/proxy.ts). */
+            uint32_t caller;
+            if (!ta_enter_function_realm(state, new_target, &caller)) return false;
+            bool read = ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, native), &prototype);
+            if (!ta_leave_function_realm(state, caller) || !read) return false;
+            state->hot.value_count = base;
+            return ta_dynamic_prototype_start(state, &(ta_dynamic_prototype){value, new_target, prototype, truth_result, mode});
+        }
+        if (!ta_prototype_from_constructor(state, &(ta_prototype_source){new_target, native}, &prototype) ||
             !ta_change_parent(state, value, prototype)) return false;
     }
     state->hot.value_count = base;

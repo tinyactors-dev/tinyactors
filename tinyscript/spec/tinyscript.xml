@@ -1281,20 +1281,20 @@
     <entry id="67" name="STATIC_NUMBER_ISINTEGER" proxy="keep"/>
     <entry id="68" name="STATIC_NUMBER_ISSAFEINTEGER" proxy="keep"/>
     <entry id="69" name="STATIC_MATH_RANDOM"/>
-    <entry id="70" name="STATIC_MATH_ABS"/>
-    <entry id="71" name="STATIC_MATH_CEIL"/>
-    <entry id="72" name="STATIC_MATH_FLOOR"/>
-    <entry id="73" name="STATIC_MATH_FROUND"/>
+    <entry id="70" name="STATIC_MATH_ABS" restartable="true"/>
+    <entry id="71" name="STATIC_MATH_CEIL" restartable="true"/>
+    <entry id="72" name="STATIC_MATH_FLOOR" restartable="true"/>
+    <entry id="73" name="STATIC_MATH_FROUND" restartable="true"/>
     <entry id="74" name="STATIC_MATH_MAX"/>
     <entry id="75" name="STATIC_MATH_MIN"/>
-    <entry id="76" name="STATIC_MATH_SQRT"/>
-    <entry id="77" name="STATIC_MATH_TRUNC"/>
-    <entry id="78" name="STATIC_MATH_CLZ32"/>
-    <entry id="79" name="STATIC_MATH_POW"/>
-    <entry id="80" name="STATIC_MATH_IMUL"/>
-    <entry id="81" name="STATIC_MATH_ROUND"/>
-    <entry id="82" name="STATIC_MATH_SIGN"/>
-    <entry id="83" name="STATIC_MATH_F16ROUND"/>
+    <entry id="76" name="STATIC_MATH_SQRT" restartable="true"/>
+    <entry id="77" name="STATIC_MATH_TRUNC" restartable="true"/>
+    <entry id="78" name="STATIC_MATH_CLZ32" restartable="true"/>
+    <entry id="79" name="STATIC_MATH_POW" restartable="true"/>
+    <entry id="80" name="STATIC_MATH_IMUL" restartable="true"/>
+    <entry id="81" name="STATIC_MATH_ROUND" restartable="true"/>
+    <entry id="82" name="STATIC_MATH_SIGN" restartable="true"/>
+    <entry id="83" name="STATIC_MATH_F16ROUND" restartable="true"/>
     <entry id="84" name="STATIC_OBJECT_IS" proxy="keep"/>
     <entry id="85" name="STATIC_OBJECT_HASOWN" restartable="true" proxy="own"/>
     <entry id="86" name="STATIC_STRING_FROMCHARCODE"/>
@@ -1456,7 +1456,7 @@
     <entry id="368" name="REGEXPSTRING_ITERATOR_NEXT"/>
     <entry id="369" name="GLOBAL_REGEXP" restartable="true"/>
     <entry id="370" name="GET_REGEXP_SPECIES"/>
-    <entry id="385" name="GLOBAL_URL"/><entry id="386" name="GLOBAL_URLSEARCHPARAMS"/><entry id="387" name="PROTO_URL_TOSTRING"/><entry id="388" name="PROTO_URL_TOJSON"/><entry id="389" name="GET_URL_HREF"/><entry id="390" name="SET_URL_HREF"/><entry id="391" name="GET_URL_ORIGIN"/><entry id="392" name="GET_URL_PROTOCOL"/><entry id="393" name="SET_URL_PROTOCOL"/><entry id="394" name="GET_URL_USERNAME"/><entry id="395" name="SET_URL_USERNAME"/><entry id="396" name="GET_URL_PASSWORD"/><entry id="397" name="SET_URL_PASSWORD"/><entry id="398" name="GET_URL_HOST"/><entry id="399" name="SET_URL_HOST"/><entry id="400" name="GET_URL_HOSTNAME"/><entry id="401" name="SET_URL_HOSTNAME"/><entry id="402" name="GET_URL_PORT"/><entry id="403" name="SET_URL_PORT"/><entry id="404" name="GET_URL_PATHNAME"/><entry id="405" name="SET_URL_PATHNAME"/><entry id="406" name="GET_URL_SEARCH"/><entry id="407" name="SET_URL_SEARCH"/><entry id="408" name="GET_URL_SEARCHPARAMS"/><entry id="409" name="GET_URL_HASH"/><entry id="410" name="SET_URL_HASH"/><entry id="411" name="PROTO_URLSEARCHPARAMS_APPEND"/><entry id="412" name="PROTO_URLSEARCHPARAMS_DELETE"/><entry id="413" name="PROTO_URLSEARCHPARAMS_GET"/><entry id="414" name="PROTO_URLSEARCHPARAMS_GETALL"/><entry id="415" name="PROTO_URLSEARCHPARAMS_HAS"/><entry id="416" name="PROTO_URLSEARCHPARAMS_SET"/><entry id="417" name="PROTO_URLSEARCHPARAMS_SORT"/><entry id="418" name="PROTO_URLSEARCHPARAMS_TOSTRING"/><entry id="419" name="PROTO_URLSEARCHPARAMS_FOREACH"/><entry id="420" name="PROTO_URLSEARCHPARAMS_ENTRIES"/><entry id="421" name="PROTO_URLSEARCHPARAMS_KEYS"/><entry id="422" name="PROTO_URLSEARCHPARAMS_VALUES"/><entry id="423" name="GET_URLSEARCHPARAMS_SIZE"/><entry id="424" name="STATIC_URL_PARSE"/><entry id="425" name="STATIC_URL_CANPARSE"/><entry id="426" name="GLOBAL_STRUCTUREDCLONE"/><entry id="427" name="GLOBAL_HEADERS"/><entry id="428" name="PROTO_HEADERS_APPEND"/><entry id="429" name="PROTO_HEADERS_DELETE"/><entry id="430" name="PROTO_HEADERS_GET"/><entry id="431" name="PROTO_HEADERS_GETSETCOOKIE"/><entry id="432" name="PROTO_HEADERS_HAS"/><entry id="433" name="PROTO_HEADERS_SET"/><entry id="434" name="PROTO_HEADERS_FOREACH"/><entry id="435" name="PROTO_HEADERS_ENTRIES"/><entry id="436" name="PROTO_HEADERS_KEYS"/><entry id="437" name="PROTO_HEADERS_VALUES"/><entry id="438" name="GLOBAL_ABORTCONTROLLER"/><entry id="439" name="GLOBAL_ABORTSIGNAL"/><entry id="440" name="GET_ABORTCONTROLLER_SIGNAL"/><entry id="441" name="PROTO_ABORTCONTROLLER_ABORT"/><entry id="442" name="GET_ABORTSIGNAL_ABORTED"/><entry id="443" name="GET_ABORTSIGNAL_REASON"/><entry id="444" name="PROTO_ABORTSIGNAL_THROWIFABORTED"/><entry id="445" name="GET_ABORTSIGNAL_ABORT_EVENT"/><entry id="446" name="SET_ABORTSIGNAL_ABORT_EVENT"/><entry id="447" name="STATIC_ABORTSIGNAL_ABORT"/><entry id="448" name="STATIC_ABORTSIGNAL_TIMEOUT"/><entry id="449" name="STATIC_ABORTSIGNAL_ANY"/><entry id="450" name="HEADERS_ITERATOR_NEXT"/><entry id="451" name="HEADERS_ITERATOR_PROTOTYPE"/><entry id="452" name="URLSEARCHPARAMS_ITERATOR_NEXT"/><entry id="453" name="URLSEARCHPARAMS_ITERATOR_PROTOTYPE"/><entry id="454" name="GLOBAL_REQUEST"/><entry id="455" name="GET_REQUEST_METHOD"/><entry id="456" name="GET_REQUEST_URL"/><entry id="457" name="GET_REQUEST_HEADERS"/><entry id="458" name="GET_REQUEST_DESTINATION"/><entry id="459" name="GET_REQUEST_REFERRER"/><entry id="460" name="GET_REQUEST_REFERRERPOLICY"/><entry id="461" name="GET_REQUEST_MODE"/><entry id="462" name="GET_REQUEST_CREDENTIALS"/><entry id="463" name="GET_REQUEST_CACHE"/><entry id="464" name="GET_REQUEST_REDIRECT"/><entry id="465" name="GET_REQUEST_INTEGRITY"/><entry id="466" name="GET_REQUEST_KEEPALIVE"/><entry id="467" name="GET_REQUEST_ISRELOADNAVIGATION"/><entry id="468" name="GET_REQUEST_ISHISTORYNAVIGATION"/><entry id="469" name="GET_REQUEST_SIGNAL"/><entry id="470" name="GET_REQUEST_DUPLEX"/><entry id="471" name="GET_REQUEST_BODY"/><entry id="472" name="GET_REQUEST_BODYUSED"/><entry id="473" name="PROTO_REQUEST_CLONE"/><entry id="474" name="PROTO_REQUEST_ARRAYBUFFER"/><entry id="475" name="PROTO_REQUEST_BLOB"/><entry id="476" name="PROTO_REQUEST_BYTES"/><entry id="477" name="PROTO_REQUEST_FORMDATA"/><entry id="478" name="PROTO_REQUEST_JSON"/><entry id="479" name="PROTO_REQUEST_TEXT"/><entry id="480" name="GLOBAL_RESPONSE"/><entry id="481" name="STATIC_RESPONSE_ERROR"/><entry id="482" name="STATIC_RESPONSE_REDIRECT"/><entry id="483" name="STATIC_RESPONSE_JSON"/><entry id="484" name="GET_RESPONSE_TYPE"/><entry id="485" name="GET_RESPONSE_URL"/><entry id="486" name="GET_RESPONSE_REDIRECTED"/><entry id="487" name="GET_RESPONSE_STATUS"/><entry id="488" name="GET_RESPONSE_OK"/><entry id="489" name="GET_RESPONSE_STATUSTEXT"/><entry id="490" name="GET_RESPONSE_HEADERS"/><entry id="491" name="GET_RESPONSE_BODY"/><entry id="492" name="GET_RESPONSE_BODYUSED"/><entry id="493" name="PROTO_RESPONSE_CLONE"/><entry id="494" name="PROTO_RESPONSE_ARRAYBUFFER"/><entry id="495" name="PROTO_RESPONSE_BLOB"/><entry id="496" name="PROTO_RESPONSE_BYTES"/><entry id="497" name="PROTO_RESPONSE_FORMDATA"/><entry id="498" name="PROTO_RESPONSE_JSON"/><entry id="499" name="PROTO_RESPONSE_TEXT"/><entry id="513" name="GLOBAL_MAP"/>
+    <entry id="385" name="GLOBAL_URL" restartable="true"/><entry id="386" name="GLOBAL_URLSEARCHPARAMS"/><entry id="387" name="PROTO_URL_TOSTRING"/><entry id="388" name="PROTO_URL_TOJSON"/><entry id="389" name="GET_URL_HREF"/><entry id="390" name="SET_URL_HREF"/><entry id="391" name="GET_URL_ORIGIN"/><entry id="392" name="GET_URL_PROTOCOL"/><entry id="393" name="SET_URL_PROTOCOL"/><entry id="394" name="GET_URL_USERNAME"/><entry id="395" name="SET_URL_USERNAME"/><entry id="396" name="GET_URL_PASSWORD"/><entry id="397" name="SET_URL_PASSWORD"/><entry id="398" name="GET_URL_HOST"/><entry id="399" name="SET_URL_HOST"/><entry id="400" name="GET_URL_HOSTNAME"/><entry id="401" name="SET_URL_HOSTNAME"/><entry id="402" name="GET_URL_PORT"/><entry id="403" name="SET_URL_PORT"/><entry id="404" name="GET_URL_PATHNAME"/><entry id="405" name="SET_URL_PATHNAME"/><entry id="406" name="GET_URL_SEARCH"/><entry id="407" name="SET_URL_SEARCH"/><entry id="408" name="GET_URL_SEARCHPARAMS"/><entry id="409" name="GET_URL_HASH"/><entry id="410" name="SET_URL_HASH"/><entry id="411" name="PROTO_URLSEARCHPARAMS_APPEND"/><entry id="412" name="PROTO_URLSEARCHPARAMS_DELETE"/><entry id="413" name="PROTO_URLSEARCHPARAMS_GET"/><entry id="414" name="PROTO_URLSEARCHPARAMS_GETALL"/><entry id="415" name="PROTO_URLSEARCHPARAMS_HAS"/><entry id="416" name="PROTO_URLSEARCHPARAMS_SET"/><entry id="417" name="PROTO_URLSEARCHPARAMS_SORT"/><entry id="418" name="PROTO_URLSEARCHPARAMS_TOSTRING"/><entry id="419" name="PROTO_URLSEARCHPARAMS_FOREACH"/><entry id="420" name="PROTO_URLSEARCHPARAMS_ENTRIES"/><entry id="421" name="PROTO_URLSEARCHPARAMS_KEYS"/><entry id="422" name="PROTO_URLSEARCHPARAMS_VALUES"/><entry id="423" name="GET_URLSEARCHPARAMS_SIZE"/><entry id="424" name="STATIC_URL_PARSE"/><entry id="425" name="STATIC_URL_CANPARSE"/><entry id="426" name="GLOBAL_STRUCTUREDCLONE"/><entry id="427" name="GLOBAL_HEADERS"/><entry id="428" name="PROTO_HEADERS_APPEND"/><entry id="429" name="PROTO_HEADERS_DELETE"/><entry id="430" name="PROTO_HEADERS_GET"/><entry id="431" name="PROTO_HEADERS_GETSETCOOKIE"/><entry id="432" name="PROTO_HEADERS_HAS"/><entry id="433" name="PROTO_HEADERS_SET"/><entry id="434" name="PROTO_HEADERS_FOREACH"/><entry id="435" name="PROTO_HEADERS_ENTRIES"/><entry id="436" name="PROTO_HEADERS_KEYS"/><entry id="437" name="PROTO_HEADERS_VALUES"/><entry id="438" name="GLOBAL_ABORTCONTROLLER"/><entry id="439" name="GLOBAL_ABORTSIGNAL"/><entry id="440" name="GET_ABORTCONTROLLER_SIGNAL"/><entry id="441" name="PROTO_ABORTCONTROLLER_ABORT"/><entry id="442" name="GET_ABORTSIGNAL_ABORTED"/><entry id="443" name="GET_ABORTSIGNAL_REASON"/><entry id="444" name="PROTO_ABORTSIGNAL_THROWIFABORTED"/><entry id="445" name="GET_ABORTSIGNAL_ABORT_EVENT"/><entry id="446" name="SET_ABORTSIGNAL_ABORT_EVENT"/><entry id="447" name="STATIC_ABORTSIGNAL_ABORT"/><entry id="448" name="STATIC_ABORTSIGNAL_TIMEOUT"/><entry id="449" name="STATIC_ABORTSIGNAL_ANY"/><entry id="450" name="HEADERS_ITERATOR_NEXT"/><entry id="451" name="HEADERS_ITERATOR_PROTOTYPE"/><entry id="452" name="URLSEARCHPARAMS_ITERATOR_NEXT"/><entry id="453" name="URLSEARCHPARAMS_ITERATOR_PROTOTYPE"/><entry id="454" name="GLOBAL_REQUEST"/><entry id="455" name="GET_REQUEST_METHOD"/><entry id="456" name="GET_REQUEST_URL"/><entry id="457" name="GET_REQUEST_HEADERS"/><entry id="458" name="GET_REQUEST_DESTINATION"/><entry id="459" name="GET_REQUEST_REFERRER"/><entry id="460" name="GET_REQUEST_REFERRERPOLICY"/><entry id="461" name="GET_REQUEST_MODE"/><entry id="462" name="GET_REQUEST_CREDENTIALS"/><entry id="463" name="GET_REQUEST_CACHE"/><entry id="464" name="GET_REQUEST_REDIRECT"/><entry id="465" name="GET_REQUEST_INTEGRITY"/><entry id="466" name="GET_REQUEST_KEEPALIVE"/><entry id="467" name="GET_REQUEST_ISRELOADNAVIGATION"/><entry id="468" name="GET_REQUEST_ISHISTORYNAVIGATION"/><entry id="469" name="GET_REQUEST_SIGNAL"/><entry id="470" name="GET_REQUEST_DUPLEX"/><entry id="471" name="GET_REQUEST_BODY"/><entry id="472" name="GET_REQUEST_BODYUSED"/><entry id="473" name="PROTO_REQUEST_CLONE"/><entry id="474" name="PROTO_REQUEST_ARRAYBUFFER"/><entry id="475" name="PROTO_REQUEST_BLOB"/><entry id="476" name="PROTO_REQUEST_BYTES"/><entry id="477" name="PROTO_REQUEST_FORMDATA"/><entry id="478" name="PROTO_REQUEST_JSON"/><entry id="479" name="PROTO_REQUEST_TEXT"/><entry id="480" name="GLOBAL_RESPONSE"/><entry id="481" name="STATIC_RESPONSE_ERROR"/><entry id="482" name="STATIC_RESPONSE_REDIRECT"/><entry id="483" name="STATIC_RESPONSE_JSON"/><entry id="484" name="GET_RESPONSE_TYPE"/><entry id="485" name="GET_RESPONSE_URL"/><entry id="486" name="GET_RESPONSE_REDIRECTED"/><entry id="487" name="GET_RESPONSE_STATUS"/><entry id="488" name="GET_RESPONSE_OK"/><entry id="489" name="GET_RESPONSE_STATUSTEXT"/><entry id="490" name="GET_RESPONSE_HEADERS"/><entry id="491" name="GET_RESPONSE_BODY"/><entry id="492" name="GET_RESPONSE_BODYUSED"/><entry id="493" name="PROTO_RESPONSE_CLONE"/><entry id="494" name="PROTO_RESPONSE_ARRAYBUFFER"/><entry id="495" name="PROTO_RESPONSE_BLOB"/><entry id="496" name="PROTO_RESPONSE_BYTES"/><entry id="497" name="PROTO_RESPONSE_FORMDATA"/><entry id="498" name="PROTO_RESPONSE_JSON"/><entry id="499" name="PROTO_RESPONSE_TEXT"/><entry id="513" name="GLOBAL_MAP"/>
     <entry id="514" name="GLOBAL_SET"/>
     <entry id="515" name="GLOBAL_WEAKMAP"/>
     <entry id="516" name="GLOBAL_WEAKSET"/>
@@ -1503,28 +1503,28 @@
     <entry id="685" name="GET_SET_SIZE"/>
     <entry id="686" name="GET_MAP_SPECIES"/>
     <entry id="687" name="GET_SET_SPECIES"/>
-    <entry id="688" name="STATIC_MATH_ACOS"/>
-    <entry id="689" name="STATIC_MATH_ACOSH"/>
-    <entry id="690" name="STATIC_MATH_ASIN"/>
-    <entry id="691" name="STATIC_MATH_ASINH"/>
-    <entry id="692" name="STATIC_MATH_ATAN"/>
-    <entry id="693" name="STATIC_MATH_ATAN2"/>
-    <entry id="694" name="STATIC_MATH_ATANH"/>
-    <entry id="695" name="STATIC_MATH_CBRT"/>
-    <entry id="696" name="STATIC_MATH_COS"/>
-    <entry id="697" name="STATIC_MATH_COSH"/>
-    <entry id="698" name="STATIC_MATH_EXP"/>
-    <entry id="699" name="STATIC_MATH_EXPM1"/>
+    <entry id="688" name="STATIC_MATH_ACOS" restartable="true"/>
+    <entry id="689" name="STATIC_MATH_ACOSH" restartable="true"/>
+    <entry id="690" name="STATIC_MATH_ASIN" restartable="true"/>
+    <entry id="691" name="STATIC_MATH_ASINH" restartable="true"/>
+    <entry id="692" name="STATIC_MATH_ATAN" restartable="true"/>
+    <entry id="693" name="STATIC_MATH_ATAN2" restartable="true"/>
+    <entry id="694" name="STATIC_MATH_ATANH" restartable="true"/>
+    <entry id="695" name="STATIC_MATH_CBRT" restartable="true"/>
+    <entry id="696" name="STATIC_MATH_COS" restartable="true"/>
+    <entry id="697" name="STATIC_MATH_COSH" restartable="true"/>
+    <entry id="698" name="STATIC_MATH_EXP" restartable="true"/>
+    <entry id="699" name="STATIC_MATH_EXPM1" restartable="true"/>
     <entry id="700" name="STATIC_MATH_HYPOT"/>
-    <entry id="701" name="STATIC_MATH_LOG"/>
-    <entry id="702" name="STATIC_MATH_LOG10"/>
-    <entry id="703" name="STATIC_MATH_LOG1P"/>
-    <entry id="704" name="STATIC_MATH_LOG2"/>
-    <entry id="705" name="STATIC_MATH_SIN"/>
-    <entry id="706" name="STATIC_MATH_SINH"/>
+    <entry id="701" name="STATIC_MATH_LOG" restartable="true"/>
+    <entry id="702" name="STATIC_MATH_LOG10" restartable="true"/>
+    <entry id="703" name="STATIC_MATH_LOG1P" restartable="true"/>
+    <entry id="704" name="STATIC_MATH_LOG2" restartable="true"/>
+    <entry id="705" name="STATIC_MATH_SIN" restartable="true"/>
+    <entry id="706" name="STATIC_MATH_SINH" restartable="true"/>
     <entry id="707" name="STATIC_MATH_SUMPRECISE"/>
-    <entry id="708" name="STATIC_MATH_TAN"/>
-    <entry id="709" name="STATIC_MATH_TANH"/>
+    <entry id="708" name="STATIC_MATH_TAN" restartable="true"/>
+    <entry id="709" name="STATIC_MATH_TANH" restartable="true"/>
     <entry id="710" name="PROTO_NUMBER_TOLOCALESTRING"/>
     <entry id="711" name="STATIC_DATE_UTC" restartable="true"/>
     <entry id="712" name="STATIC_DATE_PARSE"/>
@@ -1601,15 +1601,15 @@
     <entry id="825" name="GET_TYPEDARRAY_BYTELENGTH"/>
     <entry id="826" name="GET_TYPEDARRAY_BYTEOFFSET"/>
     <entry id="827" name="GET_TYPEDARRAY_LENGTH"/>
-    <entry id="828" name="GLOBAL_ATOB"/>
-    <entry id="829" name="GLOBAL_BTOA"/>
+    <entry id="828" name="GLOBAL_ATOB" restartable="true"/>
+    <entry id="829" name="GLOBAL_BTOA" restartable="true"/>
     <entry id="830" name="GLOBAL_DOMEXCEPTION"/>
     <entry id="831" name="GET_DOMEXCEPTION_NAME"/>
     <entry id="832" name="GET_DOMEXCEPTION_MESSAGE"/>
     <entry id="833" name="GET_DOMEXCEPTION_CODE"/>
     <entry id="834" name="GLOBAL_TEXTENCODER"/>
     <entry id="835" name="GLOBAL_TEXTDECODER"/>
-    <entry id="836" name="PROTO_TEXTENCODER_ENCODE"/>
+    <entry id="836" name="PROTO_TEXTENCODER_ENCODE" restartable="true"/>
     <entry id="837" name="PROTO_TEXTENCODER_ENCODEINTO"/>
     <entry id="838" name="PROTO_TEXTDECODER_DECODE"/>
     <entry id="839" name="GET_TEXTENCODER_ENCODING"/>

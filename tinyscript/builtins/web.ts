@@ -159,13 +159,18 @@ function webHeadersInit(value: unknown): unknown {
     return webPairs(value, "Each header pair must be an iterable [name, value] tuple");
 }
 
-// RequestInit or ResponseInit, its headers converted.
+// RequestInit or ResponseInit, as webDictionary reads it, its headers converted as they are read
+// (WebIDL converts each member before it reads the next).
 function webFetchInit(value: unknown, request: boolean): unknown {
     const names = request ? ["body", "cache", "credentials", "duplex", "headers", "integrity", "keepalive", "method", "mode",
         "priority", "redirect", "referrer", "referrerPolicy", "signal", "window"] : ["headers", "status", "statusText"];
-    const init = webDictionary(value, names);
-    if (webIsObject(init) && (init as any).headers !== undefined) webDefine(init, "headers", webHeadersInit((init as any).headers));
-    return init;
+    if (!webIsObject(value)) return value;
+    const plain: any = {};
+    for (let i = 0; i < names.length; i++) {
+        const member = (value as any)[names[i]];
+        if (member !== undefined) webDefine(plain, names[i], names[i] === "headers" ? webHeadersInit(member) : member);
+    }
+    return plain;
 }
 
 // The argument at index of the call's list converted by convert, when the call has it.

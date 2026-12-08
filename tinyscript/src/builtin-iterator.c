@@ -247,6 +247,12 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (intrinsic != TA_INTRINSIC_ITER_STEP) return ta_unsupported(state, "an array iterator's next() over a Proxy, outside a call");
         return ta_array_step_start(state, &(ta_array_step){ta_pack_value(TA_ITERATOR, ref), TA_ARRAY_STEP_VALUE, false, TA_RETURN_PLAIN});
     }
+    if (__builtin_expect(it->source == TA_REGEXPSTRING, 0) && ta_regexp_string_guest(state, it)) {
+        /* The matcher's exec is the program's: a for-of's step calls it in bytecode. ta_call_native
+         * answers a next() call before it comes here. */
+        if (intrinsic != TA_INTRINSIC_ITER_STEP) return ta_unsupported(state, "a RegExp String Iterator's next() over a program's exec, outside a call");
+        return ta_regexp_step_start(state, ta_pack_value(TA_ITERATOR, ref));
+    }
     if (!ta_iterator_advance(state, it)) {
         if (!ta_iterator_getter(it)) return false;
         /* An index getter (CreateArrayIterator's Get): the step takes it, and its result is the value.

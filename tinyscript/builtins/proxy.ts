@@ -296,6 +296,24 @@ export function proxyConstruct(proxy: unknown, list: unknown, newTarget: unknown
     return result;
 }
 
+// A base constructor's this, OrdinaryCreateFromConstructor(newTarget, "%Object.prototype%"), when
+// newTarget is a Proxy whose get trap reads its prototype (builtin-function.c, ta_construct_receiver):
+// what the Object constructor makes for a new target other than itself (20.1.1.1 step 1).
+export function proxyReceiver(newTarget: unknown): unknown {
+    const prototype = objGet(newTarget, "prototype", newTarget); // GetPrototypeFromConstructor (10.1.14).
+    if (typeof prototype !== "function" && (typeof prototype !== "object" || prototype === null)) return {};
+    return invokeCallback(undefined, arr_native("Object.create"), prototype);
+}
+
+// CreateDynamicFunction's GetPrototypeFromConstructor (20.2.1.1.1) after the parse, when newTarget
+// is a Proxy whose get trap reads its prototype (linked.c): fallback is the constructor's prototype
+// in newTarget's realm.
+export function proxyDynamicPrototype(made: unknown, newTarget: unknown, fallback: unknown): unknown {
+    const prototype = objGet(newTarget, "prototype", newTarget);
+    objSetPrototypeOf(made, objIsObject(prototype) ? prototype : fallback);
+    return made;
+}
+
 // The property operations of guest code on a Proxy: its key converted first (ToPropertyKey).
 
 export function proxyGetValue(proxy: unknown, key: unknown, receiver: unknown): unknown {

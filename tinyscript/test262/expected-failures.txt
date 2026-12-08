@@ -15,10 +15,6 @@ built-ins/AsyncFunction/proto-from-ctor-realm.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Function: 2 failing (runtime-error 2); most often unsupported runtime operation: constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)
-built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
-built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-
 # built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object GeneratorFunction]», «[object GeneratorFunction]») to be true
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js

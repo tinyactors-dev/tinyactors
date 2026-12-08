@@ -1128,16 +1128,21 @@ static bool ta_regexp_input(ta_tinyscript_executor *state, ta_binary64 argument)
            ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
+/* Whether regexp's exec is the program's: a callable other than the built-in, or an accessor. */
+static bool ta_regexp_exec_guest(ta_tinyscript_executor *state, ta_binary64 regexp)
+{
+    ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+    uint64_t method;
+    return ta_chain_lookup(state, (ta_key_query){regexp, &key}, &method) &&
+        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
+        (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR);
+}
+
 /* RegExpExec (22.2.7.1) up to its choice of exec: true when R's exec is the built-in one, or not
  * callable, and R is a RegExp. A guest exec is a call native code cannot make: UNSUPPORTED. */
 static bool ta_regexp_builtin(ta_tinyscript_executor *state, ta_binary64 regexp)
 {
-    ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
-    uint64_t method;
-    if (ta_chain_lookup(state, (ta_key_query){regexp, &key}, &method) &&
-        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
-        (ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR))
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (ta_regexp_exec_guest(state, regexp)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (!ta_regexp_descriptor(state, regexp))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp exec requires a RegExp");
     return true;
@@ -1936,6 +1941,9 @@ bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator)
     ta_binary64 matcher = {.bits = iterator->index};
     double input = iterator->receiver;
     uint32_t bits = iterator->table.hint;
+    /* A program's exec: false with no error and nothing done; the caller's step runs it in bytecode
+     * (ta_regexp_string_guest). */
+    if (ta_regexp_exec_guest(state, matcher)) return false;
     if (!ta_regexp_builtin(state, matcher) || !ta_push_slot(state, ta_pack_value(TA_STRING, input)) ||
         !ta_regexp_builtin_exec(state, matcher)) return false;
     ta_binary64 match = *ta_peek(state, 0);
@@ -1960,6 +1968,12 @@ bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator)
     }
     iterator->current = ta_pop_slot(state).bits;
     return true;
+}
+
+bool ta_regexp_string_guest(ta_tinyscript_executor *state, const ta_iterator *iterator)
+{
+    return iterator->source == TA_REGEXPSTRING && !iterator->done && !(iterator->table.hint & TA_REGEXP_STRING_LAST) &&
+        ta_regexp_exec_guest(state, (ta_binary64){.bits = iterator->index});
 }
 
 /* String.prototype.search (22.1.3.22): an object's @@search, when it is RegExp's; else

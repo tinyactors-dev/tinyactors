@@ -590,6 +590,15 @@ export function objToString(self: unknown): unknown {
     return "[object " + (typeof tag === "string" ? tag : builtin) + "]";
 }
 
+// Error.prototype.toString (20.5.3.4) of a Proxy, its name and message read by its traps.
+export function objErrorToString(self: unknown): unknown {
+    if (!objIsObject(self)) type_error("Error.prototype.toString requires an object receiver");
+    const name = (self as any).name, message = (self as any).message;
+    const title = name === undefined ? "Error" : `${name}`, text = message === undefined ? "" : `${message}`;
+    if (title === "") return text;
+    return text === "" ? title : `${title}: ${text}`;
+}
+
 // OrdinaryHasInstance(C, O) (7.3.22) whose walk meets a Proxy.
 export function objHasInstance(constructor: unknown, value: unknown): unknown {
     if (typeof constructor !== "function") return false;

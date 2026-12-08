@@ -93,5 +93,12 @@ export async function main() {
   const replay = upload.clone();
   if (new Uint8Array(await upload.arrayBuffer()).join() !== "65,0,66,0" || (await replay.text()) !== "A\u0000B\u0000") return 39;
   if ((await new Response(new TextEncoder().encode('{"total":120}')).json()).total !== 120) return 40;
+  // A Proxy as init or data is read through its traps, each member once and converted before the next.
+  const reads = [];
+  const traced = (target) => new Proxy(target, { get(t, key, r) { reads.push(String(key)); return Reflect.get(t, key, r); } });
+  const created = new Response("ok", traced({ status: 201, headers: traced({ "X-Order-ID": "ord-42" }) }));
+  if (created.status !== 201 || created.headers.get("x-order-id") !== "ord-42" || reads.join() !== "headers,Symbol(Symbol.iterator),X-Order-ID,status,statusText") return 41;
+  if ((await Response.json(traced({ sku: "tea" })).text()) !== '{"sku":"tea"}') return 42;
+  if (new Request("https://shop.example/orders", traced({ method: "PUT" })).method !== "PUT") return 43;
   return 0;
 }

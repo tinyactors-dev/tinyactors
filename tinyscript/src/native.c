@@ -756,7 +756,8 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }
 
-/* The Object and Reflect natives that run in builtins/object.ts when they meet a Proxy (on an
+/* The Object, Reflect and Error natives that run in bytecode (builtins/object.ts, and iterator.ts for
+ * Object.fromEntries) when they meet a Proxy (on an
  * argument, the receiver or a prototype chain), and how their arguments become the built-in's: as
  * they are; after the receiver; with the count after them (an argument left out differs from
  * undefined); or the first and an array of the rest. */
@@ -792,6 +793,8 @@ static const struct { uint16_t native, builtin; uint8_t shape; } ta_builtin_rout
     {TA_NATIVE_GET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_GET, TA_ROUTE_RECEIVER},
     {TA_NATIVE_SET_OBJECT_PROTO, TA_BUILTIN_BC_OBJ_PROTO_SET, TA_ROUTE_RECEIVER},
     {TA_NATIVE_PROTO_FUNCTION_HASINSTANCE, TA_BUILTIN_BC_OBJ_HAS_INSTANCE, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_ERROR_TOSTRING, TA_BUILTIN_BC_OBJ_ERROR_TO_STRING, TA_ROUTE_RECEIVER},
+    {TA_NATIVE_STATIC_OBJECT_FROMENTRIES, TA_BUILTIN_BC_ITER_FROM_ENTRIES, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DEFINE_PROPERTY, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, TA_BUILTIN_BC_OBJ_REFLECT_DELETE_PROPERTY, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_GET, TA_BUILTIN_BC_OBJ_REFLECT_GET, TA_ROUTE_COUNTED},
@@ -1706,7 +1709,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_replay journal;
             ta_apply_journal open;
             open.journal = NULL; /* Only this: the rest is set when it opens. */
-            if (__builtin_expect(ta_tag_kind(list.bits) != TA_ARRAY && forwards == 1 && count <= 3 && state->replay == NULL, 0)) {
+            /* A list that is no array, or a new target that is a Proxy (its prototype read by its get
+             * trap), on the first forward: a journal, which a retry of its window reads on from. */
+            if (__builtin_expect((ta_tag_kind(list.bits) != TA_ARRAY || ta_proxy_object(state, new_target)) && forwards == 1 &&
+                    count <= 3 && state->replay == NULL, 0)) {
                 journal = (ta_replay){0};
                 if (shape.replayed && !ta_replay_resume(state, &journal, count)) return false;
                 open = (ta_apply_journal){&journal, frame, {frame[0], frame[1], frame[2], frame[3], frame[4]},
@@ -1731,9 +1737,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                         !ta_replay_getter(state, &(ta_getter_read){slot->bits, frame[2], "a built-in reading an index getter"}, slot)))
                     return ta_apply_close(state, &open, false);
             }
-            if (!ta_apply_close(state, &open, true)) return false;
             if (!count) frame[2] = undef;
-            if (!ta_construct_receiver(state, frame[1], frame[0])) return false;
+            /* The receiver's prototype is the last read the journal logs. */
+            if (!ta_construct_receiver(state, frame[1], frame[0])) return ta_apply_close(state, &open, false);
+            if (!ta_apply_close(state, &open, true)) return false;
             receiver = ta_pop_slot(state);
             /* The window moves up two slots: the receiver saved for the result (TA_RETURN_CONSTRUCTED),
              * then the receiver as a construct site lays it out below its window. */
@@ -2064,7 +2071,7 @@ elements_route:
         uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
         bool fast = items == TA_ARRAY || items == TA_STRING || items == TA_MAP || items == TA_SET || items == TA_ITERATOR;
         if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || !fast ||
-            ta_has_guest_accessors(state))
+            ta_has_guest_accessors(state) || (items == TA_ITERATOR && ta_native_iterator_guest(state, frame[2])))
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))
@@ -2252,6 +2259,10 @@ invoke:;
           !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
+        /* A Web native given a Proxy: its arguments converted by their traps in bytecode, then the
+         * native over them, or the whole of it there (builtins/web.ts). */
+        if (ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_web_kind(id, construct) >= 0)
+            return ta_web_start(state, &(ta_web_request){{id, frame, count, base, truth_result}, construct});
         if (ta_tag_kind(frame[1].bits) == TA_NATIVE && count >= 1 && ta_proxy_object(state, args.values[0]) &&
             !ta_proxy_object(state, frame[0]) && ta_intl_takes_locales(id))
             return ta_elements_locales_start(state, &(ta_locales_request){frame, count, base, construct, truth_result});
@@ -2379,13 +2390,22 @@ invoke:;
             state->hot.value_count = base;
             return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ITER_COLLECT, operands, 4, truth_result, TA_RETURN_PLAIN});
         }
-        ta_collection_source probe = {source, id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP, false};
-        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && !ta_collection_getters(state, &probe)) return false;
-        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && (probe.guest || ta_collection_iterates(state, &construction))) {
+        bool collects = id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET;
+        bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
+        if (collects && __builtin_expect(state->hot.has_proxies, 0) && ta_tag_kind(source.bits) != TA_VOID &&
+            ta_tag_kind(source.bits) != TA_NULL && ta_proxy_object(state, frame[0])) {
+            /* A new target that is a Proxy: its prototype, and so the adder, may be its get trap's. */
+            const ta_binary64 operands[] = {frame[1], frame[0], source, ta_pack_value(TA_BOOLEAN, map)};
+            state->hot.value_count = base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_COLL_CONSTRUCT_FILL, operands, 4, truth_result,
+                TA_RETURN_PLAIN});
+        }
+        ta_collection_source probe = {source, map, false};
+        if (collects && !ta_collection_getters(state, &probe)) return false;
+        if (collects && (probe.guest || ta_collection_iterates(state, &construction))) {
             if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;
             ta_binary64 collection = ta_pop_slot(state);
             state->hot.value_count = base;
-            bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
             /* AddEntriesFromIterable over guest iteration or a guest adder (builtins/collections.ts). */
             const ta_binary64 operands[] = {collection, source, ta_pack_value(TA_BOOLEAN, map)};
             return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_COLL_FILL, operands, 3, truth_result, TA_RETURN_PLAIN});
@@ -2398,6 +2418,10 @@ invoke:;
     ta_replay replay; /* Set only for a restartable native: other calls pay nothing for it. */
     uint32_t running = state->hot.status;
     bool restartable = id < TA_NATIVE_COUNT && ta_native_restartable[id] && ta_tag_kind(frame[1].bits) == TA_NATIVE && state->replay == NULL;
+    /* A constructor whose new target is a Proxy reads its prototype by the get trap, a journaled read
+     * (ta_constructor_prototype): any constructor restarts for it. */
+    restartable = restartable || (construct && __builtin_expect(state->hot.has_proxies, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        state->replay == NULL && ta_proxy_object(state, frame[0]));
     if (__builtin_expect(restartable, 0)) {
         replay = (ta_replay){0};
         if (shape.replayed && !ta_replay_resume(state, &replay, count)) return false;

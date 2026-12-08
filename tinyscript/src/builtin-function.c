@@ -908,13 +908,13 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
         callee = bound->target;
     }
     /* A Proxy without a construct trap constructs its target, as native.c's forwarding does; with
-     * one, the trap makes the object. */
+     * one, the trap makes the object. With a get trap and itself as the new target, the target reads
+     * its prototype through the trap: the call constructs it in bytecode (ta_proxy_call_generic). */
     const ta_object *proxy = ta_proxy_object(state, callee);
     if (proxy && !ta_require_constructor(state, callee)) return false;
     while (proxy && ta_tag_kind(proxy->value.proxy.handler.bits) != TA_NULL && !ta_proxy_has_trap(state, proxy, "construct")) {
         if (callee.bits == new_target.bits) {
-            if (ta_proxy_has_trap(state, proxy, "get"))
-                return ta_unsupported(state, "constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)");
+            if (ta_proxy_has_trap(state, proxy, "get")) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
             new_target = proxy->value.proxy.target;
         }
         callee = proxy->value.proxy.target;
@@ -926,6 +926,12 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
     if (ta_tag_kind(callee.bits) == TA_NATIVE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (ta_function_info(state, callee).callable_kind == TA_JS_DERIVED)
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    bool untrapped = true;
+    /* A construct site takes this from a bytecode frame that runs the get trap; Reflect.construct's
+     * forwarding journals the trap instead, since it takes this at once. */
+    if (ta_proxy_object(state, new_target) && !ta_replay_journaling(state) &&
+        !ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
+    if (!untrapped) return ta_proxy_receiver_start(state, new_target);
     ta_binary64 prototype;
     return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
 }

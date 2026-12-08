@@ -27,5 +27,16 @@ export function main() {
     Object.defineProperty(fixed, 'exec', {get() { Object.defineProperty(fixed, 'lastIndex', {writable: false}); }});
     try { fixed[Symbol.match]('abc'); return 10; } catch (e) { if (!(e instanceof TypeError)) return 11; }
     if ('aXbX'.replace(/X/g, () => '-') !== 'a-b-') return 12;
+    // matchAll's matcher is the species' instance, so a subclass's exec runs at each step of a for-of,
+    // a spread and Array.from, an empty match advancing by a code point under u.
+    const steps = [];
+    class Logged extends RegExp { exec(text) { steps.push(this.lastIndex); return super.exec(text); } }
+    const at = [];
+    for (const m of 'a\u{1F600}b'.matchAll(new Logged('', 'gu'))) at.push(m.index);
+    if (at.join() !== '0,1,3,4' || steps.join() !== '0,1,3,4,5') return 13;
+    if ([...'xaxa'.matchAll(new Logged('a', 'g'))].map(m => m.index).join() !== '1,3') return 14;
+    if (Array.from('abab'.matchAll(new Logged('b', 'g'))).map(m => m.index).join() !== '1,3') return 15;
+    class Failing extends RegExp { exec() { throw new RangeError('exec'); } }
+    try { for (const m of 'a'.matchAll(new Failing('a', 'g'))) return 16; return 17; } catch (e) { if (!(e instanceof RangeError)) return 18; }
     return 0;
 }

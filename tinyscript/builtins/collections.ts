@@ -7,6 +7,12 @@
 
 // The collection made empty by the constructor, filled from the iterable by its adder. An entry point
 // takes every parameter as unknown: C passes tagged values.
+// The same, for a new target that is a Proxy (native.c): the constructor makes the collection
+// with no iterable, reading the prototype through the Proxy's get trap, before the fill.
+export function collConstructFill(constructor: unknown, newTarget: unknown, iterable: unknown, isMap: unknown): unknown {
+    return collFill(invokeCallback(undefined, arr_native("Reflect.construct"), constructor, [], newTarget), iterable, isMap);
+}
+
 export function collFill(collection: unknown, iterable: unknown, isMap: unknown): unknown {
     const map = isMap === true;
     const adder = map ? (collection as any).set : (collection as any).add;

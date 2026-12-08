@@ -315,26 +315,42 @@ export function rxMatchAll(rx: unknown, string: unknown): unknown {
     return regexp_string_iterator(matcher, text, bits);
 }
 
-// %RegExpStringIteratorPrototype%.next (22.2.9.2.1), its receiver checked in C.
-export function rxIteratorNext(iterator: unknown): unknown {
+// %RegExpStringIteratorPrototype%.next (22.2.9.2.1) short of its result object: the match, or null
+// with the iterator marked done.
+function rxIteratorMatch(iterator: unknown): unknown {
     const state: any = regexp_iterator(iterator, 0, undefined);
-    if (state === undefined) return { value: undefined, done: true };
+    if (state === undefined) return null;
     const rx = state[0], text: string = state[1], bits: number = state[2];
     if (bits >= 4) {
         regexp_iterator(iterator, 1, undefined);
-        return { value: undefined, done: true };
+        return null;
     }
     const match: any = rxExec(rx, text);
     if (match === null) {
         regexp_iterator(iterator, 1, undefined);
-        return { value: undefined, done: true };
+        return null;
     }
     if (bits % 2 === 0) {
         regexp_iterator(iterator, 2, undefined);
-        return { value: match, done: false };
+        return match;
     }
     if (`${match[0]}` === "") rxSetLastIndex(rx, rxAdvance(text, rxLength(rx.lastIndex), bits >= 2));
+    return match;
+}
+
+// %RegExpStringIteratorPrototype%.next (22.2.9.2.1), its receiver checked in C.
+export function rxIteratorNext(iterator: unknown): unknown {
+    const match = rxIteratorMatch(iterator);
+    if (match === null) return { value: undefined, done: true };
     return { value: match, done: false };
+}
+
+// A for-of's or a spread's step over a RegExp String Iterator whose matcher's exec is the
+// program's: the match, or the done marker (arr_iter_answer of the iterator marked done).
+export function rxIteratorStep(iterator: unknown): unknown {
+    const match = rxIteratorMatch(iterator);
+    if (match === null) return arr_iter_answer(iterator, 2); // TA_ARRAY_STEP_VALUE (src/builtin.h)
+    return match;
 }
 
 // get RegExp.prototype.flags (22.2.6.4).

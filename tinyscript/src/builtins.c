@@ -67,3 +67,25 @@ bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *req
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_ARR_ITER_STEP, operands, 2, request->truth_result,
         request->return_mode});
 }
+
+/* A base constructor's this over a new target whose prototype a Proxy's get trap reads (builtin.h),
+ * in builtins/proxy.ts. */
+bool ta_proxy_receiver_start(ta_tinyscript_executor *state, ta_binary64 new_target)
+{
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_RECEIVER, &new_target, 1, false, TA_RETURN_PLAIN});
+}
+
+/* A dynamic function's prototype read by a Proxy new target's get trap (builtin.h), in builtins/proxy.ts. */
+bool ta_dynamic_prototype_start(ta_tinyscript_executor *state, const ta_dynamic_prototype *request)
+{
+    const ta_binary64 operands[] = {request->made, request->new_target, request->fallback};
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_DYNAMIC_PROTOTYPE, operands, 3, request->truth_result,
+        request->return_mode});
+}
+
+/* A for-of's step over a RegExp String Iterator whose matcher's exec is the program's (builtin.h),
+ * in builtins/regexp-protocol.ts. */
+bool ta_regexp_step_start(ta_tinyscript_executor *state, ta_binary64 iterator)
+{
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_RX_ITERATOR_STEP, &iterator, 1, false, TA_RETURN_PLAIN});
+}

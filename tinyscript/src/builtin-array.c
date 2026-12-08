@@ -1411,11 +1411,19 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
     ta_iterator *it = object->value.iterator;
     /* An index getter and a proxy's trap are guest calls: only a guest frame's step makes them (d-native-reentry). */
     if (ta_array_step_by_driver(state, it)) return ta_unsupported(state, "a built-in stepping an array iterator over a Proxy");
+    if (it->source == TA_REGEXPSTRING && ta_regexp_string_guest(state, it))
+        return ta_unsupported(state, "a built-in stepping a RegExp String Iterator over a program's exec");
     if (!ta_iterator_advance(state, it))
         return ta_iterator_getter(it) && ta_unsupported(state, "a built-in stepping over an index getter");
     step->more = !it->done;
     step->value.bits = it->done ? ta_tag_prefix(0) : it->current;
     return true;
+}
+
+bool ta_native_iterator_guest(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_object *object = ta_tag_kind(value.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(value)) : NULL;
+    return object && ta_regexp_string_guest(state, object->value.iterator);
 }
 
 bool ta_from_makes_array(ta_binary64 constructor)
