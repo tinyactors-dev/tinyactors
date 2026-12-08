@@ -1123,6 +1123,27 @@ export const broken = nothing;</file>
     <command args="run --import-candidates candidates/plugins candidates/main.js"><stdout>["TypeError","SyntaxError","kind","charged","TypeError"]</stdout></command>
     <command args="run candidates/main.js"><stdout>["TypeError","TypeError","TypeError","TypeError","TypeError"]</stdout></command>
   </case>
+  <case id="dynamic-import-from-eval">
+    <description>import() in a direct eval's code is its caller's: it names the modules a computed import() in the calling module or script can, relative to that caller (helper.js's "../tax.js"), whether the eval's code calls it at once, from a function the code makes, through (eval)(...), or from a script's function; an options argument that is not an object rejects with a TypeError.</description>
+    <file name="shop/main.js"><![CDATA[import { taxRate } from "./lib/helper.js";
+const settle = (p) => p.then((ns) => Object.keys(ns).sort().join("+"), (e) => e.constructor.name);
+export async function main() {
+  const out = [await settle(eval('import("./orders.js")'))];
+  const load = eval("(name) => import(name)");
+  out.push(await settle(load("./tax.js")), await taxRate(), await settle((eval)('import("./tax.js")')));
+  out.push(await settle(eval('import("./orders.js", 7)')));
+  return out;
+}]]></file>
+    <file name="shop/lib/helper.js">export function taxRate() { return eval(`import("../tax.js")`).then((ns) => ns.rate); }</file>
+    <file name="shop/orders.js">export const total = 42; export default "order";</file>
+    <file name="shop/tax.js">export const rate = 0.2;</file>
+    <file name="shop/script.js"><![CDATA[var seen = [];
+eval('import("./orders.js")').then((ns) => { seen.push(ns.total); return (function () { return eval("import('./tax.js')"); })(); })
+  .then((ns) => { seen.push(ns.rate); console.log(JSON.stringify(seen)); });]]></file>
+    <command args="run --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
+    <command args="run --target wasm-host --import-candidates shop shop/main.js"><stdout>["default+total","rate",0.2,"rate","TypeError"]</stdout></command>
+    <command args="run --import-candidates shop --script shop/script.js"><stdout>[42,0.2]</stdout></command>
+  </case>
   <case id="import-text">
     <description>An import with { type: "text" } of any file, an extensionless one or a module included, is a module whose default export is the file's text as a string: quotes, backslashes, line breaks and non-ASCII text kept. A static import, a namespace import and an import() of the same file share one module.</description>
     <file name="receipts/template.txt">Order "{id}" \ paid

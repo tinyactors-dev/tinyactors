@@ -831,11 +831,15 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         size_t end = at + 1;
         while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
         /* The wrapper's own names ($tinyscript$eval, $tinyscript$templates), which an enclosing eval
-         * code's records hold, are this wrapper's too. */
-        static const char wrapper[] = "$tinyscript$";
-        bool own = end - at > sizeof wrapper - 1;
+         * code's records hold, are this wrapper's too; the caller's importer ($tinyscript$import,
+         * ta_tree_direct_eval_call) is a name of the caller's. */
+        static const char wrapper[] = "$tinyscript$", importer[] = "$tinyscript$import";
+        bool own = end - at > sizeof wrapper - 1, imports = end - at - 1 == sizeof importer - 1;
         for (size_t unit = 0; own && unit < sizeof wrapper - 1; ++unit)
             own = (records.data[2 * (at + 1 + unit)] | records.data[2 * (at + 1 + unit) + 1] << 8) == (uint8_t)wrapper[unit];
+        for (size_t unit = 0; own && imports && unit < sizeof importer - 1; ++unit)
+            imports = (records.data[2 * (at + 1 + unit)] | records.data[2 * (at + 1 + unit) + 1] << 8) == (uint8_t)importer[unit];
+        own = own && !imports;
         if (kind == 'm' || kind == 'n' || kind == 'f' || kind == 'p' || own) { /* A module binding, a frame or a private name: no declaration. */
             ++index;
             at = end + 1;

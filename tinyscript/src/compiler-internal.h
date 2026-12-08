@@ -251,6 +251,9 @@ typedef struct {
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
     bool computed_imports; /* An import() names a computed specifier: every module gets a namespace module. */
+    /* A direct eval: its code's import() resolves as a computed one of the eval's source does, through
+     * the importer the call passes it ($tinyscript$import, ta_tree_direct_eval_call). */
+    bool eval_imports;
     bool computed_defers; /* An import.defer() does: every module gets a deferred module too. */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. addressed and table_functions are sized once the closures
@@ -512,6 +515,10 @@ uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, 
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
 /* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
+/* A direct eval (eval called by its bare name): the code it compiles may run import(), so the program
+ * gets what a computed import() needs (the helper, every module's namespace module, the candidates),
+ * once. Code compiled at run time gets none: its import() calls its caller's importer. */
+bool ta_read_direct_eval(const ta_module_reader *reader, const ta_syntax_node *node);
 /* The decorators helper module, added the first time a decorator is read. */
 bool ta_decorator_helper(const ta_module_reader *reader);
 /* When an import() names a computed specifier: a namespace module for each module read so far that

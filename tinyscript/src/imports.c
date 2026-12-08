@@ -1399,6 +1399,9 @@ static const char ta_import_helper_defer[] =
     "  }\n"
     "  const index = names.indexOf(path);\n"
     "  return index < 0 ? dynamicImport(missing, refuse, options, 0, true) : dynamicImport(evaluators[index], refuse, options, 0, index >= linked);\n"
+    "}\n"
+    "export function evalImporter(referrer: any, names: any, evaluators: any, linked: any, refuse: any, missing: any): any {\n"
+    "  return (specifier: any, options: any) => computedImport(specifier, referrer, names, evaluators, linked, refuse, options, missing);\n"
     "}\n";
 
 /* The helper module, made the first time an import() is read. */
@@ -1634,6 +1637,21 @@ static void ta_literal_import_type(const ta_module_reader *reader, const ta_synt
     request->typed = true;
 }
 
+bool ta_read_direct_eval(const ta_module_reader *reader, const ta_syntax_node *node)
+{
+    ta_program *program = reader->program;
+    if (program->linked || program->eval_imports) return true;
+    ta_place place = ta_reader_place(reader, ta_node_start(node));
+    ta_dynamic_import *computed = ta_allocate(program->scratch, sizeof *computed, _Alignof(ta_dynamic_import));
+    if (!computed) return ta_limit(&place, "imports exceed compilation workspace");
+    if (!ta_import_helper(reader)) return false;
+    *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, 0, false};
+    program->dynamic_imports = computed;
+    program->computed_imports = program->eval_imports = true;
+    program->evaluate_modules = true;
+    return true;
+}
+
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node)
 {
     ta_program *program = reader->program;
@@ -1656,6 +1674,8 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     if (spread || count == 0 || count > (phased ? 1u : 2u))
         return ta_early_error(&place, phased ? "import.defer() and import.source() take one argument" :
             "import() takes a specifier and an optional options argument");
+    /* A direct eval's code calls the importer its caller passed (ta_tree_eval_import): it reads no module. */
+    if (program->linked && reader->compilation->wrapped.direct && !phased) return true;
     if (phased && ta_equal(ta_node_text(reader->tree, &phase), ta_text("source"))) {
         /* import.source() (source phase imports): every module this program can have is a source
          * text module, which has no source phase, so the import rejects with a SyntaxError (a

@@ -233,6 +233,19 @@ let seen, total, after;
   after = status;
 }
 console.log(seen, total, after, eval("status"));</file><command args="run --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command><command args="run --target wasm-host --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command></case>
+  <case id="direct-eval-after-block">
+    <description>A direct eval after a block in a function sees the function's binding, not the block's binding of the same name that an eval inside the block assigned.</description>
+    <file name="after-block.js">function settle() {
+  let status = "draft";
+  {
+    let status = "paid";
+    eval('status = "refunded"');
+  }
+  return eval("status");
+}
+console.log(settle());</file>
+    <command args="run --script after-block.js"><stdout>draft</stdout></command>
+  </case>
   <case id="escaped-names">
     <description>tests/escaped-names.js prints what it should.</description>
     <command args="run tests/escaped-names.js"><stdout>

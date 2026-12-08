@@ -3338,8 +3338,9 @@ static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[
         if (kept[which] != 0) cells[which] = ta_tree_local_cell(lowering, kept[which] - 1);
     uint32_t values[TA_EVAL_FRAME_NAMES] = {0};
     const ta_lexical *own = ta_tree_this_function(lowering), *lexical = lowering->body->lexical;
-    /* A field's initializer's and a static block's new.target is undefined (they are methods). */
-    if (kept[TA_EVAL_FRAME_NEW_TARGET] == 0)
+    /* A field's initializer's and a static block's new.target is undefined (they are methods); a
+     * script's top level has none, so its code's new.target is an early error (19.2.1.1 step 5). */
+    if (kept[TA_EVAL_FRAME_NEW_TARGET] == 0 && lowering->function != TA_RESOLVE_NONE)
         values[TA_EVAL_FRAME_NEW_TARGET] = own != NULL && (own->initializer || own->static_block) ? ta_tree_undefined(ir) :
             ta_tree_new_target(lowering);
     if (kept[TA_EVAL_FRAME_ARGUMENTS] == 0 && lowering->arguments)
@@ -3415,6 +3416,9 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
         const ta_tree_local *local = &lowering->locals[i];
         if (local->binding == TA_RESOLVE_NONE) continue;
         const ta_resolved_binding *binding = &resolved->bindings[local->binding];
+        /* A block's binding the call is not inside, which a later name of the same spelling may be. */
+        const ta_resolved_scope *home = &resolved->scopes[binding->scope];
+        if (offset < home->start || offset >= home->end) continue;
         /* A class's private name the code may use ('p'): its symbol's cell, which the code's own class
          * around it takes for its name (linked.c, ta_direct_head). */
         bool private_name = ta_tree_private_binding(binding);
@@ -3449,6 +3453,11 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     for (uint32_t which = 0; which < TA_EVAL_FRAME_NAMES; ++which)
         if (frame_cells[which] != 0 &&
             !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text(ta_eval_frame_names[which]), 'f', which, true})) return 0;
+    /* The code's import() calls its source's importer ($tinyscript$import, ta_tree_eval_importer), in a
+     * cell of its own; eval code's own direct eval passes on the one its caller gave it, a name in scope. */
+    static const uint32_t importer_slot = UINT32_MAX;
+    if (program->eval_imports && !program->linked &&
+        !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text("$tinyscript$import"), 'c', importer_slot, true})) return 0;
     /* The records: one line per name, its kind, for a module binding its operand in decimal and a
      * comma, then the name. */
     size_t bytes = 1;
@@ -3543,7 +3552,11 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     }
     for (uint32_t i = 0; i < scope->count; ++i) {
         if (!ta_tree_eval_cell(scope->kinds[i])) continue;
-        uint32_t cell = scope->kinds[i] == 'f' ? frame_cells[scope->slots[i]] : ta_tree_local_cell(lowering, scope->slots[i]);
+        uint32_t importer = scope->slots[i] == importer_slot && scope->kinds[i] == 'c' ? ta_tree_eval_importer(lowering, site) : 0;
+        uint32_t cell = scope->kinds[i] == 'f' ? frame_cells[scope->slots[i]] :
+            importer != 0 ? ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
+                .type = TA_BOOLEAN, .arguments = {&importer, 1}}) :
+            scope->slots[i] == importer_slot ? 0 : ta_tree_local_cell(lowering, scope->slots[i]);
         if (cell == 0) return 0;
         environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
@@ -3684,8 +3697,10 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
                 return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PLANNED_GLOBAL,
                     .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, TA_PLANNED_DIRECT_EVAL)}, 1}});
             /* Inside a block, the block's bindings are in scope too: the code gets them as a
-             * function's (ta_tree_eval_zones kept them in cells). */
-            if (ta_tree_block_bindings(lowering, &frame->node)) return ta_tree_direct_eval_call(lowering, frame, target.callee);
+             * function's (ta_tree_eval_zones kept them in cells); and the code's import() its
+             * script's importer. */
+            if (ta_tree_block_bindings(lowering, &frame->node) || lowering->program->eval_imports)
+                return ta_tree_direct_eval_call(lowering, frame, target.callee);
         }
     }
     return ta_tree_dispatch(lowering, frame, target);

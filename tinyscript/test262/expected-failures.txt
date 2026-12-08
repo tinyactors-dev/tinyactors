@@ -3,9 +3,6 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
-language/expressions/dynamic-import/usage-from-eval.js
-
 # staging/sm: 1 failing (0 run now: none; 1 not run)
 staging/sm/regress/regress-610026.js
 

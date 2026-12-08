@@ -545,6 +545,10 @@ bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_curs
 uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* An interned string of the text, as a tagged value; 0 when the image cannot hold it. */
 uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal literal, uint32_t site);
+/* lower-tree-module.c: the importer a direct eval passes its code ($tinyscript$import), a dynamic
+ * function of a specifier and options that resolves as a computed import() of this source does
+ * (evalImporter, the import helper's); 0 when it cannot be made. */
+uint32_t ta_tree_eval_importer(ta_tree_lowering *lowering, uint32_t site);
 
 /* A member target's object and key, each an IR node, evaluated object first. */
 typedef struct {

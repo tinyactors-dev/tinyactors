@@ -1339,6 +1339,22 @@ static bool ta_hidden_binding(ta_closure_walk *walk, ta_bytes name, const ta_syn
     return true;
 }
 
+/* Whether a chain calls eval by its bare name first, eval(...) or (eval)(...), as a direct eval does
+ * (ta_tree_direct_eval): its head the name, through parentheses, and its first tail the arguments. */
+static bool ta_eval_called(const ta_source_tree *tree, const ta_syntax_node *chain)
+{
+    ta_syntax_node head = *chain;
+    if (!ta_node_field(&head, TA_GRAMMAR_FIELD_head)) return false;
+    ta_syntax_node name = ta_unparenthesized(&head), tail = head;
+    if (ta_node_symbol(&name) != TA_GRAMMAR_identifier || !ta_text_is(ta_node_text(tree, &name), "eval")) return false;
+    do {
+        if (!ta_node_next(&tail)) return false;
+    } while (ta_trivia_symbol(ta_node_symbol(&tail)));
+    ta_syntax_node first = tail;
+    return ta_node_symbol(&tail) == TA_GRAMMAR_call_tail && ta_node_first(&first) &&
+        ta_node_symbol(&first) == TA_GRAMMAR_arguments;
+}
+
 /* A tagged template (13.2.8.3, GetTemplateObject): its site's template object is made once and kept
  * in a hidden binding of its own; the call supplies the object and each substitution, and making the
  * object calls Object.defineProperty with three. */
@@ -1457,6 +1473,8 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         if (!walk->tree->facts->promise) walk->tree->facts->promise = start + 1;
         return ta_read_dynamic_import(&(ta_module_reader){walk->scan->compilation, walk->tree, walk->scan->program, start}, node);
     }
+    else if (symbol == TA_GRAMMAR_member_or_call && ta_eval_called(walk->tree, node))
+        return ta_read_direct_eval(&(ta_module_reader){walk->scan->compilation, walk->tree, walk->scan->program, start}, node);
     else if (symbol == TA_GRAMMAR_decorator)
         return ta_decorator_helper(&(ta_module_reader){walk->scan->compilation, walk->tree, walk->scan->program, start});
     else if (symbol == TA_GRAMMAR_kw_await && ta_innermost(walk, start) == 0 && walk->owner == TA_OWNER_MODULE)

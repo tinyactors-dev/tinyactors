@@ -1279,6 +1279,18 @@ static void ta_visit_template_site(ta_resolve_walk *walk, const ta_node_view *vi
     if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
 }
 
+/* import() in a direct eval's code calls the importer its caller passed, $tinyscript$import, which the
+ * code's wrapper declares among the caller's names (linked.c), capturing it into any nested function. */
+static void ta_visit_eval_import(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (!walk->request->compilation->wrapped.direct) return;
+    ta_resolved_source *out = walk->out;
+    uint32_t binding = ta_lookup(walk, ta_text("$tinyscript$import"), view->start);
+    if (binding == TA_RESOLVE_NONE) return;
+    out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
+}
+
 static bool ta_await_as_call(const ta_syntax *syntax, tinyparse_tree_cursor_storage node)
 {
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
@@ -1701,6 +1713,8 @@ static bool ta_enter(ta_resolve_walk *walk)
         ta_visit_using_of_of(walk, &view);
     else if (view.symbol == TA_GRAMMAR_template_string && view.field == TA_GRAMMAR_FIELD_template && walk->phase != TA_WALK_DECLARE)
         ta_visit_template_site(walk, &view);
+    else if (view.symbol == TA_GRAMMAR_import_expression && walk->phase != TA_WALK_DECLARE)
+        ta_visit_eval_import(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
              (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))
         ta_declare_type(walk, &view);
@@ -1768,7 +1782,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         out->leaf_bound += ta_erased_symbol(symbol) ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
         if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await ||
-            symbol == TA_GRAMMAR_kw_using || symbol == TA_GRAMMAR_kw_of) ++counts.names;
+            symbol == TA_GRAMMAR_kw_using || symbol == TA_GRAMMAR_kw_of || symbol == TA_GRAMMAR_import_expression) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
                  symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||
