@@ -436,7 +436,8 @@ static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query quer
         /* A Proxy's properties are its traps' (d-proxy-slice): no lookup reads them. The receiver itself
          * has none here (its callers run its traps); one met as a parent gives the mark the general path
          * gives to the proxy (ta_proxy_on_chain), and the natives that would meet one refuse. */
-        if (ta_proxy_object(state, object)) {
+        /* A module namespace met as a parent answers by its exports, as a Proxy by its traps. */
+        if (ta_proxy_object(state, object) || (ta_tag_kind(object.bits) == TA_NAMESPACE && object.bits != query.receiver.bits)) {
             if (object.bits == query.receiver.bits) return false;
             *value = ta_proxy_on_chain();
             if (holder) *holder = object;
@@ -840,7 +841,6 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (!literal) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_OBJECT_LITERAL_PROTO) {
         uint8_t kind = ta_tag_kind(value.bits);
-        if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
         if ((kind == TA_NULL || ta_object_type(kind)) && !ta_change_parent(state, ta_record_ref(literal), value)) return false;
     } else {
         if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, (ta_function_naming){.key = name})) return false;

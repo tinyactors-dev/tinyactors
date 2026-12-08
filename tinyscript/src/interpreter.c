@@ -1310,9 +1310,14 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
     for (unsigned i = 0; i < 2u; ++i) {
         if (!(mask & (1u << i))) continue;
         uint8_t kind = ta_tag_kind(args[i].bits);
+        /* A Proxy's and a module namespace's methods are read as properties too: through the traps,
+         * or the namespace's exports (none: a TypeError). The coercion driver names their tags as literals. */
+        _Static_assert(TA_PROXY == 23 && TA_NAMESPACE == 22, "the coercion driver's tag prefixes (spec/tinyscript.xml)");
         if (kind == TA_RECORD) return true;
+        if (__builtin_expect(kind == TA_PROXY || kind == TA_NAMESPACE, 0)) return true;
         /* An array or a function whose conversion is the program's: its methods run on guest frames too. */
-        if ((kind == TA_ARRAY || ta_callable(args[i])) && ta_guest_conversion(state, args[i])) return true;
+        if ((kind == TA_ARRAY || ta_callable(args[i])) &&
+            (ta_guest_conversion(state, args[i]) || (state->hot.has_proxies && ta_proxy_object(state, args[i])))) return true;
     }
     return false;
 }
@@ -2473,7 +2478,7 @@ static bool ta_bc_chain_has_proxy(const ta_tinyscript_executor *invocation, ta_b
     for (unsigned depth = 0; depth < 16u; ++depth) {
         uint8_t kind = ta_tag_kind(parent.bits);
         if (kind == 0 || kind == TA_NULL) return false;
-        if (kind == TA_PROXY) return true;
+        if (kind == TA_PROXY || kind == TA_NAMESPACE) return true; /* Its traps or its exports answer. */
         if (kind == TA_RECORD) {
             const ta_record *record = ta_record_at(invocation, (double)(uint32_t)parent.bits);
             if (!record) return true;
@@ -2847,7 +2852,8 @@ static __attribute__((noinline)) int ta_bc_record_has(ta_tinyscript_executor *in
     if (record == NULL || record->indices != TA_INDICES_NONE || record->builtin_namespace ||
         !ta_property_key(invocation, key_value, &key) || (kind == TA_SYMBOL && ta_private_symbol(invocation, key_value))) return -1;
     uint64_t value;
-    return ta_record_lookup(invocation, (ta_record_key){record, &key}, &value) ? 1 : 0;
+    if (!ta_record_lookup(invocation, (ta_record_key){record, &key}, &value)) return 0;
+    return value == ta_proxy_on_chain() ? -1 : 1; /* A namespace parent's exports answer on the general path. */
 }
 
 /* A named field read on a module namespace (read's first, its second the name): the export's live

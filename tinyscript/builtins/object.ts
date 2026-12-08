@@ -10,7 +10,8 @@
 //
 // ordinary_operation's operations (src/builtin.h, ta_ordinary_operation): 0 [[GetOwnProperty]],
 // 1 [[DefineOwnProperty]], 2 [[OwnPropertyKeys]], 3 [[GetPrototypeOf]], 4 [[SetPrototypeOf]],
-// 5 [[IsExtensible]], 6 [[PreventExtensions]], 7 [[Delete]].
+// 5 [[IsExtensible]], 6 [[PreventExtensions]], 7 [[Delete]], 8 a get, 9 a has, 10 a fixed own
+// property, 11 a typed array's numeric key, 12 [[Set]], 13 Object.prototype.toString's builtin tag.
 
 function objIsObject(value: unknown): boolean {
     return (typeof value === "object" && value !== null) || typeof value === "function";
@@ -577,10 +578,15 @@ export function objProtoSet(self: unknown, prototype: unknown): unknown {
     return undefined;
 }
 
-// Object.prototype.toString (20.1.3.6) of a Proxy: no internal slot but IsArray's and [[Call]].
+// Object.prototype.toString (20.1.3.6) whose @@toStringTag read meets a Proxy: of a Proxy, whose
+// builtin tag has no internal slot but IsArray's and [[Call]], or of an object that inherits from one.
 export function objToString(self: unknown): unknown {
-    const builtin = Array.isArray(self) ? "Array" : typeof self === "function" ? "Function" : "Object";
-    const tag = objGet(self, Symbol.toStringTag, self);
+    if (self === undefined) return "[object Undefined]";
+    if (self === null) return "[object Null]";
+    const object = objToObject(self);
+    const builtin = objIsProxy(object) ? (Array.isArray(object) ? "Array" : typeof object === "function" ? "Function" : "Object") :
+        ordinary_operation(13, object, undefined, undefined);
+    const tag = objGet(object, Symbol.toStringTag, object);
     return "[object " + (typeof tag === "string" ? tag : builtin) + "]";
 }
 

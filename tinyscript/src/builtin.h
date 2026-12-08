@@ -603,7 +603,7 @@ typedef struct {
     ta_object *objects;
     uint32_t object_count, free_head;
     bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_proxies;
-    bool has_prototype_proxies; /* A Proxy has been some object's prototype (ta_mark_prototype). */
+    bool has_prototype_proxies; /* A Proxy or a module namespace has been some object's prototype (ta_mark_prototype). */
     bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
     uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
     /* Image handles the session has copied (ta_writable_record), by bit id & 63: an image handle whose
@@ -1420,9 +1420,12 @@ typedef enum {
      * [[Set]] and [[HasProperty]] answer such a key themselves, never down the chain. */
     TA_ORDINARY_TYPED_KEY,
     TA_ORDINARY_SET, /* Reflect.set(object, a, b): [[Set]] with object as the receiver. */
+    TA_ORDINARY_BUILTIN_TAG, /* Object.prototype.toString's builtin tag of object (20.1.3.6 steps 4 to 14). */
     TA_ORDINARY_OPERATIONS
 } ta_ordinary_operation;
 bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state);
+/* Object.prototype.toString's builtin tag of an object that is not a Proxy, pushed as a string (value.c). */
+bool ta_builtin_tag_value(ta_tinyscript_executor *state, ta_binary64 object);
 /* The privileged intrinsics of the block 384 to 447 (d-id-blocks, p5-bc-arrays): the leaves of
  * builtins/array.ts, typed-array.ts, iterator.ts, collections.ts and disposable.ts (builtin-array.c). */
 enum { TA_ARRAYS_INTRINSIC_FIRST = 384, TA_ARRAYS_INTRINSIC_COUNT = 64 };
@@ -2438,7 +2441,8 @@ static inline uint64_t ta_proxy_on_chain(void)
  * parent is a Proxy. */
 static inline bool ta_proxy_parent(const ta_tinyscript_executor *state, ta_binary64 parent, uint64_t *value)
 {
-    if (!ta_proxy_object(state, parent)) return false;
+    /* A module namespace parent answers by its exports, as a Proxy by its traps (ta_chain_find). */
+    if (!ta_proxy_object(state, parent) && ta_tag_kind(parent.bits) != TA_NAMESPACE) return false;
     *value = ta_proxy_on_chain();
     return true;
 }
@@ -2717,7 +2721,7 @@ static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 
     if (ta_tag_kind(parent.bits) != TA_RECORD) {
         /* A lookup past a proxy finds an accessor (ta_proxy_on_chain): the fast paths that assume
          * none on a chain stop assuming it. */
-        if (ta_proxy_object(state, parent)) {
+        if (ta_proxy_object(state, parent) || ta_tag_kind(parent.bits) == TA_NAMESPACE) {
             ta_note_guest_accessor(state);
             ta_hot(state)->has_prototype_proxies = true;
         }

@@ -69,7 +69,10 @@ bool ta_ancestor(const ta_tinyscript_executor *state, ta_binary64 target, ta_bin
 
 bool ta_prepare_parent_change(ta_tinyscript_executor *state, ta_binary64 object, ta_binary64 parent)
 {
-    /* A callable proxy parent has no record: lookups stop at it (ta_proxy_on_chain). */
+    /* A callable proxy parent has no record: lookups stop at it (ta_proxy_on_chain). A collection's
+     * prototype is its properties record's, made here. */
+    uint8_t kind = ta_tag_kind(object.bits);
+    if ((ta_collection_type(kind) || ta_weak_collection_type(kind)) && !ta_collection_properties(state, &object, true)) return false;
     return ta_function_properties(state, &object) && (ta_proxy_object(state, parent) || ta_function_properties(state, &parent));
 }
 
@@ -78,6 +81,12 @@ bool ta_try_change_parent(ta_tinyscript_executor *state, ta_parent_change *chang
     ta_binary64 object = change->object, parent = change->parent;
     change->rejection = NULL;
     if (ta_parent_ref(state, object).bits == parent.bits) return true;
+    uint8_t kind = ta_tag_kind(object.bits);
+    if (ta_collection_type(kind) || ta_weak_collection_type(kind)) { /* Its properties record (ta_prepare_parent_change). */
+        const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(object), kind);
+        if (!table || !table->properties) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        object = ta_pack_value(TA_RECORD, table->properties);
+    }
     const ta_record *record = ta_callable(object) ? ta_cached_function_record(state, object) :
         ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, (uint32_t)object.bits) : NULL;
     uint32_t id = record ? record->identity : (uint32_t)object.bits;
@@ -782,6 +791,11 @@ static __attribute__((noinline, cold)) bool ta_proxy_chain_access(ta_tinyscript_
     if (!ta_chain_holder(state, (ta_key_query){request.proxy, &key}, &request.proxy)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_byte_array_at(state, request.proxy))
         return ta_typedarray_access(state, &(ta_typed_access){request.intrinsic, request.proxy, request.receiver, request.value, &key, call});
+    if (ta_tag_kind(request.proxy.bits) == TA_NAMESPACE) { /* Its [[Get]] and [[HasProperty]] ignore the receiver. */
+        if (request.intrinsic == TA_INTRINSIC_PROPERTY_WRITE) /* Its [[Set]] answers false (10.4.6.9). */
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a property a module namespace object holds");
+        return ta_module_namespace_access(state, request.intrinsic, (const ta_binary64[]){request.proxy, request.name});
+    }
     if (!ta_proxy_object(state, request.proxy)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_proxy_access(state, &request, call);
 }
@@ -967,7 +981,6 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             uint8_t kind = ta_tag_kind(value.bits);
             if (ta_proxy_object(state, original)) /* Its setPrototypeOf trap would run. */
                 return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
-            if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
             if ((kind == TA_NULL || ta_object_type(kind)) && !ta_change_parent(state, original, value)) return false;
             return ta_push_slot(state, value);
         }

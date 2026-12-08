@@ -2,6 +2,14 @@
  * descriptors, prototype changes, record operations. */
 #include "builtin.h"
 
+/* Whether ta_change_parent can set an object's prototype: an ordinary object, an array, a function
+ * or a collection (whose properties record holds it). */
+static bool ta_reparentable(ta_binary64 object)
+{
+    uint8_t kind = ta_tag_kind(object.bits);
+    return kind == TA_RECORD || kind == TA_ARRAY || ta_callable(object) || ta_collection_type(kind) || ta_weak_collection_type(kind);
+}
+
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver)
 {
     if (ta_tag_kind(receiver.bits) == TA_FUNCTION) {
@@ -231,8 +239,7 @@ bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, t
         return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     if (!ta_function_properties(state, &receiver)) return false;
     kind = ta_tag_kind(receiver.bits);
-    if ((kind != TA_ARRAY && kind != TA_RECORD) || parent_kind == TA_NAMESPACE) {
-        if (parent_kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+    if (!ta_reparentable(receiver)) {
         if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         return parent_kind == TA_NULL || ta_language_error(state, TA_ERROR_TYPEERROR, "A module namespace object's prototype is immutable");
     }
@@ -464,13 +471,9 @@ bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect,
     uint8_t kind = ta_tag_kind(key.bits);
     if (kind != TA_NULL && !ta_object_type(kind))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
-    if (kind == TA_NAMESPACE ||
-        (ta_tag_kind(target.bits) != TA_RECORD && ta_tag_kind(target.bits) != TA_ARRAY && !ta_callable(target))) {
-        if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
-        /* A namespace's [[SetPrototypeOf]] keeps its null prototype: true only for null. */
-        if (ta_tag_kind(target.bits) == TA_NAMESPACE) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, kind == TA_NULL));
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    }
+    /* A namespace's [[SetPrototypeOf]] keeps its null prototype: true only for null. */
+    if (ta_tag_kind(target.bits) == TA_NAMESPACE) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, kind == TA_NULL));
+    if (!ta_reparentable(target)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_parent_change change = {.object = target, .parent = key};
     return ta_prepare_parent_change(state, target, key) && ta_try_change_parent(state, &change) &&
         ta_push_slot(state, ta_pack_value(TA_BOOLEAN, change.rejection == NULL));
@@ -1043,7 +1046,6 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     bool create = intrinsic == TA_INTRINSIC_OBJECT_CREATE;
     ta_binary64 parent = create ? first : arg;
     uint8_t kind = ta_tag_kind(parent.bits);
-    if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
     if (kind != TA_NULL && !ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if (create) {
         ta_binary64 canonical = parent; /* A callable proxy has no record: lookups stop at it. */
@@ -1057,7 +1059,7 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     uint8_t receiver = ta_tag_kind(first.bits);
     if (receiver == TA_NULL || receiver == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
     if (!ta_object_type(receiver)) return ta_push_slot(state, first);
-    if (receiver != TA_RECORD && receiver != TA_ARRAY && !ta_callable(first)) {
+    if (!ta_reparentable(first)) {
         if (receiver != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (kind != TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "A module namespace object's prototype is immutable");
         return ta_push_slot(state, first);

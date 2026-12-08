@@ -33,8 +33,7 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/expressions: 3 failing (0 run now: none; 3 not run)
-language/expressions/dynamic-import/custom-primitive.js
+# language/expressions: 2 failing (0 run now: none; 2 not run)
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
 language/expressions/dynamic-import/usage-from-eval.js
 

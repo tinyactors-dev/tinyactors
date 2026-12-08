@@ -83,12 +83,9 @@ orders A-7
 0
 </stdout></command>
   </case>
-  <case id="module-namespace-refusal">
-    <description>A module namespace object as a prototype is refused at run time.</description>
-    <command args="run tests/module-namespace-refusal">
-      <exit>failure</exit>
-      <contains stream="stderr">unsupported runtime operation: a module namespace object as a prototype</contains>
-    </command>
+  <case id="module-namespace-prototype">
+    <description>A module namespace object as a prototype answers a read from its exports.</description>
+    <command args="run tests/module-namespace-refusal"><stdout>120</stdout></command>
   </case>
   <case id="default-name">
     <description>An anonymous function or class exported by default is named "default", inside parentheses too; a comma sequence names nothing.</description>

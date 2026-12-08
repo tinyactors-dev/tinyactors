@@ -393,7 +393,9 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
 /* BuiltinBrand and @@toStringTag are distinct. Map, Symbol and iterator
  * prototypes supply their own tag before a change to Object.prototype can
  * be observed; ordinary objects and arrays consult their actual chain. */
-bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta_writer *writer)
+/* An object's builtin tag (20.1.3.6 steps 4 to 14, the name before @@toStringTag), with *custom the
+ * value of @@toStringTag its chain holds (undefined for none): NULL where the kind has no tag. */
+static const char *ta_builtin_tag(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *found)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
     double ref = ta_unpack_scalar(receiver);
@@ -403,7 +405,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
     switch (kind) {
         case TA_RECORD: {
             const ta_object *object = ta_object_at(state, ref, TA_OBJECT_RECORD);
-            if (!object) return false;
+            if (!object) return NULL;
             ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
             name = object->value.ordinary.error ? "Error" : object->value.ordinary.regexp ? "RegExp" :
                 object->value.ordinary.brand == TA_BRAND_ARGUMENTS ? "Arguments" :
@@ -419,14 +421,14 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         }
         case TA_ARRAY: {
             const ta_array *array = ta_array_at(state, ref);
-            if (!array) return false;
+            if (!array) return NULL;
             ta_array_lookup(state, (ta_array_key){array, &key}, &custom);
             name = "Array";
             break;
         }
         case TA_ITERATOR: {
             const ta_object *object = ta_iterator_object(state, ref);
-            if (!object) return false;
+            if (!object) return NULL;
             const ta_iterator *it = object->value.iterator;
             uint32_t record = it->properties ? it->properties : state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + ta_iterator_family(it)];
             if (record) {
@@ -464,9 +466,9 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             uint8_t callable = ta_function_info(state, receiver).callable_kind;
             if (callable == TA_JS_GENERATOR || callable == TA_JS_ASYNC || callable == TA_JS_ASYNC_GENERATOR) {
                 ta_binary64 properties = receiver;
-                if (!ta_function_properties(state, &properties)) return false;
+                if (!ta_function_properties(state, &properties)) return NULL;
                 const ta_object *object = ta_object_at(state, ta_unpack_scalar(properties), TA_OBJECT_RECORD);
-                if (!object) return false;
+                if (!object) return NULL;
                 ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
             } else ta_chain_lookup(state, (ta_key_query){receiver, &key}, &custom); /* Its own, then its chain's. */
             name = "Function";
@@ -476,9 +478,19 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
             ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &custom);
             switch (kind) {
                 case TA_NATIVE: name = "Function"; break;
-                default: return false;
+                default: return NULL;
             }
     }
+    *found = custom;
+    return name;
+}
+
+bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta_writer *writer)
+{
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    uint64_t custom;
+    const char *name = ta_builtin_tag(state, receiver, &custom);
+    if (!name) return false;
     if (ta_tag_kind(custom) == TA_ACCESSOR) {
         /* %TypedArray%.prototype's getter answers a typed array's name, which name already is, and
          * undefined for any other receiver, whose builtin tag name is: either way, name.
@@ -1116,4 +1128,11 @@ bool ta_value_add(ta_tinyscript_executor *state)
     ta_binary64 *top = &state->hot.values[state->hot.value_count - 1];
     *top = ta_pack_value(kind, top->number);
     return true;
+}
+
+bool ta_builtin_tag_value(ta_tinyscript_executor *state, ta_binary64 object)
+{
+    uint64_t custom;
+    const char *name = ta_builtin_tag(state, object, &custom);
+    return name ? ta_ascii_value(state, ta_text(name)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }

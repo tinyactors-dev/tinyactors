@@ -510,6 +510,14 @@ Reflect native whose receiver, argument or argument's chain is a Proxy runs its 
 the native's C answers as before. `instanceof` whose walk meets a Proxy, or whose prototype is read
 through a getter or a Proxy, calls `objHasInstance`.
 
+A callable Proxy whose trap the call cannot read in C (a handler that is a Proxy, a trap that is a
+getter, a construct trap that is a built-in, a get trap that reads the new target's prototype) is
+called through `proxyCall` or `proxyConstruct`. `Object.prototype.toString` whose `this` is a Proxy
+or inherits from one is `objToString`, which takes an ordinary object's builtin tag from
+`ordinary_operation` and reads `@@toStringTag` through the chain. ToPrimitive of a Proxy or a module
+namespace runs in the coercion driver, whose property reads run the traps or read the exports; a
+namespace met on another object's chain answers that object's reads and `in` by its exports.
+
 `objCopy` is CopyDataProperties (7.3.25): an object spread of a Proxy, and an object rest whose
 source is a Proxy, holds a getter or is a module namespace, call it, so the traps and getters run in
 the order ECMA-262 gives. A spread's call returns with `TA_RETURN_DISCARD`, which leaves the target

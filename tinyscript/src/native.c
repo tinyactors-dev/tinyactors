@@ -504,7 +504,26 @@ bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
  * handler as this and the target, the receiver and an array of the arguments; or to its construct
  * trap, called likewise with the target, the array and the new target, whose result must be an
  * object (mode TA_TRAP_CONSTRUCT); or to its target when the handler has no such trap. */
-typedef struct { ta_binary64 *frame; uint32_t *count; bool *construct; uint8_t *mode; ta_binary64 *receiver; } ta_proxy_call_frame;
+typedef struct { ta_binary64 *frame; uint32_t *count; bool *construct; uint8_t *mode; ta_binary64 *receiver; uint32_t base; bool truth_result; bool *started; } ta_proxy_call_frame;
+
+/* [[Call]] or [[Construct]] of a callable Proxy by builtins/proxy.ts, where reading or calling its
+ * trap is guest code the window cannot hold: a handler that is a Proxy, a trap that is a getter, a
+ * construct trap that is a built-in, or a target constructed with the proxy as its new target whose
+ * prototype a get trap reads. Its answer replaces the window. */
+static bool ta_proxy_call_generic(ta_tinyscript_executor *state, const ta_proxy_call_frame *call)
+{
+    ta_binary64 *frame = call->frame;
+    if (!call->started) /* Reflect.construct called through a value keeps its receiver below the window. */
+        return ta_unsupported(state, "Reflect.construct called through a value on a Proxy whose trap is guest code to read");
+    if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2, *call->count}, false)) return false;
+    ta_binary64 list = ta_pop_slot(state), proxy = frame[1], other = frame[0];
+    bool construct = *call->construct;
+    ta_binary64 arguments[] = {proxy, construct ? list : other, construct ? other : list};
+    state->hot.value_count = call->base;
+    *call->started = true;
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){construct ? TA_BUILTIN_BC_PROXY_CONSTRUCT : TA_BUILTIN_BC_PROXY_CALL,
+        arguments, 3, call->truth_result, TA_RETURN_PLAIN});
+}
 
 static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_frame *call)
 {
@@ -517,9 +536,11 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     ta_key key;
     if (!ta_ascii_value(state, ta_text(construct ? "construct" : "apply")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
+    /* A handler that is a Proxy, or one whose chain holds one, answers its trap by its get trap. */
+    if (ta_chain_has_proxy(state, handler)) return ta_proxy_call_generic(state, call);
     ta_chain_lookup(state, (ta_key_query){handler, &key}, &raw);
     uint8_t kind = ta_tag_kind(raw);
-    if (kind == TA_ACCESSOR) return ta_unsupported(state, "a Proxy handler whose trap is an accessor (a native calls no guest code)");
+    if (kind == TA_ACCESSOR) return ta_proxy_call_generic(state, call);
     if (kind == TA_VOID || kind == TA_NULL) {
         if (construct && frame[0].bits == frame[1].bits) {
             /* The target constructs with the proxy as its new target, whose prototype is read through
@@ -527,8 +548,7 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
             uint64_t get = ta_tag_prefix(TA_VOID);
             if (!ta_ascii_value(state, ta_text("get")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
             ta_chain_lookup(state, (ta_key_query){handler, &key}, &get);
-            if (ta_tag_kind(get) != TA_VOID && ta_tag_kind(get) != TA_NULL)
-                return ta_unsupported(state, "constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)");
+            if (ta_tag_kind(get) != TA_VOID && ta_tag_kind(get) != TA_NULL) return ta_proxy_call_generic(state, call);
             frame[0] = target;
         }
         frame[1] = target;
@@ -536,6 +556,7 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     }
     ta_binary64 trap = {.bits = raw};
     if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy handler's trap is not a function");
+    if (construct && ta_tag_kind(trap.bits) != TA_FUNCTION) return ta_proxy_call_generic(state, call); /* Called, not constructed. */
     /* The trap takes three arguments: past a narrower window they follow it on the value stack, as
      * the arguments past a window's width do (ta_overflow_window). */
     if ((size_t)(frame - state->hot.values) + 5u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -550,7 +571,6 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     if ((uint32_t)(frame + 5 - state->hot.values) > state->hot.value_count)
         state->hot.value_count = (uint32_t)(frame + 5 - state->hot.values);
     if (construct) { /* The trap is called, not constructed; its frame checks the result. */
-        if (ta_tag_kind(trap.bits) != TA_FUNCTION) return ta_unsupported(state, "a Proxy construct trap that is a built-in");
         *call->construct = false;
         *call->mode = TA_TRAP_CONSTRUCT;
     }
@@ -783,7 +803,7 @@ static const struct { uint16_t native, builtin; uint8_t shape; } ta_builtin_rout
     {TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS, TA_BUILTIN_BC_OBJ_REFLECT_PREVENT_EXTENSIONS, TA_ROUTE_ARGUMENTS},
     {TA_NATIVE_STATIC_REFLECT_SET, TA_BUILTIN_BC_OBJ_REFLECT_SET_VALUE, TA_ROUTE_COUNTED},
     {TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF, TA_BUILTIN_BC_OBJ_REFLECT_SET_PROTOTYPE_OF, TA_ROUTE_ARGUMENTS},
-    /* Last, and taken only for a Proxy as this: an object that inherits from one keeps its tag. */
+    /* Last, and taken only for this a Proxy or an object whose chain holds one (ta_proxy_reached). */
     {0, TA_BUILTIN_BC_OBJ_TO_STRING, TA_ROUTE_RECEIVER},
 };
 
@@ -861,6 +881,7 @@ bool ta_ordinary_operation_intrinsic(ta_tinyscript_executor *state)
         }
         return !has || ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0));
     }
+    if (kind == TA_ORDINARY_BUILTIN_TAG) return ta_builtin_tag_value(state, object);
     if (kind == TA_ORDINARY_TYPED_KEY) {
         const ta_record *record = ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(object)) : NULL;
         ta_key key;
@@ -1612,7 +1633,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         const ta_object *proxy = ta_proxy_object(state, frame[1]);
         if (proxy) { /* A callable Proxy's [[Call]] and [[Construct]] (10.5.12, 10.5.13): a trap, or its target. */
             if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, &construct, &trap_mode, &receiver})) return false;
+            bool started = false;
+            if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, &construct, &trap_mode, &receiver, base, truth_result, constructed ? NULL : &started})) return false;
+            if (started) return true;
             if (constructed && trap_mode != TA_TRAP_NONE)
                 return ta_unsupported(state, "Reflect.construct called through a value on a Proxy with a construct trap");
             continue;
@@ -2184,9 +2207,22 @@ invoke:;
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args})) {
         int row = ta_builtin_route(id);
-        if (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])) row = (int)(sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]) - 1;
+        if (id == TA_NATIVE_TOSTRING && ta_proxy_reached(state, frame[0])) row = (int)(sizeof ta_builtin_routes / sizeof ta_builtin_routes[0]) - 1;
         if (row >= 0 && !(id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_bound_at(state, frame[0])))
             return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+    }
+    if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[0])) {
+        /* Object.prototype.valueOf is ToObject(this), which reads nothing of a Proxy: it answers it. */
+        if (id == TA_NATIVE_VALUEOF) {
+            ta_binary64 proxy = frame[0];
+            state->hot.value_count = base;
+            return ta_push_slot(state, proxy) && (!truth_result || ta_boolean_result(state));
+        }
+        /* Function.prototype.toString of a callable Proxy is NativeFunction text (20.2.3.5), with no trap. */
+        if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && ta_callable(frame[0])) {
+            state->hot.value_count = base;
+            return ta_ascii_value(state, ta_text("function () { [native code] }")) && (!truth_result || ta_boolean_result(state));
+        }
     }
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     /* A constructor reads a new target that is a Proxy only through GetPrototypeFromConstructor

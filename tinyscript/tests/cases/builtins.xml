@@ -174,13 +174,99 @@ console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) =&gt; 
 get id, ownKeys, describe total, get total, ownKeys, describe id, get id, describe total, get total, status</stdout>
     </command>
   </case>
+  <case id="proxy-calls-and-inheritance">
+    <description>A callable Proxy's call and construction read the trap through a handler that is a Proxy, a getter on the handler or a construct trap that is a built-in; an object inheriting from a Proxy lists its own keys and converts through Object.prototype.toString with its builtin tag; spread, rest and for-in over Proxies run the traps in order; the get invariant holds through a Proxy of a Proxy; as Node gives them.</description>
+    <file name="proxy-cross-calls.js">const log = [];
+const meta = new Proxy({}, { get(t, trap) { log.push("trap " + String(trap)); return trap === "construct" ? (target, args) =&gt; new target(...args) : undefined; } });
+class Order { constructor(id) { this.id = id; } }
+const Built = new Proxy(Order, meta);
+const made = new Built(3);
+console.log(made.id, made instanceof Order, log.join());
+log.length = 0;
+const Logged = new Proxy(Order, { construct(t, args, nt) { log.push("construct " + args.join()); return Reflect.construct(t, args, nt); } });
+console.log(new Logged(4).id, new (new Proxy(Logged, {}))(5).id, log.join());
+const frozen = Object.freeze({ status: "paid" });
+const inner = new Proxy(frozen, {});
+const outer = new Proxy(inner, { get: () =&gt; "refunded" });
+try { outer.status; } catch (error) { console.log(error.name); }
+const base = new Proxy({ currency: "EUR" }, {});
+const invoice = Object.create(base); invoice.total = 9;
+console.log(Object.keys(invoice).join(), JSON.stringify(Object.entries(invoice)), JSON.stringify(invoice), String(invoice), `${invoice}`);
+const tracked = new Proxy({ id: 1, secret: 2, note: "x" }, { getOwnPropertyDescriptor(t, k) { log.push("gopd " + k); return Reflect.getOwnPropertyDescriptor(t, k); } });
+log.length = 0;
+const { secret, ...rest } = tracked; const copy = { ...tracked };
+console.log(secret, JSON.stringify(rest), JSON.stringify(copy), log.join());
+const keyed = new Proxy({}, { ownKeys: () =&gt; ["b", "a"], getOwnPropertyDescriptor: () =&gt; ({ value: 1, enumerable: true, configurable: true }) });
+const seen = []; for (const k in keyed) seen.push(k); console.log(seen.join(), Object.values(keyed).join());
+const p = new Proxy([1, 2, 3], {}); console.log(Array.isArray(p), `${p}`, p + "", [...p].join());</file>
+    <file name="proxy-call-traps.js">const log = [];
+const meta = new Proxy({}, { get(t, trap) { log.push("trap " + String(trap)); return trap === "construct" ? (target, args) =&gt; new target(...args) : undefined; } });
+class Order { constructor(id) { this.id = id; } }
+const Built = new Proxy(Order, meta);
+const made = new Built(3);
+console.log(made.id, made instanceof Order, log.join());
+log.length = 0;
+const total = new Proxy(function (a, b) { return a + b; }, meta);
+console.log(total(2, 3), total.call(null, 4, 5), log.join());
+const accessorHandler = { get apply() { log.push("read apply"); return (t, self, args) =&gt; "applied " + args.join(); } };
+log.length = 0; console.log(new Proxy(() =&gt; 0, accessorHandler)(1, 2), log.join());
+const BuiltinTrap = new Proxy(Order, { construct: Reflect.construct });
+console.log(new BuiltinTrap(8).id);</file>
+    <file name="proxy-inherited-tag.js">const base = new Proxy({ currency: "EUR" }, {});
+const invoice = Object.create(base); invoice.total = 9;
+console.log(String(invoice), `${invoice}`, Object.prototype.toString.call(invoice));
+const tagged = new Proxy({}, { get: (t, k) =&gt; k === Symbol.toStringTag ? "Refund" : t[k] });
+console.log(Object.prototype.toString.call(Object.create(tagged)), String(tagged));
+const err = new Error("x"); Object.setPrototypeOf(err, base); console.log(Object.prototype.toString.call(err));
+const d = new Date(0); Object.setPrototypeOf(d, base); console.log(Object.prototype.toString.call(d));
+const a = [1]; Object.setPrototypeOf(a, base); console.log(Object.prototype.toString.call(a));
+console.log(Object.prototype.toString.call(new Proxy([], {})), Object.prototype.toString.call(new Proxy(() =&gt; 1, {})));</file>
+    <command args="run proxy-cross-calls.js"><stdout>3 true trap construct
+4 5 construct 4,construct 5
+TypeError
+total [["total",9]] {"total":9} [object Object] [object Object]
+2 {"id":1,"note":"x"} {"id":1,"secret":2,"note":"x"} gopd id,gopd note,gopd id,gopd secret,gopd note
+b,a ,
+true 1,2,3 1,2,3 1,2,3</stdout></command>
+    <command args="run proxy-call-traps.js"><stdout>3 true trap construct
+5 9 trap apply,trap get,trap apply
+applied 1,2 read apply
+8</stdout></command>
+    <command args="run proxy-inherited-tag.js"><stdout>[object Object] [object Object] [object Object]
+[object Refund] [object Refund]
+[object Error]
+[object Date]
+[object Array]
+[object Array] [object Function]</stdout></command>
+  </case>
   <case id="proxy-to-primitive">
-    <description>Converting a Proxy to a primitive (a template, a concatenation, String, a comparison) is refused by name, not trapped: ToPrimitive reads its methods through its traps.</description>
-    <file name="proxy-text.js">const order = new Proxy({ id: 1 }, { get: (t, k) =&gt; k === "toString" ? () =&gt; "order 1" : t[k] }); console.log(`${order}`);</file>
-    <command args="run proxy-text.js">
-      <exit>failure</exit>
-      <contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting a Proxy to a primitive (its methods are read through its traps)</contains>
-    </command>
+    <description>Converting a Proxy to a primitive (a template, a concatenation, String, join, a loose comparison, arithmetic) reads @@toPrimitive, toString and valueOf through its get trap in ECMA-262's order; a callable Proxy's text is NativeFunction's; a module namespace converts by its exported toString and may be a prototype, answering reads and in from its exports; a Map takes another prototype; as Node gives them.</description>
+    <file name="proxy-text.js">const log = [];
+const order = new Proxy({ id: 1 }, { get: (t, k) =&gt; { log.push(String(k)); return k === "toString" ? () =&gt; "order 1" : t[k]; } });
+console.log(`${order}`, order + "!", String(order), [order].join(), order == "order 1");
+console.log(log.join());
+const amount = new Proxy({}, { get: (t, k) =&gt; k === Symbol.toPrimitive ? (hint) =&gt; hint === "number" ? 42 : "forty-two" : undefined });
+console.log(+amount, `${amount}`, amount + 1, amount * 2, amount &gt; 40);
+console.log(String(new Proxy(function total() {}, {})), String(new Proxy({ a: 1 }, {})));
+try { `${new Proxy({}, { get: () =&gt; undefined })}`; } catch (error) { console.log(error.name); }
+const store = new Map([["sku", 2]]);
+Object.setPrototypeOf(store, { describe() { return "items " + this.size; } });
+console.log(store.describe(), store instanceof Map, Map.prototype.get.call(store, "sku"));</file>
+    <file name="ptp-mod.mjs">export const currency = "EUR";
+export function toString() { return "pricing module"; }</file>
+    <file name="ptp-main.mjs">import * as pricing from "./ptp-mod.mjs";
+const quote = Object.create(pricing);
+Object.defineProperty(quote, "total", { value: 12, enumerable: true });
+try { quote.tax = 1; } catch (error) { console.log(error.name); }
+console.log(`${pricing}`, quote.currency, "currency" in quote, "tax" in quote, Object.keys(quote).join(), `${quote}`);</file>
+    <command args="run proxy-text.js"><stdout>order 1 order 1! order 1 order 1 true
+Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),valueOf,toString,Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),valueOf,toString
+42 forty-two forty-two1 84 true
+function () { [native code] } [object Object]
+TypeError
+items undefined false 2</stdout></command>
+    <command args="run ptp-main.mjs"><stdout>TypeError
+pricing module EUR true false total pricing module</stdout></command>
   </case>
   <case id="proxy-for-in">
     <description>A for-in over a Proxy lists its keys through its ownKeys, getOwnPropertyDescriptor and getPrototypeOf traps, at the top level and inside a function (whose names come through the library image), as Node gives them.</description>

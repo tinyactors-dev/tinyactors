@@ -1,4 +1,4 @@
-// A path with no case for a module namespace object yet refuses it by name (d-namespace-object).
+// A module namespace object as a prototype: a read from the object answers by its exports.
 import * as invoices from "./invoices.js";
 
 export function main() {
