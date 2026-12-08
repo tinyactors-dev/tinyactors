@@ -13,9 +13,9 @@
 # $BUILD/memory.csv.
 set -eu
 BUILD=${BUILD:-build/memory}
-MISE_INSTALLS=${MISE_INSTALLS:-/root/.local/share/mise/installs}
-CC=${CC:-$MISE_INSTALLS/clang/22/.mise-bins/clang}
-AR=${AR:-$(ls "$MISE_INSTALLS"/conda-llvm-tools/*/bin/llvm-ar | head -n 1)}
+# The root mise.toml pins clang and LLVM's tools; mise finds them wherever it installed them.
+CC=${CC:-$(mise which clang)}
+AR=${AR:-$(mise which llvm-ar)}
 SXML=${SXML:-sxml}
 CORE=${CORE:-../tinyactors-core}
 CORE_LIB=${CORE_LIB:-$CORE/build/release/lib}
