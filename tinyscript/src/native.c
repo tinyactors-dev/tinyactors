@@ -633,6 +633,8 @@ static bool ta_native_converts_proxy(const ta_tinyscript_executor *state, const 
         case TA_NATIVE_GLOBAL_INT16ARRAY: case TA_NATIVE_GLOBAL_UINT16ARRAY: case TA_NATIVE_GLOBAL_INT32ARRAY:
         case TA_NATIVE_GLOBAL_UINT32ARRAY: case TA_NATIVE_GLOBAL_FLOAT16ARRAY: case TA_NATIVE_GLOBAL_FLOAT32ARRAY:
         case TA_NATIVE_GLOBAL_FLOAT64ARRAY: case TA_NATIVE_GLOBAL_BIGINT64ARRAY: case TA_NATIVE_GLOBAL_BIGUINT64ARRAY:
+        /* new URL(url, base) converts both to strings; a NumberFormat's bound format, its value to a number. */
+        case TA_NATIVE_GLOBAL_URL: case TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT:
             break;
         default: return false;
     }
@@ -1284,15 +1286,16 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
     switch ((ta_replay_step)input->step) {
         case TA_REPLAY_CONVERT: {
             if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_TRAP) {
-                ta_binary64 proxy = driver->locals[TA_REPLAY_OBJECT];
-                if (ta_proxy_handled_by_proxy(state, proxy)) { /* Its get trap is read by its handler's traps. */
+                ta_binary64 proxy = driver->locals[TA_REPLAY_OBJECT], parts[3];
+                /* A handler that is a Proxy reads its get trap by its own traps, and one without a get
+                 * trap reads the target's property: either is proxyGetValue in bytecode. */
+                bool handled = ta_proxy_handled_by_proxy(state, proxy);
+                if (!handled && !ta_proxy_get_trap(state, proxy, parts)) return false;
+                if (handled || !ta_callable(parts[2])) {
                     const ta_binary64 operands[] = {proxy, driver->locals[TA_REPLAY_RECEIVER], proxy};
                     ta_driver_await(driver, TA_REPLAY_GOT);
                     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_GET_VALUE, operands, 3, false, TA_RETURN_PLAIN});
                 }
-                ta_binary64 parts[3];
-                if (!ta_proxy_get_trap(state, driver->locals[TA_REPLAY_OBJECT], parts)) return false;
-                if (!ta_callable(parts[2])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 ta_binary64 arguments[3] = {parts[0], driver->locals[TA_REPLAY_RECEIVER], driver->locals[TA_REPLAY_OBJECT]};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){parts[2], parts[1], arguments, 3, TA_REPLAY_GOT});
             }
