@@ -346,8 +346,8 @@ bool ta_view_default_intrinsic(ta_tinyscript_executor *state)
 {
     unsigned mode = (unsigned)ta_pop_slot(state).number;
     ta_binary64 receiver = ta_pop_slot(state);
-    if (mode == TA_SPECIES_BUFFER) return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER));
-    if (mode == TA_SPECIES_SHARED) return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER));
+    if (mode == TA_SPECIES_BUFFER) return ta_push_realm_native(state, TA_NATIVE_GLOBAL_ARRAYBUFFER);
+    if (mode == TA_SPECIES_SHARED) return ta_push_realm_native(state, TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER);
     const ta_byte_box *box = ta_byte_array_at(state, receiver);
     return ta_push_slot(state, ta_pack_value(TA_NATIVE, box ? ta_typedarray_constructor(box->type) : 0));
 }

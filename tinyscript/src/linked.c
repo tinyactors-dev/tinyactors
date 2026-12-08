@@ -568,7 +568,7 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
         if (instance) return instance->guest_realm;
         ta_builtins_closure_info builtin;
         if (ta_builtins_closure(state, function, &builtin)) return builtin.realm; /* The realm that made it. */
-        return ta_tag_kind(function.bits) == TA_NATIVE || proxy ? state->guest_realm : 0;
+        return proxy ? state->guest_realm : 0;
     }
     return state->guest_realm;
 }
@@ -668,7 +668,7 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
     }
     if (!ta_push_bridge(state, base, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->module = program;
-    return ta_call_native(state, (ta_native_frame){width, counted, construct, has_receiver, false});
+    return ta_call_native(state, (ta_native_frame){width, counted, construct, has_receiver, false, counted});
 }
 
 /* The image a compilation makes, refused when it needs what a linked image cannot have. */

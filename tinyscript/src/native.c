@@ -270,7 +270,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_OBJECT: return ta_box_object(state, arg, TA_BOX_TO_OBJECT);
         case TA_NATIVE_GLOBAL_ARRAY: return ta_array_from_arguments(state, args, true);
         case TA_NATIVE_STATIC_ARRAY_OF: /* Another constructor as this is Construct(C, [len]): guest code. */
-            if (!ta_from_makes_array(receiver)) return ta_unsupported(state, "Array.of with a constructor other than Array as this");
+            if (!ta_from_makes_array(state, receiver)) return ta_unsupported(state, "Array.of with a constructor other than Array as this");
             return ta_array_from_arguments(state, args, false);
         case TA_NATIVE_STATIC_ARRAY_FROM: return ta_array_from(state, &(ta_array_call){id, receiver, args});
         case TA_NATIVE_STATIC_OBJECT_FROMENTRIES: return ta_object_from_entries(state, arg);
@@ -1723,6 +1723,14 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     uint8_t trap_mode = TA_TRAP_NONE; /* A Proxy's construct trap, called: its frame checks the result. */
     ta_wide_apply long_list = {0}; /* An apply's list too long for the value stack, to a guest function. */
     bool constructed = false; /* Reflect.construct called through a value: its receiver saved below the window. */
+    if (__builtin_expect(shape.held && state->guest_realm != 0, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        /* A guest realm holds its own built-ins as function objects: a bare native it holds is the
+         * program realm's, whose [[Call]] and [[Construct]] run in that realm (ECMA-262 10.3.1, 10.3.2),
+         * under a bridge that gives the caller's back, as a realm native's does (ta_call_native). */
+        if (!ta_linked_bridge(state, base, false)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_frame_top(state)->locals[1] = frame[1]; /* A realm native's bridge (ta_realm_native_bridge). */
+        if (!ta_guest_realm_switch(state, 0)) return false;
+    }
     for (;;) {
         const ta_bound_function *bound = ta_bound_at(state, frame[1]);
         if (bound && __builtin_expect(ta_realm_native(bound) != 0, 0)) {
@@ -2087,7 +2095,7 @@ replace_route:
     }
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_callable(frame[0]) &&
         frame[0].bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits &&
-        (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
+        (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && !state->guest_realm && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
          ta_typed_of_converts(frame + 2, count)))
         return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
@@ -2169,11 +2177,11 @@ elements_route:
          * mapping function, and items whose iteration is built in, with no getter to meet. */
         uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
         bool fast = items == TA_ARRAY || items == TA_STRING || items == TA_MAP || items == TA_SET || items == TA_ITERATOR;
-        if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || !fast ||
+        if (!ta_from_makes_array(state, frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || !fast ||
             ta_has_guest_accessors(state) || (items != TA_ARRAY && ta_native_iterator_guest(state, frame[2])))
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
-    if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))
+    if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(state, frame[0]))
         return ta_array_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && (id == TA_NATIVE_STATIC_OBJECT_GROUPBY || id == TA_NATIVE_STATIC_MAP_GROUPBY) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */

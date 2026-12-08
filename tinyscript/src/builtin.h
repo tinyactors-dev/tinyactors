@@ -1365,10 +1365,10 @@ enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_H
 enum { TA_HELPER_BUFFER = TA_HELPER_INNER_NEXT };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
-/* Whether Array.from called with this as its this value makes a plain array: true for Array
- * itself and for a value that is not a constructor; another constructor runs arrFrom in bytecode
- * (iterator-guest.c, ta_array_from_start). */
-bool ta_from_makes_array(ta_binary64 constructor);
+/* Whether Array.from called with this as its this value makes a plain array of the running realm:
+ * true for its Array and for a value that is not a constructor; another constructor, another
+ * realm's Array among them, runs arrFrom in bytecode (iterator-guest.c, ta_array_from_start). */
+bool ta_from_makes_array(const ta_tinyscript_executor *state, ta_binary64 constructor);
 uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);
 /* builtins/iterator.ts's helper leaves, iter_helper_make, iter_helper_state and iter_result. */
 bool ta_iterator_helper_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);

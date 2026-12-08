@@ -142,7 +142,9 @@ bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *fro
 {
     *started = false;
     ta_binary64 constructor = from->constructor, mapfn = from->mapfn;
-    bool intrinsic = ta_tag_kind(constructor.bits) == TA_NATIVE && ta_typedarray_type((uint32_t)ta_unpack_scalar(constructor)) >= 0;
+    /* A typed array constructor of the running realm; in a guest realm a bare one is the program's. */
+    bool intrinsic = ta_tag_kind(constructor.bits) == TA_NATIVE && !state->guest_realm &&
+        ta_typedarray_type((uint32_t)ta_unpack_scalar(constructor)) >= 0;
     bool mapping = ta_tag_kind(mapfn.bits) != TA_VOID;
     if (!intrinsic && !ta_require_constructor(state, constructor)) return false;
     if (mapping && !ta_callable(mapfn)) return ta_language_error(state, TA_ERROR_TYPEERROR, "mapFn is not a function");

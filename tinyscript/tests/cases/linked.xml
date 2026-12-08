@@ -152,6 +152,34 @@ export function main() {
 true false false true
 0</stdout></command>
   </case>
+  <case id="create-realm-program-constructors">
+    <description>A realm's built-in given the program's constructor constructs in the program's realm, the constructor's own: another realm's Array.from and Array.of with this the program's Array, and %TypedArray%.of and .from with the program's typed array constructor, make the program's objects; the realm's code calling or constructing the program's Array, Reflect.construct among them, makes the program's arrays; a strict mapping function gets undefined as this; ArrayBuffer.prototype.slice with another realm's species makes that realm's buffer. The expected text is Node 26's, whose vm contexts are realms.</description>
+    <file name="constructors.js">import { createRealm } from "tinyscript:compiler";
+export function main() {
+  const g = createRealm().global, quantities = [3, 1, 2];
+  const fromOther = g.Array.from.call(Array, quantities), ofOther = g.Array.of.call(Array, 4, 5);
+  console.log(fromOther instanceof Array, fromOther instanceof g.Array, ofOther instanceof Array, Array.from.call(g.Array, quantities) instanceof g.Array);
+  const totals = g.Uint16Array.of.call(Uint16Array, 120, 80), weights = g.Float64Array.from.call(Float64Array, quantities, (q) =&gt; q * 0.5);
+  console.log(totals instanceof Uint16Array, weights instanceof Float64Array, weights.join(), g.Int8Array.of(1) instanceof g.Int8Array, Int8Array.of.call(g.Int8Array, 1) instanceof g.Int8Array);
+  g.ProgramArray = Array;
+  const made = g.Function("return [new ProgramArray(2), ProgramArray(1, 2), Reflect.construct(ProgramArray, [])]")();
+  console.log(made.map((list) =&gt; (list instanceof Array) + "/" + (list instanceof g.Array)).join(" "));
+  let seen = "unset";
+  g.Array.from.call(Array, [1], function () { seen = this; });
+  console.log(String(seen));
+  const buffer = new Uint8Array([1, 2, 3, 4]).buffer;
+  buffer.constructor = { [Symbol.species]: g.ArrayBuffer };
+  const sliced = buffer.slice(1, 3);
+  console.log(sliced.constructor === g.ArrayBuffer, [...new Uint8Array(sliced)].join(), ArrayBuffer.prototype.slice.call(new g.ArrayBuffer(2)) instanceof g.ArrayBuffer);
+  return 0;
+}</file>
+    <command args="run constructors.js"><stdout>true false true true
+true true 1.5,0.5,1 true true
+true/false true/false true/false
+undefined
+true 2,3 true
+0</stdout></command>
+  </case>
   <case id="create-realm-builtin-text">
     <description>Another realm's built-ins convert to text as the built-ins do, from the program's code and the realm's own: String, a template, join and Function.prototype.toString name them in NativeFunction text. An object of the realm converts by the realm's Object.prototype.toString even in a native that runs no guest code (JSON.rawJSON), which throws its own realm's SyntaxError. The expected text is Node 26's, whose vm contexts are realms.</description>
     <file name="text.js">import { createRealm } from "tinyscript:compiler";

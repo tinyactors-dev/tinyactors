@@ -1442,10 +1442,12 @@ bool ta_native_iterator_guest(ta_tinyscript_executor *state, ta_binary64 value)
     return object && ta_regexp_string_guest(state, object->value.iterator);
 }
 
-bool ta_from_makes_array(ta_binary64 constructor)
+bool ta_from_makes_array(const ta_tinyscript_executor *state, ta_binary64 constructor)
 {
     uint8_t kind = ta_tag_kind(constructor.bits);
-    return !(kind == TA_FUNCTION || ta_source_constructor(constructor) || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&
+    /* In a guest realm a bare Array is the program realm's: a constructor of another realm. */
+    bool array = constructor.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits && !ta_running_realm(state);
+    return !(kind == TA_FUNCTION || ta_source_constructor(constructor) || (kind == TA_NATIVE && !array &&
         (uint32_t)constructor.bits < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[(uint32_t)constructor.bits]].constructible));
 }
 
@@ -1621,7 +1623,7 @@ bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
         if (!ta_callable(mapping)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array.from: the mapping function is not callable");
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     }
-    if (!ta_from_makes_array(constructor)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (!ta_from_makes_array(state, constructor)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     ta_binary64 iterator, list;
     if (!ta_native_iterator(state, items, &iterator) || !ta_new_list(state, &list)) return false;
     if (ta_tag_kind(iterator.bits) != TA_VOID) {
@@ -1905,14 +1907,14 @@ bool ta_arrays_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &path)) return false;
         for (size_t i = 1; i < sizeof ta_static_functions / sizeof ta_static_functions[0]; ++i)
             if (ta_equals_ascii(path.units, ta_text(ta_static_functions[i].path)))
-                return ta_push_slot(state, ta_pack_value(TA_NATIVE, ta_static_functions[i].id));
+                return ta_push_realm_native(state, ta_static_functions[i].id);
         /* The prototype methods and constructors the built-ins call as the realm's, never as the program's. */
         static const struct { const char *path; uint16_t id; } methods[] = {
             {"Object.prototype.toString", TA_NATIVE_TOSTRING}, {"Object.prototype.isPrototypeOf", TA_NATIVE_ISPROTOTYPEOF},
             {"RegExp", TA_NATIVE_GLOBAL_REGEXP}, {"Number", TA_NATIVE_GLOBAL_NUMBER},
         };
         for (size_t i = 0; i < sizeof methods / sizeof methods[0]; ++i)
-            if (ta_equals_ascii(path.units, ta_text(methods[i].path))) return ta_push_slot(state, ta_pack_value(TA_NATIVE, methods[i].id));
+            if (ta_equals_ascii(path.units, ta_text(methods[i].path))) return ta_push_realm_native(state, methods[i].id);
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     default:

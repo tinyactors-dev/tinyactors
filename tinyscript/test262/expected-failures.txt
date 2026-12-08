@@ -6,10 +6,6 @@
 # language/expressions: 2 failing (unsupported 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/expressions/dynamic-import/usage-from-eval.js
 
-# staging/sm: 6 failing (0 run now: none; 6 not run)
-staging/sm/Array/from_realms.js
-staging/sm/ArrayBuffer/slice-species.js
-staging/sm/TypedArray/from_realms.js
-staging/sm/TypedArray/of.js
+# staging/sm: 1 failing (0 run now: none; 1 not run)
 staging/sm/regress/regress-610026.js
 

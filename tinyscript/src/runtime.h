@@ -1113,9 +1113,12 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
  * (d-call-overflow): the array handle the dispatch left for this frame. */
 bool ta_take_overflow(ta_tinyscript_executor *state);
 /* A native call's frame: the arguments it holds (width), whether a count follows them, whether it
- * constructs, whether a bound receiver lies below it, and whether the replay driver at the top
- * calls a restartable native again with its journal (d-native-coercion-replay). */
-typedef struct { uint32_t width; bool counted, construct, has_receiver, replayed; } ta_native_frame;
+ * constructs, whether a bound receiver lies below it, whether the replay driver at the top
+ * calls a restartable native again with its journal (d-native-coercion-replay), and whether the
+ * callee is a value the running code holds (a call or new instruction's): in a guest realm, a bare
+ * native held so is the program realm's built-in, which runs there (ta_call_native). A built-in's
+ * own call of a native, a driver's or a replay's, names the running realm's. */
+typedef struct { uint32_t width; bool counted, construct, has_receiver, replayed, held; } ta_native_frame;
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape);
 bool ta_json_call(ta_tinyscript_executor *state, uint16_t intrinsic);
 /* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the

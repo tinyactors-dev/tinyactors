@@ -186,7 +186,7 @@ static bool ta_native_accessor(ta_tinyscript_executor *state, const ta_accessor_
     if (call->setter && !ta_push_slot(state, call->result)) return false;
     if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target) ||
         !ta_push_slot(state, call->setter ? call->argument : ta_pack_value(TA_VOID, 0)) ||
-        !ta_call_native(state, (ta_native_frame){1, false, false, false, false})) return false;
+        !ta_call_native(state, (ta_native_frame){1, false, false, false, false, false})) return false;
     if (!call->setter) return true;
     if (state->frame_count == frames) --state->hot.value_count;
     else ta_frame_top(state)->return_mode = TA_RETURN_SAVED;
