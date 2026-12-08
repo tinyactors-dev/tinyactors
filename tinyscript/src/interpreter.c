@@ -1775,8 +1775,11 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     if (intrinsic >= TA_INTRINSIC_OBJECT_KEYS && intrinsic <= TA_INTRINSIC_REFLECT_KEYS) {
         ta_binary64 listed = invocation->hot.values[invocation->hot.value_count - 1];
         uint8_t kind = ta_tag_kind(listed.bits);
+        /* The keys intrinsic meets a Proxy only as for-in's step up the chain (lower-tree-statement.c; Object.keys
+         * reaches a Proxy through its native): the loop tests each name at its visit (own_enumerable), so the
+         * proxy lists its names, and its getOwnPropertyDescriptor runs once per key, as EnumerateObjectProperties'. */
         if (__builtin_expect((kind == TA_PROXY || kind == TA_FUNCTION) && ta_proxy_object(invocation, listed), 0))
-            return ta_proxy_listing(invocation, intrinsic);
+            return ta_proxy_listing(invocation, intrinsic == TA_INTRINSIC_OBJECT_KEYS ? TA_INTRINSIC_OBJECT_NAMES : intrinsic);
         if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
             ta_needs_own_visits(invocation, invocation->hot.values[invocation->hot.value_count - 1])) {
             ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];

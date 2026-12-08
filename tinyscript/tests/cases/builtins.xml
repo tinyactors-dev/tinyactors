@@ -1638,4 +1638,19 @@ console.log(JSON.stringify(new meta(9)), JSON.stringify(Reflect.construct.call(n
     <command args="run main.js"><stdout>{"invoice":9} {"id":4} {"invoice":5}
 </stdout></command>
   </case>
+  <case id="for-in-proxy-prototype-describes-once">
+    <description>for-in over an object whose chain holds a Proxy calls the proxy's getOwnPropertyDescriptor once per key, as Node does, not once to list the keys and again at each visit.</description>
+    <file name="main.js"><![CDATA[const log = [];
+const catalog = new Proxy({ sku: "A-1", price: 12 }, {
+    ownKeys(target) { log.push("ownKeys"); return Reflect.ownKeys(target); },
+    getOwnPropertyDescriptor(target, key) { log.push("describe " + key); return Reflect.getOwnPropertyDescriptor(target, key); },
+});
+const item = Object.create(Object.create(catalog));
+const keys = [];
+for (const key in item) keys.push(key);
+console.log(keys.join(","), log.join(","));
+]]></file>
+    <command args="run main.js"><stdout>sku,price ownKeys,describe sku,describe price
+</stdout></command>
+  </case>
 </cases>
