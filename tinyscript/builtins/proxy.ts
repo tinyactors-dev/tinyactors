@@ -293,6 +293,13 @@ export function proxyConstruct(proxy: unknown, list: unknown, newTarget: unknown
     return result;
 }
 
+// Reflect.construct(target, list, newTarget) reached through a value (Function.prototype.call or apply)
+// whose list or Proxy new target needs guest code to read (native.c, ta_call_window): called here
+// directly, its reads journaled as a direct call's are.
+export function proxyReflectConstruct(target: unknown, list: unknown, newTarget: unknown): unknown {
+    return Reflect.construct(target as any, list as any, newTarget as any);
+}
+
 // A base constructor's this, OrdinaryCreateFromConstructor(newTarget, "%Object.prototype%"), when
 // newTarget is a Proxy whose get trap reads its prototype (builtin-function.c, ta_construct_receiver):
 // what the Object constructor makes for a new target other than itself (20.1.1.1 step 1).

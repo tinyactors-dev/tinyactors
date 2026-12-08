@@ -1797,8 +1797,14 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             open.journal = NULL; /* Only this: the rest is set when it opens. */
             /* A list that is no array, or a new target that is a Proxy (its prototype read by its get
              * trap), on the first forward: a journal, which a retry of its window reads on from. */
-            if (__builtin_expect((ta_tag_kind(list.bits) != TA_ARRAY || ta_proxy_object(state, new_target)) && forwards == 1 &&
-                    count <= 3 && state->replay == NULL, 0)) {
+            bool journals = ta_tag_kind(list.bits) != TA_ARRAY || ta_proxy_object(state, new_target);
+            if (__builtin_expect(journals && (forwards != 1 || count > 3) && state->replay == NULL && !constructed, 0)) {
+                /* Reached through a value, its window is not Reflect.construct's: a direct call in bytecode journals instead. */
+                const ta_binary64 operands[] = {target, list, new_target};
+                state->hot.value_count = base;
+                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_REFLECT_CONSTRUCT, operands, 3, truth_result, TA_RETURN_PLAIN});
+            }
+            if (__builtin_expect(journals && forwards == 1 && count <= 3 && state->replay == NULL, 0)) {
                 journal = (ta_replay){0};
                 if (shape.replayed && !ta_replay_resume(state, &journal, count)) return false;
                 open = (ta_apply_journal){&journal, frame, {frame[0], frame[1], frame[2], frame[3], frame[4]},
