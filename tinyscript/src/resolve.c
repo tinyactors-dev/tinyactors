@@ -1128,6 +1128,9 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
     ta_resolved_source *out = walk->out;
     ta_resolve_frame *frame = &walk->frames[walk->depth];
     ta_opening opening = ta_opens(view);
+    /* An empty block, its braces alone, binds nothing: no scope, which lowering reads as none. */
+    if (view->symbol == TA_GRAMMAR_statement_block && tinyparse_tree_cursor_child_count(ta_walk_cursor(walk)) == 2)
+        opening.scope_kind = TA_RESOLVE_NONE;
     if (opening.function) {
         uint32_t index;
         if (walk->phase == TA_WALK_DECLARE) {
@@ -1814,7 +1817,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         else {
             /* What ta_opens and ta_open add for the node, at most: a field definition's value opens a
              * function and its scope besides the element, the program a ShadowRealm evaluation's
-             * scope besides its own. */
+             * scope besides its own; an empty block opens none (ta_open). */
             bool function = ta_function_symbol(symbol) || symbol == TA_GRAMMAR_class_static_block ||
                 symbol == TA_GRAMMAR_field_definition;
             bool element = symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_field_definition ||
@@ -1822,8 +1825,9 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
             counts.functions += function;
             counts.classes += ta_class_symbol(symbol);
             counts.elements += element;
+            bool empty = symbol == TA_GRAMMAR_statement_block && tinyparse_tree_cursor_child_count(cursor) == 2;
             counts.scopes += symbol == TA_GRAMMAR_program ? 2u : function || ta_class_symbol(symbol) ||
-                symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||
+                (symbol == TA_GRAMMAR_statement_block && !empty) || symbol == TA_GRAMMAR_for_statement ||
                 symbol == TA_GRAMMAR_switch_body || symbol == TA_GRAMMAR_catch_clause;
         }
         if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_abstract_class_declaration)

@@ -885,9 +885,16 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     for (uint32_t index = 0; index < request->source_count; ++index)
         if (!ta_commonjs_supplied(&compilation, program, index))
             return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    if (!compiler) compiler = ta_scanner_open(&compilation.arena, (compilation.arena.capacity - compilation.arena.used) / 2);
+    /* The compile's own scanner takes what its parses need from the workspace while the scan runs
+     * (nothing gives the workspace back below it then), and nothing more once lowering, which gives
+     * back what it took, starts. */
+    bool own_scanner = compiler == NULL;
+    if (own_scanner) compiler = ta_scanner_open(&compilation.arena, 0);
+    if (!compiler)
+        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", request->entry_source, 0, {0}});
     if (!compiler || !ta_inventory(&compilation, program, compiler))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+    if (own_scanner) ta_scanner_stop_growing(compiler);
     size_t available = compilation.arena.capacity - compilation.arena.used;
     size_t capacity = available / 4;
     if (capacity > result->image.capacity) capacity = result->image.capacity;

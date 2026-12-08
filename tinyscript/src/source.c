@@ -135,11 +135,25 @@ static uint32_t ta_invalid_name(const ta_syntax *syntax, ta_bytes source, bool e
 }
 
 
+/* A block a growing scanner took from its arena, ahead of the block's bytes. */
+typedef struct ta_parse_block {
+    struct ta_parse_block *next;
+    size_t size;
+} ta_parse_block;
+
+/* A growing scanner's blocks are taken in steps of this many bytes, or the size the engine asks for
+ * when that is more: few blocks, and little of one left unused when the engine moves to the next. */
+enum { TA_PARSE_BLOCK_STEP = 256u << 10, TA_PARSE_FIRST_BLOCK = 16u << 10 };
+
 /* The engine that parses. The grammars are the generated parsers' static tables, read in place:
  * javascript_load and typescript_load hand them out and take nothing from the grant. */
 struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
     tinyparse_configuration configuration; /* Its grant, which ta_scanner_reset opens the engine over again. */
+    /* A growing scanner (ta_scanner_open with no grant size): the arena its blocks come from while it
+     * grows, the blocks taken, in order, and the next one a reset engine takes back. */
+    ta_arena *growing;
+    ta_parse_block *blocks, **last, *replay;
     /* The last syntax error's message when it names what the parser expected ("expected `)` here"),
      * valid until the next parse; one that does not fit keeps the generic message, never cut. */
     char message[256];
@@ -474,25 +488,66 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
     return good;
 }
 
+static size_t ta_parse_block_header(void)
+{
+    return (sizeof(ta_parse_block) + 15u) & ~(size_t)15u;
+}
+
+/* The engine's grow callback. A reset engine first takes back, in order, the blocks the scanner
+ * already took (the first that holds what it asks for); past them, a growing scanner takes a new
+ * block from the arena's end, and a stopped one refuses. */
+static void *ta_scanner_grow(void *user, size_t need, size_t *got)
+{
+    ta_tinyscript_compiler *scanner = user;
+    while (scanner->replay != NULL) {
+        ta_parse_block *block = scanner->replay;
+        scanner->replay = block->next;
+        if (block->size < need) continue;
+        *got = block->size;
+        return (uint8_t *)block + ta_parse_block_header();
+    }
+    ta_arena *arena = scanner->growing;
+    size_t header = ta_parse_block_header();
+    if (arena == NULL || need > SIZE_MAX - header - 16u) return NULL;
+    size_t room = ta_arena_room(arena), size = need > TA_PARSE_BLOCK_STEP ? need : TA_PARSE_BLOCK_STEP;
+    if (header + size + 16u > room && header + need + 16u <= room) size = room - header - 16u;
+    ta_parse_block *block = ta_allocate(arena, header + size, 16);
+    if (block == NULL) return NULL;
+    *block = (ta_parse_block){NULL, size};
+    *scanner->last = block;
+    scanner->last = &block->next;
+    *got = size;
+    return (uint8_t *)block + header;
+}
+
 ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
 {
     ta_tinyscript_compiler *scanner = ta_allocate(arena, sizeof *scanner, _Alignof(ta_tinyscript_compiler));
     if (scanner == NULL) return NULL;
+    bool growing = grant_size == 0;
+    if (growing) grant_size = TA_PARSE_FIRST_BLOCK;
     size_t available = arena->capacity - arena->used;
     if (grant_size > available) grant_size = available >= 16 ? available - 16 : 0;
     void *grant = ta_allocate(arena, grant_size, 16);
     if (grant == NULL) return NULL;
-    tinyparse_configuration configuration = {
-        .memory = { .base = grant, .size = grant_size },
+    *scanner = (ta_tinyscript_compiler){.growing = growing ? arena : NULL};
+    scanner->last = &scanner->blocks;
+    scanner->configuration = (tinyparse_configuration){
+        .memory = {.base = grant, .size = grant_size, .grow = growing ? ta_scanner_grow : NULL, .user = scanner},
     };
-    *scanner = (ta_tinyscript_compiler){.engine = tinyparse_open(configuration), .configuration = configuration};
+    scanner->engine = tinyparse_open(scanner->configuration);
     if (scanner->engine == NULL) return NULL;
     return scanner;
 }
 
+void ta_scanner_stop_growing(ta_tinyscript_compiler *scanner)
+{
+    scanner->growing = NULL;
+}
 
 bool ta_scanner_reset(ta_tinyscript_compiler *scanner)
 {
+    scanner->replay = scanner->blocks;
     tinyparse_engine *engine = tinyparse_open(scanner->configuration);
     if (engine == NULL) return false;
     tinyparse_close(scanner->engine);

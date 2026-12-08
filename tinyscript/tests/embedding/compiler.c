@@ -163,7 +163,7 @@ static int small_compile_workspace(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     static const char exhausted[] = "parser workspace exhausted";
     return check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &input, .source_count = 1,
-            .workspace = {memory.compilation, 16u << 10, 0}}, &compiled) == TA_TINYSCRIPT_LIMIT &&
+            .workspace = {memory.compilation, 8u << 10, 0}}, &compiled) == TA_TINYSCRIPT_LIMIT &&
         compiled.diagnostic.message && strcmp(compiled.diagnostic.message, exhausted) == 0,
         "a compile workspace with no room for the parse is LIMIT");
 }
