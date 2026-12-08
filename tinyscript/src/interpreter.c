@@ -1625,6 +1625,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_JSON_NATIVE:
         return ta_json_leaf(invocation, intrinsic);
     case TA_INTRINSIC_REGEXP_COMPOSE: case TA_INTRINSIC_REGEXP_SUBSTRING: case TA_INTRINSIC_REGEXP_CODE_UNIT:
+    case TA_INTRINSIC_REGEXP_STRING_ITERATOR: case TA_INTRINSIC_REGEXP_ITERATOR: case TA_INTRINSIC_REGEXP_ORIGINAL:
         return ta_regexp_leaf(invocation, intrinsic);
     case TA_INTRINSIC_BUILTIN_FUNCTION: {
         ta_string_view path;

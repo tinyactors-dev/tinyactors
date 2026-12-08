@@ -6,7 +6,7 @@
 // What SerializeJSONProperty carries (25.5.2.2's state record): the replacer function, the property
 // list, the gap, the stack of open values, depth of them in use, and Object.keys and Array.isArray,
 // the originals, which a program's replaced members never are.
-type JsonState = { replacer: unknown; keys: unknown; gap: string; stack: unknown[]; depth: number; list: unknown; isArray: unknown };
+type JSONState = { replacer: unknown; keys: unknown; gap: string; stack: unknown[]; depth: number; list: unknown; isArray: unknown };
 
 // SameValue (7.2.10).
 function jsonSame(left: unknown, right: unknown): boolean {
@@ -26,7 +26,7 @@ function jsonContains(list: unknown[], count: number, value: unknown): boolean {
 }
 
 // SerializeJSONProperty (25.5.2.2): the text of holder[key], or undefined when it has none.
-function jsonProperty(state: JsonState, holder: unknown, key: string, indent: string): unknown {
+function jsonProperty(state: JSONState, holder: unknown, key: string, indent: string): unknown {
     let value: unknown = (holder as any)[key];
     if (value !== null && (typeof value === "object" || typeof value === "bigint")) {
         const toJSON = (value as any).toJSON; // GetV(value, "toJSON")
@@ -53,7 +53,7 @@ function jsonProperty(state: JsonState, holder: unknown, key: string, indent: st
 }
 
 // The members' texts joined as an object's or an array's, open and close its brackets.
-function jsonJoin(state: JsonState, parts: string[], brackets: string, stepback: string, indent: string): string {
+function jsonJoin(state: JSONState, parts: string[], brackets: string, stepback: string, indent: string): string {
     if (parts.length === 0) return brackets;
     let text = brackets[0];
     for (let i = 0; i < parts.length; i++) {
@@ -65,14 +65,14 @@ function jsonJoin(state: JsonState, parts: string[], brackets: string, stepback:
     return text + brackets[1];
 }
 
-function jsonEnter(state: JsonState, value: unknown): void {
+function jsonEnter(state: JSONState, value: unknown): void {
     if (jsonContains(state.stack, state.depth, value)) type_error("Converting circular structure to JSON");
     defineResult(state.stack, state.depth, value);
     state.depth++;
 }
 
 // SerializeJSONObject (25.5.2.5).
-function jsonObject(state: JsonState, value: unknown, stepback: string): string {
+function jsonObject(state: JSONState, value: unknown, stepback: string): string {
     jsonEnter(state, value);
     const indent = stepback + state.gap;
     const keys: any = state.keys !== undefined ? state.keys : invokeCallback(undefined, state.list, value);
@@ -88,7 +88,7 @@ function jsonObject(state: JsonState, value: unknown, stepback: string): string 
 }
 
 // SerializeJSONArray (25.5.2.6).
-function jsonArray(state: JsonState, value: unknown, stepback: string): string {
+function jsonArray(state: JSONState, value: unknown, stepback: string): string {
     jsonEnter(state, value);
     const indent = stepback + state.gap;
     const length = jsonLength((value as any).length);
@@ -102,7 +102,7 @@ function jsonArray(state: JsonState, value: unknown, stepback: string): string {
 }
 
 export function jsonStringify(value: unknown, replacer: unknown, space: unknown): unknown {
-    const state: JsonState = { replacer: undefined, keys: undefined, gap: "", stack: [], depth: 0,
+    const state: JSONState = { replacer: undefined, keys: undefined, gap: "", stack: [], depth: 0,
         list: json_native("Object.keys"), isArray: json_native("Array.isArray") };
     if (typeof replacer === "function") state.replacer = replacer;
     else if (replacer !== null && typeof replacer === "object" && invokeCallback(undefined, state.isArray, replacer)) {
@@ -135,11 +135,11 @@ export function jsonStringify(value: unknown, replacer: unknown, space: unknown)
 
 // What InternalizeJSONProperty carries: the reviver, and the originals of Reflect.deleteProperty,
 // Reflect.defineProperty, Object.keys and Array.isArray.
-type JsonReviving = { reviver: unknown; remove: unknown; define: unknown; list: unknown; isArray: unknown };
+type JSONReviving = { reviver: unknown; remove: unknown; define: unknown; list: unknown; isArray: unknown };
 
 // InternalizeJSONProperty (25.5.1.1), with the parse's snapshot of holder[name]: [the value parsed,
 // its source text for a primitive, else its children's snapshots by index or key].
-function jsonInternalize(reviving: JsonReviving, holder: unknown, name: string, snap: any): unknown {
+function jsonInternalize(reviving: JSONReviving, holder: unknown, name: string, snap: any): unknown {
     const value: any = (holder as any)[name];
     const unchanged = snap !== undefined && jsonSame(snap[0], value);
     if (value !== null && typeof value === "object") {
@@ -165,7 +165,7 @@ function jsonInternalize(reviving: JsonReviving, holder: unknown, name: string, 
 export function jsonParse(text: unknown, reviver: unknown): unknown {
     const parsed: any = json_parse_source(`${text}`);
     if (typeof reviver !== "function") return parsed[0];
-    const reviving: JsonReviving = { reviver: reviver, remove: json_native("Reflect.deleteProperty"),
+    const reviving: JSONReviving = { reviver: reviver, remove: json_native("Reflect.deleteProperty"),
         define: json_native("Reflect.defineProperty"), list: json_native("Object.keys"), isArray: json_native("Array.isArray") };
     return jsonInternalize(reviving, { "": parsed[0] }, "", parsed[1]);
 }

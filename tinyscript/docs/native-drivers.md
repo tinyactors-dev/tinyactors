@@ -603,44 +603,40 @@ callable's length and name as ordinary property reads (a getter or a proxy's tra
 of the caller's realm (`sr_settle`). `prom_static` gives the built-ins a static function such as
 `Reflect.apply` that a program cannot replace.
 
-## The RegExp driver
+## The RegExp protocol in bytecode
 
-The kind `TA_DRIVER_REGEXP` (`src/regexp-protocol.c`) runs `RegExp.prototype[Symbol.search]`,
-`[Symbol.match]`, `[Symbol.replace]`, `[Symbol.split]` and `[Symbol.matchAll]`, the `flags` getter,
-and `%RegExpStringIteratorPrototype%.next`, called on a receiver whose steps run guest code. A
-receiver whose steps C answers runs in C as before (`ta_regexp_protocol_plain`): a RegExp whose
-`exec` is the built-in one, where `flags`, the flag getters and `@@match` are not guest accessors
-(looked up only once a guest accessor exists), and, for split and matchAll, whose
-SpeciesConstructor is `%RegExp%` by plain reads. The flags getter takes
-the driver for a Proxy, or once a guest accessor exists; an iterator's next when its matcher is not
-such a RegExp or its `lastIndex` is an object or an accessor. `RegExp(pattern, flags)`, called or
-constructed with RegExp itself as the new target, takes it for an object pattern that is not a
-RegExp, an object flags, or any object pattern once a guest accessor exists: IsRegExp reads
-`@@match`, then `constructor` (a call with no flags), `source` and `flags` as the specification
-does, ToString's each, and calls RegExp with the two strings, which C answers.
+`builtins/regexp-protocol.ts` runs `RegExp.prototype[Symbol.search]`, `[Symbol.match]`,
+`[Symbol.replace]`, `[Symbol.split]` and `[Symbol.matchAll]`, the `flags` getter,
+`%RegExpStringIteratorPrototype%.next`, `String.prototype.match`, `matchAll` and `search`, and
+`RegExp(pattern, flags)`, called on a receiver whose steps run guest code. A receiver whose steps C
+answers runs in C (`ta_regexp_protocol_plain`): a RegExp whose `exec` is the built-in one, where
+`flags`, the flag getters and `@@match` are not guest accessors (looked up only once a guest
+accessor exists), and, for split and matchAll, whose SpeciesConstructor is `%RegExp%` by plain
+reads. The flags getter takes the bytecode path for a Proxy, or once a guest accessor exists; an
+iterator's next when its matcher is not such a RegExp or its `lastIndex` is an object or an
+accessor. `RegExp(pattern, flags)`, called or constructed with RegExp itself as the new target,
+takes it for an object pattern that is not a RegExp, an object flags, or any object pattern once a
+guest accessor exists. `ta_call_native` makes the choice and starts the entry point
+(`rxSearch`, `rxMatch`, `rxReplace`, `rxSplit`, `rxMatchAll`, `rxFlags`, `rxIteratorNext`,
+`rxStringProtocol`, `rxConstruct`) with `ta_call_builtin_bc`.
 
-The steps follow the specification's: each Get is a `ta_driver_get` step, a built-in getter of
-`RegExp.prototype` (`flags`, a flag) a request of its native, so `flags` on such a receiver starts
-the driver again; each Set of `lastIndex` is a request of `Reflect.set`, false a TypeError;
-RegExpExec reads `exec` and calls it, or the built-in exec when it is not callable, and refuses a
-result that is neither an object nor null; ToString and ToNumber of an object are requests of
-`String` and `Number`; SpeciesConstructor reads `constructor` and its `@@species`, and its
-Construct is a request. replace collects the results first, then reads each one's length, matched
-text, index, captures and groups, and calls a replacement function through
-`Function.prototype.apply`, or reads each `$<name>` of the template from the groups in order
-before it composes GetSubstitution's text in C. The strings and the result arrays are made in C.
+The entry points follow the specification's steps as ordinary property reads, writes, calls and
+constructions, so a custom `exec`, a getter, a Proxy's trap or a species constructor runs where the
+specification runs it. They read no global a program can replace: the strings they cut and the code
+units they read come from leaf intrinsics, and the results are built with `defineResult`. The leaves
+are dispatched by `ta_regexp_leaf` (`src/builtin-regexp.c`):
 
-Its operands: R (split's splitter once constructed), S, and each method's own: search's first
-lastIndex and exec's result; match's array and whether matching is full Unicode; split's array, an
-internal array of its numbers (the limit, full Unicode, p, q, the capture and the number of
-captures), the constructor then the match, and the flags; matchAll's constructor then matcher, and
-the flags; replace's template, its numbers (whether it is global, full Unicode, the result being
-replaced, nextSourcePosition, the number of captures, the capture being read, the position, the
-groups and where the template's scan goes on), the results, the replaced parts and the current
-result's captures; the iterator's iterator and match; RegExp's pattern and flags, whether it is
-constructed, whether the pattern is a RegExp by IsRegExp, then P and F; the flags getter's letters and the next flag
-getter. The step word holds the method, the phase, and for the shared steps (a Set, RegExpExec) the
-phase they go on at.
+- `regexp_compose` composes GetSubstitution's text in C;
+- `regexp_substring(text, start, end)` and `regexp_code_unit(text, i)` cut a string and read a code
+  unit (-1 out of range);
+- `regexp_string_iterator(matcher, S, bits)` makes a RegExp String Iterator, and
+  `regexp_iterator(it, op, _)` reads its matcher, string and flags (op 0, undefined once done),
+  marks it done (op 1) or marks its next step the last (op 2);
+- `regexp_original(value, which)` reads a RegExp's original source (0) or flags (1), undefined for
+  a value that is not a RegExp.
+
+A for-of or a spread over a RegExp String Iterator whose matcher has a custom `exec` is still
+refused: the iteration step (`TA_BC_ITER_STEP`) answers in C and has no way to start bytecode.
 
 ## What a new driver needs
 

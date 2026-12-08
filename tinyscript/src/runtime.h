@@ -967,7 +967,7 @@ typedef enum {
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
     TA_DRIVER_ARRAY_STEP, /* Retired: builtins/array.ts, arrIterStep. */
-    TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
+    TA_DRIVER_REGEXP, /* Retired: the RegExp protocol runs in bytecode (builtins/regexp-protocol.ts); its ordinal is kept. */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
@@ -1185,14 +1185,6 @@ typedef struct { ta_binary64 proxy, key, value, target; unsigned kind; uint32_t 
 bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);
 bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-
-/* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
- * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
- * a step runs guest code. */
-/* The native call, and whether RegExp is constructed (with itself as the new target) rather than called. */
-typedef struct { ta_iterator_method call; bool construct; } ta_regexp_guest_request;
-bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_regexp_guest_request *request);
-bool ta_regexp_guest_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c: the replay driver, which converts what a restartable native asked for on guest frames
  * and calls it again (d-native-coercion-replay). */

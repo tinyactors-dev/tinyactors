@@ -2026,8 +2026,8 @@ typedef struct { ta_binary64 matcher; double input; bool global, full_unicode; }
 bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration);
 /* Whether the C path answers a call of RegExp.prototype's @@search, @@match, @@replace, @@split or
  * @@matchAll, of its flags getter or of %RegExpStringIteratorPrototype%.next (call's id and receiver): *plain false where a step runs guest code (a
- * custom exec, a guest accessor, a Proxy, a species constructor), which the RegExp driver takes
- * (regexp-protocol.c). */
+ * custom exec, a guest accessor, a Proxy, a species constructor), which runs in bytecode
+ * (builtins/regexp-protocol.ts). */
 bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_call *call, bool *plain);
 
 /* builtin-symbol.c */

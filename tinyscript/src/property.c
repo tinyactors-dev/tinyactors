@@ -372,6 +372,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     ta_record_lookup(state, (ta_record_key){record, &key}, &read->value);
     if (__builtin_expect(read->value == ta_proxy_on_chain(), 0)) return true; /* Never cached: the general path reads it. */
     if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
+    if (__builtin_expect(read->value == ta_proxy_on_chain(), 0)) return true; /* The flags getter's call: the general path plans it. */
     /* Named writes invalidate this cache regardless of which ancestor owns
      * the property. Typed Array writes can change indices and length without
      * a named write; always read those two forms from their backing store. */
@@ -989,6 +990,12 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
                 return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
             if (has) return ta_push(state, found);
             if (!ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
+            if (__builtin_expect(value.bits == ta_proxy_on_chain(), 0)) {
+                /* The flags getter reads a flag through a getter or a trap: a call of the getter, which runs in bytecode. */
+                if (!call) return ta_unsupported(state, "the flags getter over a getter or a Proxy, outside a call");
+                *call = (ta_accessor_call){.receiver = actual ? *actual : receiver, .target = ta_pack_value(TA_NATIVE, TA_NATIVE_GET_REGEXP_FLAGS)};
+                value = ta_pack_value(TA_VOID, 0);
+            }
         }
         return ta_push_slot(state, value);
     }

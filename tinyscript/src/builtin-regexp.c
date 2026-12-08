@@ -95,8 +95,13 @@ bool ta_regexp_object_flags(ta_tinyscript_executor *state, ta_binary64 receiver,
         ta_accessor_call call = {0};
         if (!ta_push_slot(state, receiver) || !ta_ascii_value(state, ta_text(ta_regexp_flag_names[bit])) ||
             !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_READ, NULL}, &call)) return false;
-        if (call.target.bits)
-            return ta_unsupported(state, "the flags getter on an object whose flag property is a getter or a Proxy trap (a native calls no guest code)");
+        if (call.target.bits) {
+            /* A getter or a Proxy trap: the getter runs in bytecode (rxFlags) as a call the caller plans.
+             * The flags read so far were plain reads, so nothing is undone. */
+            ta_drop(state, 1);
+            *bits = ta_proxy_on_chain();
+            return true;
+        }
         if (!ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
         if (ta_pop(state) != 0) text[length++] = ta_regexp_flag_letters[bit];
     }
@@ -1831,8 +1836,25 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
         return true;
     }
     if (!ta_object_type(ta_tag_kind(receiver.bits))) return true; /* The C path's TypeError. */
-    if (call->id == TA_NATIVE_GET_REGEXP_FLAGS) {
-        *plain = !guest && !ta_proxy_object(state, receiver);
+    if (call->id == TA_NATIVE_PROTO_REGEXP_TOSTRING) {
+        /* source and flags are Gets, ToString'd: a guest getter's, a Proxy's or an object's runs in bytecode. */
+        *plain = !ta_proxy_object(state, receiver);
+        for (uint32_t field = 0; *plain && field < 2; ++field) {
+            ta_key key = ta_fixed_key(field ? TA_FIELD_REGEX_FLAGS : TA_FIELD_REGEX_SOURCE);
+            uint64_t raw = ta_tag_prefix(TA_VOID);
+            ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw);
+            *plain = ta_tag_kind(raw) != TA_ACCESSOR && !ta_object_type(ta_tag_kind(raw));
+        }
+        if (!*plain) return true;
+    }
+    if (call->id == TA_NATIVE_GET_REGEXP_FLAGS || call->id == TA_NATIVE_PROTO_REGEXP_TOSTRING) {
+        /* Each flag is a Get: a guest getter's or a Proxy's, on the receiver or its chain, runs in bytecode. */
+        *plain = !ta_proxy_object(state, receiver);
+        for (uint32_t bit = 0; *plain && bit < TA_REGEX_FLAG_GETTERS; ++bit) {
+            ta_regexp_flag_name name;
+            ta_regexp_flag_key(bit, &name);
+            *plain = !ta_regexp_guest_field(state, receiver, &name.key);
+        }
         return true;
     }
     if (call->id == TA_NATIVE_GLOBAL_REGEXP) {
@@ -2055,6 +2077,56 @@ bool ta_regexp_leaf(ta_tinyscript_executor *state, uint32_t intrinsic)
             ta_binary64 result = ta_pop_slot(state);
             ta_drop(state, 1);
             return ta_push_slot(state, result);
+        }
+        case TA_INTRINSIC_REGEXP_ORIGINAL: {
+            /* A RegExp's [[OriginalSource]] (which 0) or [[OriginalFlags]] (1); undefined for any other value. */
+            ta_binary64 which = ta_pop_slot(state), value = ta_pop_slot(state);
+            uint32_t descriptor = ta_regexp_descriptor(state, value);
+            if (!descriptor) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            return ta_push_slot(state, (ta_binary64){.bits = ta_regexp_fact(state, descriptor,
+                which.number == 0 ? TA_REGEXP_FACT_SOURCE : TA_REGEXP_FACT_FLAGS)});
+        }
+        case TA_INTRINSIC_REGEXP_STRING_ITERATOR: {
+            /* CreateRegExpStringIterator(matcher, S, global, fullUnicode) (22.2.9.1), the last two as bits. */
+            ta_binary64 bits = ta_pop_slot(state), text = ta_pop_slot(state), matcher = *ta_peek(state, 0);
+            uint32_t word = ta_tag_kind(bits.bits) == TA_NUMBER ? (uint32_t)bits.number : 0;
+            if (ta_tag_kind(text.bits) != TA_STRING || !ta_regexp_string_iterator(state, &(ta_regexp_iteration){matcher,
+                    ta_unpack_scalar(text), (word & TA_REGEXP_STRING_GLOBAL) != 0, (word & TA_REGEXP_STRING_UNICODE) != 0})) return false;
+            ta_binary64 result = ta_pop_slot(state);
+            ta_drop(state, 1);
+            return ta_push_slot(state, result);
+        }
+        case TA_INTRINSIC_REGEXP_ITERATOR: {
+            /* A RegExp String Iterator's state: op 0 answers [matcher, S, bits], or undefined once it
+             * is done; op 1 marks it done; op 2 marks its next step its last. */
+            ta_drop(state, 1); /* The third argument, unused. */
+            ta_binary64 op = ta_pop_slot(state), it = *ta_peek(state, 0);
+            const ta_object *object = ta_tag_kind(it.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(it)) : NULL;
+            ta_iterator *iterator = object ? object->value.iterator : NULL;
+            if (!iterator || iterator->source != TA_REGEXPSTRING || ta_tag_kind(op.bits) != TA_NUMBER)
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_drop(state, 1);
+            if (op.number == 1) {
+                iterator->done = true;
+                iterator->current = ta_tag_prefix(TA_VOID);
+                return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            }
+            if (op.number == 2) {
+                iterator->table.hint |= TA_REGEXP_STRING_LAST;
+                return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            }
+            if (iterator->done) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+            ta_binary64 array = ta_pack_value(TA_ARRAY, ta_pop(state));
+            const ta_binary64 values[3] = {{.bits = iterator->index}, ta_pack_value(TA_STRING, iterator->receiver),
+                ta_pack_value(TA_NUMBER, iterator->table.hint)};
+            if (!ta_push_slot(state, array)) return false;
+            for (uint32_t index = 0; index < 3; ++index) {
+                if (!ta_push_slot(state, array) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, index)) ||
+                    !ta_push_slot(state, values[index]) || !ta_define_array_result(state)) return false;
+                ta_drop(state, 1);
+            }
+            return true;
         }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }

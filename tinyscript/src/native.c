@@ -1479,7 +1479,7 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
     TA_NATIVE_PROTO_REGEXP_MATCHALL, TA_NATIVE_PROTO_REGEXP_REPLACE, TA_NATIVE_GET_REGEXP_FLAGS,
     TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT, TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL,
-    TA_NATIVE_PROTO_STRING_SEARCH, TA_NATIVE_GLOBAL_REGEXP,
+    TA_NATIVE_PROTO_STRING_SEARCH, TA_NATIVE_PROTO_REGEXP_TOSTRING, TA_NATIVE_GLOBAL_REGEXP,
     TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL,
     TA_NATIVE_STATIC_JSON_PARSE, TA_NATIVE_STATIC_TYPEDARRAY_OF, TA_NATIVE_STATIC_TYPEDARRAY_FROM,
     TA_NATIVE_PROTO_TYPEDARRAY_SORT, TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED,
@@ -1530,6 +1530,7 @@ static const uint16_t ta_regexp_entries[] = {
     TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
     TA_NATIVE_PROTO_REGEXP_MATCHALL, TA_NATIVE_GET_REGEXP_FLAGS, TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT,
     TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL, TA_NATIVE_PROTO_STRING_SEARCH,
+    TA_NATIVE_PROTO_REGEXP_TOSTRING,
 };
 static const uint16_t ta_replace_entries[] = {TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL};
 static const uint16_t ta_elements_entries[] = {
@@ -1907,20 +1908,37 @@ regexp_route:
         (id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_MATCH || id == TA_NATIVE_PROTO_REGEXP_SPLIT ||
          id == TA_NATIVE_PROTO_REGEXP_MATCHALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE || id == TA_NATIVE_GET_REGEXP_FLAGS ||
          id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_STRING_MATCH || id == TA_NATIVE_PROTO_STRING_MATCHALL ||
-         id == TA_NATIVE_PROTO_STRING_SEARCH)) {
-        bool plain; /* Steps that run guest code go on the RegExp driver (regexp-protocol.c). */
+         id == TA_NATIVE_PROTO_STRING_SEARCH || id == TA_NATIVE_PROTO_REGEXP_TOSTRING)) {
+        bool plain; /* Steps that run guest code run in bytecode (builtins/regexp-protocol.ts). */
         ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
         if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[0], count ? frame[2] : undefined, count > 1 ? frame[3] : undefined}, &plain))
             return false;
-        if (!plain) return ta_regexp_guest_start(state, &(ta_regexp_guest_request){{id, frame, count, base, truth_result}, false});
+        if (!plain) {
+            bool on_text = id == TA_NATIVE_PROTO_STRING_MATCH || id == TA_NATIVE_PROTO_STRING_MATCHALL || id == TA_NATIVE_PROTO_STRING_SEARCH;
+            ta_binary64 operands[3] = {frame[0], count ? frame[2] : undefined, count > 1 ? frame[3] : undefined};
+            if (on_text) operands[2] = ta_pack_value(TA_NUMBER, id == TA_NATIVE_PROTO_STRING_MATCH ? 0 : id == TA_NATIVE_PROTO_STRING_MATCHALL ? 1 : 2);
+            uint32_t entry_id = on_text ? TA_BUILTIN_BC_RX_STRING_PROTOCOL : id == TA_NATIVE_PROTO_REGEXP_SEARCH ? TA_BUILTIN_BC_RX_SEARCH :
+                id == TA_NATIVE_PROTO_REGEXP_MATCH ? TA_BUILTIN_BC_RX_MATCH : id == TA_NATIVE_PROTO_REGEXP_SPLIT ? TA_BUILTIN_BC_RX_SPLIT :
+                id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_BUILTIN_BC_RX_MATCH_ALL : id == TA_NATIVE_PROTO_REGEXP_REPLACE ? TA_BUILTIN_BC_RX_REPLACE :
+                id == TA_NATIVE_GET_REGEXP_FLAGS ? TA_BUILTIN_BC_RX_FLAGS : id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? TA_BUILTIN_BC_RX_TO_STRING :
+                TA_BUILTIN_BC_RX_ITERATOR_NEXT;
+            uint32_t entry_width = on_text || id == TA_NATIVE_PROTO_REGEXP_SPLIT || id == TA_NATIVE_PROTO_REGEXP_REPLACE ? 3 :
+                id == TA_NATIVE_GET_REGEXP_FLAGS || id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? 1 : 2;
+            state->hot.value_count = base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){entry_id, operands, entry_width, truth_result, TA_RETURN_PLAIN});
+        }
     }
     if (entry == TA_ENTRY_REGEXP) goto invoke;
     if (entry == TA_ENTRY_REGEXP_VISITOR) goto replace_route;
     if (id == TA_NATIVE_GLOBAL_REGEXP && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && (!construct || frame[0].bits == frame[1].bits)) {
-        bool plain; /* A pattern or flags read through guest code, called or constructed by RegExp itself (regexp-protocol.c). */
+        bool plain; /* A pattern or flags read through guest code, called or constructed by RegExp itself (builtins/regexp-protocol.ts). */
         if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[2], count > 1 ? frame[3] : ta_pack_value(TA_VOID, 0), {0}}, &plain))
             return false;
-        if (!plain) return ta_regexp_guest_start(state, &(ta_regexp_guest_request){{id, frame, count, base, truth_result}, construct});
+        if (!plain) {
+            const ta_binary64 operands[] = {frame[2], count > 1 ? frame[3] : ta_pack_value(TA_VOID, 0), ta_pack_value(TA_BOOLEAN, construct)};
+            state->hot.value_count = base;
+            return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_RX_CONSTRUCT, operands, 3, truth_result, TA_RETURN_PLAIN});
+        }
     }
 replace_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
