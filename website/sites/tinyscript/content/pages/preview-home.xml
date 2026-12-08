@@ -119,7 +119,7 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading>99.9% test262, zero bundled ICU or tzdata</heading>
+    <heading>Strict-mode test262, zero bundled ICU or tzdata</heading>
     <p>tinyscript passes <metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope strict-mode tests with zero feature skips and 31 remaining failures. Across all 49,767 strict-mode tests it reaches <metric src="../../data/test262.xml" row="all" as="percent"/>, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%).</p>
     <p>Both competitors skip <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Temporal</s:code> and ECMA-402 <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Intl</s:code>; tinyscript runs them by fetching zones and locales from your host. Unbuilt exotic cross-product paths return explicit <s:code xmlns:s="https://www.tinyactors.dev/ns/site">UNSUPPORTED</s:code> rather than wrong answers.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">

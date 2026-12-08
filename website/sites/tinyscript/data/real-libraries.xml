@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower">
+<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
   <about>Warm call median in ms on 7 unmodified popular npm libraries (Zod 4.6.7, Valibot, Preact 11 + preact-render-to-string, Marked, Semver, jsdiff 8.0.4, YAML), measured back-to-back on tinyscript 0882661e on one 4-core Xeon orb across tinyscript native C11, QuickJS-ng native C11, tinyscript merged --target wasm-host on Node.js 26.13.1, and quickjs-wasi 3.6.2 on Node.js. Shorter is faster.</about>
   <competitor>tinyscript (native)</competitor>
   <competitor>QuickJS-ng (native)</competitor>

@@ -1464,7 +1464,13 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
+                  <span class="zine-console-meta">
+                    <span class="zine-console-cond">Linux x64 (4-core Xeon) · median warm call · </span>
+                    <a class="zine-console-sha" href="https://github.com/tinyactors-dev/tinyactors/tree/{$commit}/tinyscript/bench">
+                      <xsl:text>reproduce @ </xsl:text>
+                      <xsl:value-of select="$sha"/>
+                    </a>
+                  </span>
                   <a class="proof-card__link" href="#chess">Play XState + JSX chess ↓</a>
                 </div>
               </div>
@@ -1512,7 +1518,13 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
+                  <span class="zine-console-meta">
+                    <span class="zine-console-cond">Linux x64 (4-core Xeon) · median warm call · </span>
+                    <a class="zine-console-sha" href="https://github.com/tinyactors-dev/tinyactors/tree/{$commit}/tinyscript/bench">
+                      <xsl:text>reproduce @ </xsl:text>
+                      <xsl:value-of select="$sha"/>
+                    </a>
+                  </span>
                   <a class="proof-card__link" href="#wasm-aot">See all 7 libraries ↓</a>
                 </div>
               </div>
@@ -1571,7 +1583,12 @@ node protocol/harness.mjs --side=engine \
                   </li>
                 </ul>
                 <div class="proof-panel__foot">
-                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
+                  <span class="zine-console-meta">
+                    <span class="zine-console-cond">Measured on C11 &amp; WASM builds · </span>
+                    <a class="zine-console-sha" href="https://github.com/tinyactors-dev/tinyactors/commit/{$commit}">
+                      <xsl:value-of select="$sha"/>
+                    </a>
+                  </span>
                   <a class="proof-card__link" href="/architecture/">Read the memory model →</a>
                 </div>
               </div>
@@ -1601,7 +1618,12 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
+                  <span class="zine-console-meta">
+                    <span class="zine-console-cond">Strict-mode test262 · </span>
+                    <a class="zine-console-sha" href="https://github.com/tinyactors-dev/tinyactors/blob/{$commit}/tinyscript/test262/expected-failures.txt">
+                      <xsl:value-of select="$sha"/>
+                    </a>
+                  </span>
                   <a class="proof-card__link" href="/compatibility/">Browse all test262 →</a>
                 </div>
               </div>
@@ -1830,5 +1852,56 @@ node protocol/harness.mjs --side=engine \
         </section>
       </xsl:otherwise>
     </xsl:choose>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:comparison[ancestor::s:page[@id = 'preview-home']]" exclude-result-prefixes="b">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:variable name="names" select="$data/b:competitor ! string()"/>
+    <xsl:variable name="lower" select="$data/@better = 'lower'"/>
+    <xsl:variable name="is-time" select="$data/@measure = 'time'"/>
+    <figure class="comparison zine-comparison">
+      <ul class="comparison__legend zine-comparison__legend" role="list">
+        <xsl:for-each select="$names">
+          <li class="comparison__key comparison__key--{position()}">
+            <xsl:value-of select="."/>
+          </li>
+        </xsl:for-each>
+      </ul>
+      <ul class="comparison__rows zine-comparison__rows" role="list">
+        <xsl:for-each select="f:bar-rows(.)">
+          <xsl:variable name="values" select="b:value ! xs:double(.)"/>
+          <xsl:variable name="max" select="max($values)"/>
+          <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
+          <xsl:variable name="wins" select="if ($lower) then $values[1] le $values[2] else $values[1] ge $values[2]"/>
+          <xsl:variable name="times" select="$values[2] div $values[1]"/>
+          <xsl:variable name="verdict" select="if ($is-time) then (if ($times ge 1.04) then concat(format-number($times, '0.0'), '× faster') else if ($times le 0.96) then concat(format-number(1 div $times, '0.0'), '× slower') else 'matched') else if ($lower) then concat(f:percent(abs($change)), if ($change ge 0) then ' fewer' else ' more') else concat(f:percent(abs($change)), if ($change le 0) then ' higher' else ' lower')"/>
+          <li class="comparison__row zine-comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
+            <div class="zine-comparison__head">
+              <span class="comparison__label">
+                <xsl:value-of select="@label"/>
+              </span>
+              <span class="comparison__verdict">
+                <xsl:value-of select="if ($verdict = 'matched') then concat('matches ', $names[2]) else concat($verdict, ' vs ', $names[2])"/>
+              </span>
+            </div>
+            <div class="comparison__bars zine-comparison__bars">
+              <xsl:for-each select="$values">
+                <xsl:variable name="i" select="position()"/>
+                <div class="zine-comparison__lane">
+                  <span class="zine-comparison__track">
+                    <span class="comparison__bar comparison__bar--{$i}" style="width: {format-number(max((100 * . div $max, 3)), '0.##')}%" role="img" aria-label="{$names[$i]}: {format-number(., '0.0#')}{if ($is-time) then ' ms' else ''}"/>
+                  </span>
+                  <span class="zine-comparison__val{if ($i = 1) then ' zine-comparison__val--lead' else ''}">
+                    <xsl:value-of select="concat(format-number(., '0.0#'), if ($is-time) then ' ms' else '')"/>
+                  </span>
+                </div>
+              </xsl:for-each>
+            </div>
+          </li>
+        </xsl:for-each>
+      </ul>
+      <figcaption class="comparison__caption">
+        <xsl:apply-templates select="s:caption/node()"/>
+      </figcaption>
+    </figure>
   </xsl:template>
 </xsl:stylesheet>
