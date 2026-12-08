@@ -380,7 +380,7 @@ bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call)
     uint32_t id = call->id;
     if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");
     if (!ta_headers_at(state, call->receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a Headers");
-    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH) /* Where guest code can run, forEach is the visit driver's (visit.c). */
+    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH) /* Where guest code can run, forEach is builtins/web.ts's (events.c starts it). */
         return ta_unsupported(state, "Headers.prototype.forEach where no guest code can run");
     if (id == TA_NATIVE_PROTO_HEADERS_ENTRIES || id == TA_NATIVE_PROTO_HEADERS_KEYS || id == TA_NATIVE_PROTO_HEADERS_VALUES)
         return ta_pairs_iterator(state, &(ta_pairs_iteration){call->receiver, id == TA_NATIVE_PROTO_HEADERS_KEYS ? TA_ITER_KEYS :

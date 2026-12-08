@@ -391,7 +391,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
     double limit = made ? 0 : (double)ta_count(fill->target);
     if (!ta_replay_snapshot(state, &limit)) return false;
     if (!made && ta_proxy_object(state, fill->source)) {
-        /* set from a Proxy: its length and elements are its traps', all of it on the fill driver. */
+        /* set from a Proxy: its length and elements are its traps', all of it in taFill (builtins/typed-array.ts). */
         ta_replay_close(state);
         ta_typed_fill rest = {fill->source, ta_pack_value(TA_RECORD, fill->target->ordinary.identity), ta_pack_value(TA_VOID, 0),
             0, -1, (double)fill->offset, true, limit};
@@ -399,7 +399,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
         return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     }
     if (!ta_array_like_length(state, fill->source, &length)) return false;
-    /* The length is the last conversion a retry replays: the elements' run on the fill driver. */
+    /* The length is the last conversion a retry replays: the elements' run in taFill. */
     ta_replay_close(state);
     if (!fill->target) {
         fill->target = ta_new_typed(state, (ta_array_shape){(double)length, fill->type, fill->prototype});
@@ -411,8 +411,8 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
         if (!ta_array_like_index(state, (ta_index_read){.receiver = fill->source, .index = index, .getter = true}, &element.bits)) return false;
         uint8_t kind = ta_tag_kind(element.bits);
         if (kind == TA_ACCESSOR || ta_object_type(kind)) {
-            /* Its Get or its conversion can be guest code: a restartable native's rest runs on the fill
-             * driver, from this element on (typed-fill.c). */
+            /* Its Get or its conversion can be guest code: a restartable native's rest runs as taFill
+             * in bytecode, from this element on (builtins/typed-array.ts). */
             ta_binary64 target = ta_pack_value(TA_RECORD, fill->target->ordinary.identity), source = fill->source;
             if (made && ta_tag_kind(source.bits) == TA_ARRAY) { /* The constructor's and from's list (23.2.5.1.2). */
                 if (!ta_array_snapshot(state, source, length)) return false;
@@ -933,8 +933,8 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             size_t count = end > start ? end - start : 0;
             if (id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE) {
                 /* A species constructor other than the default is read after the conversions (23.2.3.27
-                 * step 13) and may be guest code: the rest runs on the visit driver; with no driver to
-                 * hand it to, one is refused, never replaced by the default. */
+                 * step 13) and may be guest code: the rest runs as taSlice in bytecode; outside a
+                 * restartable native, one is refused, never replaced by the default. */
                 if (!ta_typed_default_species(state, receiver)) {
                     if (ta_replay_slice(state, (ta_typed_range){(double)start, (double)count}))
                         return ta_unsupported(state, "a typed array sliced with a species constructor other than the default");

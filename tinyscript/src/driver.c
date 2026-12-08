@@ -1,5 +1,7 @@
-/* Native drivers (d-native-builtins, docs/native-drivers.md): a built-in that needs guest code runs
- * as a C state machine whose record is a frame's locals. A step returns to the interpreter with a
+/* The VM scheduler's drivers (docs/native-drivers.md): the promise job loop, promise resolution,
+ * async functions, await, async generators and the replay of a restartable native run as C state
+ * machines whose record is a frame's locals (every other built-in that runs guest code is bytecode,
+ * under builtins/). A step returns to the interpreter with a
  * request (a call, the take of a promise job, a guest body's frame), and the interpreter resumes the
  * driver with the request's result or exception at a later step of its run loop, never from C
  * (d-native-reentry): a driver never resumes synchronously.
@@ -39,32 +41,10 @@ typedef bool (*ta_driver_steps)(ta_tinyscript_executor *state, ta_frame *driver,
 static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_JOBS] = ta_promise_jobs,
     [TA_DRIVER_RESOLVE] = ta_promise_resolve_steps,
-    [TA_DRIVER_COPY] = NULL, /* Retired: builtins/object.ts. */
-    [TA_DRIVER_ASSIGN] = NULL, /* Retired: builtins/object.ts. */
-    [TA_DRIVER_VISIT] = NULL, /* Retired: src/visit.c's C loop, then builtins/ (arrVisit, taVisit, collForEach). */
-    [TA_DRIVER_VISIT_ARRAYLIKE] = NULL, /* Retired: builtins/array.ts (arrVisit). */
-    [TA_DRIVER_LISTING] = NULL, /* Retired: builtins/object.ts and proxy.ts. */
-    [TA_DRIVER_SETLIKE] = NULL, /* Retired: builtins/collections.ts. */
-    [TA_DRIVER_ARRAY_STEP] = NULL, /* Retired: builtins/array.ts. */
-    [TA_DRIVER_TYPED_FILL] = NULL, /* Retired: builtins/typed-array.ts. */
-    [TA_DRIVER_ELEMENTS] = NULL, /* Retired: builtins/array.ts. */
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
     [TA_DRIVER_AWAIT] = ta_promise_await_steps,
     [TA_DRIVER_ASYNC_GENERATOR] = ta_promise_async_generator_steps,
-    [TA_DRIVER_PROMISE] = NULL, /* Retired: builtins/promise.ts. */
-    [TA_DRIVER_PROMISE_COMBINE] = NULL, /* Retired: builtins/promise.ts. */
-    [TA_DRIVER_ITERATE] = NULL, /* builtins/iterator.ts */
-    [TA_DRIVER_SORT] = NULL, /* Retired: builtins/array.ts (arrSort). */
-    [TA_DRIVER_JSON] = NULL, /* builtins/json.ts */
-    [TA_DRIVER_REPLACE] = NULL, /* builtins/regexp-protocol.ts */
     [TA_DRIVER_REPLAY] = ta_replay_steps,
-    [TA_DRIVER_DISPOSE] = NULL, /* Retired: builtins/disposable.ts. */
-    [TA_DRIVER_EVENTS] = NULL, /* Retired: builtins/web.ts. */
-    [TA_DRIVER_REGEXP] = NULL, /* builtins/regexp-protocol.ts */
-    [TA_DRIVER_ZIP] = NULL, /* Retired: builtins/iterator.ts (iterZip). */
-    [TA_DRIVER_FROM_ASYNC] = NULL, /* Retired: builtins/array.ts. */
-    [TA_DRIVER_SHADOW_REALM] = NULL, /* Retired: builtins/shadow-realm.ts. */
-    [TA_DRIVER_SPECIES] = NULL, /* Retired: builtins/array.ts, builtins/typed-array.ts. */
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)

@@ -1268,8 +1268,8 @@ bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool 
  * record over %IteratorHelperPrototype% whose primitive is an array of its state, never handed out.
  * The state: the underlying iterator and its next method, the mapper or predicate (take and drop:
  * the number of values left), the counter, the kind, the generator state, and a flatMap's inner
- * iterator and its next method (undefined when there is none). The iteration driver (visit.c) runs
- * its next and return. ta_iterator_helper_make pushes a new helper of the state given;
+ * iterator and its next method (undefined when there is none). builtins/iterator.ts runs its next
+ * and return. ta_iterator_helper_make pushes a new helper of the state given;
  * ta_iterator_helper_slots is a helper's state, or NULL for another value. */
 enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNTER, TA_HELPER_KIND, TA_HELPER_STATE,
        TA_HELPER_INNER, TA_HELPER_INNER_NEXT, TA_HELPER_SLOTS };
@@ -1285,8 +1285,8 @@ enum { TA_HELPER_BUFFER = TA_HELPER_INNER_NEXT };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
 /* Whether Array.from called with this as its this value makes a plain array: true for Array
- * itself and for a value that is not a constructor; another constructor runs on the iteration
- * driver (visit.c, ta_array_from_start). */
+ * itself and for a value that is not a constructor; another constructor runs arrFrom in bytecode
+ * (iterator-guest.c, ta_array_from_start). */
 bool ta_from_makes_array(ta_binary64 constructor);
 uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);
 /* builtins/iterator.ts's helper leaves, iter_helper_make, iter_helper_state and iter_result. */
@@ -1618,7 +1618,7 @@ bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_
 bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta_record *function);
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
-/* Intl.ListFormat.prototype.format / formatToParts over a guest iterable on TA_DRIVER_ITERATE. */
+/* Intl.ListFormat.prototype.format / formatToParts over a guest iterable: iterCollect in bytecode. */
 typedef struct { ta_binary64 formatter, list; bool parts; } ta_intl_list_result;
 bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 iterable);
 bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result);
@@ -1666,7 +1666,7 @@ bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call);
  * other than an array, a URL or a URLSearchParams that has an @@iterator, or an exotic object. */
 bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init);
 /* The pair at index of a URLSearchParams's list as it is now, its name and value strings made, or of
- * a Headers' pairs (ta_headers_pair), for the visit driver's forEach; present is false past its end.
+ * a Headers' pairs (ta_headers_pair), for builtins/web.ts's forEach; present is false past its end.
  * A TypeError for a value that is neither. */
 typedef struct { uint32_t index; bool present; ta_binary64 name, value; } ta_params_pair;
 bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry);
@@ -1780,7 +1780,7 @@ bool ta_typed_get(ta_tinyscript_executor *state, ta_typed_element element, uint6
 /* A typed array's element at an index below its length, pushed: a Number, or a BigInt for a BigInt
  * type, which allocates. */
 bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size_t index);
-/* What %TypedArray%.prototype's callback methods (visit.c) read and write. ta_typed_length: a typed
+/* What %TypedArray%.prototype's callback methods (visit-fast.c) read and write. ta_typed_length: a typed
  * array's element count (0 once detached), or -1 for a value that is no typed array.
  * ta_typed_read: Get of an index, undefined out of bounds or detached (a BigInt allocates).
  * ta_typed_write: TypedArraySetElement of an index (10.4.5.16). ta_typed_constructor: the
@@ -1807,16 +1807,16 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
  * array's TypedArraySpeciesCreate is its intrinsic constructor by plain reads: its constructor and
  * that constructor's @@species, %TypedArray%'s getter (the native's case). */
 typedef struct { double start, count; } ta_typed_range;
-/* Asks the restartable native's caller to run a slice's species constructor and copy on the visit
- * driver, from range (ta_visit_slice_run); false outside a restartable native. */
+/* Asks the restartable native's caller to run a slice's species constructor and copy as taSlice in
+ * bytecode, from range (ta_visit_slice_run); false outside a restartable native. */
 bool ta_replay_slice(ta_tinyscript_executor *state, ta_typed_range range);
 bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range);
 bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar);
 /* rest: set (requested) when an element is an object, whose conversion the caller's driver awaits
- * on the fill driver (ta_typed_fill_start); the new typed array is pushed either way. */
+ * as taFill in bytecode (ta_replay_fill); the new typed array is pushed either way. */
 typedef struct { ta_binary64 values, prototype; uint8_t type; ta_typed_fill *rest; } ta_typed_list;
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
-/* visit.c: whether iterating source with method reads its elements in order as the array-like
+/* visit-fast.c: whether iterating source with method reads its elements in order as the array-like
  * path does (a dense array or a typed array with the intrinsic @@iterator and next). */
 bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list);
@@ -1954,7 +1954,7 @@ bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call)
 /* The privileged leaf intrinsics of builtins/regexp-protocol.ts (d-bc-builtins): regexp_compose and
  * the RegExp protocol's own, their arguments on top of the stack, replaced by the answer. */
 bool ta_regexp_leaf(ta_tinyscript_executor *state, uint32_t intrinsic);
-/* A replace with a replacement function, for the replace driver (visit.c): the text S (a string,
+/* A replace with a replacement function, for rxReplaceFound (builtins/regexp-protocol.ts): the text S (a string,
  * given) and an internal array of each call's arguments, found in C and both left on the stack;
  * position_at is the position's index among a call's arguments. all is replaceAll's. Not started
  * (nothing pushed) where guest code would find the matches: a receiver that is no string, a pattern

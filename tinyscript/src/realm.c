@@ -479,6 +479,19 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state)
     return state->guest_realm;
 }
 
+/* An error of a kind with a message, made as a value in the running realm. */
+typedef struct { uint32_t kind; const char *message; } ta_error_made;
+
+static bool ta_error_value(ta_tinyscript_executor *state, const ta_error_made *error, ta_binary64 *value)
+{
+    if (!ta_ascii_value(state, ta_text(error->message))) return false;
+    ta_binary64 text = ta_pop_slot(state);
+    if (!ta_push(state, error->kind) || !ta_push_slot(state, text) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
+    *value = ta_pack_value(TA_RECORD, ta_pop(state));
+    return true;
+}
+
 /* The constructor's frame is the top one; when the call crossed realms, the bridge below it gives
  * the caller's realm back, where the error is made. A built-in's frames (a driver's) may lie between:
  * the first frame below them is the one that tells. */
@@ -494,7 +507,7 @@ bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char
         return ta_language_error(state, kind, message);
     ta_binary64 value;
     if (!ta_guest_realm_switch(state, below->guest_realm)) return false;
-    bool made = ta_iterate_error_value(state, &(ta_iterate_error){kind, message}, &value);
+    bool made = ta_error_value(state, &(ta_error_made){kind, message}, &value);
     if (!ta_guest_realm_switch(state, running) || !made) return false;
     return ta_throw_pending(state, value);
 }

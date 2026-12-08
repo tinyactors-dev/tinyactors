@@ -475,16 +475,6 @@ bool ta_visit_slice_run(ta_tinyscript_executor *state, const ta_typed_slice *sli
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_TA_SLICE, operands, 3, slice->truth_result, TA_RETURN_PLAIN});
 }
 
-bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value)
-{
-    if (!ta_ascii_value(state, ta_text(error->message))) return false;
-    ta_binary64 text = ta_pop_slot(state);
-    if (!ta_push(state, error->kind) || !ta_push_slot(state, text) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
-        !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
-    *value = ta_pack_value(TA_RECORD, ta_pop(state));
-    return true;
-}
-
 /* Whether an own slot of an array's or a plain record's storage holds an index whose value is an
  * accessor (any value when values is set: an object's ToString may be guest code). */
 typedef struct { const ta_own_source *source; bool values; } ta_sort_slots;

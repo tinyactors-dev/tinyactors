@@ -1983,7 +1983,7 @@ replace_route:
         frame[0].bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits &&
         (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
          ta_typed_of_converts(frame + 2, count)))
-        return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+        return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         bool driven;
@@ -1994,7 +1994,7 @@ replace_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (((count || ta_proxy_object(state, frame[0])) && (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED)) ||
          id == TA_NATIVE_PROTO_ARRAY_SORT || id == TA_NATIVE_PROTO_ARRAY_TOSORTED)) {
-        /* A comparator, a proxy's traps, or an array's getters and guest ToString run as arrSort in bytecode (visit.c starts it). */
+        /* A comparator, a proxy's traps, or an array's getters and guest ToString run as arrSort in bytecode (visit-fast.c starts it). */
         unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
             TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
         const ta_byte_box *sorted = mode == TA_SORT_TYPED ? ta_byte_array_at(state, frame[0]) : NULL;
@@ -2057,7 +2057,7 @@ elements_route:
             TA_BUILTIN_BC_DISPOSE, &self, 1, truth_result, TA_RETURN_PLAIN}); /* builtins/invoke.ts */
     }
     if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+        return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* arrFrom in bytecode (iterator-guest.c) unless C walks the items: a plain array's result, no
          * mapping function, and items whose iteration is built in, with no getter to meet. */
@@ -2068,9 +2068,9 @@ elements_route:
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))
-        return ta_array_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+        return ta_array_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && (id == TA_NATIVE_STATIC_OBJECT_GROUPBY || id == TA_NATIVE_STATIC_MAP_GROUPBY) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
-        return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+        return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH || id == TA_NATIVE_PROTO_HEADERS_FOREACH) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         return ta_web_start(state, &(ta_web_request){{id, frame, count, base, truth_result}, false}); /* builtins/web.ts */
@@ -2096,7 +2096,7 @@ elements_route:
         return ta_events_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* events.c */
     if (!construct && (id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED || id == TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* A missing key's callback on the visit driver (visit.c). */
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* A missing key's callback in C or collCompute (visit-fast.c). */
         return ta_visit_compute_start(state, &(ta_collection_visit){frame[0], count > 1 ? frame[3] : undef, count ? frame[2] : undef,
             id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED ? TA_MAP : TA_WEAK_MAP, base, truth_result});
     }
@@ -2114,12 +2114,12 @@ elements_route:
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_COLL_SET_METHOD, operands, 3, truth_result, TA_RETURN_PLAIN});
     }
     if (!construct && (id == TA_NATIVE_PROTO_MAP_FOREACH || id == TA_NATIVE_PROTO_SET_FOREACH) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* Each entry's callback on the visit driver (visit.c). */
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* Each entry's callback in C or collForEach (visit-fast.c). */
         return ta_visit_collection_start(state, &(ta_collection_visit){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
             id == TA_NATIVE_PROTO_MAP_FOREACH ? TA_MAP : TA_SET, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_PROTO_ARRAY_FLATMAP && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_object_type(ta_tag_kind(frame[0].bits))) {
-        /* On the visit driver (visit.c) unless its species or receiver needs guest code: the wider visitor's body then. */
+        /* arrVisit in bytecode (visit-fast.c starts it). */
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         bool driven;
         if (!ta_visit_flatmap_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
@@ -2128,7 +2128,7 @@ elements_route:
     }
     unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
     if (typed_mode) {
-        /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */
+        /* %TypedArray%.prototype's callback methods: a fast loop in C, the rest taVisit (visit-fast.c). */
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         bool driven;
         if (!ta_visit_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef, typed_mode,
@@ -2160,7 +2160,7 @@ visitor:;
             list = state->hot.values[--state->hot.value_count];
         }
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
-        /* An array's callback method runs as a native driver (visit.c), which starts every mode. */
+        /* An array's callback method: a fast loop in C, the rest arrVisit (visit-fast.c), every mode. */
         bool driven;
         if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result, false}, &driven))
             return false;
@@ -2247,7 +2247,7 @@ invoke:;
         !(id == TA_NATIVE_GET_ERROR_STACK && !construct) &&
         !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
         !ta_error_options_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}) &&
-        /* %TypedArray%.prototype.set from a Proxy reads it by its traps on the fill driver (typed-fill.c). */
+        /* %TypedArray%.prototype.set from a Proxy reads it by its traps in taFill (builtins/typed-array.ts). */
         !(id == TA_NATIVE_PROTO_TYPEDARRAY_SET && !construct && count && ta_proxy_object(state, args.values[0]) &&
           !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
@@ -2424,8 +2424,8 @@ invoke:;
             return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_TA_FILL, operands, 7, truth_result, TA_RETURN_PLAIN});
         }
         }
-        /* A slice whose arguments converted here and whose species is not the default: the rest on
-         * the visit driver, which reads the species after the conversions (23.2.3.27 step 13). */
+        /* A slice whose arguments converted here and whose species is not the default: the rest as
+         * taSlice, which reads the species after the conversions (23.2.3.27 step 13). */
         if (!ok && replay.slice_requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;
             return ta_visit_slice_run(state, &(ta_typed_slice){frame[0], args, base, truth_result}, replay.slice);
@@ -2530,8 +2530,8 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
  * _STRINGIFY_TWO two, _STRINGIFY_THREE three); the stack holds them padded to the native's count. The
  * library's bodies call TA_INTRINSIC_JSON_*_LIBRARY. When the work needs guest code (a callable
  * reviver; a replacer, a toJSON or an accessor, for which the serializer answers its null of payload 1
- * having run nothing), the call goes where a generic call of the native goes (ta_call_native): the
- * JSON driver (visit.c) (d-native-reentry). */
+ * having run nothing), the call goes where a generic call of the native goes (ta_call_native):
+ * builtins/json.ts (d-native-reentry). */
 bool ta_json_call(ta_tinyscript_executor *state, uint16_t intrinsic)
 {
     bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;

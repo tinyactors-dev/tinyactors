@@ -1,12 +1,12 @@
 # TA_DRIVER_REPLAY (d-native-coercion-replay) restarts the native from scratch
 # and copies the replay journal on every miss. Calling ta_replay_invoke inside
 # a loop causes O(N^2) restarts and managed-heap allocations (and breaks
-# IteratorClose exception precedence). Use a resumable TA_DRIVER_* state
-# machine (such as TA_DRIVER_ITERATE) for loops that invoke guest code.
+# IteratorClose exception precedence). Run loops that invoke guest code as a
+# bytecode built-in (builtins/, ta_call_builtin_bc) instead.
 id: no-replay-invoke-in-loop
 language: c
 severity: error
-message: "ta_replay_invoke inside a loop causes O(N^2) restarts; use a TA_DRIVER_* state machine instead"
+message: "ta_replay_invoke inside a loop causes O(N^2) restarts; run the loop as a bytecode built-in (builtins/) instead"
 files:
   - src/**/*.c
   - src/**/*.h

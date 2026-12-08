@@ -941,24 +941,17 @@ bool ta_value_add(ta_tinyscript_executor *state);
 bool ta_value_negate(ta_tinyscript_executor *state);
 bool ta_value_update(ta_tinyscript_executor *state);
 
-/* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
- * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
+/* driver.c: the VM scheduler's drivers (docs/native-drivers.md). A driver is a frame of
+ * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. Every other built-in
+ * that runs guest code is bytecode (builtins/, ta_call_builtin_bc). */
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
-    TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT /* retired: arrSort */, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
-    TA_DRIVER_VISIT_ARRAYLIKE, /* Retired: an Array method on a receiver C reads only as an array-like is arrVisit (builtins/array.ts). */
-    TA_DRIVER_LISTING,
-    TA_DRIVER_EVENTS, /* Retired: builtins/web.ts, webDispatch and webAbort. */
-    TA_DRIVER_SETLIKE, /* A Set method's custom set-like (retired: builtins/collections.ts). */
-    TA_DRIVER_ARRAY_STEP, /* Retired: builtins/array.ts, arrIterStep. */
-    TA_DRIVER_REGEXP, /* Retired: the RegExp protocol runs in bytecode (builtins/regexp-protocol.ts); its ordinal is kept. */
-    TA_DRIVER_ZIP, /* Retired: Iterator.zip and zipKeyed are builtins/iterator.ts (iterZip, iterZipStep). */
-    TA_DRIVER_FROM_ASYNC, /* Retired: builtins/array.ts, arrFromAsync. */
-    TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
-    TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (retired: builtins/array.ts arrSpecies, builtins/typed-array.ts taView). */
-    TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (retired: builtins/typed-array.ts). */
-    TA_DRIVER_ELEMENTS, /* Retired: builtins/array.ts, arrElements. */
+    TA_DRIVER_JOBS, /* The promise job loop (promise.c). */
+    TA_DRIVER_RESOLVE, /* A promise resolved with an object: its then read and called (promise.c). */
+    TA_DRIVER_ASYNC, /* An async function's body (promise.c). */
+    TA_DRIVER_AWAIT, /* An await on a thenable (promise.c). */
+    TA_DRIVER_ASYNC_GENERATOR, /* An async generator's queue (promise.c). */
+    TA_DRIVER_REPLAY, /* A restartable native whose coercion ran guest code, started again (native.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -998,7 +991,7 @@ bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, con
 bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
-/* visit.c: Array's and %TypedArray%.prototype's callback methods. A call of one, its receiver
+/* visit-fast.c: Array's and %TypedArray%.prototype's callback methods. A call of one, its receiver
  * already an object: the visitor mode (ta_visitor_modes), the callback, thisArg or a reduce's
  * initial value and whether it was given, the call's base and truth conversion. */
 typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t base; bool provided, truth_result, typed; } ta_visit_request;
@@ -1036,20 +1029,17 @@ bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_v
 /* A native call handed to a start function: the native's id, its frame (receiver, callee,
  * arguments) and count. */
 typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_iterator_method;
-/* An error of a kind with a message, made as a value (an iterator's close rethrows it). */
-typedef struct { uint32_t kind; const char *message; } ta_iterate_error;
-bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value);
 /* array-guest.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and
  * ArrayBuffer.prototype.slice (the native's id, its frame and count) as arrSpecies or taView in
  * bytecode when the receiver, its species or an item to concat reads through guest code; driven is
  * false for every other call, which the native answers. */
 bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
-/* elements.c: reverse, toReversed, with, toSpliced, copyWithin, fill, unshift, shift, push, includes,
- * indexOf and lastIndexOf on the driver TA_DRIVER_ELEMENTS when the receiver is a Proxy, or an index
+/* array-guest.c: reverse, toReversed, with, toSpliced, copyWithin, fill, unshift, shift, push, includes,
+ * indexOf and lastIndexOf as arrElements in bytecode when the receiver is a Proxy, or an index
  * accessor or a length getter can meet a step (driven); else the array native answers. */
 bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
 /* Whether reading a record's or an array's elements and length can meet a getter of the program's:
- * a length getter, or an index accessor on it or its chain (elements.c; the species driver asks too). */
+ * a length getter, or an index accessor on it or its chain (array-guest.c). */
 bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool *guest);
 /* join, toString or fill whose native refused guest code before running any: from its start on the
  * element driver. */
@@ -1098,7 +1088,7 @@ typedef struct { ta_iterator_method call; bool construct; } ta_web_request;
 int ta_web_kind(uint32_t id, bool construct);
 bool ta_web_start(ta_tinyscript_executor *state, const ta_web_request *request);
 
-/* visit.c: %TypedArray%.prototype.sort and toSorted with a callable comparator, and
+/* visit-fast.c: %TypedArray%.prototype.sort and toSorted with a callable comparator, and
  * Array.prototype.sort and toSorted with one or over a receiver whose reads or ToString meet guest
  * code, as arrSort in builtins/array.ts (*started true); else the native sorts. */
 typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_MODES } ta_sort_mode;

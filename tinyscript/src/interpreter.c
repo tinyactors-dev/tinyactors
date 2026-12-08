@@ -689,7 +689,7 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
-    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LIBRARY_VISIT - TA_INTRINSIC_PROMISE_OPERATION) {
+    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LINKED_CALL_FRAME - TA_INTRINSIC_PROMISE_OPERATION) {
         --invocation->next_request;
         return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) :
             intrinsic == TA_INTRINSIC_ASYNC_START ? ta_async_start(invocation) : ta_linked_intrinsic(invocation, intrinsic);
@@ -1630,9 +1630,6 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_ARRAY_NUMBER_SPAN: return ta_array_number_span(invocation);
     case TA_INTRINSIC_ARRAY_DEFINE_ELEMENT: return ta_define_array_result(invocation);
     case TA_INTRINSIC_ARGUMENTS_FROM_ARRAY: return ta_arguments_from_array(invocation);
-    case TA_INTRINSIC_ARRAY_DEFAULT_SPECIES:
-        return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
-    case TA_INTRINSIC_EMPTY_REDUCE: return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
     case TA_INTRINSIC_TYPE_ERROR: return ta_type_error_intrinsic(invocation);
     case TA_INTRINSIC_PROXY_TARGET: case TA_INTRINSIC_PROXY_HANDLER: return ta_proxy_part(invocation, intrinsic);
     case TA_INTRINSIC_ORDINARY_OPERATION: return ta_ordinary_operation_intrinsic(invocation);
