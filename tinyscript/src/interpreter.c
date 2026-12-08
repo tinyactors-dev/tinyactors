@@ -3655,9 +3655,10 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_rare_slow(ta_tinyscript
     return TA_BC_STEP_EXIT;
 }
 
-/* TA_BC_DISPATCH_CALL in a linked image (its dispatch has no table) of a program function with
- * register code: behind a bridge back to the image, as ta_linked_call_out runs it, the callee's frame
- * laid out at the program's width. False when the general call must make it. */
+/* TA_BC_DISPATCH_CALL in a linked image or the built-ins' bytecode (neither dispatch has a table) of
+ * a program function with register code: behind a bridge back to the image, as ta_linked_call_out
+ * runs it, the callee's frame laid out at the program's width. False when the general call must make
+ * it. */
 static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor *invocation, const ta_bc_step *step)
 {
     ta_frame *frame = step->frame;
@@ -5376,7 +5377,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
-                } else if (ckind == TA_FUNCTION && invocation->module->linked) {
+                } else if (ckind == TA_FUNCTION && (invocation->module->linked || invocation->module == &ta_builtins_module)) {
                     ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                     if (ta_bc_linked_guest(invocation, &step)) {
                         remaining -= cost;
