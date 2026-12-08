@@ -881,7 +881,7 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="real-data" select="doc(resolve-uri('../data/real-libraries.xml', base-uri($site)))/b:comparison"/>
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="parity-data" select="doc(resolve-uri('../data/parity.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="hero-libs" select="('zod', 'valibot', 'diff', 'marked')"/>
+    <xsl:variable name="hero-libs" select="('zod', 'valibot', 'preact', 'diff')"/>
     <xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/>
     <xsl:variable name="t262-parity" select="$parity-data/b:row[@id = 'test262-parity'][1]"/>
     <section class="hero hero--split" aria-labelledby="title">
@@ -948,8 +948,8 @@ node protocol/harness.mjs --side=engine \
                 </div>
                 <ta-tabs data-local="true" class="proof-card">
                   <div class="proof-card__tabs" role="tablist" aria-label="Measured real npm libraries and conformance">
-                    <button class="proof-card__tab" type="button" role="tab" id="proof-tab-real" aria-controls="proof-panel-real" aria-selected="true" tabindex="0">Real Libraries</button>
-                    <button class="proof-card__tab" type="button" role="tab" id="proof-tab-native" aria-controls="proof-panel-native" aria-selected="false" tabindex="-1">vs QuickJS-ng</button>
+                    <button class="proof-card__tab" type="button" role="tab" id="proof-tab-real" aria-controls="proof-panel-real" aria-selected="true" tabindex="0">vs quickjs-wasi</button>
+                    <button class="proof-card__tab" type="button" role="tab" id="proof-tab-native" aria-controls="proof-panel-native" aria-selected="false" tabindex="-1">vs djs</button>
                     <button class="proof-card__tab" type="button" role="tab" id="proof-tab-memory" aria-controls="proof-panel-memory" aria-selected="false" tabindex="-1">Memory</button>
                     <button class="proof-card__tab" type="button" role="tab" id="proof-tab-t262" aria-controls="proof-panel-t262" aria-selected="false" tabindex="-1">test262</button>
                   </div>
@@ -967,7 +967,7 @@ node protocol/harness.mjs --side=engine \
                         <xsl:variable name="row" select="$real-data/b:row[@id = $id][1]"/>
                         <xsl:if test="exists($row)">
                           <xsl:variable name="ts" select="xs:double($row/b:value[1])"/>
-                          <xsl:variable name="other" select="xs:double($row/b:value[4])"/>
+                          <xsl:variable name="other" select="xs:double($row/b:value[2])"/>
                           <xsl:variable name="maxv" select="max(($ts, $other))"/>
                           <xsl:variable name="ratio" select="$other div $ts"/>
                           <li class="proof-row">
@@ -1000,10 +1000,10 @@ node protocol/harness.mjs --side=engine \
                   </div>
                   <div class="proof-panel" id="proof-panel-native" role="tabpanel" aria-labelledby="proof-tab-native" hidden="hidden">
                     <div class="proof-panel__head">
-                      <span class="proof-panel__title">Native C11 vs QuickJS-ng · ms (lower is better)</span>
+                      <span class="proof-panel__title">Unmodified npm packages vs djs · ms (lower is better)</span>
                       <span class="proof-panel__legend">
                         <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--ts"/>tinyscript</span>
-                        <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--other"/>QuickJS-ng</span>
+                        <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--other"/>djs</span>
                       </span>
                     </div>
                     <ul class="proof-rows" role="list">
@@ -1012,7 +1012,7 @@ node protocol/harness.mjs --side=engine \
                         <xsl:variable name="row" select="$real-data/b:row[@id = $id][1]"/>
                         <xsl:if test="exists($row)">
                           <xsl:variable name="ts" select="xs:double($row/b:value[1])"/>
-                          <xsl:variable name="other" select="xs:double($row/b:value[2])"/>
+                          <xsl:variable name="other" select="xs:double($row/b:value[3])"/>
                           <xsl:variable name="maxv" select="max(($ts, $other))"/>
                           <li class="proof-row">
                             <div class="proof-row__top">
@@ -1347,7 +1347,7 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="real-data" select="doc(resolve-uri('../data/real-libraries.xml', base-uri($site)))/b:comparison"/>
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="parity-data" select="doc(resolve-uri('../data/parity.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="hero-libs" select="('zod', 'valibot', 'diff', 'marked')"/>
+    <xsl:variable name="hero-libs" select="('zod', 'valibot', 'preact', 'diff')"/>
     <xsl:variable name="sha" select="replace(normalize-space(string($real-data/b:about)), '.*tinyscript ([0-9a-f]{7,12}).*', '$1')"/>
     <xsl:variable name="headline-text" select="normalize-space(string(s:headline))"/>
     <section class="hero hero--split zine-hero" aria-labelledby="title">
@@ -1414,8 +1414,8 @@ node protocol/harness.mjs --side=engine \
           <div class="zine-hero__console">
             <ta-tabs data-local="true" class="proof-card zine-proof-dark">
               <div class="proof-card__tabs" role="tablist" aria-label="Measured real npm libraries and conformance">
-                <button class="proof-card__tab" type="button" role="tab" id="zine-tab-real" aria-controls="zine-panel-real" aria-selected="true" tabindex="0">Real Libraries</button>
-                <button class="proof-card__tab" type="button" role="tab" id="zine-tab-native" aria-controls="zine-panel-native" aria-selected="false" tabindex="-1">vs QuickJS-ng</button>
+                <button class="proof-card__tab" type="button" role="tab" id="zine-tab-real" aria-controls="zine-panel-real" aria-selected="true" tabindex="0">vs quickjs-wasi</button>
+                <button class="proof-card__tab" type="button" role="tab" id="zine-tab-native" aria-controls="zine-panel-native" aria-selected="false" tabindex="-1">vs djs</button>
                 <button class="proof-card__tab" type="button" role="tab" id="zine-tab-memory" aria-controls="zine-panel-memory" aria-selected="false" tabindex="-1">Memory</button>
                 <button class="proof-card__tab" type="button" role="tab" id="zine-tab-t262" aria-controls="zine-panel-t262" aria-selected="false" tabindex="-1">test262</button>
               </div>
@@ -1433,7 +1433,7 @@ node protocol/harness.mjs --side=engine \
                     <xsl:variable name="row" select="$real-data/b:row[@id = $id][1]"/>
                     <xsl:if test="exists($row)">
                       <xsl:variable name="ts" select="xs:double($row/b:value[1])"/>
-                      <xsl:variable name="other" select="xs:double($row/b:value[4])"/>
+                      <xsl:variable name="other" select="xs:double($row/b:value[2])"/>
                       <xsl:variable name="maxv" select="max(($ts, $other))"/>
                       <xsl:variable name="ratio" select="$other div $ts"/>
                       <li class="proof-row">
@@ -1476,19 +1476,19 @@ node protocol/harness.mjs --side=engine \
               </div>
               <div class="proof-panel" id="zine-panel-native" role="tabpanel" aria-labelledby="zine-tab-native" hidden="hidden">
                 <div class="proof-panel__head">
-                  <span class="proof-panel__title">Native C11 vs QuickJS-ng · ms (lower is better)</span>
+                  <span class="proof-panel__title">Unmodified npm packages vs djs · ms (lower is better)</span>
                   <span class="proof-panel__legend">
                     <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--ts"/>tinyscript</span>
-                    <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--other"/>QuickJS-ng</span>
+                    <span class="proof-legend__item"><i class="proof-legend__swatch proof-legend__swatch--other"/>djs</span>
                   </span>
                 </div>
                 <ul class="proof-rows" role="list">
-                  <xsl:for-each select="('valibot', 'preact', 'marked', 'diff')">
+                  <xsl:for-each select="$hero-libs">
                     <xsl:variable name="id" select="."/>
                     <xsl:variable name="row" select="$real-data/b:row[@id = $id][1]"/>
                     <xsl:if test="exists($row)">
                       <xsl:variable name="ts" select="xs:double($row/b:value[1])"/>
-                      <xsl:variable name="other" select="xs:double($row/b:value[2])"/>
+                      <xsl:variable name="other" select="xs:double($row/b:value[3])"/>
                       <xsl:variable name="maxv" select="max(($ts, $other))"/>
                       <li class="proof-row">
                         <div class="proof-row__top">

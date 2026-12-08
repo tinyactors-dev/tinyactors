@@ -1,50 +1,50 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Warm call median in ms on 7 unmodified popular npm libraries (Zod 4.6.7, Valibot, Preact 11 + preact-render-to-string, Marked, Semver, jsdiff 8.0.4, YAML), measured back-to-back on tinyscript 0882661e on one 4-core Xeon orb across tinyscript native C11, QuickJS-ng native C11, tinyscript merged --target wasm-host on Node.js 26.13.1, and quickjs-wasi 3.6.2 on Node.js. Shorter is faster.</about>
+<comparison xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
+  <about>Warm call median in ms (11 runs) on 7 unmodified popular npm libraries (Zod 4.6.7, Valibot, Preact 11 + preact-render-to-string, Marked, Semver, jsdiff 8.0.4, YAML), measured back-to-back on tinyscript 0882661e on one 4-core Xeon orb across tinyscript native C11, quickjs-wasi 3.7.1 on Node.js 26.13.1, djs 0.3.1 on Node.js 26.13.1, and tinyscript merged --target wasm-host on Node.js 26.13.1. Shorter is faster.</about>
   <competitor>tinyscript (native)</competitor>
-  <competitor>QuickJS-ng (native)</competitor>
-  <competitor>tinyscript (wasm-host)</competitor>
   <competitor>quickjs-wasi</competitor>
+  <competitor>djs</competitor>
+  <competitor>tinyscript (wasm-host)</competitor>
   <row id="zod" label="Zod v4 · 100 orders">
-    <value>3.47</value>
-    <value>2.86</value>
-    <value>8.65</value>
-    <value>7.38</value>
+    <value>3.42</value>
+    <value>6.31</value>
+    <value>7.63</value>
+    <value>8.95</value>
   </row>
   <row id="valibot" label="Valibot · 100 orders">
-    <value>1.44</value>
-    <value>1.45</value>
-    <value>3.81</value>
-    <value>4.46</value>
+    <value>1.42</value>
+    <value>3.22</value>
+    <value>3.83</value>
+    <value>3.62</value>
   </row>
   <row id="preact" label="Preact 11 · 20 SSR tables">
-    <value>17.77</value>
-    <value>21.29</value>
-    <value>35.22</value>
-    <value>42.71</value>
+    <value>18.19</value>
+    <value>41.49</value>
+    <value>49.4</value>
+    <value>34.36</value>
   </row>
   <row id="marked" label="Marked · 25 Markdown docs">
-    <value>16.24</value>
-    <value>18.66</value>
-    <value>34.65</value>
-    <value>32.71</value>
+    <value>16.1</value>
+    <value>30.29</value>
+    <value>29.16</value>
+    <value>32.88</value>
   </row>
   <row id="semver" label="Semver · 250 ranges">
-    <value>30.51</value>
-    <value>24.12</value>
-    <value>59.78</value>
-    <value>42.54</value>
+    <value>30.15</value>
+    <value>42.22</value>
+    <value>40.91</value>
+    <value>59.3</value>
   </row>
   <row id="diff" label="jsdiff · 25 order logs">
     <value>28.0</value>
-    <value>42.1</value>
-    <value>72.23</value>
-    <value>87.88</value>
+    <value>82.89</value>
+    <value>51.02</value>
+    <value>70.44</value>
   </row>
   <row id="yaml" label="YAML · 30 configs">
     <value>58.0</value>
-    <value>52.83</value>
-    <value>136.0</value>
-    <value>94.21</value>
+    <value>88.86</value>
+    <value>148.17</value>
+    <value>128.99</value>
   </row>
 </comparison>

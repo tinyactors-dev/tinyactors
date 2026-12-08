@@ -61,7 +61,7 @@
   <section id="wasm-aot" answers="embedder.standard platform.per-request">
     <heading>Real npm libraries, native or WebAssembly</heading>
     <p>Unmodified React 19.3.1 SSR, Zod v4, Valibot, Preact 11 SSR, Marked, Hono JSX, XState v6, Semver, jsdiff, YAML, and Acorn compile and match Node.js V8 byte for byte.</p>
-    <p>Native tinyscript beats quickjs-wasi on all seven measured npm libraries (up to 3.1× faster) and beats QuickJS-ng native on Valibot, Preact 11, Marked, and jsdiff. Standalone <code>--target wasm-host</code> runs them too.</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Native tinyscript beats quickjs-wasi (up to 3.0×) and djs (up to 2.7×) on all seven measured npm libraries. Standalone <code>--target wasm-host</code> runs them too.</p>
     <code language="shell">tinyscript build --target wasm-host checkout.ts
 tinyscript checkout.wasm   # or Node.js / Wasmtime</code>
     <actions>

@@ -2770,11 +2770,11 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 .zine-comparison .comparison__key--3,
 .zine-comparison .comparison__bar--3 {
-  --bar-color: #4e8a77;
+  --bar-color: #64707d;
 }
 .zine-comparison .comparison__key--4,
 .zine-comparison .comparison__bar--4 {
-  --bar-color: #8c8173;
+  --bar-color: #3e856d;
 }
 .zine-comparison__rows {
   gap: 1.1rem;
@@ -3172,11 +3172,11 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 [data-theme="dark"] .zine-comparison .comparison__key--3,
 [data-theme="dark"] .zine-comparison .comparison__bar--3 {
-  --bar-color: #66b59d;
+  --bar-color: #8f9dad;
 }
 [data-theme="dark"] .zine-comparison .comparison__key--4,
 [data-theme="dark"] .zine-comparison .comparison__bar--4 {
-  --bar-color: #84796c;
+  --bar-color: #66b59d;
 }
 [data-theme="dark"] .zine-comparison .comparison__label {
   color: #faf6ee;
