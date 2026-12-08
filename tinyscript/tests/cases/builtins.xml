@@ -1611,7 +1611,7 @@ https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGU
 </stdout></command>
   </case>
   <case id="new-proxy-revoked-by-prototype-read">
-    <description>new on a Proxy whose get trap revokes it while its target reads the prototype constructs the target, as Node does: the replay reads the trap's answer from its journal instead of asking the revoked proxy again.</description>
+    <description>new on a Proxy whose get trap revokes it while its target reads the prototype constructs the target, as Node does: the replay reads the trap's answer from its journal instead of asking the revoked proxy again. When the trap revokes it and answers no object, constructing a built-in with it as the new target throws GetFunctionRealm's TypeError, as Node does.</description>
     <file name="main.js"><![CDATA[function Order(id) { this.id = id; }
 function Receipt(id) { return { receipt: id }; }
 const revocable = (target) => {
@@ -1622,8 +1622,15 @@ const revocable = (target) => {
 };
 const order = new (revocable(Order))(3);
 console.log(JSON.stringify(order), order instanceof Order, JSON.stringify(new (revocable(Receipt))(4)));
+const unanswered = () => {
+    const made = Proxy.revocable(function () {}, { get(t, key) { if (key === "prototype") { made.revoke(); return undefined; } return Reflect.get(t, key); } });
+    return made.proxy;
+};
+const thrown = (C, args = []) => { try { Reflect.construct(C, args, unanswered()); return "none"; } catch (e) { return e.name; } };
+console.log([Boolean, TypeError, Date, RegExp, Array, Int8Array, Map, ArrayBuffer, Object, Promise].map((C) => thrown(C, C === Promise ? [() => {}] : [])).join(" "));
 ]]></file>
     <command args="run main.js"><stdout>{"id":3} true {"receipt":4}
+TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError
 </stdout></command>
   </case>
   <case id="reflect-construct-through-a-value">

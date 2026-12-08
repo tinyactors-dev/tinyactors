@@ -862,7 +862,9 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
             ta_binary64 backing = *prototype;
             if (!ta_function_properties(state, &backing)) return false;
             ta_mark_prototype(state, *prototype);
-            return true;
+            /* No object: the default comes from GetFunctionRealm(newTarget), a TypeError once the
+             * trap has revoked a Proxy on the way (GetPrototypeFromConstructor step 4.a). */
+            return ta_object_type(ta_tag_kind(prototype->bits)) || ta_function_realm_live(state, receiver);
         }
         new_target = ta_proxy_object(state, new_target)->value.proxy.target;
     }
@@ -875,7 +877,7 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     ta_binary64 backing = *prototype;
     if (!ta_function_properties(state, &backing)) return false;
     ta_mark_prototype(state, *prototype);
-    return true;
+    return ta_object_type(ta_tag_kind(prototype->bits)) || ta_function_realm_live(state, receiver);
 }
 
 /* GetFunctionRealm's TypeError (ECMA-262 7.3.24 step 4.a): a Proxy on the way to the function, bound
@@ -897,7 +899,6 @@ bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_proto
 {
     if (!ta_constructor_prototype(state, source->new_target, prototype)) return false;
     if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
-    if (!ta_function_realm_live(state, source->new_target)) return false;
     uint32_t caller;
     if (!ta_enter_function_realm(state, source->new_target, &caller)) return false;
     bool read = ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, source->intrinsic), prototype);
