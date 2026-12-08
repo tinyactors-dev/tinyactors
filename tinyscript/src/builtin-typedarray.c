@@ -810,8 +810,11 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
     double offset = 0;
     if (args.count > 1 && !ta_integer_of(state, args.values[1], &offset)) return false;
     if (offset < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
-    /* MakeTypedArrayWithBufferWitnessRecord after ToIntegerOrInfinity(offset), which may detach or shrink. */
-    if (ta_out_of_bounds(target)) return ta_bounds_error(state, target);
+    /* MakeTypedArrayWithBufferWitnessRecord after ToIntegerOrInfinity(offset), which may detach or shrink;
+     * a retry after the source's length getter checks the target as the first attempt found it. */
+    double outside = ta_out_of_bounds(target);
+    if (!ta_replay_snapshot(state, &outside)) return false;
+    if (outside != 0) return ta_bounds_error(state, target);
     const ta_byte_box *elements = ta_byte_array_at(state, source);
     if (elements && ta_out_of_bounds(elements)) return ta_bounds_error(state, elements);
     if (elements) {
@@ -821,7 +824,13 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
     }
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
-    if (!ta_object_type(kind) && kind != TA_STRING) return ta_push_slot(state, ta_pack_value(TA_VOID, 0)); /* ToObject has no length. */
+    if (!ta_object_type(kind) && kind != TA_STRING) {
+        /* ToObject(source): a wrapper whose length and elements, if any, its prototype's chain holds. */
+        if (!ta_get_primitive_prototype(state, kind)) return false;
+        const ta_record *prototype = ta_record_at(state, ta_pop(state));
+        if (!prototype || !ta_new_boxed_record(state, prototype, source)) return false;
+        source = ta_pack_value(TA_RECORD, ta_pop(state));
+    }
     ta_byte_fill fill = {.source = source, .target = target, .offset = offset > ta_most_bytes ? (size_t)ta_most_bytes + 1 : (size_t)offset};
     return ta_fill_from_array_like(state, &fill) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
@@ -1238,8 +1247,9 @@ bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exempla
 
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
 {
-    return ta_object_type(ta_tag_kind(source.bits)) && !ta_byte_array_at(state, source) && !ta_buffer_at(state, source) &&
-        ta_tag_kind(ta_iterator_method(state, source)) != TA_VOID;
+    /* A Proxy's iterator method and elements are its traps': all of it in taConstruct. */
+    return ta_proxy_object(state, source) || (ta_object_type(ta_tag_kind(source.bits)) && !ta_byte_array_at(state, source) &&
+        !ta_buffer_at(state, source) && ta_tag_kind(ta_iterator_method(state, source)) != TA_VOID);
 }
 
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list)

@@ -19,8 +19,6 @@ language/identifiers/start-unicode-10.0.0-class.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
 
-# language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
-
 # language/statements: 3 failing (0 run now: none; 3 not run)
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
@@ -29,7 +27,7 @@ language/statements/class/elements/privatemethods-on-proxy.js
 # staging: 1 failing (unsupported 1); most often unsupported runtime operation
 staging/set-is-subset-table-receiver-cleared.js
 
-# staging/sm: 43 failing (0 run now: none; 43 not run)
+# staging/sm: 38 failing (0 run now: none; 38 not run)
 staging/sm/Array/from_realms.js
 staging/sm/Array/from_string.js
 staging/sm/Array/species.js
@@ -58,15 +56,10 @@ staging/sm/String/internalUsage.js
 staging/sm/String/replace-math.js
 staging/sm/Symbol/realms.js
 staging/sm/TypedArray/constructor-ArrayBuffer-species-wrap.js
-staging/sm/TypedArray/constructor-buffer-sequence.js
 staging/sm/TypedArray/from_realms.js
 staging/sm/TypedArray/of.js
-staging/sm/TypedArray/set-detached-bigint.js
-staging/sm/TypedArray/set-detached.js
-staging/sm/TypedArray/set-toobject.js
 staging/sm/TypedArray/slice-bitwise-same.js
 staging/sm/async-functions/await-in-arrow-parameters.js
-staging/sm/extensions/TypedArray-set-object-funky-length-detaches.js
 staging/sm/extensions/dataview.js
 staging/sm/extensions/error-tostring-function.js
 staging/sm/regress/regress-610026.js
