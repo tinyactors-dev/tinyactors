@@ -27,6 +27,34 @@ linked
 10
 </stdout></command>
   </case>
+  <case id="parse-blocks-taken-back">
+    <description>A large module imported after nine others is parsed again while lowering, with only the blocks the scan took: the engine takes back the smallest that holds each request, in any order, and the 256 KiB blocks the smaller modules took are not passed over and lost before the large module's request of a little more.</description>
+    <file name="m0.js"><repeat count="100">export function g0_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m1.js"><repeat count="100">export function g1_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m2.js"><repeat count="100">export function g2_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m3.js"><repeat count="100">export function g3_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m4.js"><repeat count="100">export function g4_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m5.js"><repeat count="100">export function g5_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m6.js"><repeat count="100">export function g6_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m7.js"><repeat count="100">export function g7_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="m8.js"><repeat count="100">export function g8_<i/>(a) { return a * <i/>; }
+</repeat></file>
+    <file name="big.js"><repeat count="3000">export function f<i/>(a) { return a + <i/>; }
+</repeat></file>
+    <file name="entry.js"><repeat count="9">import { g<i/>_1 } from "./m<i/>.js";
+</repeat>import { f1 } from "./big.js";
+export function main() { return f1(1)<repeat count="9"> + g<i/>_1(1)</repeat>; }
+</file>
+    <command args="run entry.js"><stdout>11</stdout></command>
+  </case>
   <case id="pure-scalar">
     <description>A program of pure scalar code imports nothing: its image has main and no other function.</description>
     <command args="compile --out build/ bench/scalar.js"/>

@@ -151,9 +151,10 @@ struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
     tinyparse_configuration configuration; /* Its grant, which ta_scanner_reset opens the engine over again. */
     /* A growing scanner (ta_scanner_open with no grant size): the arena its blocks come from while it
-     * grows, the blocks taken, in order, and the next one a reset engine takes back. */
+     * grows, and the blocks taken: those the engine holds since its last reset first, then the
+     * link after them, where the rest, which a reset engine may take back, start. */
     ta_arena *growing;
-    ta_parse_block *blocks, **last, *replay;
+    ta_parse_block *blocks, **replay;
     /* The last syntax error's message when it names what the parser expected ("expected `)` here"),
      * valid until the next parse; one that does not fit keeps the generic message, never cut. */
     char message[256];
@@ -493,18 +494,30 @@ static size_t ta_parse_block_header(void)
     return (sizeof(ta_parse_block) + 15u) & ~(size_t)15u;
 }
 
-/* The engine's grow callback. A reset engine first takes back, in order, the blocks the scanner
- * already took (the first that holds what it asks for); past them, a growing scanner takes a new
+/* Gives the engine block: it joins the blocks the engine holds, before the rest. */
+static void *ta_scanner_give(ta_tinyscript_compiler *scanner, ta_parse_block *block, size_t *got)
+{
+    block->next = *scanner->replay;
+    *scanner->replay = block;
+    scanner->replay = &block->next;
+    *got = block->size;
+    return (uint8_t *)block + ta_parse_block_header();
+}
+
+/* The engine's grow callback. A reset engine first takes back the smallest of the blocks the
+ * scanner already took that holds what it asks for, the others kept for its later requests, which
+ * need not come in the order or sizes they came before; past them, a growing scanner takes a new
  * block from the arena's end, and a stopped one refuses. */
 static void *ta_scanner_grow(void *user, size_t need, size_t *got)
 {
     ta_tinyscript_compiler *scanner = user;
-    while (scanner->replay != NULL) {
-        ta_parse_block *block = scanner->replay;
-        scanner->replay = block->next;
-        if (block->size < need) continue;
-        *got = block->size;
-        return (uint8_t *)block + ta_parse_block_header();
+    ta_parse_block **fits = NULL;
+    for (ta_parse_block **link = scanner->replay; *link != NULL; link = &(*link)->next)
+        if ((*link)->size >= need && (fits == NULL || (*link)->size < (*fits)->size)) fits = link;
+    if (fits != NULL) {
+        ta_parse_block *block = *fits;
+        *fits = block->next;
+        return ta_scanner_give(scanner, block, got);
     }
     ta_arena *arena = scanner->growing;
     size_t header = ta_parse_block_header();
@@ -514,10 +527,7 @@ static void *ta_scanner_grow(void *user, size_t need, size_t *got)
     ta_parse_block *block = ta_allocate(arena, header + size, 16);
     if (block == NULL) return NULL;
     *block = (ta_parse_block){NULL, size};
-    *scanner->last = block;
-    scanner->last = &block->next;
-    *got = size;
-    return (uint8_t *)block + header;
+    return ta_scanner_give(scanner, block, got);
 }
 
 ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
@@ -531,7 +541,7 @@ ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
     void *grant = ta_allocate(arena, grant_size, 16);
     if (grant == NULL) return NULL;
     *scanner = (ta_tinyscript_compiler){.growing = growing ? arena : NULL};
-    scanner->last = &scanner->blocks;
+    scanner->replay = &scanner->blocks;
     scanner->configuration = (tinyparse_configuration){
         .memory = {.base = grant, .size = grant_size, .grow = growing ? ta_scanner_grow : NULL, .user = scanner},
     };
@@ -547,7 +557,7 @@ void ta_scanner_stop_growing(ta_tinyscript_compiler *scanner)
 
 bool ta_scanner_reset(ta_tinyscript_compiler *scanner)
 {
-    scanner->replay = scanner->blocks;
+    scanner->replay = &scanner->blocks;
     tinyparse_engine *engine = tinyparse_open(scanner->configuration);
     if (engine == NULL) return false;
     tinyparse_close(scanner->engine);
