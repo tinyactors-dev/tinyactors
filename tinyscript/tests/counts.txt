@@ -4,7 +4,7 @@ cli.failures 0
 datamodel.passed 57
 embedding.passed 1535
 fixtures.passed 6
-real.passed 132
-t262.passed 722
-transcripts.passed 11
+real.passed 138
+t262.passed 999
+transcripts.passed 14
 w3c.passed 191

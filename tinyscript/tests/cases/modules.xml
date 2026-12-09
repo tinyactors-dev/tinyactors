@@ -776,6 +776,15 @@ console.log(development, rate);
     </file>
     <command args="run package/src/checkout/total.js"><stdout>false 0.2</stdout></command>
   </case>
+  <case id="global-module-from-working-directory">
+    <description>--global's FILE is a path from the working directory, whatever package.json is above the entry, never one below the entry's package folder: host-262.js is the working directory's, shop/host-262.js the package's.</description>
+    <file name="shop/package.json">{"name": "shop"}</file>
+    <file name="shop/host-262.js">export function host262() { return { name: "the package's" }; }</file>
+    <file name="shop/checkout.js">console.log($host262.name);</file>
+    <file name="host-262.js">export function host262() { return { name: "the working directory's" }; }</file>
+    <command args="run --script --global $host262=host-262.js#host262 shop/checkout.js"><stdout>the working directory's</stdout></command>
+    <command args="run --script --global $host262=shop/host-262.js#host262 shop/checkout.js"><stdout>the package's</stdout></command>
+  </case>
   <case id="package-imports-bare-target">
     <description>An imports entry that maps to a bare package name is outside the supported profile.</description>
     <file name="package/package.json">

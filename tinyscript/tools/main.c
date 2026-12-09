@@ -230,6 +230,47 @@ static char *source_root(const char *path, const char **entry)
 }
 
 
+/* --global's module, a path from the working directory, read as the second source and named below
+ * the sources' root. A module outside the root (the root is the entry's package folder) moves the
+ * root up to the folder holding both, and the entry, source 0, is named below the new root. */
+static ta_tinyscript_status global_source(source_set *set, ta_tinyscript_bytes file)
+{
+    char *given = strndup((const char *)file.data, file.length);
+    char *full = given != NULL ? realpath(given, NULL) : NULL, *root = realpath(set->root, NULL);
+    free(given);
+    ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
+    if (full != NULL && root != NULL) {
+        /* root[0, folder) is the folder holding both; "" is /. */
+        size_t length = strcmp(root, "/") == 0 ? 0 : strlen(root), folder = length;
+        while (strncmp(full, root, folder) != 0 || full[folder] != '/')
+            while (folder > 0 && root[--folder] != '/') {}
+        char *entry = NULL, *moved = NULL;
+        if (folder < length) {
+            const ta_tinyscript_source first = set->sources[0];
+            char *name = strndup((const char *)first.name.data, first.name.length);
+            entry = name != NULL ? join_path(root + folder + 1, name, "/") : NULL;
+            moved = folder == 0 ? strdup("/") : strndup(root, folder);
+            free(name);
+        }
+        if (folder == length || (entry != NULL && moved != NULL)) {
+            if (folder < length) {
+                free((void *)set->sources[0].name.data);
+                set->sources[0].name = text(entry);
+                free(set->root);
+                set->root = moved;
+                entry = moved = NULL;
+            }
+            ta_tinyscript_bytes loaded;
+            status = load_source(set, text(full + folder + 1), &loaded);
+        }
+        free(entry);
+        free(moved);
+    }
+    free(full);
+    free(root);
+    return status;
+}
+
 static int source_input(const command *options, source_set *set, const char **entry)
 {
     if (options->source.data != NULL) {
@@ -346,9 +387,8 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     host_global global;
     uint32_t script_source = 0;
     if (options->flags.global) {
-        ta_tinyscript_bytes loaded;
         if (!host_global_parts(options->flags.global, &global) || set.count != 1 ||
-            load_source(&set, global.file, &loaded) != TA_TINYSCRIPT_OK || set.count != 2) {
+            global_source(&set, global.file) != TA_TINYSCRIPT_OK || set.count != 2) {
             free_sources(&set);
             message("could not read the --global module");
             return (ta_tinyscript_bytes){0};
