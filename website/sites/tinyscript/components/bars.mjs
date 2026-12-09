@@ -5,9 +5,36 @@
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FIGURES = [...document.querySelectorAll('.progress, .comparison')];
 const PROOF_PANELS = [...document.querySelectorAll('.proof-panel')];
+const RAIL = document.querySelector('.zine-rail');
 
 if (!REDUCED && FIGURES.length) setup(FIGURES);
 if (!REDUCED && PROOF_PANELS.length) setupProofPanels(PROOF_PANELS);
+if (RAIL) setupRailSpy(RAIL);
+
+function setupRailSpy(rail) {
+  const links = [...rail.querySelectorAll('.zine-rail__link[data-rail-target]')];
+  const targets = links
+    .map((link) => ({ link, el: document.querySelector(`#${CSS.escape(link.dataset.railTarget)}`) }))
+    .filter((item) => item.el);
+  if (!targets.length || !('IntersectionObserver' in window)) return;
+
+  function setActive(id) {
+    for (const { link } of targets) {
+      link.classList.toggle('is-active', link.dataset.railTarget === id);
+    }
+  }
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const visible = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible.length) setActive(visible[0].target.id);
+    },
+    { rootMargin: '-18% 0px -62% 0px', threshold: 0 },
+  );
+  for (const { el } of targets) observer.observe(el);
+}
 
 function setupProofPanels(panels) {
   function preparePanel(panel) {
@@ -110,15 +137,16 @@ function animateProgress(figure) {
 }
 
 function prepareFigure(figure) {
+  const fast = Boolean(figure.closest('[data-bars-fast]'));
   if (figure.classList.contains('progress')) {
     const rows = [...figure.querySelectorAll('.progress__row')];
     rows.forEach((row, i) => {
-      row.style.setProperty('--bar-delay', `${i * 110}ms`);
+      row.style.setProperty('--bar-delay', `${i * (fast ? 24 : 110)}ms`);
     });
   } else if (figure.classList.contains('comparison')) {
     const rows = [...figure.querySelectorAll('.comparison__row')];
     rows.forEach((row, i) => {
-      row.style.setProperty('--bar-delay', `${Math.min(i * 55, 385)}ms`);
+      row.style.setProperty('--bar-delay', `${Math.min(i * (fast ? 20 : 55), fast ? 120 : 385)}ms`);
     });
   }
   figure.dataset.barsAnimate = 'pending';

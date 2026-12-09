@@ -1,5 +1,5 @@
 import "/assets/components/source.mjs";
-import { ChessSandbox, statusHeadline } from "./sandbox.mjs";
+const { ChessSandbox, statusHeadline } = await import(`./sandbox.mjs${new URL(import.meta.url).search}`);
 
 const GUEST_SOURCE_FILES = [
   { name: "app.js", language: "javascript", src: "/examples/chess/app.js", note: "tinyscript:host · actor loop" },
