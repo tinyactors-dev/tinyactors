@@ -7376,8 +7376,9 @@ main:has(ta-playground) #native .claim {
 }
 .mem-bar-row__track {
   display: block;
-  height: 10px;
+  height: 11px;
   background: var(--bg-sunken);
+  border: 1px solid var(--border-1);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -7385,7 +7386,7 @@ main:has(ta-playground) #native .claim {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--fg-3) 55%, transparent);
+  background: #64748b;
 }
 .mem-bar-row--ours .mem-bar-row__fill {
   background: var(--accent, #1b4332);
@@ -7503,9 +7504,9 @@ main:has(ta-playground) #native .claim {
 }
 
 .ref-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 1.2rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem 1.25rem;
   margin: 0 0 1.25rem;
   padding: 0.75rem 0.95rem;
   background: var(--surface-1);
@@ -7513,6 +7514,11 @@ main:has(ta-playground) #native .claim {
   border-radius: 10px;
   font-size: 0.82rem;
   color: var(--fg-2);
+}
+@media (max-width: 680px) {
+  .ref-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .ref-legend__item {
   display: inline-flex;
@@ -7548,6 +7554,7 @@ main:has(ta-playground) #native .claim {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.6rem;
+  margin-bottom: auto;
 }
 .ref-area-card__title {
   margin: 0;
@@ -7780,11 +7787,46 @@ main:has(ta-playground) #native .claim {
 .api-enum-drawers {
   margin-top: 0.85rem;
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 0.45rem;
+  align-items: start;
+}
+.api-enum-drawers > details[open],
+.api-struct-list > details[open] {
+  grid-column: 1 / -1;
+}
+.api-struct-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 0.4rem;
+  align-items: start;
+}
+.api-section {
+  padding-block: 1.35rem;
+}
+.api-op {
+  padding: 0.72rem 0.9rem;
+}
+.api-op__sig {
+  margin: 0.4rem 0 0.5rem;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.79rem;
+}
+.api-op__params {
+  gap: 0.25rem;
+}
+.api-param-row {
+  padding: 0.22rem 0;
 }
 .api-enum-table--status td:nth-child(2) {
   white-space: nowrap;
   text-align: right;
+}
+@media (min-width: 720px) {
+  .api-enum-table--status td:first-child {
+    min-width: 12.5rem;
+    white-space: nowrap;
+  }
 }
 .api-field-table {
   width: 100%;
@@ -7800,6 +7842,15 @@ main:has(ta-playground) #native .claim {
    Packet 6: Compact Host Protocol tables & row detail disclosures
    ===================================================================== */
 
+.docs-shell .table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.docs-shell .proto-section .wrap {
+  max-width: 100%;
+  padding-inline: 0;
+}
 .proto-table {
   width: 100%;
   margin: 0.75rem 0 0.85rem;
