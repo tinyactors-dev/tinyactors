@@ -47,10 +47,14 @@ void ta_copy_long(void *destination, const void *source, size_t length)
     ta_copy_short(output, input, length);
 }
 
+/* Blocks of TA_COPY_SHORT bytes, each one store sequence (an executor's caches are kilobytes), then
+ * the bytes past the last block. */
 void ta_zero(void *destination, size_t length)
 {
     uint8_t *output = destination;
-    for (size_t index = 0; index < length; ++index)
+    size_t index = 0;
+    for (; length - index >= TA_COPY_SHORT; index += TA_COPY_SHORT) __builtin_memset(output + index, 0, TA_COPY_SHORT);
+    for (; index < length; ++index)
         output[index] = 0;
 }
 

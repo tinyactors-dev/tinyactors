@@ -3186,7 +3186,11 @@ static __attribute__((noinline)) ta_tinyscript_status ta_swapped_run_jobs(ta_tin
 ta_tinyscript_status ta_tinyscript_run_jobs(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
-    return realm->executor->current == realm ? ta_executor_run_jobs(realm->executor) : ta_swapped_run_jobs(realm);
+    if (realm->executor->current == realm) return ta_executor_run_jobs(realm->executor);
+    /* A session at rest holds no queued jobs and is between calls (ta_at_rest): it has none to run,
+     * and is not swapped in for none. */
+    if (!realm->parked && !realm->kept.initializing) return TA_TINYSCRIPT_DONE;
+    return ta_swapped_run_jobs(realm);
 }
 
 ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const ta_tinyscript_call_request *request)

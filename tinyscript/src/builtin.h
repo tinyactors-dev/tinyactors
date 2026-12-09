@@ -2838,12 +2838,16 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
     _Static_assert(TA_FIELD_CACHE_SIZE / TA_FIELD_CACHE_WAYS <= 64, "one bit of cached_sets per set of fields");
-    for (uint64_t sets = hot->cached_sets; sets != 0; sets &= sets - 1u) {
-        ta_field_read *set = hot->fields + (uint32_t)__builtin_ctzll(sets) * TA_FIELD_CACHE_WAYS;
-        for (unsigned i = 0; i < TA_FIELD_CACHE_WAYS; ++i) set[i].object = 0;
+    /* ta_note_cached_record sets a bit of cached_records only with one of cached_sets: with no set,
+     * cached_records is clear already. */
+    if (hot->cached_sets) {
+        for (uint64_t sets = hot->cached_sets; sets != 0; sets &= sets - 1u) {
+            ta_field_read *set = hot->fields + (uint32_t)__builtin_ctzll(sets) * TA_FIELD_CACHE_WAYS;
+            for (unsigned i = 0; i < TA_FIELD_CACHE_WAYS; ++i) set[i].object = 0;
+        }
+        hot->cached_sets = 0;
+        ta_zero(hot->cached_records, sizeof hot->cached_records);
     }
-    hot->cached_sets = 0;
-    ta_zero(hot->cached_records, sizeof hot->cached_records);
     if (++hot->field_epoch == 0) {
         ta_zero(hot->array_fields, sizeof hot->array_fields);
         ta_zero(hot->string_fields, sizeof hot->string_fields);
