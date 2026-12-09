@@ -414,6 +414,13 @@ static uint32_t ta_guest_realm_table(const ta_tinyscript_executor *state)
     return (uint32_t)word;
 }
 
+uint32_t ta_guest_realm_count(const ta_tinyscript_executor *state)
+{
+    uint32_t table = ta_guest_realm_table(state);
+    const ta_array *realms = table ? ta_array_at(state, table) : NULL;
+    return realms && realms->elements.dense ? realms->elements.size : 0;
+}
+
 /* The record of a realm, writable (a session array is never copied); NULL for one the table lacks. */
 static ta_array *ta_guest_realm_record(ta_tinyscript_executor *state, ta_guest_realm_query query)
 {

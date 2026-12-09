@@ -421,8 +421,10 @@ typedef struct {
  * input included. OK; STALE: another program, runtime build, format or scope key (diagnostic says
  * which); INVALID: bytes damaged, or a request that does not fit them: an image overlapping the
  * workspace or the engine's memory, an engine without a compile cache for an offload with code
- * compiled at run time, or one allowing fewer frames than its run has; LIMIT: no room, and nothing
- * on the engine changed (its sessions, the one it ran and its compile cache stay as they were).
+ * compiled at run time or other realms, or one allowing fewer frames than its run has; LIMIT: no
+ * room in the heap or the compile cache, or code compiled at run time that must move to other
+ * literal references while a paused lane without a type holds a number among them; nothing on the
+ * engine changed (its sessions, the one it ran and its compile cache stay as they were).
  * diagnostic may be NULL; its message is static. */
 ta_tinyscript_status ta_tinyscript_session_reload(const ta_tinyscript_reload_request *request,
                                                   ta_tinyscript_session **session,

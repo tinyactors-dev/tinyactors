@@ -12,4 +12,9 @@
   <test function="offload_thrown_and_trapped"/>
   <test function="offload_linked_rollback"/>
   <test function="offload_sizes"/>
+  <test function="offload_relocated_literals"/>
+  <test function="offload_guest_realms"/>
+  <test function="offload_shared_memory"/>
+  <test function="offload_fixed_workspace"/>
+  <test function="offload_cache_rollback"/>
 </group>

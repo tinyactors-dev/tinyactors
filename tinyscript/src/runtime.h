@@ -255,14 +255,22 @@ typedef struct {
     uint16_t guest_realm;
 } ta_linked_bundle;
 bool ta_linked_bundle_at(const ta_tinyscript_executor *state, uint32_t index, ta_linked_bundle *bundle);
-const ta_tinyscript_module *ta_linked_restore(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, uint32_t *base);
+/* OK with module the instance and base where its literals start; INVALID for an engine without a
+ * compile cache or a bundle this build does not make so; LIMIT without room. */
+typedef struct { const ta_tinyscript_module *module; uint32_t base; } ta_linked_restored;
+ta_tinyscript_status ta_linked_restore(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, ta_linked_restored *restored);
+/* A session with guest realms runs on an engine whose compile cache is open, as ta_guest_realm_open
+ * leaves it: OK once it is, INVALID for an engine without one, LIMIT without room. */
+ta_tinyscript_status ta_linked_ready(ta_tinyscript_executor *state);
 void ta_session_reloaded(ta_tinyscript_executor *state);
-/* The engine's compile cache as a reload found it, and the cache put back to it once the reload
- * failed and closed its session: the entries it placed since evicted, the cache closed when the
- * reload opened it. */
-typedef struct { const void *entries; uint32_t next_base; bool opened; } ta_linked_mark;
-ta_linked_mark ta_linked_mark_of(const ta_tinyscript_executor *state);
-void ta_linked_rollback(ta_tinyscript_executor *state, ta_linked_mark mark);
+/* The engine's compile cache as a reload found it: no entry of it is trimmed while the reload runs.
+ * Its end, kept or not (the reload failed and closed its session): the entries it made evicted,
+ * the compiler it made released, the cache closed when it opened it; then trimmed to its ceiling. */
+typedef struct { uint32_t serial, next_base; bool opened, compiler; } ta_linked_mark;
+ta_linked_mark ta_linked_reload_begin(ta_tinyscript_executor *state);
+void ta_linked_reload_end(ta_tinyscript_executor *state, ta_linked_mark mark, bool kept);
+/* realm.c: the guest realms a session has (the program's among them), 0 for none. */
+uint32_t ta_guest_realm_count(const ta_tinyscript_executor *state);
 
 /* A prepared module's arrays are read-only to the run (a static const module, the built-ins', has
  * them in read-only memory); preparation writes the ones it just allocated through these. */
@@ -306,6 +314,9 @@ typedef struct {
     ta_tinyscript_compiler *compiler;
     uint8_t *compiler_space;
     size_t compiler_bytes;
+    /* Entries are numbered as they are made; while a reload runs, those up to kept are not trimmed,
+     * so a reload that fails takes away only what it made (ta_linked_reload_end). */
+    uint32_t serial, kept;
 } ta_linked_cache;
 
 /* The bridge frame's function (linked.c), the same for every executor, with or without a compile

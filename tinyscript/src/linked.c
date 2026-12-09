@@ -132,6 +132,7 @@ struct ta_linked_entry {
     ta_linked_instance *instances; /* None: no session holds it, and it may be evicted. */
     uint32_t literal_base;
     uint32_t first_line_shift; /* The wrapper's text before the source on its first line (positions). */
+    uint32_t serial; /* Its number in the order entries are made (ta_linked_cache.kept). */
 };
 
 static void *ta_linked_allocate(ta_tinyscript_executor *state, size_t bytes)
@@ -751,7 +752,7 @@ static void ta_linked_trim(ta_tinyscript_executor *state, size_t more)
     while (cache->bytes + more > state->compile_cache_bytes) {
         ta_linked_entry **victim = NULL;
         for (ta_linked_entry **at = &cache->entries; *at; at = &(*at)->next)
-            if (!(*at)->instances) victim = at;
+            if (!(*at)->instances && (*at)->serial > cache->kept) victim = at;
         if (!victim) return;
         ta_linked_entry *entry = *victim;
         *victim = entry->next;
@@ -1231,7 +1232,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         }
         ta_link_imports(prepared);
         *entry = (ta_linked_entry){.next = cache->entries, .bytes = total, .key = key, .image = kept_image, .module = prepared,
-            .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base,
+            .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base, .serial = ++cache->serial,
             .first_line_shift = direct ? direct_shift : eval ? (uint32_t)sizeof ta_eval_head - 1 :
                 TA_LINKED_FUNCTION_START};
         cache->next_base += (prepared->data.length + 7u) & ~7u;
@@ -1664,15 +1665,17 @@ static bool ta_linked_range_free(const ta_linked_cache *cache, uint32_t base, ui
     uint32_t end = base + ((length + 7u) & ~7u) + (length ? 0u : 8u);
     if (base < TA_LINKED_BASE || end > TA_LINKED_RANGE_END || end <= base) return false;
     for (uint32_t i = 0; i < cache->range_count; ++i) {
-        uint32_t other = cache->ranges[i].base, other_end = other + ((cache->ranges[i].length + 7u) & ~7u) + 8u;
+        uint32_t length_i = cache->ranges[i].length;
+        uint32_t other = cache->ranges[i].base, other_end = other + ((length_i + 7u) & ~7u) + (length_i ? 0u : 8u);
         if (base < other_end && other < end) return false;
     }
     return true;
 }
 
 /* An entry made from a bundled image at the base it was compiled for, which no entry of the cache
- * holds: prepared again, never compiled. NULL when there is no room. */
-static ta_linked_entry *ta_linked_place(ta_tinyscript_executor *state, const ta_linked_bundle *bundle)
+ * holds: prepared again, never compiled. LIMIT when there is no room; INVALID for an image this build
+ * does not prepare as the offload's did. */
+static ta_tinyscript_status ta_linked_place(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, ta_linked_entry **placed)
 {
     ta_linked_cache *cache = state->linked;
     size_t header = (sizeof(ta_linked_entry) + 7u) & ~(size_t)7u;
@@ -1682,7 +1685,7 @@ static ta_linked_entry *ta_linked_place(ta_tinyscript_executor *state, const ta_
         size_t total = prefix + estimate + ta_linked_decoding_room(bundle->image) + TA_LINKED_PREPARE_SLACK;
         ta_linked_trim(state, total);
         ta_linked_entry *entry = ta_linked_reserve_range(state) ? ta_linked_allocate(state, total) : NULL;
-        if (!entry) return NULL;
+        if (!entry) return TA_TINYSCRIPT_LIMIT;
         uint8_t *place = (uint8_t *)entry + header;
         ta_bytes key = ta_carve(&place, bundle->key.length), image = ta_carve(&place, bundle->image.length);
         ta_copy((uint8_t *)key.data, bundle->key.data, key.length);
@@ -1694,18 +1697,18 @@ static ta_linked_entry *ta_linked_place(ta_tinyscript_executor *state, const ta_
         if (status != TA_TINYSCRIPT_OK) {
             ta_linked_release(state, entry, total);
             if (status == TA_TINYSCRIPT_LIMIT) continue;
-            return NULL;
+            return TA_TINYSCRIPT_INVALID;
         }
         ta_tinyscript_module *prepared = call.result->module;
         if (prepared->data.length != bundle->data_length || prepared->function_count != bundle->function_count ||
             !ta_find_export(prepared, ta_text("main"))) {
             ta_linked_release(state, entry, total);
-            return NULL;
+            return TA_TINYSCRIPT_INVALID;
         }
         ta_link_imports(prepared);
         *entry = (ta_linked_entry){.next = cache->entries, .bytes = total, .key = key, .image = image, .module = prepared,
             .main = ta_find_export(prepared, ta_text("main")), .literal_base = bundle->literal_base,
-            .first_line_shift = bundle->first_line_shift};
+            .first_line_shift = bundle->first_line_shift, .serial = ++cache->serial};
         /* Its range among the others, which ascend; the next compile starts past every one. */
         uint32_t at = cache->range_count;
         while (at && cache->ranges[at - 1].base > bundle->literal_base) {
@@ -1718,76 +1721,105 @@ static ta_linked_entry *ta_linked_place(ta_tinyscript_executor *state, const ta_
         if (cache->next_base < end) cache->next_base = end;
         cache->entries = entry;
         cache->bytes += total;
-        return entry;
+        *placed = entry;
+        return TA_TINYSCRIPT_OK;
     }
-    return NULL;
+    return TA_TINYSCRIPT_LIMIT;
 }
 
 /* The entry of a bundled image on this executor: the cache's of the same key, the image placed at
- * its own base when that range is free, or else compiled again from the key at the next base. NULL
- * when there is no room; a reload is then LIMIT. */
-static ta_linked_entry *ta_linked_entry_for(ta_tinyscript_executor *state, const ta_linked_bundle *bundle)
+ * its own base when that range is free, or else compiled again from the key at the next base. */
+static ta_tinyscript_status ta_linked_entry_for(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, ta_linked_entry **found)
 {
     ta_linked_cache *cache = state->linked;
     for (ta_linked_entry *entry = cache->entries; entry; entry = entry->next)
-        if (ta_equal(entry->key, bundle->key)) return entry;
-    if (ta_linked_range_free(cache, bundle->literal_base, bundle->data_length)) return ta_linked_place(state, bundle);
+        if (ta_equal(entry->key, bundle->key)) {
+            *found = entry;
+            return entry->module->data.length == bundle->data_length && entry->module->function_count == bundle->function_count ?
+                TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
+        }
+    if (ta_linked_range_free(cache, bundle->literal_base, bundle->data_length)) return ta_linked_place(state, bundle, found);
     /* The key: the kind (with the debug bit), the version, the arity and the parameters' length, then
      * the parameters, the body and the program's session-variable records. */
     ta_bytes key = bundle->key;
-    if (key.length < TA_LINKED_KEY_HEADER || key.data[1] != TA_LINKED_VERSION) return NULL;
+    if (key.length < TA_LINKED_KEY_HEADER || key.data[1] != TA_LINKED_VERSION) return TA_TINYSCRIPT_INVALID;
     uint32_t params = (uint32_t)key.data[3] | (uint32_t)key.data[4] << 8 | (uint32_t)key.data[5] << 16 | (uint32_t)key.data[6] << 24;
     ta_bytes variables = state->program->session_variable_records;
-    if (params > key.length - TA_LINKED_KEY_HEADER || variables.length > key.length - TA_LINKED_KEY_HEADER - params) return NULL;
+    if (params > key.length - TA_LINKED_KEY_HEADER || variables.length > key.length - TA_LINKED_KEY_HEADER - params)
+        return TA_TINYSCRIPT_INVALID;
     size_t body = key.length - TA_LINKED_KEY_HEADER - params - variables.length;
+    /* A compile that fails says why in the session's status, which the reload sets after. */
+    state->hot.status = TA_TINYSCRIPT_OK;
     ta_linked_entry *entry = ta_linked_build(state, &(ta_linked_source){key,
         {key.data + TA_LINKED_KEY_HEADER, params}, {key.data + TA_LINKED_KEY_HEADER + params, body}, variables,
         key.data[2], (key.data[0] & TA_LINKED_KIND_DEBUG) != 0, (uint8_t)(key.data[0] & ~TA_LINKED_KIND_DEBUG)});
-    if (entry && (entry->module->data.length != bundle->data_length || entry->module->function_count != bundle->function_count))
-        return NULL; /* Another build compiles it otherwise: the runtime ABI hash should have said so. */
-    return entry;
+    if (!entry) return state->hot.status == TA_TINYSCRIPT_LIMIT ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
+    /* Another build compiles it otherwise: the runtime ABI hash should have said so. */
+    if (entry->module->data.length != bundle->data_length || entry->module->function_count != bundle->function_count)
+        return TA_TINYSCRIPT_INVALID;
+    *found = entry;
+    return TA_TINYSCRIPT_OK;
 }
 
-const ta_tinyscript_module *ta_linked_restore(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, uint32_t *base)
+ta_tinyscript_status ta_linked_restore(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, ta_linked_restored *restored)
 {
-    if (!state->compile_cache_bytes || !state->allocator.allocate || !ta_linked_open(state)) return NULL;
-    ta_linked_entry *entry = ta_linked_entry_for(state, bundle);
-    if (!entry) return NULL;
+    ta_tinyscript_status status = ta_linked_ready(state);
+    ta_linked_entry *entry = NULL;
+    if (status == TA_TINYSCRIPT_OK) status = ta_linked_entry_for(state, bundle, &entry);
+    if (status != TA_TINYSCRIPT_OK) return status;
     uint16_t realm = state->guest_realm;
     state->guest_realm = bundle->guest_realm;
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
     state->guest_realm = realm;
-    *base = entry->literal_base;
-    return instance ? &instance->module : NULL;
+    if (!instance) return TA_TINYSCRIPT_LIMIT;
+    *restored = (ta_linked_restored){&instance->module, entry->literal_base};
+    return TA_TINYSCRIPT_OK;
 }
 
-ta_linked_mark ta_linked_mark_of(const ta_tinyscript_executor *state)
+ta_tinyscript_status ta_linked_ready(ta_tinyscript_executor *state)
 {
-    const ta_linked_cache *cache = state->linked;
-    return cache ? (ta_linked_mark){cache->entries, cache->next_base, true} : (ta_linked_mark){0};
+    if (!state->compile_cache_bytes || !state->allocator.allocate) return TA_TINYSCRIPT_INVALID;
+    return ta_linked_open(state) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_LIMIT;
 }
 
-void ta_linked_rollback(ta_tinyscript_executor *state, ta_linked_mark mark)
+ta_linked_mark ta_linked_reload_begin(ta_tinyscript_executor *state)
+{
+    ta_linked_cache *cache = state->linked;
+    if (!cache) return (ta_linked_mark){0};
+    cache->kept = cache->serial;
+    return (ta_linked_mark){cache->serial, cache->next_base, true, cache->compiler_space != NULL};
+}
+
+void ta_linked_reload_end(ta_tinyscript_executor *state, ta_linked_mark mark, bool kept)
 {
     ta_linked_cache *cache = state->linked;
     if (!cache) return;
-    if (!mark.opened) {
-        if (!cache->link_count) ta_linked_close(state);
+    cache->kept = 0;
+    if (!kept) {
+        bool every = true;
+        for (ta_linked_entry **at = &cache->entries; *at;) {
+            ta_linked_entry *entry = *at;
+            if (entry->serial <= mark.serial || entry->instances) {
+                every = every && entry->serial <= mark.serial;
+                at = &entry->next;
+                continue;
+            }
+            *at = entry->next;
+            cache->bytes -= entry->bytes;
+            ta_linked_evict(state, entry);
+        }
+        if (every && mark.opened) cache->next_base = mark.next_base;
+        if (!mark.compiler && cache->compiler_space) {
+            ta_linked_release(state, cache->compiler_space, cache->compiler_bytes);
+            cache->compiler_space = NULL;
+            cache->compiler_bytes = 0;
+            cache->compiler = NULL;
+        }
+        /* The entries it had are as they were: trimming them is a reload's that is kept. */
+        if (!mark.opened && !cache->link_count && !cache->entries) ta_linked_close(state);
         return;
     }
-    bool every = true;
-    for (ta_linked_entry **at = &cache->entries; *at && *at != mark.entries;) {
-        ta_linked_entry *entry = *at;
-        if (entry->instances) {
-            every = false;
-            at = &entry->next;
-            continue;
-        }
-        *at = entry->next;
-        cache->bytes -= entry->bytes;
-        ta_linked_evict(state, entry);
-    }
-    if (every) cache->next_base = mark.next_base;
+    ta_linked_trim(state, 0);
 }
 
 void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session)

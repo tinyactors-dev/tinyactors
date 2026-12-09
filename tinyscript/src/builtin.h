@@ -2028,10 +2028,14 @@ enum ta_regexp_fact { TA_REGEXP_FACT_SOURCE, TA_REGEXP_FACT_FLAGS, TA_REGEXP_FAC
 uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, enum ta_regexp_fact fact);
 /* A RegExp's descriptor ([[RegExpMatcher]]), 0 for any other value. */
 uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value);
-/* A reloaded session's RegExps (offload.c): the cache's notes of another engine's field epochs
- * cleared, each program made at run time checked as an image's are, with scratch lent for the check.
- * INVALID for a program the VM may not run, LIMIT when scratch is short of a program's eighth. */
-ta_tinyscript_status ta_regexp_reloaded(ta_tinyscript_executor *state, ta_buffer scratch);
+/* A reloaded session's RegExps (offload.c). The programs of a realm's cache (cache, its
+ * TA_WELL_KNOWN_REGEXP_CACHE), or with cache 0 of every RegExp made at run time, each checked as an
+ * image's are with scratch lent; with no scratch, room raised to the most a check of them needs (0:
+ * none was made at run time). INVALID for a program the VM may not run, LIMIT for scratch short of
+ * room. Then each realm's cache's notes of the other engine's field epochs cleared. */
+typedef struct { uint32_t cache; ta_buffer scratch; size_t room; } ta_regexp_reload;
+ta_tinyscript_status ta_regexp_reload_programs(ta_tinyscript_executor *state, ta_regexp_reload *reload);
+ta_tinyscript_status ta_regexp_reload_notes(ta_tinyscript_executor *state, uint32_t cache);
 /* interpreter.c: whether a RegExp record's exec is the built-in, read through no guest code: its only
  * own property is lastIndex and its prototype the realm's RegExp.prototype, whose exec is built in
  * (remembered until a prototype is written). */

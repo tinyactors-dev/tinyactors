@@ -67,7 +67,7 @@ void ta_runtime_abi_hash(const ta_tinyscript_module *program, ta_digest *digest)
  * (a key's text from its value, a record's layout from its identity, a view from its store). */
 enum {
     TA_OFFLOAD_MAGIC = 0x464f5354, /* "TSOF" */
-    TA_OFFLOAD_VERSION = 1,
+    TA_OFFLOAD_VERSION = 2,
     TA_OFFLOAD_KEYED = 1,
     TA_OFFLOAD_KEY_CHECK = 16,
     TA_OFFLOAD_HEADER = 12 + 2 * TA_DIGEST_BYTES + TA_OFFLOAD_KEY_CHECK,
@@ -121,10 +121,12 @@ static inline void ta_invariant(bool holds)
 #endif
 }
 
-/* A value word, as the session holds it. */
+/* A value word, as the session holds it; a Number that is NaN as the quiet one, whatever bits the
+ * hardware gave it. A tagged word, also in NaN space, is written as it is. */
 static void ta_put_value(ta_offload *offload, uint64_t word)
 {
-    ta_put_u64(offload, word);
+    ta_binary64 value = {.bits = word};
+    ta_put_u64(offload, ta_tag_kind(word) == TA_NUMBER && value.number != value.number ? UINT64_C(0x7ff8000000000000) : word);
 }
 
 /* A double as its bits, every NaN as the quiet one. */
@@ -597,11 +599,13 @@ static void ta_put_run(ta_offload *offload)
         ta_put_u8(offload, frame->truth_result);
         ta_put_u8(offload, frame->return_mode);
         ta_put_word(offload, frame->guest_realm, 2);
-        for (uint32_t j = 0; j < frame->function->frame_width; ++j) {
-            /* A bridge's first local is the module its exit returns to. */
-            if (frame->function == &ta_bridge_function && j == 0)
+        const ta_prepared_function *function = frame->function;
+        for (uint32_t j = 0; j < function->frame_width; ++j) {
+            /* A bridge's first local is the module its exit returns to; register code's constants are
+             * its function's, which the reload loads again. */
+            if (function == &ta_bridge_function && j == 0)
                 ta_put_module(offload, (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits);
-            else ta_put_value(offload, frame->locals[j].bits);
+            else if (j - function->const_base >= function->constant_count) ta_put_value(offload, frame->locals[j].bits);
         }
     }
 }
@@ -622,6 +626,8 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
         ta_put_u32(offload, state->cli_arguments.parts[i].length);
         ta_put(offload, state->cli_arguments.parts[i]);
     }
+    /* Before every value word, so that the reload knows where each bundle's literals moved. */
+    ta_put_bundles(offload);
     const ta_hot_state *hot = &state->hot;
     ta_put_u8(offload, hot->status);
     ta_put_u8(offload, state->result_type);
@@ -665,7 +671,6 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
         ta_put_u8(offload, at < TA_PAGE_BYTES);
         if (at < TA_PAGE_BYTES) ta_put(offload, (ta_bytes){bytes, TA_PAGE_BYTES});
     }
-    ta_put_bundles(offload);
     ta_put_u32(offload, hot->object_count);
     for (unsigned rank = 0; rank < 3; ++rank)
         for (uint32_t id = 1; id <= hot->object_count; ++id)
@@ -776,6 +781,9 @@ typedef struct {
      * offload (from) and now (to). */
     struct ta_reload_bundle { const ta_tinyscript_module *module; uint32_t from, to, length; } *bundles;
     uint32_t bundle_count;
+    /* A lane of no known type held a number among the literals of a bundle that moved: it may be a
+     * literal reference or a Number, and the reload cannot tell which. */
+    bool ambiguous;
 } ta_reload;
 
 static ta_bytes ta_get(ta_reload *reload, size_t bytes)
@@ -812,9 +820,10 @@ static double ta_moved(const ta_reload *reload, double reference)
 {
     if (!(reference >= (double)TA_LINKED_BASE && reference < (double)TA_LINKED_RANGE_END)) return reference;
     uint32_t at = (uint32_t)reference;
+    if ((double)at != reference) return reference;
     for (uint32_t i = 0; i < reload->bundle_count; ++i) {
         const struct ta_reload_bundle *bundle = &reload->bundles[i];
-        if (at >= bundle->from && at - bundle->from < ((bundle->length + 7u) & ~7u) + 8u) return (double)(at - bundle->from + bundle->to);
+        if (at >= bundle->from && at - bundle->from < bundle->length) return (double)(at - bundle->from + bundle->to);
     }
     return reference;
 }
@@ -825,6 +834,50 @@ static uint64_t ta_get_value(ta_reload *reload)
     uint64_t word = ta_get_u64(reload);
     if (!reload->bundle_count || ta_tag_kind(word) != TA_STRING) return word;
     return ta_pack_value(TA_STRING, ta_moved(reload, ta_unpack_scalar((ta_binary64){.bits = word}))).bits;
+}
+
+/* What a frame's lane holds: a value word (an i64 lane's, or an f64 lane's Number), an i32 lane's
+ * reference or integer as a Number, or no known type (a register temporary, the value stack, a
+ * driver's operands). */
+enum { TA_LANE_VALUE, TA_LANE_I32, TA_LANE_UNTYPED };
+
+/* A frame slot's local, in the function's locals (its type's lanes, then its declared locals), and its
+ * lane. Register code's frame differs from those: a generic entry keeps the lanes before its last
+ * dropped_lanes, then the callee, new.target and the count; its temporaries follow its locals; a wide
+ * frame ends its window with its constants and has the rest of its locals past it, the frame's tail. */
+static uint8_t ta_lane_of(const ta_prepared_function *function, uint32_t slot)
+{
+    if (function == &ta_driver_function || function == &ta_bridge_function) return TA_LANE_UNTYPED;
+    uint32_t index = slot;
+    if (function->bc != NULL) {
+        uint32_t window = function->const_base + function->constant_count, tail = function->root_count - window;
+        if (function->root_count > window) /* Wide: its window's locals, temporaries and constants, then the tail's locals. */
+            index = slot >= window ? function->local_count - (function->root_count - slot) : slot < function->local_count - tail ? slot : UINT32_MAX;
+        else if (slot >= function->local_count - function->dropped_lanes) index = UINT32_MAX; /* A temporary. */
+        else if (slot + 3u >= function->type->count - function->dropped_lanes) index = slot + function->dropped_lanes;
+    }
+    if (index >= function->local_count) return TA_LANE_UNTYPED;
+    return function->local_types[index] == TA_BOOLEAN ? TA_LANE_I32 : TA_LANE_VALUE;
+}
+
+/* A lane moved with the bundle whose literal it names: a tagged string, a raw reference not boxed yet
+ * (ta_heap_root), or an i32 lane's reference; a Number of an untyped lane among the literals of a
+ * bundle that moved is ambiguous. */
+static uint64_t ta_lane(ta_reload *reload, uint64_t word, uint8_t lane)
+{
+    if (!reload->bundle_count || ta_tag_kind(word) != TA_NUMBER) return word;
+    if (word >= TA_LINKED_BASE && word < TA_LINKED_RANGE_END) return (uint64_t)ta_moved(reload, (double)word);
+    ta_binary64 value = {.bits = word};
+    double moved = ta_moved(reload, value.number);
+    if (lane == TA_LANE_VALUE || moved == value.number) return word;
+    if (lane == TA_LANE_I32) return (ta_binary64){.number = moved}.bits;
+    reload->ambiguous = true;
+    return word;
+}
+
+static uint64_t ta_get_lane(ta_reload *reload, uint8_t lane)
+{
+    return ta_lane(reload, ta_get_value(reload), lane);
 }
 
 /* A module the offload names: the program, the built-ins or a bundle's instance. */
@@ -946,7 +999,7 @@ static void ta_get_generator(ta_reload *reload, ta_generator_record *generator)
             _Alignof(ta_generator_frame)});
         if (!frame) return;
         *frame = (ta_generator_frame){function, position, locals, values, capacity, linked};
-        for (uint32_t i = 0; i < locals + values; ++i) frame->slots[i].bits = ta_get_value(reload);
+        for (uint32_t i = 0; i < locals + values; ++i) frame->slots[i].bits = ta_get_lane(reload, TA_LANE_UNTYPED);
         generator->frame = frame;
     }
     if (ta_get_u8(reload)) {
@@ -1250,9 +1303,13 @@ static void ta_get_object(ta_reload *reload)
         case TA_OBJECT_CLOSURE: {
             uint32_t function = ta_get_u32(reload), capacity = ta_get_u32(reload), count = ta_get_u32(reload);
             uint32_t properties = ta_get_u32(reload);
-            ta_closure *closure = count <= capacity ? ta_get_room(reload, (ta_room_span){sizeof *closure + (size_t)capacity * sizeof(uint32_t),
-                _Alignof(ta_closure)}) : NULL;
-            if (!closure || capacity > reload->input.length) {
+            if (count > capacity || capacity > reload->input.length - reload->at) {
+                reload->failed = true;
+                break;
+            }
+            ta_closure *closure = ta_get_room(reload, (ta_room_span){sizeof *closure + (size_t)capacity * sizeof(uint32_t),
+                _Alignof(ta_closure)});
+            if (!closure) {
                 reload->failed = true;
                 break;
             }
@@ -1299,20 +1356,44 @@ static void ta_get_object(ta_reload *reload)
     if (!reload->failed) *ta_handle_slot(state, id) = object;
 }
 
-/* The reloaded RegExps checked, with scratch for the check: the engine's free tail, or a block from
- * its allocator of an eighth of the offload, which holds every program the session has. */
+/* The cache of each realm the session has (its own only, without guest realms), index-th. */
+static uint32_t ta_reload_regexp_cache(ta_tinyscript_executor *state, uint32_t index)
+{
+    return ta_guest_realm_well_known(state, (ta_guest_realm_query){index, TA_WELL_KNOWN_REGEXP_CACHE});
+}
+
+/* The reloaded RegExps: every program made at run time checked, in each realm's cache and in every
+ * RegExp, with scratch only when one was made (the engine's free tail, or a block of its allocator's
+ * as large as the largest check needs), then each cache's notes cleared. */
 static ta_tinyscript_status ta_reload_regexps(const ta_reload *reload)
 {
     ta_tinyscript_executor *state = reload->state;
-    size_t bytes = reload->input.length / 8 + 1;
-    uintptr_t aligned = ((uintptr_t)state->rest_top + 7u) & ~(uintptr_t)7u;
-    if (state->rest_top && aligned <= (uintptr_t)state->rest_end && (uintptr_t)state->rest_end - aligned >= bytes)
-        return ta_regexp_reloaded(state, (ta_buffer){(uint8_t *)aligned, (uintptr_t)state->rest_end - aligned, 0});
-    ta_tinyscript_allocator *allocator = &state->allocator;
-    uint8_t *block = allocator->allocate ? allocator->allocate(allocator->context, bytes, 8) : NULL;
-    if (!block) return TA_TINYSCRIPT_LIMIT;
-    ta_tinyscript_status status = ta_regexp_reloaded(state, (ta_buffer){block, bytes, 0});
-    allocator->release(allocator->context, block, bytes);
+    uint32_t realms = ta_guest_realm_count(state);
+    if (!realms) realms = 1;
+    ta_regexp_reload check = {0};
+    ta_tinyscript_status status = TA_TINYSCRIPT_OK;
+    for (uint32_t pass = 0; pass < 2 && status == TA_TINYSCRIPT_OK; ++pass) {
+        uint8_t *block = NULL;
+        if (pass) {
+            if (!check.room) break;
+            uintptr_t aligned = ((uintptr_t)state->rest_top + 7u) & ~(uintptr_t)7u;
+            if (state->rest_top && aligned <= (uintptr_t)state->rest_end && (uintptr_t)state->rest_end - aligned >= check.room)
+                check.scratch = (ta_buffer){(uint8_t *)aligned, (uintptr_t)state->rest_end - aligned, 0};
+            else if (state->allocator.allocate && (block = state->allocator.allocate(state->allocator.context, check.room, 8)) != NULL)
+                check.scratch = (ta_buffer){block, check.room, 0};
+            else return TA_TINYSCRIPT_LIMIT;
+        }
+        for (uint32_t realm = 0; realm <= realms && status == TA_TINYSCRIPT_OK; ++realm) {
+            /* Realm by realm, then (past the last) every RegExp made at run time. */
+            check.cache = realm < realms ? ta_reload_regexp_cache(state, realm) : 0;
+            if (realm == realms || check.cache) status = ta_regexp_reload_programs(state, &check);
+        }
+        if (block) state->allocator.release(state->allocator.context, block, check.room);
+    }
+    for (uint32_t realm = 0; realm < realms && status == TA_TINYSCRIPT_OK; ++realm) {
+        uint32_t cache = ta_reload_regexp_cache(state, realm);
+        if (cache) status = ta_regexp_reload_notes(state, cache);
+    }
     return status;
 }
 
@@ -1347,14 +1428,14 @@ static void ta_get_bundles(ta_reload *reload)
         bundle.function_count = ta_get_u32(reload);
         bundle.guest_realm = (uint16_t)ta_get_word(reload, 2);
         if (reload->failed) return;
-        uint32_t base = 0;
-        const ta_tinyscript_module *module = ta_linked_restore(state, &bundle, &base);
-        if (!module) {
+        ta_linked_restored restored = {0};
+        ta_tinyscript_status status = ta_linked_restore(state, &bundle, &restored);
+        if (status != TA_TINYSCRIPT_OK) {
             reload->failed = true;
-            reload->full = state->compile_cache_bytes != 0 && state->allocator.allocate != NULL;
+            reload->full = status == TA_TINYSCRIPT_LIMIT;
             return;
         }
-        reload->bundles[i] = (struct ta_reload_bundle){module, bundle.literal_base, base, bundle.data_length};
+        reload->bundles[i] = (struct ta_reload_bundle){restored.module, bundle.literal_base, restored.base, bundle.data_length};
         reload->bundle_count = i + 1;
     }
 }
@@ -1412,10 +1493,17 @@ static void ta_get_run(ta_reload *reload)
         frame->truth_result = ta_get_u8(reload);
         frame->return_mode = ta_get_u8(reload);
         frame->guest_realm = (uint16_t)ta_get_word(reload, 2);
-        ta_invariant(frame->value_base <= TA_VALUE_DEPTH);
-        for (uint32_t j = 0; j < function->frame_width; ++j)
-            frame->locals[j].bits = function == &ta_bridge_function && j == 0 ? (uint64_t)(uintptr_t)ta_get_module(reload) : ta_get_value(reload);
+        if (frame->value_base > hot->value_count) reload->failed = true;
+        /* Register code's constants are its function's, here the instance's at its literal base. */
+        for (uint32_t j = 0; j < function->frame_width && !reload->failed; ++j) {
+            if (function == &ta_bridge_function && j == 0) frame->locals[j].bits = (uint64_t)(uintptr_t)ta_get_module(reload);
+            else if (j - function->const_base < function->constant_count) frame->locals[j].number = function->constants[j - function->const_base];
+            else frame->locals[j].bits = ta_get_lane(reload, ta_lane_of(function, j));
+        }
     }
+    /* The value stack has no types: its lanes are read as untyped ones. */
+    for (uint32_t at = 0; at < hot->value_count && !reload->failed; ++at) hot->values[at].bits = ta_lane(reload, hot->values[at].bits, TA_LANE_UNTYPED);
+    if (reload->ambiguous) reload->failed = reload->full = true;
 }
 
 /* The session's state past its handles, into the executor, which the reload opened it on. */
@@ -1424,6 +1512,7 @@ static void ta_get_state(ta_reload *reload)
     ta_tinyscript_executor *state = reload->state;
     const ta_tinyscript_module *program = state->program;
     ta_hot_state *hot = &state->hot;
+    ta_get_bundles(reload);
     hot->status = ta_get_u8(reload);
     state->result_type = ta_get_u8(reload);
     state->effect.has_result = ta_get_u8(reload);
@@ -1472,7 +1561,6 @@ static void ta_get_state(ta_reload *reload)
             if (!reload->failed) ta_copy(bytes, data.data, TA_PAGE_BYTES);
         } else ta_zero(bytes, TA_PAGE_BYTES);
     }
-    ta_get_bundles(reload);
     /* Every handle's slot, reserved at once, then filled: strings, BigInts and symbols, then layouts,
      * then the rest, so keys and layouts resolve as they are read. */
     uint32_t count = ta_get_u32(reload);
@@ -1497,6 +1585,12 @@ static void ta_get_state(ta_reload *reload)
     else if (root <= count && ta_handle_slot(state, root)->kind == TA_OBJECT_RECORD) hot->root = ta_handle_slot(state, root)->value.ordinary.record;
     else reload->failed = true;
     ta_get_run(reload);
+    /* A session with guest realms finds their functions' realms through the engine's compile cache,
+     * which made them (ta_guest_realm_open). */
+    if (!reload->failed && ta_guest_realm_count(state)) {
+        ta_tinyscript_status ready = ta_linked_ready(state);
+        if (ready != TA_TINYSCRIPT_OK) reload->failed = true, reload->full = ready == TA_TINYSCRIPT_LIMIT;
+    }
     /* The realm a bridge entered, as ta_swap_in enters it again. */
     if (!reload->failed && guest_realm && !ta_guest_realm_switch(state, guest_realm)) reload->failed = true;
 }
@@ -1556,10 +1650,9 @@ ta_tinyscript_status ta_tinyscript_session_reload(const ta_tinyscript_reload_req
     if (reload.failed) return ta_reload_refuse(diagnostic, TA_TINYSCRIPT_INVALID, "the offload's bytes are damaged");
     if (request->slot_count && request->slot_count != slot_count)
         return ta_reload_refuse(diagnostic, TA_TINYSCRIPT_INVALID, "the offload has another slot count");
-    if (input.length && !input.data) input.data = image.data; /* An empty input is still an input. */
     ta_tinyscript_executor *engine = request->engine;
     ta_tinyscript_invocation *previous = engine->current;
-    ta_linked_mark mark = ta_linked_mark_of(engine);
+    ta_linked_mark mark = ta_linked_reload_begin(engine);
     ta_tinyscript_session_request open = {.program = program, .engine = engine, .workspace = request->workspace,
         .slot_count = slot_count, .time_zone = request->time_zone, .input = input};
     ta_tinyscript_status status = ta_session_open_owned(&open,
@@ -1571,14 +1664,16 @@ ta_tinyscript_status ta_tinyscript_session_reload(const ta_tinyscript_reload_req
         status = reload.failed ? reload.full ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID : ta_reload_regexps(&reload);
         if (status == TA_TINYSCRIPT_OK) {
             ta_session_reloaded(reload.state);
+            ta_linked_reload_end(engine, mark, true);
             return TA_TINYSCRIPT_OK;
         }
         ta_tinyscript_session_close(*session);
         *session = NULL;
     }
-    ta_linked_rollback(engine, mark);
+    ta_linked_reload_end(engine, mark, false);
     /* Nothing on the engine changed: the session it ran runs again. */
     if (previous && engine->current != previous) ta_swap_in(previous);
-    return ta_reload_refuse(diagnostic, status, status == TA_TINYSCRIPT_LIMIT ? "no room for the reloaded session" :
-        "the offload does not fit this program or request");
+    return ta_reload_refuse(diagnostic, status, reload.ambiguous ?
+        "code compiled at run time must move on this engine, and a paused lane without a type holds a number among its literals" :
+        status == TA_TINYSCRIPT_LIMIT ? "no room for the reloaded session" : "the offload does not fit this program or request");
 }

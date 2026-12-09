@@ -366,13 +366,22 @@ typedef struct {
     size_t transcript_length;
 } mover;
 
+/* An engine with a counted allocator, host buffers and a compile cache of cache bytes. */
+typedef struct { void *workspace; heap_count *count; size_t cache; } cache_engine_request;
+
+static ta_tinyscript_engine *cache_engine(cache_engine_request request)
+{
+    ta_tinyscript_engine *engine = NULL;
+    return ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {request.workspace, RUN_BYTES, 0},
+        .allocator = {request.count, counted_allocate, counted_release}, .host_packet = {NULL, 65536, 0},
+        .host_scratch = {NULL, 65536, 0}, .compile_cache_bytes = request.cache}, &engine) == TA_TINYSCRIPT_OK ? engine : NULL;
+}
+
 static bool movers_open(mover *mover, regions memory)
 {
     for (unsigned i = 0; i < 2; ++i)
-        if (ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {i ? memory.other_frames : memory.frames, RUN_BYTES, 0},
-                .allocator = {&mover->counts[i], counted_allocate, counted_release}, .host_packet = {NULL, 65536, 0},
-                .host_scratch = {NULL, 65536, 0},
-                .compile_cache_bytes = 16u << 20}, &mover->engines[i]) != TA_TINYSCRIPT_OK) return false;
+        if (!(mover->engines[i] = cache_engine((cache_engine_request){i ? memory.other_frames : memory.frames, &mover->counts[i],
+                16u << 20}))) return false;
     return true;
 }
 
@@ -424,6 +433,8 @@ static ta_tinyscript_session *moved(mover *mover, ta_tinyscript_session *session
         mover->failed = true;
         return NULL;
     }
+    /* The offload was borrowed for the call: the session owns everything it needs of it. */
+    memset(blob, 0xa5, output.length);
     ++mover->moves;
     mover->paused_moves += paused;
     if (output.length > mover->largest) mover->largest = output.length;
@@ -523,7 +534,7 @@ static ta_tinyscript_session *mover_session(mover *mover)
 {
     ta_tinyscript_session *session = NULL;
     return ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = mover->program, .engine = mover->engines[mover->at],
-        .workspace = {NULL, 8u << 20, 0}}, &session) == TA_TINYSCRIPT_OK ? session : NULL;
+        .workspace = {NULL, 8u << 20, 0}, .slot_count = 1}, &session) == TA_TINYSCRIPT_OK ? session : NULL;
 }
 
 /* A checkout that asks its host for prices and yields its running total to it: an exported
@@ -722,6 +733,380 @@ static int offload_sizes(regions memory)
     if (session) ta_tinyscript_session_close(session);
     ta_tinyscript_engine_close(engine);
     return check(counted && priced && delegated && count.blocks == 0, "a counter, a parked request and a parked yield* reload and go on");
+}
+
+/* Whether bytes hold text. */
+static bool bytes_have(ta_bytes bytes, const char *text)
+{
+    size_t length = strlen(text);
+    for (size_t at = 0; at + length <= bytes.length; ++at)
+        if (!memcmp(bytes.data + at, text, length)) return true;
+    return false;
+}
+
+/* The session's result as CBOR into room: its length, 0 for none. */
+static size_t result_cbor(ta_tinyscript_session *session, uint8_t *room, size_t capacity)
+{
+    ta_tinyscript_buffer output = {room, capacity, 0};
+    return session && ta_tinyscript_read_result_cbor(session, &output) == TA_TINYSCRIPT_OK ? output.length : 0;
+}
+
+/* Two functions compiled at run time, each with literals of its own: alpha, then beta, whose
+ * literals follow alpha's. beta keeps a literal in a global and returns one; asked for a price, it
+ * pauses with string, BigInt and Number literals (0x60000000 among them) in its frame. */
+static const char relocating_source[] =
+    "import { request } from \"tinyscript:host\";\n"
+    "let alpha = null, beta = null, kept = null;\n"
+    "const BETA = \"if (!ask) return 'beta-literal-kept'; const tag = 'order-tag-line'; const big = 12345678901234567890n;"
+    " const n = 0x60000000; const got = ask(); return tag + ':' + got + ':' + big + ':' + n + ':' + (n === 1610612736);\";\n"
+    "export function warm() { beta = new Function(\"ask\", BETA); return 1; }\n"
+    "export function build() { alpha = new Function(\"return 'alpha-literal-value';\"); beta = new Function(\"ask\", BETA);"
+    " kept = beta(null); return 2; }\n"
+    "export function label() { return beta(null); }\n"
+    "export function both() { return kept + '|' + alpha(); }\n"
+    "export function parked() { return beta(() => request(\"catalog.price\", [\"sku-1\"])); }\n";
+
+/* The session offloaded on its engine and reloaded on the mover's other engine, closed. */
+static ta_tinyscript_session *carried(mover *mover, ta_tinyscript_session *session)
+{
+    mover->at = 0;
+    return moved(mover, session);
+}
+
+/* Code compiled at run time whose literals move by different amounts on reload: the other engine
+ * compiled beta first, so beta's literals start lower there and alpha's, whose range beta's took,
+ * are compiled again past them. A linked string in a global, a slot and the result, and a run parked
+ * inside beta with its literals, read as they did. */
+static int offload_relocated_literals(regions memory)
+{
+    static mover pair;
+    memset(&pair, 0, sizeof pair);
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("relocating.js"), ta_text(relocating_source)});
+    pair.program = program;
+    pair.fuel = 100000000;
+    if (!check(program && movers_open(&pair, memory), "open the relocating engines")) {
+        movers_close(&pair);
+        return 0;
+    }
+    ta_tinyscript_step step;
+    pair.at = 1;
+    ta_tinyscript_session *warmed = mover_session(&pair);
+    pair.at = 0;
+    ta_tinyscript_session *session = mover_session(&pair);
+    bool ready = warmed && call_export(warmed, (export_number){"warm", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        session && call_export(session, (export_number){"build", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        call_export(session, (export_number){"label", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_save_result(session, 0) == TA_TINYSCRIPT_OK;
+    static uint8_t want[512], got[512], slot_want[512], slot_got[512];
+    size_t want_length = result_cbor(session, want, sizeof want);
+    ta_tinyscript_buffer slot = {slot_want, sizeof slot_want, 0};
+    ready = ready && want_length && ta_tinyscript_read_cbor_slot(session, 0, &slot) == TA_TINYSCRIPT_OK;
+    size_t slot_length = slot.length;
+    ta_tinyscript_session *back = ready ? carried(&pair, session) : NULL;
+    session = NULL;
+    slot = (ta_tinyscript_buffer){slot_got, sizeof slot_got, 0};
+    size_t got_length = result_cbor(back, got, sizeof got);
+    bool kept = back && got_length == want_length && !memcmp(want, got, want_length) &&
+        bytes_have((ta_bytes){got, got_length}, "beta-literal-kept") &&
+        ta_tinyscript_read_cbor_slot(back, 0, &slot) == TA_TINYSCRIPT_OK && slot.length == slot_length &&
+        !memcmp(slot_want, slot_got, slot_length) &&
+        call_export(back, (export_number){"both", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        bytes_have((ta_bytes){got, result_cbor(back, got, sizeof got)}, "beta-literal-kept|alpha-literal-value");
+    /* Parked inside beta, on the engine that compiled it first, and carried to the other. */
+    if (back) ta_tinyscript_session_close(back);
+    pair.at = 0;
+    session = mover_session(&pair);
+    bool asked = session && call_export(session, (export_number){"build", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        call_export(session, (export_number){"parked", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_EFFECT;
+    uint64_t request = step.request;
+    back = asked ? carried(&pair, session) : NULL;
+    bool resumed = back && reply_number(back, request, 14) == TA_TINYSCRIPT_OK && ta_tinyscript_run(back, 100000000, &step) == TA_TINYSCRIPT_DONE &&
+        bytes_have((ta_bytes){got, result_cbor(back, got, sizeof got)}, "order-tag-line:14:12345678901234567890:1610612736:true");
+    if (back) ta_tinyscript_session_close(back);
+    if (warmed) ta_tinyscript_session_close(warmed);
+    movers_close(&pair);
+    return check(ready && kept && asked && resumed && !pair.failed && pair.counts[0].blocks == 0 && pair.counts[1].blocks == 0,
+                 "literals of code compiled at run time read the same after their bundles moved by different amounts");
+}
+
+/* A session with another realm, made by createRealm, and a ShadowRealm whose evaluate gave a closure
+ * over a RegExp of its own. */
+static const char realms_source[] =
+    "import { createRealm } from \"tinyscript:compiler\";\n"
+    "const g = createRealm().global;\n"
+    "let matcher = null;\n"
+    "export function probe() {\n"
+    "  return [Object.getPrototypeOf(g.Array) === g.Function.prototype, Object.getPrototypeOf(g.Object.keys) === g.Function.prototype,\n"
+    "    Object.getPrototypeOf(Reflect.construct(Object, [], g.Array)) === g.Array.prototype, g.Array === Array].join();\n"
+    "}\n"
+    "export function arm() {\n"
+    "  matcher = new ShadowRealm().evaluate(\"const pattern = new RegExp('sku-[0-9]+', 'g'); (text) => pattern.test(text) + ':' + pattern.lastIndex\");\n"
+    "  return matcher('sku-12 sku-3');\n"
+    "}\n"
+    "export function match() { return matcher('sku-12 sku-3') + '|' + matcher('sku-12 sku-3'); }\n";
+
+/* An export's result as CBOR, into room: its length, 0 when it did not finish. */
+static size_t called_cbor(ta_tinyscript_session *session, const char *name, uint8_t *room)
+{
+    ta_tinyscript_step step;
+    return session && call_export(session, (export_number){name, 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE ? result_cbor(session, room, 256) : 0;
+}
+
+/* Guest realms through reloads: a session with another realm and no code compiled at run time,
+ * reloaded on an engine that never compiled, finds that realm's built-ins and prototypes; then with
+ * a ShadowRealm's closure over a RegExp of its realm, reloaded again, matches on. */
+static int offload_guest_realms(regions memory)
+{
+    static mover still, moving;
+    memset(&still, 0, sizeof still);
+    memset(&moving, 0, sizeof moving);
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("realms.js"), ta_text(realms_source)});
+    still.program = moving.program = program;
+    still.fuel = moving.fuel = 100000000;
+    if (!check(program && movers_open(&moving, memory), "open the realm engines")) {
+        movers_close(&moving);
+        return 0;
+    }
+    still.engines[0] = moving.engines[0];
+    ta_tinyscript_session *reference = mover_session(&still), *session = mover_session(&moving);
+    static uint8_t want[3][256], got[3][256];
+    size_t want_probe = called_cbor(reference, "probe", want[0]);
+    bool unlinked = session && ta_tinyscript_run(session, 0, &(ta_tinyscript_step){0}) != TA_TINYSCRIPT_TRAP;
+    /* Moved before any code was compiled: no bundle, and the other engine has no compile cache yet. */
+    session = session ? moved(&moving, session) : NULL;
+    size_t got_probe = called_cbor(session, "probe", got[0]);
+    size_t want_arm = called_cbor(reference, "arm", want[1]), got_arm = called_cbor(session, "arm", got[1]);
+    session = session ? moved(&moving, session) : NULL;
+    size_t want_match = called_cbor(reference, "match", want[2]), got_match = called_cbor(session, "match", got[2]);
+    bool probed = want_probe && got_probe == want_probe && !memcmp(want[0], got[0], want_probe) &&
+        bytes_have((ta_bytes){want[0], want_probe}, "true,true,true,false");
+    bool armed = want_arm && got_arm == want_arm && !memcmp(want[1], got[1], want_arm);
+    bool matched = want_match && got_match == want_match && !memcmp(want[2], got[2], want_match) &&
+        bytes_have((ta_bytes){want[2], want_match}, "true:12|false:0");
+    if (reference) ta_tinyscript_session_close(reference);
+    if (session) ta_tinyscript_session_close(session);
+    movers_close(&moving);
+    return check(unlinked && probed && armed && matched && moving.moves == 2 && !moving.failed &&
+                 moving.counts[0].blocks == 0 && moving.counts[1].blocks == 0,
+                 "a session with guest realms reloads with their built-ins, prototypes and RegExps");
+}
+
+/* A host's shared memory: blocks of 32 bytes, each with the engine's references. */
+typedef struct {
+    ta_tinyscript_shared_block blocks[4];
+    uint64_t words[4][4];
+    uint32_t references[4];
+    uint32_t count;
+} shared_lender;
+
+static ta_tinyscript_shared_block *lend_create(void *context, const ta_tinyscript_shared_request *request)
+{
+    shared_lender *lender = context;
+    if (lender->count == 4 || request->max_length > sizeof lender->words[0]) return NULL;
+    uint32_t at = lender->count++;
+    lender->blocks[at] = (ta_tinyscript_shared_block){(uint8_t *)lender->words[at], request->max_length, request->length, at + 1u, request->growable};
+    lender->references[at] = 1;
+    return &lender->blocks[at];
+}
+
+static ta_tinyscript_shared_block *lend_open(void *context, uint64_t id)
+{
+    shared_lender *lender = context;
+    if (id == 0 || id > lender->count || !lender->references[id - 1]) return NULL;
+    ++lender->references[id - 1];
+    return &lender->blocks[id - 1];
+}
+
+static void lend_release(void *context, ta_tinyscript_shared_block *block)
+{
+    --((shared_lender *)context)->references[block->id - 1];
+}
+
+/* A session holding a live SharedArrayBuffer does not offload (UNSUPPORTED); once it drops it, an
+ * offload collects it first and succeeds, and one told not to collect still finds it. */
+static int offload_shared_memory(regions memory)
+{
+    static const char source[] =
+        "let ledger = null;\n"
+        "export function hold() { ledger = new SharedArrayBuffer(16); new Uint8Array(ledger)[0] = 7; return 1; }\n"
+        "export function drop() { ledger = null; return 2; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("ledger.js"), ta_text(source)});
+    static shared_lender lender;
+    memset(&lender, 0, sizeof lender);
+    heap_count count = {0};
+    ta_tinyscript_engine *engine = NULL;
+    ta_tinyscript_session *session = NULL;
+    if (!check(program && ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}, .host_scratch = {NULL, 65536, 0},
+            .shared = {&lender, lend_create, lend_open, lend_release}}, &engine) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = engine,
+            .workspace = {NULL, 1u << 20, 0}}, &session) == TA_TINYSCRIPT_OK, "open the ledger session")) return 0;
+    static uint8_t blob[1 << 16];
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    ta_tinyscript_step step;
+    bool live = call_export(session, (export_number){"hold", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_UNSUPPORTED && output.length == 0;
+    output = (ta_tinyscript_buffer){blob, sizeof blob, 0};
+    bool dropped = call_export(session, (export_number){"drop", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_end_job(session) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_offload(session, &(ta_tinyscript_offload_request){.flags = TA_TINYSCRIPT_OFFLOAD_NO_COLLECT}, &output) ==
+            TA_TINYSCRIPT_UNSUPPORTED;
+    output = (ta_tinyscript_buffer){blob, sizeof blob, 0};
+    dropped = dropped && ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_OK && lender.references[0] == 0;
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_status status;
+    session = dropped ? reloaded(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+        .workspace = {NULL, 1u << 20, 0}, .image = {blob, output.length}}, &status) : NULL;
+    bool runs = session && call_export(session, (export_number){"hold", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE;
+    if (session) ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return check(live && dropped && runs && count.blocks == 0,
+                 "live shared memory refuses an offload, shared memory dropped does not once collected");
+}
+
+/* A session on an engine without an allocator, in a workspace of the caller's, with a large heap and
+ * no RegExp made at run time: its reload needs no scratch for RegExps it has not. */
+static int offload_fixed_workspace(regions memory)
+{
+    static const char source[] =
+        "const notes = [];\n"
+        "export function fill(n) { for (let i = 0; i < n; ++i) notes.push('line-' + i + '-' + 'x'.repeat(40)); return notes.length; }\n"
+        "export function last() { return notes[notes.length - 1]; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("notes.js"), ta_text(source)});
+    static uint8_t first[4u << 20], second[4u << 20], blob[2u << 20];
+    ta_tinyscript_engine *engine = NULL;
+    ta_tinyscript_session *session = NULL;
+    /* The smallest engine workspace that opens, so the engine's free tail is small. */
+    size_t bytes = 4096;
+    while (program && bytes < RUN_BYTES && ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, bytes, 0}},
+            &engine) != TA_TINYSCRIPT_OK) bytes += 4096;
+    ta_tinyscript_step step;
+    if (!check(engine && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = engine,
+            .workspace = {first, sizeof first, 0}}, &session) == TA_TINYSCRIPT_OK &&
+            call_export(session, (export_number){"fill", 4000}, &step) == TA_TINYSCRIPT_DONE, "fill a session in a fixed workspace")) return 0;
+    uint8_t want[128], got[128];
+    size_t want_length = called_cbor(session, "last", want);
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    /* Collecting needs more room than this engine has, so it offloads as it stands. */
+    ta_tinyscript_status os = ta_tinyscript_session_offload(session, &(ta_tinyscript_offload_request){.flags = TA_TINYSCRIPT_OFFLOAD_NO_COLLECT}, &output);
+    bool offloaded = want_length && os == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
+    session = offloaded ? reloaded(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+        .workspace = {second, sizeof second, 0}, .image = {blob, output.length}}, &status) : NULL;
+    size_t got_length = called_cbor(session, "last", got);
+    fprintf(stderr, "embedding: %zu notes offload in %zu bytes beside an engine of %zu\n", (size_t)4000, output.length, bytes);
+    if (session) ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return check(offloaded && status == TA_TINYSCRIPT_OK && got_length == want_length && !memcmp(want, got, want_length),
+                 "a session reloads on an engine without an allocator, needing no scratch for RegExps it has not");
+}
+
+/* Code compiled at run time, each source alone on an engine of its own, so both start at the first
+ * literal reference. */
+static const char cached_source[] =
+    "let first = null, second = null;\n"
+    "export function makeFirst() { first = new Function(\"return 'first-literal-text';\"); return first().length; }\n"
+    "export function makeSecond() { second = new Function(\"return 'second-literal-text-longer';\"); return second().length; }\n"
+    "export function say() { return (first ? first() : '') + '|' + (second ? second() : ''); }\n";
+
+/* An offload of a session that compiled export on an engine of its own, into blob: its length. */
+static size_t compiled_offload(const ta_tinyscript_program *program, const char *export, ta_buffer blob)
+{
+    heap_count count = {0};
+    static uint8_t workspace[RUN_BYTES];
+    ta_tinyscript_engine *engine = cache_engine((cache_engine_request){workspace, &count, 16u << 20});
+    ta_tinyscript_session *session = NULL;
+    ta_tinyscript_step step;
+    bool made = engine && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = engine,
+        .workspace = {NULL, 8u << 20, 0}}, &session) == TA_TINYSCRIPT_OK &&
+        call_export(session, (export_number){export, 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_session_offload(session, NULL, &blob) == TA_TINYSCRIPT_OK;
+    if (session) ta_tinyscript_session_close(session);
+    if (engine) ta_tinyscript_engine_close(engine);
+    return made ? blob.length : 0;
+}
+
+/* A counted allocator that refuses once it has given left blocks. */
+typedef struct { heap_count count; size_t left; } ration;
+
+static void *rationed_allocate(void *context, size_t size, size_t align)
+{
+    ration *ration = context;
+    if (ration->left == 0) return NULL;
+    --ration->left;
+    return counted_allocate(&ration->count, size, align);
+}
+
+static void rationed_release(void *context, void *pointer, size_t size)
+{
+    counted_release(&((ration *)context)->count, pointer, size);
+}
+
+/* A reload, on the engine, of the image: the session's say(), into said; its length, 0 when refused. */
+typedef struct { ta_tinyscript_engine *engine; const ta_tinyscript_program *program; ta_bytes image; } cached_reload;
+
+static size_t reload_say(cached_reload reload, uint8_t said[64])
+{
+    ta_tinyscript_session *session = NULL;
+    size_t length = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = reload.program, .engine = reload.engine,
+        .workspace = {NULL, 8u << 20, 0}, .image = reload.image}, &session, NULL) == TA_TINYSCRIPT_OK ? called_cbor(session, "say", said) : 0;
+    if (session) ta_tinyscript_session_close(session);
+    return length;
+}
+
+/* A reload refused at each of its allocations in turn, on an engine whose cache holds an entry no
+ * session uses: the second source's bundle finds its range taken, so the reload compiles it again,
+ * making the compiler, and in a cache of a byte trims what it can. Each LIMIT leaves the engine's
+ * blocks, its current session and the cache's entry as they were; the first that is not refused
+ * reloads, and the first source then reloads without compiling. */
+static int offload_cache_rollback(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("cached.js"), ta_text(cached_source)});
+    static uint8_t first_blob[1 << 16], second_blob[1 << 16];
+    size_t first = program ? compiled_offload(program, "makeFirst", (ta_buffer){first_blob, sizeof first_blob, 0}) : 0;
+    size_t second = program ? compiled_offload(program, "makeSecond", (ta_buffer){second_blob, sizeof second_blob, 0}) : 0;
+    if (!check(first && second, "offload two sessions that compiled code")) return 0;
+    static const size_t caches[] = {1, 4u << 20};
+    int passed = 0;
+    for (unsigned c = 0; c < 2; ++c) {
+        static ration budget;
+        budget = (ration){.left = SIZE_MAX};
+        ta_tinyscript_engine *engine = NULL;
+        bool opened = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&budget, rationed_allocate, rationed_release}, .host_packet = {NULL, 65536, 0},
+            .host_scratch = {NULL, 65536, 0}, .compile_cache_bytes = caches[c]}, &engine) == TA_TINYSCRIPT_OK;
+        uint8_t said[64];
+        /* The first source placed at its own base, without a compile; its session closed. */
+        bool placed = opened && bytes_have((ta_bytes){said, reload_say((cached_reload){engine, program, {first_blob, first}}, said)},
+                                           "first-literal-text|");
+        size_t blocks = budget.count.blocks;
+        int limited = 0, kept = 0, compiled = 0;
+        ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
+        ta_tinyscript_session *session = NULL;
+        for (size_t left = 0; placed && status == TA_TINYSCRIPT_LIMIT && left < 4096; ++left) {
+            size_t before = budget.count.taken;
+            budget.left = left;
+            status = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+                .workspace = {NULL, 8u << 20, 0}, .image = {second_blob, second}}, &session, NULL);
+            budget.left = SIZE_MAX;
+            if (status != TA_TINYSCRIPT_LIMIT) break;
+            ++limited;
+            kept += !session && budget.count.blocks == blocks && engine->current == NULL;
+            compiled += budget.count.taken - before > (64u << 10);
+        }
+        size_t said_length = status == TA_TINYSCRIPT_OK && session ? called_cbor(session, "say", said) : 0;
+        bool fits = bytes_have((ta_bytes){said, said_length}, "|second-literal-text-longer");
+        if (session) ta_tinyscript_session_close(session);
+        /* The first source reloads; with room in the cache its entry is still there, so it compiles nothing. */
+        size_t before = budget.count.taken;
+        bool still = bytes_have((ta_bytes){said, reload_say((cached_reload){engine, program, {first_blob, first}}, said)},
+                                "first-literal-text|") && (caches[c] == 1 || budget.count.taken - before < (64u << 10));
+        if (engine) ta_tinyscript_engine_close(engine);
+        fprintf(stderr, "embedding: a cache of %zu bytes: %d refusals, %d of them after compiling\n", caches[c], limited, compiled);
+        passed += placed && limited > 0 && kept == limited && compiled > 0 && fits && still && budget.count.blocks == 0;
+    }
+    return check(passed == 2, "a reload refused at each allocation keeps the compile cache's entries and gives back what it took");
 }
 
 /* A module start waiting on an async request, and promise jobs queued between calls. */
