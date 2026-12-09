@@ -798,8 +798,12 @@ pass its cap: the machine's memory, or `--max-memory`. Compiling at run
 time compiles a source of up to 256 KiB in a 2 MiB scratch, with a
 compiler the executor keeps in 2 MiB of its own, when the executor's
 compile cache has at least 2 MiB. Otherwise, or when that runs out, it
-starts at 16 MiB and grows four times at a time, up to the first size of
-at least 64 MiB that holds the source 128 times.
+starts at 16 MiB and grows four times at a time until the compile fits or
+the executor's allocator refuses. Only a `LIMIT` whose message names a
+workspace or the output buffer grows it; any other `LIMIT`, such as a
+function with more parameters than the calling convention has, stops the
+compile at once. The command-line tool's allocator refuses past its cap,
+the machine's memory or `--max-memory`, which the program's heap shares.
 
 A compilation works in one block of memory, its *arena*, used from both
 ends like two stacks that grow toward each other: the *bottom* grows

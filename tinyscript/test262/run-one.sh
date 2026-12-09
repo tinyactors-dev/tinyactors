@@ -30,8 +30,11 @@ if test -z "$skips"; then
     "${SXML:-sxml}" xquery --context-item="$here/skips.xml" "$here/skips.xq" > "$skips" ||
         { echo "run-one.sh: could not read $here/skips.xml" >&2; exit 2; }
 fi
-# Keep a runaway test from taking the machine's memory (kilobytes).
+# Keep a runaway test from taking the machine's memory (kilobytes), and have Tinyscript refuse
+# with LIMIT below that (its heap and its run-time compiles together), so the same test gets the
+# same budget on every machine.
 ulimit -v 4194304 2>/dev/null || true
+memory=3G
 
 # Append a file to the program and record the line its segment starts on.
 append() {
@@ -139,7 +142,7 @@ for test in "$@"; do
     # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
     # test runs (tinyscript run --global).
     if test "$module" = yes; then
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run --max-memory "$memory" $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
             > "$work/stdout" 2> "$work/stderr")
     else
         cp "$here/host-262.js" "$work/case/host-262.js"
@@ -149,7 +152,7 @@ for test in "$@"; do
             printf 'import { host262 } from "./host-262.js";\nimport { AbstractModuleSource } from "tinyscript:module-source";\nexport function sourced() { const made = host262(); made.AbstractModuleSource = AbstractModuleSource; return made; }\n' > "$work/case/host-source.js"
             host=host-source.js#sourced
         fi
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run --max-memory "$memory" $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
             --script --global "\$host262=$host" "$name" > "$work/stdout" 2> "$work/stderr")
     fi
     status=$?

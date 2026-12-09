@@ -110,3 +110,11 @@ export function spent(seed: number): number {
     compile("", "return 'range spent';");
     return seed;
 }
+
+// A function past the calling convention's parameters: a limit no larger workspace lifts.
+export function wide(seed: number): number {
+    const names: string[] = [];
+    for (let i = 0; i < 40; i++) names.push("p" + i);
+    compile(names.join(", "), "return p0;");
+    return seed;
+}

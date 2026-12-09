@@ -53,9 +53,10 @@ static const uint64_t TA_LINKED_FUEL_BASE = 90000, TA_LINKED_FUEL_PER_BYTE = 8, 
 static const size_t TA_LINKED_BASE_CODE = 4096;
 /* A compilation's first workspace, from the allocator for the call; the image gets a 32nd of the
  * workspace. A larger image, or a source above an eighth of it, outgrows it into one four times
- * larger, up to the first of at least 64 MiB that holds the source 128 times: its syntax tree takes
- * about a hundred bytes a byte of source (d-tree-memory). */
-static const size_t TA_LINKED_WORKSPACE = (size_t)16 << 20, TA_LINKED_WORKSPACE_FLOOR = (size_t)64 << 20;
+ * larger, until the compile fits or the allocator refuses (d-no-arbitrary-limits). */
+static const size_t TA_LINKED_WORKSPACE = (size_t)16 << 20;
+/* What a library bundle's prepare may take before it is refused. */
+static const size_t TA_LINKED_BUNDLE_WORKSPACE = (size_t)64 << 20;
 static const char ta_linked_head[] = "export function main(){return function anonymous(";
 /* Eval code: a function main calls with the global this, which the compiler knows as eval code
  * (ta_wrapped_function.eval) and makes return its completion value. */
@@ -156,6 +157,21 @@ static ta_linked_cache *ta_linked_open(ta_tinyscript_executor *executor)
 static void ta_linked_release(ta_tinyscript_executor *state, void *block, size_t bytes)
 {
     state->allocator.release(state->allocator.context, block, bytes);
+}
+
+/* Whether a compile's LIMIT is memory that ran out, which a larger workspace meets: its message names
+ * a workspace or the image's output buffer, or it has none. The CLI grows its compile by the same rule. */
+static bool ta_linked_outgrown(const char *message)
+{
+    if (message == NULL) return true;
+    static const char *const grown[] = {"workspace", "output buffer"};
+    ta_bytes text = ta_text(message);
+    for (uint32_t kind = 0; kind < sizeof grown / sizeof grown[0]; ++kind) {
+        ta_bytes name = ta_text(grown[kind]);
+        for (size_t at = 0; at + name.length <= text.length; ++at)
+            if (ta_equal((ta_bytes){text.data + at, name.length}, name)) return true;
+    }
+    return false;
 }
 
 /* The instance a linked closure runs in: its last two cells hold the pointer. */
@@ -1010,13 +1026,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         (direct ? source->parameters.length / 2 * 24 : 0);
     bool use_cached = state->compile_cache_bytes >= (2u << 20) &&
         text_bytes <= TA_LINKED_SCRATCH_BYTES / 8;
-    size_t largest = TA_LINKED_WORKSPACE;
-    while (largest < TA_LINKED_WORKSPACE_FLOOR || largest / 128 < text_bytes) {
-        if (largest > SIZE_MAX / 4) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
-        largest *= 4;
-    }
     size_t bytes = use_cached ? TA_LINKED_SCRATCH_BYTES : TA_LINKED_WORKSPACE;
-    for (bool cached_attempt = use_cached; bytes <= largest;
+    for (bool cached_attempt = use_cached; bytes <= SIZE_MAX / 4;
          bytes = cached_attempt ? TA_LINKED_WORKSPACE : bytes * 4, cached_attempt = false) {
         if (text_bytes > bytes / 8) continue;
         uint8_t *scratch = NULL;
@@ -1132,8 +1143,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             .result = &compiled, .literal_base = cache->next_base, .arity = source->arity, .linked = true,
             .wrapped = (wrapped.sloppy_this = source->kind == TA_LINKED_KIND_CREATED || other_kind, wrapped)});
         if (status == TA_TINYSCRIPT_LIMIT) {
+            /* Only memory that ran out is grown: a limit of the image format or of a function stands. */
+            bool outgrown = cached_attempt || ta_linked_outgrown(compiled.diagnostic.message);
             ta_linked_release(state, scratch, bytes);
-            continue;
+            if (outgrown) continue;
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            return NULL;
         }
         if (status != TA_TINYSCRIPT_OK) {
             /* The SyntaxError is made, and a refusal's reason found, while the scratch still holds the
@@ -1680,7 +1695,7 @@ static ta_tinyscript_status ta_linked_place(ta_tinyscript_executor *state, const
     ta_linked_cache *cache = state->linked;
     size_t header = (sizeof(ta_linked_entry) + 7u) & ~(size_t)7u;
     size_t prefix = header + ((bundle->key.length + 7u) & ~(size_t)7u) + ((bundle->image.length + 7u) & ~(size_t)7u);
-    for (size_t estimate = (bundle->image.length * 16u + 16384u + 7u) & ~(size_t)7u; estimate <= TA_LINKED_WORKSPACE_FLOOR;
+    for (size_t estimate = (bundle->image.length * 16u + 16384u + 7u) & ~(size_t)7u; estimate <= TA_LINKED_BUNDLE_WORKSPACE;
          estimate *= 4) {
         size_t total = prefix + estimate + ta_linked_decoding_room(bundle->image) + TA_LINKED_PREPARE_SLACK;
         ta_linked_trim(state, total);

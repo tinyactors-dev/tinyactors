@@ -120,6 +120,22 @@ static int runtime_compiler(regions memory)
     if (realm) ta_tinyscript_session_close(realm);
     if (passed) ta_tinyscript_engine_close(spent);
     realm = NULL;
+    /* A limit no larger workspace lifts (a function past the calling convention's parameters) is
+     * not compiled again in a larger one: the compile stops at its first full-size workspace. */
+    ta_tinyscript_engine *wide;
+    heap_count wide_count = {0};
+    passed = passed && check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&wide_count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &wide) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = wide, .program = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK,
+        "an executor for a compile that meets a format limit");
+    size_t before_wide = wide_count.taken;
+    passed = passed && check(run_to_end(realm, (slot_call){.name = "wide", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT &&
+        wide_count.taken - before_wide < (32u << 20), "a format limit stops the compile without a larger workspace");
+    if (realm) ta_tinyscript_session_close(realm);
+    if (passed) ta_tinyscript_engine_close(wide);
+    realm = NULL;
     /* Without compile_cache_bytes an executor compiles nothing at run time. */
     ta_tinyscript_engine *plain;
     passed = passed && check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0}}, &plain) == TA_TINYSCRIPT_OK &&

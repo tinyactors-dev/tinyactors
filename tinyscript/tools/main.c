@@ -1619,18 +1619,32 @@ static int run_program(const command *options, const program_run *run)
 }
 
 /* The CLI's executor compiles at run time (the tinyscript:compiler import, the library image) into a
- * cache from malloc, bounded by COMPILE_CACHE_BYTES. */
+ * cache from malloc, bounded by COMPILE_CACHE_BYTES. With a budget, what it holds at once stays
+ * within the cap, the machine's memory or --max-memory: a compile's workspace grows until it fits
+ * or this refuses. */
+typedef struct {
+    size_t used;
+    size_t cap;
+    bool refused; /* An allocation would have passed the cap. */
+} allocation_budget;
+
 static void *cli_allocate(void *context, size_t size, size_t align)
 {
-    (void)context;
     (void)align; /* At most 8, which malloc gives. */
-    return malloc(size);
+    allocation_budget *budget = context;
+    if (budget != NULL && size > budget->cap - budget->used) {
+        budget->refused = true;
+        return NULL;
+    }
+    void *pointer = malloc(size);
+    if (budget != NULL && pointer != NULL) budget->used += size;
+    return pointer;
 }
 
 static void cli_release(void *context, void *pointer, size_t size)
 {
-    (void)context;
-    (void)size;
+    allocation_budget *budget = context;
+    if (budget != NULL && pointer != NULL) budget->used -= size;
     free(pointer);
 }
 
@@ -1638,12 +1652,18 @@ static int execute(const command *options, const ta_tinyscript_program *module)
 {
     void *storage = malloc(EXECUTOR_BYTES);
     ta_tinyscript_engine *executor = NULL;
+    allocation_budget budget = {0, options->flags.max_memory ? options->flags.max_memory : machine_memory(), false};
     if (!storage || ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){
-            .workspace = {storage, EXECUTOR_BYTES, 0}, .allocator = {NULL, cli_allocate, cli_release},
+            .workspace = {storage, EXECUTOR_BYTES, 0}, .allocator = {&budget, cli_allocate, cli_release},
             .shared = agents_shared_memory,
             .compile_cache_bytes = COMPILE_CACHE_BYTES, .host_packet = {NULL, 64 * 1024, 0},
             .host_scratch = {NULL, 16 << 20, 0}}, &executor) != TA_TINYSCRIPT_OK) {
         free(storage);
+        if (budget.refused) {
+            fprintf(stderr, "tinyscript: could not start the program within the memory cap of %zu bytes (--max-memory raises it)\n",
+                    budget.cap);
+            return 1;
+        }
         return message("could not open the executor");
     }
     int code = run_program(options, &(program_run){module, executor});
