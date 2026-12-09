@@ -1,6 +1,6 @@
 # ADR 0026: Ephemeral session offloading and public CBOR API
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-09
 
 ## Context and goal
