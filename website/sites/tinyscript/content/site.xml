@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -147,6 +146,7 @@
     <group label="Docs">
       <link to="docs-install">Install &amp; CLI</link>
       <link to="docs-embedding">Embedding</link>
+      <link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</link>
       <link to="docs-protocol">Host protocol</link>
       <link to="docs-anatomy">Anatomy of an image</link>
       <link to="architecture">Architecture</link>

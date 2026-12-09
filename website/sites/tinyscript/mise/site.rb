@@ -1237,7 +1237,8 @@ module Tinyscript
         psychoscript_support_schema => [psychoscript_support_file],
         compatibility_schema => [compatibility_file],
         sections_schema => [sections_file],
-        protocol_schema => [protocol_file, protocol_v2_file]
+        protocol_schema => [protocol_file, protocol_v2_file],
+        api_schema => [api_file]
       )
     end
 
@@ -1257,6 +1258,11 @@ module Tinyscript
     def protocol_v2_file = Kit::REPO.join('tinyscript/spec/host-protocol-v2.xml')
     def protocol_schema = Kit::REPO.join('tinyscript/spec/host-protocol.xsd')
 
+    # The C embedding API contract (tinyscript/spec/api.xml):
+    # /docs/api/ is generated directly from it.
+    def api_file = Kit::REPO.join('tinyscript/spec/api.xml')
+    def api_schema = Kit::REPO.join('tinyscript/spec/api.xsd')
+
     # The stylesheet reads the specification (render/site.xsl).
     def transform_params
       spec!
@@ -1266,12 +1272,13 @@ module Tinyscript
         "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}",
         "--param=compatibility=file://#{compatibility_file.expand_path}",
         "--param=protocol=file://#{protocol_file.expand_path}",
-        "--param=protocol-v2=file://#{protocol_v2_file.expand_path}"
+        "--param=protocol-v2=file://#{protocol_v2_file.expand_path}",
+        "--param=api=file://#{api_file.expand_path}"
       ]
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file, api_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/,

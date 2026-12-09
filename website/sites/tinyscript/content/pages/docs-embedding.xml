@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
   <title>Embedding · tinyscript</title>
   <description>Embed tinyscript in C with Program, Engine, Session and Step: run calls with a fuel budget, exchange host protocol v2 CBOR frames and link libtinyscript-runtime.a or libtinyscript.a.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
@@ -9,7 +8,7 @@
     <actions>
       <action to="docs-embedding" section="loop">See the loop</action>
       <action to="docs-embedding" section="example">Read C example</action>
-      <action to="docs-install">Install &amp; CLI</action>
+      <action xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</action>
     </actions>
   </hero>
   <section id="loop">
@@ -269,7 +268,7 @@ ar rcs libtinyscript.a *.o</code>
       </row>
     </table>
     <actions>
-      <action to="docs-install">Install &amp; CLI</action>
+      <action xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</action>
       <action to="docs-protocol">Read host protocol</action>
       <action to="docs-anatomy">Look inside an image</action>
     </actions>
