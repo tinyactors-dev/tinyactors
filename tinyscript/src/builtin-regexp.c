@@ -1736,7 +1736,7 @@ bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_it
     uint32_t bits = (iteration->global ? TA_REGEXP_STRING_GLOBAL : 0) | (iteration->full_unicode ? TA_REGEXP_STRING_UNICODE : 0);
     *iterator = (ta_iterator){.receiver = iteration->input, .source = TA_REGEXPSTRING, .array_like = true, .mode = TA_ITER_VALUES,
                               .current = ta_tag_prefix(TA_VOID), .index = iteration->matcher.bits, .table = {.hint = bits}};
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator})) return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) || !ta_realm_iterator(state)) return false;
     return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
 }
 

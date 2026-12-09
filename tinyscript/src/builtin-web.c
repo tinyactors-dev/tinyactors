@@ -413,7 +413,7 @@ static bool ta_clone_table(ta_tinyscript_executor *state, ta_clone *clone, ta_bi
     ta_ordered_table *copy = ta_allocate(ta_heap_arena(state), sizeof *copy, _Alignof(ta_ordered_table));
     if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *copy = (ta_ordered_table){.mapped = kind == TA_MAP, .dense = true};
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = copy}) ||
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = copy}) || !ta_realm_collection(state, kind) ||
         !ta_push_slot(state, ta_pack_value(kind, ta_pop(state))) || !ta_clone_note(state, clone, source)) return false;
     for (uint32_t slot = 0;; ++slot) {
         const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(source), kind);

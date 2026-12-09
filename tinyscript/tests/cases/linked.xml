@@ -199,6 +199,10 @@ function Array() { [native code] },function Promise() { [native code] } function
 program SyntaxError realm SyntaxError 42
 0</stdout></command>
   </case>
+  <case id="create-realm-constructors">
+    <description>Every built-in constructor of another realm makes that realm's objects (OrdinaryCreateFromConstructor's default is its realm's intrinsic): new g.Ctor(...), Reflect.construct with a third realm's new.target and the program's constructor with the realm's new.target, for the fundamental, collection, error, buffer, typed array, Web, Intl and Temporal constructors, Iterator, Proxy and the function kinds; the realm's literals, iterators, collections, structuredClone and Map.groupBy results are its own; and the program's collections, iterators and RegExps stay the program's when the realm's code looks at them. tests/realm-constructors.js prints each check that fails.</description>
+    <command args="run tests/realm-constructors.js"><stdout>0</stdout></command>
+  </case>
   <case id="run-global">
   <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script. --global makes the entry a Script without --script.</description>
   <file name="host.js">import { evaluateScript } from "tinyscript:compiler";

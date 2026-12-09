@@ -123,14 +123,19 @@ static bool ta_tree_regex(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (pattern == NULL) return false;
     ta_ir *ir = &lowering->ir;
     if (lowering->program->linked) {
-        /* A linked image has no pattern section: the realm's RegExp makes it from its source and
-         * flags, which compiling already checked (an early error stays one). */
+        /* A linked image has no pattern section: the running realm's %RegExp% makes it from its
+         * source and flags, which compiling already checked (an early error stays one). A call the
+         * code makes of a native it names (call_native_pair), not of one it holds, which in a guest
+         * realm would be the program realm's (ta_call_native). */
         uint32_t site = ta_tree_site(lowering, &frame->node);
         size_t flags = 2 + request.pattern.length;
-        uint32_t texts[2] = {ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_LITERAL_REGEX, .text = request.pattern}, site),
-            ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_LITERAL_REGEX, .text = {token.text.data + flags, token.text.length - flags}}, site)};
-        uint32_t made = texts[0] && texts[1] ? ta_tree_native(lowering, &(ta_tree_native_call){TA_NATIVE_GLOBAL_REGEXP, 2, site, texts}) : 0;
-        return made != 0 && ta_tree_push(lowering, made);
+        uint32_t source = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_LITERAL_REGEX, .text = request.pattern}, site);
+        uint32_t letters = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_LITERAL_REGEX, .text = {token.text.data + flags, token.text.length - flags}}, site);
+        if (!source || !letters) return false;
+        uint32_t receiver = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        uint32_t regexp = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_NATIVE_GLOBAL_REGEXP, .type = TA_NATIVE});
+        return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CALL_NATIVE_PAIR,
+            .type = TA_DYNAMIC, .arguments = {(uint32_t[]){receiver, regexp, source, letters}, 4}}));
     }
     uint32_t descriptor = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)pattern->descriptor, .type = TA_BOOLEAN});
     return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_NEW,

@@ -837,7 +837,8 @@ static const char realms_source[] =
     "let matcher = null;\n"
     "export function probe() {\n"
     "  return [Object.getPrototypeOf(g.Array) === g.Function.prototype, Object.getPrototypeOf(g.Object.keys) === g.Function.prototype,\n"
-    "    Object.getPrototypeOf(Reflect.construct(Object, [], g.Array)) === g.Array.prototype, g.Array === Array].join();\n"
+    "    Object.getPrototypeOf(Reflect.construct(Object, [], g.Array)) === g.Array.prototype, g.Array === Array,\n"
+    "    Object.getPrototypeOf(new g.Map()) === g.Map.prototype, new g.Map() instanceof Map].join();\n"
     "}\n"
     "export function arm() {\n"
     "  matcher = new ShadowRealm().evaluate(\"const pattern = new RegExp('sku-[0-9]+', 'g'); (text) => pattern.test(text) + ':' + pattern.lastIndex\");\n"
@@ -879,7 +880,7 @@ static int offload_guest_realms(regions memory)
     session = session ? moved(&moving, session) : NULL;
     size_t want_match = called_cbor(reference, "match", want[2]), got_match = called_cbor(session, "match", got[2]);
     bool probed = want_probe && got_probe == want_probe && !memcmp(want[0], got[0], want_probe) &&
-        bytes_have((ta_bytes){want[0], want_probe}, "true,true,true,false");
+        bytes_have((ta_bytes){want[0], want_probe}, "true,true,true,false,true,false");
     bool armed = want_arm && got_arm == want_arm && !memcmp(want[1], got[1], want_arm);
     bool matched = want_match && got_match == want_match && !memcmp(want[2], got[2], want_match) &&
         bytes_have((ta_bytes){want[2], want_match}, "true:12|false:0");

@@ -74,7 +74,7 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
     ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
     if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *iterator = (ta_iterator){.receiver = ref, .source = kind, .mode = (uint8_t)mode, .done = empty, .current = ta_tag_prefix(TA_VOID)};
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator}) && ta_realm_iterator(state);
 }
 
 bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t value)
@@ -396,19 +396,40 @@ bool ta_set_ignoring_prototype(ta_tinyscript_executor *state, const ta_ignoring_
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
+/* An iterator's properties record over its family's prototype of the running realm. */
+static bool ta_iterator_record(ta_tinyscript_executor *state, double handle)
+{
+    const ta_object *object = ta_iterator_object(state, handle);
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned family = ta_iterator_family(object->value.iterator);
+    if (!ta_ensure_iterator_species(state, family) ||
+        !ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)), NULL)) return false;
+    uint32_t record = (uint32_t)ta_pop(state);
+    ta_iterator_object(state, handle)->value.iterator->properties = record;
+    return true;
+}
+
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
-    const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(*receiver));
+    double handle = ta_unpack_scalar(*receiver);
+    const ta_object *object = ta_iterator_object(state, handle);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_iterator *it = object->value.iterator;
-    if (!it->properties) {
-        unsigned family = ta_iterator_family(it);
-        if (!ta_ensure_iterator_species(state, family)) return false;
-        if (!ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)), NULL)) return false;
-        it->properties = (uint32_t)ta_pop(state);
+    if (!object->value.iterator->properties) {
+        /* Without one, its prototype is the program realm's (ta_parent_ref): made there. */
+        uint32_t caller = 0;
+        bool guest = __builtin_expect(ta_running_realm(state) != 0, 0);
+        if (guest && !ta_enter_realm(state, 0, &caller)) return false;
+        bool made = ta_iterator_record(state, handle);
+        if (guest && !ta_leave_function_realm(state, caller)) return false;
+        if (!made) return false;
     }
-    *receiver = ta_pack_value(TA_RECORD, it->properties);
+    *receiver = ta_pack_value(TA_RECORD, ta_iterator_object(state, handle)->value.iterator->properties);
     return true;
+}
+
+bool ta_guest_iterator(ta_tinyscript_executor *state)
+{
+    return ta_iterator_record(state, ta_unpack_scalar(*ta_peek(state, 0)));
 }
 
 /* %IteratorHelperPrototype% (27.1.2.1), over %IteratorPrototype%: next, return and @@toStringTag;

@@ -173,6 +173,21 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
     return ok;
 }
 
+bool ta_guest_collection(ta_tinyscript_executor *state, uint8_t kind)
+{
+    uint32_t native = kind == TA_MAP ? TA_NATIVE_GLOBAL_MAP : kind == TA_SET ? TA_NATIVE_GLOBAL_SET :
+        kind == TA_WEAK_MAP ? TA_NATIVE_GLOBAL_WEAKMAP : kind == TA_WEAK_SET ? TA_NATIVE_GLOBAL_WEAKSET : TA_NATIVE_GLOBAL_WEAKREF;
+    ta_binary64 prototype; /* The realm's own %Map.prototype% and its kin: a data property of its native's record. */
+    if (!ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, native), &prototype)) return false;
+    if (ta_tag_kind(prototype.bits) != TA_RECORD) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_new_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), NULL)) return false;
+    uint32_t record = (uint32_t)ta_pop(state);
+    uint32_t *properties = ta_side_properties(state, ta_pack_value(kind, ta_unpack_scalar(*ta_peek(state, 0))));
+    if (!properties) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *properties = record;
+    return true;
+}
+
 bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_ordered_table *set = ta_allocate(ta_heap_arena(state), sizeof *set, _Alignof(ta_ordered_table));
@@ -200,7 +215,8 @@ bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (!ta_set_add(set, &key, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
+    uint8_t kind = weak ? (map ? TA_WEAK_MAP : TA_WEAK_SET) : map ? TA_MAP : TA_SET;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set}) && ta_realm_collection(state, kind);
 }
 
 bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invocation *construction)
@@ -335,8 +351,8 @@ bool ta_weak_ref_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         target.bits = ref->value.weak_ref.target;
     }
     ta_keep_alive(state, target);
-    return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_ref.target = target.bits}) :
-        ta_push_slot(state, target);
+    return make ? ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_ref.target = target.bits}) &&
+        ta_realm_collection(state, TA_WEAK_REF) : ta_push_slot(state, target);
 }
 
 bool ta_weak_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)

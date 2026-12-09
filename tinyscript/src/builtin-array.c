@@ -114,7 +114,7 @@ bool ta_generic_array_iterator(ta_tinyscript_executor *state, ta_binary64 receiv
         if (!it) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *it = (ta_iterator){.receiver = ta_unpack_scalar(receiver), .source = kind, .mode = (uint8_t)mode,
             .array_like = true, .current = ta_tag_prefix(TA_VOID)};
-        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = it})) return false;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = it}) || !ta_realm_iterator(state)) return false;
     }
     return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
 }

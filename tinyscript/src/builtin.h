@@ -617,6 +617,9 @@ typedef struct {
     bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_proxies;
     bool has_prototype_proxies; /* A Proxy or a module namespace has been some object's prototype (ta_mark_prototype). */
     bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
+    /* well_known and root hold a guest realm's intrinsics: set by ta_guest_realm_switch only, so false
+     * in a session at rest, which parks in its program's realm. */
+    bool guest_intrinsics;
     uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
     /* Image handles the session has copied (ta_writable_record), by bit id & 63: an image handle whose
      * bit is clear names the image's own object. */
@@ -1072,6 +1075,11 @@ uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 co
 uint32_t ta_running_realm(const ta_tinyscript_executor *state);
 /* realm.c: gives an array a guest realm makes that realm's Array.prototype in place of zero. */
 void ta_realm_array_prototype(const ta_tinyscript_executor *state, ta_array *array);
+/* realm.c: a well-known id of the program realm (0), whichever realm runs: the intrinsic an object
+ * with an implicit prototype inherits from (an array's, a collection's, an iterator's). An object a
+ * guest realm makes names its realm's prototype instead (ta_realm_array_prototype,
+ * ta_realm_collection, ta_realm_iterator). */
+uint32_t ta_program_well_known(const ta_tinyscript_executor *state, uint32_t id);
 /* realm.c: a guest error of kind thrown by [[Construct]] for a derived constructor's result (10.2.2
  * steps 10 to 12), after the constructor's context is removed: of the caller's realm. */
 bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char *message);
@@ -1301,6 +1309,15 @@ ta_binary64 ta_collection_value(const ta_tinyscript_executor *state, ta_binary64
 bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver);
 /* The record of a collection's own properties in place of the collection, made when make is set. */
 bool ta_collection_properties(ta_tinyscript_executor *state, ta_binary64 *receiver, bool make);
+/* A Map, Set, WeakMap, WeakSet or WeakRef (kind) a guest realm makes, its handle on top of the
+ * stack, names that realm's prototype in a properties record (OrdinaryCreateFromConstructor's
+ * default): one without inherits from the program realm's (ta_parent_ref). The handle stays.
+ * ta_realm_collection tests the realm inline, so the program realm pays a load and a branch. */
+bool ta_guest_collection(ta_tinyscript_executor *state, uint8_t kind);
+static inline bool ta_realm_collection(ta_tinyscript_executor *state, uint8_t kind)
+{
+    return __builtin_expect(!ta_hot_view(state)->guest_intrinsics, 1) || ta_guest_collection(state, kind);
+}
 
 /* builtin-iterator.c */
 bool ta_string_iter_element(ta_tinyscript_executor *state);
@@ -1347,6 +1364,15 @@ bool ta_view_copy_intrinsic(ta_tinyscript_executor *state);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
+/* An iterator a guest realm makes, its handle on top of the stack, names that realm's prototype of
+ * its family (OrdinaryCreateFromConstructor's default, as %ArrayIteratorPrototype%): one without a
+ * properties record inherits from the program realm's (ta_parent_ref). The handle stays.
+ * ta_realm_iterator tests the realm inline, so the program realm pays a load and a branch. */
+bool ta_guest_iterator(ta_tinyscript_executor *state);
+static inline bool ta_realm_iterator(ta_tinyscript_executor *state)
+{
+    return __builtin_expect(!ta_hot_view(state)->guest_intrinsics, 1) || ta_guest_iterator(state);
+}
 /* Iterator.prototype's get and set [Symbol.toStringTag] (27.1.4.14), the value pushed. */
 bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call);
 /* SetterThatIgnoresPrototypeProperties: object's own key set to value; home (a record id) refuses. */

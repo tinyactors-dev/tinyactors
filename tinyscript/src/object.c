@@ -379,12 +379,18 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
             return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION);
         if (object.bits != ta_function_proto_ref().bits) return ta_function_proto_ref();
     }
+    /* An iterator's or a collection's implicit parent is the program realm's intrinsic, whichever
+     * realm runs: one a guest realm makes names its own (ta_realm_iterator, ta_realm_collection). */
+    const uint32_t *well_known = state->hot.well_known;
+    bool guest = __builtin_expect(state->guest_realm != 0, 0);
     if (kind == TA_ITERATOR) {
         const ta_iterator *it = ta_iterator_object(state, ref)->value.iterator;
         if (it->properties) return ta_record_at(state, it->properties)->prototype;
-        uint32_t parent = state->hot.well_known[TA_WELL_KNOWN_ITERATOR_SPECIES + ta_iterator_family(it)];
+        uint32_t species = TA_WELL_KNOWN_ITERATOR_SPECIES + ta_iterator_family(it);
+        uint32_t parent = guest ? ta_program_well_known(state, species) : well_known[species];
         if (parent) return ta_pack_value(TA_RECORD, parent);
-        if (state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]) return ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE]);
+        parent = guest ? ta_program_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE) : well_known[TA_WELL_KNOWN_ITERATOR_PROTOTYPE];
+        if (parent) return ta_pack_value(TA_RECORD, parent);
     }
     if (kind == TA_RECORD) return ref ? ta_record_at(state, ref)->prototype : ta_pack_value(TA_NULL, 0);
     if (kind == TA_ARRAY && ref) {
@@ -396,11 +402,13 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
         if (properties && *properties) return ta_record_at(state, *properties)->prototype;
         /* A collection's parent is its constructor's prototype, built with the image heap. */
         for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
-            if (ta_constructors[slot].kind != kind || !state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + slot]) continue;
+            if (ta_constructors[slot].kind != kind) continue;
+            uint32_t id = TA_WELL_KNOWN_CONSTRUCTOR + slot;
+            uint32_t constructor = guest ? ta_program_well_known(state, id) : well_known[id];
+            if (!constructor) continue;
             ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
             uint64_t prototype;
-            if (ta_record_own(ta_record_at(state, state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + slot]), &key, &prototype))
-                return (ta_binary64){.bits = prototype};
+            if (ta_record_own(ta_record_at(state, constructor), &key, &prototype)) return (ta_binary64){.bits = prototype};
         }
     }
     if (kind == TA_NAMESPACE) return ta_pack_value(TA_NULL, 0);

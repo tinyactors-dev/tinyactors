@@ -326,7 +326,7 @@ static bool ta_generator_function_prototype(ta_tinyscript_executor *state, ta_bi
     if (!ta_ensure_function_prototype(state) || !ta_generator_prototype_base(state, &generator) ||
         !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *base = ta_new_record_at(state, ta_pop(state));
-    base->prototype = ta_function_proto_ref();
+    base->prototype = ta_realm_intrinsic(state, TA_NATIVE_PROTO_FUNCTION_PROTOTYPE, ta_running_realm(state));
     ta_key field = ta_fixed_key(TA_FIELD_PROTOTYPE);
     field.read_only = true;
     if (!ta_hidden_field(state, base, (ta_property_entry){.key = field, .value = generator}) || !ta_ascii_value(state, ta_text("GeneratorFunction"))) return false;
@@ -359,7 +359,7 @@ static bool ta_async_function_prototype(ta_tinyscript_executor *state, ta_binary
     if (ta_record_lookup(state, (ta_record_key){registry, &slot}, &prototype->bits)) return true;
     if (!ta_ensure_function_prototype(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *base = ta_new_record_at(state, ta_pop(state));
-    base->prototype = ta_function_proto_ref();
+    base->prototype = ta_realm_intrinsic(state, TA_NATIVE_PROTO_FUNCTION_PROTOTYPE, ta_running_realm(state));
     if (!ta_ascii_value(state, ta_text("AsyncFunction"))) return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
@@ -415,7 +415,7 @@ static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state,
     if (!ta_ensure_function_prototype(state) || !ta_async_generator_prototype_base(state, &generator) ||
         !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *base = ta_new_record_at(state, ta_pop(state));
-    base->prototype = ta_function_proto_ref();
+    base->prototype = ta_realm_intrinsic(state, TA_NATIVE_PROTO_FUNCTION_PROTOTYPE, ta_running_realm(state));
     ta_key field = ta_fixed_key(TA_FIELD_PROTOTYPE);
     field.read_only = true;
     if (!ta_hidden_field(state, base, (ta_property_entry){.key = field, .value = generator}) || !ta_ascii_value(state, ta_text("AsyncGeneratorFunction"))) return false;
@@ -1042,10 +1042,6 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_GLOBAL_ARRAY) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
-        /* Another guest realm's array names its Array.prototype: read from the program, an implicit
-         * one would be the program's (p4-realms). */
-        if (!ta_object_type(ta_tag_kind(prototype.bits)) && __builtin_expect(ta_running_realm(state) != 0, 0))
-            prototype = ta_pack_value(TA_ARRAY, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE));
         if (!ta_array_from_arguments(state, args, true)) return false;
         if (ta_object_type(ta_tag_kind(prototype.bits))) {
             ta_new_array_at(state, ta_unpack_scalar(*ta_peek(state, 0)))->prototype = prototype;
