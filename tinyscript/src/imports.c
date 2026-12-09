@@ -1795,7 +1795,9 @@ void ta_computed_import_candidates(ta_compilation *compilation, ta_program *prog
     for (uint32_t source = 0; source < request->source_count; ++source) {
         bool script = false;
         for (uint32_t i = 0; i < request->script_count; ++i) script |= request->scripts[i].source == source;
-        if (!script && !ta_unnamed_by_import(request->sources[source].name)) ta_include_module(program, source);
+        /* The compilation's copy of the source: the request's array is the host's, which may have
+         * moved since, as a load callback that adds a source to it grows it. */
+        if (!script && !ta_unnamed_by_import(compilation->sources[source].name)) ta_include_module(program, source);
     }
 }
 

@@ -6,6 +6,7 @@
   <test function="small_image_module"/>
   <test function="lowering_workspace"/>
   <test function="request_files"/>
+  <test function="request_sources_moved"/>
   <test function="resumable_compile"/>
   <test function="literal_images"/>
   <test function="dual_backend_targets"/>
