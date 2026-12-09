@@ -193,6 +193,7 @@
       <constant name="TA_TINYSCRIPT_THROWN" value="9"/>
       <constant name="TA_TINYSCRIPT_NOTIFY" value="10"/>
       <constant name="TA_TINYSCRIPT_WAITING" value="11"/>
+      <constant name="TA_TINYSCRIPT_STALE" value="12"/>
     </enum>
     <record name="ta_tinyscript_step" kind="struct">
       <field name="has_result" type="uint32_t"/>
@@ -564,6 +565,12 @@
       <source>export function main() { throw { code: 7 }; }</source>
       <call export="main"/>
       <run expect="THROWN" result="A164636F646507"/>
+    </scenario>
+    <scenario id="thrown-error-value">
+      <summary>A thrown Error reads as CBOR as a map of its enumerable own properties: its message is not one, so new RangeError("boom") is the empty map, and read_exception gives its name and message.</summary>
+      <source>export function main() { throw new RangeError("boom"); }</source>
+      <call export="main"/>
+      <run expect="THROWN" result="A0"/>
     </scenario>
     <scenario id="cancel-yield">
       <summary>Cancel unwinds a call its fuel stopped; the session takes the next call.</summary>

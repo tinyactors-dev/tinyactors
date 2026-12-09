@@ -24,7 +24,8 @@
       "TA_TINYSCRIPT_SUSPENDED": 8,
       "TA_TINYSCRIPT_THROWN": 9,
       "TA_TINYSCRIPT_NOTIFY": 10,
-      "TA_TINYSCRIPT_WAITING": 11
+      "TA_TINYSCRIPT_WAITING": 11,
+      "TA_TINYSCRIPT_STALE": 12
     },
     "ta_tinyscript_syntax_goal": {
       "TA_TINYSCRIPT_PROGRAM_SYNTAX": 0,
@@ -1975,6 +1976,24 @@
           "expect": "THROWN",
           "fuel": 10000000,
           "result": "a164636f646507"
+        }
+      ]
+    },
+    {
+      "id": "thrown-error-value",
+      "summary": "A thrown Error reads as CBOR as a map of its enumerable own properties: its message is not one, so new RangeError(\"boom\") is the empty map, and read_exception gives its name and message.",
+      "source": "export function main() { throw new RangeError(\"boom\"); }",
+      "steps": [
+        {
+          "step": "call",
+          "expect": "OK",
+          "export": "main"
+        },
+        {
+          "step": "run",
+          "expect": "THROWN",
+          "fuel": 10000000,
+          "result": "a0"
         }
       ]
     },

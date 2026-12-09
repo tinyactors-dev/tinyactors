@@ -11,4 +11,5 @@
   <group name="collections"/>
   <group name="modules"/>
   <group name="wasm"/>
+  <group name="offload"/>
 </suite>

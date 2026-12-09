@@ -27,6 +27,9 @@ typedef enum {
      * start whose top-level await waits on an async request (a timer.set, a fetch) stops with it
      * too: answer one of its outstanding requests with ta_tinyscript_reply, then run again. */
     TA_TINYSCRIPT_WAITING,
+    /* A session offload made by another program, another build of the runtime, another format, or
+     * under another scope key: intact, but not this process's to reload. Start a new session. */
+    TA_TINYSCRIPT_STALE,
 } ta_tinyscript_status;
 
 typedef struct {
@@ -470,10 +473,11 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_session *sess
  * value table's CBOR, written to output as ta_tinyscript_read_cbor_slot writes a slot's value:
  * records with text keys and dense arrays; NaN, the infinities and -0 as floats, BigInts as tags 2
  * and 3, undefined as simple value 23. A DONE promise result that is fulfilled (an async function's,
- * once its jobs ran) gives its value. UNSUPPORTED: a value outside the table (a function, a symbol, a
- * pending or rejected promise, a cycle; a thrown Error is a record of its own data properties, so
- * name and message are ta_tinyscript_read_exception's). INVALID: no such value. LIMIT: output, or
- * the engine's scratch, is short; retry with a larger output without rerunning. */
+ * once its jobs ran) gives its value. A thrown Error reads as a map of its enumerable own properties:
+ * new RangeError("boom") is the empty map, since its message is not enumerable and its name is
+ * inherited; ta_tinyscript_read_exception reads those. UNSUPPORTED: a value outside the table (a
+ * function, a symbol, a pending or rejected promise, a cycle). INVALID: no such value. LIMIT: output,
+ * or the engine's scratch, is short; retry with a larger output without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_session *session, ta_tinyscript_buffer *output);
 /* An uncaught exception (TA_TINYSCRIPT_THROWN). name and message are the thrown object's, string
  * values found on it or its prototypes, as UTF-16LE in storage; empty for a thrown primitive or a

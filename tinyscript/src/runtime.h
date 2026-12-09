@@ -7,6 +7,7 @@
 #include "builtin.h"
 #include "heap.h"
 #include "builtins-bc.h"
+#include "sha256.h"
 
 enum {
     TA_CONTROL_DEPTH = 256,
@@ -224,7 +225,17 @@ struct ta_tinyscript_program {
     /* What a function table slot names: functions, but a linked instance's program's (ta_function_info). */
     const ta_prepared_function *slot_functions;
     bool linked; /* The first member of a ta_linked_instance (d-linked-images). */
+    /* Set by ta_tinyscript_program_open: SHA-256 of the image's bytes, and a digest of the image
+     * heap's structure (each handle's kind and brand, the well-known ids), which a session offload
+     * records and its reload checks (offload.c). */
+    ta_digest program_hash;
+    uint64_t image_digest;
 };
+
+/* offload.c: a program's fingerprints, made as it opens from the image it was prepared from; and the
+ * runtime ABI hash an offload of a session of it records. */
+void ta_program_fingerprint(ta_tinyscript_module *module, ta_bytes image);
+void ta_runtime_abi_hash(const ta_tinyscript_module *program, ta_digest *digest);
 
 /* A prepared module's arrays are read-only to the run (a static const module, the built-ins', has
  * them in read-only memory); preparation writes the ones it just allocated through these. */
@@ -280,6 +291,10 @@ extern const ta_prepared_function ta_driver_function;
  * point, by enum ta_builtin_bc_id. */
 extern const ta_tinyscript_module ta_builtins_module;
 extern const uint32_t ta_builtins_entries[TA_BUILTIN_BC_COUNT];
+/* SHA-256 of the built-ins' compiled image, written at build time (tools/compile-builtins.c): a
+ * session offload's runtime ABI hash takes it in, so a library with other built-ins finds a blob
+ * stale. TA_DIGEST_BYTES of them. */
+extern const uint8_t *const ta_builtins_digest;
 /* A closure of a built-in's function (builtins.c): its slot in the built-ins' table and how many cells
  * it captures; it records the running guest realm as its own. */
 typedef struct { uint32_t slot, count; } ta_builtins_closure_spec;

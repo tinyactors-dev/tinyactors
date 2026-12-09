@@ -1617,6 +1617,7 @@ ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_requ
             .result = &result}) :
         ta_prepare_owned(request, &result);
     if (diagnostic) *diagnostic = result.diagnostic;
+    if (status == TA_TINYSCRIPT_OK) ta_program_fingerprint(result.module, request->image);
     if (status == TA_TINYSCRIPT_OK) *program = result.module;
     return status;
 }

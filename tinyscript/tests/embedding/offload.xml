@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="offload">
+  <test function="sha256_vectors"/>
+  <test function="hmac_vectors"/>
+  <test function="program_fingerprints"/>
+</group>
