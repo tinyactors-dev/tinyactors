@@ -55,6 +55,14 @@ export function main() {
     const minusZero = { size: 1, has: () => { throw new Error("not called"); }, keys: () => [-0].values() };
     if (list(new Set([0, 1]).difference(minusZero)) !== "1,") { return 35; }
     try { set.union({ size: 1n, has: () => false, keys: () => [].values() }); return 36; } catch (error) { if (!(error instanceof TypeError)) { return 36; } }
+    // Own properties stay through the first entry, growth, and a dense table's change to a hashed one.
+    const cart = new Map(), tags = new Set(), lines = new Set(), owners = new WeakMap();
+    cart.label = "cart"; tags.label = "tags"; lines.label = "lines"; owners.label = "owners";
+    cart.set("sku-7", 2);
+    for (let i = 0; i < 20; i++) { cart.set(`sku-${i}`, i); tags.add(`t${i}`); }
+    lines.add(0); lines.add(1); lines.add(9);
+    owners.set({}, 1);
+    if (cart.label !== "cart" || tags.label !== "tags" || lines.label !== "lines" || owners.label !== "owners") { return 37; }
 
     if (Set.prototype.keys !== Set.prototype.values) { return 25; }
     const size = Object.getOwnPropertyDescriptor(Map.prototype, "size");
