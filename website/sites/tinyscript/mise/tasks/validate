@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Validate every source document against its schema: the content against schema/site.xsd (over the kit's), the design tokens against the kit's tokens.xsd, and tinyscript's specification, at the commit site.xml pins, against its own schema. build and test depend on it"
-#MISE sources=["content/**/*.xml", "research/**/*.xml", "data/**/*.xml", "examples/**/*.xml", "../../../tinyscript/spec/host-protocol.xsd", "../../../tinyscript/spec/host-protocol-v2.xml", "../../../tinyscript/spec/api.{xml,xsd}", "../../../tinyscript/spec/cli.{xml,xsd}", "../../kit/schema/bars.xsd", "schema/**/*", "../../kit/schema/**/*", "../../kit/design/**/*", "../../kit/lib/**/*", "mise/site.rb", "mise/tasks/validate"]
+#MISE sources=["content/**/*.xml", "research/**/*.xml", "data/**/*.xml", "examples/**/*.xml", "../../../tinyscript/spec/xhtml.xsd", "../../../tinyscript/spec/host-protocol.xsd", "../../../tinyscript/spec/host-protocol-v2.xml", "../../../tinyscript/spec/api.{xml,xsd}", "../../../tinyscript/spec/cli.{xml,xsd}", "../../kit/schema/bars.xsd", "schema/**/*", "../../kit/schema/**/*", "../../kit/design/**/*", "../../kit/lib/**/*", "mise/site.rb", "mise/tasks/validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
 

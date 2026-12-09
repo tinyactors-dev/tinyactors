@@ -7696,6 +7696,107 @@ main:has(ta-playground) #native .claim {
   color: var(--fg-3);
 }
 
+/* =====================================================================
+   Packet 5: Compact C API reference, h: prose blocks, auto-linked symbols,
+   joined status table, and documented struct field tables
+   ===================================================================== */
+
+.api-obj-grid--compact {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  gap: 0.75rem;
+}
+.api-sym-link {
+  text-decoration: none;
+  color: inherit;
+}
+.api-sym-link .api-inline-code {
+  border-bottom: 1px dotted color-mix(in srgb, var(--accent, #1b4332) 60%, transparent);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.api-sym-link:hover .api-inline-code,
+.api-sym-link:focus-visible .api-inline-code {
+  background: color-mix(in srgb, var(--accent, #1b4332) 12%, transparent);
+  color: var(--accent-fg, #1b4332);
+}
+.api-op-more {
+  margin-top: 0.55rem;
+  border-top: 1px dashed var(--border-1);
+  padding-top: 0.45rem;
+}
+.api-op-more__summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--accent-fg, #1b4332);
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.api-op-more__summary::-webkit-details-marker {
+  display: none;
+}
+.api-op-more__summary::before {
+  content: "+";
+  display: inline-block;
+  width: 0.85rem;
+  text-align: center;
+}
+.api-op-more[open] > .api-op-more__summary::before {
+  content: "−";
+}
+.spec-dl {
+  margin: 0.45rem 0 0.6rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.spec-dl dt {
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--fg-1);
+}
+.spec-dl dd {
+  margin: 0 0 0.25rem 0.9rem;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: var(--fg-2);
+}
+.spec-pre {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-1);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  overflow-x: auto;
+}
+.spec-table {
+  margin: 0.45rem 0 0.6rem;
+  font-size: 0.82rem;
+}
+.api-enum-drawers {
+  margin-top: 0.85rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.api-enum-table--status td:nth-child(2) {
+  white-space: nowrap;
+  text-align: right;
+}
+.api-field-table {
+  width: 100%;
+  margin: 0;
+  border-top: 1px solid var(--border-1);
+}
+.api-field-table td:first-child,
+.api-field-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
+
 
 
 
