@@ -51,13 +51,15 @@ const PRELUDE_TS = PRELUDE
     .replace('const parts = [];', 'const parts: string[] = [];')
     .replace('async (n) =>', 'async (n: number): Promise<string> =>');
 
-// One program for the cases, all of one language.
-export function program(cases) {
+// One program for the cases, all of one language. A case's `oracle`, when present, is the code the
+// oracle runs instead of `code`: TypeScript that Node.js's type stripping refuses (an enum, a
+// parameter property) lowered by hand to what tsc emits, still valid TypeScript.
+export function program(cases, oracle = false) {
     const lang = cases[0].lang;
     let text = lang === 'ts' ? PRELUDE_TS : PRELUDE;
     for (const c of cases) {
         // A case's `top` is module-scope declarations (names unique to the case) that must not throw.
-        text += `${c.top ? `\n${c.top}` : ''}\nprint(${JSON.stringify(MARKER + c.id)});\ntry {\n${c.code}\n} catch (e) {\n  print("ERR:" + (e && (e as any).name));\n}\n`;
+        text += `${c.top ? `\n${c.top}` : ''}\nprint(${JSON.stringify(MARKER + c.id)});\ntry {\n${(oracle && c.oracle) || c.code}\n} catch (e) {\n  print("ERR:" + (e && (e as any).name));\n}\n`;
     }
     text += '\nexport {};\n';
     return lang === 'ts' ? text : text.replaceAll('(e as any)', 'e');
@@ -163,14 +165,14 @@ export async function compare(cases, { engines: list, size, jobs, onProgress }) 
 }
 
 async function runGroup(name, run, group, results) {
-    const output = await run(program(group), group[0].lang);
+    const output = await run(program(group, name === 'node'), group[0].lang);
     const { lines, unfinished } = split(output, group);
     for (const c of group) {
         if (!unfinished.has(c.id)) results.get(c.id).outputs[name] = lines.get(c.id);
     }
     // Alone, each unfinished case gives its own output, or the reason the engine stopped.
     for (const c of group.filter((c) => unfinished.has(c.id))) {
-        const alone = await run(program([c]), c.lang);
+        const alone = await run(program([c], name === 'node'), c.lang);
         const own = split(alone, [c]);
         const got = own.lines.get(c.id) ?? [];
         results.get(c.id).outputs[name] = own.unfinished.has(c.id) ? [...got, stopped(alone)] : got;

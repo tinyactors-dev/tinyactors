@@ -1631,7 +1631,10 @@ static uint32_t ta_tree_set(ta_ir *ir, uint32_t slot, uint32_t value)
 
 /* IteratorClose for a completion that is not a throw: the iterator's return method, when it has
  * one, called with no arguments and its result required to be an object; a for await's
- * (AsyncIteratorClose, 7.4.13) awaits the result first. */
+ * (AsyncIteratorClose, 7.4.13) awaits the result first. A for await over a sync iterator closes
+ * its async-from-sync iterator (27.1.6.2.2): the sync return's result, an object, has its done and
+ * value read and the value awaited (AsyncFromSyncIteratorContinuation, which does not close), and
+ * the promise of that awaited; with no sync return, a promise of a done result is awaited. */
 static uint32_t ta_tree_close(ta_tree_lowering *lowering, uint32_t base, bool awaits)
 {
     ta_ir *ir = &lowering->ir;
@@ -1645,8 +1648,32 @@ static uint32_t ta_tree_close(ta_tree_lowering *lowering, uint32_t base, bool aw
     uint32_t dropped = ta_ir_drop(ir, (ta_ir_drop_fields){.value = call});
     uint32_t has = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
         .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = method})});
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){ta_tree_set(ir, method, read),
-        ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = has, .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&dropped, 1}})})}, 2}});
+    uint32_t closing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = has, .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&dropped, 1}})});
+    if (awaits) {
+        /* The loop's value slot is free once the loop is left. */
+        uint32_t sync = base + TA_TREE_OF_LOCALS, value = base + TA_TREE_OF_VALUE;
+        uint32_t sync_steps[] = {
+            ta_tree_set(ir, value, ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
+                ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = lowering->program->arity})}, 1})),
+            ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_box(ir, ta_tree_truth(lowering, ta_ir_protocol_read(ir,
+                (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0), 0)}),
+            ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_call(ir, TA_INTRINSIC_REQUIRE_OBJECT, (ta_ir_children){(uint32_t[]){
+                ta_tree_await(lowering, ta_tree_call(ir, TA_INTRINSIC_PROMISE_OPERATION, (ta_ir_children){(uint32_t[]){
+                    ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = TA_TREE_PROMISE_FROM_SYNC}), 0),
+                    ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_VALUE}),
+                    ta_ir_box(ir, ta_tree_constant(ir, 1, TA_BOOLEAN), 0)}, 3}), 0)}, 1})})};
+        uint32_t no_return = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_await(lowering,
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}), 0)});
+        uint32_t has_sync = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+            .operand = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = method})});
+        uint32_t sync_closing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = has_sync,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {sync_steps, 3}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&no_return, 1}})});
+        closing = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_tree_get(ir, sync, TA_BOOLEAN),
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&sync_closing, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&closing, 1}})});
+    }
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){ta_tree_set(ir, method, read), closing}, 2}});
 }
 
 /* An i32 local compared with a constant. */

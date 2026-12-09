@@ -19,9 +19,10 @@ import * as proxy from './proxy-sweep.mjs';
 import * as mutations from './object-mutations.mjs';
 import * as builtins from './builtins-matrix.mjs';
 import * as grammar from './grammar.mjs';
+import * as asyncControl from './async-control.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SUITES = { proxy, mutations, builtins, grammar };
+const SUITES = { proxy, mutations, builtins, grammar, async: asyncControl };
 // Each suite's share of --count: the smoke pass (~200 cases) and --full (~2,400).
 const SHARE = { proxy: 0.3, mutations: 0.2, builtins: 0.25, grammar: 0.25 };
 
@@ -87,10 +88,11 @@ function select() {
 // The oracle's known defects (each suite's oracleDefects): a probe, run once on this Node.js, says
 // whether this oracle has the defect; the cases a present defect applies to are skipped and counted,
 // never compared, so the tester reports no false divergence and skips nothing once Node.js is fixed.
+// A probe may be a promise (an async protocol's defect), whose fulfilment is the answer.
 const suiteOf = (c) => SUITES[c.id.split(':')[0]];
 const defects = Object.values(SUITES).flatMap((suite) => suite.oracleDefects ?? []);
 const probed = defects.length ? JSON.parse(execFileSync(process.execPath,
-    ['--no-warnings', '-e', `console.log(JSON.stringify([${defects.map((d) => `(() => { try { return !!(${d.probe}); } catch { return false; } })()`).join(', ')}]))`],
+    ['--no-warnings', '--input-type=module', '-e', `console.log(JSON.stringify(await Promise.all([${defects.map((d) => `(async () => { try { return !!(await (${d.probe})); } catch { return false; } })()`).join(', ')}])))`],
     { encoding: 'utf8' })) : [];
 const present = defects.filter((_, i) => probed[i]);
 const skipped = new Map(); // reason -> count

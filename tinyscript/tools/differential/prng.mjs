@@ -53,6 +53,23 @@ export function* product(...lists) {
     for (let index = 0; index < total; index++) yield productAt(lists, index);
 }
 
+// A suite made of families, each the product of its own lists: [name, lists, build]. The index runs
+// through the families in order; build(tuple, index) gets the family's tuple.
+export function families(list) {
+    const sizes = list.map(([, lists]) => productSize(lists));
+    return {
+        size: () => sizes.reduce((a, b) => a + b, 0),
+        at(index) {
+            let rest = index;
+            for (let i = 0; i < list.length; i++) {
+                if (rest < sizes[i]) return { family: list[i][0], tuple: productAt(list[i][1], rest), build: list[i][2] };
+                rest -= sizes[i];
+            }
+            throw new RangeError(`index ${index} is past the suite's ${index - rest} cases`);
+        },
+    };
+}
+
 const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
 
 // `count` distinct indices of 0..total-1, spread evenly: a seeded start and a stride coprime to

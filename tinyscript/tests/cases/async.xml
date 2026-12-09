@@ -101,6 +101,23 @@ restored 40,15
   <description>for await, over a sync and an async iterable (p2-async).</description>
   <command args="run tests/for-await-ticks.js"><stdout>pre,constructor,pre,tick 1,tick 2,order o1,caught no constructor,tick 3,tick 4,order o2,tick 5</stdout></command>
   </case>
+  <case id="for-await-sync-close-ticks">
+  <description>A for await left early over a sync iterable closes its async-from-sync iterator (ECMA-262 27.1.6.2.2): the sync return's result goes through AsyncFromSyncIteratorContinuation and is awaited, two turns; with no sync return, a done result is still awaited, one turn.</description>
+  <file name="close.js">
+const log = [];
+const ticker = (async () =&gt; { for (let i = 0; i &lt; 12; i++) { log.push("t" + i); await null; } })();
+function* orders() { try { yield "o1"; yield "o2"; } finally { log.push("orders closed"); } }
+async function first(source) {
+  for await (const order of source) { log.push(order); break; }
+  log.push("left");
+}
+await first(orders());
+await first(["c1", "c2"]);
+await ticker;
+console.log(log.join(","));
+  </file>
+  <command args="run close.js"><stdout>t0,t1,t2,o1,orders closed,t3,t4,left,t5,t6,t7,c1,t8,left,t9,t10,t11</stdout></command>
+  </case>
   <case id="for-await">
   <description>tests/for-await.js runs and prints what it should.</description>
   <command args="run tests/for-await.js"><stdout>10,20,30,order-1,order-2,order-1,closed,caught declined,settled</stdout></command>
