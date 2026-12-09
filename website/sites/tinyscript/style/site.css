@@ -7796,6 +7796,45 @@ main:has(ta-playground) #native .claim {
   white-space: nowrap;
 }
 
+/* =====================================================================
+   Packet 6: Compact Host Protocol tables & row detail disclosures
+   ===================================================================== */
+
+.proto-table {
+  width: 100%;
+  margin: 0.75rem 0 0.85rem;
+}
+.proto-table td:first-child {
+  white-space: nowrap;
+}
+.proto-api-sub {
+  font-size: 0.74rem;
+  color: var(--fg-3);
+}
+.proto-method-desc {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+.proto-method-detail {
+  margin-top: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-sunken);
+  border-radius: 6px;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.83rem;
+  line-height: 1.48;
+  color: var(--fg-2);
+}
+.proto-method-detail__block strong {
+  color: var(--fg-1);
+}
+.proto-method-detail .api-op__list {
+  margin: 0.35rem 0 0;
+  padding-left: 1.15rem;
+}
+
+
 
 
 
