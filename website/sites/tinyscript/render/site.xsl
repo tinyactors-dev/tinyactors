@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -7,8 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
--->
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -590,100 +588,7 @@ node protocol/harness.mjs --side=engine \
         </s:actions>
       </s:section>
     </s:page>
-    <s:page id="compatibility" path="/compatibility/">
-      <s:title>Compatibility · tinyscript</s:title>
-      <s:description>Browse all {format-number($compat/c:summary/@total, '#,##0')} pinned test262 tests by API, topic, feature or status, and run any test or folder live in tinyscript, djs, quickjs-wasi and Psychoscript.</s:description>
-      <s:purpose kind="reference" for="embedder script-author agent-builder" answers="embedder.subset script-author.coverage"/>
-      <s:hero>
-        <s:headline>Every test262 test, live in four engines</s:headline>
-        <s:lede>All {format-number($compat/c:summary/@total, '#,##0')} tests from pinned test262 commit {substring($compat/@test262-commit, 1, 8)} are served as static shards beside this site. On tinyscript {substring($compat/@tinyscript-commit, 1, 8)}, {format-number($compat/c:summary/@pass, '#,##0')} pass, {format-number($compat/c:summary/@fail, '#,##0')} are expected failures and {format-number($compat/c:summary/@skip, '#,##0')} are skipped by policy.</s:lede>
-        <s:actions>
-          <s:action to="compatibility" section="catalogue">Browse the catalogue</s:action>
-          <s:action to="compatibility" section="method">Read the method</s:action>
-          <s:action to="compatibility" section="skips">See skipped scope</s:action>
-        </s:actions>
-      </s:hero>
-      <s:section id="catalogue">
-        <s:heading>Browse and run test262</s:heading>
-        <s:p>Search all {format-number($compat/c:summary/@total, '#,##0')} tests by path, ECMA-262 feature or expected status, or walk the tree by API and topic. Selecting a test runs its pinned bytes across four Web Workers with one warm-up and 10 timed runs each.</s:p>
-        <s:playground src="../../examples/compatibility/page.mjs">
-          <s:description>Interactive test262 catalogue with directory tree browser, search by path, feature and status, folder batch runner, four per-engine live result cards with animated bars and 10-run distribution strips, and full test source viewer.</s:description>
-        </s:playground>
-      </s:section>
-      <s:section id="method">
-        <s:heading>Method and pinned engines</s:heading>
-        <s:p>Every engine runs the same test bytes and harness files from static site assets at commit <s:link href="{$compat/@test262-repository}/tree/{$compat/@test262-commit}"><s:code>{substring($compat/@test262-commit, 1, 8)}</s:code></s:link>. Includes cover <s:code>assert.js</s:code>, <s:code>sta.js</s:code>, <s:code>doneprintHandle.js</s:code>, test-declared helpers, strict mode and <s:code>$262</s:code>; nothing fetches from GitHub at run time.</s:p>
-        <s:list>
-          <s:item>
-            <s:term>Isolation and timeouts</s:term>
-            <s:text>Each engine runs in its own dedicated Web Worker with an execution bound. A test that hangs past its timeout terminates and respawns that worker.</s:text>
-          </s:item>
-          <s:item>
-            <s:term>Timing</s:term>
-            <s:text>After one warm-up, each engine runs 10 timed iterations in the same worker. Cards report median, min and max wall-clock milliseconds, splitting compile and run where the engine separates them.</s:text>
-          </s:item>
-          <s:item>
-            <s:term>Refused vs failed</s:term>
-            <s:text>An engine that rejects a construct outside its profile is marked Refused rather than Failed. That separates profile boundaries from semantic bugs.</s:text>
-          </s:item>
-          <s:item>
-            <s:term>Psychoscript runtime</s:term>
-            <s:text>Psychoscript publishes no browser wasm32 package on npm. This page runs its pinned TypeScript bytecode VM on your browser engine and labels it so.</s:text>
-          </s:item>
-        </s:list>
-        <s:table>
-          <s:caption>Pinned engine versions loaded into dedicated Web Workers on this page.</s:caption>
-          <s:head>
-            <s:cell>Engine</s:cell>
-            <s:cell>Version</s:cell>
-            <s:cell>Runtime</s:cell>
-            <s:cell>Compile / run split</s:cell>
-            <s:cell>Notes</s:cell>
-          </s:head>
-          <xsl:for-each select="$compat/c:engines/c:engine">
-            <s:row>
-              <s:cell>{@name}</s:cell>
-              <s:cell>
-                <s:code>{@version}</s:code>
-              </s:cell>
-              <s:cell>{@runtime}</s:cell>
-              <s:cell>{if (@separates-compile = 'true') then 'Yes' else 'Combined'}</s:cell>
-              <s:cell>{normalize-space(.)}</s:cell>
-            </s:row>
-          </xsl:for-each>
-        </s:table>
-      </s:section>
-      <s:section id="skips">
-        <s:heading>Skipped tests and scope</s:heading>
-        <s:p>The skip table (<s:link href="https://github.com/tinyactors-dev/tinyactors/blob/{$compat/@tinyscript-commit}/tinyscript/test262/skips.xml"><s:code>test262/skips.xml</s:code></s:link>) lists every skipped test (today 35 browser-hook and 42 sloppy-mode tests; zero Stage-3 or planned skips). Every skipped test stays browsable and runnable in the catalogue above.</s:p>
-        <s:table>
-          <s:caption>Skip table rules from skips.xml at tinyscript commit {substring($compat/@tinyscript-commit, 1, 8)}; a test matching multiple rules is counted under the first rule.</s:caption>
-          <s:head>
-            <s:cell>Selector</s:cell>
-            <s:cell>Category</s:cell>
-            <s:cell>Tests</s:cell>
-            <s:cell>Reason</s:cell>
-          </s:head>
-          <xsl:for-each select="$compat/c:skips/c:skip">
-            <s:row>
-              <s:cell>
-                <s:code>{@selector-kind}={@selector}</s:code>
-              </s:cell>
-              <s:cell>
-                <xsl:choose>
-                  <xsl:when test="exists(@packet)">
-                    <s:link to="wip">planned: {@packet}</s:link>
-                  </xsl:when>
-                  <xsl:otherwise>{@reason}</xsl:otherwise>
-                </xsl:choose>
-              </s:cell>
-              <s:cell>{format-number(@count, '#,##0')}</s:cell>
-              <s:cell>{normalize-space(.)}</s:cell>
-            </s:row>
-          </xsl:for-each>
-        </s:table>
-      </s:section>
-    </s:page>
+    <xsl:variable xmlns:b="https://www.tinyactors.dev/ns/bars" name="t262-all" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress/b:row[@id = 'all'][1]"/><xsl:variable name="strict-done" select="xs:integer($t262-all/@done)"/><xsl:variable name="strict-of" select="xs:integer($t262-all/@of)"/><xsl:variable name="strict-pct" select="format-number($strict-done * 100 div $strict-of, '0.0')"/><xsl:variable name="strict-skip" select="$strict-of - $strict-done"/><xsl:variable name="flag-skip" select="sum($compat/c:skips/c:skip[@selector-kind = 'flag']/@count ! xs:integer(.))"/><xsl:variable name="dda-skip" select="sum($compat/c:skips/c:skip[@selector = 'IsHTMLDDA']/@count ! xs:integer(.))"/><xsl:variable name="path-skip" select="sum($compat/c:skips/c:skip[@selector-kind = 'path' and xs:integer(@count) gt 0]/@count ! xs:integer(.))"/><s:page id="compatibility" path="/compatibility/"><s:title>Compatibility · tinyscript</s:title><s:description>{$strict-pct}% of strict-mode test262 passes ({format-number($strict-done, '#,##0')} of {format-number($strict-of, '#,##0')}, 0 failures). Browse all {format-number($compat/c:summary/@total, '#,##0')} pinned tests and run any one live in four engines.</s:description><s:purpose kind="reference" for="embedder script-author agent-builder" answers="embedder.subset script-author.coverage"/><s:hero><s:headline>Every test262 test, live in four engines</s:headline><s:lede>{$strict-pct}% of strict-mode test262 passes ({format-number($strict-done, '#,##0')} of {format-number($strict-of, '#,##0')}, 0 failures). Pick any of {format-number($compat/c:summary/@total, '#,##0')} pinned tests and run it across four browser workers.</s:lede><s:actions><s:action to="compatibility" section="catalogue">Browse the catalogue</s:action><s:action to="compatibility" section="method">Method</s:action><s:action to="compatibility" section="skips">Skipped scope</s:action></s:actions></s:hero><s:section id="catalogue"><s:heading>Browse and run test262</s:heading><s:p>Search all {format-number($compat/c:summary/@total, '#,##0')} pinned tests by path, feature, or status, or walk the directory tree. Selecting a test runs it across four dedicated Web Workers.</s:p><s:playground src="../../examples/compatibility/page.mjs"><s:description>Interactive test262 explorer with directory browser, search by path, feature and status, curated quick-picks, four live engine verdict cards, and full highlighted test source.</s:description></s:playground></s:section><s:section id="method"><s:heading>Method and pinned engines</s:heading><s:p>Every engine runs the same test bytes and harness files from static site assets at commit <s:link href="{$compat/@test262-repository}/tree/{$compat/@test262-commit}"><s:code>{substring($compat/@test262-commit, 1, 8)}</s:code></s:link>. Nothing fetches from GitHub at run time.</s:p><s:list><s:item><s:term>Isolation and timeouts</s:term><s:text>Each engine runs in its own dedicated Web Worker with an execution bound. A test that hangs terminates and respawns that worker.</s:text></s:item><s:item><s:term>Timing</s:term><s:text>After one warm-up, each engine runs 10 timed iterations in the same worker. Cards show compile and run separately where the engine splits them.</s:text></s:item><s:item><s:term>Refused vs failed</s:term><s:text>An engine that rejects a construct outside its profile is marked Refused rather than Failed. That separates profile boundaries from semantic bugs.</s:text></s:item><s:item><s:term>Psychoscript runtime</s:term><s:text>Psychoscript publishes no browser wasm32 package on npm. This page runs its pinned TypeScript VM on your browser engine and labels it so.</s:text></s:item></s:list><s:table><s:caption>Pinned engine versions loaded into dedicated Web Workers on this page.</s:caption><s:head><s:cell>Engine</s:cell><s:cell>Version</s:cell><s:cell>Runtime</s:cell><s:cell>Compile / run split</s:cell><s:cell>Notes</s:cell></s:head><xsl:for-each select="$compat/c:engines/c:engine"><s:row><s:cell>{@name}</s:cell><s:cell><s:code>{@version}</s:code></s:cell><s:cell>{@runtime}</s:cell><s:cell>{if (@separates-compile = 'true') then 'Yes' else 'Combined'}</s:cell><s:cell>{normalize-space(.)}</s:cell></s:row></xsl:for-each></s:table></s:section><s:section id="skips"><s:heading>Skipped tests and scope</s:heading><s:p>Of {format-number($strict-of, '#,##0')} strict-mode tests, {format-number($strict-done, '#,##0')} pass ({$strict-pct}%), 0 fail, and {format-number($strict-skip, '#,##0')} are skipped by policy. The explorer also indexes {format-number($flag-skip, '#,##0')} non-strict and raw tests so every file stays browsable.</s:p><s:table><s:caption>All {format-number($compat/c:summary/@skip, '#,##0')} policy skips in the indexed catalogue at tinyscript commit {substring($compat/@tinyscript-commit, 1, 8)}.</s:caption><s:head><s:cell>Bucket</s:cell><s:cell>Tests</s:cell><s:cell>Why skipped</s:cell></s:head><s:row><s:cell>Strict-mode only</s:cell><s:cell>{format-number($flag-skip, '#,##0')}</s:cell><s:cell>Tinyscript parses and runs strict-mode JavaScript only. Non-strict and raw tests sit outside the strict-mode suite.</s:cell></s:row><s:row><s:cell>Browser document.all</s:cell><s:cell>{format-number($dda-skip, '#,##0')}</s:cell><s:cell>Annex B's undetectable document.all host hook exists only for web browsers. Tinyscript exposes no DOM.</s:cell></s:row><s:row><s:cell>Sloppy-mode eval and Function</s:cell><s:cell>{format-number($path-skip, '#,##0')}</s:cell><s:cell>Tests that construct non-strict code dynamically through eval, Function, or ShadowRealm. Tinyscript compiles dynamic code strict too.</s:cell></s:row></s:table></s:section></s:page>
   </xsl:function>
   <xsl:function name="f:capitalized" as="xs:string">
     <xsl:param name="word" as="xs:string"/>
@@ -1831,4 +1736,27 @@ node protocol/harness.mjs --side=engine \
       </div>
     </section>
   </xsl:template>
+
+  <!-- Full-width standalone tool layout for /compatibility/ (no 3-column docs shell or right TOC). -->
+  <xsl:template match="s:page[@id = 'compatibility']" mode="main-content"><xsl:variable xmlns:b="https://www.tinyactors.dev/ns/bars" name="t262-all" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress/b:row[@id = 'all'][1]"/><xsl:variable name="strict-done" select="xs:integer($t262-all/@done)"/><xsl:variable name="strict-of" select="xs:integer($t262-all/@of)"/><xsl:variable name="strict-pct" select="format-number($strict-done * 100 div $strict-of, '0.0')"/><xsl:variable name="strict-skip" select="$strict-of - $strict-done"/><xsl:variable name="no-strict-count" select="sum($compat/c:skips/c:skip[@selector = 'noStrict']/@count ! xs:integer(.))"/><xsl:variable name="raw-count" select="sum($compat/c:skips/c:skip[@selector = 'raw']/@count ! xs:integer(.))"/><xsl:variable name="flag-skip" select="$no-strict-count + $raw-count"/><xsl:variable name="dda-skip" select="sum($compat/c:skips/c:skip[@selector = 'IsHTMLDDA']/@count ! xs:integer(.))"/><xsl:variable name="path-skips" select="$compat/c:skips/c:skip[@selector-kind = 'path' and xs:integer(@count) gt 0]"/><xsl:variable name="path-skip" select="sum($path-skips/@count ! xs:integer(.))"/><div class="compat-page"><header class="compat-hero" aria-labelledby="title"><div class="compat-hero__lead"><h1 id="title" class="compat-hero__title">{normalize-space(s:hero/s:headline)}</h1><p class="compat-hero__sub"><strong>{$strict-pct}%</strong> of strict-mode test262 passes ({format-number($strict-done, '#,##0')} of {format-number($strict-of, '#,##0')}, 0 failures). Pick any of {format-number($compat/c:summary/@total, '#,##0')} pinned tests to run it live across four browser workers.
+              </p></div><nav class="compat-hero__meta" aria-label="Compatibility page sections"><span class="compat-hero__chip compat-hero__chip--pass"><span class="compat-hero__dot" aria-hidden="true"/>
+                {$strict-pct}% strict · 0 fail
+              </span><a class="compat-hero__anchor" href="#method">Method</a><a class="compat-hero__anchor" href="#skips">Skipped ({format-number($compat/c:summary/@skip, '#,##0')})</a></nav></header><section id="catalogue" class="compat-stage" aria-label="Interactive test262 explorer"><xsl:apply-templates select="s:section[@id = 'catalogue']/s:playground"/></section><div class="compat-ref"><section id="method" class="compat-ref__section" aria-labelledby="method-heading"><div class="compat-ref__head"><h2 id="method-heading">Method and pinned engines</h2><p>
+                  Every engine runs identical pinned bytes and harness helpers from static site assets at test262 commit
+                  <a href="{$compat/@test262-repository}/tree/{$compat/@test262-commit}"><code>{substring($compat/@test262-commit, 1, 8)}</code></a>.
+                  Nothing fetches from GitHub at run time.
+                </p></div><dl class="compat-method-grid"><xsl:for-each select="s:section[@id = 'method']/s:list/s:item"><div class="compat-method-card"><dt>{normalize-space(s:term)}</dt><dd>{normalize-space(s:text)}</dd></div></xsl:for-each></dl><div class="compat-table-wrap"><table class="compat-table"><caption>Pinned engine versions loaded into dedicated Web Workers on this page.</caption><thead><tr><th scope="col">Engine</th><th scope="col">Version</th><th scope="col">Runtime</th><th scope="col">Timing split</th><th scope="col">Notes</th></tr></thead><tbody><xsl:for-each select="$compat/c:engines/c:engine"><tr><td><strong>{@name}</strong></td><td><code>{@version}</code></td><td>{@runtime}</td><td>{if (@separates-compile = 'true') then 'Compile + run' else 'Combined'}</td><td>{normalize-space(.)}</td></tr></xsl:for-each></tbody></table></div></section><section id="skips" class="compat-ref__section" aria-labelledby="skips-heading"><div class="compat-ref__head"><h2 id="skips-heading">Skipped tests and scope</h2><p>
+                  The homepage reports <strong>{$strict-pct}%</strong> across {format-number($strict-of, '#,##0')} strict-mode tests ({format-number($strict-done, '#,##0')} passing, 0 failing, {format-number($strict-skip, '#,##0')} policy skips).
+                  This catalogue indexes all {format-number($compat/c:summary/@total, '#,##0')} test262 files, including {format-number($flag-skip, '#,##0')} non-strict and raw tests, so every file stays inspectable and runnable.
+                </p></div><div class="compat-skips-grid"><article class="compat-skip-bucket"><div class="compat-skip-bucket__head"><h3>Strict-mode only</h3><span class="compat-skip-bucket__count">{format-number($flag-skip, '#,##0')} tests</span></div><p>
+                    Tinyscript parses and executes strict-mode JavaScript only. The {format-number($no-strict-count, '#,##0')} <code>noStrict</code> and {format-number($raw-count, '#,##0')} <code>raw</code> tests check sloppy-mode behavior and are excluded from the strict-mode count.
+                  </p></article><article class="compat-skip-bucket"><div class="compat-skip-bucket__head"><h3>Browser <code>document.all</code></h3><span class="compat-skip-bucket__count">{format-number($dda-skip, '#,##0')} tests</span></div><p>
+                    Annex B's undetectable <code>document.all</code> host hook (<code>IsHTMLDDA</code>) exists only for legacy web browsers. Tinyscript does not expose a DOM.
+                  </p></article><article class="compat-skip-bucket"><div class="compat-skip-bucket__head"><h3>Sloppy-mode <code>eval</code> &amp; <code>Function</code></h3><span class="compat-skip-bucket__count">{format-number($path-skip, '#,##0')} tests</span></div><p>
+                    Tests that construct non-strict code dynamically via indirect <code>eval</code>, <code>new Function</code>, or <code>ShadowRealm</code>. Tinyscript compiles dynamic code in strict mode too.
+                  </p></article></div><details class="compat-skips-details"><summary>Inspect all {format-number($path-skip, '#,##0')} sloppy-mode test paths</summary><ul class="compat-skips-paths" role="list"><xsl:for-each select="$path-skips"><li><button type="button" class="compat-skips-paths__link" data-skip-test="{@selector}"><code>{@selector}</code></button></li></xsl:for-each></ul><p class="compat-skips-source">
+                  Full machine-readable skip rules live in
+                  <a href="https://github.com/tinyactors-dev/tinyactors/blob/{$compat/@tinyscript-commit}/tinyscript/test262/skips.xml"><code>tinyscript/test262/skips.xml</code></a>
+                  at commit <code>{substring($compat/@tinyscript-commit, 1, 8)}</code>.
+                </p></details></section></div></div></xsl:template>
 </xsl:stylesheet>

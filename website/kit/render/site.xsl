@@ -2461,7 +2461,7 @@
   </xsl:function>
   <xsl:function name="f:is-docs-page" as="xs:boolean">
     <xsl:param name="page" as="element(s:page)"/>
-    <xsl:sequence select="$page/@id = f:docs-page-ids() and empty($page/s:command-nav) and empty($page/s:app)"/>
+    <xsl:sequence select="$page/@id = f:docs-page-ids() and empty($page/s:command-nav) and empty($page/s:app) and empty($page//s:playground)"/>
   </xsl:function>
   <xsl:function name="f:docs-preview-path" as="xs:string">
     <xsl:param name="page" as="element(s:page)"/>

@@ -60,12 +60,13 @@ await new Promise((resolve, reject) => {
 });
 
 try {
-  const url = `http://127.0.0.1:${port}/compatibility/`;
+  const deepPath = 'built-ins/Array/prototype/map/15.4.4.19-8-1.js';
+  const url = `http://127.0.0.1:${port}/compatibility/#test=${encodeURIComponent(deepPath)}`;
   ab('open', url);
-  ab('set', 'viewport', '1280', '960', '2');
+  ab('set', 'viewport', '1440', '900', '2');
   ab('wait', '.compat__test-path');
 
-  // 1. Auto-run on initial load completes across all 4 engines
+  // 1. Deep-link opens exact test, renders non-collapsed sidebar list row, and auto-runs across all 4 engines
   const passStatus = abJSON(`(async () => {
     const start = Date.now();
     while (Date.now() - start < 25000) {
@@ -75,6 +76,23 @@ try {
     }
     throw new Error("Timed out waiting for passing test: " + (document.querySelector(".compat__run-status")?.textContent || ""));
   })()`);
+
+  const deepCheck = abJSON(`(() => {
+    const activeRow = document.querySelector(".compat__drill-row--active");
+    const firstRow = document.querySelector(".compat__drill-row");
+    return {
+      activePath: activeRow?.dataset.path || null,
+      activeHeight: activeRow ? Math.round(activeRow.getBoundingClientRect().height) : 0,
+      firstHeight: firstRow ? Math.round(firstRow.getBoundingClientRect().height) : 0,
+      scrollY: Math.round(window.scrollY),
+    };
+  })()`);
+  if (deepCheck.activePath !== deepPath || deepCheck.activeHeight < 24 || deepCheck.firstHeight < 24) {
+    throw new Error(`Deep-link sidebar row broken: ${JSON.stringify(deepCheck)}`);
+  }
+  if (deepCheck.scrollY > 120) {
+    throw new Error(`Deep-link scrolled page unexpectedly to y=${deepCheck.scrollY}`);
+  }
 
   const passCards = abJSON(`(() => [...document.querySelectorAll(".compat__card")].map(c => ({
     engine: c.dataset.engine,
@@ -92,37 +110,41 @@ try {
   const psCard = passCards.find((c) => c.engine === 'psychoscript');
   if (!psCard || psCard.dots !== 10) throw new Error(`Expected Psychoscript card to run 10 iterations, got ${JSON.stringify(psCard)}`);
 
-  // 2. Filter to Fail, open first failing test, run across all 4 engines
+  // 2. Click curated Temporal quick-pick chip and verify it runs
+  ab('click', '.compat__pick');
+  const pickStatus = abJSON(`(async () => {
+    const start = Date.now();
+    while (Date.now() - start < 25000) {
+      const hash = decodeURIComponent(window.location.hash || "");
+      const txt = document.querySelector(".compat__run-status")?.textContent || "";
+      if (hash.includes("Temporal") && txt.startsWith("Completed")) return txt;
+      await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error("Timed out waiting for Temporal quick-pick: " + (document.querySelector(".compat__run-status")?.textContent || ""));
+  })()`);
+
+  // 2b. Filter to Fail (0 failures message) then Skip and open first skipped test
   ab('click', '.compat__pill[data-status="fail"]');
+  ab('wait', '.compat__empty');
+  ab('click', '.compat__pill[data-status="skip"]');
   ab('wait', '.compat__test-list--search .compat__test-item');
   ab('click', '.compat__test-list--search .compat__test-item');
-  const failStatus = abJSON(`(async () => {
+  const skipStatus = abJSON(`(async () => {
     const start = Date.now();
     while (Date.now() - start < 25000) {
       const txt = document.querySelector(".compat__run-status")?.textContent || "";
       if (txt.startsWith("Completed")) return txt;
       await new Promise(r => setTimeout(r, 200));
     }
-    throw new Error("Timed out waiting for failing test: " + (document.querySelector(".compat__run-status")?.textContent || ""));
+    throw new Error("Timed out waiting for skipped test: " + (document.querySelector(".compat__run-status")?.textContent || ""));
   })()`);
 
-  const failCards = abJSON(`(() => [...document.querySelectorAll(".compat__card")].map(c => ({
-    engine: c.dataset.engine,
-    verdict: c.dataset.verdict,
-    detail: c.querySelector(".compat__card-detail")?.textContent || "",
-  })))()`);
-  const tsFail = failCards.find((c) => c.engine === 'tinyscript');
-  if (!tsFail || (tsFail.verdict !== 'fail' && tsFail.verdict !== 'refused')) {
-    throw new Error(`Expected tinyscript to fail or refuse expected-failure test, got ${JSON.stringify(tsFail)}`);
-  }
-
-  // 3. Check reduced motion CSS rule + no empty hidden batch box visible
+  // 3. Check hidden batch box + Run all button
   const uiChecks = abJSON(`(() => {
     const batch = document.querySelector(".compat__batch");
     const batchHidden = batch && getComputedStyle(batch).display === "none";
-    const hasTree = Boolean(document.querySelector("[role='tree'] [role='treeitem']"));
     const runAllText = document.querySelector(".compat__run-all-btn")?.textContent?.trim() || "";
-    return { batchHidden, hasTree, runAllText };
+    return { batchHidden, runAllText };
   })()`);
   if (!uiChecks.batchHidden) throw new Error('Hidden .compat__batch element is still visible');
   if (!/Run all \d[\d,]* tests/.test(uiChecks.runAllText)) {
@@ -225,7 +247,7 @@ try {
   const errors = ab('errors');
   if (errors && errors.trim() !== '') throw new Error(`Console/page errors:\n${errors}`);
 
-  console.log(`compatibility-browser: PASS (${passStatus}; ${failStatus}; reduced-motion=${reducedDur}; mobile-drill=${mobBrowse.rows} rows; 0 errors)`);
+  console.log(`compatibility-browser: PASS (${passStatus}; ${pickStatus}; ${skipStatus}; reduced-motion=${reducedDur}; mobile-drill=${mobBrowse.rows} rows; 0 errors)`);
 } finally {
   try { ab('close'); } catch { /* ignore */ }
   server.kill('SIGTERM');
