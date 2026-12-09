@@ -1092,10 +1092,10 @@ node protocol/harness.mjs --side=engine \
               </div>
               <div class="proof-panel" id="zine-panel-t262" role="tabpanel" aria-labelledby="zine-tab-t262" hidden="hidden">
                 <div class="proof-panel__head">
-                  <span class="proof-panel__title">In-scope strict-mode test262 + WASM parity</span>
+                  <span class="proof-panel__title">Strict-mode test262 (0 failures) + WASM parity</span>
                 </div>
                 <ul class="proof-rows" role="list">
-                  <xsl:for-each select="$t262-data/b:row[@id = ('in-scope', 'in-scope-language', 'in-scope-built-ins')], $parity-data/b:row[@id = 'test262-parity']">
+                  <xsl:for-each select="$t262-data/b:row[@id = ('all', 'language', 'built-ins')], $parity-data/b:row[@id = 'test262-parity']">
                     <xsl:variable name="done" select="xs:integer(@done)"/>
                     <xsl:variable name="of" select="xs:integer(@of)"/>
                     <xsl:variable name="pct" select="if ($of gt 0) then ($done * 100.0) div $of else 0"/>
@@ -1147,7 +1147,7 @@ node protocol/harness.mjs --side=engine \
   </xsl:template>
   <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[parent::s:page[@id = 'home']]" exclude-result-prefixes="b">
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/>
+    <xsl:variable name="t262-all" select="$t262-data/b:row[@id = 'all'][1]"/>
     <xsl:choose>
       <xsl:when test="@id = 'fuel'">
         <xsl:variable name="cards" select="../s:section[@id = ('fuel', 'concurrency', 'effects', 'wasm-aot')]"/>
@@ -1270,8 +1270,8 @@ node protocol/harness.mjs --side=engine \
           <div class="wrap">
             <div class="zine-conf-head">
               <div class="zine-conf-head__stat">
-                <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.0')"/>%</div>
-                <p class="zine-conf-sub">All in-scope strict test262 · zero feature skips</p>
+                <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-all/@done) * 100) div xs:double($t262-all/@of), '0.0')"/>%</div>
+                <p class="zine-conf-sub"><xsl:value-of select="format-number(xs:integer($t262-all/@done), '#,##0')"/> of <xsl:value-of select="format-number(xs:integer($t262-all/@of), '#,##0')"/> strict-mode test262 · 0 failures</p>
               </div>
               <div class="zine-conf-head__copy">
                 <h2 id="{@id}-heading">

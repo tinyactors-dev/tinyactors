@@ -107,10 +107,10 @@ tinyscript app.wasm  # Wasmtime</code>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading>All strict-mode JavaScript tests pass</heading>
-    <p>Full modern ECMAScript in strict mode, ahead of <code>quickjs-wasi</code> and <code>djs</code>, with <code>Intl</code> and <code>Temporal</code> loaded from your host on demand.</p>
+    <heading>49,690 of 49,767 strict-mode tests pass</heading>
+    <p>Every test tinyscript runs passes with zero failures, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%). The other 77 are skipped by policy: 35 require browser <code>document.all</code> and 42 assert sloppy-mode <code>eval</code> or <code>Function</code>.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
-      <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). All 77 skips are 35 <code>document.all</code> hooks and 42 sloppy-mode tests.</caption>
+      <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). Zero failures; 77 skipped by policy (35 <code>document.all</code>, 42 sloppy-mode).</caption>
     </progress>
     <progress src="../../data/test262-quickjs-wasi.xml" rows="all language built-ins annexB intl402 active">
       <caption>quickjs-wasi (QuickJS-ng v0.18.0) · 49,767-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>

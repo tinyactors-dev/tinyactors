@@ -552,7 +552,7 @@ module Tinyscript
     TEST262_AREAS = [['all', 'All strict-mode test262', nil], ['language', 'Language syntax and semantics', 'language'],
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
-    TEST262_IN_SCOPE_AREAS = [['in-scope', 'In-scope strict-mode test262', nil],
+    TEST262_IN_SCOPE_AREAS = [['in-scope', 'Own active subset (no document.all or sloppy eval)', nil],
                               ['in-scope-language', 'Language syntax and semantics', 'language'],
                               ['in-scope-built-ins', 'Built-in objects', 'built-ins'],
                               ['in-scope-annexB', 'Annex B, web compatibility', 'annexB'],
@@ -733,7 +733,7 @@ module Tinyscript
       end
       all_rows = TEST262_AREAS.map do |id, label, area|
         here = area ? outcomes.select { |path, _, _| path.start_with?("#{area}/") } : outcomes
-        row_label = id == 'all' && skipped_total.positive? ? "#{label} (incl. #{skipped_total} skipped)" : label
+        row_label = id == 'all' ? "#{label} (#{here.size.to_s.reverse.gsub(/(\d{3})(?=\d)/, '\\1,').reverse} tests)" : label
         { id: id, label: row_label, done: here.count { |_, ok, _| ok }, of: here.size }
       end
       { test262: pin['commit'], tinyscript: commit, rows: in_scope_rows + all_rows }
