@@ -1,0 +1,8 @@
+# `for (using of of xs)` reads `of xs` after the operator (14.7.5): two names
+# with nothing between them, a syntax error, not a using declaration of `of`.
+<<<grammar
+std.javascript
+<<<input
+for (using of of xs) {}
+<<<assert
+exit 1

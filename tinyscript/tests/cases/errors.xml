@@ -397,6 +397,40 @@ for (using of of [0, 1, 2]) r.push(using);
 return r; }</file>
     <command args="run using-of-of.js"><stdout>[7]</stdout></command>
   </case>
+  <case id="using-of-of-forms">
+    <description>for (using of of e) is never a using declaration (14.7.5): the name using takes the values of of[e], of(e), or of itself, with a comment between using and of too.</description>
+    <file name="using-of-of-forms.js">export function main() {
+  var using, r = [];
+  var of = [[9], [8], [7]];
+  for (using of of [0, 1, 2]) r.push(using);
+  for (using of of) r.push(using[0]);
+  for (using /* comment */ of of[0]) r.push(using);
+  of = (n) => [n, n + 1];
+  for (using of of(5)) r.push(using);
+  return r;
+}</file>
+    <command args="run using-of-of-forms.js"><stdout>[7,9,8,7,9,5,6]</stdout></command>
+  </case>
+  <case id="using-of-of-syntax">
+    <description>for (using of of ...) reads of[...] or of followed by an expression: a spread, an empty key, or a second name after of is a syntax error, not a using declaration of of.</description>
+    <file name="spread.js">export function main() { var using, of = []; for (using of of [a, ...b]) ; }</file>
+    <file name="empty.js">export function main() { var using, of = []; for (using of of []) ; }</file>
+    <file name="name.js">export function main() { var using, of = [], xs = []; for (using of of xs) ; }</file>
+    <command args="run spread.js"><exit>failure</exit><contains stream="output">spread.js:1:67: syntax error</contains></command>
+    <command args="run empty.js"><exit>failure</exit><contains stream="output">empty.js:1:63: syntax error</contains></command>
+    <command args="run name.js"><exit>failure</exit><contains stream="output">name.js:1:72: syntax error</contains></command>
+  </case>
+  <case id="await-using-of-of">
+    <description>for (await using of of e) declares of with await using: the lookahead that makes using of of no declaration does not apply to it.</description>
+    <file name="await-using-of-of.js">export async function main() {
+  const log = [];
+  const resource = { [Symbol.asyncDispose]() { log.push("disposed"); } };
+  for (await using of of [resource]) { log.push(typeof of); }
+  for (await using of of []) { log.push("never"); }
+  return log;
+}</file>
+    <command args="run await-using-of-of.js"><stdout>["object","disposed"]</stdout></command>
+  </case>
   <case id="statement-function-start">
     <description>An expression statement that begins with function is a syntax error.</description>
     <file name="statement-function-start.js">function(){}();</file>

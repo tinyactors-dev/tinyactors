@@ -1,0 +1,8 @@
+# `for (using of of [])` reads `of[]` (14.7.5), a member access with no key:
+# a syntax error, not a using declaration of `of`.
+<<<grammar
+std.javascript
+<<<input
+for (using of of []) {}
+<<<assert
+exit 1

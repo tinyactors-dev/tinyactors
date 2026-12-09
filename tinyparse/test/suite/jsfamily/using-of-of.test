@@ -1,0 +1,22 @@
+# `for (using of of e)` is no using declaration ([lookahead ≠ using of],
+# ECMA-262 14.7.5): the name `using` takes the values of `of[0, 1]`, `of(xs)`
+# or `of`, the kind-less head. `await using of of`, `using offset of`, and a
+# comment or line break between `using` and `of` keep their readings, and the
+# lookahead does not apply to a classic for's `using of = ...`.
+<<<grammar
+std.javascript
+<<<input
+for (using of of [0, 1]) {}
+for (using of of(xs)) f(using);
+for (using of of) {}
+for (using /* c */
+  of of [2]) {}
+async function g() { for (await using of of []) {} }
+for (using offset of xs) {}
+for (using of = null;;) break;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 4 left: identifier
+out-count 2 kind: kw_using
+out-order left: identifier [5-10] ~ right: member_or_call [14-23] ~ left: identifier [33-38] ~ right: member_or_call [42-48] ~ left: identifier [65-70] ~ right: identifier [74-76] ~ left: identifier [86-91] ~ right: member_or_call [105-111] ~ left: binding_target [154-156] ~ kind: kw_using [174-179]

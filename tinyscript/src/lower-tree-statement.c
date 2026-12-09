@@ -1932,54 +1932,6 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
     }
 }
 
-/* for (using of of ...): [lookahead != using of] (14.7.5) parses as `using` iterated over `of ...`,
- * though the grammar reads `using` as a declaration kind for `of`. */
-static bool ta_tree_using_of_of(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
-{
-    tinyparse_tree_cursor_storage left = *head;
-    return ta_tree_using_form(lowering, head) == 1 && !ta_tree_for_in(lowering, head) &&
-        ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_equal(ta_tree_text(lowering, &left), ta_text("of"));
-}
-
-/* Reconstructs `of[e0, e1, ...]` from a for_in_of node where the parser took `using` as kind,
- * the first `of` as left, the second `of` as operator, and `[e0, e1, ...]` as right. */
-static uint32_t ta_tree_using_of_of_right(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
-{
-    ta_ir *ir = &lowering->ir;
-    tinyparse_tree_cursor_storage op = *head, right = *head;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &op) ||
-        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&right) != TA_GRAMMAR_array)
-        return (void)ta_tree_unsupported(lowering, head, "for (using of of ...), which the parser reads as a using declaration"), 0;
-    uint32_t site = ta_tree_site(lowering, head);
-    uint32_t object = ta_tree_read(lowering, &op);
-    if (object == 0) return 0;
-    if (ir->nodes[object].type != TA_DYNAMIC) object = ta_ir_box(ir, object, site);
-    uint32_t key = 0, prefix = 0;
-    tinyparse_tree_cursor_storage item = right;
-    for (bool more = tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&item); more;
-         more = tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&item)) {
-        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&item) != TA_GRAMMAR_array_element) continue;
-        tinyparse_tree_cursor_storage expr = item;
-        if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&expr) ||
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&expr) == TA_GRAMMAR_spread_element)
-            return (void)ta_tree_unsupported(lowering, &item, "for (using of of ...) with spread or hole"), 0;
-        uint32_t mark = lowering->value_count;
-        if (!ta_tree_lower(lowering, &expr) || lowering->value_count != mark + 1) return 0;
-        uint32_t value = lowering->values[--lowering->value_count];
-        if (key != 0) {
-            uint32_t dropped = ta_ir_drop(ir, (ta_ir_drop_fields){.value = key});
-            prefix = prefix ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){prefix, dropped}, 2}}) : dropped;
-        }
-        key = value;
-    }
-    if (key == 0) return (void)ta_tree_unsupported(lowering, &right, "for (using of of [])"), 0;
-    if (ir->nodes[key].type != TA_DYNAMIC) key = ta_ir_box(ir, key, site);
-    if (prefix != 0) key = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){prefix, key}, 2}});
-    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
-        .site = site, .arguments = {(uint32_t[]){object, key}, 2}});
-}
-
 /* The step's binding of the value to the head's left side: a declaration's names, or targets
  * that exist (ta_tree_bind). An initializer (for (var x = 1 in o), Annex B.3.5) is refused. */
 static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t value)
@@ -1988,11 +1940,6 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
     /* for (using x of e) and for (await using x of e) with a block for their body: x a constant,
      * the body's first resource (ta_tree_scope_enter). Neither is allowed in a for-in (14.7.5.1). */
     if (using && ta_tree_for_in(lowering, head)) return ta_tree_early_error(lowering, head, "using in a for-in head");
-    if (ta_tree_using_of_of(lowering, head)) {
-        tinyparse_tree_cursor_storage target = *head;
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &target)) return false;
-        return ta_tree_bind(lowering, &(ta_tree_bind_request){.target = target, .value = value, .kind = TA_TREE_BIND_ASSIGN});
-    }
     if (using) {
         const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
         tinyparse_tree_cursor_storage body = loop->node, left = *head;
@@ -2087,15 +2034,9 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_tree_head_cells cells = {0, lowering->local_count};
     if (!ta_tree_head_dead_zone(lowering, &frame->node, &cells)) return false;
     uint32_t made = lowering->local_count;
-    uint32_t value;
-    if (ta_tree_using_of_of(lowering, &frame->node)) {
-        value = ta_tree_using_of_of_right(lowering, &frame->node);
-        if (value == 0) return false;
-    } else {
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) || !ta_tree_lower(lowering, &right) ||
-            lowering->value_count != mark + 1) return false;
-        value = lowering->values[--lowering->value_count];
-    }
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) || !ta_tree_lower(lowering, &right) ||
+        lowering->value_count != mark + 1) return false;
+    uint32_t value = lowering->values[--lowering->value_count];
     uint8_t type = ir->nodes[value].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return false;
     if (cells.cells != 0) {
@@ -2320,7 +2261,6 @@ static uint32_t ta_tree_using_head(const ta_tree_lowering *lowering, const ta_tr
         tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body) != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) ||
         !ta_tree_for_head_of(lowering, &loop->node, &head) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_for_in_of) return 0;
-    if (ta_tree_using_of_of(lowering, &head)) return 0;
     return ta_tree_using_form(lowering, &head);
 }
 

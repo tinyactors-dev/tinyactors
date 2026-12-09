@@ -1,0 +1,8 @@
+# `for (using of of [a, ...b])` reads `of[a, ...b]` (14.7.5), and a member
+# access takes no spread: a syntax error, not a using declaration of `of`.
+<<<grammar
+std.javascript
+<<<input
+for (using of of [a, ...b]) {}
+<<<assert
+exit 1

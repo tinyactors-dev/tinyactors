@@ -330,9 +330,15 @@
   ;   update_operator_next: the next token is `++` or `--`, which the `+` and
   ;     `-` of an additive expression must not take half of (`x`, line break,
   ;     `++y` is `x; ++y`).
+  ;   using_of_next: the next tokens are `using` and `of`, the [lookahead ≠
+  ;     using of] of a for-of head's declaration (14.7.5).
   (token same_line_next (seq (repeat (choice (regex "[ \\x09\\x0B\\x0C]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/"))) (not (choice "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]") "//" "/*" "<!--" ";" "}"))))
   (token line_break_next (seq (repeat (choice (regex "[ \\x09\\x0B\\x0C]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/"))) (choice "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]") "//" "/*" "<!--")))
   (token update_operator_next (seq (repeat (choice (regex "[ \\x09-\\x0D]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))) (seq "/*" (repeat (choice (not "*" any) (seq "*" (not "/" any)))) "*/"))) (choice "++" "--")))
+  (token using_of_next (seq (repeat (choice (regex "[ \\x09-\\x0D]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))) (seq "/*" (repeat (choice (not "*" any) (seq "*" (not "/" any)))) "*/")))
+                            "using"
+                            (repeat (choice (regex "[ \\x09-\\x0D]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))) (seq "/*" (repeat (choice (not "*" any) (seq "*" (not "/" any)))) "*/")))
+                            (not (seq "of" (not (choice (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF")) (regex "[A-Za-z0-9_$\\\\\\x80-\\xFF]"))) "of")))
 
   ; A postfix operator: a rule, so that a `not` guards it.
   (hidden (rule postfix_operator (choice "++" "--")))
@@ -496,8 +502,10 @@
         ; kind-less form below instead of committing to `kind: let`. The optional
         ; `= init` after a declared binding covers `for (var foo = bar in baz)`;
         ; the initializer must not itself read the `in`, so it is a no-`in`
-        ; expression.
-        (seq (field kind: (choice (seq kw_await kw_using) kw_using kw_let kw_const kw_var))
+        ; expression. `for (using of of x)` is no declaration (14.7.5): it
+        ; iterates `of[x]`, `of(x)` or `of` into the name `using`, the kind-less
+        ; form below; `for (await using of of x)` is one.
+        (seq (field kind: (choice (seq kw_await kw_using) (not using_of_next kw_using) kw_let kw_const kw_var))
              (field left: binding_target)
              (optional (seq "=" (field init: expression_no_in))))
         ; A kind-less left: an assignment target such as `x.y`, `x[i]`, or a bare
