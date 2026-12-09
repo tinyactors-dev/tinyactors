@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?>
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -146,26 +147,20 @@
     <group label="Docs">
       <link to="docs-install">Install &amp; CLI</link>
       <link to="docs-embedding">Embedding</link>
-      <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-memory">Memory &amp; allocators</s:link>
-      <link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</link>
-      <link to="docs-protocol">Host protocol</link>
-      <link to="docs-anatomy">Anatomy of an image</link>
-      <link to="architecture">Architecture</link>
-      <link to="why">Why tinyscript</link>
-      <link to="compatibility">Compatibility</link>
-      <link to="glossary">Glossary</link>
-      
+      <link to="docs-memory">Memory &amp; hibernation</link>
       <group label="Reference">
-        <link to="reference">All areas</link>
-        <link to="reference-language">Language</link>
-        <link to="reference-statements">Statements and declarations</link>
-        <link to="reference-expressions">Expressions</link>
-        <link to="reference-operators">Operators</link>
-        <link to="reference-built-in">Built-in objects</link>
-        
-        <link to="reference-typescript">TypeScript</link>
+        <link to="docs-api">C API</link>
+        <link to="docs-protocol">Host protocol</link>
+        <link to="reference">Language support</link>
+        <link to="compatibility">test262 explorer</link>
+        <link to="glossary">Glossary</link>
+      </group>
+      <group label="Concepts">
+        <link to="architecture">Architecture</link>
+        <link to="docs-anatomy">Anatomy of an image</link>
       </group>
     </group>
+    <link to="why">Why</link>
     <link to="playground">Playground</link>
     <group label="Compare">
       <link to="compare">All engines</link>
@@ -202,7 +197,6 @@
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
     <page src="pages/news.xml"/>
-    
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>
@@ -262,7 +256,6 @@
     <redirects xmlns:s="https://www.tinyactors.dev/ns/site">
       <moved from="/preview/home/" to="/"/>
       <moved from="/preview/home" to="/"/>
-    
       <s:moved from="/reference/web-platform/" to="/reference/built-in/"/>
       <s:moved from="/reference/web-platform" to="/reference/built-in/"/>
       <s:moved from="/wip/" to="/"/>

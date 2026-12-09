@@ -1,7 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
   <title>Memory and allocators · tinyscript</title>
   <description>How to size tinyscript buffers, implement ta_tinyscript_allocator, enforce a shared memory ceiling across all sessions, and resize session caps via offload.</description>
-  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.bounds embedder.embed"/>
+  <purpose kind="how-to" for="embedder agent-builder platform" answers="embedder.bounds embedder.embed"/>
   <hero>
     <headline>Memory and allocators</headline>
     <lede>tinyscript never calls malloc. Pick fixed caller buffers, dynamic per-session heaps that grow from 1 KiB and pack down when idle, or one shared byte ceiling across every session through the same three-field allocator struct.</lede>
@@ -11,12 +12,10 @@
       <action to="docs-memory" section="sizing">Buffer sizing table</action>
     </actions>
   </hero>
-
   <section id="profiles">
     <heading>Three memory profiles</heading>
-    <problem>Some hosts want flat upfront pools with zero allocator calls, while others want thousands of sessions sharing one process ceiling like 1 GiB without guessing each session's peak in advance.</problem>
-    <passage>Every runtime buffer in tinyscript belongs to the host. You choose the profile per object when you open it.</passage>
-    <passage>Pass a non-null <code>workspace.data</code> for a fixed buffer. Pass <code>workspace.data = NULL</code> with a <code>ta_tinyscript_allocator</code> so the runtime grows on demand and returns memory when sessions compact or close.</passage>
+    <p>Every runtime buffer in tinyscript belongs to the host. You choose the profile per object when you open it.</p>
+    <p>Pass a non-null <code>workspace.data</code> for a fixed buffer. Pass <code>workspace.data = NULL</code> with a <code>ta_tinyscript_allocator</code> so the runtime grows on demand and returns memory when sessions compact or close.</p>
     <table>
       <head>
         <cell>Profile</cell>
@@ -43,13 +42,11 @@
         <cell>Server processes and worker nodes that cap total guest memory instead of sizing every tenant upfront</cell>
       </row>
     </table>
-    <passage>You can mix profiles on the same engine: one session can run in a fixed stack buffer while ten thousand others share the engine's allocator.</passage>
+    <p>You can mix profiles on the same engine: one session can run in a fixed stack buffer while ten thousand others share the engine's allocator.</p>
   </section>
-
   <section id="allocator">
     <heading>Implementing ta_tinyscript_allocator</heading>
-    <problem>The embedding guide tells you to set engine.allocator, but you need the exact struct layout, alignment contract and lifecycle rules to write one.</problem>
-    <passage><code>ta_tinyscript_allocator</code> has three fields: an opaque <code>context</code> pointer, <code>allocate(context, size, align)</code> and <code>release(context, pointer, size)</code>. Both function pointers must be non-null when set, or both null when omitted.</passage>
+    <p><code>ta_tinyscript_allocator</code> has three fields: an opaque <code>context</code> pointer, <code>allocate(context, size, align)</code> and <code>release(context, pointer, size)</code>. Both function pointers must be non-null when set, or both null when omitted.</p>
     <code language="c">typedef struct {
     void *context;
     void *(*allocate)(void *context, size_t size, size_t align);
@@ -90,7 +87,7 @@ const ta_tinyscript_allocator alloc = {
         <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_engine</code></source>
       </claim>
     </claims>
-    <passage>Pass the same allocator to <code>ta_tinyscript_program_open</code> with <code>workspace = {0}</code> so you never guess a fixed program buffer. tinyscript allocates one block sized from the image header and frees it in <code>ta_tinyscript_program_close</code>.</passage>
+    <p>Pass the same allocator to <code>ta_tinyscript_program_open</code> with <code>workspace = {0}</code> so you never guess a fixed program buffer. tinyscript allocates one block sized from the image header and frees it in <code>ta_tinyscript_program_close</code>.</p>
     <code language="c">ta_tinyscript_program *prog = NULL;
 ta_tinyscript_program_request preq = {
     .image = { tsb_bytes, tsb_len },
@@ -117,11 +114,9 @@ ta_tinyscript_session_request sreq = {
 };
 ta_tinyscript_session_open(&amp;sreq, &amp;session);</code>
   </section>
-
   <section id="shared-budget">
     <heading>Enforcing a shared ceiling across all sessions</heading>
-    <problem>Per-session caps stop one runaway tenant, but often you only care that every session combined stays under a hard host limit like 1 GiB.</problem>
-    <passage>tinyscript has no separate engine-wide budget knob because your allocator sees every byte allocated and released across every <code>Program</code>, <code>Engine</code> and <code>Session</code>. Wrap <code>malloc</code> and <code>free</code> with an atomic counter and return <code>NULL</code> once <code>used + size &gt; limit</code>.</passage>
+    <p>tinyscript has no separate engine-wide budget knob because your allocator sees every byte allocated and released across every <code>Program</code>, <code>Engine</code> and <code>Session</code>. Wrap <code>malloc</code> and <code>free</code> with an atomic counter and return <code>NULL</code> once <code>used + size &gt; limit</code>.</p>
     <code language="c">#include &lt;stdatomic.h&gt;
 #include &lt;stdlib.h&gt;
 #include "tinyscript.h"
@@ -159,7 +154,7 @@ ta_tinyscript_allocator capped_alloc = {
     .allocate = budget_allocate,
     .release = budget_release,
 };</code>
-    <passage>Open sessions with <code>workspace = { NULL, 0, 0 }</code> to let the shared 1 GiB allocator govern them alone (each session's internal 32-bit cap is ~4 GiB). Combine it with a per-session cap like <code>64 MiB</code> so one tenant cannot consume the entire pool.</passage>
+    <p>Open sessions with <code>workspace = { NULL, 0, 0 }</code> to let the shared 1 GiB allocator govern them alone (each session's internal 32-bit cap is ~4 GiB). Combine it with a per-session cap like <code>64 MiB</code> so one tenant cannot consume the entire pool.</p>
     <claims>
       <claim>
         <statement>Compaction runs before refusal, falling back in place</statement>
@@ -183,11 +178,9 @@ ta_tinyscript_allocator capped_alloc = {
       </claim>
     </claims>
   </section>
-
   <section id="sizing">
     <heading>Buffer sizing reference</heading>
-    <problem>Six distinct buffers appear across the C API, and guessing which ones take an allocator or how big to make them leads to avoidable LIMIT errors.</problem>
-    <passage>Every buffer in the embedding API follows one of two modes: fixed caller storage only, or fixed caller storage with an optional allocator fallback.</passage>
+    <p>Every buffer in the embedding API follows one of two modes: fixed caller storage only, or fixed caller storage with an optional allocator fallback.</p>
     <table>
       <head>
         <cell>Buffer</cell>
@@ -233,11 +226,9 @@ ta_tinyscript_allocator capped_alloc = {
       </row>
     </table>
   </section>
-
   <section id="lifecycle">
     <heading>Changing caps, explicit GC and real heap ratios</heading>
-    <problem>Long-lived sessions outgrow their initial cap guesses, and raw JSON bytes never equal live JS object-graph bytes.</problem>
-    <passage><strong>Changing a session's cap:</strong> <code>workspace.capacity</code> is fixed at <code>ta_tinyscript_session_open</code>. There is no in-place resize call. To raise or lower a live session's cap, or switch between fixed and allocator-backed storage, offload it, close the old handle and reload with the new cap.</passage>
+    <p><strong>Changing a session's cap:</strong> <code>workspace.capacity</code> is fixed at <code>ta_tinyscript_session_open</code>. There is no in-place resize call. To raise or lower a live session's cap, or switch between fixed and allocator-backed storage, offload it, close the old handle and reload with the new cap.</p>
     <code language="c">ta_tinyscript_buffer blob = { offload_buf, sizeof(offload_buf), 0 };
 if (ta_tinyscript_session_offload(session, NULL, &amp;blob) == TA_TINYSCRIPT_OK) {
     ta_tinyscript_session_close(session);
@@ -249,8 +240,8 @@ if (ta_tinyscript_session_offload(session, NULL, &amp;blob) == TA_TINYSCRIPT_OK)
     };
     ta_tinyscript_session_reload(&amp;rreq, &amp;session, &amp;diag);
 }</code>
-    <passage><strong>Automatic GC vs. explicit collection:</strong> tinyscript collects automatically during execution whenever free heap space drops below its watermark. Call <code>ta_tinyscript_collect(session, &amp;stats)</code> between calls or while parked to reclaim garbage immediately, pack an idle heap down or inspect <code>stats.live_handles</code>. Copy <code>step.message</code> first because collection ends active step views.</passage>
-    <passage><strong>Sizing for real payloads:</strong> idle allocator-backed sessions measure <strong>461 B/session</strong> in our multi-session benchmark (<code>mise run session-memory</code>). Live mutable JS object graphs occupy roughly <strong>8.2× their raw JSON byte size</strong> while resident (UTF-16LE strings plus compacting-GC headroom) and <strong>2.5× raw (0.47× gzipped)</strong> when offloaded. Size active session caps around 8–10× expected peak JSON state, or offload idle sessions to drop session RAM to 0 B.</passage>
+    <p>Automatic GC collects during execution whenever free heap space drops below its watermark. Call <code>ta_tinyscript_collect(session, &amp;stats)</code> between calls or while parked to shrink an idle heap or read <code>stats.live_handles</code>. Copy <code>step.message</code> first because collection ends active step views.</p>
+    <p><strong>Sizing for real payloads:</strong> idle allocator-backed sessions measure <strong>461 B/session</strong> in our multi-session benchmark (<code>mise run session-memory</code>). Live mutable JS object graphs occupy roughly <strong>8.2× their raw JSON byte size</strong> while resident (UTF-16LE strings plus compacting-GC headroom) and <strong>2.5× raw (0.47× gzipped)</strong> when offloaded. Size active session caps around 8–10× expected peak JSON state, or offload idle sessions to drop session RAM to 0 B.</p>
     <actions>
       <action to="docs-embedding">Back to embedding guide</action>
       <action to="docs-api" section="structs">See structs in C API</action>
