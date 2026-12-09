@@ -750,6 +750,13 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     const ta_tree_case *entry = symbol < TA_GRAMMAR_SYMBOL_COUNT ? lowering->cases[symbol] : NULL;
     if (!ta_tree_frame_room(lowering)) return false;
     if (entry == NULL) return ta_tree_refuse(lowering, node);
+    /* A for-of's body that is no block, under a using head: a block frame first, which walks it. */
+    if (ta_tree_using_body(lowering, node)) {
+        ta_tree_frame *block = &(*ta_tree_frame_at(lowering, lowering->frame_count++));
+        *block = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = TA_GRAMMAR_statement_block,
+            .visit = TA_TREE_SELF, .taken = lowering->taken_count};
+        return ta_tree_using_scope_enter(lowering, block) || ta_tree_refuse(lowering, node);
+    }
     ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count++));
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
         .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
@@ -837,7 +844,8 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
             tinyparse_tree_cursor_storage child = frame->node;
             tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
             bool found = frame->visit == TA_TREE_CHILDREN ? tinyparse_tree_cursor_goto_first_child(cursor) != 0 :
-                frame->visit == TA_TREE_FIELD ? ta_tree_child(lowering, (ta_grammar_field)frame->field, &child) : false;
+                frame->visit == TA_TREE_FIELD ? ta_tree_child(lowering, (ta_grammar_field)frame->field, &child) :
+                frame->visit == TA_TREE_SELF;
             if (found) {
                 if (!ta_tree_open(lowering, &child)) return false;
                 continue;

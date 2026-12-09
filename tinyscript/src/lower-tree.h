@@ -51,8 +51,9 @@ typedef struct {
 /* The most Math methods a kernel calls by their operations, each guarded once (ta_tree_math_guard). */
 enum { TA_TREE_MATH_NAMES = 8 };
 
-/* What the walk does after a node's enter: its children, one field's child, or none. */
-typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE } ta_tree_visit;
+/* What the walk does after a node's enter: its children, one field's child, none, or the node itself
+ * (a block frame around a statement that is no block, ta_tree_using_body). */
+typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE, TA_TREE_SELF } ta_tree_visit;
 
 /* A node being lowered: where it is, where its children's values start, and the case's own state. */
 struct ta_tree_frame {
@@ -594,6 +595,12 @@ uint32_t ta_tree_spread_dispatch(ta_tree_lowering *lowering, const ta_tree_sprea
  * disposal however they end, awaited when awaits. */
 bool ta_tree_using_open(ta_tree_lowering *lowering, ta_tree_frame *frame, uint32_t count);
 uint32_t ta_tree_using_count_of(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, bool *awaits);
+/* Whether node is the body of the for-of on top of the frames, a statement that is no block under a
+ * head that declares with using: the walk opens a block frame around it (TA_TREE_SELF), entered with
+ * ta_tree_using_scope_enter, so the head's resource is disposed of at the end of each turn as with
+ * a block for its body (ECMA-262 14.7.5.7, ForIn/OfBodyEvaluation). */
+bool ta_tree_using_body(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+bool ta_tree_using_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame);
 typedef struct {
     const ta_tree_frame *frame;
     uint32_t inner;

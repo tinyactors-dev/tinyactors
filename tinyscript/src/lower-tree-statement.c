@@ -1937,15 +1937,12 @@ static bool ta_tree_assignable(const ta_tree_lowering *lowering, const tinyparse
 static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t value)
 {
     uint32_t using = ta_tree_using_form(lowering, head);
-    /* for (using x of e) and for (await using x of e) with a block for their body: x a constant,
-     * the body's first resource (ta_tree_scope_enter). Neither is allowed in a for-in (14.7.5.1). */
+    /* for (using x of e) and for (await using x of e): x a constant, the first resource of the body,
+     * a block or a statement in a block frame of its own (ta_tree_using_scope_enter). Neither is
+     * allowed in a for-in (14.7.5.1). */
     if (using && ta_tree_for_in(lowering, head)) return ta_tree_early_error(lowering, head, "using in a for-in head");
     if (using) {
-        const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
-        tinyparse_tree_cursor_storage body = loop->node, left = *head;
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) != TA_GRAMMAR_statement_block)
-            return ta_tree_unsupported(lowering, head, "using in a for-of head whose body is not a block");
+        tinyparse_tree_cursor_storage left = *head;
         if (using == 2 && !ta_tree_async_body(lowering)) return ta_tree_early_error(lowering, head, "await using outside an async function");
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
         return ta_tree_bind(lowering, &(ta_tree_bind_request){.target = left, .value = value, .kind = TA_TREE_BIND_CONST});
@@ -2249,19 +2246,23 @@ static uint32_t ta_tree_using_head_count(const ta_tree_lowering *lowering, const
     return ta_tree_using_count(lowering, &head, awaits);
 }
 
-/* Whether the block is the body of a for-of whose head declares with using or await using: the
- * head's form, its value the block's first resource, disposed of at the end of each turn; else 0. */
-static uint32_t ta_tree_using_head(const ta_tree_lowering *lowering, const ta_tree_frame *frame)
+/* The form of the head of the for-of at loop when node is its body and the head declares with using
+ * or await using (its value the body's first resource, disposed of at the end of each turn); else 0. */
+static uint32_t ta_tree_body_using(const ta_tree_lowering *lowering, const ta_tree_frame *loop, const tinyparse_tree_cursor_storage *node)
 {
-    if (lowering->frame_count < 2) return 0;
-    const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     tinyparse_tree_cursor_storage head, body = loop->node;
     if (loop->symbol != TA_GRAMMAR_for_statement || loop->state[2] == 0 ||
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
-        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body) != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) ||
+        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body) != tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node) ||
         !ta_tree_for_head_of(lowering, &loop->node, &head) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_for_in_of) return 0;
     return ta_tree_using_form(lowering, &head);
+}
+
+/* The head's form when the block at frame is such a body. */
+static uint32_t ta_tree_using_head(const ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    return lowering->frame_count < 2 ? 0 : ta_tree_body_using(lowering, ta_tree_frame_at(lowering, lowering->frame_count - 2), &frame->node);
 }
 
 /* The first of a scope's locals: after its cleanup's kind and thrown value, the temporaries
@@ -2355,9 +2356,20 @@ bool ta_tree_using_open(ta_tree_lowering *lowering, ta_tree_frame *frame, uint32
     return ta_tree_push(lowering, ta_tree_using_resets(ir, frame, count));
 }
 
+bool ta_tree_using_body(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    return lowering->frame_count != 0 && ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_statement_block &&
+        ta_tree_body_using(lowering, ta_tree_frame_at(lowering, lowering->frame_count - 1), node) != 0;
+}
+
 static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (!ta_tree_block_enter(lowering, frame)) return false;
+    return ta_tree_block_enter(lowering, frame) && ta_tree_using_scope_enter(lowering, frame);
+}
+
+/* A block's using scope, or that of a for-of's body that is no block (ta_tree_using_body). */
+bool ta_tree_using_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
     uint32_t head = ta_tree_using_head(lowering, frame);
     bool awaits = head == 2;
     uint32_t count = ta_tree_using_count(lowering, &frame->node, &awaits) + (head ? 1u : 0u);

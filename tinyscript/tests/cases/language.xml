@@ -1382,6 +1382,38 @@ export function main() {
     <description>using and await using in a for statement's head: disposed of once, in reverse order, when the loop ends (its test, break, return, throw), never per turn.</description>
     <command args="run --raw tests/using-for.js"><stdout>+++ba|cccc|returnedthrownrt|initdtrue|w</stdout></command>
   </case>
+  <case id="using-for-of-statement">
+    <description>A for-of whose head declares with using or await using and whose body is a statement, not a block: its resource is disposed of at the end of each turn, however the body ends, as with a block (an error of disposal its SuppressedError).</description>
+    <file name="using-for-of-statement.js">
+const log = [];
+function order(n, fail) {
+  return { [Symbol.dispose]() { log.push("d" + n); if (fail) throw new Error("e" + n); } };
+}
+function payment(n) {
+  return { async [Symbol.asyncDispose]() { log.push("a" + n); } };
+}
+for (using x of [order(1), order(2)]) log.push("b" + (x !== undefined));
+for (using x of [order(3), order(4)]) if (log.length) continue;
+for (using x of [order(5), order(6)]) break;
+function early() { for (using x of [order(7), order(8)]) return "r"; }
+log.push(early());
+try { for (using x of [order(9, true)]) throw new Error("body"); }
+catch (e) { log.push(e.constructor.name + ":" + e.error.message + "/" + e.suppressed.message); }
+try { for (using x of [order(10, true)]) log.push("ok"); }
+catch (e) { log.push(e.message); }
+for (using x of [null, undefined]) log.push("n");
+outer: for (const i of [1, 2]) for (using x of [order(20 + i)]) continue outer;
+try { for (using x of [1]) log.push("bad"); } catch (e) { log.push(e.constructor.name); }
+for (using x of [order(30)]) for (using y of [order(31)]) log.push("nest");
+async function settle() {
+  for (await using x of [payment(1), order(2), null]) log.push("ab");
+  for await (await using x of [payment(3)]) log.push("fa");
+  for (await using x of [payment(4)]) if (x) break;
+}
+settle().then(() =&gt; console.log(log.join(",")));
+    </file>
+    <command args="run using-for-of-statement.js"><stdout>btrue,d1,btrue,d2,d3,d4,d5,d7,r,d9,SuppressedError:e9/body,ok,d10,e10,n,n,d21,d22,TypeError,nest,d31,d30,ab,a1,ab,d2,ab,fa,a3,a4</stdout></command>
+  </case>
   <case id="clause-functions">
     <description>A case clause's function declarations are made when the case block is entered, before any clause runs.</description>
     <file name="clause-functions.js">export function main() { let r = typeof x; switch (0) { case 1: function y() { return x; } default: r += typeof y() + y()().constructor.name; async function x() {} } return r + typeof x; }</file>
