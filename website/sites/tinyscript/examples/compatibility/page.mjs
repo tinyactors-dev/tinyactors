@@ -831,7 +831,7 @@ export async function mount(root) {
       ? el('p', { class: 'compat__skip-note' },
         el('strong', { text: `${entry.sk.c}: ` }),
         entry.sk.d || '',
-        entry.sk.p ? [' (', el('a', { href: `/wip/#${entry.sk.p}`, text: entry.sk.p }), ')'] : '',
+        entry.sk.p ? [' (', el('code', { text: entry.sk.p }), ')'] : '',
       )
       : null;
 

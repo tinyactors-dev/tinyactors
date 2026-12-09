@@ -295,7 +295,7 @@ int main(void) {
     <heading>Memory budgets, allocators and garbage collection</heading>
     <problem>An engine that allocates freely can starve its host, yet preallocating 128 KiB per session does not scale to thousands of idle guests.</problem>
     <passage>tinyscript never calls <code>malloc</code>. Give a session either a fixed caller buffer (<code>workspace.data != NULL</code>, like the 128 KiB quickstart array) or a byte cap backed by <code>engine.allocator</code> (<code>workspace.data == NULL</code>).</passage>
-    <passage>An allocator-backed session opens at 1 KiB, grows in overflow blocks up to <code>workspace.capacity</code> and packs back down when parked or collected. That is how idle sessions hold under 1 KiB while active ones stay strictly bounded.</passage>
+    <passage>An allocator-backed session opens at 1 KiB, grows in overflow blocks up to <code>workspace.capacity</code> and packs back down when parked or collected. That is how idle sessions hold 461 B while active ones stay strictly bounded.</passage>
     <table>
       <head>
         <cell>Buffer mode</cell>

@@ -1,11 +1,10 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
   <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
-  <description>~1 KB zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
+  <description>461 B zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
     <headline>Run untrusted JS and TypeScript in your app</headline>
-    <lede>~1 KB zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
+    <lede>461 B zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
     <actions>
       <action to="playground">Try in Playground</action>
       <action to="docs-install">Install &amp; CLI</action>
@@ -75,7 +74,7 @@ tinyscript app.wasm  # Wasmtime</code>
     <p>Use tinyscript when</p>
     <list>
       <item>
-        <text><strong>100k+ idle sessions</strong> share one process at ~1 KB each or 0 B offloaded between calls.</text>
+        <text><strong>100k+ idle sessions</strong> share one process at 461 B each or 0 B offloaded between calls.</text>
       </item>
       <item>
         <text><strong>Untrusted code</strong> needs zero OS access plus hard fuel limits on loops and ReDoS.</text>
@@ -154,7 +153,7 @@ tinyscript app.wasm  # Wasmtime</code>
   </section>
   <section id="start" layout="closing">
     <heading>Try tinyscript now</heading>
-    <p>Benchmark live in your browser or embed a ~1 KB session in C11.</p>
+    <p>Benchmark live in your browser or embed a 461 B session in C11.</p>
     <actions>
       <action to="docs-install">Install &amp; CLI</action>
       <action to="playground">Open Playground</action>

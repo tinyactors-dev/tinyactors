@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
   <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and work done ahead of time.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
@@ -102,7 +101,7 @@
     <heading>Fast in your process or in WebAssembly</heading>
     <problem>Parsing the same plugin on every request spends most of the request before the plugin runs.</problem>
     <passage>tinyscript compiles your code once through one typed, optimized IR into two backends. TypeScript annotations are hints for that compiler; it doesn't check types and never will, because tsc does that well.</passage>
-    <passage>For embedded execution, Backend A emits compact 8-byte register bytecode directly for a freestanding C11 interpreter. It needs zero JIT, runs everywhere including iOS at ~1 KB per idle session, and beats QuickJS-ng on warm workloads.</passage>
+    <passage>For embedded execution, Backend A emits compact 8-byte register bytecode directly for a freestanding C11 interpreter. It needs zero JIT, runs everywhere including iOS at 461 B per idle session, and beats QuickJS-ng on warm workloads.</passage>
     <passage>For external WebAssembly hosts, <code>tinyscript build --target wasm</code> compiles your TypeScript and merges it with <code>tinyscript-runtime.wasm</code> (or <code>tinyscript-runtime-core.wasm</code>) into one standalone <code>.wasm</code> module. On Node.js and Wasmtime, module-resident loops run 10 to 100 times faster than <code>quickjs-wasi</code>, matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
     <claims>
       <claim>

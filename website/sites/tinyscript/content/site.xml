@@ -154,7 +154,7 @@
       <link to="why">Why tinyscript</link>
       <link to="compatibility">Compatibility</link>
       <link to="glossary">Glossary</link>
-      <link to="wip">WIP</link>
+      
       <group label="Reference">
         <link to="reference">All areas</link>
         <link to="reference-language">Language</link>
@@ -162,7 +162,7 @@
         <link to="reference-expressions">Expressions</link>
         <link to="reference-operators">Operators</link>
         <link to="reference-built-in">Built-in objects</link>
-        <link to="reference-web-platform">Web platform APIs</link>
+        
         <link to="reference-typescript">TypeScript</link>
       </group>
     </group>
@@ -202,7 +202,7 @@
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
     <page src="pages/news.xml"/>
-    <page src="pages/wip.xml"/>
+    
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>
@@ -262,6 +262,11 @@
     <redirects xmlns:s="https://www.tinyactors.dev/ns/site">
       <moved from="/preview/home/" to="/"/>
       <moved from="/preview/home" to="/"/>
+    
+      <s:moved from="/reference/web-platform/" to="/reference/built-in/"/>
+      <s:moved from="/reference/web-platform" to="/reference/built-in/"/>
+      <s:moved from="/wip/" to="/"/>
+      <s:moved from="/wip" to="/"/>
     </redirects>
     <copywriter/>
   </build>

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="glossary" path="/glossary/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="glossary" path="/glossary/">
   <title>Glossary</title>
   <description>The words tinyscript's documentation uses for its compiler, its images and its interpreter, each with what it means.</description>
   <purpose kind="reference" for="embedder script-author" answers="script-author.words"/>
@@ -185,7 +184,7 @@
       </s:term>
       <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="v8">
         <s:name>V8</s:name>
-        <s:text>Google's multi-tier <s:link to="glossary" section="jit">JIT</s:link> JavaScript engine powering Chrome, Node.js, and Deno. V8 leads on peak throughput for trusted code, while tinyscript trades JIT speed for ~1 KB sessions, fuel limits, and zero runtime code generation.</s:text>
+        <s:text>Google's multi-tier <s:link to="glossary" section="jit">JIT</s:link> JavaScript engine powering Chrome, Node.js, and Deno. V8 leads on peak throughput for trusted code, while tinyscript trades JIT speed for 461 B sessions, fuel limits, and zero runtime code generation.</s:text>
       </s:term>
       <s:term xmlns:s="https://www.tinyactors.dev/ns/site" id="wasi">
         <s:name>WASI</s:name>

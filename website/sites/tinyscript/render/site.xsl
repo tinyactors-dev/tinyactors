@@ -29,7 +29,7 @@
   </xsl:function>
   <!-- The standalone host protocol specifications (tinyscript/spec/host-protocol*.xml,
        valid against tinyscript/spec/host-protocol.xsd): /docs/protocol/ is made from them. -->
-  <xsl:param name="protocol" as="xs:string" required="yes"/>
+  
   <xsl:param name="protocol-v2" as="xs:string" required="yes"/>
   <xsl:param name="api" as="xs:string"/>
   <xsl:variable name="api-spec" select="doc($api)/a:api"/>
@@ -37,7 +37,7 @@
   <xsl:variable name="session-memory-doc" select="doc($session-memory)/sm:session-memory"/>
   <xsl:param name="compatibility" as="xs:string" required="yes"/>
   <xsl:variable name="compat" select="doc($compatibility)/c:compatibility"/>
-  <xsl:variable name="proto" select="doc($protocol)/p:host-protocol"/>
+  
   <xsl:variable name="proto-v2" select="doc($protocol-v2)/p:host-protocol"/>
   <!-- A file of tinyscript at the pinned commit. -->
   <xsl:function name="f:spec-href" as="xs:string">
@@ -48,16 +48,14 @@
        the name its page has. An area the specification has and this list
        does not stops the build. -->
   <xsl:variable name="areas" as="map(xs:string, xs:string)" select="map:merge((       map:entry('language', 'Language'),       map:entry('statements', 'Statements and declarations'),       map:entry('expressions', 'Expressions'),       map:entry('operators', 'Operators'),       map:entry('built-in', 'Built-in objects'),       map:entry('web-platform', 'Web platform APIs'),       map:entry('TypeScript', 'TypeScript')), map{'duplicates': 'reject'})"/>
-  <xsl:variable name="area-order" as="xs:string*" select="('language', 'statements', 'expressions', 'operators', 'built-in', 'web-platform', 'TypeScript')"/>
+  <xsl:variable name="area-order" as="xs:string*" select="('language', 'statements', 'expressions', 'operators', 'built-in', 'TypeScript')"/>
   <xsl:variable name="statuses" as="xs:string*" select="('implemented', 'partial', 'planned', 'excluded')"/>
-  <xsl:function name="f:area-id" as="xs:string">
-    <xsl:param name="area" as="xs:string"/>
-    <xsl:sequence select="'reference-' || lower-case($area)"/>
-  </xsl:function>
+  <xsl:function name="f:page-area" as="xs:string"><xsl:param name="area" as="xs:string"/><xsl:sequence select="if ($area = 'web-platform') then 'built-in' else $area"/></xsl:function>
+  <xsl:function name="f:area-id" as="xs:string"><xsl:param name="area" as="xs:string"/><xsl:sequence select="'reference-' || lower-case(f:page-area($area))"/></xsl:function>
   <!-- The reference: an index of the areas, then a page for each, every
        feature with its status, what works and its tests. -->
   <xsl:function name="f:site-pages" as="element(s:page)*">
-    <xsl:for-each select="distinct-values($features/@area)[not(. = $area-order)]">
+    <xsl:for-each select="distinct-values($features/@area)[not(. = ($area-order, 'web-platform'))]">
       <xsl:message terminate="yes">tinyscript: the specification has the feature area "{.}", which render/site.xsl does not list</xsl:message>
     </xsl:for-each>
     <s:page id="reference" path="/reference/">
@@ -66,7 +64,7 @@
       <s:purpose kind="reference" for="script-author embedder" answers="script-author.coverage script-author.look-up embedder.subset"/>
       <s:reference>
         <s:headline>Reference</s:headline>
-        <s:p xmlns:b="https://www.tinyactors.dev/ns/bars">tinyscript passes 100.0% of in-scope strict-mode test262 (<s:link to="compatibility">browse all 52,338 live tests</s:link>). The table below indexes the architectural design notes in <s:code>spec/tinyscript.xml</s:code>, named as MDN names each feature.</s:p>
+        <s:p>tinyscript passes 49,690 of 49,690 in-scope strict test262 tests (0 fail; 99.8% of all 49,767 strict tests with 77 out-of-scope skipped; <s:link to="compatibility">browse all tests</s:link>). The table below indexes the design notes in <s:code>spec/tinyscript.xml</s:code>, named as MDN names each feature.</s:p>
         <s:table>
           <s:caption>Features by area and status, at tinyscript commit <s:link href="{$site/s:spec/@repository}/tree/{$commit}/tinyscript"><s:code>{substring($commit, 1, 8)}</s:code></s:link>.</s:caption>
           <s:head>
@@ -76,15 +74,15 @@
               <s:cell>{f:capitalized(.)}</s:cell>
             </xsl:for-each>
           </s:head>
-          <xsl:for-each select="$area-order[. = $features/@area]">
+          <xsl:for-each select="$area-order[. = ($features/@area ! f:page-area(.))]">
             <xsl:variable name="area" select="."/>
             <s:row>
               <s:cell>
                 <s:link to="{f:area-id($area)}">{$areas($area)}</s:link>
               </s:cell>
-              <s:cell>{count($features[@area = $area])}</s:cell>
+              <s:cell>{count($features[f:page-area(@area) = $area])}</s:cell>
               <xsl:for-each select="$statuses">
-                <s:cell>{count($features[@area = $area][@status = current()])}</s:cell>
+                <s:cell>{count($features[f:page-area(@area) = $area][@status = current()])}</s:cell>
               </xsl:for-each>
             </s:row>
           </xsl:for-each>
@@ -98,16 +96,16 @@
         </s:list>
       </s:reference>
     </s:page>
-    <xsl:for-each select="$area-order[. = $features/@area]">
+    <xsl:for-each select="$area-order[. = ($features/@area ! f:page-area(.))]">
       <xsl:variable name="area" select="."/>
-      <xsl:variable name="in" select="$features[@area = $area]"/>
+      <xsl:variable name="in" select="$features[f:page-area(@area) = $area]"/>
       <s:page id="{f:area-id($area)}" path="/reference/{lower-case($area)}/">
         <s:title>{$areas($area)} · Reference</s:title>
         <s:description>Which {lower-case($areas($area))} tinyscript compiles, and how far each works.</s:description>
         <s:purpose kind="reference" for="script-author embedder" answers="script-author.coverage"/>
         <s:reference>
           <s:headline>{$areas($area)}</s:headline>
-          <s:p xmlns:b="https://www.tinyactors.dev/ns/bars">{count($in)} specification notes in this area. For live ECMAScript pass/fail status, see <s:link to="compatibility">the interactive test262 catalogue</s:link> (100.0% in-scope strict pass). Back to <s:link to="reference">all areas</s:link>.</s:p>
+          <s:p>{count($in)} specification notes in this area. For live ECMAScript pass/fail status, see <s:link to="compatibility">the interactive test262 explorer</s:link> (49,690/49,690 in-scope strict pass, 0 fail). Back to <s:link to="reference">all areas</s:link>.</s:p>
           <s:table>
             <s:caption>At tinyscript commit <s:link href="{$site/s:spec/@repository}/tree/{$commit}/tinyscript"><s:code>{substring($commit, 1, 8)}</s:code></s:link>; each test is a program that runs the feature.</s:caption>
             <s:head>
@@ -121,9 +119,7 @@
               <s:row>
                 <s:cell>
                   <xsl:choose>
-                    <xsl:when test="$area = ('built-in', 'web-platform')">
-                      <s:code>{@name}</s:code>
-                    </xsl:when>
+                    <xsl:when test="$area = 'built-in'"><s:code>{@name}</s:code><xsl:if test="@area = 'web-platform'"> <s:em>web</s:em></xsl:if></xsl:when>
                     <xsl:otherwise>{translate(@name, '_', ' ')}</xsl:otherwise>
                   </xsl:choose>
                 </s:cell>
@@ -232,7 +228,7 @@
           </s:item>
           <s:item>
             <s:term>In tinyscript's spec, absent in Psychoscript ({count($ts-only-globals)})</s:term>
-            <s:text><s:code>{string-join(sort($ts-only-globals/@name ! string(.)), ', ')}</s:code>. See <s:link to="reference-built-in">Built-in objects</s:link> and <s:link to="reference-web-platform">Web platform APIs</s:link> for tinyscript's current status on each.</s:text>
+            <s:text><s:code>{string-join(sort($ts-only-globals/@name ! string(.)), ', ')}</s:code>. See <s:link to="reference-built-in">Built-in objects</s:link> for tinyscript's current status on each.</s:text>
           </s:item>
         </s:list>
       </s:section>
@@ -944,7 +940,7 @@ node protocol/harness.mjs --side=engine \
                   <li class="proof-row">
                     <div class="proof-row__top">
                       <span class="proof-row__label">tinyscript idle session (caller buffer)</span>
-                      <span class="proof-row__verdict">~1 KB</span>
+                      <span class="proof-row__verdict">461 B</span>
                     </div>
                     <div class="proof-bar-line">
                       <span class="proof-bar-track">
@@ -1077,7 +1073,7 @@ node protocol/harness.mjs --side=engine \
                 </span>
                 <a class="zine-rail__link is-active" href="#fuel" data-rail-target="fuel">
                   <span class="zine-rail__num">01</span>
-                  <span class="zine-rail__label">~1 KB &amp; offload</span>
+                  <span class="zine-rail__label">461 B &amp; offload</span>
                 </a>
                 <a class="zine-rail__link" href="#concurrency" data-rail-target="concurrency">
                   <span class="zine-rail__num">02</span>
@@ -1683,7 +1679,7 @@ sreq.workspace = (ta_tinyscript_buffer){
                 <rect x="14" y="138" width="132" height="58" rx="6" class="dd-box dd-box--pine"/>
                 <text x="80" y="158" text-anchor="middle" class="dd-lbl dd-lbl--inv">REGISTER BC</text>
                 <text x="80" y="174" text-anchor="middle" class="dd-sub dd-sub--inv">8-byte C11 · no JIT</text>
-                <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB / idle session</text>
+                <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">461 B / idle session</text>
                 <rect x="174" y="138" width="132" height="58" rx="6" class="dd-box"/>
                 <text x="240" y="158" text-anchor="middle" class="dd-lbl">DIRECT WASM</text>
                 <text x="240" y="174" text-anchor="middle" class="dd-cap">--target wasm</text>
@@ -1727,7 +1723,7 @@ sreq.workspace = (ta_tinyscript_buffer){
                   <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
                   <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
                 </g>
-                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB per session</text>
+                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">461 B per session</text>
                 <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
                 <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
                 <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
@@ -1822,7 +1818,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text></code></pre><div class="doc
   
   
   
-  <xsl:template match="s:section[@id = 'enums' and parent::s:page[@id = 'docs-api']]"><section class="section api-section" id="enums" aria-labelledby="enums-heading"><div class="api-section__head"><h2 id="enums-heading">{normalize-space(s:heading)}</h2><span class="api-section__count">{count($api-spec/a:types/a:enum)} enums</span></div><p class="api-section__lede">{normalize-space(s:p[1])}</p><div class="api-enum-grid"><xsl:for-each select="$api-spec/a:types/a:enum"><article class="api-enum-card{if (@name = 'ta_tinyscript_status') then ' api-enum-card--wide' else ''}" id="type-{@name}"><h3 class="api-enum-card__name"><code>{@name}</code></h3><table class="api-enum-table"><thead><tr><th scope="col">Constant</th><th scope="col">Value</th></tr></thead><tbody><xsl:for-each select="a:constant"><tr><td><code>{@name}</code></td><td><code>{@value}</code></td></tr></xsl:for-each></tbody></table></article></xsl:for-each></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'enums' and parent::s:page[@id = 'docs-api']]"><section class="section api-section" id="enums" aria-labelledby="enums-heading"><div class="api-section__head"><h2 id="enums-heading">{normalize-space(s:heading)}</h2><span class="api-section__count">{count($api-spec/a:types/a:enum)} enums</span></div><p class="api-section__lede">{normalize-space(s:p[1])}</p><div class="api-enum-grid"><xsl:for-each select="$api-spec/a:types/a:enum"><article class="api-enum-card{if (@name = 'ta_tinyscript_status') then ' api-enum-card--wide' else ''}" id="type-{@name}"><h3 class="api-enum-card__name"><code>{@name}</code></h3><table class="api-enum-table"><thead><tr><th scope="col">Constant</th><th scope="col">Value</th></tr></thead><tbody><xsl:for-each select="a:constant"><tr><td><code><xsl:for-each select="tokenize(@name, '_')"><xsl:if test="position() gt 1">_<wbr/></xsl:if><xsl:value-of select="."/></xsl:for-each></code></td><td><code>{@value}</code></td></tr></xsl:for-each></tbody></table></article></xsl:for-each></div></section></xsl:template>
   <xsl:template match="s:section[@id = 'structs' and parent::s:page[@id = 'docs-api']]"><xsl:variable name="key-structs" select="('ta_tinyscript_step', 'ta_tinyscript_call_request', 'ta_tinyscript_engine_request', 'ta_tinyscript_session_request', 'ta_tinyscript_allocator', 'ta_tinyscript_compile_request')"/><section class="section api-section" id="structs" aria-labelledby="structs-heading"><div class="api-section__head"><h2 id="structs-heading">{normalize-space(s:heading)}</h2><span class="api-section__count">{count($api-spec/a:types/a:record)} structs</span></div><p class="api-section__lede">{normalize-space(s:p[1])}</p><div class="api-struct-list"><xsl:for-each select="$api-spec/a:types/a:record"><xsl:variable name="fields" select="string-join(a:field ! ('  ' || @type || (if (ends-with(@type, '*')) then '' else ' ') || @name || ';'), '&#xA;')"/><details class="api-struct" id="type-{@name}"><xsl:if test="@name = $key-structs"><xsl:attribute name="open">open</xsl:attribute></xsl:if><summary class="api-struct__summary"><code>{@kind} {@name}</code><span class="api-struct__count">{count(a:field)} fields</span><xsl:if test="@name = 'ta_tinyscript_allocator'"><a class="api-proto-link" href="/docs/memory/#allocator">memory guide →</a></xsl:if></summary><pre class="api-struct__code" data-language="c"><code class="language-c" data-language="c">{@kind} {@name} {{
 {$fields}
 }};</code></pre></details></xsl:for-each></div></section></xsl:template>
