@@ -104,6 +104,21 @@
     <file name="replacer.js">console.log("ab".replace("a", (c) =&gt; c + 1), "ab".replace(/b/, (c) =&gt; c + 2), "abab".replaceAll("a", () =&gt; "x"));</file>
     <command args="run replacer.js"><stdout>a1b ab2 xbxb</stdout></command>
   </case>
+  <case id="replacer-last-index-guest">
+    <description>A replacer function with a RegExp whose lastIndex converts through guest code (an object's valueOf or Symbol.toPrimitive): without g, RegExpBuiltinExec's ToLength runs it once, in bytecode; under g lastIndex is only written.</description>
+    <file name="replacer-last-index.js">
+const log = [];
+const order = /o(\d)/;
+order.lastIndex = { valueOf() { log.push("valueOf"); return 3; } };
+const tagged = /o(\d)/;
+tagged.lastIndex = { [Symbol.toPrimitive](hint) { log.push(hint); return 0; } };
+const global = /o(\d)/g;
+global.lastIndex = { valueOf() { log.push("never"); return 0; } };
+console.log("o1 o2".replace(order, (m, d) =&gt; "#" + d), "o1 o2".replace(tagged, (m, d) =&gt; "#" + d),
+  "o1 o2".replaceAll(global, (m, d) =&gt; "#" + d), log.join(","));
+    </file>
+    <command args="run replacer-last-index.js"><stdout>#1 o2 #1 o2 #1 #2 valueOf,number</stdout></command>
+  </case>
   <case id="effect-natives">
     <description>console.log and Date.now read as values finish their call with the direct call's effect; map's call logs every argument it passes.</description>
     <file name="effect-natives.js">

@@ -10,7 +10,7 @@ import { families } from './prng.mjs';
 // AggregateError opened up, a thrown non-error shown as its value). The text of an engine's own
 // error is implementation-defined, so only a case's own messages, one word each, are printed.
 const HEAD = `const log = [];
-const desc = (e) => e instanceof SuppressedError ? "S(" + desc(e.error) + "|" + desc(e.suppressed) + ")"
+const desc = (e) => typeof SuppressedError === "function" && e instanceof SuppressedError ? "S(" + desc(e.error) + "|" + desc(e.suppressed) + ")"
   : e instanceof AggregateError ? "A[" + e.errors.map(desc).join(",") + "]"
   : e instanceof Error ? e.name + (/^[\w-]+$/.test(e.message) ? ":" + e.message : "") : "v:" + show(e, 0);`;
 
@@ -364,11 +364,39 @@ export function make(index) {
     };
 }
 
+// An oracle without using declarations (Node.js 22) refuses every disposal case's program. Node.js 22
+// also predates two changes to async-from-sync iterators that Node.js 26 has: throw on a sync
+// iterator with no throw method closes it and rejects with a TypeError (27.1.6.2.3), and a rejected
+// value closes the sync iterator (AsyncFromSyncIteratorContinuation's closeOnRejection).
+//
 // IteratorNext throws a TypeError when a sync iterator's next gives a non-object, and
 // %AsyncFromSyncIteratorPrototype%.next rejects with it (27.1.6.2.1, IfAbruptRejectPromise) without
 // closing the sync iterator; V8 calls its return first, so a delegating async generator's log has
 // one more line.
 export const oracleDefects = [{
+    probe: '(() => { try { new Function("{ using x = null; }"); return false; } catch { return true; } })()',
+    applies: (c) => c.tags.family === 'disposal',
+    why: 'has no using declarations',
+}, {
+    probe: `(async () => {
+  const it = { [Symbol.iterator]() { return this; }, next() { return { value: 1, done: false }; }, return() { return {}; } };
+  const gen = (async function* () { yield* it; })();
+  await gen.next();
+  try { await gen.throw("E"); } catch (e) { return e === "E"; }
+  return false;
+})()`,
+    applies: (c) => c.tags.family === 'delegation' && ['array', 'iter-no-throw'].includes(c.tags.a) && c.tags.b.startsWith('async') && c.tags.c.startsWith('throw'),
+    why: 'passes throw through a sync iterator with no throw method under yield* (ECMA-262 27.1.6.2.3 closes it and rejects with a TypeError)',
+}, {
+    probe: `(async () => {
+  let closed = false;
+  function* source() { try { yield Promise.reject(new Error("x")); } finally { closed = true; } }
+  try { for await (const v of source()) {} } catch {}
+  return !closed;
+})()`,
+    applies: (c) => c.tags.family === 'for-await' && c.tags.a === 'sync-rejecting',
+    why: 'leaves a sync iterator open when its yielded promise rejects under for await (ECMA-262 27.1.6.4 closes it)',
+}, {
     probe: `(async () => {
   let closed = false;
   const it = { [Symbol.iterator]() { return this; }, next() { return 1; }, return() { closed = true; return {}; } };

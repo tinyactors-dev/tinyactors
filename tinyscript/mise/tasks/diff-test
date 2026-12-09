@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Differential tests: generated Proxy, object-mutation, built-in and grammar cases on Tinyscript against Node.js"
+#MISE description="Differential tests: generated Proxy, object-mutation, built-in, grammar, async, class, protocol and TypeScript cases on Tinyscript against Node.js"
 #USAGE long_about """
 #USAGE Runs tools/differential/run.mjs: deterministic cases from four suites, each run on Node.js
 #USAGE (the oracle) and on BUILD/tinyscript, many cases to a process, their outputs compared line
@@ -10,18 +10,25 @@
 #USAGE   mutations  holders x integrity levels x a mutation in the middle of a loop x JS/TS
 #USAGE   builtins   a value of every value family x everyday built-ins (result or error class)
 #USAGE   grammar    seeded strict modules, each as JavaScript and as annotated TypeScript
+#USAGE   async      yield* delegation, for await, using and disposable stacks, Promise combinators,
+#USAGE              try/catch/finally completions
+#USAGE   classes    super() returning other objects, private names through other receivers, key
+#USAGE              order, super property access, parameter defaults, the TDZ and direct eval
+#USAGE   protocols  Map and Set changed while iterated, buffers resized or detached in a coercion,
+#USAGE              the RegExp protocols, Array methods over holes, Proxies and changing elements
+#USAGE   ts         TypeScript specialization broken at run time through 'as any', against its JavaScript
 #USAGE
-#USAGE The default is about 200 cases; --full about 2,400. It exits 1 when a case diverges.
+#USAGE The default is about 400 cases; --full about 6,000. It exits 1 when a case diverges.
 #USAGE
 #USAGE   mise run diff-test
 #USAGE   mise run diff-test --full --json build/diff-test.json
 #USAGE   mise run diff-test --seed 1 --repro proxy:198965
 #USAGE """
 #USAGE flag "--build <dir>" help="the build directory whose tinyscript runs (default build)"
-#USAGE flag "--suite <name>" help="proxy, mutations, builtins, grammar, or all (default)"
+#USAGE flag "--suite <name>" help="proxy, mutations, builtins, grammar, async, classes, protocols, ts, or all (default)"
 #USAGE flag "--seed <n>" help="the seed (default 1)"
-#USAGE flag "--count <n>" help="how many cases (default 200)"
-#USAGE flag "--full" help="about 2,400 cases"
+#USAGE flag "--count <n>" help="how many cases (default 400)"
+#USAGE flag "--full" help="about 6,000 cases"
 #USAGE flag "--wasm-host" help="also run each program built with --target wasm on Node.js's WebAssembly engine"
 #USAGE flag "--jobs <n>" help="processes at once (default: half the CPUs)"
 #USAGE flag "--filter <regex>" help="only cases whose id or tags match"

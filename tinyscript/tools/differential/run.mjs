@@ -3,7 +3,7 @@
 // case whose output differs, with its program and both outputs. Every case is a function of the
 // seed and its index, so a divergence is reproduced by --seed S --repro ID.
 //
-//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|grammar-js|grammar-ts|all] [--seed N]
+//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|grammar-js|grammar-ts|async|classes|protocols|ts|all] [--seed N]
 //        [--count N] [--full] [--build DIR] [--wasm-host] [--jobs N] [--filter REGEX]
 //        [--repro ID] [--batch N] [--json FILE] [--show N]
 
@@ -20,11 +20,15 @@ import * as mutations from './object-mutations.mjs';
 import * as builtins from './builtins-matrix.mjs';
 import * as grammar from './grammar.mjs';
 import * as asyncControl from './async-control.mjs';
+import * as classes from './classes-mop.mjs';
+import * as protocols from './protocols-mutation.mjs';
+import * as tsParity from './ts-parity.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SUITES = { proxy, mutations, builtins, grammar, async: asyncControl };
-// Each suite's share of --count: the smoke pass (~200 cases) and --full (~2,400).
-const SHARE = { proxy: 0.3, mutations: 0.2, builtins: 0.25, grammar: 0.25 };
+const SUITES = { proxy, mutations, builtins, grammar, async: asyncControl, classes, protocols, ts: tsParity };
+// Each suite's share of --count: the smoke pass (~400 cases) and --full (~6,000, every case of
+// async, protocols and ts but a share of the larger products).
+const SHARE = { proxy: 0.15, mutations: 0.1, builtins: 0.12, grammar: 0.13, async: 0.15, classes: 0.2, protocols: 0.1, ts: 0.05 };
 
 const { values: options } = parseArgs({
     options: {
@@ -59,13 +63,13 @@ function select() {
         return [SUITES[suite].make(Number(index), seed)];
     }
     const names = options.suite === 'all' ? Object.keys(SUITES) : options.suite.split(',');
-    const total = Number(options.count ?? (options.full ? 2400 : 200));
+    const total = Number(options.count ?? (options.full ? 6000 : 400));
     const filter = options.filter ? new RegExp(options.filter) : null;
     const cases = [];
     for (const name of names) {
         // grammar-js and grammar-ts are the grammar suite's cases of one language.
         const suite = SUITES[name] ?? (/^grammar-(js|ts)$/.test(name) ? SUITES.grammar : null);
-        if (!suite) throw new Error(`--suite: no suite ${name} (proxy, mutations, builtins, grammar, grammar-js, grammar-ts, all)`);
+        if (!suite) throw new Error(`--suite: no suite ${name} (${Object.keys(SUITES).join(', ')}, grammar-js, grammar-ts, all)`);
         const count = names.length === 1 ? total : Math.round(total * (SHARE[name] ?? SHARE.grammar / 2));
         // The filter sees 'proxy:12 proxy target=array trap=get ...', as the report prints a case.
         const matches = (c) => (!SUITES[name] ? c.suite === name : true) &&

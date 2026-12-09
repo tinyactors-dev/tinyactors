@@ -1503,6 +1503,13 @@ bool ta_regexp_replace_matches(ta_tinyscript_executor *state, ta_binary64 regexp
 {
     matches->started = false;
     if (ta_tag_kind(matches->text.bits) != TA_STRING || !ta_regexp_plain(state, regexp)) return true;
+    /* Without g, RegExpBuiltinExec's ToLength(lastIndex) calls an object's valueOf or an accessor's
+     * getter: guest code, so the matches are found in bytecode. Asked before the flags are read, so
+     * that path reads them once. */
+    ta_key last_key = ta_fixed_key(TA_FIELD_LAST_INDEX);
+    uint64_t last_index = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){regexp, &last_key}, &last_index);
+    if (ta_object_type(ta_tag_kind(last_index)) || ta_tag_kind(last_index) == TA_ACCESSOR) return true;
     uint32_t flags;
     if (!ta_regexp_flags(state, regexp, &flags)) return false;
     if (matches->all && (flags & TA_REGEX_FLAGS_NULLISH))
