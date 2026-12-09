@@ -1274,11 +1274,22 @@ module Tinyscript
       [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_file, protocol_v2_file]
     end
 
-    # Competitor logos (research/logos/), served at /assets/logos/, and
-    # tinyscript/install.sh served at /install.sh.
+    # Competitor logos (research/logos/), served at /assets/logos/,
+    # the design system's rigged presence ant (ant-resting.svg) + high-speed
+    # camera gait model (ant.mjs), and tinyscript/install.sh at /install.sh.
     def extra_assets(assets)
       logos = root.join('research/logos')
       FileUtils.cp_r(logos, assets.join('logos')) if logos.directory?
+      ant_svg = Kit::REPO.join('.agents/skills/tinyactors-design/assets/ant-resting.svg')
+      if ant_svg.file?
+        FileUtils.mkdir_p(assets.join('brand'))
+        FileUtils.cp(ant_svg, assets.join('brand/ant.svg'))
+      end
+      ant_gait = Kit::REPO.join('website/.agents/skills/ant-animation/scripts/ant.mjs')
+      if ant_gait.file?
+        FileUtils.mkdir_p(assets.join('components'))
+        FileUtils.cp(ant_gait, assets.join('components/ant.mjs'))
+      end
       install_script = Kit::REPO.join('tinyscript/install.sh')
       FileUtils.cp(install_script, out.join('install.sh')) if install_script.file?
     end

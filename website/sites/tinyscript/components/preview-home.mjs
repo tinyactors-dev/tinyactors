@@ -1,8 +1,11 @@
 // Interactive choreography for /preview/home/:
-// 1. Original WebGL micro-sandbox lattice shader over the Signal Yellow hero grid (IO-paused)
+// 1. Real rigged SVG presence ants (ant.svg + ant.mjs high-speed camera gait)
+//    encased in amber tiles over the Signal Yellow hero grid, waking & hibernating
 // 2. Global competitor store (quickjs-wasi default, djs, V8 isolates, QuickJS-ng)
 // 3. Four 2x HiDPI truthful interactive exhibits (Memory/Offload, Scheduler+Event Loop, Sandbox, Compiler)
 // 4. Scroll reveals, sticky-rail progress fill, and cursor-tracked card spotlights
+
+import { makeAnt, advance, BODY, CENTER } from './ant.mjs';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -125,270 +128,384 @@ document.addEventListener('click', (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Original Hero WebGL Shader: Amber-Encased Waking Presence Ants
-//    Dormant Tinyscript ants rest inside translucent amber grid cells like
-//    parked sessions, intermittently waking in spasmic wiggling/dancing bursts
-//    (or when woken by the cursor) before parking back into stillness.
+// 1. Hero Canvas: Amber-Encased Rigged Presence Ants (ant.svg + ant.mjs)
+//    Uses the tinyactors.dev rigged SVG ant and real high-speed camera gait
+//    model (Wahl, Pfeffer & Wittlinger 2015). Dormant ants hibernate tucked
+//    inside translucent amber squares like offloaded VM sessions, waking in
+//    lively bursts (or under cursor proximity) with real planted-foot motion
+//    before folding back into amber stillness.
 // ---------------------------------------------------------------------------
+function buildAntRig(svgText) {
+  const svg = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const pivots = {};
+  for (const el of svg.querySelectorAll('[data-pivot]')) {
+    pivots[el.id] = el.getAttribute('data-pivot').split(' ').map(Number);
+  }
+  const JOINTS = new Set([
+    'head', 'gaster', 'petiole',
+    'antenna-left', 'antenna-right',
+    'mandible-left', 'mandible-right',
+    'leg-front-left', 'leg-front-right',
+    'leg-middle-left', 'leg-middle-right',
+    'leg-hind-left', 'leg-hind-right',
+  ]);
+  const parts = [];
+  for (const path of svg.querySelectorAll('#ant path')) {
+    const chain = [];
+    for (let el = path; el && el.id !== 'ant'; el = el.parentElement) {
+      if (JOINTS.has(el.id)) chain.unshift(el.id);
+    }
+    parts.push({
+      path: new Path2D(path.getAttribute('d')),
+      fill: path.getAttribute('fill'),
+      chain,
+    });
+  }
+  return { parts, pivots };
+}
+
+function hashCell(col, row) {
+  const s = Math.sin(col * 127.1 + row * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
 function initHeroShader() {
   const canvas = document.querySelector('#preview-hero-shader');
   if (!canvas) return;
   const hero = canvas.closest('.zine-hero');
-  const gl = canvas.getContext('webgl', { alpha: true, antialias: true, powerPreference: 'low-power' });
-  if (!gl) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
 
-  const vsSrc = 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }';
-  const fsSrc = `
-    precision mediump float;
-    uniform vec2 u_res;
-    uniform float u_time;
-    uniform vec2 u_mouse;
-    uniform float u_dpr;
+  const CELL = 80; // aligned to 2x2 cells of the hero's 40px drafting grid
+  const ANT_LENGTH = 46; // px body length (mandibles to gaster tip) inside 80px amber tile
+  const ANT_SCALE = ANT_LENGTH / BODY;
+  const INK = '#302B28';
+  const PINE = '#255E45';
 
-    float hash21(vec2 p) {
-      p = fract(p * vec2(127.1, 311.7));
-      p += dot(p, p + 34.23);
-      return fract(p.x * p.y);
-    }
-
-    mat2 rot2(float a) {
-      float c = cos(a);
-      float s = sin(a);
-      return mat2(c, -s, s, c);
-    }
-
-    float sdSegment(vec2 p, vec2 a, vec2 b) {
-      vec2 pa = p - a;
-      vec2 ba = b - a;
-      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
-      return length(pa - ba * h);
-    }
-
-    float sdEllipseApprox(vec2 p, vec2 r) {
-      return (length(p / r) - 1.0) * min(r.x, r.y);
-    }
-
-    float smin(float a, float b, float k) {
-      float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-      return mix(b, a, h) - k * h * (1.0 - h);
-    }
-
-    // Articulated Tinyscript ant SDF in local cell space [-0.5, 0.5]
-    // Returns vec2(bodyAndLegsDist, antennaDist)
-    vec2 sdAnt(vec2 p, float t, float seed, float awake) {
-      // Spasmic wiggling/dancing body jitter + scuttle when awake
-      float sp1 = sin(t * 29.0 + seed * 83.0);
-      float sp2 = sin(t * 47.0 + seed * 41.0);
-      float sp3 = cos(t * 21.0 + seed * 67.0);
-      float wiggle = awake * (sp1 * 0.34 + sp2 * 0.18);
-      vec2 scuttle = awake * vec2(sp3 * 0.052, sp1 * 0.042);
-
-      // Resting angle unique to each amber cell + live spasmic twist
-      float angle = (seed - 0.5) * 6.2831 + wiggle;
-      vec2 q = rot2(angle) * (p - scuttle);
-
-      // Slight abdomen wag when dancing
-      float tailWag = awake * sin(t * 38.0 + seed * 29.0) * 0.24;
-      vec2 qTail = rot2(tailWag) * (q - vec2(0.0, -0.04)) + vec2(0.0, -0.04);
-
-      // 3-segment ant body: head (+y), thorax (center), gaster/abdomen (-y)
-      float dHead = sdEllipseApprox(q - vec2(0.0, 0.145), vec2(0.056, 0.064));
-      float dThorax = sdEllipseApprox(q - vec2(0.0, 0.015), vec2(0.040, 0.068));
-      float dGaster = sdEllipseApprox(qTail - vec2(0.0, -0.155), vec2(0.068, 0.095));
-      float dBody = smin(smin(dHead, dThorax, 0.018), dGaster, 0.022);
-
-      // Mirror x for 3 pairs of articulated legs, keeping left/right out of phase
-      float side = q.x < 0.0 ? -1.0 : 1.0;
-      vec2 m = vec2(abs(q.x), q.y);
-      float phaseOff = side * 1.9 + seed * 37.0;
-
-      // Front leg pair (reaches forward & out)
-      float tw1 = awake * (sin(t * 33.0 + phaseOff) * 0.09 + sin(t * 57.0 + phaseOff) * 0.04);
-      vec2 fHip = vec2(0.028, 0.055);
-      vec2 fKnee = vec2(0.125, 0.125 + tw1 * 0.7);
-      vec2 fFoot = vec2(0.195 + tw1 * 0.55, 0.215 + tw1);
-      float dL1 = min(sdSegment(m, fHip, fKnee), sdSegment(m, fKnee, fFoot)) - 0.0125;
-
-      // Middle leg pair (splayed sideways)
-      float tw2 = awake * (sin(t * 39.0 + phaseOff + 2.1) * 0.095 + cos(t * 63.0 + phaseOff) * 0.04);
-      vec2 mHip = vec2(0.030, 0.010);
-      vec2 mKnee = vec2(0.140, 0.018 + tw2 * 0.6);
-      vec2 mFoot = vec2(0.235 + tw2 * 0.4, -0.025 + tw2);
-      float dL2 = min(sdSegment(m, mHip, mKnee), sdSegment(m, mKnee, mFoot)) - 0.0125;
-
-      // Rear leg pair (sweeps back past abdomen)
-      float tw3 = awake * (sin(t * 31.0 + phaseOff + 4.2) * 0.10 + sin(t * 51.0 + phaseOff) * 0.04);
-      vec2 rHip = vec2(0.028, -0.035);
-      vec2 rKnee = vec2(0.130, -0.105 + tw3 * 0.6);
-      vec2 rFoot = vec2(0.185 + tw3 * 0.45, -0.235 + tw3);
-      float dL3 = min(sdSegment(m, rHip, rKnee), sdSegment(m, rKnee, rFoot)) - 0.0125;
-
-      float dLegs = min(dL1, min(dL2, dL3));
-
-      // Bent antennae (flicking spasmically when awake, pine-tinted like logo-mark)
-      float atw = awake * (sin(t * 43.0 + phaseOff + 0.8) * 0.075 + cos(t * 67.0 + seed * 19.0) * 0.03);
-      vec2 aRoot = vec2(0.026, 0.195);
-      vec2 aBend = vec2(0.078 + atw * 0.4, 0.260 + atw * 0.5);
-      vec2 aTip  = vec2(0.145 + atw * 0.7, 0.285 - atw * 0.6);
-      float dAnt = min(sdSegment(m, aRoot, aBend), sdSegment(m, aBend, aTip)) - 0.011;
-
-      return vec2(min(dBody, dLegs), dAnt);
-    }
-
-    void main() {
-      vec2 uv = gl_FragCoord.xy / u_res;
-      float aspect = u_res.x / max(u_res.y, 1.0);
-
-      // Align amber tiles cleanly to 2x2 (80 CSS px) blocks of the hero 40px drafting grid
-      float cellPx = 80.0 * max(1.0, u_dpr);
-      vec2 gridCoord = gl_FragCoord.xy / cellPx;
-      vec2 cellID = floor(gridCoord);
-      vec2 cellUV = fract(gridCoord);
-      vec2 localP = cellUV - 0.5;
-
-      float seed = hash21(cellID);
-      float seed2 = hash21(cellID + vec2(17.3, 43.1));
-
-      // ~44% of amber squares hold an ant (keeps hero breathable and editorial)
-      float hasAnt = step(0.56, seed);
-
-      // Wake/park cycle: dormant in amber most of the time, waking in 1.7s spasmic bursts
-      float period = 7.5 + seed2 * 6.5;
-      float phase = mod(u_time + seed * 29.0, period);
-      float burst = smoothstep(0.0, 0.18, phase) * (1.0 - smoothstep(1.35, 1.85, phase));
-
-      // Moving the cursor near any cell also wakes its encased ant
-      vec2 cellCenterUV = (cellID + 0.5) * cellPx / u_res;
-      vec2 mDelta = (cellCenterUV - u_mouse) * vec2(aspect, 1.0);
-      float mDist = length(mDelta);
-      float mWake = smoothstep(0.24, 0.04, mDist);
-
-      float awake = clamp(max(burst, mWake), 0.0, 1.0);
-
-      // Subtle translucent amber resin facet per occupied square
-      vec2 edgeD = abs(localP);
-      float tilePad = smoothstep(0.47, 0.41, max(edgeD.x, edgeD.y));
-      float tileRim = smoothstep(0.41, 0.455, max(edgeD.x, edgeD.y)) * smoothstep(0.485, 0.46, max(edgeD.x, edgeD.y));
-      float resinSheen = smoothstep(0.32, -0.35, localP.x + localP.y) * tilePad;
-
-      // Orthogonal message pulse waking cells along the grid
-      float rowHash = hash21(vec2(cellID.y, 11.3));
-      float bus = step(0.66, rowHash) * exp(-abs(fract((gridCoord.x - u_time * (0.9 + rowHash * 1.1)) * 0.11 + rowHash) - 0.5) * 24.0);
-
-      // Compute crisp AA ant silhouette inside occupied cells
-      float aa = 1.6 / cellPx;
-      float bodyMask = 0.0;
-      float antMask = 0.0;
-      if (hasAnt > 0.5) {
-        vec2 d = sdAnt(localP, u_time, seed, awake);
-        bodyMask = 1.0 - smoothstep(-aa, aa, d.x);
-        antMask = (1.0 - smoothstep(-aa, aa, d.y)) * (1.0 - bodyMask * 0.7);
-      }
-
-      // Brand palette: umber body (#302A26), pine antennae/wake glow (#194d3d), warm amber facet
-      vec3 cUmber = vec3(0.188, 0.165, 0.149);
-      vec3 cPine  = vec3(0.098, 0.302, 0.239);
-      vec3 cAmber = vec3(0.760, 0.545, 0.060);
-      vec3 cGloss = vec3(1.000, 0.980, 0.800);
-
-      // Compose amber resin tile + encased ant
-      vec3 col = mix(cAmber, cPine, awake * 0.55);
-      float tileAlpha = hasAnt * (
-        tilePad * (0.045 + awake * 0.085) +
-        tileRim * (0.08 + awake * 0.22)
-      ) + bus * tilePad * 0.065;
-
-      // Warm diagonal glass reflection over occupied amber cells
-      col = mix(col, cGloss, resinSheen * hasAnt * (0.36 - awake * 0.16));
-
-      // Layer the ant silhouette on top: faint amber-encased fossil when dormant, sharp & vibrant when awake!
-      float antOpacity = mix(0.155, 0.44, awake);
-      float figureMask = max(bodyMask, antMask);
-      vec3 figureCol = mix(cUmber, cPine, antMask * (0.45 + awake * 0.55));
-      // Subtle warm amber tint over dormant ants so they read as encased inside resin
-      figureCol = mix(figureCol, cAmber * 0.58, (1.0 - awake) * 0.35);
-
-      float finalAlpha = max(tileAlpha, figureMask * antOpacity);
-      vec3 finalCol = mix(col, figureCol, clamp(figureMask * 1.15, 0.0, 1.0));
-
-      // Keep far-left headline contrast super sharp while letting ants shine across the hero
-      float headlineGuard = mix(0.55, 1.0, smoothstep(0.04, 0.48, uv.x));
-      float edgeFade = smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.90, uv.y);
-
-      gl_FragColor = vec4(finalCol, finalAlpha * headlineGuard * edgeFade);
-    }
-  `;
-
-  const compile = (type, src) => {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, src);
-    gl.compileShader(shader);
-    return shader;
-  };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
-  gl.useProgram(prog);
-
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(prog, 'p');
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-
-  const uRes = gl.getUniformLocation(prog, 'u_res');
-  const uTime = gl.getUniformLocation(prog, 'u_time');
-  const uMouse = gl.getUniformLocation(prog, 'u_mouse');
-  const uPixelRatio = gl.getUniformLocation(prog, 'u_dpr');
-
-  let mx = 0.68;
-  let my = 0.56;
-  let dpr = Math.min(devicePixelRatio || 1, 2);
+  let rig = null;
+  let cells = [];
+  let textGuard = null;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let mx = -9999;
+  let my = -9999;
   let visible = true;
   let raf = 0;
+  let last = 0;
+
+  const measureTextGuard = () => {
+    const lead = hero?.querySelector('.zine-hero__lede');
+    const title = hero?.querySelector('h1');
+    if (!title) { textGuard = null; return; }
+    const cr = canvas.getBoundingClientRect();
+    const tr = title.getBoundingClientRect();
+    const lr = lead ? lead.getBoundingClientRect() : tr;
+    textGuard = {
+      left: Math.min(tr.left, lr.left) - cr.left - 18,
+      top: Math.min(tr.top, lr.top) - cr.top - 14,
+      right: Math.max(tr.right, lr.right) - cr.left + 18,
+      bottom: Math.max(tr.bottom, lr.bottom) - cr.top + 14,
+    };
+  };
+
+  const buildCells = () => {
+    const cols = Math.ceil(width / CELL) + 1;
+    const rows = Math.ceil(height / CELL) + 1;
+    const next = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const seed = hashCell(col, row);
+        const seed2 = hashCell(col + 17, row + 43);
+        const seed3 = hashCell(col + 71, row + 13);
+        // ~45% of amber squares hold an ant so the hero stays editorial and breathable
+        if (seed < 0.55) continue;
+        const cx = col * CELL + CELL * 0.5;
+        const cy = row * CELL + CELL * 0.5;
+        const heading = seed2 * 360;
+        const period = 7.5 + seed2 * 6.5;
+        const phaseOffset = seed3 * period;
+        const body = makeAnt({
+          x: cx,
+          y: cy,
+          heading,
+          scale: ANT_SCALE,
+          seed: col * 31 + row * 17 + 1,
+          tuck: 1,
+          alpha: 0.44,
+          target: { v: 0, w: 0, tuck: 1, greet: 0, idle: 0, eat: 0, alpha: 0.44 },
+        });
+        advance(body, 0);
+        // Pre-wake a couple of right-side specimens so initial render shows both
+        // hibernating amber ants and live moving ants right away
+        const startAwake = cx > width * 0.52 && seed > 0.87;
+        if (startAwake) {
+          body.tuck = 0;
+          body.alpha = 1;
+          body.target.tuck = 0;
+          body.target.alpha = 1;
+          body.target.w = seed2 > 0.5 ? 165 : -165;
+          body.target.greet = 0.85;
+          body.target.idle = 1;
+          for (let step = 0; step < 18; step++) advance(body, 1 / 30);
+        }
+        next.push({
+          col,
+          row,
+          cx,
+          cy,
+          seed,
+          seed2,
+          period,
+          phaseOffset: startAwake ? 0.5 : phaseOffset,
+          burstDur: 2.3 + seed3 * 1.1,
+          flipDir: seed2 > 0.5 ? 1 : -1,
+          nextFlip: 0.35 + seed3 * 0.4,
+          awakeFrac: startAwake ? 1 : 0,
+          body,
+        });
+      }
+    }
+    cells = next;
+  };
 
   const resize = () => {
-    dpr = Math.min(devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    gl.viewport(0, 0, w, h);
+    const box = canvas.getBoundingClientRect();
+    const nextDpr = Math.min(2, devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(box.width * nextDpr));
+    const h = Math.max(1, Math.round(box.height * nextDpr));
+    if (w === canvas.width && h === canvas.height && nextDpr === dpr) return;
+    dpr = nextDpr;
+    width = Math.max(1, box.width);
+    height = Math.max(1, box.height);
+    canvas.width = w;
+    canvas.height = h;
+    measureTextGuard();
+    buildCells();
+    if (rig) drawFrame(performance.now(), 0);
   };
-  resize();
-  addEventListener('resize', resize, { passive: true });
+
+  const applyJoint = (joint) => {
+    if (!joint) return;
+    const [x, y] = joint.at;
+    ctx.translate(x, y);
+    ctx.rotate((joint.angle * Math.PI) / 180);
+    if (joint.scale !== 1) ctx.scale(joint.scale, joint.scale);
+    ctx.translate(-x, -y);
+  };
+
+  const resolveJoints = (pose) => {
+    const fold = -38 * pose.tuck;
+    const m = 9 * pose.mandible;
+    const j = {
+      head: { at: rig.pivots.head, angle: pose.headYaw, scale: 1 - 0.03 * pose.tuck - (pose.headDip ?? 0) },
+      gaster: { at: rig.pivots.gaster, angle: pose.gasterYaw, scale: 1 },
+      petiole: { at: rig.pivots.petiole, angle: pose.petioleYaw, scale: 1 },
+      'antenna-left': { at: rig.pivots['antenna-left'], angle: pose.antL + fold, scale: 1 },
+      'antenna-right': { at: rig.pivots['antenna-right'], angle: -(pose.antR + fold), scale: 1 },
+      'mandible-left': { at: rig.pivots['mandible-left'], angle: -m, scale: 1 },
+      'mandible-right': { at: rig.pivots['mandible-right'], angle: m, scale: 1 },
+    };
+    for (const [id, leg] of Object.entries(pose.legs)) {
+      j[id] = { at: rig.pivots[id], angle: leg.angle, scale: leg.scale };
+    }
+    return j;
+  };
+
+  const stepCell = (cell, t, dt) => {
+    const a = cell.body;
+    const phase = (t + cell.phaseOffset) % cell.period;
+    const timerAwake = phase < cell.burstDur;
+    const pointerDist = Math.hypot(cell.cx - mx, cell.cy - my);
+    const pointerAwake = pointerDist < 125;
+    const awake = timerAwake || pointerAwake;
+
+    cell.awakeFrac += ((awake ? 1 : 0) - cell.awakeFrac) * Math.min(1, dt * 4.5);
+
+    if (awake) {
+      a.target.tuck = 0;
+      a.target.alpha = 1;
+      a.target.greet = 0.9;
+      a.target.idle = 1.0;
+
+      // Spasmic alternating turn-in-place & micro-scuttle inside the 80px amber square,
+      // solved entirely through ant.mjs's real planted-foot alternating tripod gait.
+      cell.nextFlip -= dt;
+      if (cell.nextFlip <= 0) {
+        cell.flipDir *= -1;
+        cell.nextFlip = 0.32 + ((Math.sin(t * 7.3 + cell.seed * 41) + 1) * 0.5) * 0.48;
+      }
+
+      const offX = a.x - cell.cx;
+      const offY = a.y - cell.cy;
+      const offDist = Math.hypot(offX, offY);
+      if (offDist > 11) {
+        // Steer naturally back toward the square center when reaching the amber wall
+        const toCenter = (Math.atan2(-offX, offY) * 180) / Math.PI;
+        const err = ((toCenter - a.heading + 540) % 360) - 180;
+        a.target.w = Math.max(-210, Math.min(210, err * 4.2));
+        a.target.v = Math.abs(err) < 50 ? 28 : 4;
+      } else {
+        const twitch = Math.sin(t * 9.5 + cell.seed * 53);
+        a.target.w = cell.flipDir * (145 + Math.abs(twitch) * 85);
+        a.target.v = twitch > 0.25 ? 24 : 0;
+      }
+    } else {
+      // Hibernate back into amber stillness: fold legs & antennae along body
+      a.target.v = 0;
+      a.target.w = 0;
+      a.target.greet = 0;
+      a.target.idle = 0;
+      a.target.tuck = 1;
+      a.target.alpha = 0.44;
+      // Gently recenter when fully tucked so cells never drift across cycles
+      if (a.tuck > 0.85) {
+        a.x += (cell.cx - a.x) * Math.min(1, dt * 2.5);
+        a.y += (cell.cy - a.y) * Math.min(1, dt * 2.5);
+      }
+    }
+
+    if (dt > 0) advance(a, dt);
+  };
+
+  const drawFrame = (now, dt) => {
+    const t = now * 0.001;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    // Subtle orthogonal host bus pulses gliding along the 80px grid rows
+    const rows = Math.ceil(height / CELL);
+    for (let r = 0; r < rows; r++) {
+      const rh = hashCell(r, 11);
+      if (rh < 0.64) continue;
+      const pulseX = (((t * (72 + rh * 90) + rh * 600) % (width + 240)) - 120);
+      const grad = ctx.createLinearGradient(pulseX - 70, 0, pulseX + 70, 0);
+      grad.addColorStop(0, 'rgba(25, 77, 61, 0)');
+      grad.addColorStop(0.5, 'rgba(25, 77, 61, 0.085)');
+      grad.addColorStop(1, 'rgba(25, 77, 61, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(pulseX - 70, r * CELL + 4, 140, CELL - 8);
+    }
+
+    for (const cell of cells) {
+      if (!REDUCED) stepCell(cell, t, dt);
+
+      const a = cell.body;
+      const aw = cell.awakeFrac;
+      // Softly hush cells overlapping the actual H1 + subtitle rect on every viewport
+      // so typography always has effortless AAA contrast while surrounding amber tiles shine.
+      let headlineGuard = 1;
+      if (textGuard) {
+        const dx = Math.max(textGuard.left - cell.cx, 0, cell.cx - textGuard.right);
+        const dy = Math.max(textGuard.top - cell.cy, 0, cell.cy - textGuard.bottom);
+        const dText = Math.hypot(dx, dy);
+        headlineGuard = 0.14 + 0.86 * Math.min(1, dText / 52);
+      }
+      const v = cell.cy / Math.max(height, 1);
+      const edgeFade = Math.min(1, v / 0.08) * Math.min(1, (1 - v) / 0.10);
+      const cellMask = headlineGuard * edgeFade;
+      if (cellMask <= 0.02) continue;
+
+      const x0 = cell.col * CELL + 4;
+      const y0 = cell.row * CELL + 4;
+      const sz = CELL - 8;
+
+      // 1. Translucent amber resin tile backing
+      ctx.save();
+      ctx.globalAlpha = cellMask;
+      ctx.beginPath();
+      ctx.roundRect(x0, y0, sz, sz, 5);
+      ctx.fillStyle = aw > 0.15
+        ? `rgba(25, 77, 61, ${0.055 + aw * 0.065})`
+        : 'rgba(182, 124, 12, 0.075)';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = aw > 0.15
+        ? `rgba(25, 77, 61, ${0.14 + aw * 0.28})`
+        : 'rgba(150, 96, 8, 0.16)';
+      ctx.stroke();
+
+      // Clip interior so an active ant always stays framed inside its amber cell
+      ctx.clip();
+
+      // 2. Real rigged SVG presence ant posed by ant.mjs
+      ctx.save();
+      ctx.globalAlpha = cellMask * (0.28 + a.alpha * 0.52);
+      ctx.translate(a.x, a.y);
+      ctx.rotate(((a.heading + a.sway) * Math.PI) / 180);
+      ctx.scale(a.scale, a.scale);
+      ctx.translate(-CENTER[0], -CENTER[1]);
+      const posed = resolveJoints(a.pose);
+      for (const part of rig.parts) {
+        ctx.save();
+        for (const joint of part.chain) applyJoint(posed[joint]);
+        ctx.fillStyle = part.fill === INK ? INK : part.fill === PINE ? PINE : part.fill;
+        ctx.fill(part.path);
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 3. Subtle diagonal amber glass sheen over the cell (stronger when encased/dormant)
+      const gloss = ctx.createLinearGradient(x0, y0, x0 + sz, y0 + sz);
+      gloss.addColorStop(0, `rgba(255, 250, 210, ${(0.22 - aw * 0.12) * cellMask})`);
+      gloss.addColorStop(0.45, 'rgba(255, 240, 175, 0)');
+      gloss.addColorStop(1, `rgba(176, 118, 10, ${(0.09 - aw * 0.05) * cellMask})`);
+      ctx.fillStyle = gloss;
+      ctx.fillRect(x0, y0, sz, sz);
+      ctx.restore();
+    }
+  };
+
+  const frame = (now) => {
+    raf = 0;
+    if (!visible || document.hidden || !rig) return;
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+    last = now;
+    drawFrame(now, dt);
+    if (!REDUCED) raf = requestAnimationFrame(frame);
+  };
+
+  const kick = () => {
+    if (!raf && visible && !document.hidden && rig) {
+      last = 0;
+      raf = requestAnimationFrame(frame);
+    }
+  };
 
   hero?.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect();
-    mx = (e.clientX - r.left) / Math.max(r.width, 1);
-    my = 1 - (e.clientY - r.top) / Math.max(r.height, 1);
+    mx = e.clientX - r.left;
+    my = e.clientY - r.top;
   }, { passive: true });
 
-  const render = (now) => {
-    raf = 0;
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(uRes, canvas.width, canvas.height);
-    gl.uniform1f(uTime, REDUCED ? 2.4 : now * 0.001);
-    gl.uniform2f(uMouse, mx, my);
-    gl.uniform1f(uPixelRatio, dpr);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (!REDUCED && visible) raf = requestAnimationFrame(render);
-  };
+  hero?.addEventListener('pointerleave', () => {
+    mx = -9999;
+    my = -9999;
+  }, { passive: true });
+
+  addEventListener('resize', resize, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) kick();
+  });
 
   if ('IntersectionObserver' in window && hero) {
     const io = new IntersectionObserver((entries) => {
       visible = entries.some((e) => e.isIntersecting);
-      if (visible && !raf && !REDUCED) raf = requestAnimationFrame(render);
+      if (visible) kick();
     }, { threshold: 0.01 });
     io.observe(hero);
   }
-  raf = requestAnimationFrame(render);
+
+  fetch('/assets/brand/ant.svg')
+    .then((r) => (r.ok ? r.text() : ''))
+    .then((svgText) => {
+      if (!svgText) return;
+      rig = buildAntRig(svgText);
+      resize();
+      if (REDUCED) drawFrame(performance.now(), 0);
+      else kick();
+    })
+    .catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
