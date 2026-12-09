@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><!--
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -6,7 +7,8 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
---><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
+-->
+<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" version="4.0" exclude-result-prefixes="xs s f r ps p c" expand-text="yes">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -612,7 +614,9 @@ node protocol/harness.mjs --side=engine \
         <xsl:for-each select="$proto-v2/p:overview/p:p">
           <s:p>{normalize-space(.)}</s:p>
         </xsl:for-each>
-        <xsl:if test="$proto-v2/p:frames/p:versioning"><s:p>{normalize-space($proto-v2/p:frames/p:versioning)}</s:p></xsl:if>
+        <xsl:if test="$proto-v2/p:frames/p:versioning">
+          <s:p>{normalize-space($proto-v2/p:frames/p:versioning)}</s:p>
+        </xsl:if>
         <s:table>
           <s:caption>Target positional CBOR frames in tinyscript/spec/host-protocol-v2.xml (slot 0 is a pure frame-kind tag 0..4; reversioned to v1 on landing packet p2-host-protocol).</s:caption>
           <s:head>
@@ -1359,8 +1363,16 @@ node protocol/harness.mjs --side=engine \
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-  <xsl:template match="s:playground"><ta-playground xmlns:b="https://www.tinyactors.dev/ns/bars" class="playground{if (parent::s:hero) then ' hero__scene' else ''}" src="{f:url(@src)}?v={$version}"><p class="playground__description"><xsl:apply-templates select="s:description/node()"/></p></ta-playground></xsl:template><xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:page[@id = 'preview-home']" mode="head-after-styles">
+  <xsl:template match="s:playground">
+    <ta-playground xmlns:b="https://www.tinyactors.dev/ns/bars" class="playground{if (parent::s:hero) then ' hero__scene' else ''}" src="{f:url(@src)}?v={$version}">
+      <p class="playground__description">
+        <xsl:apply-templates select="s:description/node()"/>
+      </p>
+    </ta-playground>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:page[@id = 'preview-home']" mode="head-after-styles">
     <script type="module" src="/assets/components/tabs.mjs?v={$version}"/>
+    <script type="module" src="/assets/components/preview-home.mjs?v={$version}"/>
   </xsl:template>
   <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:hero[parent::s:page[@id = 'preview-home']]" exclude-result-prefixes="b">
     <xsl:variable name="real-data" select="doc(resolve-uri('../data/real-libraries.xml', base-uri($site)))/b:comparison"/>
@@ -1370,6 +1382,7 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="sha" select="replace(normalize-space(string($real-data/b:about)), '.*tinyscript ([0-9a-f]{7,12}).*', '$1')"/>
     <xsl:variable name="headline-text" select="normalize-space(string(s:headline))"/>
     <section class="hero hero--split zine-hero" aria-labelledby="title">
+      <canvas id="preview-hero-shader" class="zine-hero__shader" aria-hidden="true"/>
       <div class="wrap zine-hero__wrap">
         <div class="zine-hero__grid">
           <div class="zine-hero__copy">
@@ -1667,7 +1680,238 @@ node protocol/harness.mjs --side=engine \
       </div>
     </xsl:if>
   </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[parent::s:page[@id = 'preview-home']]" exclude-result-prefixes="b"><xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/><xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/><xsl:choose><xsl:when test="@id = 'wasm-aot'"><xsl:variable name="cards" select="../s:section[@id = ('wasm-aot', 'effects', 'fuel', 'typescript')]"/><section id="guarantees" class="section zine-band zine-band--vellum zine-guarantees" aria-labelledby="guarantees-heading"><div class="wrap"><header class="zine-guarantees__head"><h2 id="guarantees-heading">Four guarantees, one engine</h2><p class="zine-guarantees__sub">One C11 core powers embedded sandboxes and standalone WebAssembly modules alike.</p></header><div class="zine-guarantees__layout"><nav class="zine-rail" aria-label="Four guarantees"><a class="zine-rail__link is-active" href="#wasm-aot" data-rail-target="wasm-aot"><span class="zine-rail__num">01</span><span class="zine-rail__label">Native &amp; WASM</span></a><a class="zine-rail__link" href="#effects" data-rail-target="effects"><span class="zine-rail__num">02</span><span class="zine-rail__label">Zero ambient I/O</span></a><a class="zine-rail__link" href="#fuel" data-rail-target="fuel"><span class="zine-rail__num">03</span><span class="zine-rail__label">Fuel &amp; ~1 KB sessions</span></a><a class="zine-rail__link" href="#typescript" data-rail-target="typescript"><span class="zine-rail__num">04</span><span class="zine-rail__label">TypeScript hints</span></a></nav><div class="zine-cards"><xsl:for-each select="$cards"><article id="{@id}" class="zine-card" aria-labelledby="{@id}-heading"><div class="zine-card__left"><h3 id="{@id}-heading" class="zine-card__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h3><div class="zine-card__prose"><xsl:apply-templates select="s:p"/></div><xsl:if test="exists(s:code)"><div class="zine-card__code"><xsl:apply-templates select="s:code"/></div></xsl:if><xsl:for-each select="s:actions/s:action[1]"><a class="zine-card__link" href="{f:href(., '')}"><xsl:apply-templates select="." mode="text"/><span aria-hidden="true"> →</span></a></xsl:for-each></div><div class="zine-card__right"><xsl:apply-templates select="s:table | s:exchange | s:comparison | s:progress"/></div></article></xsl:for-each></div></div></div></section></xsl:when><xsl:when test="@id = ('effects', 'fuel', 'typescript')"/><xsl:when test="@id = 'start'"><section id="{@id}" class="section zine-band zine-band--yellow zine-closing-band" aria-labelledby="{@id}-heading"><div class="wrap zine-closing-band__inner"><div class="zine-closing-band__copy"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><xsl:apply-templates select="s:p"/></div><div class="zine-closing-band__right"><div class="zine-closing-band__actions"><xsl:apply-templates select="s:actions"/></div></div></div></section></xsl:when><xsl:when test="exists(s:playground)"><section id="{@id}" class="section home-section home-section--chess zine-band zine-band--pine" aria-labelledby="{@id}-heading"><div class="wrap"><div class="home-band__head"><header class="section__head"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2></header><div class="home-band__intro"><xsl:apply-templates select="s:p, s:actions"/></div></div><div class="section__body"><xsl:apply-templates select="s:playground"/></div></div></section></xsl:when><xsl:when test="count(s:progress) gt 1"><section id="{@id}" class="section home-section home-section--conformance zine-band zine-band--ink" data-bars-static-numbers="true" data-bars-fast="true" aria-labelledby="{@id}-heading"><div class="wrap"><div class="zine-conf-head"><div class="zine-conf-head__stat"><div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.0')"/>%</div><p class="zine-conf-sub"><xsl:value-of select="format-number(xs:integer($t262-in-scope/@done), '#,##0')"/> / <xsl:value-of select="format-number(xs:integer($t262-in-scope/@of), '#,##0')"/> in-scope strict test262 · zero feature skips</p></div><div class="zine-conf-head__copy"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><xsl:apply-templates select="s:p"/><xsl:apply-templates select="s:actions"/></div></div><div class="conformance-grid"><xsl:for-each select="s:progress"><div class="conformance-card{if (position() = 1) then ' conformance-card--lead' else ' conformance-card--peer'}"><div class="conformance-card__head"><span class="conformance-card__name"><xsl:value-of select="if (contains(@src, 'quickjs-wasi')) then 'quickjs-wasi' else if (contains(@src, 'djs')) then 'djs' else 'tinyscript'"/></span><span class="conformance-card__meta"><xsl:value-of select="if (contains(@src, 'quickjs-wasi')) then 'QuickJS-ng v0.18.0' else if (contains(@src, 'djs')) then 'Rust / WASM 0.3.1' else 'C11 / WASM'"/></span></div><xsl:apply-templates select="."/></div></xsl:for-each></div></div></section></xsl:when><xsl:when test="@id = 'fit'"><section id="{@id}" class="section home-section zine-band zine-band--vellum zine-fit" aria-labelledby="{@id}-heading"><div class="wrap"><div class="zine-fit__top"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><xsl:apply-templates select="s:actions"/></div><div class="zine-fit__grid"><div class="zine-fit__col zine-fit__col--yes"><h3 class="zine-fit__colhead"><xsl:apply-templates select="s:p[1]/node()"/></h3><xsl:apply-templates select="s:list[1]"/></div><div class="zine-fit__col zine-fit__col--no"><h3 class="zine-fit__colhead"><xsl:apply-templates select="s:p[2]/node()"/></h3><xsl:apply-templates select="s:list[2]"/></div></div></div></section></xsl:when><xsl:when test="exists(s:list)"><section id="{@id}" class="section home-section home-section--faq zine-band zine-band--sand" aria-labelledby="{@id}-heading"><div class="wrap"><header class="section__head"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2></header><div class="section__body"><xsl:apply-templates select="* except s:heading"/></div></div></section></xsl:when><xsl:otherwise><section id="{@id}" class="section home-section home-section--editorial zine-band zine-band--vellum" aria-labelledby="{@id}-heading"><div class="wrap"><div class="home-editorial"><div class="home-editorial__head"><header class="section__head"><h2 id="{@id}-heading"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2></header><xsl:apply-templates select="s:actions"/></div><div class="home-editorial__copy"><xsl:apply-templates select="* except (s:heading | s:actions)"/></div></div></div></section></xsl:otherwise></xsl:choose></xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:exhibit[ancestor::s:page[@id = 'preview-home']]">
+    <div class="zine-stage" data-exhibit="{@kind}" data-title="{@title}">
+      <noscript>
+        <p class="zine-stage__fallback">
+          <xsl:apply-templates select="s:p/node()"/>
+        </p>
+      </noscript>
+    </div>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[parent::s:page[@id = 'preview-home']]" exclude-result-prefixes="b">
+    <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
+    <xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/>
+    <xsl:choose>
+      <xsl:when test="@id = 'fuel'">
+        <xsl:variable name="cards" select="../s:section[@id = ('fuel', 'concurrency', 'effects', 'wasm-aot')]"/>
+        <section id="guarantees" class="section zine-band zine-band--vellum zine-guarantees" aria-labelledby="guarantees-heading">
+          <div class="wrap">
+            <header class="zine-guarantees__head">
+              <div class="zine-guarantees__head-copy">
+                <h2 id="guarantees-heading">Four guarantees, live</h2>
+                <p class="zine-guarantees__sub">Switch the baseline to compare every exhibit against another runtime.</p>
+              </div>
+              <div class="zine-comp-picker" role="group" aria-label="Compare tinyscript against">
+                <span class="zine-comp-picker__label">Compare vs</span>
+                <div class="zine-comp-picker__pills">
+                  <button type="button" class="zine-comp-pill is-active" data-competitor-choice="quickjs-wasi" aria-pressed="true">quickjs-wasi</button>
+                  <button type="button" class="zine-comp-pill" data-competitor-choice="djs" aria-pressed="false">djs</button>
+                  <button type="button" class="zine-comp-pill" data-competitor-choice="isolates" aria-pressed="false">V8 isolates</button>
+                  <button type="button" class="zine-comp-pill" data-competitor-choice="quickjs-ng" aria-pressed="false">QuickJS-ng</button>
+                </div>
+              </div>
+            </header>
+            <div class="zine-guarantees__layout">
+              <nav class="zine-rail" aria-label="Four guarantees">
+                <span class="zine-rail__progress" aria-hidden="true">
+                  <span class="zine-rail__progress-fill"/>
+                </span>
+                <a class="zine-rail__link is-active" href="#fuel" data-rail-target="fuel">
+                  <span class="zine-rail__num">01</span>
+                  <span class="zine-rail__label">~1 KB &amp; hibernate</span>
+                </a>
+                <a class="zine-rail__link" href="#concurrency" data-rail-target="concurrency">
+                  <span class="zine-rail__num">02</span>
+                  <span class="zine-rail__label">Fuel pausing</span>
+                </a>
+                <a class="zine-rail__link" href="#effects" data-rail-target="effects">
+                  <span class="zine-rail__num">03</span>
+                  <span class="zine-rail__label">Zero ambient I/O</span>
+                </a>
+                <a class="zine-rail__link" href="#wasm-aot" data-rail-target="wasm-aot">
+                  <span class="zine-rail__num">04</span>
+                  <span class="zine-rail__label">C11 &amp; WASM AOT</span>
+                </a>
+              </nav>
+              <div class="zine-cards">
+                <xsl:for-each select="$cards">
+                  <article id="{@id}" class="zine-card zine-card--stage zine-reveal" data-spotlight="" aria-labelledby="{@id}-heading">
+                    <div class="zine-card__left">
+                      <h3 id="{@id}-heading" class="zine-card__title">
+                        <a class="section__anchor" href="#{@id}">
+                          <xsl:apply-templates select="s:heading/node()"/>
+                        </a>
+                      </h3>
+                      <div class="zine-card__prose">
+                        <xsl:apply-templates select="s:p"/>
+                      </div>
+                      <xsl:if test="exists(s:code)">
+                        <div class="zine-card__code">
+                          <xsl:apply-templates select="s:code"/>
+                        </div>
+                      </xsl:if>
+                      <xsl:for-each select="s:actions/s:action[1]">
+                        <a class="zine-card__link" href="{f:href(., '')}">
+                          <xsl:apply-templates select="." mode="text"/>
+                          <span aria-hidden="true"> →</span>
+                        </a>
+                      </xsl:for-each>
+                    </div>
+                    <div class="zine-card__right">
+                      <xsl:apply-templates select="s:exhibit | s:table | s:exchange | s:comparison | s:progress"/>
+                    </div>
+                  </article>
+                </xsl:for-each>
+              </div>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:when test="@id = ('concurrency', 'effects', 'wasm-aot')"/>
+      <xsl:when test="@id = 'start'">
+        <section id="{@id}" class="section zine-band zine-band--yellow zine-closing-band zine-reveal" aria-labelledby="{@id}-heading">
+          <div class="wrap zine-closing-band__inner">
+            <div class="zine-closing-band__copy">
+              <h2 id="{@id}-heading">
+                <a class="section__anchor" href="#{@id}">
+                  <xsl:apply-templates select="s:heading/node()"/>
+                </a>
+              </h2>
+              <xsl:apply-templates select="s:p"/>
+            </div>
+            <div class="zine-closing-band__right">
+              <div class="zine-closing-band__actions">
+                <xsl:apply-templates select="s:actions"/>
+              </div>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:when test="exists(s:playground)">
+        <section id="{@id}" class="section home-section home-section--chess zine-band zine-band--pine zine-reveal" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <div class="home-band__head">
+              <header class="section__head">
+                <h2 id="{@id}-heading">
+                  <a class="section__anchor" href="#{@id}">
+                    <xsl:apply-templates select="s:heading/node()"/>
+                  </a>
+                </h2>
+              </header>
+              <div class="home-band__intro">
+                <xsl:apply-templates select="s:p, s:actions"/>
+              </div>
+            </div>
+            <div class="section__body">
+              <xsl:apply-templates select="s:playground"/>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:when test="count(s:progress) gt 1">
+        <section id="{@id}" class="section home-section home-section--conformance zine-band zine-band--ink zine-reveal" data-bars-static-numbers="true" data-bars-fast="true" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <div class="zine-conf-head">
+              <div class="zine-conf-head__stat">
+                <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.0')"/>%</div>
+                <p class="zine-conf-sub"><xsl:value-of select="format-number(xs:integer($t262-in-scope/@done), '#,##0')"/> / <xsl:value-of select="format-number(xs:integer($t262-in-scope/@of), '#,##0')"/> in-scope strict test262 · zero feature skips</p>
+              </div>
+              <div class="zine-conf-head__copy">
+                <h2 id="{@id}-heading">
+                  <a class="section__anchor" href="#{@id}">
+                    <xsl:apply-templates select="s:heading/node()"/>
+                  </a>
+                </h2>
+                <xsl:apply-templates select="s:p"/>
+                <xsl:apply-templates select="s:actions"/>
+              </div>
+            </div>
+            <div class="conformance-grid">
+              <xsl:for-each select="s:progress">
+                <div class="conformance-card{if (position() = 1) then ' conformance-card--lead' else ' conformance-card--peer'}">
+                  <div class="conformance-card__head">
+                    <span class="conformance-card__name">
+                      <xsl:value-of select="if (contains(@src, 'quickjs-wasi')) then 'quickjs-wasi' else if (contains(@src, 'djs')) then 'djs' else 'tinyscript'"/>
+                    </span>
+                    <span class="conformance-card__meta">
+                      <xsl:value-of select="if (contains(@src, 'quickjs-wasi')) then 'QuickJS-ng v0.18.0' else if (contains(@src, 'djs')) then 'Rust / WASM 0.3.1' else 'C11 / WASM'"/>
+                    </span>
+                  </div>
+                  <xsl:apply-templates select="."/>
+                </div>
+              </xsl:for-each>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:when test="@id = 'fit'">
+        <section id="{@id}" class="section home-section zine-band zine-band--vellum zine-fit zine-reveal" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <div class="zine-fit__top">
+              <h2 id="{@id}-heading">
+                <a class="section__anchor" href="#{@id}">
+                  <xsl:apply-templates select="s:heading/node()"/>
+                </a>
+              </h2>
+              <xsl:apply-templates select="s:actions"/>
+            </div>
+            <div class="zine-fit__grid">
+              <div class="zine-fit__col zine-fit__col--yes">
+                <h3 class="zine-fit__colhead">
+                  <xsl:apply-templates select="s:p[1]/node()"/>
+                </h3>
+                <xsl:apply-templates select="s:list[1]"/>
+              </div>
+              <div class="zine-fit__col zine-fit__col--no">
+                <h3 class="zine-fit__colhead">
+                  <xsl:apply-templates select="s:p[2]/node()"/>
+                </h3>
+                <xsl:apply-templates select="s:list[2]"/>
+              </div>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:when test="exists(s:list)">
+        <section id="{@id}" class="section home-section home-section--faq zine-band zine-band--sand zine-reveal" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <header class="section__head">
+              <h2 id="{@id}-heading">
+                <a class="section__anchor" href="#{@id}">
+                  <xsl:apply-templates select="s:heading/node()"/>
+                </a>
+              </h2>
+            </header>
+            <div class="section__body">
+              <xsl:apply-templates select="* except s:heading"/>
+            </div>
+          </div>
+        </section>
+      </xsl:when>
+      <xsl:otherwise>
+        <section id="{@id}" class="section home-section home-section--editorial zine-band zine-band--vellum zine-reveal" aria-labelledby="{@id}-heading">
+          <div class="wrap">
+            <div class="home-editorial">
+              <div class="home-editorial__head">
+                <header class="section__head">
+                  <h2 id="{@id}-heading">
+                    <a class="section__anchor" href="#{@id}">
+                      <xsl:apply-templates select="s:heading/node()"/>
+                    </a>
+                  </h2>
+                </header>
+                <xsl:apply-templates select="s:actions"/>
+              </div>
+              <div class="home-editorial__copy">
+                <xsl:apply-templates select="* except (s:heading | s:actions)"/>
+              </div>
+            </div>
+          </div>
+        </section>
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
   <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:comparison[ancestor::s:page[@id = 'preview-home']]" exclude-result-prefixes="b">
     <xsl:variable name="data" select="f:bar-data(.)"/>
     <xsl:variable name="names" select="$data/b:competitor ! string()"/>
