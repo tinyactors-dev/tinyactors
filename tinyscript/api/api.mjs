@@ -3,6 +3,33 @@ export const api = {
   "format": "tinyscript-api/1",
   "generated": "from spec/api.xml by spec/api-generate.xq; do not edit",
   "constants": {
+    "ta_tinyscript_cbor_kind": {
+      "TA_TINYSCRIPT_CBOR_UNSIGNED": 1,
+      "TA_TINYSCRIPT_CBOR_NEGATIVE": 2,
+      "TA_TINYSCRIPT_CBOR_BYTES": 3,
+      "TA_TINYSCRIPT_CBOR_TEXT": 4,
+      "TA_TINYSCRIPT_CBOR_ARRAY": 5,
+      "TA_TINYSCRIPT_CBOR_MAP": 6,
+      "TA_TINYSCRIPT_CBOR_TAG": 7,
+      "TA_TINYSCRIPT_CBOR_SIMPLE": 8,
+      "TA_TINYSCRIPT_CBOR_FLOAT": 9
+    },
+    "ta_tinyscript_cbor_limit": {
+      "TA_TINYSCRIPT_CBOR_DEPTH": 64
+    },
+    "ta_tinyscript_cbor_simple": {
+      "TA_TINYSCRIPT_CBOR_FALSE": 20,
+      "TA_TINYSCRIPT_CBOR_TRUE": 21,
+      "TA_TINYSCRIPT_CBOR_NULL": 22,
+      "TA_TINYSCRIPT_CBOR_UNDEFINED": 23
+    },
+    "ta_tinyscript_frame_kind": {
+      "TA_TINYSCRIPT_FRAME_REQUEST": 0,
+      "TA_TINYSCRIPT_FRAME_ASYNC_REQUEST": 1,
+      "TA_TINYSCRIPT_FRAME_REPLY": 2,
+      "TA_TINYSCRIPT_FRAME_THROWN": 3,
+      "TA_TINYSCRIPT_FRAME_NOTIFICATION": 4
+    },
     "ta_tinyscript_promise_state": {
       "TA_TINYSCRIPT_PROMISE_PENDING": 0,
       "TA_TINYSCRIPT_PROMISE_FULFILLED": 1,
@@ -173,6 +200,342 @@ export const api = {
       ],
       "receiver": "session",
       "call": "ta_tinyscript_cancel"
+    },
+    {
+      "name": "ta_tinyscript_cbor_decode",
+      "tier": "c-low-level",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "document",
+          "type": "ta_tinyscript_cbor_document *",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_member",
+      "tier": "c-low-level",
+      "returns": "uint32_t",
+      "params": [
+        {
+          "name": "document",
+          "type": "const ta_tinyscript_cbor_document *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "map",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "key",
+          "type": "ta_tinyscript_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_next",
+      "tier": "c-low-level",
+      "returns": "uint32_t",
+      "params": [
+        {
+          "name": "document",
+          "type": "const ta_tinyscript_cbor_document *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "at",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_read",
+      "tier": "c-low-level",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "reader",
+          "type": "ta_tinyscript_cbor_reader *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "item",
+          "type": "ta_tinyscript_cbor_item *",
+          "direction": "out",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_read_frame",
+      "tier": "c-low-level",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "message",
+          "type": "ta_tinyscript_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "frame",
+          "type": "ta_tinyscript_cbor_frame *",
+          "direction": "out",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_reader_init",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "reader",
+          "type": "ta_tinyscript_cbor_reader *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "message",
+          "type": "ta_tinyscript_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_array",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "items",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_bytes",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "bytes",
+          "type": "ta_tinyscript_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_frame",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "frame",
+          "type": "const ta_tinyscript_cbor_frame *",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_map",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "pairs",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_negative",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "n",
+          "type": "uint64_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_number",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "number",
+          "type": "double",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_simple",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "simple",
+          "type": "uint32_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_tag",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "tag",
+          "type": "uint64_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_text",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "text",
+          "type": "ta_tinyscript_bytes",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_write_unsigned",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "value",
+          "type": "uint64_t",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_writer_end",
+      "tier": "c-low-level",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "writer",
+          "type": "const ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_cbor_writer_init",
+      "tier": "c-low-level",
+      "returns": "void",
+      "params": [
+        {
+          "name": "writer",
+          "type": "ta_tinyscript_cbor_writer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "output",
+          "type": "ta_tinyscript_buffer *",
+          "direction": "in",
+          "lifetime": "for-call"
+        }
+      ]
     },
     {
       "name": "ta_tinyscript_check_syntax",

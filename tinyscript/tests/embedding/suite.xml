@@ -12,4 +12,5 @@
   <group name="modules"/>
   <group name="wasm"/>
   <group name="offload"/>
+  <group name="cbor"/>
 </suite>

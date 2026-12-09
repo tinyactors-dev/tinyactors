@@ -557,4 +557,115 @@ ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_session *session, 
  * INVALID refuses a message that does not fit; the session may then hold some of its bindings. */
 ta_tinyscript_status ta_tinyscript_write_globals(ta_tinyscript_session *session, ta_tinyscript_bytes message);
 
+/* CBOR (RFC 8949) as the host protocol writes and reads it (spec/host-protocol-v2.xml): definite
+ * lengths, minimal heads, UTF-8 text, one item with nothing after it. A C host needs no other CBOR
+ * library to answer requests, build call arguments or read results. Freestanding, no allocation: a
+ * reader is a cursor over the caller's message, whose items' text and bytes are views into it, and a
+ * writer writes into the caller's buffer. */
+typedef enum {
+    TA_TINYSCRIPT_CBOR_UNSIGNED = 1, /* value: the integer, 0 to 2^64 - 1. */
+    TA_TINYSCRIPT_CBOR_NEGATIVE,     /* value: n, for the integer -1 - n. */
+    TA_TINYSCRIPT_CBOR_BYTES,        /* bytes: a view into the message; count: its length. */
+    TA_TINYSCRIPT_CBOR_TEXT,         /* The same, valid UTF-8. */
+    TA_TINYSCRIPT_CBOR_ARRAY,        /* count: its items, which follow it, each with its own. */
+    TA_TINYSCRIPT_CBOR_MAP,          /* count: its pairs; each key, then its value, follow it. */
+    TA_TINYSCRIPT_CBOR_TAG,          /* value: the tag; the tagged item follows it. */
+    TA_TINYSCRIPT_CBOR_SIMPLE,       /* value: a ta_tinyscript_cbor_simple. */
+    TA_TINYSCRIPT_CBOR_FLOAT,        /* value: the binary64's bits (binary16 and binary32 widened). */
+} ta_tinyscript_cbor_kind;
+typedef enum {
+    TA_TINYSCRIPT_CBOR_FALSE = 20, TA_TINYSCRIPT_CBOR_TRUE, TA_TINYSCRIPT_CBOR_NULL, TA_TINYSCRIPT_CBOR_UNDEFINED,
+} ta_tinyscript_cbor_simple;
+/* Containers and tags nested deeper are INVALID. */
+typedef enum { TA_TINYSCRIPT_CBOR_DEPTH = 64 } ta_tinyscript_cbor_limit;
+
+/* An item: its kind, value and count as ta_tinyscript_cbor_kind says, its text or bytes, and the
+ * containers and tags around it. */
+typedef struct {
+    uint32_t kind;
+    uint32_t count;
+    uint64_t value;
+    ta_tinyscript_bytes bytes;
+    uint32_t depth;
+} ta_tinyscript_cbor_item;
+
+/* A cursor over one item of the caller's message, read in pre-order and checked as it goes. */
+typedef struct {
+    ta_tinyscript_bytes message;
+    size_t at;
+    uint32_t depth;
+    uint32_t status; /* The first error, which every later read answers. */
+    uint64_t remaining[TA_TINYSCRIPT_CBOR_DEPTH + 1];
+} ta_tinyscript_cbor_reader;
+void ta_tinyscript_cbor_reader_init(ta_tinyscript_cbor_reader *reader, ta_tinyscript_bytes message);
+/* The next item: OK; DONE once the item is read whole and nothing follows it; INVALID for what the
+ * protocol refuses (indefinite lengths, a head longer than it need be, text that is not UTF-8, a simple
+ * value other than false, true, null and undefined, nesting past the limit, bytes after the item). */
+ta_tinyscript_status ta_tinyscript_cbor_read(ta_tinyscript_cbor_reader *reader, ta_tinyscript_cbor_item *item);
+
+/* A message read whole into the caller's items, in the reader's order. */
+typedef struct {
+    ta_tinyscript_bytes message;
+    ta_tinyscript_cbor_item *items;
+    uint32_t capacity;
+    uint32_t count;
+} ta_tinyscript_cbor_document;
+/* OK; LIMIT: count is the items it needs, so one retry with that capacity reads it; INVALID as
+ * ta_tinyscript_cbor_read. */
+ta_tinyscript_status ta_tinyscript_cbor_decode(ta_tinyscript_cbor_document *document);
+/* The index past the item at `at` and the items inside it; UINT32_MAX when `at` is past the items. */
+uint32_t ta_tinyscript_cbor_next(const ta_tinyscript_cbor_document *document, uint32_t at);
+/* In the map at `map`, the index of the value whose key is the text `key` (UTF-8); UINT32_MAX when
+ * none is, or `map` is no map. */
+uint32_t ta_tinyscript_cbor_member(const ta_tinyscript_cbor_document *document, uint32_t map, ta_tinyscript_bytes key);
+
+/* A writer of one item into output, from its start: output->length counts what the item takes, also
+ * past capacity, where nothing is written. A container's count is given as it opens. */
+typedef struct {
+    ta_tinyscript_buffer *output;
+    uint32_t status;
+    uint32_t depth;
+    uint32_t items;
+    uint64_t remaining[TA_TINYSCRIPT_CBOR_DEPTH + 1];
+} ta_tinyscript_cbor_writer;
+void ta_tinyscript_cbor_writer_init(ta_tinyscript_cbor_writer *writer, ta_tinyscript_buffer *output);
+void ta_tinyscript_cbor_write_array(ta_tinyscript_cbor_writer *writer, uint32_t items);
+void ta_tinyscript_cbor_write_map(ta_tinyscript_cbor_writer *writer, uint32_t pairs);
+void ta_tinyscript_cbor_write_text(ta_tinyscript_cbor_writer *writer, ta_tinyscript_bytes text); /* UTF-8. */
+void ta_tinyscript_cbor_write_bytes(ta_tinyscript_cbor_writer *writer, ta_tinyscript_bytes bytes);
+void ta_tinyscript_cbor_write_unsigned(ta_tinyscript_cbor_writer *writer, uint64_t value);
+/* The integer -1 - n. */
+void ta_tinyscript_cbor_write_negative(ta_tinyscript_cbor_writer *writer, uint64_t n);
+/* A Number as the engine writes one: a safe integer (not -0) as an integer, any other as binary64,
+ * every NaN as the quiet NaN 0x7ff8000000000000. */
+void ta_tinyscript_cbor_write_number(ta_tinyscript_cbor_writer *writer, double number);
+void ta_tinyscript_cbor_write_simple(ta_tinyscript_cbor_writer *writer, uint32_t simple); /* ta_tinyscript_cbor_simple. */
+void ta_tinyscript_cbor_write_tag(ta_tinyscript_cbor_writer *writer, uint64_t tag);
+/* OK when output holds one whole item; LIMIT: output->length is the capacity it needs (write it
+ * again into one that large); INVALID: text that is not UTF-8, a simple value outside the enum, more
+ * items than a container declared or than one, fewer, or nesting past the limit. */
+ta_tinyscript_status ta_tinyscript_cbor_writer_end(const ta_tinyscript_cbor_writer *writer);
+
+/* Host protocol version 2's frames: [0, id, method, arguments] a request, [1, id, method, arguments]
+ * an async request, [2, id, value] a reply, [3, id, error] a thrown reply, [4, method, arguments] a
+ * notification. */
+typedef enum {
+    TA_TINYSCRIPT_FRAME_REQUEST, TA_TINYSCRIPT_FRAME_ASYNC_REQUEST, TA_TINYSCRIPT_FRAME_REPLY,
+    TA_TINYSCRIPT_FRAME_THROWN, TA_TINYSCRIPT_FRAME_NOTIFICATION,
+} ta_tinyscript_frame_kind;
+/* A frame: its kind, its id (0 for a notification), its method, and the CBOR of its arguments
+ * array or its value, views into the message it was read from. */
+typedef struct {
+    uint32_t kind;
+    uint64_t id;
+    ta_tinyscript_bytes method;
+    ta_tinyscript_bytes arguments;
+    ta_tinyscript_bytes value;
+} ta_tinyscript_cbor_frame;
+/* A step's message or a reply, checked as the engine checks a frame: OK, or INVALID. */
+ta_tinyscript_status ta_tinyscript_cbor_read_frame(ta_tinyscript_bytes message, ta_tinyscript_cbor_frame *frame);
+/* A frame's head: its array, kind, id and method (arguments and value are not read). The writer then
+ * takes the frame's last item: a request's arguments array, a reply's value, a thrown reply's error. */
+void ta_tinyscript_cbor_write_frame(ta_tinyscript_cbor_writer *writer, const ta_tinyscript_cbor_frame *frame);
+
 #endif

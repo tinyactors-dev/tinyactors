@@ -34,6 +34,67 @@
       <field name="values" type="const ta_tinyscript_value *"/>
       <field name="cbor_args" type="ta_tinyscript_bytes"/>
     </record>
+    <record name="ta_tinyscript_cbor_document" kind="struct">
+      <field name="message" type="ta_tinyscript_bytes"/>
+      <field name="items" type="ta_tinyscript_cbor_item *"/>
+      <field name="capacity" type="uint32_t"/>
+      <field name="count" type="uint32_t"/>
+    </record>
+    <record name="ta_tinyscript_cbor_frame" kind="struct">
+      <field name="kind" type="uint32_t"/>
+      <field name="id" type="uint64_t"/>
+      <field name="method" type="ta_tinyscript_bytes"/>
+      <field name="arguments" type="ta_tinyscript_bytes"/>
+      <field name="value" type="ta_tinyscript_bytes"/>
+    </record>
+    <record name="ta_tinyscript_cbor_item" kind="struct">
+      <field name="kind" type="uint32_t"/>
+      <field name="count" type="uint32_t"/>
+      <field name="value" type="uint64_t"/>
+      <field name="bytes" type="ta_tinyscript_bytes"/>
+      <field name="depth" type="uint32_t"/>
+    </record>
+    <enum name="ta_tinyscript_cbor_kind">
+      <constant name="TA_TINYSCRIPT_CBOR_UNSIGNED" value="1"/>
+      <constant name="TA_TINYSCRIPT_CBOR_NEGATIVE" value="2"/>
+      <constant name="TA_TINYSCRIPT_CBOR_BYTES" value="3"/>
+      <constant name="TA_TINYSCRIPT_CBOR_TEXT" value="4"/>
+      <constant name="TA_TINYSCRIPT_CBOR_ARRAY" value="5"/>
+      <constant name="TA_TINYSCRIPT_CBOR_MAP" value="6"/>
+      <constant name="TA_TINYSCRIPT_CBOR_TAG" value="7"/>
+      <constant name="TA_TINYSCRIPT_CBOR_SIMPLE" value="8"/>
+      <constant name="TA_TINYSCRIPT_CBOR_FLOAT" value="9"/>
+    </enum>
+    <enum name="ta_tinyscript_cbor_limit">
+      <constant name="TA_TINYSCRIPT_CBOR_DEPTH" value="64"/>
+    </enum>
+    <record name="ta_tinyscript_cbor_reader" kind="struct">
+      <field name="message" type="ta_tinyscript_bytes"/>
+      <field name="at" type="size_t"/>
+      <field name="depth" type="uint32_t"/>
+      <field name="status" type="uint32_t"/>
+      <field name="remaining" type="uint64_t[65]"/>
+    </record>
+    <enum name="ta_tinyscript_cbor_simple">
+      <constant name="TA_TINYSCRIPT_CBOR_FALSE" value="20"/>
+      <constant name="TA_TINYSCRIPT_CBOR_TRUE" value="21"/>
+      <constant name="TA_TINYSCRIPT_CBOR_NULL" value="22"/>
+      <constant name="TA_TINYSCRIPT_CBOR_UNDEFINED" value="23"/>
+    </enum>
+    <record name="ta_tinyscript_cbor_writer" kind="struct">
+      <field name="output" type="ta_tinyscript_buffer *"/>
+      <field name="status" type="uint32_t"/>
+      <field name="depth" type="uint32_t"/>
+      <field name="items" type="uint32_t"/>
+      <field name="remaining" type="uint64_t[65]"/>
+    </record>
+    <enum name="ta_tinyscript_frame_kind">
+      <constant name="TA_TINYSCRIPT_FRAME_REQUEST" value="0"/>
+      <constant name="TA_TINYSCRIPT_FRAME_ASYNC_REQUEST" value="1"/>
+      <constant name="TA_TINYSCRIPT_FRAME_REPLY" value="2"/>
+      <constant name="TA_TINYSCRIPT_FRAME_THROWN" value="3"/>
+      <constant name="TA_TINYSCRIPT_FRAME_NOTIFICATION" value="4"/>
+    </enum>
     <record name="ta_tinyscript_collection" kind="struct">
       <field name="before_bytes" type="size_t"/>
       <field name="after_bytes" type="size_t"/>
@@ -264,6 +325,95 @@
     <operation name="ta_tinyscript_cancel" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_cancel">
       <summary>Unwind the call in flight, one its fuel stopped, one paused on an effect or a notification, a module start waiting on async replies, or a suspended generator, as an abandoned run is: no guest code runs, async requests already handed out stay in flight, and a cancelled module start leaves the start failed. OK, changing nothing, between calls.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_decode" returns="ta_tinyscript_status" tier="c-low-level">
+      <summary>Read a message whole into the caller's items, in the cursor's order. LIMIT gives the count it needs, so one retry with that capacity reads it; INVALID as the cursor refuses.</summary>
+      <param name="document" type="ta_tinyscript_cbor_document *"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_member" returns="uint32_t" tier="c-low-level">
+      <summary>In a decoded map, the index of the value whose key is the given UTF-8 text; UINT32_MAX when none is or the item is no map.</summary>
+      <param name="document" type="const ta_tinyscript_cbor_document *"/>
+      <param name="map" type="uint32_t"/>
+      <param name="key" type="ta_tinyscript_bytes"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_next" returns="uint32_t" tier="c-low-level">
+      <summary>The index past an item of a decoded document and the items inside it; UINT32_MAX past the items.</summary>
+      <param name="document" type="const ta_tinyscript_cbor_document *"/>
+      <param name="at" type="uint32_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_read" returns="ta_tinyscript_status" tier="c-low-level">
+      <summary>The next item in pre-order, its text and bytes views into the message: OK, DONE once the item is read whole with nothing after it, or INVALID, which sticks, for what host protocol v2 refuses: indefinite lengths, longer heads than needed, text that is not UTF-8, simple values other than false, true, null and undefined, nesting past TA_TINYSCRIPT_CBOR_DEPTH, trailing bytes.</summary>
+      <param name="reader" type="ta_tinyscript_cbor_reader *"/>
+      <param name="item" type="ta_tinyscript_cbor_item *" direction="out"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_read_frame" returns="ta_tinyscript_status" tier="c-low-level">
+      <summary>Read a host protocol v2 frame as the engine checks one: its kind, its id, its method, and its arguments array's or value's CBOR, views into the message. OK or INVALID.</summary>
+      <param name="message" type="ta_tinyscript_bytes"/>
+      <param name="frame" type="ta_tinyscript_cbor_frame *" direction="out"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_reader_init" returns="void" tier="c-low-level">
+      <summary>Start a cursor over one CBOR item of the caller's message, borrowed while the cursor reads it.</summary>
+      <param name="reader" type="ta_tinyscript_cbor_reader *"/>
+      <param name="message" type="ta_tinyscript_bytes"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_array" returns="void" tier="c-low-level">
+      <summary>Open an array of the given count of items.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="items" type="uint32_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_bytes" returns="void" tier="c-low-level">
+      <summary>Write a byte string.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="bytes" type="ta_tinyscript_bytes"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_frame" returns="void" tier="c-low-level">
+      <summary>Write a host protocol v2 frame's head, its array, kind, id and method; the writer then takes the frame's last item, a request's arguments array, a reply's value or a thrown reply's error.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="frame" type="const ta_tinyscript_cbor_frame *"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_map" returns="void" tier="c-low-level">
+      <summary>Open a map of the given count of pairs, each key then its value.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="pairs" type="uint32_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_negative" returns="void" tier="c-low-level">
+      <summary>Write the integer -1 - n in its shortest head.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="n" type="uint64_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_number" returns="void" tier="c-low-level">
+      <summary>Write a Number as the engine does: a safe integer other than -0 as an integer, any other as binary64, every NaN as the quiet NaN.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="number" type="double"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_simple" returns="void" tier="c-low-level">
+      <summary>Write false, true, null or undefined; any other simple value makes the item INVALID.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="simple" type="uint32_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_tag" returns="void" tier="c-low-level">
+      <summary>Write a tag, which takes the next item (2 and 3 a BigInt's magnitude).</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="tag" type="uint64_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_text" returns="void" tier="c-low-level">
+      <summary>Write UTF-8 text; text that is not UTF-8 makes the item INVALID.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="text" type="ta_tinyscript_bytes"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_write_unsigned" returns="void" tier="c-low-level">
+      <summary>Write a non-negative integer in its shortest head.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="value" type="uint64_t"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_writer_end" returns="ta_tinyscript_status" tier="c-low-level">
+      <summary>OK when the buffer holds one whole item; LIMIT when it was short, its length the capacity to write it again into; INVALID for text that is not UTF-8, a simple value outside the enum, more or fewer items than declared, or nesting past the limit.</summary>
+      <param name="writer" type="const ta_tinyscript_cbor_writer *"/>
+    </operation>
+    <operation name="ta_tinyscript_cbor_writer_init" returns="void" tier="c-low-level">
+      <summary>Start a writer of one item into the caller's buffer, from its start; the buffer's length then counts what the item takes, also past its capacity, where nothing is written.</summary>
+      <param name="writer" type="ta_tinyscript_cbor_writer *"/>
+      <param name="output" type="ta_tinyscript_buffer *"/>
     </operation>
     <operation name="ta_tinyscript_check_syntax" returns="ta_tinyscript_status" tier="c-low-level" receiver="compiler">
       <summary>Check a syntax request's source as a whole program or a single expression, its goal, with the generated JS or TS grammar, selected by source extension. Return a byte offset for syntax failure. Binding and executable support are checked by the compiler.</summary>

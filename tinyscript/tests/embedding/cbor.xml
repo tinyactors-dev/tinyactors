@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="cbor">
+  <test function="cbor_writes"/>
+  <test function="cbor_writer_limits"/>
+  <test function="cbor_reads"/>
+  <test function="cbor_refusals"/>
+  <test function="cbor_frames"/>
+</group>
