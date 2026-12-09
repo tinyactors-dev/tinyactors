@@ -229,11 +229,11 @@ anon x
     </command>
   </case>
   <case id="parameter-property-super">
-    <description>With parameter properties, super() off the constructor body's statements is refused.</description>
+    <description>tsc's error: with parameter properties, a super() that is not a statement of the constructor's body.</description>
     <file name="parameter-property-super.ts">class Payment {} class Refund extends Payment { constructor(readonly full: boolean) { if (full) super(); else super(); } } new Refund(true);</file>
     <command args="run parameter-property-super.ts">
       <exit>failure</exit>
-      <contains stream="stderr">super() must be a statement of the constructor's body</contains>
+      <contains stream="stderr">syntax error: with parameter properties, super() must be a statement of the constructor's body</contains>
     </command>
   </case>
   <case id="readonly-name">
@@ -735,4 +735,86 @@ export function main() {
     shadowedAlias(true),
   ].join(",");
 }
-</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case></cases>
+</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case>
+  <case id="type-namespaces-erased">
+    <description>A namespace of types only is erased: nested, exported, inside a function, ambient, and beside a declare statement; its types are read through it.</description>
+    <file name="type-namespaces.ts">
+namespace Shop { export type Id = string; export interface Order { id: Id } export namespace Inner { export type Total = number; } }
+export namespace Api { export type Reply = { ok: boolean }; }
+declare namespace Ambient { const x: number; }
+function make(): Shop.Order { namespace Local { export type T = number; } const t: Local.T = 1; return { id: "o" + t }; }
+const r: Api.Reply = { ok: true };
+const total: Shop.Inner.Total = 3;
+declare const region: string;
+console.log(make().id, r.ok, total);
+    </file>
+    <command args="run type-namespaces.ts"><stdout>o1 true 3
+</stdout></command>
+  </case>
+  <case id="value-namespace-refused">
+    <description>A namespace with values is refused with its reason, beside a declare statement too.</description>
+    <file name="value-namespace.ts">
+declare const region: string;
+namespace Shop { export const rate = 1; }
+    </file>
+    <command args="run value-namespace.ts"><exit>failure</exit><contains stream="output">a namespace with values, which erasable TypeScript leaves out</contains></command>
+  </case>
+  <case id="scalar-result-without-ending-return">
+    <description>A function typed to return a number, a string or a boolean whose body can end without a return gives undefined there, as JavaScript does: an exhaustive switch, an if, an arrow, a method with a loop.</description>
+    <file name="scalar-end.ts">
+type Tier = "gold" | "silver";
+function discount(tier: Tier): number { switch (tier) { case "gold": return 20; case "silver": return 10; } }
+function label(n: number): string { if (n &gt; 0) return "paid"; }
+const ok = (n: number): boolean =&gt; { if (n) return true; };
+class Cart { first(items: number[]): number { for (const i of items) return i; } }
+console.log(discount("gold"), discount("silver"), label(1), label(0), ok(1), ok(0), new Cart().first([4]), new Cart().first([]), label(0) + "!");
+    </file>
+    <command args="run scalar-end.ts"><stdout>20 10 paid undefined true undefined 4 undefined undefined!
+</stdout></command>
+  </case>
+  <case id="enum-member-after-string">
+    <description>tsc's error: an enum member without an initializer after a string member.</description>
+    <file name="enum-after-string.ts">
+enum Tier { Gold = "gold", Silver }
+    </file>
+    <command args="run enum-after-string.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
+  </case>
+  <case id="enum-member-after-computed">
+    <description>tsc's error: an enum member without an initializer after a member whose value is computed.</description>
+    <file name="enum-after-runtime.ts">
+enum Tier { Gold = Math.max(1, 2), Silver }
+    </file>
+    <command args="run enum-after-runtime.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
+  </case>
+  <case id="enum-merged-first-member">
+    <description>tsc's error: a second declaration of an enum whose first member has no initializer.</description>
+    <file name="enum-merged-first.ts">
+enum Tier { Gold = 1 }
+enum Tier { Silver }
+    </file>
+    <command args="run enum-merged-first.ts"><exit>failure</exit><contains stream="output">syntax error: In an enum with multiple declarations, only one declaration can omit an initializer</contains></command>
+  </case>
+  <case id="declare-inside-function">
+    <description>tsc's error: declare inside a function body.</description>
+    <file name="nested-declare.ts">
+function total(): number {
+  declare let rate: number;
+  return 1;
+}
+console.log(total());
+    </file>
+    <command args="run nested-declare.ts"><exit>failure</exit><contains stream="output">syntax error: declare cannot appear inside a block or a function</contains></command>
+  </case>
+  <case id="void-parameter">
+    <description>A parameter typed void holds what its caller passes, undefined when it passes nothing, as tsc's output does.</description>
+    <file name="void-parameter.ts">
+function log(note: void, n: number) { return typeof note + n; }
+console.log(log(undefined, 1));
+const cb = (x: void): number =&gt; 2;
+console.log(cb());
+    </file>
+    <command args="run void-parameter.ts"><stdout>undefined1
+2
+</stdout></command>
+  </case>
+</cases>

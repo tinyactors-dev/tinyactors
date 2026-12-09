@@ -319,8 +319,15 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
     if (ta_tree_module_binding(walk->lowering, global)) {
         if (assigning) {
             uint8_t kind = walk->lowering->resolved->bindings[global].kind;
-            /* A script's const is the realm's, whose write throws the TypeError itself. */
-            if (kind == TA_BIND_CONST && !ta_tree_script_binding(walk->lowering, global)) return 0;
+            /* A module's const: the value, then the const read (a ReferenceError in its dead zone, as
+             * PutValue's), then the TypeError. A script's const is the realm's, whose write throws the
+             * TypeError itself. */
+            if (kind == TA_BIND_CONST && !ta_tree_script_binding(walk->lowering, global)) {
+                uint32_t read = ta_tree_read(walk->lowering, &bind->name);
+                return read == 0 ? 0 : ta_pattern_const_write(walk, ta_ir_sequence(ir, (ta_ir_sequence_fields){
+                    .type = ir->nodes[read].type, .body = {(uint32_t[]){ta_ir_drop(ir, (ta_ir_drop_fields){.value = bind->value}),
+                    read}, 2}}));
+            }
         }
         return ta_tree_module_write(walk->lowering, &(ta_tree_module_store){global, bind->value,
             ta_tree_site(walk->lowering, &bind->name), !assigning});

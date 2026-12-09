@@ -219,6 +219,12 @@ uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t
  * read (ECMA-262 12.7.1), so b\u{63} is bc. Text without a backslash is compared as bytes. */
 bool ta_resolve_same_name(ta_bytes left, ta_bytes right);
 
+/* Whether the node is a TypeScript namespace of types only (namespace T { export type X = ... }),
+ * which declares no value and is erased whole: an internal_module or module_declaration whose body
+ * holds only type aliases, interfaces, such namespaces, and exports of them. A namespace with a
+ * value is no type namespace: it compiles to an object in tsc's emit, outside erasable TypeScript. */
+bool ta_type_namespace(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node);
+
 /* The first redeclaration early error of a resolved source: two declarations of a name in one
  * scope where one is lexical, or a var under a block that declares its name lexically (ECMA-262
  * 14.2.1, Annex B.3.4). The start of the declaring identifier at fault, with *message set; or

@@ -172,7 +172,7 @@ static uint32_t ta_typescript_specifier(const ta_module_reader *reader, ta_sourc
         uint8_t *name = ta_allocate(&reader->compilation->arena, stem + suffix.length, 1);
         if (!name) {
             ta_place place = ta_reader_place(reader, wanted.offset);
-            return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+            return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
         }
         ta_copy(name, relative.data, stem);
         ta_copy(name + stem, suffix.data, suffix.length);
@@ -199,7 +199,7 @@ static uint32_t ta_commonjs_specifier(const ta_module_reader *reader, ta_source_
         uint8_t *name = ta_allocate(&reader->compilation->arena, relative.length + suffix.length, 1);
         if (!name) {
             ta_place place = ta_reader_place(reader, wanted.offset);
-            return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+            return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
         }
         ta_copy(name, relative.data, relative.length);
         ta_copy(name + relative.length, suffix.data, suffix.length);
@@ -787,7 +787,7 @@ static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path 
     ta_bytes text = {0};
     if (!name) {
         ta_place place = ta_reader_place(reader, reader->offset);
-        return ta_error(&place, "module workspace exhausted"), text;
+        return ta_limit(&place, "module workspace exhausted"), text;
     }
     ta_copy(name, path.folder.data, path.folder.length);
     ta_copy(name + path.folder.length, path.below.data, path.below.length);
@@ -851,7 +851,7 @@ static uint32_t ta_package_source(const ta_module_reader *reader, const ta_packa
     if (match->patterned) for (star = 0; star < target.length && target.data[star] != '*'; ++star) {}
     size_t length = target.length - 2 + (star < target.length ? match->star.length - 1 : 0);
     uint8_t *relative = ta_allocate(&compilation->arena, length + 1, 1);
-    if (!relative) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+    if (!relative) return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
     size_t written = 0;
     for (size_t i = 2; i < target.length; ++i) {
         if (i == star) { ta_copy(relative + written, match->star.data, match->star.length); written += match->star.length; }
@@ -955,7 +955,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
         (ta_error(&place, "a Node built-in module is not supported"), UINT32_MAX);
     /* The subpath: "." and the rest of the specifier. */
     uint8_t *subpath = ta_allocate(&compilation->arena, specifier.length - end + 1, 1);
-    if (!subpath) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+    if (!subpath) return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
     subpath[0] = '.';
     ta_copy(subpath + 1, specifier.data + end, specifier.length - end);
     ta_subpath_match match = {.specifier = {subpath, specifier.length - end + 1}};
@@ -968,7 +968,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
         !ta_equal(ta_json_string_at(package.text, ta_json_field(package.text, "name")), name)) {
         /* node_modules/<name>/ in the importer's folder, then in each folder above it. */
         uint8_t *below = ta_allocate(&compilation->arena, sizeof "node_modules/" + name.length, 1);
-        if (!below) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        if (!below) return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
         ta_copy(below, "node_modules/", sizeof "node_modules/" - 1);
         ta_copy(below + sizeof "node_modules/" - 1, name.data, name.length);
         below[sizeof "node_modules/" - 1 + name.length] = '/';
@@ -987,7 +987,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
             if (text.data) {
                 /* The package's folder: a source name's prefix, so its own imports resolve below it. */
                 uint8_t *folder = ta_allocate(&compilation->arena, path.folder.length + path.below.length, 1);
-                if (!folder) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+                if (!folder) return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
                 ta_copy(folder, path.folder.data, path.folder.length);
                 ta_copy(folder + path.folder.length, path.below.data, path.below.length);
                 package = (ta_package){text, {folder, path.folder.length + path.below.length}};
@@ -1006,7 +1006,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
     if (match.target.length >= 1 && match.target.data[0] != '.' && match.target.data[0] != '/' &&
         ta_json_field(package.text, "exports") == SIZE_MAX) {
         uint8_t *dotted = ta_allocate(&compilation->arena, match.target.length + 2, 1);
-        if (!dotted) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        if (!dotted) return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
         ta_copy(dotted, "./", 2);
         ta_copy(dotted + 2, match.target.data, match.target.length);
         match.target = (ta_bytes){dotted, match.target.length + 2};
@@ -1128,7 +1128,7 @@ static bool ta_add_dependency(const ta_module_reader *reader, uint32_t source)
     ta_module_plan *plan = &program->plans[reader->tree->source];
     ta_dependency *edge = ta_allocate(program->scratch, sizeof *edge, _Alignof(ta_dependency));
     ta_place place = ta_reader_place(reader, reader->offset);
-    if (!edge) return ta_error(&place, "module dependencies exceed workspace");
+    if (!edge) return ta_limit(&place, "module dependencies exceed workspace");
     *edge = (ta_dependency){.source = source};
     if (plan->last_dependency) plan->last_dependency->next = edge;
     else plan->dependency = edge;
@@ -1728,7 +1728,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
          * one of which gets a namespace module (ta_computed_import_targets); any other rejects. A
          * computed import.defer() resolves among their deferred modules, which each gets too. */
         ta_dynamic_import *computed = ta_allocate(program->scratch, sizeof *computed, _Alignof(ta_dynamic_import));
-        if (!computed) return ta_error(&place, "imports exceed compilation workspace");
+        if (!computed) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
         *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, phased, false};
         program->dynamic_imports = computed;
@@ -1991,7 +1991,7 @@ bool ta_add_export(const ta_module_reader *reader, ta_export_entry entry)
     ta_export_entry *copy = ta_allocate(program->scratch, sizeof *copy, _Alignof(ta_export_entry));
     if (!copy) {
         ta_place place = ta_reader_place(reader, reader->offset);
-        return ta_error(&place, "module exports exceed workspace");
+        return ta_limit(&place, "module exports exceed workspace");
     }
     *copy = entry;
     copy->next = NULL;
@@ -2169,7 +2169,7 @@ bool ta_add_module_step(const ta_module_reader *reader, ta_module_step step)
     ta_module_step *added = ta_allocate(p->scratch, sizeof *added, _Alignof(ta_module_step));
     if (!added) {
         ta_place place = ta_reader_place(reader, step.begin);
-        return ta_error(&place, "module initialization exceeds workspace");
+        return ta_limit(&place, "module initialization exceeds workspace");
     }
     *added = step;
     if (plan->last) plan->last->next = added;
@@ -2216,7 +2216,7 @@ static ta_module_binding *ta_new_module_binding(const ta_module_reader *reader, 
     }
     ta_module_binding *b = ta_allocate(p->scratch, sizeof *b, _Alignof(ta_module_binding));
     if (!b) {
-        ta_error(&place, "module bindings exceed workspace");
+        ta_limit(&place, "module bindings exceed workspace");
         return NULL;
     }
     *b = *request->kind;
@@ -2746,11 +2746,11 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
         .visited = ta_allocate(program->scratch, program->source_capacity * sizeof(bool), _Alignof(bool)),
         .work = ta_allocate(program->scratch, program->source_capacity * sizeof(uint32_t), _Alignof(uint32_t)),
     };
-    if (!names.visited || !names.work) return ta_error(&at, "module namespace exceeds workspace");
+    if (!names.visited || !names.work) return ta_limit(&at, "module namespace exceeds workspace");
     ta_export_names(program, target, &names);
     names.capacity = names.count;
     names.names = ta_allocate(program->scratch, (size_t)names.capacity * sizeof *names.names + 1, _Alignof(ta_bytes));
-    if (!names.names) return ta_error(&at, "module namespace exceeds workspace");
+    if (!names.names) return ta_limit(&at, "module namespace exceeds workspace");
     names.count = 0;
     ta_export_names(program, target, &names);
     uint32_t kept = 0;
@@ -2783,12 +2783,12 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
     ta_write_namespace(&text, &names, specifier);
     text.capacity = text.length;
     text.data = ta_allocate(&compilation->arena, text.capacity, 1);
-    if (!text.data) return ta_error(&at, "module namespace exceeds workspace");
+    if (!text.data) return ta_limit(&at, "module namespace exceeds workspace");
     text.length = 0;
     ta_write_namespace(&text, &names, specifier);
     compilation->sources[module].text = (ta_bytes){text.data, text.length};
     ta_namespace_plan *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_namespace_plan));
-    if (!plan) return ta_error(&at, "module namespace exceeds workspace");
+    if (!plan) return ta_limit(&at, "module namespace exceeds workspace");
     *plan = (ta_namespace_plan){.module = module, .target = target, .index = program->namespace_count++,
         .count = names.count, .names = names.names};
     if (program->last_namespace) program->last_namespace->next = plan;

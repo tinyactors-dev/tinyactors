@@ -381,11 +381,6 @@ console.log(String(f));
     <file name="invalid.js">export function main() { const n = 1; n = 2; return n; }</file>
     <command args="run invalid.js"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
-  <case id="typed-return-all-paths">
-    <description>A function typed number must return on all normal paths.</description>
-    <file name="typed-return.ts">export function main(): number { if (false) { return 12; } }</file>
-    <command args="run typed-return.ts"><exit>failure</exit><contains stream="output">all normal paths</contains></command>
-  </case>
   <case id="order-id-ord">
     <description>examples/order-id accepts ORD-314.</description>
     <command args="run examples/order-id -- ORD-314"><stdout>valid</stdout></command>
@@ -1853,5 +1848,437 @@ try { make(1, []); } catch (e) { console.log(e.constructor.name); }
     <command args="run main.js"><stdout>3 Refund
 TypeError
 </stdout></command>
+  </case>
+  <case id="super-tagged-template-optional-call">
+    <description>super.m`...`, super[k]`...` and super.m?.() call the home object's method with this as receiver; super.missing?.() is undefined.</description>
+    <file name="super-tagged.js">
+class Base {
+  m(strings, ...values) { return strings.raw.join("|") + values.join(""); }
+  get items() { return { y: "item" }; }
+  pick() { return { y: "picked" }; }
+}
+class Order extends Base {
+  tag() { return super.m`a${1}b`; }
+  keyed(k) { return super[k]`c${2}d`; }
+  optional() { return [super.pick?.().y, super.missing?.().y, super["pick"]?.().y]; }
+}
+const o = new Order();
+console.log(o.tag(), o.keyed("m"), o.optional().join(","));
+    </file>
+    <command args="run super-tagged.js"><stdout>a|b1 c|d2 picked,,picked
+</stdout></command>
+  </case>
+  <case id="computed-key-without-value">
+    <description>A computed key whose expression gives nothing (a call of a function with no return) or always throws runs it, and the key is undefined: in a member read, an assignment and a class method's name.</description>
+    <file name="computed-key-void.js">
+const log = [];
+function none() { log.push("none"); }
+function fails() { throw new Error("key"); }
+const order = { undefined: "u" };
+console.log(order[none()], typeof order[none()]);
+try { order[fails()]; } catch (e) { log.push(e.message); }
+const cart = {};
+cart[none()] = 5;
+console.log(cart.undefined, log.join(","));
+class Line { [none()]() { return "m"; } }
+console.log(new Line().undefined());
+    </file>
+    <command args="run computed-key-void.js"><stdout>u string
+5 none,none,key,none
+m
+</stdout></command>
+  </case>
+  <case id="logical-assignment-widens-local">
+    <description>&amp;&amp;=, ||= and ??= on a local holding a BigInt, an object or null widen it to whatever the right side gives.</description>
+    <file name="logical-widen.js">
+function main() {
+  let total = 10n; total &amp;&amp;= total * 2n;
+  let empty = 0n; empty ||= 7n;
+  let missing = null; missing ??= { id: 3 };
+  let order = { id: 1 }; order &amp;&amp;= order.id + 1;
+  let none = null; none ||= "fallback";
+  return [total, empty, missing.id, order, none].join(",");
+}
+console.log(main());
+    </file>
+    <command args="run logical-widen.js"><stdout>20,7,3,2,fallback
+</stdout></command>
+  </case>
+  <case id="module-const-destructuring-assignment">
+    <description>Destructuring assignment to a module const evaluates its value, reads the const (a ReferenceError in its dead zone), then throws a TypeError, for array, object and rest targets.</description>
+    <file name="module-const-pattern.js">
+const log = [];
+function early() { try { [rate] = [1]; } catch (e) { log.push(e.constructor.name); } }
+early();
+const rate = 5;
+try { [rate] = (log.push("value"), [7]); } catch (e) { log.push(e.constructor.name); }
+try { ({ total: rate } = { total: 8 }); } catch (e) { log.push(e.constructor.name); }
+try { [...rate] = []; } catch (e) { log.push(e.constructor.name); }
+console.log(log.join(","), rate);
+    </file>
+    <command args="run module-const-pattern.js"><stdout>ReferenceError,value,TypeError,TypeError,TypeError 5
+</stdout></command>
+  </case>
+  <case id="typeof-escaped-unbound-name">
+    <description>typeof of a name written with a Unicode escape and bound nowhere is undefined, as typeof of the plain name is.</description>
+    <file name="typeof-escaped.js">
+console.log(typeof \u0061bc, typeof \u{62}cd, typeof Ma\u0074h);
+    </file>
+    <command args="run typeof-escaped.js"><stdout>undefined undefined object
+</stdout></command>
+  </case>
+  <case id="parameter-var-function-one-cell">
+    <description>A parameter, a var and a function of one name are one binding, which a closure captures as one cell: in a plain, a defaulted and an async function.</description>
+    <file name="shared-cell.js">
+function a(x) { function x() { return "fn"; } const g = () =&gt; x(); return g(); }
+function b(x, y) { var x = 7, y; return [() =&gt; x, () =&gt; y].map(f =&gt; f()).join("/"); }
+function c(x = 1) { var x = 2; function x() {} return () =&gt; x; }
+function d(x) { var get = () =&gt; x; x = "set"; return get(); }
+async function e(x) { var x; await 0; return () =&gt; x; }
+console.log(a(5), b(1, 2), c()(), d(0));
+e(3).then(g =&gt; console.log(g()));
+    </file>
+    <command args="run shared-cell.js"><stdout>fn 7/2 2 set
+3
+</stdout></command>
+  </case>
+  <case id="dead-zone-reads-many">
+    <description>More than eight reads of one binding in its dead zone, in a function, a parameter default and a for-of head, each throw a ReferenceError.</description>
+    <file name="dead-reads.js">
+function total() { try { return price + price + price + price + price + price + price + price + price + price; } catch (e) { return e.constructor.name; } let price = 1; }
+function lines(a = [qty, qty, qty, qty, qty, qty, qty, qty, qty, qty], qty = 1) { return a.length; }
+function items() { const r = []; for (const v of [1]) { try { for (const q of [q, q, q, q, q, q, q, q, q, q]) ; } catch (e) { r.push(e.constructor.name); } } return r.join(); }
+let caught; try { lines(); } catch (e) { caught = e.constructor.name; }
+console.log(total(), caught, lines([1, 2]), items());
+    </file>
+    <command args="run dead-reads.js"><stdout>ReferenceError ReferenceError 2 ReferenceError
+</stdout></command>
+  </case>
+  <case id="widened-bindings-many">
+    <description>A function whose 300 bindings each change type is lowered with every binding tagged.</description>
+    <file name="widened-many.js">
+function orders() {
+let o0 = 0; o0 = "#" + o0;
+let o1 = 1; o1 = "#" + o1;
+let o2 = 2; o2 = "#" + o2;
+let o3 = 3; o3 = "#" + o3;
+let o4 = 4; o4 = "#" + o4;
+let o5 = 5; o5 = "#" + o5;
+let o6 = 6; o6 = "#" + o6;
+let o7 = 7; o7 = "#" + o7;
+let o8 = 8; o8 = "#" + o8;
+let o9 = 9; o9 = "#" + o9;
+let o10 = 10; o10 = "#" + o10;
+let o11 = 11; o11 = "#" + o11;
+let o12 = 12; o12 = "#" + o12;
+let o13 = 13; o13 = "#" + o13;
+let o14 = 14; o14 = "#" + o14;
+let o15 = 15; o15 = "#" + o15;
+let o16 = 16; o16 = "#" + o16;
+let o17 = 17; o17 = "#" + o17;
+let o18 = 18; o18 = "#" + o18;
+let o19 = 19; o19 = "#" + o19;
+let o20 = 20; o20 = "#" + o20;
+let o21 = 21; o21 = "#" + o21;
+let o22 = 22; o22 = "#" + o22;
+let o23 = 23; o23 = "#" + o23;
+let o24 = 24; o24 = "#" + o24;
+let o25 = 25; o25 = "#" + o25;
+let o26 = 26; o26 = "#" + o26;
+let o27 = 27; o27 = "#" + o27;
+let o28 = 28; o28 = "#" + o28;
+let o29 = 29; o29 = "#" + o29;
+let o30 = 30; o30 = "#" + o30;
+let o31 = 31; o31 = "#" + o31;
+let o32 = 32; o32 = "#" + o32;
+let o33 = 33; o33 = "#" + o33;
+let o34 = 34; o34 = "#" + o34;
+let o35 = 35; o35 = "#" + o35;
+let o36 = 36; o36 = "#" + o36;
+let o37 = 37; o37 = "#" + o37;
+let o38 = 38; o38 = "#" + o38;
+let o39 = 39; o39 = "#" + o39;
+let o40 = 40; o40 = "#" + o40;
+let o41 = 41; o41 = "#" + o41;
+let o42 = 42; o42 = "#" + o42;
+let o43 = 43; o43 = "#" + o43;
+let o44 = 44; o44 = "#" + o44;
+let o45 = 45; o45 = "#" + o45;
+let o46 = 46; o46 = "#" + o46;
+let o47 = 47; o47 = "#" + o47;
+let o48 = 48; o48 = "#" + o48;
+let o49 = 49; o49 = "#" + o49;
+let o50 = 50; o50 = "#" + o50;
+let o51 = 51; o51 = "#" + o51;
+let o52 = 52; o52 = "#" + o52;
+let o53 = 53; o53 = "#" + o53;
+let o54 = 54; o54 = "#" + o54;
+let o55 = 55; o55 = "#" + o55;
+let o56 = 56; o56 = "#" + o56;
+let o57 = 57; o57 = "#" + o57;
+let o58 = 58; o58 = "#" + o58;
+let o59 = 59; o59 = "#" + o59;
+let o60 = 60; o60 = "#" + o60;
+let o61 = 61; o61 = "#" + o61;
+let o62 = 62; o62 = "#" + o62;
+let o63 = 63; o63 = "#" + o63;
+let o64 = 64; o64 = "#" + o64;
+let o65 = 65; o65 = "#" + o65;
+let o66 = 66; o66 = "#" + o66;
+let o67 = 67; o67 = "#" + o67;
+let o68 = 68; o68 = "#" + o68;
+let o69 = 69; o69 = "#" + o69;
+let o70 = 70; o70 = "#" + o70;
+let o71 = 71; o71 = "#" + o71;
+let o72 = 72; o72 = "#" + o72;
+let o73 = 73; o73 = "#" + o73;
+let o74 = 74; o74 = "#" + o74;
+let o75 = 75; o75 = "#" + o75;
+let o76 = 76; o76 = "#" + o76;
+let o77 = 77; o77 = "#" + o77;
+let o78 = 78; o78 = "#" + o78;
+let o79 = 79; o79 = "#" + o79;
+let o80 = 80; o80 = "#" + o80;
+let o81 = 81; o81 = "#" + o81;
+let o82 = 82; o82 = "#" + o82;
+let o83 = 83; o83 = "#" + o83;
+let o84 = 84; o84 = "#" + o84;
+let o85 = 85; o85 = "#" + o85;
+let o86 = 86; o86 = "#" + o86;
+let o87 = 87; o87 = "#" + o87;
+let o88 = 88; o88 = "#" + o88;
+let o89 = 89; o89 = "#" + o89;
+let o90 = 90; o90 = "#" + o90;
+let o91 = 91; o91 = "#" + o91;
+let o92 = 92; o92 = "#" + o92;
+let o93 = 93; o93 = "#" + o93;
+let o94 = 94; o94 = "#" + o94;
+let o95 = 95; o95 = "#" + o95;
+let o96 = 96; o96 = "#" + o96;
+let o97 = 97; o97 = "#" + o97;
+let o98 = 98; o98 = "#" + o98;
+let o99 = 99; o99 = "#" + o99;
+let o100 = 100; o100 = "#" + o100;
+let o101 = 101; o101 = "#" + o101;
+let o102 = 102; o102 = "#" + o102;
+let o103 = 103; o103 = "#" + o103;
+let o104 = 104; o104 = "#" + o104;
+let o105 = 105; o105 = "#" + o105;
+let o106 = 106; o106 = "#" + o106;
+let o107 = 107; o107 = "#" + o107;
+let o108 = 108; o108 = "#" + o108;
+let o109 = 109; o109 = "#" + o109;
+let o110 = 110; o110 = "#" + o110;
+let o111 = 111; o111 = "#" + o111;
+let o112 = 112; o112 = "#" + o112;
+let o113 = 113; o113 = "#" + o113;
+let o114 = 114; o114 = "#" + o114;
+let o115 = 115; o115 = "#" + o115;
+let o116 = 116; o116 = "#" + o116;
+let o117 = 117; o117 = "#" + o117;
+let o118 = 118; o118 = "#" + o118;
+let o119 = 119; o119 = "#" + o119;
+let o120 = 120; o120 = "#" + o120;
+let o121 = 121; o121 = "#" + o121;
+let o122 = 122; o122 = "#" + o122;
+let o123 = 123; o123 = "#" + o123;
+let o124 = 124; o124 = "#" + o124;
+let o125 = 125; o125 = "#" + o125;
+let o126 = 126; o126 = "#" + o126;
+let o127 = 127; o127 = "#" + o127;
+let o128 = 128; o128 = "#" + o128;
+let o129 = 129; o129 = "#" + o129;
+let o130 = 130; o130 = "#" + o130;
+let o131 = 131; o131 = "#" + o131;
+let o132 = 132; o132 = "#" + o132;
+let o133 = 133; o133 = "#" + o133;
+let o134 = 134; o134 = "#" + o134;
+let o135 = 135; o135 = "#" + o135;
+let o136 = 136; o136 = "#" + o136;
+let o137 = 137; o137 = "#" + o137;
+let o138 = 138; o138 = "#" + o138;
+let o139 = 139; o139 = "#" + o139;
+let o140 = 140; o140 = "#" + o140;
+let o141 = 141; o141 = "#" + o141;
+let o142 = 142; o142 = "#" + o142;
+let o143 = 143; o143 = "#" + o143;
+let o144 = 144; o144 = "#" + o144;
+let o145 = 145; o145 = "#" + o145;
+let o146 = 146; o146 = "#" + o146;
+let o147 = 147; o147 = "#" + o147;
+let o148 = 148; o148 = "#" + o148;
+let o149 = 149; o149 = "#" + o149;
+let o150 = 150; o150 = "#" + o150;
+let o151 = 151; o151 = "#" + o151;
+let o152 = 152; o152 = "#" + o152;
+let o153 = 153; o153 = "#" + o153;
+let o154 = 154; o154 = "#" + o154;
+let o155 = 155; o155 = "#" + o155;
+let o156 = 156; o156 = "#" + o156;
+let o157 = 157; o157 = "#" + o157;
+let o158 = 158; o158 = "#" + o158;
+let o159 = 159; o159 = "#" + o159;
+let o160 = 160; o160 = "#" + o160;
+let o161 = 161; o161 = "#" + o161;
+let o162 = 162; o162 = "#" + o162;
+let o163 = 163; o163 = "#" + o163;
+let o164 = 164; o164 = "#" + o164;
+let o165 = 165; o165 = "#" + o165;
+let o166 = 166; o166 = "#" + o166;
+let o167 = 167; o167 = "#" + o167;
+let o168 = 168; o168 = "#" + o168;
+let o169 = 169; o169 = "#" + o169;
+let o170 = 170; o170 = "#" + o170;
+let o171 = 171; o171 = "#" + o171;
+let o172 = 172; o172 = "#" + o172;
+let o173 = 173; o173 = "#" + o173;
+let o174 = 174; o174 = "#" + o174;
+let o175 = 175; o175 = "#" + o175;
+let o176 = 176; o176 = "#" + o176;
+let o177 = 177; o177 = "#" + o177;
+let o178 = 178; o178 = "#" + o178;
+let o179 = 179; o179 = "#" + o179;
+let o180 = 180; o180 = "#" + o180;
+let o181 = 181; o181 = "#" + o181;
+let o182 = 182; o182 = "#" + o182;
+let o183 = 183; o183 = "#" + o183;
+let o184 = 184; o184 = "#" + o184;
+let o185 = 185; o185 = "#" + o185;
+let o186 = 186; o186 = "#" + o186;
+let o187 = 187; o187 = "#" + o187;
+let o188 = 188; o188 = "#" + o188;
+let o189 = 189; o189 = "#" + o189;
+let o190 = 190; o190 = "#" + o190;
+let o191 = 191; o191 = "#" + o191;
+let o192 = 192; o192 = "#" + o192;
+let o193 = 193; o193 = "#" + o193;
+let o194 = 194; o194 = "#" + o194;
+let o195 = 195; o195 = "#" + o195;
+let o196 = 196; o196 = "#" + o196;
+let o197 = 197; o197 = "#" + o197;
+let o198 = 198; o198 = "#" + o198;
+let o199 = 199; o199 = "#" + o199;
+let o200 = 200; o200 = "#" + o200;
+let o201 = 201; o201 = "#" + o201;
+let o202 = 202; o202 = "#" + o202;
+let o203 = 203; o203 = "#" + o203;
+let o204 = 204; o204 = "#" + o204;
+let o205 = 205; o205 = "#" + o205;
+let o206 = 206; o206 = "#" + o206;
+let o207 = 207; o207 = "#" + o207;
+let o208 = 208; o208 = "#" + o208;
+let o209 = 209; o209 = "#" + o209;
+let o210 = 210; o210 = "#" + o210;
+let o211 = 211; o211 = "#" + o211;
+let o212 = 212; o212 = "#" + o212;
+let o213 = 213; o213 = "#" + o213;
+let o214 = 214; o214 = "#" + o214;
+let o215 = 215; o215 = "#" + o215;
+let o216 = 216; o216 = "#" + o216;
+let o217 = 217; o217 = "#" + o217;
+let o218 = 218; o218 = "#" + o218;
+let o219 = 219; o219 = "#" + o219;
+let o220 = 220; o220 = "#" + o220;
+let o221 = 221; o221 = "#" + o221;
+let o222 = 222; o222 = "#" + o222;
+let o223 = 223; o223 = "#" + o223;
+let o224 = 224; o224 = "#" + o224;
+let o225 = 225; o225 = "#" + o225;
+let o226 = 226; o226 = "#" + o226;
+let o227 = 227; o227 = "#" + o227;
+let o228 = 228; o228 = "#" + o228;
+let o229 = 229; o229 = "#" + o229;
+let o230 = 230; o230 = "#" + o230;
+let o231 = 231; o231 = "#" + o231;
+let o232 = 232; o232 = "#" + o232;
+let o233 = 233; o233 = "#" + o233;
+let o234 = 234; o234 = "#" + o234;
+let o235 = 235; o235 = "#" + o235;
+let o236 = 236; o236 = "#" + o236;
+let o237 = 237; o237 = "#" + o237;
+let o238 = 238; o238 = "#" + o238;
+let o239 = 239; o239 = "#" + o239;
+let o240 = 240; o240 = "#" + o240;
+let o241 = 241; o241 = "#" + o241;
+let o242 = 242; o242 = "#" + o242;
+let o243 = 243; o243 = "#" + o243;
+let o244 = 244; o244 = "#" + o244;
+let o245 = 245; o245 = "#" + o245;
+let o246 = 246; o246 = "#" + o246;
+let o247 = 247; o247 = "#" + o247;
+let o248 = 248; o248 = "#" + o248;
+let o249 = 249; o249 = "#" + o249;
+let o250 = 250; o250 = "#" + o250;
+let o251 = 251; o251 = "#" + o251;
+let o252 = 252; o252 = "#" + o252;
+let o253 = 253; o253 = "#" + o253;
+let o254 = 254; o254 = "#" + o254;
+let o255 = 255; o255 = "#" + o255;
+let o256 = 256; o256 = "#" + o256;
+let o257 = 257; o257 = "#" + o257;
+let o258 = 258; o258 = "#" + o258;
+let o259 = 259; o259 = "#" + o259;
+let o260 = 260; o260 = "#" + o260;
+let o261 = 261; o261 = "#" + o261;
+let o262 = 262; o262 = "#" + o262;
+let o263 = 263; o263 = "#" + o263;
+let o264 = 264; o264 = "#" + o264;
+let o265 = 265; o265 = "#" + o265;
+let o266 = 266; o266 = "#" + o266;
+let o267 = 267; o267 = "#" + o267;
+let o268 = 268; o268 = "#" + o268;
+let o269 = 269; o269 = "#" + o269;
+let o270 = 270; o270 = "#" + o270;
+let o271 = 271; o271 = "#" + o271;
+let o272 = 272; o272 = "#" + o272;
+let o273 = 273; o273 = "#" + o273;
+let o274 = 274; o274 = "#" + o274;
+let o275 = 275; o275 = "#" + o275;
+let o276 = 276; o276 = "#" + o276;
+let o277 = 277; o277 = "#" + o277;
+let o278 = 278; o278 = "#" + o278;
+let o279 = 279; o279 = "#" + o279;
+let o280 = 280; o280 = "#" + o280;
+let o281 = 281; o281 = "#" + o281;
+let o282 = 282; o282 = "#" + o282;
+let o283 = 283; o283 = "#" + o283;
+let o284 = 284; o284 = "#" + o284;
+let o285 = 285; o285 = "#" + o285;
+let o286 = 286; o286 = "#" + o286;
+let o287 = 287; o287 = "#" + o287;
+let o288 = 288; o288 = "#" + o288;
+let o289 = 289; o289 = "#" + o289;
+let o290 = 290; o290 = "#" + o290;
+let o291 = 291; o291 = "#" + o291;
+let o292 = 292; o292 = "#" + o292;
+let o293 = 293; o293 = "#" + o293;
+let o294 = 294; o294 = "#" + o294;
+let o295 = 295; o295 = "#" + o295;
+let o296 = 296; o296 = "#" + o296;
+let o297 = 297; o297 = "#" + o297;
+let o298 = 298; o298 = "#" + o298;
+let o299 = 299; o299 = "#" + o299;
+return o0 + o150 + o299; }
+console.log(orders());
+    </file>
+    <command args="run widened-many.js"><stdout>#0#150#299
+</stdout></command>
+  </case>
+  <case id="parameters-at-most-27">
+    <description>A function of 27 parameters, the most the calling convention has lanes for, runs.</description>
+    <file name="parameters-27.js">
+function f(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23,a24,a25,a26,a27) { return a27; }
+console.log(f(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27));
+    </file>
+    <command args="run parameters-27.js"><stdout>27
+</stdout></command>
+  </case>
+  <case id="parameters-past-27">
+    <description>A function of 28 parameters meets the calling convention's limit: a LIMIT that names it, not a refusal of the profile.</description>
+    <file name="parameters-limit.js">
+function f(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23,a24,a25,a26,a27,a28) { return a28; }
+console.log(f(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28));
+    </file>
+    <command args="run parameters-limit.js"><exit>failure</exit><contains stream="output">a function takes at most 27 parameters</contains></command>
   </case>
 </cases>

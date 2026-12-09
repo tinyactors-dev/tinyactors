@@ -1,10 +1,10 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<group name="runs">
+<?xml version="1.0" encoding="UTF-8"?><group name="runs">
   <test function="next_driven_generators"/>
   <test function="paused_matches"/>
   <test function="paced_jobs"/>
   <test function="generator"/>
   <test function="generator_arguments"/>
+  <test function="generator_rest_arguments"/>
   <test function="generator_cleanup"/>
   <test function="resume_values"/>
   <test function="cancelled_calls"/>

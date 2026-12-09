@@ -436,10 +436,8 @@ static bool ta_tree_early_reads(ta_tree_lowering *lowering)
         if (entry->captured || reference->start >= entry->start ||
             (entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_CLASS)) continue;
         bool listed = false;
-        for (uint32_t j = 0; j < lowering->dead_read_count; ++j) listed = listed || lowering->dead_reads[j] == reference->start;
-        if (listed) continue;
-        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &(*ta_tree_frame_at(lowering, 0)).node, "too many reads in a dead zone");
-        lowering->dead_reads[lowering->dead_read_count++] = reference->start;
+        for (uint32_t j = 0; j < lowering->dead_reads.count; ++j) listed = listed || lowering->dead_reads.slots[j] == reference->start;
+        if (!listed && !ta_tree_keep_slot(lowering, &lowering->dead_reads, reference->start)) return false;
     }
     return true;
 }
@@ -555,6 +553,24 @@ static bool ta_tree_empty(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (frame->symbol == TA_GRAMMAR_debugger_statement && !ta_tree_terminated(lowering, &frame->node)) return ta_tree_early_error(lowering, &frame->node, "missing semicolon");
     frame->visit = TA_TREE_NONE;
     return ta_tree_push(lowering, ta_tree_nothing(&lowering->ir));
+}
+
+/* TypeScript's namespace N { ... } and module N { ... }, and import A = ...: a namespace of types only
+ * is erased; one with values, and an import alias or require, compile to objects and calls in tsc's
+ * emit, which erasable TypeScript leaves out. */
+static bool ta_tree_namespace(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (ta_type_namespace(lowering->syntax, &frame->node)) return ta_tree_empty(lowering, frame);
+    return ta_tree_unsupported(lowering, &frame->node, frame->symbol == TA_GRAMMAR_import_alias ?
+        "import =, which erasable TypeScript leaves out" :
+        "a namespace with values, which erasable TypeScript leaves out (a namespace of types only is erased)");
+}
+
+/* declare inside a block or a function: tsc's error (a modifier where none may appear). The module
+ * walk skips one at the top level, exported or not. */
+static bool ta_tree_nested_ambient(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    return ta_tree_early_error(lowering, &frame->node, "declare cannot appear inside a block or a function");
 }
 
 /* An expression for its effect: its value dropped; a comma's values each in turn. */
@@ -2004,8 +2020,7 @@ static bool ta_tree_head_dead_zone(ta_tree_lowering *lowering, const tinyparse_t
             ta_ir_attach(&lowering->ir, cells->cells, statement);
             continue;
         }
-        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &right, "too many reads in a dead zone");
-        lowering->dead_reads[lowering->dead_read_count++] = resolved->references[i].start;
+        if (!ta_tree_keep_slot(lowering, &lowering->dead_reads, resolved->references[i].start)) return false;
     }
     return true;
 }
@@ -2160,8 +2175,7 @@ static bool ta_tree_for(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return !ir->failed && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){values.nodes[0], loop}, 2}}));
 }
 
-/* with (ECMA-262 14.11.1): an early error in strict code, and the tree lowers only strict code
- * (a module; a Script's functions are not lowered yet). */
+/* with (ECMA-262 14.11.1): an early error in strict code, and the profile is strict code only. */
 static bool ta_tree_with(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     return ta_tree_early_error(lowering, &frame->node, "Strict mode code may not include a with statement");
@@ -2607,6 +2621,10 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_type_alias_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
     {TA_GRAMMAR_interface_declaration, TA_TREE_OPAQUE, ta_tree_empty, NULL},
     {TA_GRAMMAR_function_signature, TA_TREE_OPAQUE, ta_tree_empty, NULL},
+    {TA_GRAMMAR_ambient_declaration, TA_TREE_OPAQUE, ta_tree_nested_ambient, NULL},
+    {TA_GRAMMAR_internal_module, TA_TREE_OPAQUE, ta_tree_namespace, NULL},
+    {TA_GRAMMAR_module_declaration, TA_TREE_OPAQUE, ta_tree_namespace, NULL},
+    {TA_GRAMMAR_import_alias, TA_TREE_OPAQUE, ta_tree_namespace, NULL},
     {TA_GRAMMAR_with_statement, TA_TREE_OPAQUE, ta_tree_with, NULL},
     {TA_GRAMMAR_return_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_return},
     {TA_GRAMMAR_throw_statement, TA_TREE_WALKED, ta_tree_restricted, ta_tree_throw},

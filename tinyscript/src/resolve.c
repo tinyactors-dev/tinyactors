@@ -1154,6 +1154,54 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+/* What a type namespace holds: layout, and declarations of types only. */
+static bool ta_type_namespace_leaf(ta_grammar_symbol symbol)
+{
+    switch (symbol) {
+    case TA_GRAMMAR_Space: case TA_GRAMMAR_line_comment: case TA_GRAMMAR_block_comment:
+    case TA_GRAMMAR_TOKEN_LEFT_BRACE: case TA_GRAMMAR_TOKEN_RIGHT_BRACE: case TA_GRAMMAR_TOKEN_SEMICOLON:
+    case TA_GRAMMAR_semi: case TA_GRAMMAR_empty_statement: case TA_GRAMMAR_kw_namespace: case TA_GRAMMAR_kw_module:
+    case TA_GRAMMAR_module_name: case TA_GRAMMAR_kw_export: case TA_GRAMMAR_type_alias_declaration:
+    case TA_GRAMMAR_interface_declaration:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool ta_type_namespace(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage storage = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+    if (symbol != TA_GRAMMAR_internal_module && symbol != TA_GRAMMAR_module_declaration) return false;
+    /* The namespace, its body, nested namespaces and export statements are entered; every other node
+     * must declare a type. */
+    for (uint32_t depth = 0;;) {
+        symbol = ta_symbol(syntax, cursor);
+        bool opens = symbol == TA_GRAMMAR_internal_module || symbol == TA_GRAMMAR_module_declaration ||
+            symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_export_statement;
+        if (!opens && !ta_type_namespace_leaf(symbol)) return false;
+        if (opens && tinyparse_tree_cursor_goto_first_child(cursor)) {
+            ++depth;
+            continue;
+        }
+        while (depth != 0 && !tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+            tinyparse_tree_cursor_goto_parent(cursor);
+            --depth;
+        }
+        if (depth == 0) return true;
+    }
+}
+
+/* A node the program does not run: an erased symbol's, or a type namespace. */
+static bool ta_erased_node(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
+{
+    ta_grammar_symbol symbol = ta_symbol(syntax, (const tinyparse_tree_cursor *)node);
+    return ta_erased_symbol(symbol) ||
+        ((symbol == TA_GRAMMAR_internal_module || symbol == TA_GRAMMAR_module_declaration) && ta_type_namespace(syntax, node));
+}
+
 bool ta_resolve_same_name(ta_bytes left, ta_bytes right)
 {
     if (ta_equal(left, right)) return true;
@@ -1724,7 +1772,10 @@ static void ta_leave(ta_resolve_walk *walk)
 static bool ta_descend(const ta_resolve_walk *walk)
 {
     /* The node's symbol is its frame's, which entering it wrote (ta_enter_context). */
-    return !ta_erased_symbol((ta_grammar_symbol)walk->frames[walk->depth].symbol);
+    ta_grammar_symbol symbol = (ta_grammar_symbol)walk->frames[walk->depth].symbol;
+    if (symbol == TA_GRAMMAR_internal_module || symbol == TA_GRAMMAR_module_declaration)
+        return !ta_type_namespace(walk->request->syntax, &walk->storage);
+    return !ta_erased_symbol(symbol);
 }
 
 /* One walk in document order: ta_enter on the way down, ta_leave on the way up. */
@@ -1771,7 +1822,8 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         else out->missing = true; /* No case lowers it: the coverage check refuses it. */
         if (tinyparse_tree_cursor_flags(cursor) & TINYPARSE_NODE_MISSING) out->missing = true;
         /* A node, or an erased one's bytes, each of which holds at most one leaf. */
-        out->leaf_bound += ta_erased_symbol(symbol) ?
+        bool erased = ta_erased_node(syntax, &storage);
+        out->leaf_bound += erased ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
         if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await ||
             symbol == TA_GRAMMAR_import_expression) ++counts.names;
@@ -1795,7 +1847,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         if (symbol == TA_GRAMMAR_class_declaration || symbol == TA_GRAMMAR_abstract_class_declaration)
             ++counts.names; /* Its name's inner binding. */
         if (depth + 1 > counts.depth) counts.depth = depth + 1;
-        if (!ta_erased_symbol(symbol) && tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
+        if (!erased && tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
         while (!tinyparse_tree_cursor_goto_next_sibling(cursor)) {
             if (!tinyparse_tree_cursor_goto_parent(cursor)) return counts;
             --depth;
@@ -1816,6 +1868,23 @@ bool ta_source_module(const ta_compilation *compilation, uint32_t source)
     /* Code compiled at run time (eval, Function: its source 0) is a Script's, though it is read as a module. */
     if (source == 0 && (compilation->wrapped.eval || compilation->wrapped.body_close != 0)) module = false;
     return module;
+}
+
+/* A function's parameter, var and function declaration of one name are one variable (ECMA-262
+ * 10.2.11 FunctionDeclarationInstantiation), whichever binding a reference found: when a closure
+ * captures one of them, each is captured, so the lowering gives them one cell. */
+static void ta_share_captures(ta_resolved_source *out)
+{
+    for (uint32_t binding = 0; binding < out->binding_count; ++binding) {
+        const ta_resolved_binding *entry = &out->bindings[binding];
+        bool var_scoped = entry->kind == TA_BIND_PARAMETER || entry->kind == TA_BIND_VAR || entry->kind == TA_BIND_FUNCTION;
+        if (!entry->captured || !var_scoped || out->scopes[entry->scope].kind != TA_SCOPE_FUNCTION) continue;
+        for (uint32_t other = out->scopes[entry->scope].first_binding; other != TA_RESOLVE_NONE; other = out->bindings[other].next) {
+            uint8_t kind = out->bindings[other].kind;
+            if ((kind == TA_BIND_PARAMETER || kind == TA_BIND_VAR || kind == TA_BIND_FUNCTION) &&
+                ta_resolve_same_name(out->bindings[other].name, entry->name)) out->bindings[other].captured = true;
+        }
+    }
 }
 
 bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
@@ -1858,6 +1927,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     bool good = ta_walk(&walk);
     walk.phase = TA_WALK_RESOLVE;
     good = good && ta_walk(&walk);
+    if (good) ta_share_captures(out);
     ta_arena_trim(&compilation->arena, (const uint8_t *)walk.buckets + index_bytes, index_bytes);
     ta_arena_trim(&compilation->arena, (const uint8_t *)walk.frames + frame_bytes, frame_bytes);
     return good;

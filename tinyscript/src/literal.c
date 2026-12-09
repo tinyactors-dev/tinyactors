@@ -199,7 +199,7 @@ static bool ta_collect_pattern(ta_emitter at, ta_literal literal)
          * pattern the engine refuses to the built-in call. */
         if (text) return true;
         if (status == TA_REGEXP_SYNTAX) return ta_early_error(at.place, build.error);
-        return ta_error(at.place, "regular expression exceeds the compiler workspace");
+        return ta_limit(at.place, "regular expression exceeds the compiler workspace");
     }
     /* The DFA serves test and search when the flags are i at most; others run the engine. */
     ta_buffer *data = &body->program->data;
@@ -280,12 +280,12 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
         ta_place at = {compilation, program->sources[plan->module], plan->module, 0};
         ta_body literals = {.program = program};
         plan->exports = ta_allocate(program->scratch, (size_t)plan->count * sizeof *plan->exports + 1, _Alignof(ta_namespace_export));
-        if (!plan->exports) return ta_error(&at, "module namespace exceeds workspace");
+        if (!plan->exports) return ta_limit(&at, "module namespace exceeds workspace");
         total += ta_leb_size(plan->count);
         for (uint32_t i = 0; i < plan->count; ++i) {
             ta_bytes name = plan->names[i];
             uint8_t *quoted = ta_allocate(program->scratch, name.length + 2, 1);
-            if (!quoted) return ta_error(&at, "module namespace exceeds workspace");
+            if (!quoted) return ta_limit(&at, "module namespace exceeds workspace");
             quoted[0] = quoted[name.length + 1] = '"';
             ta_copy(quoted + 1, name.data, name.length);
             ta_namespace_export *item = &plan->exports[i];

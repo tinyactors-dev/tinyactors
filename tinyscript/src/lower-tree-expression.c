@@ -177,8 +177,8 @@ typedef struct {
     uint32_t left, right, site;
 } ta_tree_operation_input;
 
-/* The types an operation takes, boxed where they are not its own; the rest (BigInt, handles that
- * convert by kind) are not lowered yet. */
+/* The types an operation takes as they are; the rest (a BigInt, a handle of a known kind,
+ * undefined) are boxed first (ta_tree_operation). */
 static bool ta_tree_scalar(uint8_t type)
 {
     return type == TA_NUMBER || type == TA_STRING || type == TA_BOOLEAN || type == TA_DYNAMIC || type == TA_NULL;
@@ -556,6 +556,26 @@ typedef struct {
 
 static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_unbound *name);
 
+/* An identifier's text as its name: an escaped one (\u0061sync) decoded into scratch, which the
+ * caller gives back. False for a name beyond ASCII, which no global's name is. */
+static bool ta_tree_ascii_name(ta_arena *scratch, ta_bytes *text)
+{
+    size_t i = 0;
+    while (i < text->length && text->data[i] != '\\') ++i;
+    if (i == text->length) return true;
+    ta_buffer units = {ta_allocate(scratch, text->length * 2, 1), text->length * 2, 0};
+    uint8_t *ascii = ta_allocate(scratch, text->length, 1);
+    if (units.data == NULL || ascii == NULL || !ta_identifier_string(*text, &units)) return false;
+    size_t length = units.length / 2;
+    for (size_t unit = 0; unit < length; ++unit) {
+        uint32_t code = (uint32_t)units.data[2 * unit] | (uint32_t)units.data[2 * unit + 1] << 8;
+        if (code >= 0x80) return false;
+        ascii[unit] = (uint8_t)code;
+    }
+    *text = (ta_bytes){ascii, length};
+    return true;
+}
+
 /* Whether the identifier at node names a binding in its dead zone here, which a read or a write of it
  * throws for (9.1.1.1.6 GetBindingValue and 9.1.1.1.5 SetMutableBinding of an uninitialized
  * binding): a parameter its own or an earlier parameter's default names; a let, const or class of
@@ -565,8 +585,8 @@ static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_
 bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
-    for (uint32_t i = 0; i < lowering->dead_read_count; ++i)
-        if (lowering->dead_reads[i] == start) return true;
+    for (uint32_t i = 0; i < lowering->dead_reads.count; ++i)
+        if (lowering->dead_reads.slots[i] == start) return true;
     if (lowering->early != NULL) return false;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
@@ -624,26 +644,12 @@ uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         if (entry->kind == TA_BIND_FUNCTION && (module == NULL || !module->function)) return 0;
         return module ? ta_tree_module_read(ir, module, site) : 0;
     }
-    /* An escaped identifier (\u0061sync) is its name's code points, decoded in the scratch arena; a
-     * name beyond ASCII is not read yet. */
-    for (size_t i = 0; i < text.length; ++i) {
-        if (text.data[i] != '\\') continue;
-        ta_arena *scratch = lowering->program->scratch;
-        size_t used = scratch->used;
-        ta_buffer units = {ta_allocate(scratch, text.length * 2, 1), text.length * 2, 0};
-        uint8_t *ascii = ta_allocate(scratch, text.length, 1);
-        bool decoded = units.data != NULL && ascii != NULL && ta_identifier_string(text, &units);
-        size_t length = units.length / 2;
-        for (size_t unit = 0; decoded && unit < length; ++unit) {
-            uint32_t code = (uint32_t)units.data[2 * unit] | (uint32_t)units.data[2 * unit + 1] << 8;
-            decoded = code < 0x80;
-            ascii[unit] = (uint8_t)code;
-        }
-        uint32_t value = decoded ? ta_tree_unbound_value(lowering, &(ta_tree_unbound){{ascii, length}, site}) : 0;
-        scratch->used = used;
-        return value;
-    }
-    return ta_tree_unbound_value(lowering, &(ta_tree_unbound){text, site});
+    /* An escaped identifier (\u0061sync) is read by its name's code points. */
+    ta_arena *scratch = lowering->program->scratch;
+    size_t used = scratch->used;
+    uint32_t value = ta_tree_ascii_name(scratch, &text) ? ta_tree_unbound_value(lowering, &(ta_tree_unbound){text, site}) : 0;
+    scratch->used = used;
+    return value;
 }
 
 static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_unbound *name)
@@ -1038,16 +1044,29 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * has no such property, else the type of its value; never a ReferenceError. A built-in the realm
  * starts with is read as any global; in a program with scripts the script environment is asked
  * (OPTIONAL); a planned global is "undefined" unless the program defined it (d-planned-globals);
- * a session global and an escaped name are not lowered yet. 0 when the name is not such a global. */
+ * a session global is read as itself. 0 when the name is not such a global. */
+static uint32_t ta_tree_typeof_name(ta_tree_lowering *lowering, const ta_tree_unbound *global);
+
 static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
     if (reference == TA_RESOLVE_NONE || resolved->references[reference].binding != TA_RESOLVE_NONE) return 0;
+    /* An escaped name (typeof \u0061bc) is its name's code points. */
     ta_bytes name = ta_tree_text(lowering, node);
+    ta_arena *scratch = lowering->program->scratch;
+    size_t used = scratch->used;
+    uint32_t value = ta_tree_ascii_name(scratch, &name) ?
+        ta_tree_typeof_name(lowering, &(ta_tree_unbound){name, ta_tree_site(lowering, node)}) : 0;
+    scratch->used = used;
+    return value;
+}
+
+static uint32_t ta_tree_typeof_name(ta_tree_lowering *lowering, const ta_tree_unbound *global)
+{
+    ta_bytes name = global->text;
     ta_binding session;
-    for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return 0;
     /* A function's arguments object, or an arrow's, is no global (ta_tree_resolve reads it). */
     if ((lowering->arguments || lowering->arguments_cell) && ta_equal(name, ta_text("arguments"))) return 0;
     if (ta_session_binding(lowering->place, name, &session) ||
@@ -1065,7 +1084,7 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &key)) return 0;
     ta_ir *ir = &lowering->ir;
-    uint32_t site = ta_tree_site(lowering, node);
+    uint32_t site = global->site;
     /* A program with scripts: the realm's script environment first, its lexical bindings too
      * (script_environment OPTIONAL: undefined for a name it lacks, a ReferenceError in a TDZ). */
     if (lowering->program->script_entries || lowering->compilation->wrapped.body_close)
@@ -1559,7 +1578,9 @@ static bool ta_tree_logical_assignment(ta_tree_lowering *lowering, const ta_tree
         value = ta_ir_box(ir, value, input->site), type = TA_DYNAMIC;
     if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type)))
         return name->type != TA_DYNAMIC && ta_tree_operand(type) ? (void)ta_tree_widen_name(lowering, name), false : false;
-    if (!ta_tree_scalar(name->type) || name->type == TA_NULL) return false;
+    /* A local of another type (a BigInt, an object's handle, null) is tested as a tagged value: it
+     * widens, and the function is lowered again. */
+    if (!ta_tree_scalar(name->type) || name->type == TA_NULL) return (void)ta_tree_widen_name(lowering, name), false;
     ta_tree_kept kept = {name->index, name->type};
     uint32_t write = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = name->index, .variable = name->type, .value = value});
     uint32_t read = ta_tree_kept_value(ir, &kept), choice;
@@ -2694,8 +2715,8 @@ static bool ta_tree_parenthesized_enter(ta_tree_lowering *lowering, ta_tree_fram
 
 /* An optional tail's guard (13.3.9.1): the chain's value so far, kept and tested; when it is undefined
  * or null the whole chain is undefined, a branch out of the chain's block (state[2], made at its first
- * ?.). A method called optionally, a.b?.(), is not lowered yet: its receiver would have to be kept
- * while its callee is tested. */
+ * ?.). A method called optionally, a.b?.(), keeps its receiver while its callee is tested
+ * (TA_TREE_KEPT_RECEIVER). */
 static bool ta_tree_optional(ta_tree_lowering *lowering, ta_tree_frame *chain, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -3882,9 +3903,14 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (values.count != 1) return false;
         uint32_t key = values.nodes[0];
         uint8_t type = lowering->ir.nodes[key].type;
+        /* A key that gives no value (o[f()], f returning nothing; o[fail()], fail always throwing): it
+         * runs, then undefined is the key. */
+        if (type == TA_VOID || type == TA_IR_NEVER)
+            key = ta_ir_sequence(&lowering->ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC,
+                .body = {(uint32_t[]){key, ta_tree_undefined(&lowering->ir)}, 2}});
         /* A symbol, and an object (o[key], ToPropertyKey: its conversion runs on the read's guest frame),
          * read as a tagged key. */
-        if (!ta_tree_scalar(type) && type != TA_VOID && type != TA_IR_NEVER)
+        else if (!ta_tree_scalar(type))
             key = ta_ir_box(&lowering->ir, key, ta_tree_site(lowering, &frame->node));
         return ta_tree_scalar(lowering->ir.nodes[key].type) && ta_tree_member(lowering, frame, (ta_tree_member_key){key, -1});
     }
@@ -4050,16 +4076,19 @@ static bool ta_tree_direct_eval(ta_tree_lowering *lowering, const ta_tree_frame 
  * chain's first; the tails after them are any value's (super.a?.b, super().x). */
 static bool ta_tree_super_value(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    uint32_t end = 0, value = ta_tree_super_chain(lowering, &frame->node, &end);
+    ta_tree_super_rest rest = {0};
+    uint32_t value = ta_tree_super_chain(lowering, &frame->node, &rest);
     frame->visit = TA_TREE_NONE;
     frame->state[0] = 0;
     frame->state[1] = 0;
     if (value == 0) return false;
-    if (end != 0) {
+    if (rest.end != 0) {
         frame->visit = TA_TREE_CHILDREN;
         frame->state[1] = TA_TREE_CHAIN_VALUE;
-        lowering->super_skip_end = end;
+        lowering->super_skip_end = rest.end;
     }
+    /* super.x`t` and super.x?.().y call the property read with super's this (ta_tree_value_call). */
+    if (rest.receiver != UINT32_MAX) frame->state[0] = TA_TREE_KEPT_RECEIVER | rest.receiver;
     return ta_tree_push(lowering, value);
 }
 
@@ -4862,8 +4891,8 @@ static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *fra
     return object->state[2] != 0;
 }
 
-/* A spread element: its value, which the array or object literal around it spreads. In arguments it
- * is not lowered yet. */
+/* A spread element: its value, which the array or object literal around it spreads, or, in
+ * arguments, the call that builds its argument list (ta_tree_spread_dispatch). */
 static bool ta_tree_spread_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     (void)frame;

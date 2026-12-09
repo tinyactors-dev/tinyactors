@@ -89,7 +89,7 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
         if (named->kind != TA_BIND_FUNCTION || !named->assigned || resolved->scopes[named->scope].kind != TA_SCOPE_MODULE ||
             !ta_equal(named->name, function->name)) continue;
         ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-        if (!binding) return ta_error(&place, "module bindings exceed workspace");
+        if (!binding) return ta_limit(&place, "module bindings exceed workspace");
         *binding = (ta_module_binding){.name = function->name, .source = source, .index = program->binding_count,
             .function = program->function_count + 1, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID),
             .writable = true, .exported = function->exported, .hoisted = true};
@@ -184,7 +184,7 @@ static bool ta_module_class(const ta_module_reader *reader, const ta_syntax_node
     ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(node));
     if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
     ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-    if (!binding) return ta_error(&place, "class binding exceeds workspace");
+    if (!binding) return ta_limit(&place, "class binding exceeds workspace");
     *binding = (ta_module_binding){.name = ta_node_text(reader->tree, &name), .writable = true, .exported = kind.exported,
         .source = source, .index = program->binding_count++, .type = TA_DYNAMIC, .begin = ta_node_start(node),
         .end = ta_node_end(node)};
@@ -217,7 +217,7 @@ static bool ta_module_enum(const ta_module_reader *reader, const ta_syntax_node 
             return ta_early_error(&place, "duplicate module enum");
         }
         binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-        if (!binding) return ta_error(&place, "enum binding exceeds workspace");
+        if (!binding) return ta_limit(&place, "enum binding exceeds workspace");
         *binding = (ta_module_binding){.name = text, .writable = true, .hoisted = true, .exported = kind.exported, .source = source,
             .index = program->binding_count++, .type = TA_DYNAMIC, .begin = ta_node_start(node), .end = ta_node_end(node)};
         ta_append_binding(program, binding);
@@ -261,7 +261,7 @@ static bool ta_default_value(const ta_module_reader *reader, const ta_syntax_nod
     uint32_t source = reader->tree->source;
     ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(value));
     ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
-    if (!binding) return ta_error(&place, "module bindings exceed workspace");
+    if (!binding) return ta_limit(&place, "module bindings exceed workspace");
     *binding = (ta_module_binding){.name = ta_text("default"), .exported = true, .source = source,
         .index = program->binding_count, .type = TA_DYNAMIC, .begin = ta_node_start(value), .end = ta_node_end(value)};
     if (ta_own_binding(program, source, binding->name)) return ta_early_error(&place, "duplicate export default");
@@ -302,6 +302,20 @@ static bool ta_module_variables(const ta_module_reader *reader, const ta_syntax_
     return ta_module_declaration(reader, node, (ta_declaration_flags){!constant, exported, hoisted});
 }
 
+/* Why a module statement, or an export statement's part, at symbol is refused: TypeScript's forms that
+ * erasable TypeScript leaves out, and the rest. */
+static const char *ta_module_refusal(ta_grammar_symbol symbol)
+{
+    switch (symbol) {
+    case TA_GRAMMAR_TOKEN_EQUALS: return "export =, CommonJS's export, which erasable TypeScript leaves out";
+    case TA_GRAMMAR_kw_as: return "export as namespace, which only a declaration file holds";
+    case TA_GRAMMAR_internal_module: case TA_GRAMMAR_module_declaration:
+        return "a namespace with values, which erasable TypeScript leaves out (a namespace of types only is erased)";
+    case TA_GRAMMAR_import_alias: return "import =, which erasable TypeScript leaves out";
+    default: return "unexpected token in supported syntax";
+    }
+}
+
 static bool ta_export_statement(const ta_module_reader *reader, const ta_syntax_node *statement, ta_source_scan *scan)
 {
     bool handled;
@@ -313,7 +327,7 @@ static bool ta_export_statement(const ta_module_reader *reader, const ta_syntax_
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_export) continue;
         if (symbol == TA_GRAMMAR_kw_default) { default_export = true; continue; }
-        if (ta_erased_declaration(symbol)) {
+        if (ta_erased_declaration(symbol) || ta_type_namespace(child.syntax, &child.storage)) {
             if (default_export && symbol == TA_GRAMMAR_interface_declaration) return true;
             return ta_exported_type(reader, &child);
         }
@@ -330,8 +344,9 @@ static bool ta_export_statement(const ta_module_reader *reader, const ta_syntax_
         if (ta_variable_statement(symbol)) return ta_module_variables(reader, &child, true);
         break;
     }
+    /* child is the part no case took. */
     ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(statement));
-    return ta_error(&place, default_export ? "missing export default expression" : "unexpected token in supported syntax");
+    return ta_error(&place, default_export ? "missing export default expression" : ta_module_refusal(ta_node_symbol(&child)));
 }
 
 static bool ta_module_statements(const ta_source_tree *tree, ta_source_scan *scan)
@@ -342,7 +357,8 @@ static bool ta_module_statements(const ta_source_tree *tree, ta_source_scan *sca
         ta_grammar_symbol symbol = ta_node_symbol(&statement);
         ta_module_reader reader = {scan->compilation, tree, program, ta_node_start(&statement)};
         if (symbol == TA_GRAMMAR_empty_statement || symbol == TA_GRAMMAR_debugger_statement ||
-            symbol == TA_GRAMMAR_html_comment_statement || ta_erased_declaration(symbol)) continue;
+            symbol == TA_GRAMMAR_html_comment_statement || ta_erased_declaration(symbol) ||
+            ta_type_namespace(statement.syntax, &statement.storage)) continue;
         bool good;
         if (symbol == TA_GRAMMAR_import_statement) good = ta_imports(&reader, &statement);
         else if (symbol == TA_GRAMMAR_export_statement) good = ta_export_statement(&reader, &statement, scan);
@@ -350,7 +366,10 @@ static bool ta_module_statements(const ta_source_tree *tree, ta_source_scan *sca
         else if (symbol == TA_GRAMMAR_enum_declaration) good = ta_module_enum(&reader, &statement, (ta_module_export){0});
         else if (ta_variable_statement(symbol)) good = ta_module_variables(&reader, &statement, false);
         else if (symbol == TA_GRAMMAR_function_declaration) good = ta_module_function(&reader, &statement, (ta_module_export){0});
-        else {
+        else if (symbol == TA_GRAMMAR_internal_module || symbol == TA_GRAMMAR_module_declaration || symbol == TA_GRAMMAR_import_alias) {
+            ta_place place = ta_tree_place(scan->compilation, tree, ta_node_start(&statement));
+            good = ta_error(&place, ta_module_refusal(symbol));
+        } else {
             program->evaluate_modules = true;
             good = ta_hoist_module_vars(&reader, &statement) && ta_add_module_step(&reader,
                 (ta_module_step){.begin = ta_node_start(&statement), .end = ta_node_end(&statement)});
@@ -543,7 +562,7 @@ static bool ta_note_patterns(ta_compilation *compilation, const ta_leaf_list *li
         ta_literal_site *site = ta_allocate(&compilation->arena, sizeof *site, _Alignof(ta_literal_site));
         if (!site) {
             ta_place place = ta_tree_place(compilation, list->tree, list->leaves[j].start);
-            return ta_error(&place, "regular expressions exceed workspace");
+            return ta_limit(&place, "regular expressions exceed workspace");
         }
         *site = (ta_literal_site){.literal = {text, regex ? TA_LITERAL_REGEX : TA_LITERAL_STRING}, .offset = list->leaves[j].start};
         /* name in a literal's .test(name[0]) */
@@ -933,7 +952,7 @@ static bool ta_class_private(ta_closure_walk *walk, const ta_syntax_node *body, 
     for (bool more = ta_node_first(&element); more; more = ta_node_next(&element)) ++count;
     ta_private_element *names = ta_allocate(program->scratch, (size_t)count * sizeof *names + 1, _Alignof(ta_private_element));
     ta_place place = ta_walk_place(walk, ta_node_start(body));
-    if (!names) return ta_error(&place, "class exceeds workspace");
+    if (!names) return ta_limit(&place, "class exceeds workspace");
     bool brands[2] = {false, false};
     uint32_t named = 0;
     element = *body;
@@ -960,7 +979,7 @@ static bool ta_class_private(ta_closure_walk *walk, const ta_syntax_node *body, 
         for (ta_class_field *f = plan->fields; f; f = f->next)
             if ((f->kind != TA_FIELD_INSTANCE) == (placement == 1)) ++f->index;
         ta_class_field *brand = ta_allocate(program->scratch, sizeof *brand, _Alignof(ta_class_field));
-        if (!brand) return ta_error(&place, "class brand exceeds workspace");
+        if (!brand) return ta_limit(&place, "class brand exceeds workspace");
         *brand = (ta_class_field){.next = plan->fields, .kind = placement ? TA_FIELD_STATIC : TA_FIELD_INSTANCE, .brand = true};
         plan->fields = brand;
     }
@@ -1052,7 +1071,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
     ta_place place = ta_walk_place(walk, ta_node_start(node));
     if (!ta_walk_room((ta_walk_room_request){walk, &place, true})) return false;
     ta_class_plan *plan = ta_allocate(program->scratch, sizeof *plan, _Alignof(ta_class_plan));
-    if (!plan) return ta_error(&place, "class exceeds workspace");
+    if (!plan) return ta_limit(&place, "class exceeds workspace");
     *plan = (ta_class_plan){.next = program->classes, .source = walk->tree->source, .start = ta_node_start(node)};
     program->classes = plan;
     walk->classes[walk->class_depth++] = (ta_class_entry){plan, ta_node_end(node)};
@@ -1073,7 +1092,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
             ta_node_symbol(&element) == TA_GRAMMAR_field_definition) && ta_element(&element).decorated);
     for (uint8_t kind = TA_FIELD_INSTANCE; decorated && kind <= TA_FIELD_STATIC; ++kind) {
         ta_class_field *extra = ta_allocate(program->scratch, sizeof *extra, _Alignof(ta_class_field));
-        if (!extra) return ta_error(&place, "class exceeds workspace");
+        if (!extra) return ta_limit(&place, "class exceeds workspace");
         *extra = (ta_class_field){.index = field_index[kind != TA_FIELD_INSTANCE]++, .kind = kind, .decorated = TA_FIELD_EXTRA,
             .after = ta_node_start(&body)};
         *next = extra;
@@ -1101,7 +1120,7 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
         if (symbol != TA_GRAMMAR_field_definition && symbol != TA_GRAMMAR_class_static_block) continue;
         place.offset = ta_node_start(&element);
         ta_class_field *field = ta_allocate(program->scratch, sizeof *field, _Alignof(ta_class_field));
-        if (!field) return ta_error(&place, "class exceeds workspace");
+        if (!field) return ta_limit(&place, "class exceeds workspace");
         uint8_t kind = symbol == TA_GRAMMAR_class_static_block ? TA_FIELD_BLOCK :
             ta_element(&element).is_static ? TA_FIELD_STATIC : TA_FIELD_INSTANCE;
         *field = (ta_class_field){.index = field_index[kind != TA_FIELD_INSTANCE]++, .kind = kind, .after = ta_node_end(&element)};
@@ -1344,7 +1363,7 @@ static bool ta_hidden_binding(ta_closure_walk *walk, ta_bytes name, const ta_syn
     ta_module_binding *binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
     if (!binding) {
         ta_place place = ta_walk_place(walk, ta_node_start(node));
-        return ta_error(&place, "hidden module bindings exceed workspace");
+        return ta_limit(&place, "hidden module bindings exceed workspace");
     }
     *binding = (ta_module_binding){.name = name, .writable = true, .hoisted = true, .source = walk->tree->source,
         .index = program->binding_count++, .type = TA_DYNAMIC, .bits = ta_tag_prefix(TA_VOID), .begin = ta_node_start(node),
@@ -1403,7 +1422,7 @@ static bool ta_declared_type(ta_closure_walk *walk, const ta_syntax_node *node)
     ta_compilation *compilation = walk->scan->compilation;
     ta_ts_declaration *declared = ta_allocate(&compilation->arena, sizeof *declared, _Alignof(ta_ts_declaration));
     ta_place place = ta_walk_place(walk, ta_node_start(node));
-    if (!declared) return ta_error(&place, "type names exceed workspace");
+    if (!declared) return ta_limit(&place, "type names exceed workspace");
     *declared = (ta_ts_declaration){.next = walk->tree->facts->type_names, .name = ta_node_text(walk->tree, &name)};
     walk->tree->facts->type_names = declared;
     return true;

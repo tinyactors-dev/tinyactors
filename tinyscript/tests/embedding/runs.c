@@ -253,6 +253,41 @@ static int generator_arguments(regions memory)
                  "a host generator's arguments hold the value passed, its parameter the default");
 }
 
+/* A host generator with a rest parameter: the invocation passes a value for each parameter, the
+ * rest's slot too, whose array is empty; its arguments are the parameters before the rest. */
+static int generator_rest_arguments(regions memory)
+{
+    static const uint8_t filename[] = "receipts.js";
+    static const uint8_t source[] =
+        "export function* receipts(total, ...fees) { yield arguments.length * 10 + fees.length; yield arguments[0]; }";
+    static const uint8_t name[] = "receipts";
+    const ta_tinyscript_source input = {{filename, sizeof filename - 1}, {source, sizeof source - 1}};
+    const ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile host generator with a rest and arguments")) return 0;
+    ta_tinyscript_program_request prepare = {.image = {memory.image, compiled.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK,
+               "prepare host generator with a rest and arguments")) return 0;
+    const ta_tinyscript_value values[2] = {{.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 42}, {.kind = TA_TINYSCRIPT_UNDEFINED_VALUE}};
+    call_start invoke = {
+        .name = {name, sizeof name - 1}, .argument_count = 2, .values = values, .workspace = {memory.frames, RUN_BYTES, 0},
+    };
+    ta_tinyscript_session *invocation;
+    if (!check(open_call(prepared.module, &invoke, &invocation) == TA_TINYSCRIPT_OK, "start host generator with a rest and arguments"))
+        return 0;
+    ta_tinyscript_step outcome;
+    if (!check(ta_tinyscript_run(invocation, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED && outcome.number == 10,
+               "a host generator's arguments are its parameters before the rest, which is empty")) return 0;
+    const ta_tinyscript_value sent = {.kind = TA_TINYSCRIPT_NUMBER_VALUE};
+    ta_tinyscript_resume_request next = {.kind = TA_TINYSCRIPT_NEXT, .request = 1, .value = &sent};
+    return check(ta_tinyscript_resume(invocation, &next) == TA_TINYSCRIPT_OK &&
+                 ta_tinyscript_run(invocation, 100, &outcome) == TA_TINYSCRIPT_SUSPENDED && outcome.number == 42,
+                 "a host generator's arguments hold the value passed before its rest");
+}
+
 typedef struct {
     uint32_t kind;
     double input;

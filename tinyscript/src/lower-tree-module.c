@@ -368,8 +368,7 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_p
 }
 
 /* this at the top level: a script's is the global object (ECMA-262 9.1.1.4.11, GetThisBinding of
- * the global environment), a module's undefined (9.1.1.5.4). In a function it is the function's,
- * which is not lowered yet. */
+ * the global environment), a module's undefined (9.1.1.5.4). In a function it is the function's. */
 uint32_t ta_tree_this_value(ta_tree_lowering *lowering, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -409,9 +408,11 @@ bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* What a top-level node is to the module steps. */
 typedef enum { TA_MODULE_SKIP, TA_MODULE_LOWER, TA_MODULE_DEFAULT, TA_MODULE_EXPORT, TA_MODULE_REFUSE } ta_module_role;
 
-static ta_module_role ta_module_role_of(ta_grammar_symbol symbol)
+static ta_module_role ta_module_role_of(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *node)
 {
-    switch (symbol) {
+    /* A namespace of types only is erased, as an interface is. */
+    if (ta_type_namespace(syntax, node)) return TA_MODULE_SKIP;
+    switch (ta_symbol(syntax, (const tinyparse_tree_cursor *)node)) {
     /* Not steps: imports, the program's own definitions, erased declarations, layout. */
     case TA_GRAMMAR_import_statement: case TA_GRAMMAR_function_declaration: case TA_GRAMMAR_function_signature:
     case TA_GRAMMAR_interface_declaration: case TA_GRAMMAR_type_alias_declaration: case TA_GRAMMAR_ambient_declaration:
@@ -668,7 +669,7 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
         /* export default name and export default "text": the name or the string is the default's value,
          * not a skipped name of an export clause or a module specifier. */
         ta_module_role role = deflt && (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_string) ? TA_MODULE_LOWER :
-            ta_module_role_of(symbol);
+            ta_module_role_of(lowering->syntax, &child);
         if (role == TA_MODULE_SKIP) continue;
         if (role != TA_MODULE_LOWER) return ta_tree_unsupported(lowering, &child, "export = is CommonJS's, not a module's");
         if (!(deflt ? ta_module_default(walk, &child) : ta_module_statement(walk, &child))) return false;
@@ -928,7 +929,7 @@ static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tr
             ta_tree_early_error(lowering, &child, "import and export declarations belong to modules");
             return 0;
         }
-        ta_module_role role = ta_module_role_of(symbol);
+        ta_module_role role = ta_module_role_of(lowering->syntax, &child);
         bool lowered = role == TA_MODULE_SKIP ? true : role == TA_MODULE_EXPORT ? ta_module_export(&walk, &child) :
             role == TA_MODULE_LOWER ? ta_module_statement(&walk, &child) : false;
         if (!lowered) {

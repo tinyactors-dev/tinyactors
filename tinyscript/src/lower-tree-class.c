@@ -726,12 +726,12 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
         return (void)ta_tree_early_error(lowering, arguments, "super() is only valid in a derived class constructor"), 0;
     if (eval_code && lowering->compilation->wrapped.frame_records[TA_EVAL_FRAME_CLASS_FIELDS] != 0)
         return (void)ta_tree_unsupported(lowering, arguments, ta_linked_refusals[0]), 0;
-    /* tsc's emit assigns parameter properties after a super(...); statement of the body itself; it
-     * places them before any other super() call, which then throws, so that form is refused. */
+    /* tsc's emit assigns parameter properties after a super(...); statement of the body itself, and
+     * tsc refuses any other super() in such a class (a super call must be a root-level statement). */
     ta_class_properties counted = {0};
     if (!ta_class_parameter_properties(lowering, &counted)) return 0;
     if (counted.count != 0 && !ta_class_root_super(lowering, arguments, constructor))
-        return (void)ta_tree_unsupported(lowering, arguments,
+        return (void)ta_tree_early_error(lowering, arguments,
             "with parameter properties, super() must be a statement of the constructor's body"), 0;
     if (lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
@@ -993,8 +993,9 @@ static unsigned ta_class_tail_opening(const ta_tree_lowering *lowering, const ti
     return symbol == TA_GRAMMAR_TOKEN_QUESTION_DOT ? 1u : symbol == TA_GRAMMAR_template_string ? 2u : 0u;
 }
 
-uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *end)
+uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, ta_tree_super_rest *rest)
 {
+    rest->receiver = UINT32_MAX;
     tinyparse_tree_cursor_storage tail = *chain;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
@@ -1018,16 +1019,17 @@ uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cu
         unsigned opening = tails >= 2 ? ta_class_tail_opening(lowering, &second) : 0;
         arguments = second;
         bool call = tails >= 2 && ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments);
-        /* super.x`t` and super.x?.() keep this: a template is not lowered yet here, and an
-         * optional call only ends the chain (a short circuit would skip the tails after it). */
-        if (opening == 2 || (call && opening == 1 && tails > 2)) return 0;
+        /* super.x`t`, and super.x?.() with tails after it: the property read here, this kept for
+         * the chain's call of it, whose ?. short-circuits the tails after it as any chain's does. */
+        bool kept = opening == 2 || (call && opening == 1 && tails > 2);
         member.optional = call && opening == 1;
-        if (call) {
+        if (call && !kept) {
             value = ta_class_super_method(lowering, &member, &arguments);
             last = &second;
         } else value = ta_class_super_property(lowering, &member);
+        if (kept) rest->receiver = this_local;
     }
-    *end = tails > (last == &first ? 1u : 2u) ? tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)last) : 0;
+    rest->end = tails > (last == &first ? 1u : 2u) ? tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)last) : 0;
     return value;
 }
 

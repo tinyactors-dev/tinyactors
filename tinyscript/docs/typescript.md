@@ -43,36 +43,30 @@ Files: how many of the 584 files use the construct.
 | Accessibility, `readonly`, `declare`, `override` and definite (`x!:`) class members | `accessibility_modifier`, `override_modifier` | 36 | erased |
 | Conditional, mapped and template literal types, `infer U extends T` | `conditional_type`, `mapped_type_clause`, `infer_type`, `template_literal_type` | 32 | erased |
 | Overload signatures, at a module's top, in a function and in a class | `function_signature` | 15 | erased |
-| Parameter properties (`constructor(public a: number)`) | `parameter/property` | 10 | compiled to the field assignments tsc emits |
-| `declare` (const, function, class, enum, module, namespace, global) | `ambient_declaration` | 9 | erased |
+| Parameter properties (`constructor(public a: number)`) | `parameter/property` | 10 | compiled to the field assignments tsc emits; in a derived class a `super()` that is not a statement of the constructor's body is a syntax error (tsc refuses it too) |
+| `declare` (const, function, class, enum, module, namespace, global) | `ambient_declaration` | 9 | erased at a module's top level, exported or not; inside a block or a function a syntax error (tsc refuses it too) |
 | `instantiation_expression` (`f<number>`) and type arguments on calls, `new` and tagged templates | `instantiation_expression` | 4 | erased |
 | `implements` | `implements_clause` | 4 | erased |
-| Enums, const enums, computed string member names | `enum_declaration` | 4 | compiled as tsc compiles them; a computed name that is not a literal is a syntax error (tsc refuses it too) |
+| Enums, const enums, computed string member names | `enum_declaration` | 4 | compiled as tsc compiles them; what tsc refuses is a syntax error: a computed name that is not a literal, a member without an initializer after one that is not a constant number, a merged declaration whose first member has none |
 | `this` types and `this` parameters | `this_type` | 3 | erased |
 | `abstract` classes and members | | 1 | erased |
-| `namespace N { … }` and `module N { … }` with values | `internal_module`, `module` | 2 | **refused**: "not lowered yet: internal_module" |
-| A namespace of types only (`namespace T { export type X = … }`) | `internal_module` | 0 | **refused**, as above |
+| A namespace of types only (`namespace T { export type X = … }`), nested or exported | `internal_module`, `module` | 0 | erased |
+| `namespace N { … }` and `module N { … }` with values | `internal_module`, `module` | 2 | **refused**: "a namespace with values, which erasable TypeScript leaves out", as `--erasableSyntaxOnly` refuses it |
 | `let x!: T` at a module's top level | | 0 | erased |
-| `import x = require("m")`, `export = x` | | 0 | refused: CommonJS forms that `--erasableSyntaxOnly` also refuses |
+| `import x = require("m")`, `import A = N.B`, `export = x`, `export as namespace N` | `import_alias` | 0 | refused, each with its reason: forms that `--erasableSyntaxOnly` also refuses, or a declaration file's |
 
 Contextual keywords (`type`, `namespace`, `module`, `declare`,
 `abstract`, `readonly`, `override`, `is`, `infer`, `keyof`, `asserts`,
 `satisfies`) work as names of variables, object properties, class fields
 and type members. Triple-slash directives are comments.
 
-Two refusals the probes met are not TypeScript's: decorators (`@d class C`,
-"not lowered yet: decorator") and `accessor` fields are JavaScript
-proposals.
+Decorators on classes and their members (`@d class C`) and `accessor`
+fields are JavaScript proposals, compiled as the decorators proposal
+specifies.
 
 ## Gaps
 
-Each is a step of the plan's p2-typescript packet.
-
-1. **Namespaces.** A namespace of types only should be erased whole. A
-   namespace with values compiles to an object (merged into a function or
-   class of the same name, as tsc's emit does): `setupAgent` in
-   `c-stately-agent/src/setup-agent.ts` merges a function with a namespace.
-   `--erasableSyntaxOnly` refuses a namespace with values, so it can stay
-   refused if the corpus never needs it.
-2. **`let x!: T` at a module's top level** is refused with a type mismatch;
-   the same declaration in a function is erased.
+A namespace with values compiles to an object in tsc's emit (merged into a
+function or class of the same name): `setupAgent` in
+`c-stately-agent/src/setup-agent.ts` merges a function with a namespace.
+`--erasableSyntaxOnly` refuses it, and Tinyscript does too.

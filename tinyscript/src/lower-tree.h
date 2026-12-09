@@ -26,18 +26,20 @@
 typedef struct ta_tree_lowering ta_tree_lowering;
 typedef struct ta_tree_frame ta_tree_frame;
 
-/* Frame slots kept in a table that doubles at the arena's top as it fills (ta_tree_keep_slot). */
+/* Frame slots, or other words of a lowering, kept in a table that doubles at the arena's top as it
+ * fills (ta_tree_keep_slot). */
 typedef struct {
     uint32_t *slots;
     uint32_t count, capacity;
 } ta_tree_slots;
 
-/* The bindings a function lowers as dynamic (ta_tree_widen): at most TA_TREE_WIDENED, past which a
- * binding that needs widening is refused, as it was when a frame held no more locals than that. */
+/* The bindings a function lowers as dynamic (ta_tree_widen): at most TA_TREE_WIDENED named, past
+ * which every binding of the function is (all). */
 enum { TA_TREE_WIDENED = 256 };
 typedef struct {
     uint32_t bindings[TA_TREE_WIDENED];
     uint32_t count;
+    bool all;
     bool asked; /* A case asked for a widening the last lowering did not have. */
     bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
     bool generic_math; /* The function is no kernel: Math's methods are read and called as properties. */
@@ -129,9 +131,6 @@ typedef struct {
     uint8_t shadow_type;
 } ta_tree_local;
 
-/* The direct reads of parameters in their dead zone one function's defaults may hold. */
-enum { TA_TREE_DEAD_READS = 8 };
-
 /* The most vars of one function typed by their initializer (ta_tree_lowering.definite). */
 enum { TA_TREE_DEFINITE = 32 };
 
@@ -197,10 +196,10 @@ struct ta_tree_lowering {
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
     uint32_t home_cell; /* An arrow's super: its method's home object cell, the local holding it + 1, or 0. */
     uint32_t callee_cell; /* An arrow's super(): its constructor's function object's cell, local + 1, or 0. */
-    /* The identifiers (their start bytes) a parameter's default reads in that parameter's dead zone
-     * directly, (a = b, b): each throws a ReferenceError when its default runs (ta_tree_parameters). */
-    uint32_t dead_reads[TA_TREE_DEAD_READS];
-    uint32_t dead_read_count;
+    /* The identifiers (their start bytes) read directly in their binding's dead zone, a parameter's
+     * default's (a = b, b), a let's or a const's before it, a for-in's or for-of's head's: each
+     * throws a ReferenceError when it runs (ta_tree_dead_name). A table like the slots' (ta_tree_keep_slot). */
+    ta_tree_slots dead_reads;
     /* The vars the body's start does not declare (ta_tree_hoist): each initialized at the body's top
      * level before anything reads or writes it, its local declared there with its value's type. */
     uint32_t definite[TA_TREE_DEFINITE];
@@ -285,7 +284,8 @@ uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type);
 /* A var, function or parameter of the same name declared earlier in the binding's scope: the
  * binding is made a name of its local, whose slot is *slot (UINT32_MAX when it is the first).
- * False when a lexical declaration shares the name, an early error not lowered yet. */
+ * False when a lexical declaration shares the name, an early error ta_resolve_redeclared reports
+ * before lowering. */
 bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *slot);
 /* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, chosen by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
@@ -422,10 +422,16 @@ uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering);
 uint32_t ta_tree_auto_accessor(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *field);
 /* super(arguments), super.name and super[key] as a chain's head: the whole chain lowered, its
  * value pushed. */
+/* Where a chain on super goes on after the tails ta_tree_super_chain lowered: end, where the tails
+ * after them start (0: none), which the chain then takes as any value's; receiver, the local that
+ * holds this when the next tail calls the property read, super.x`t` or super.x?.().y, else
+ * UINT32_MAX. */
+typedef struct {
+    uint32_t end, receiver;
+} ta_tree_super_rest;
 /* A chain on super: its first tails, super(...), super.x or super[k] and super.x(...), lowered;
- * *end is where the tails after them start, which the chain then takes as any value's (0: none).
- * 0 refuses. */
-uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *end);
+ * rest says how the chain goes on. 0 refuses. */
+uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, ta_tree_super_rest *rest);
 /* A native function called through the dispatch driver with undefined as its receiver and count
  * tagged arguments: its result, tagged; 0 when the image's frame is narrower. */
 typedef struct {
@@ -658,9 +664,8 @@ typedef struct {
      * importers must read only its members too (escaping) for a constant member's read to fold. */
     uint32_t binding;
     bool exported, stable;
-    const char *refused; /* Why its object is not built yet, at refused_at; NULL when it is. */
+    const char *refused; /* The tsc error its declaration has, at refused_at; NULL when none. */
     uint32_t refused_at;
-    bool early; /* The refusal is tsc's own error, an early error. */
 } ta_tree_enum;
 typedef struct {
     ta_tree_enum *enums;
@@ -681,7 +686,7 @@ struct ta_tree_facts {
 bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *facts);
 /* A member read of a const enum (declared or not), the chain at node being head.Name or head["Name"]: true
  * when the head names one, *value then the member's constant (0 with the lowering refused: an
- * early error for a member that is missing or not a constant, a refusal for a longer chain). */
+ * early error for a member that is missing or not a constant, or for a head called or tagged). */
 bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *value);
 /* Whether the identifier at node names a const enum, which binds nothing: read on its
  * own it is an early error. */

@@ -10,8 +10,8 @@
  * nothing; a const enum's member reads are its constants, a declare enum's are read as tsc emits them.
  * A member whose initializer is not a constant runs it when the declaration does, the enum's
  * members it names read from the object (E.Name), its value mapped back to its name too. A
- * declaration whose object cannot be built (a name that is not an identifier or a string) is
- * refused with its reason. */
+ * declaration tsc refuses (a member name that is not an identifier or a string, a member it cannot
+ * number) is an early error of the source. */
 #include "lower-tree.h"
 #include "number.h"
 
@@ -233,7 +233,7 @@ static bool ta_enum_member_read(ta_enum_scan *scan, const tinyparse_tree_cursor_
 }
 
 /* The value of an initializer's node: a constant, or TA_ENUM_RUNTIME. False when the workspace or
- * the nesting runs out (the declaration is then refused). */
+ * the nesting runs out (the member then runs its initializer, as a member that is not a constant). */
 static bool ta_enum_evaluate(ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out)
 {
     *out = (ta_enum_result){.kind = TA_ENUM_RUNTIME};
@@ -339,7 +339,6 @@ static bool ta_enum_member(ta_enum_scan *scan, const tinyparse_tree_cursor_stora
     const char *invalid = ta_enum_member_name(scan, node, &member.name);
     if (invalid != NULL) {
         ta_enum_refuse(declaration, invalid, start);
-        declaration->early = true;
         member.name = (ta_literal){{0}, TA_WORD};
     }
     tinyparse_tree_cursor_storage value = *node;
@@ -356,11 +355,11 @@ static bool ta_enum_member(ta_enum_scan *scan, const tinyparse_tree_cursor_stora
          * a later declaration whose first member has no initializer). */
         member.kind = TA_ENUM_NUMBER;
         if (declaration->merged != scan->current)
-            ta_enum_refuse(declaration, "a merged enum declaration's first member without an initializer", start);
+            ta_enum_refuse(declaration, "In an enum with multiple declarations, only one declaration can omit an initializer for its first member", start);
     } else {
         const ta_tree_enum_member *previous = &table->members[table->member_count - 1];
         if (previous->kind == TA_ENUM_NUMBER) member = (ta_tree_enum_member){start, member.name, {{0}, 0}, previous->number + 1, TA_ENUM_NUMBER};
-        else ta_enum_refuse(declaration, "an enum member without an initializer after one that is not a number", start);
+        else ta_enum_refuse(declaration, "Enum member must have initializer: the member before it is not a constant number", start);
     }
     table->members[table->member_count++] = member;
     ++declaration->count;
@@ -473,7 +472,6 @@ static void ta_enum_stability(ta_enum_scan *scan)
     const ta_resolved_source *resolved = scan->resolved;
     for (uint32_t index = 0; index < table->count; ++index) {
         ta_tree_enum *declaration = &table->enums[index];
-        ta_tree_enum *group = &table->enums[declaration->merged];
         if (index == declaration->merged) {
             uint32_t binding = ta_resolve_find((ta_resolve_table){resolved->bindings, resolved->binding_count, sizeof *resolved->bindings},
                                                declaration->name_start);
@@ -481,7 +479,6 @@ static void ta_enum_stability(ta_enum_scan *scan)
                 resolved->bindings[binding].enumeration ? binding : TA_RESOLVE_NONE;
             declaration->stable = !declaration->constant && !declaration->ambient && declaration->binding != TA_RESOLVE_NONE;
         }
-        if (declaration->refused != NULL) group->stable = false;
     }
     /* The declarations' export: an export statement around one. */
     tinyparse_tree_cursor_storage storage;
@@ -553,10 +550,11 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         return false;
     }
     if (ta_enum_walk(&scan, NULL)) {
-        /* tsc's errors in a declaration (a numeric or computed member name) are early errors of the source. */
+        /* tsc's errors in a declaration (a numeric or computed member name, a member it cannot number)
+         * are early errors of the source. */
         for (uint32_t index = 0; index < facts->enums.count; ++index) {
             const ta_tree_enum *declaration = &facts->enums.enums[index];
-            if (declaration->refused == NULL || !declaration->early) continue;
+            if (declaration->refused == NULL) continue;
             ta_fail(compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){declaration->refused, request->source, declaration->refused_at, {0}});
             return false;
         }
@@ -633,7 +631,6 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     ta_ir *ir = &lowering->ir;
     const ta_tree_enum *declaration = ta_tree_enum_at(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
     if (declaration == NULL) return false;
-    if (declaration->refused != NULL && declaration->early) return ta_tree_early_error(lowering, &frame->node, declaration->refused);
     if (declaration->constant) {
         const ta_tree_enums *members = &lowering->place->source->tree_facts->enums;
         for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m)
@@ -641,7 +638,6 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
                 return ta_tree_early_error(lowering, &frame->node, "a const enum member initializer must be a constant expression");
     }
     if (declaration->constant || declaration->ambient) return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}));
-    if (declaration->refused != NULL) return ta_tree_unsupported(lowering, &frame->node, declaration->refused);
     const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
     bool first = declaration->merged == (uint32_t)(declaration - table->enums);
     tinyparse_tree_cursor_storage name = frame->node;
@@ -948,7 +944,7 @@ bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
     while (found && tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&after))
         if (!ta_trivia_symbol(ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&after))) { more = true; break; }
     if (!found || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
-        return (void)ta_tree_unsupported(lowering, chain, "a const enum read other than Enum.Member"), true;
+        return (void)ta_tree_early_error(lowering, chain, "a const enum can only be read through its members"), true;
     /* A longer chain goes on from the constant: its head and this link lower to nothing. */
     if (more) {
         lowering->enum_skip_head = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head) + 1;

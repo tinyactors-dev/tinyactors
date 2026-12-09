@@ -467,6 +467,7 @@ uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_c
 
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)
 {
+    if (lowering->widening->all) return true;
     for (uint32_t i = 0; i < lowering->widening->count; ++i)
         if (lowering->widening->bindings[i] == binding) return true;
     return false;
@@ -475,8 +476,9 @@ static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)
 bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding)
 {
     ta_tree_widening *widening = lowering->widening;
-    if (binding == TA_RESOLVE_NONE || ta_tree_widened(lowering, binding) || widening->count == TA_TREE_WIDENED) return false;
-    widening->bindings[widening->count++] = binding;
+    if (binding == TA_RESOLVE_NONE || ta_tree_widened(lowering, binding)) return false;
+    if (widening->count == TA_TREE_WIDENED) widening->all = true;
+    else widening->bindings[widening->count++] = binding;
     widening->asked = true;
     return false;
 }
@@ -528,8 +530,9 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
         /* A parameter is declared first; a body's var or function of its name refers to it later. */
         if (entry->kind == TA_BIND_PARAMETER && ta_tree_var_scoped(resolved->bindings[other].kind) &&
             resolved->bindings[other].kind != TA_BIND_PARAMETER) continue;
-        /* A lexical name declared twice, or beside a var, is an early error, not lowered yet; so is a
-         * function declared twice in a block, where it is lexical (ECMA-262 14.2.1). */
+        /* A lexical name declared twice, or beside a var, is an early error, and so is a function
+         * declared twice in a block, where it is lexical (ECMA-262 14.2.1): ta_resolve_redeclared
+         * reports them before any function is lowered. */
         /* A module a ShadowRealm loads keeps its vars in its program's block scope (resolve.c), where
          * a var may be declared again; a function is lexical there (16.2.1.1). */
         const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
@@ -1109,9 +1112,11 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         if (type == TA_NULL) type = TA_DYNAMIC;
         function->result_type = type;
     } else if (!ends && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC) {
-        /* A body typed to give a number, a string or a boolean that can end without a return would give
-         * undefined, which its type cannot hold (tsc refuses it too: a missing ending return). */
-        ta_tree_unsupported(lowering, &body, "a function typed to return a scalar must return a value on all normal paths");
+        /* A body typed to give a number, a string or a boolean that can end without a return gives
+         * undefined there, which its type cannot hold: it is lowered again with a tagged result, as a
+         * tagged return value widens it. An exhaustive switch whose cases all return is one (tsc
+         * accepts it). */
+        (void)ta_tree_widen_result(lowering);
         return 0;
     }
     ir->result = function->result_type;

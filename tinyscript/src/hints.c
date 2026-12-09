@@ -402,7 +402,8 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     ta_compilation *compilation = request->compilation;
     uint32_t index = function->parameter_count;
     ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(parameter));
-    if (index >= TA_SOURCE_PARAMETERS) return ta_error(&place, "too many parameters");
+    /* A hard limit of the calling convention (TA_SOURCE_PARAMETERS lanes), which more room does not lift. */
+    if (index >= TA_SOURCE_PARAMETERS) return ta_limit(&place, "a function takes at most 27 parameters");
     if (function->rest_parameter) return ta_early_error(&place, "a rest parameter must be last");
     if (ta_parameter_property(parameter)) {
         ta_syntax_node rest = *parameter;
@@ -423,7 +424,7 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     if (formal.rest) function->rest_parameter = (uint8_t)(index + 1);
     if (formal.pattern) {
         ta_parameter_form *forms = ta_parameter_forms(compilation, function);
-        if (!forms) return ta_error(&place, "parameter forms exceed workspace");
+        if (!forms) return ta_limit(&place, "parameter forms exceed workspace");
         forms[index].pattern = ta_node_start(&formal.target) + 1;
         function->parameters[index] = (ta_bytes){0};
     } else {
@@ -451,15 +452,15 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
         function->arguments_main = true;
         return true;
     }
-    if (formal.has_annotation && type == TA_VOID) return ta_error(&place, "void is not a parameter type");
     if (formal.has_initializer) {
         if (formal.rest) return ta_early_error(&place, "a rest parameter has no initializer");
         ta_parameter_form *forms = ta_parameter_forms(compilation, function);
-        if (!forms) return ta_error(&place, "parameter forms exceed workspace");
+        if (!forms) return ta_limit(&place, "parameter forms exceed workspace");
         forms[index].initializer = ta_node_start(&formal.initializer) + 1;
     }
-    if (formal.optional || formal.rest || formal.pattern || formal.has_initializer) {
-        /* Such a parameter reads undefined, an array or any value: it is dynamic. */
+    if (formal.optional || formal.rest || formal.pattern || formal.has_initializer || type == TA_VOID) {
+        /* Such a parameter reads undefined, an array or any value: it is dynamic. One typed void
+         * holds what its caller passes, undefined as TypeScript has it. */
         type = TA_DYNAMIC;
         function->inferred_parameters &= ~(1u << index);
     }
