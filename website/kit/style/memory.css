@@ -54,17 +54,17 @@
 .exchange__lane { font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--fg-2); }
 .exchange__lane:last-child { text-align: right; }
 .exchange__messages { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.exchange__message { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-5); }
-.exchange__message--from .exchange__card { grid-column: 1 / span 2; margin-right: 18%; }
-.exchange__message--to .exchange__card { grid-column: 1 / span 2; margin-left: 18%; }
+.exchange__message { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5); }
+.exchange__message--from .exchange__card { grid-column: 1 / span 2; margin-right: 12%; min-width: 0; }
+.exchange__message--to .exchange__card { grid-column: 1 / span 2; margin-left: 12%; min-width: 0; }
 /* MailboxStack's card, flat: no perspective, no transition. */
-.exchange__card.ta-mbox__msg { position: static; transform: none; height: auto; opacity: 1; gap: var(--space-2); }
+.exchange__card.ta-mbox__msg { position: static; transform: none; height: auto; opacity: 1; gap: var(--space-2); min-width: 0; }
 .exchange__message--to .exchange__card { background: var(--surface-2); }
 .exchange__who { color: var(--fg-3); font-weight: 400; }
-.exchange__code { margin: 0; padding: var(--space-2); background: var(--surface-2); border: 1px solid var(--border-1); overflow-x: auto; }
+.exchange__code { margin: 0; max-width: 100%; padding: var(--space-2); background: var(--surface-2); border: 1px solid var(--border-1); overflow-x: auto; }
 .exchange__message--to .exchange__code { background: var(--surface-1); }
 .exchange__code code { font: 400 12px/1.4 var(--font-mono); white-space: pre; background: none; padding: 0; border: 0; }
-.exchange__note { font: var(--type-body-sm); color: var(--fg-2); }
+.exchange__note { font: var(--type-body-sm); color: var(--fg-2); overflow-wrap: anywhere; }
 .exchange__caption { font: var(--type-body-sm); color: var(--fg-3); margin: 0; }
 
 @media (max-width: 640px) {

@@ -2408,22 +2408,18 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 .compare-card__meta {
   display: grid;
-  gap: 0.15rem;
+  gap: 0.12rem;
   min-width: 0;
-}
-.compare-card__kicker {
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent-fg, #194d3d);
 }
 .compare-card__name {
   margin: 0;
   font: 700 1.3rem/1.15 var(--font-display);
   letter-spacing: -0.015em;
   color: var(--fg-1);
+}
+.compare-card__role {
+  font: 500 0.84rem/1.3 var(--font-sans);
+  color: var(--fg-3);
 }
 .compare-card__reason {
   margin: 0;
@@ -2457,31 +2453,13 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 
 /* ==========================================================================
-   Reusable Layout Primitive: .prose-split
-   Pairs narrow prose beneath wide tables with an inline visual / animated
-   diagram so docs pages never leave empty right-hand holes.
+   Docs Visual Bands & Sticky Reference Rail
+   Full-width centered diagram bands for prose docs, plus dark quick-reference
+   cards and section jump nav for Stripe-style sticky split pages.
    ========================================================================== */
-.prose-split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
-  gap: var(--space-6, 1.5rem);
-  align-items: start;
-}
-.prose-split__copy {
-  display: grid;
-  gap: var(--space-4, 1rem);
-  min-width: 0;
-}
-.prose-split__copy > p,
-.prose-split__copy > .prose,
-.prose-split__copy > .items {
-  margin: 0;
-  max-width: none;
-}
-.prose-split__visual {
-  min-width: 0;
-  position: sticky;
-  top: calc(var(--header-row, 60px) + 1rem);
+.doc-figure-band {
+  margin: 0.25rem 0 0;
+  width: 100%;
 }
 .doc-diagram {
   background: var(--surface-1);
@@ -2489,6 +2467,106 @@ main:has(ta-playground) #run .section__body > .prose {
   border-radius: var(--radius-3, 10px);
   padding: 0.95rem 1rem 0.85rem;
   box-shadow: 0 8px 22px -16px rgba(18, 13, 9, 0.2);
+}
+.doc-diagram--band {
+  display: grid;
+  justify-items: center;
+  padding: 1.15rem 1.5rem 1.05rem;
+}
+.doc-diagram--band .doc-diagram__title {
+  justify-self: start;
+}
+.doc-diagram--band .doc-diagram__svg {
+  max-width: 340px;
+}
+.doc-rail-card {
+  background: #14110e;
+  color: #f4efe6;
+  border: 1px solid #2b251e;
+  border-radius: var(--radius-3, 10px);
+  overflow: hidden;
+  box-shadow: 0 10px 26px -18px rgba(18, 13, 9, 0.35);
+}
+.doc-rail-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #d6c8b4;
+  border-bottom: 1px solid #2b251e;
+}
+.doc-rail-card__head a {
+  color: #f0db4f;
+  text-decoration: none;
+  letter-spacing: 0.02em;
+}
+.doc-rail-card__head a:hover {
+  text-decoration: underline;
+}
+.doc-rail-card__code {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  background: transparent;
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.52;
+  color: #f7e49e;
+}
+.doc-rail-card__code code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+.doc-rail-card__foot {
+  padding: 0.6rem 1rem;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  color: #b8aa96;
+  border-top: 1px solid #2b251e;
+}
+.doc-rail-toc {
+  padding: 0.9rem 1rem 0.85rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-3, 10px);
+}
+.doc-rail-toc__title {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-3);
+}
+.doc-rail-toc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 0;
+  display: grid;
+  gap: 0.28rem;
+}
+.doc-rail-toc a {
+  display: block;
+  font: 500 0.82rem/1.38 var(--font-sans);
+  color: var(--fg-2);
+  text-decoration: none;
+  padding: 0.14rem 0;
+  border-left: 0;
+  margin-left: 0;
+}
+.doc-rail-toc a:hover,
+.doc-rail-toc a[aria-current="location"] {
+  color: var(--accent-fg);
 }
 .doc-diagram__title {
   font-family: var(--font-mono);
@@ -2580,13 +2658,9 @@ main:has(ta-playground) #run .section__body > .prose {
   .doc-diagram__svg .dd-arrow { animation: none; stroke-dasharray: none; }
   .compare-card, .compare-card__arrow { transition: none; }
 }
-@media (max-width: 1120px) {
-  .prose-split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .prose-split__visual {
-    position: static;
-    max-width: 420px;
+@media (max-width: 1199px) {
+  .doc-rail-toc {
+    display: none;
   }
 }
 

@@ -366,6 +366,8 @@
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
+  <xsl:template match="s:page" mode="docs-rail"/>
+
   <xsl:template name="docs-layout">
     <xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/>
     <xsl:variable name="current" select="."/>
@@ -379,7 +381,9 @@
     <xsl:variable name="prev-link" select="if (exists($pager-pos) and $pager-pos gt 1) then $pager-links[$pager-pos - 1] else ()"/>
     <xsl:variable name="next-link" select="if (exists($pager-pos) and $pager-pos lt count($pager-links)) then $pager-links[$pager-pos + 1] else ()"/>
     <xsl:variable name="toc" select="f:page-toc($current)"/>
-    <xsl:variable name="is-wide" select="exists(s:reference | .//s:board | .//s:playground | s:app)"/>
+    <xsl:variable name="rail" as="node()*"><xsl:apply-templates select="$current" mode="docs-rail"/></xsl:variable>
+    <xsl:variable name="has-rail" select="exists($rail)"/>
+    <xsl:variable name="is-wide" select="exists(s:reference[empty(s:glossary)] | .//s:board | .//s:playground | s:app)"/>
     <div class="docs-local-bar">
       <div class="docs-local-bar__inner">
         <details class="docs-mobile-disclosure docs-mobile-disclosure--menu">
@@ -417,7 +421,7 @@
         </xsl:if>
       </div>
     </div>
-    <div class="docs-shell{if (empty($toc)) then ' docs-shell--no-toc' else ''}">
+    <div class="docs-shell{if ($has-rail) then ' docs-shell--split' else if (empty($toc)) then ' docs-shell--no-toc' else ''}">
       <aside class="docs-sidebar" aria-label="Documentation">
         <div class="docs-sidebar__inner">
           <xsl:call-template name="docs-sidebar-nav">
@@ -465,9 +469,7 @@
               </xsl:if>
             </header>
           </xsl:if>
-          <div class="docs-content">
-            <xsl:apply-templates select="s:reference, s:section, s:app"/>
-          </div>
+          <div class="docs-content"><xsl:choose><xsl:when test="$has-rail"><div class="docs-split"><div class="docs-split__main"><xsl:apply-templates select="s:reference, s:section, s:app"/></div><aside class="docs-split__rail" aria-label="Quick reference"><xsl:sequence select="$rail"/></aside></div></xsl:when><xsl:otherwise><xsl:apply-templates select="s:reference, s:section, s:app"/></xsl:otherwise></xsl:choose></div>
           <footer class="docs-article__foot">
             <div class="docs-article__meta">
               <a class="docs-meta-link" href="{f:md-path($current-path)}">View as Markdown</a>
@@ -499,7 +501,7 @@
           </footer>
         </div>
       </article>
-      <xsl:if test="exists($toc)">
+      <xsl:if test="exists($toc) and not($has-rail)">
         <aside class="docs-toc" aria-label="On this page">
           <div class="docs-toc__inner">
             <p class="docs-toc__title">On this page</p>

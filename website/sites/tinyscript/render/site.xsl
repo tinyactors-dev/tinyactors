@@ -1591,7 +1591,7 @@ node protocol/harness.mjs --side=engine \
       </xsl:for-each>
     </div>
   </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:reference[parent::s:page[@id = 'compare']]" priority="5">
+  <xsl:template match="s:reference[parent::s:page[@id = 'compare']]" priority="5">
     <section class="section compare-index" aria-labelledby="title">
       <div class="wrap">
         <header class="compare-index__head">
@@ -1604,22 +1604,25 @@ node protocol/harness.mjs --side=engine \
         </header>
         <div class="compare-grid" role="list">
           <xsl:for-each select="$compared">
-            <xsl:variable name="raw-when" select="normalize-space(r:use-when[@choose = 'competitor'][1])"/>
-            <xsl:variable name="salient" select="replace($raw-when, concat('^Use ', r:name, ' when '), '')"/>
+            <xsl:variable name="role" select="                 if (@id = 'djs') then 'JS-host codemode sandbox'                 else if (@id = 'psychoscript') then 'Resumable agent runtime'                 else if (@id = 'quickjs-wasi') then 'WASM-sandboxed QuickJS'                 else if (@id = 'isolates') then 'Full-speed JIT isolates'                 else if (@id = 'scriptc') then 'Native AOT TypeScript'                 else if (@id = 'duktape') then 'Embedded C89 for MCUs'                 else if (@id = 'assemblyscript') then 'WASM from TS-like syntax'                 else if (@id = 'hermes') then 'Mobile &amp; React Native VM'                 else ''"/>
             <a class="compare-card" role="listitem" href="/compare/{@id}/">
               <div class="compare-card__top">
                 <span class="compare-card__icon" aria-hidden="true">
                   <img src="/assets/logos/{substring-after(r:logo/@file, 'logos/')}" alt="" width="44" height="44" loading="lazy" decoding="async"/>
                 </span>
                 <div class="compare-card__meta">
-                  <span class="compare-card__kicker">Use instead when</span>
                   <h2 class="compare-card__name">
                     <xsl:value-of select="r:name"/>
                   </h2>
+                  <xsl:if test="$role != ''">
+                    <span class="compare-card__role">
+                      <xsl:value-of select="$role"/>
+                    </span>
+                  </xsl:if>
                 </div>
               </div>
               <p class="compare-card__reason">
-                <xsl:value-of select="concat(upper-case(substring($salient, 1, 1)), substring($salient, 2))"/>
+                <xsl:value-of select="normalize-space(r:use-when[@choose = 'competitor'][1])"/>
               </p>
               <span class="compare-card__cta">
                 <span>Read full comparison</span>
@@ -1631,7 +1634,116 @@ node protocol/harness.mjs --side=engine \
       </div>
     </section>
   </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'loop' and parent::s:page[@id = 'docs-embedding']]" priority="5">
+  <xsl:template match="s:page[@id = 'docs-embedding']" mode="docs-rail">
+    <div class="doc-diagram">
+      <div class="doc-diagram__title">Host-driven fuel loop</div>
+      <svg class="doc-diagram__svg" viewBox="0 0 320 210" role="img" aria-label="Host calls ta_tinyscript_run with a fuel budget, VM steps until YIELD, EFFECT, WAITING, or DONE, then returns control to the host loop.">
+        <rect x="14" y="16" width="112" height="46" rx="6" class="dd-box dd-box--pine"/>
+        <text x="70" y="36" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
+        <text x="70" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">event loop</text>
+        <rect x="194" y="16" width="112" height="46" rx="6" class="dd-box dd-box--ink"/>
+        <text x="250" y="36" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
+        <text x="250" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">guest session</text>
+        <path d="M126 32 H190" class="dd-arrow dd-arrow--flow"/>
+        <polygon points="190,28 197,32 190,36" class="dd-head"/>
+        <text x="160" y="24" text-anchor="middle" class="dd-mono">run(fuel)</text>
+        <path d="M250 62 V114 Q250 124 240 124 H80 Q70 124 70 114 V66" class="dd-arrow dd-arrow--ret"/>
+        <polygon points="66,68 70,61 74,68" class="dd-head dd-head--pine"/>
+        <rect x="26" y="142" width="60" height="24" rx="4" class="dd-pill dd-pill--gold"/>
+        <text x="56" y="158" text-anchor="middle" class="dd-pill-t">YIELD</text>
+        <rect x="94" y="142" width="66" height="24" rx="4" class="dd-pill dd-pill--pine"/>
+        <text x="127" y="158" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">EFFECT</text>
+        <rect x="168" y="142" width="68" height="24" rx="4" class="dd-pill"/>
+        <text x="202" y="158" text-anchor="middle" class="dd-pill-t">WAITING</text>
+        <rect x="244" y="142" width="52" height="24" rx="4" class="dd-pill"/>
+        <text x="270" y="158" text-anchor="middle" class="dd-pill-t">DONE</text>
+        <text x="160" y="192" text-anchor="middle" class="dd-cap">Zero re-entrant callbacks · host keeps the thread</text>
+      </svg>
+    </div>
+    <div class="doc-rail-card">
+      <div class="doc-rail-card__head">
+        <span>C11 HOST LOOP</span>
+        <a href="#example">Full example ↓</a>
+      </div>
+      <pre class="doc-rail-card__code">
+        <code>
+          <xsl:text expand-text="no">for (;;) {
+  ta_tinyscript_run(call, &amp;req, &amp;step);
+  if (step.status == TA_TINYSCRIPT_EFFECT) {
+    /* read CBOR packet, reply */
+    ta_tinyscript_reply(call, &amp;reply);
+    continue;
+  }
+  if (step.status == TA_TINYSCRIPT_YIELD)
+    continue; /* more fuel or park */
+  break;      /* DONE / WAITING / ERR */
+}</xsl:text>
+        </code>
+      </pre>
+    </div>
+    <xsl:variable name="rail-toc" select="f:page-toc(.)"/>
+    <xsl:if test="exists($rail-toc)">
+      <nav class="doc-rail-toc" aria-label="On this page">
+        <p class="doc-rail-toc__title">On this page</p>
+        <xsl:call-template name="docs-toc-list">
+          <xsl:with-param name="items" select="$rail-toc"/>
+        </xsl:call-template>
+      </nav>
+    </xsl:if>
+  </xsl:template>
+  <xsl:template match="s:page[@id = 'docs-protocol']" mode="docs-rail">
+    <div class="doc-diagram">
+      <div class="doc-diagram__title">Single message boundary</div>
+      <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="Guest code has no ambient filesystem, sockets, or clock; every effect crosses one caller-owned request and reply packet lane.">
+        <rect x="14" y="14" width="118" height="120" rx="6" class="dd-box dd-box--ink"/>
+        <text x="73" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">GUEST CODE</text>
+        <text x="73" y="56" text-anchor="middle" class="dd-strike">no filesystem</text>
+        <text x="73" y="76" text-anchor="middle" class="dd-strike">no sockets</text>
+        <text x="73" y="96" text-anchor="middle" class="dd-strike">no ambient clock</text>
+        <text x="73" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">caller-owned RAM</text>
+        <rect x="188" y="14" width="118" height="120" rx="6" class="dd-box dd-box--pine"/>
+        <text x="247" y="34" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
+        <text x="247" y="58" text-anchor="middle" class="dd-sub dd-sub--inv">validates policy</text>
+        <text x="247" y="78" text-anchor="middle" class="dd-sub dd-sub--inv">owns I/O &amp; clock</text>
+        <text x="247" y="98" text-anchor="middle" class="dd-sub dd-sub--inv">supplies buffers</text>
+        <text x="247" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">returns value/err</text>
+        <path d="M132 56 H184" class="dd-arrow dd-arrow--flow"/>
+        <polygon points="184,52 190,56 184,60" class="dd-head"/>
+        <text x="160" y="48" text-anchor="middle" class="dd-mono">request</text>
+        <path d="M188 94 H136" class="dd-arrow dd-arrow--ret"/>
+        <polygon points="136,90 130,94 136,98" class="dd-head dd-head--pine"/>
+        <text x="160" y="110" text-anchor="middle" class="dd-mono">reply</text>
+        <rect x="14" y="150" width="292" height="52" rx="6" class="dd-box"/>
+        <text x="160" y="170" text-anchor="middle" class="dd-mono">Zero heap allocation on the wire</text>
+        <text x="160" y="189" text-anchor="middle" class="dd-cap">Host owns host_packet and host_scratch buffers</text>
+      </svg>
+    </div>
+    <div class="doc-rail-card">
+      <div class="doc-rail-card__head">
+        <span>WIRE FRAMES · SLOT 0 TAG</span>
+      </div>
+      <pre class="doc-rail-card__code">
+        <code>
+          <xsl:text expand-text="no">[0, reqID, method, args]  // sync request
+[1, reqID, method, args]  // async pipelined
+[2, reqID, value]         // reply: fulfill
+[3, reqID, errorObj]      // reply: throw
+[4, method, args]         // one-way notify</xsl:text>
+        </code>
+      </pre>
+      <div class="doc-rail-card__foot">9 ECMAScript Errors · WebIDL DOMException · custom Error</div>
+    </div>
+    <xsl:variable name="rail-toc" select="f:page-toc(.)"/>
+    <xsl:if test="exists($rail-toc)">
+      <nav class="doc-rail-toc" aria-label="On this page">
+        <p class="doc-rail-toc__title">On this page</p>
+        <xsl:call-template name="docs-toc-list">
+          <xsl:with-param name="items" select="$rail-toc"/>
+        </xsl:call-template>
+      </nav>
+    </xsl:if>
+  </xsl:template>
+  <xsl:template match="s:section[@id = 'path' and parent::s:page[@id = 'architecture']]" priority="5">
     <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
       <div class="wrap">
         <header class="section__head">
@@ -1643,137 +1755,35 @@ node protocol/harness.mjs --side=engine \
         </header>
         <div class="section__body">
           <xsl:apply-templates select="s:problem"/>
-          <div class="prose-split">
-            <div class="prose-split__copy">
-              <xsl:apply-templates select="s:passage | s:p"/>
+          <xsl:apply-templates select="s:passage | s:p"/>
+          <figure class="doc-figure-band" aria-label="One compiler, two backends diagram">
+            <div class="doc-diagram doc-diagram--band">
+              <div class="doc-diagram__title">One typed IR · two backends</div>
+              <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="JS and TS source compiles through one parser and typed IR into either 8-byte C11 register bytecode or a standalone WebAssembly module.">
+                <rect x="86" y="12" width="148" height="32" rx="5" class="dd-box"/>
+                <text x="160" y="32" text-anchor="middle" class="dd-mono">JS / TS source</text>
+                <path d="M160 44 V62" class="dd-arrow dd-arrow--flow"/>
+                <rect x="66" y="64" width="188" height="36" rx="6" class="dd-box dd-box--ink"/>
+                <text x="160" y="86" text-anchor="middle" class="dd-lbl dd-lbl--gold">TYPED IR + OPTIMIZER</text>
+                <path d="M116 100 V120 H78 V136" class="dd-arrow dd-arrow--flow"/>
+                <path d="M204 100 V120 H242 V136" class="dd-arrow dd-arrow--ret"/>
+                <rect x="14" y="138" width="132" height="58" rx="6" class="dd-box dd-box--pine"/>
+                <text x="80" y="158" text-anchor="middle" class="dd-lbl dd-lbl--inv">REGISTER BC</text>
+                <text x="80" y="174" text-anchor="middle" class="dd-sub dd-sub--inv">8-byte C11 · no JIT</text>
+                <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB / idle session</text>
+                <rect x="174" y="138" width="132" height="58" rx="6" class="dd-box"/>
+                <text x="240" y="158" text-anchor="middle" class="dd-lbl">DIRECT WASM</text>
+                <text x="240" y="174" text-anchor="middle" class="dd-cap">--target wasm</text>
+                <text x="240" y="187" text-anchor="middle" class="dd-cap">Node · Wasmtime</text>
+              </svg>
             </div>
-            <aside class="prose-split__visual" aria-label="Fuel and yield execution loop diagram">
-              <div class="doc-diagram">
-                <div class="doc-diagram__title">Host-driven fuel loop</div>
-                <svg class="doc-diagram__svg" viewBox="0 0 320 210" role="img" aria-label="Host calls ta_tinyscript_run with a fuel budget, VM steps until YIELD, EFFECT, WAITING, or DONE, then returns control to the host loop.">
-                  <rect x="14" y="16" width="112" height="46" rx="6" class="dd-box dd-box--pine"/>
-                  <text x="70" y="36" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
-                  <text x="70" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">event loop</text>
-                  <rect x="194" y="16" width="112" height="46" rx="6" class="dd-box dd-box--ink"/>
-                  <text x="250" y="36" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
-                  <text x="250" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">guest session</text>
-                  <path d="M126 32 H190" class="dd-arrow dd-arrow--flow"/>
-                  <polygon points="190,28 197,32 190,36" class="dd-head"/>
-                  <text x="160" y="24" text-anchor="middle" class="dd-mono">run(fuel)</text>
-                  <path d="M250 62 V114 Q250 124 240 124 H80 Q70 124 70 114 V66" class="dd-arrow dd-arrow--ret"/>
-                  <polygon points="66,68 70,61 74,68" class="dd-head dd-head--pine"/>
-                  <rect x="26" y="142" width="60" height="24" rx="4" class="dd-pill dd-pill--gold"/>
-                  <text x="56" y="158" text-anchor="middle" class="dd-pill-t">YIELD</text>
-                  <rect x="94" y="142" width="66" height="24" rx="4" class="dd-pill dd-pill--pine"/>
-                  <text x="127" y="158" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">EFFECT</text>
-                  <rect x="168" y="142" width="68" height="24" rx="4" class="dd-pill"/>
-                  <text x="202" y="158" text-anchor="middle" class="dd-pill-t">WAITING</text>
-                  <rect x="244" y="142" width="52" height="24" rx="4" class="dd-pill"/>
-                  <text x="270" y="158" text-anchor="middle" class="dd-pill-t">DONE</text>
-                  <text x="160" y="192" text-anchor="middle" class="dd-cap">Zero re-entrant callbacks · host keeps the thread</text>
-                </svg>
-              </div>
-            </aside>
-          </div>
+          </figure>
           <xsl:apply-templates select="s:table | s:claims"/>
         </div>
       </div>
     </section>
   </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'frames' and parent::s:page[@id = 'docs-protocol']]" priority="5">
-    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
-      <div class="wrap">
-        <header class="section__head">
-          <h2 id="{@id}-heading">
-            <a class="section__anchor" href="#{@id}">
-              <xsl:apply-templates select="s:heading/node()"/>
-            </a>
-          </h2>
-        </header>
-        <div class="section__body">
-          <xsl:apply-templates select="s:p[1] | s:table"/>
-          <div class="prose-split">
-            <div class="prose-split__copy">
-              <xsl:apply-templates select="s:p[position() gt 1] | s:list"/>
-            </div>
-            <aside class="prose-split__visual" aria-label="Host boundary message diagram">
-              <div class="doc-diagram">
-                <div class="doc-diagram__title">Single message boundary</div>
-                <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="Guest code has no ambient filesystem, sockets, or clock; every effect crosses one caller-owned request and reply packet lane.">
-                  <rect x="14" y="14" width="118" height="120" rx="6" class="dd-box dd-box--ink"/>
-                  <text x="73" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">GUEST CODE</text>
-                  <text x="73" y="56" text-anchor="middle" class="dd-strike">no filesystem</text>
-                  <text x="73" y="76" text-anchor="middle" class="dd-strike">no sockets</text>
-                  <text x="73" y="96" text-anchor="middle" class="dd-strike">no ambient clock</text>
-                  <text x="73" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">caller-owned RAM</text>
-                  <rect x="188" y="14" width="118" height="120" rx="6" class="dd-box dd-box--pine"/>
-                  <text x="247" y="34" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
-                  <text x="247" y="58" text-anchor="middle" class="dd-sub dd-sub--inv">validates policy</text>
-                  <text x="247" y="78" text-anchor="middle" class="dd-sub dd-sub--inv">owns I/O &amp; clock</text>
-                  <text x="247" y="98" text-anchor="middle" class="dd-sub dd-sub--inv">supplies buffers</text>
-                  <text x="247" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">returns value/err</text>
-                  <path d="M132 56 H184" class="dd-arrow dd-arrow--flow"/>
-                  <polygon points="184,52 190,56 184,60" class="dd-head"/>
-                  <text x="160" y="48" text-anchor="middle" class="dd-mono">request</text>
-                  <path d="M188 94 H136" class="dd-arrow dd-arrow--ret"/>
-                  <polygon points="136,90 130,94 136,98" class="dd-head dd-head--pine"/>
-                  <text x="160" y="110" text-anchor="middle" class="dd-mono">reply</text>
-                  <rect x="14" y="150" width="292" height="52" rx="6" class="dd-box"/>
-                  <text x="160" y="170" text-anchor="middle" class="dd-mono">Zero heap allocation on the wire</text>
-                  <text x="160" y="189" text-anchor="middle" class="dd-cap">Host owns host_packet and host_scratch buffers</text>
-                </svg>
-              </div>
-            </aside>
-          </div>
-        </div>
-      </div>
-    </section>
-  </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'path' and parent::s:page[@id = 'architecture']]" priority="5">
-    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
-      <div class="wrap">
-        <header class="section__head">
-          <h2 id="{@id}-heading">
-            <a class="section__anchor" href="#{@id}">
-              <xsl:apply-templates select="s:heading/node()"/>
-            </a>
-          </h2>
-        </header>
-        <div class="section__body">
-          <xsl:apply-templates select="s:problem"/>
-          <div class="prose-split">
-            <div class="prose-split__copy">
-              <xsl:apply-templates select="s:passage | s:p"/>
-            </div>
-            <aside class="prose-split__visual" aria-label="One compiler, two backends diagram">
-              <div class="doc-diagram">
-                <div class="doc-diagram__title">One typed IR · two backends</div>
-                <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="JS and TS source compiles through one parser and typed IR into either 8-byte C11 register bytecode or a standalone WebAssembly module.">
-                  <rect x="86" y="12" width="148" height="32" rx="5" class="dd-box"/>
-                  <text x="160" y="32" text-anchor="middle" class="dd-mono">JS / TS source</text>
-                  <path d="M160 44 V62" class="dd-arrow dd-arrow--flow"/>
-                  <rect x="66" y="64" width="188" height="36" rx="6" class="dd-box dd-box--ink"/>
-                  <text x="160" y="86" text-anchor="middle" class="dd-lbl dd-lbl--gold">TYPED IR + OPTIMIZER</text>
-                  <path d="M116 100 V120 H78 V136" class="dd-arrow dd-arrow--flow"/>
-                  <path d="M204 100 V120 H242 V136" class="dd-arrow dd-arrow--ret"/>
-                  <rect x="14" y="138" width="132" height="58" rx="6" class="dd-box dd-box--pine"/>
-                  <text x="80" y="158" text-anchor="middle" class="dd-lbl dd-lbl--inv">REGISTER BC</text>
-                  <text x="80" y="174" text-anchor="middle" class="dd-sub dd-sub--inv">8-byte C11 · no JIT</text>
-                  <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB / idle session</text>
-                  <rect x="174" y="138" width="132" height="58" rx="6" class="dd-box"/>
-                  <text x="240" y="158" text-anchor="middle" class="dd-lbl">DIRECT WASM</text>
-                  <text x="240" y="174" text-anchor="middle" class="dd-cap">--target wasm</text>
-                  <text x="240" y="187" text-anchor="middle" class="dd-cap">Node · Wasmtime</text>
-                </svg>
-              </div>
-            </aside>
-          </div>
-          <xsl:apply-templates select="s:table | s:claims"/>
-        </div>
-      </div>
-    </section>
-  </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'others' and parent::s:page[@id = 'why']]" priority="5">
+  <xsl:template match="s:section[@id = 'others' and parent::s:page[@id = 'why']]" priority="5">
     <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
       <div class="wrap">
         <header class="section__head">
@@ -1785,42 +1795,38 @@ node protocol/harness.mjs --side=engine \
         </header>
         <div class="section__body">
           <xsl:apply-templates select="s:problem | s:table"/>
-          <div class="prose-split">
-            <div class="prose-split__copy">
-              <xsl:apply-templates select="s:passage | s:p"/>
+          <xsl:apply-templates select="s:passage | s:p"/>
+          <figure class="doc-figure-band" aria-label="Shared image vs per-VM heap density">
+            <div class="doc-diagram doc-diagram--band">
+              <div class="doc-diagram__title">Shared image vs per-VM heaps</div>
+              <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one 37 KB prepared image across 1 KB sessions whereas per-VM engines replicate megabyte heaps per tenant.">
+                <rect x="14" y="14" width="136" height="154" rx="6" class="dd-box dd-box--ink"/>
+                <text x="82" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
+                <rect x="26" y="46" width="112" height="24" rx="4" class="dd-pill dd-pill--pine"/>
+                <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">37 KB shared image</text>
+                <g class="dd-dots">
+                  <rect x="26" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="55" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="84" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="113" y="80" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="26" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="55" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                </g>
+                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB per session</text>
+                <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
+                <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
+                <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
+                <rect x="184" y="46" width="108" height="32" rx="4" class="dd-pill"/>
+                <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · 1.3 MB</text>
+                <rect x="184" y="86" width="108" height="32" rx="4" class="dd-pill"/>
+                <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · 1.3 MB</text>
+                <text x="238" y="138" text-anchor="middle" class="dd-cap">Full heap copied</text>
+                <text x="238" y="154" text-anchor="middle" class="dd-cap">for every tenant</text>
+              </svg>
             </div>
-            <aside class="prose-split__visual" aria-label="Shared image vs per-VM heap density">
-              <div class="doc-diagram">
-                <div class="doc-diagram__title">Shared image vs per-VM heaps</div>
-                <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one 37 KB prepared image across 1 KB sessions whereas per-VM engines replicate megabyte heaps per tenant.">
-                  <rect x="14" y="14" width="136" height="154" rx="6" class="dd-box dd-box--ink"/>
-                  <text x="82" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
-                  <rect x="26" y="46" width="112" height="24" rx="4" class="dd-pill dd-pill--pine"/>
-                  <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">37 KB shared image</text>
-                  <g class="dd-dots">
-                    <rect x="26" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="55" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="84" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="113" y="80" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="26" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="55" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                    <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  </g>
-                  <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB per session</text>
-                  <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
-                  <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
-                  <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
-                  <rect x="184" y="46" width="108" height="32" rx="4" class="dd-pill"/>
-                  <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · 1.3 MB</text>
-                  <rect x="184" y="86" width="108" height="32" rx="4" class="dd-pill"/>
-                  <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · 1.3 MB</text>
-                  <text x="238" y="138" text-anchor="middle" class="dd-cap">Full heap copied</text>
-                  <text x="238" y="154" text-anchor="middle" class="dd-cap">for every tenant</text>
-                </svg>
-              </div>
-            </aside>
-          </div>
+          </figure>
         </div>
       </div>
     </section>

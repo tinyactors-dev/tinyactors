@@ -73,14 +73,18 @@ body:has(.docs-shell) {
 /* Main 3-column shell */
 .docs-shell {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 232px;
-  max-width: 1440px;
+  grid-template-columns: 248px minmax(0, 1fr) 224px;
+  max-width: 1320px;
   margin-inline: auto;
   min-height: calc(100dvh - var(--header-row, 60px));
   align-items: start;
 }
 .docs-shell--no-toc {
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
+}
+.docs-shell--split {
+  grid-template-columns: 236px minmax(0, 1fr);
+  max-width: 1440px;
 }
 
 /* Left sticky documentation sidebar */
@@ -193,13 +197,17 @@ body:has(.docs-shell) {
   min-width: 0;
 }
 .docs-article__inner {
-  max-width: 49rem;
+  max-width: 100%;
   margin-inline: auto;
-  padding: 2.15rem clamp(1.5rem, 3.8vw, 3.25rem) 4rem;
+  padding: 2.15rem clamp(1.5rem, 3.2vw, 2.75rem) 4rem;
 }
 .docs-article--wide .docs-article__inner,
 .docs-shell--no-toc .docs-article__inner {
   max-width: 68rem;
+}
+.docs-shell--split .docs-article__inner {
+  max-width: 1140px;
+  padding: 2.15rem clamp(1.5rem, 3vw, 2.5rem) 4rem;
 }
 .docs-crumbs {
   display: flex;
@@ -245,7 +253,7 @@ body:has(.docs-shell) {
   font-size: 1.05rem;
   line-height: 1.62;
   color: var(--fg-2);
-  max-width: 62ch;
+  max-width: 70ch;
 }
 
 /* Harmonize kit sections & reference blocks inside the reading column */
@@ -253,6 +261,28 @@ body:has(.docs-shell) {
   display: grid;
   gap: 2.5rem;
   min-width: 0;
+}
+.docs-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(350px, 430px);
+  gap: clamp(1.75rem, 3vw, 2.5rem);
+  align-items: start;
+  min-width: 0;
+}
+.docs-split__main {
+  display: grid;
+  gap: 2.25rem;
+  min-width: 0;
+}
+.docs-split__rail {
+  position: sticky;
+  top: calc(var(--header-row, 60px) + 1.25rem);
+  max-height: calc(100dvh - var(--header-row, 60px) - 2rem);
+  overflow-y: auto;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  scrollbar-width: thin;
 }
 .docs-content .section,
 .docs-content .reference {
@@ -304,8 +334,34 @@ body:has(.docs-shell) {
 }
 .docs-content .section__body > .prose,
 .docs-content .section__body > .passage,
-.docs-content .section__body > .problem {
-  max-width: 66ch;
+.docs-content .section__body > .problem,
+.docs-content .section__body > .items {
+  max-width: 100%;
+}
+.docs-article--wide .docs-content .section__body > .prose,
+.docs-article--wide .docs-content .section__body > .passage,
+.docs-article--wide .docs-content .section__body > .problem {
+  max-width: min(100%, 78ch);
+}
+.docs-content .glossary {
+  max-width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.15rem;
+}
+.docs-content .glossary__term {
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+  background: var(--surface-1);
+}
+.docs-content .glossary__term dt {
+  font-size: 1.05rem;
+  margin-bottom: 0.45rem;
+}
+.docs-content .glossary__term dd {
+  font-size: 0.93rem;
+  line-height: 1.56;
 }
 .docs-content .table {
   min-width: 0;
@@ -475,11 +531,21 @@ body:has(.docs-shell) {
   .docs-local-bar__inner {
     justify-content: flex-end;
   }
-  .docs-shell {
+  .docs-shell,
+  .docs-shell--split {
     grid-template-columns: 240px minmax(0, 1fr);
   }
   .docs-toc {
     display: none;
+  }
+  .docs-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-split__rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    order: -1;
   }
   .docs-sidebar__inner {
     top: calc(var(--header-row, 60px) + 45px);
@@ -500,16 +566,23 @@ body:has(.docs-shell) {
     display: block;
   }
   .docs-shell,
-  .docs-shell--no-toc {
+  .docs-shell--no-toc,
+  .docs-shell--split {
     grid-template-columns: minmax(0, 1fr);
   }
   .docs-sidebar {
     display: none;
   }
-  .docs-article__inner {
+  .docs-article__inner,
+  .docs-shell--split .docs-article__inner {
     padding: 1.5rem 1.15rem 3.5rem;
   }
   .docs-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 719px) {
+  .docs-content .glossary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
