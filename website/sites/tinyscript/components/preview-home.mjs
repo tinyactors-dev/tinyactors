@@ -117,9 +117,10 @@ document.addEventListener('click', (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Original Hero WebGL Shader: Micro-Sandbox Cell Lattice + Message Pulses
-//    Crisp architectural micro-grid of ~1 KB sandbox cells waking in
-//    deterministic orthogonal message buses, reactive to pointer movement.
+// 1. Original Hero WebGL Shader: Amber-Encased Waking Presence Ants
+//    Dormant Tinyscript ants rest inside translucent amber grid cells like
+//    parked sessions, intermittently waking in spasmic wiggling/dancing bursts
+//    (or when woken by the cursor) before parking back into stillness.
 // ---------------------------------------------------------------------------
 function initHeroShader() {
   const canvas = document.querySelector('#preview-hero-shader');
@@ -134,6 +135,7 @@ function initHeroShader() {
     uniform vec2 u_res;
     uniform float u_time;
     uniform vec2 u_mouse;
+    uniform float u_dpr;
 
     float hash21(vec2 p) {
       p = fract(p * vec2(127.1, 311.7));
@@ -141,65 +143,171 @@ function initHeroShader() {
       return fract(p.x * p.y);
     }
 
+    mat2 rot2(float a) {
+      float c = cos(a);
+      float s = sin(a);
+      return mat2(c, -s, s, c);
+    }
+
+    float sdSegment(vec2 p, vec2 a, vec2 b) {
+      vec2 pa = p - a;
+      vec2 ba = b - a;
+      float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
+      return length(pa - ba * h);
+    }
+
+    float sdEllipseApprox(vec2 p, vec2 r) {
+      return (length(p / r) - 1.0) * min(r.x, r.y);
+    }
+
+    float smin(float a, float b, float k) {
+      float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+      return mix(b, a, h) - k * h * (1.0 - h);
+    }
+
+    // Articulated Tinyscript ant SDF in local cell space [-0.5, 0.5]
+    // Returns vec2(bodyAndLegsDist, antennaDist)
+    vec2 sdAnt(vec2 p, float t, float seed, float awake) {
+      // Spasmic wiggling/dancing body jitter + scuttle when awake
+      float sp1 = sin(t * 29.0 + seed * 83.0);
+      float sp2 = sin(t * 47.0 + seed * 41.0);
+      float sp3 = cos(t * 21.0 + seed * 67.0);
+      float wiggle = awake * (sp1 * 0.34 + sp2 * 0.18);
+      vec2 scuttle = awake * vec2(sp3 * 0.052, sp1 * 0.042);
+
+      // Resting angle unique to each amber cell + live spasmic twist
+      float angle = (seed - 0.5) * 6.2831 + wiggle;
+      vec2 q = rot2(angle) * (p - scuttle);
+
+      // Slight abdomen wag when dancing
+      float tailWag = awake * sin(t * 38.0 + seed * 29.0) * 0.24;
+      vec2 qTail = rot2(tailWag) * (q - vec2(0.0, -0.04)) + vec2(0.0, -0.04);
+
+      // 3-segment ant body: head (+y), thorax (center), gaster/abdomen (-y)
+      float dHead = sdEllipseApprox(q - vec2(0.0, 0.145), vec2(0.056, 0.064));
+      float dThorax = sdEllipseApprox(q - vec2(0.0, 0.015), vec2(0.040, 0.068));
+      float dGaster = sdEllipseApprox(qTail - vec2(0.0, -0.155), vec2(0.068, 0.095));
+      float dBody = smin(smin(dHead, dThorax, 0.018), dGaster, 0.022);
+
+      // Mirror x for 3 pairs of articulated legs, keeping left/right out of phase
+      float side = q.x < 0.0 ? -1.0 : 1.0;
+      vec2 m = vec2(abs(q.x), q.y);
+      float phaseOff = side * 1.9 + seed * 37.0;
+
+      // Front leg pair (reaches forward & out)
+      float tw1 = awake * (sin(t * 33.0 + phaseOff) * 0.09 + sin(t * 57.0 + phaseOff) * 0.04);
+      vec2 fHip = vec2(0.028, 0.055);
+      vec2 fKnee = vec2(0.125, 0.125 + tw1 * 0.7);
+      vec2 fFoot = vec2(0.195 + tw1 * 0.55, 0.215 + tw1);
+      float dL1 = min(sdSegment(m, fHip, fKnee), sdSegment(m, fKnee, fFoot)) - 0.0125;
+
+      // Middle leg pair (splayed sideways)
+      float tw2 = awake * (sin(t * 39.0 + phaseOff + 2.1) * 0.095 + cos(t * 63.0 + phaseOff) * 0.04);
+      vec2 mHip = vec2(0.030, 0.010);
+      vec2 mKnee = vec2(0.140, 0.018 + tw2 * 0.6);
+      vec2 mFoot = vec2(0.235 + tw2 * 0.4, -0.025 + tw2);
+      float dL2 = min(sdSegment(m, mHip, mKnee), sdSegment(m, mKnee, mFoot)) - 0.0125;
+
+      // Rear leg pair (sweeps back past abdomen)
+      float tw3 = awake * (sin(t * 31.0 + phaseOff + 4.2) * 0.10 + sin(t * 51.0 + phaseOff) * 0.04);
+      vec2 rHip = vec2(0.028, -0.035);
+      vec2 rKnee = vec2(0.130, -0.105 + tw3 * 0.6);
+      vec2 rFoot = vec2(0.185 + tw3 * 0.45, -0.235 + tw3);
+      float dL3 = min(sdSegment(m, rHip, rKnee), sdSegment(m, rKnee, rFoot)) - 0.0125;
+
+      float dLegs = min(dL1, min(dL2, dL3));
+
+      // Bent antennae (flicking spasmically when awake, pine-tinted like logo-mark)
+      float atw = awake * (sin(t * 43.0 + phaseOff + 0.8) * 0.075 + cos(t * 67.0 + seed * 19.0) * 0.03);
+      vec2 aRoot = vec2(0.026, 0.195);
+      vec2 aBend = vec2(0.078 + atw * 0.4, 0.260 + atw * 0.5);
+      vec2 aTip  = vec2(0.145 + atw * 0.7, 0.285 - atw * 0.6);
+      float dAnt = min(sdSegment(m, aRoot, aBend), sdSegment(m, aBend, aTip)) - 0.011;
+
+      return vec2(min(dBody, dLegs), dAnt);
+    }
+
     void main() {
       vec2 uv = gl_FragCoord.xy / u_res;
       float aspect = u_res.x / max(u_res.y, 1.0);
 
-      // Architectural 40px-aligned micro-sandbox cell lattice
-      float cellPx = 40.0 * (u_res.y / max(600.0, u_res.y) * 1.15);
-      vec2 gridCoord = gl_FragCoord.xy / max(28.0, cellPx);
+      // Align amber tiles cleanly to 2x2 (80 CSS px) blocks of the hero 40px drafting grid
+      float cellPx = 80.0 * max(1.0, u_dpr);
+      vec2 gridCoord = gl_FragCoord.xy / cellPx;
       vec2 cellID = floor(gridCoord);
       vec2 cellUV = fract(gridCoord);
+      vec2 localP = cellUV - 0.5;
 
-      float t = u_time;
       float seed = hash21(cellID);
+      float seed2 = hash21(cellID + vec2(17.3, 43.1));
 
-      // Subtle rounded inner pad for each ~1 KB sandbox cell
-      vec2 dEdge = abs(cellUV - 0.5);
-      float cellPad = smoothstep(0.45, 0.36, max(dEdge.x, dEdge.y));
-      float hairGrid = smoothstep(0.47, 0.50, max(dEdge.x, dEdge.y));
+      // ~44% of amber squares hold an ant (keeps hero breathable and editorial)
+      float hasAnt = step(0.56, seed);
 
-      // Deterministic orthogonal host-message pulses traveling along rows & columns
-      float rowHash = hash21(vec2(cellID.y, 11.3));
-      float colHash = hash21(vec2(cellID.x, 29.7));
-      float rowSpeed = 1.6 + rowHash * 2.4;
-      float colSpeed = 1.3 + colHash * 2.1;
-      float rowBus = step(0.68, rowHash) * exp(-abs(fract((gridCoord.x - t * rowSpeed) * 0.08 + rowHash) - 0.5) * 28.0);
-      float colBus = step(0.72, colHash) * exp(-abs(fract((gridCoord.y + t * colSpeed) * 0.09 + colHash) - 0.5) * 26.0);
-      float busSignal = max(rowBus, colBus);
+      // Wake/park cycle: dormant in amber most of the time, waking in 1.7s spasmic bursts
+      float period = 7.5 + seed2 * 6.5;
+      float phase = mod(u_time + seed * 29.0, period);
+      float burst = smoothstep(0.0, 0.18, phase) * (1.0 - smoothstep(1.35, 1.85, phase));
 
-      // Individual micro-sessions waking & parking cleanly on staggered phases
-      float wakePhase = sin(t * (1.2 + seed * 1.6) + seed * 6.2831);
-      float cellWake = smoothstep(0.84, 0.99, wakePhase) * step(0.52, seed);
-
-      // Pointer magnetic wake (soft emerald pulse around cursor)
-      vec2 mDelta = (uv - u_mouse) * vec2(aspect, 1.0);
+      // Moving the cursor near any cell also wakes its encased ant
+      vec2 cellCenterUV = (cellID + 0.5) * cellPx / u_res;
+      vec2 mDelta = (cellCenterUV - u_mouse) * vec2(aspect, 1.0);
       float mDist = length(mDelta);
-      float mRing = exp(-abs(mDist - fract(t * 0.25) * 0.55) * 18.0) * smoothstep(0.6, 0.0, mDist) * 0.55;
-      float mGlow = exp(-mDist * 4.8) * 0.48;
+      float mWake = smoothstep(0.24, 0.04, mDist);
 
-      // Crisp corner tick dots at cell intersections
-      float cornerDot = smoothstep(0.085, 0.03, length(min(cellUV, 1.0 - cellUV)));
+      float awake = clamp(max(burst, mWake), 0.0, 1.0);
 
-      vec3 cPine = vec3(0.098, 0.302, 0.239);   // #194d3d
-      vec3 cInk  = vec3(0.071, 0.051, 0.035);   // #120d09
-      vec3 cWarm = vec3(1.000, 0.976, 0.780);   // bright highlight
+      // Subtle translucent amber resin facet per occupied square
+      vec2 edgeD = abs(localP);
+      float tilePad = smoothstep(0.47, 0.41, max(edgeD.x, edgeD.y));
+      float tileRim = smoothstep(0.41, 0.455, max(edgeD.x, edgeD.y)) * smoothstep(0.485, 0.46, max(edgeD.x, edgeD.y));
+      float resinSheen = smoothstep(0.32, -0.35, localP.x + localP.y) * tilePad;
 
-      float fillEnergy = clamp(cellWake * 0.65 + busSignal * 0.72 + mGlow + mRing, 0.0, 1.0);
-      vec3 col = mix(cPine, cInk, 0.25 * hairGrid);
-      col = mix(col, cWarm, smoothstep(0.55, 1.0, busSignal) * 0.35);
+      // Orthogonal message pulse waking cells along the grid
+      float rowHash = hash21(vec2(cellID.y, 11.3));
+      float bus = step(0.66, rowHash) * exp(-abs(fract((gridCoord.x - u_time * (0.9 + rowHash * 1.1)) * 0.11 + rowHash) - 0.5) * 24.0);
 
-      // Fade gently behind headline on far left so text stays razor-crisp
-      float headlineGuard = mix(0.58, 1.0, smoothstep(0.05, 0.52, uv.x));
-      float edgeFade = smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.86, uv.y);
+      // Compute crisp AA ant silhouette inside occupied cells
+      float aa = 1.6 / cellPx;
+      float bodyMask = 0.0;
+      float antMask = 0.0;
+      if (hasAnt > 0.5) {
+        vec2 d = sdAnt(localP, u_time, seed, awake);
+        bodyMask = 1.0 - smoothstep(-aa, aa, d.x);
+        antMask = (1.0 - smoothstep(-aa, aa, d.y)) * (1.0 - bodyMask * 0.7);
+      }
 
-      float alpha = (
-        hairGrid * 0.055 +
-        cornerDot * (0.10 + busSignal * 0.24) +
-        cellPad * fillEnergy * 0.17
-      ) * headlineGuard * edgeFade;
+      // Brand palette: umber body (#302A26), pine antennae/wake glow (#194d3d), warm amber facet
+      vec3 cUmber = vec3(0.188, 0.165, 0.149);
+      vec3 cPine  = vec3(0.098, 0.302, 0.239);
+      vec3 cAmber = vec3(0.760, 0.545, 0.060);
+      vec3 cGloss = vec3(1.000, 0.980, 0.800);
 
-      gl_FragColor = vec4(col, alpha);
+      // Compose amber resin tile + encased ant
+      vec3 col = mix(cAmber, cPine, awake * 0.55);
+      float tileAlpha = hasAnt * (
+        tilePad * (0.045 + awake * 0.085) +
+        tileRim * (0.08 + awake * 0.22)
+      ) + bus * tilePad * 0.065;
+
+      // Warm diagonal glass reflection over occupied amber cells
+      col = mix(col, cGloss, resinSheen * hasAnt * (0.36 - awake * 0.16));
+
+      // Layer the ant silhouette on top: faint amber-encased fossil when dormant, sharp & vibrant when awake!
+      float antOpacity = mix(0.155, 0.44, awake);
+      float figureMask = max(bodyMask, antMask);
+      vec3 figureCol = mix(cUmber, cPine, antMask * (0.45 + awake * 0.55));
+      // Subtle warm amber tint over dormant ants so they read as encased inside resin
+      figureCol = mix(figureCol, cAmber * 0.58, (1.0 - awake) * 0.35);
+
+      float finalAlpha = max(tileAlpha, figureMask * antOpacity);
+      vec3 finalCol = mix(col, figureCol, clamp(figureMask * 1.15, 0.0, 1.0));
+
+      // Keep far-left headline contrast super sharp while letting ants shine across the hero
+      float headlineGuard = mix(0.55, 1.0, smoothstep(0.04, 0.48, uv.x));
+      float edgeFade = smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.90, uv.y);
+
+      gl_FragColor = vec4(finalCol, finalAlpha * headlineGuard * edgeFade);
     }
   `;
 
@@ -226,14 +334,16 @@ function initHeroShader() {
   const uRes = gl.getUniformLocation(prog, 'u_res');
   const uTime = gl.getUniformLocation(prog, 'u_time');
   const uMouse = gl.getUniformLocation(prog, 'u_mouse');
+  const uPixelRatio = gl.getUniformLocation(prog, 'u_dpr');
 
   let mx = 0.68;
   let my = 0.56;
+  let dpr = Math.min(devicePixelRatio || 1, 2);
   let visible = true;
   let raf = 0;
 
   const resize = () => {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    dpr = Math.min(devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -258,6 +368,7 @@ function initHeroShader() {
     gl.uniform2f(uRes, canvas.width, canvas.height);
     gl.uniform1f(uTime, REDUCED ? 2.4 : now * 0.001);
     gl.uniform2f(uMouse, mx, my);
+    gl.uniform1f(uPixelRatio, dpr);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (!REDUCED && visible) raf = requestAnimationFrame(render);
   };
