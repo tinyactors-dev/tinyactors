@@ -19,9 +19,10 @@ run with `TA_TINYSCRIPT_UNSUPPORTED` (`src/linked.c`, `ta_compile_source`), as e
 refusal does. Guest code cannot catch that, so it is not the hook's throw
 completion.
 
-Running the hook for real takes a new public item: a callback an embedder sets on
-the engine that answers allow or deny, with a deny thrown as an `EvalError` of the
-running realm. That is an API addition, so it is the maintainer's to decide.
+Exposing a policy veto without breaking hosts that expect no extra round-trips
+on `eval` or `Function` requires an opt-in Host Protocol v2 request (`EFFECT`)
+enabled on the engine, with a denial throwing a catchable `EvalError` of the
+running realm.
 
 ## HostPromiseRejectionTracker: rejections are not reported
 
@@ -34,9 +35,9 @@ Tinyscript keeps each promise's [[PromiseIsHandled]] (`handled` in
 exists, but nothing reports it. An embedder sees a rejection only for the promise a
 call returns, with `ta_tinyscript_read_settled`.
 
-Reporting through a NOTIFY effect, as the host protocol reports other events,
-would pause the run at the rejection. `datamodel/datamodel.c` treats every run and
-every `ta_tinyscript_run_jobs` that does not end `DONE` as a failure, so each
-unhandled rejection in an SCXML `<script>` would fail the evaluation. A report that
-does not pause, such as a list of unhandled promises the embedder reads after the
-jobs ran, needs a new public call. Either way it is the maintainer's to decide.
+Reporting unconditionally through `NOTIFY` would pause on pure Promise code and
+break `datamodel/datamodel.c`, which expects `ta_tinyscript_run` and
+`ta_tinyscript_run_jobs` to return `DONE`. Exposing the hook cleanly requires an
+opt-in engine flag that buffers unhandled rejections until the microtask
+checkpoint and emits one batched Host Protocol v2 `NOTIFY` only when rejections
+survive the turn unhandled or are handled in a later turn.
