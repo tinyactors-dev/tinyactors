@@ -2700,8 +2700,12 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     for (ta_overflow *block = state->overflow.blocks; block; block = block->next) held += block->bytes;
     size_t total = spill->main_bytes;
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
-     * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
-    size_t half = used / 2 > TA_HEAP_MINIMUM_FREE ? used / 2 : TA_HEAP_MINIMUM_FREE;
+     * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2, and a safe
+     * point's at least TA_HEAP_ACTIVE_SPARE for a heap its park packs to its live bytes (below
+     * TA_HEAP_PACK_HEADROOM_MIN). */
+    size_t band = !state->packing && !state->pressure && used < TA_HEAP_PACK_HEADROOM_MIN ? TA_HEAP_ACTIVE_SPARE
+                                                                                         : TA_HEAP_MINIMUM_FREE;
+    size_t half = used / 2 > band ? used / 2 : band;
     size_t pressed_spare = used >= 65536 && used <= SIZE_MAX / 3 ? used * 3
         : used >= 8192 && used <= SIZE_MAX / 2 ? used * 2 : used;
     if (used >= TA_HEAP_PACK_HEADROOM_MIN && pressed_spare < TA_HEAP_PACK_ACTIVE_GAP)
@@ -3242,39 +3246,39 @@ static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor 
     return exported;
 }
 
-/* The CBOR exchanges between calls: rare, so each swaps its session in and lays its CBOR out in the
- * engine's host scratch. */
+/* The CBOR exchanges between calls: each enters its session (a swap unless it is current) and lays
+ * its CBOR out in the engine's host scratch. */
 ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_session *session, uint32_t slot, ta_bytes message)
 {
-    ta_tinyscript_executor *state = session ? ta_swap_in(session) : NULL;
+    ta_tinyscript_executor *state = session ? ta_enter(session) : NULL;
     if (!session) return TA_TINYSCRIPT_INVALID;
     return state ? ta_executor_write_cbor_slot(state, &(ta_slot_write){slot, message, state->host_scratch}) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_session *session, uint32_t slot, ta_buffer *output)
 {
-    ta_tinyscript_executor *state = session ? ta_swap_in(session) : NULL;
+    ta_tinyscript_executor *state = session ? ta_enter(session) : NULL;
     if (!session) return TA_TINYSCRIPT_INVALID;
     return state ? ta_executor_read_cbor_slot(state, &(ta_slot_read){slot, state->host_scratch}, output) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_session *session, ta_buffer *output)
 {
-    ta_tinyscript_executor *state = session ? ta_swap_in(session) : NULL;
+    ta_tinyscript_executor *state = session ? ta_enter(session) : NULL;
     if (!session) return TA_TINYSCRIPT_INVALID;
     return state ? ta_executor_read_result_cbor(state, state->host_scratch, output) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_session *session, ta_buffer *output, ta_buffer *refused)
 {
-    ta_tinyscript_executor *state = session ? ta_swap_in(session) : NULL;
+    ta_tinyscript_executor *state = session ? ta_enter(session) : NULL;
     if (!session) return TA_TINYSCRIPT_INVALID;
     return state ? ta_executor_read_globals(state, &(ta_globals_read){state->host_scratch, refused}, output) : TA_TINYSCRIPT_LIMIT;
 }
 
 ta_tinyscript_status ta_tinyscript_write_globals(ta_tinyscript_session *session, ta_bytes message)
 {
-    ta_tinyscript_executor *state = session ? ta_swap_in(session) : NULL;
+    ta_tinyscript_executor *state = session ? ta_enter(session) : NULL;
     if (!session) return TA_TINYSCRIPT_INVALID;
     return state ? ta_executor_write_globals(state, &(ta_globals_write){message, state->host_scratch}) : TA_TINYSCRIPT_LIMIT;
 }

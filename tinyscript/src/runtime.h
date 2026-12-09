@@ -725,6 +725,11 @@ struct ta_tinyscript_session {
 /* A heap from the allocator opens at TA_HEAP_INITIAL; overflow blocks take what create() needs
  * beyond it, and the first collection sizes it from its live bytes (d-heap-sizing). */
 enum { TA_HEAP_INITIAL = 1024, TA_HEAP_MINIMUM_FREE = 512, TA_HEAP_ROUND = 256 };
+/* A collection that is not a park's leaves a heap below TA_HEAP_PACK_HEADROOM_MIN at least this
+ * spare: with live / 2 alone, a session of a few hundred live bytes that takes events one after
+ * another collected at almost every event, its gap down to TA_HEAP_MINIMUM_FREE after one. Only the
+ * running session holds it: its park packs such a heap to its live bytes (ta_pack_parked). */
+enum { TA_HEAP_ACTIVE_SPARE = 4096 };
 /* A running heap that spends its gap again doubles its spare at most this many times, and not past
  * this many bytes (ta_heap_settle; the park packs it again). */
 enum { TA_HEAP_PRESSED_GROWTH = 4, TA_HEAP_PRESSED_GAP = 4 << 20 };
