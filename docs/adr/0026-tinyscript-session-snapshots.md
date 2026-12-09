@@ -1,6 +1,6 @@
 # ADR 0026: Ephemeral session offloading for Tinyscript
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-09
 
 ## Verdict up front
@@ -51,12 +51,18 @@ images as durable storage, the design enforces ephemerality structurally:
 **Two-pillar generic Tinyscript model:** For generic Tinyscript applications,
 durable state and host value exchange belong strictly to the **Host Protocol**
 (plus `ta_tinyscript_call` and `ta_tinyscript_read_result_cbor`, widened to
-also cover `SUSPENDED` yielded values and `THROWN` values). Session
-offloading handles only **temporary RAM evacuation** of live VM heaps. The
-`c-low-level` `read_globals` / `write_globals` and `read_cbor_slot` /
-`write_cbor_slot` family stays out of the general Tinyscript offloading and
-value-exchange story (with an explicit open decision on whether to keep it
-quietly in `c-low-level` or retire it from the public header).
+also cover `SUSPENDED` yielded values and `THROWN` values). **The path to
+durability is the same as any normal program:** extract a serializable value
+from the old session (via the Host Protocol or an exported function) and start
+a new session by passing that value to an entrypoint function, so application
+code explicitly owns its durable schema across deploys and upgrades. To make
+this ergonomic with zero third-party dependencies, Tinyscript also exposes its
+freestanding **CBOR reader/writer and host-protocol frame helpers** directly
+in the public C API (`ta_tinyscript_cbor_*`). Session offloading handles only
+**temporary RAM evacuation** of live VM heaps. The `c-low-level`
+`read_globals` / `write_globals` and `read_cbor_slot` / `write_cbor_slot`
+family stays out of the general Tinyscript offloading and value-exchange
+story.
 
 ## Whom it serves first, and who pays
 
@@ -710,22 +716,41 @@ This snaps generic Tinyscript into **two clean, orthogonal mechanisms**:
 | **1. Host Protocol (+ `call` / `read_result_cbor`)** | **All durable state, host I/O, and value exchange** (`request` / `notify` checkpoints, or `export function saveState()` / `loadState(data)`). | **Yes** (application-versioned plain data) | **Yes** (both Bytecode and `--target wasm`) |
 | **2. `session_offload` / `session_reload`** | **Temporary RAM spill & suspension beyond available heap** (full live JS heap, closures, `Map`/`Set`, generators, parked frames). | **No — returns `TA_TINYSCRIPT_STALE`** | **Yes** (Bytecode VM) |
 
-#### What happens to `read_globals` / `write_globals` / `read_cbor_slot` / `write_cbor_slot`?
+#### Exposing freestanding CBOR in the public C API
 
+Forcing value exchange and durable state through the Host Protocol and
+`ta_tinyscript_call` / `ta_tinyscript_read_result_cbor` should never force C
+embedders to pull in a third-party CBOR library. Tinyscript already contains
+a freestanding CBOR codec (`src/wire.h` / `src/wire.c`), and this repository
+already establishes a clean, zero-allocation, ≤3-parameter public CBOR design
+(`tinyactors-core/include/tinyactors/cbor.h`).
+
+Expose a public freestanding **`ta_tinyscript_cbor_*`** surface (in
+`include/tinyscript.h` or a companion `include/tinyscript-cbor.h`) covering:
+- Streaming CBOR writer (`ta_tinyscript_cbor_writer` over caller-owned
+  `ta_tinyscript_buffer`, returning `TA_TINYSCRIPT_LIMIT` with exact required
+  length when short) for encoding `call` arguments and host-protocol replies.
+- Streaming cursor / flat token decoder (`ta_tinyscript_cbor_document` over
+  caller-owned tokens, returning views into the CBOR bytes) for reading
+  `ta_tinyscript_read_result_cbor` outputs and host-protocol requests.
+- Host-protocol v2 frame helpers (parsing `[kind, id, method, args]` and
+  writing `[2, id, value]` / `[3, id, error]` replies).
+
+#### The durability contract & disposition of `read_globals` / `read_cbor_slot`
+
+- **Durability = start a new session with extracted serializable state:**
+  Whenever a session must survive a `Program` deploy or `libtinyscript`
+  upgrade (or when `ta_tinyscript_session_reload` returns
+  `TA_TINYSCRIPT_STALE`), the host starts a fresh session and passes the
+  previously extracted serializable state to an entrypoint function (just as
+  any normal process initializes from durable storage). Guest code owns that
+  schema explicitly.
 - **Stop positioning `read_globals` as Tinyscript's general offloading or
-  value-extraction API** (including updating docs and website exhibits once
-  `session_offload` lands). Generic Tinyscript users exchange durable values
-  through the Host Protocol (plus `call` / `read_result_cbor`), and evacuate
-  idle RAM through `session_offload` / `session_reload`.
-- **Disposition of the four `c-low-level` C functions** (open decision #4
-  below):
-  1. **Keep quietly in `c-low-level`** for specialized C embedders that host
-     classic-script / fixed-slot environments (not exposed in managed
-     bindings, not marketed as general offloading).
-  2. **Move out of public `include/tinyscript.h`** into an internal C header
-     so the public Tinyscript C surface exposes *only* Host Protocol +
-     `call`/`read_result_cbor` for values and `offload`/`reload` for RAM
-     evacuation.
+  value-extraction API** (and update docs/website exhibits once
+  `session_offload` lands).
+- **Keep `read_globals` / `write_globals` / `read_cbor_slot` /
+  `write_cbor_slot` quietly in `c-low-level`** for specialized classic-script
+  / fixed-slot C embedders, outside all managed bindings and general docs.
 
 ## Pros and Cons
 
@@ -737,19 +762,19 @@ This snaps generic Tinyscript into **two clean, orthogonal mechanisms**:
 - Structurally enforces non-durability (`offload`/`reload` naming,
   `TA_TINYSCRIPT_STALE`, optional 256-bit `scope_key` with HMAC-SHA-256,
   and random per-process default `scopeKey` in hosted bindings).
-- Clean two-pillar story for generic Tinyscript: Host Protocol for all
-  durable state and value exchange; `session_offload` for temporary RAM
-  spill.
+- Clean two-pillar story for generic Tinyscript: Host Protocol + public
+  freestanding CBOR for all durable state and value exchange;
+  `session_offload` for temporary RAM spill.
 - Portable across `x86_64`, `arm64`, and `wasm32`, deterministic, zero
   per-event or per-idle-session cost, and fits ADR 0024 with no new runtime
   noun.
 
 **Cons:**
-- Non-trivial C surface to build (~800–1,100 LOC for trusted/HMAC offload,
-  or ~1,400–2,000 LOC with full untrusted-blob validation across 17
-  `ta_object_kind`s, ~25 brands, and 5 frame domains).
+- Non-trivial C surface to build (~800–1,100 LOC for trusted/HMAC offload
+  across 17 `ta_object_kind`s, ~25 brands, and 5 frame domains, plus the
+  public CBOR wrapper).
 - Cannot survive `libtinyscript` upgrades or `Program` recompiles (by
-  fundamental design; callers must always have a cold-start / Host Protocol
+  fundamental design; callers must always have a cold-start / entrypoint
   recovery path on `TA_TINYSCRIPT_STALE`).
 - v1 refuses sessions holding live `eval` / `new Function` / `ShadowRealm`
   closures (and `TA_ERROR_PAUSED` mid-RegExp pauses) until v2 lands.
@@ -757,42 +782,36 @@ This snaps generic Tinyscript into **two clean, orthogonal mechanisms**:
   and `ta_key.tail.data` pointers are rebuilt and runtime RegExps are
   recompiled (still single-digit microseconds for KiB-sized sessions).
 
-## Open decisions for maintainer review
+## Decisions settled (2026-12-09)
 
-1. **Trust & validation level:**
-   - **Option 1 (recommended for trusted swap/offload):** Authenticated /
-     checksummed reload (HMAC-SHA-256 with `scope_key` or unkeyed SHA-256)
-     + complete `runtime_abi_hash` (including `ta_build_image` digest) +
-     host-context & transactional `LIMIT` guards + debug/CI invariant
-     assertions (~800–1,100 LOC, zero per-brand validator maintenance).
-     Accepts that an unkeyed blob forged by an attacker who already owns
-     the host's trusted store can cause C UB.
-   - **Option 2:** Full O(N) untrusted-blob validator (+~600 LOC + permanent
-     ASan/UBSan fuzzing + ongoing per-brand table upkeep), safe in C even
-     without a `scope_key` MAC.
-2. **Suspension scope in v1:**
-   - **Option 1 (recommended):** Idle sessions + queued `promise_jobs` +
-     `SUSPENDED` generator exports + `YIELD` (excluding paused RegExp) by
-     default, with `EFFECT` / `NOTIFY` / `WAITING` / `pending_requests`
-     behind `TA_TINYSCRIPT_OFFLOAD_ALLOW_PENDING` (plus the 1-line
-     `ta_executor_collect` `WAITING` fix).
-   - **Option 2:** Idle sessions + suspended generator objects only in v1
-     (no parked call frames until v2).
-3. **Runtime-compiled code (`eval` / `new Function` / `ShadowRealm`):**
-   - **Option 1 (recommended):** Refuse live linked refs in v1
-     (`UNSUPPORTED`, `"runtime-compiled code"`), add v2 linked-module
-     bundling later.
-   - **Option 2:** Build linked-module bundling into v1 (+500–800 LOC,
-     needed if live Zod v4 JIT closures must offload in v1).
-4. **Public C API disposition of `read_globals` / `write_globals` / `read_cbor_slot` / `write_cbor_slot` (plus widening `read_result_cbor`):**
-   - **Option 1 (recommended):** Widen `ta_tinyscript_read_result_cbor` to
-     also read `SUSPENDED` and `THROWN` values, put `session_offload` /
-     `session_reload` in `spec/api.xml`'s `core` tier, and keep the four
-     `c-low-level` slot/global functions quietly in `c-low-level` for
-     classic-script/fixed-slot C embedders (never exposed in bindings or
-     general docs).
-   - **Option 2:** Same widening + `core` tier offload, and additionally
-     move `read_globals` / `write_globals` (and optionally
-     `read_cbor_slot` / `write_cbor_slot`) out of public `include/tinyscript.h`
-     into an internal header so all public value exchange goes exclusively
-     through the Host Protocol and `call` / `read_result_cbor`.
+1. **Durability & anti-database guardrails:** Heap offloading is strictly
+   ephemeral RAM evacuation (`ta_tinyscript_session_offload` /
+   `ta_tinyscript_session_reload`), never durability (do not embed Program
+   ROM). Use `TA_TINYSCRIPT_STALE`, optional 32-byte `scope_key`
+   (HMAC-SHA-256) in C11, and a random per-process default `scopeKey` in
+   hosted bindings. Document clearly that durability means extracting a
+   serializable value from the old session and passing it into a new
+   session's entrypoint function.
+2. **Trust & validation level (Option A — trusted swap data with footgun
+   protection):** Verify the 32-byte HMAC-SHA-256 / SHA-256 trailer,
+   complete `runtime_abi_hash` (including the `ta_build_image` intrinsic
+   handle digest), `program_hash`, host-config guards (`slot_count`,
+   `engine->frame_limit`, buffer overlap), transactional
+   `TA_TINYSCRIPT_LIMIT` rollback, cross-arch sizing / little-endian BigInt
+   / canonical NaN / `TA_WELL_KNOWN_REGEXP_CACHE` clearing, and debug/CI
+   invariant assertions (~800–1,100 LOC). Do not build the ~600-LOC
+   untrusted-adversary per-brand validator.
+3. **v1 suspension & linked-code scope:** Support idle sessions, queued
+   `promise_jobs`, `SUSPENDED` generator exports, and `YIELD` (excluding
+   paused RegExp) by default, with `EFFECT` / `NOTIFY` / `WAITING` /
+   `pending_requests` behind `TA_TINYSCRIPT_OFFLOAD_ALLOW_PENDING` (plus the
+   1-line `ta_executor_collect` `WAITING` fix). Refuse live `eval` / `new
+   Function` / `ShadowRealm` linked refs in v1 (`UNSUPPORTED`,
+   `"runtime-compiled code"`), with linked-module bundling deferred to v2.
+4. **Value exchange & public CBOR API:** Expose Tinyscript's freestanding
+   CBOR reader/writer and host-protocol frame helpers in the public C API
+   (`ta_tinyscript_cbor_*`) so callers never need a third-party CBOR library.
+   Widen `ta_tinyscript_read_result_cbor` to accept `DONE`, `SUSPENDED`, and
+   `THROWN`. Place `session_offload` / `session_reload` in `spec/api.xml`'s
+   `core` tier, and leave `read_globals` / `write_globals` /
+   `read_cbor_slot` / `write_cbor_slot` quietly in `c-low-level`.
