@@ -319,17 +319,26 @@ static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
     return !input->failed;
 }
 
-static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
+/* The exports, each function's name in the module's export index: a table of at least twice their
+ * count, so a probe ends at an empty slot. */
+static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module, ta_arena *arena)
 {
     uint32_t count = ta_unsigned(input);
     if (count > module->function_count - module->import_count + 2u) return false; /* Each function once, memory, the tag. */
+    uint32_t capacity = 4;
+    while (capacity < 2 * (uint64_t)count) capacity *= 2;
+    size_t bytes = (size_t)capacity * sizeof(uint32_t);
+    if (bytes > module->decoding_need) module->decoding_need = bytes;
+    uint32_t *exports = ta_allocate(arena, bytes, _Alignof(uint32_t));
+    if (!exports) return false;
+    ta_zero(exports, bytes);
+    module->export_index = exports;
+    module->export_mask = capacity - 1;
     for (uint32_t export_index = 0; export_index < count; ++export_index) {
         ta_bytes name = ta_read_name(input);
         uint8_t kind = ta_byte(input);
         uint32_t index = ta_unsigned(input);
-        if (name.length == 0) return false;
-        for (uint32_t other = module->import_count; other < module->function_count; ++other)
-            if (ta_equal(module->functions[other].name, name)) return false;
+        if (name.length == 0 || ta_find_export(module, name)) return false;
         if (ta_equal(name, ta_text("tinyscript.exception"))) {
             if (kind != 4 || module->exception_tag || index >= module->tag_count ||
                 module->tags[index]->count != 1 || module->tags[index]->arguments[0] != TA_I64) return false;
@@ -346,6 +355,9 @@ static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
         if (index < module->import_count || index >= module->function_count ||
             module->functions[index].name.length != 0) return false;
         ta_preparing_functions(module)[index].name = name;
+        uint32_t slot = ta_export_hash(name) & module->export_mask;
+        while (exports[slot]) slot = (slot + 1) & module->export_mask;
+        exports[slot] = index + 1;
     }
     return true;
 }
@@ -1048,7 +1060,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 break;
             }
             case 6: if (!ta_decode_globals(&section, module, arena)) return false; break;
-            case 7: if (!ta_decode_exports(&section, module)) return false; break;
+            case 7: if (!ta_decode_exports(&section, module, arena)) return false; break;
             case 8: {
                 uint32_t start = ta_unsigned(&section);
                 if (start < module->import_count || start >= module->function_count) return false;

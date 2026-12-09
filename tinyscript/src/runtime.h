@@ -205,6 +205,10 @@ struct ta_tinyscript_program {
     uint32_t layout_count;
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
     uint32_t literal_mask;
+    /* Open-addressed function index+1 table over the exported functions' names (ta_export_hash),
+     * which ta_find_export probes. */
+    const uint32_t *export_index;
+    uint32_t export_mask;
     int32_t length_offset; /* Offset of literal "length" in module->data, or -1 when absent. */
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
@@ -892,7 +896,15 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
  * reply (d-thrown-reply). False when no handler takes it (the status is then THROWN). */
 bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn);
+/* An exported function by name, through the module's export index; NULL for none. */
 const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name);
+/* An export name's slot in the export index before probing (FNV-1a). */
+static inline uint32_t ta_export_hash(ta_bytes name)
+{
+    uint32_t hash = UINT32_C(2166136261);
+    for (size_t i = 0; i < name.length; ++i) hash = (hash ^ name.data[i]) * UINT32_C(16777619);
+    return hash;
+}
 bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta);
 void ta_linear_copy(ta_tinyscript_executor *state, uint64_t address, ta_bytes data);
 bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic);

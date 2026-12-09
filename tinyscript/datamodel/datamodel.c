@@ -85,7 +85,10 @@ struct ta_adapter_chart {
     uint32_t loop_base, loop_count; /* The slots of nested <foreach> copies. */
     ta_tinyscript_buffer wasm;
     ta_tinyscript_program *module;
-    char (*script_names)[NAME_SPACE];
+    /* Each expression's export (write_module): "$tsE" and its id, which reads it, or "$tsScript" and
+     * its id for a script; empty for none. A location's write is "$tsW" and its id. */
+    char (*entry_names)[NAME_SPACE];
+    uint8_t *entries; /* Each expression's entry kind (NO_ENTRY ...). */
     char (*declare_names)[NAME_SPACE]; /* A chart-level script's declare entry, made again on a wake. */
     bool uses_in, uses_processors; /* The chart's code names In or _ioprocessors. */
 };
@@ -317,70 +320,9 @@ static void ta_adapter_add_script(ta_adapter_scripts *scripts, const char *name,
     scripts->exports[index] = (ta_tinyscript_script){.source = index + 1, .export_name = ta_adapter_text(name)};
 }
 
-/* What an expression function allows: read calls it with no arguments, write (a location's)
- * passes the value and true. */
-enum { NO_ENTRY, READ_ENTRY, LOCATION_ENTRY, ENTRY_CHUNK = 64, MAX_CHUNKS = 128 };
-
-/* What the module is written from: the chart, its expressions' entries, and the source text. */
-typedef struct {
-    ta_adapter_output *source;
-    const uint8_t *entries;
-    uint32_t count;
-} ta_adapter_dispatch;
-
-/* read(id) and write(id, value): a switch over chunks of 64 ids, each a switch over its ids,
- * so both compile to two branch tables (a switch's cases are at most 128). */
-static int ta_adapter_write_dispatch(const ta_adapter_dispatch *dispatch) {
-    ta_adapter_output *source = dispatch->source;
-    const uint8_t *entries = dispatch->entries;
-    uint32_t count = dispatch->count;
-    if ((count + ENTRY_CHUNK - 1) / ENTRY_CHUNK > MAX_CHUNKS) return 0;
-    static const char *const names[] = {"R", "W"};
-    static const char *const no_such = "throw new TypeError('no such expression');}\n";
-    for (unsigned writing = 0; writing < 2; ++writing) {
-        bool any_chunk = false;
-        ta_adapter_put(source, writing ? "export function write(id:number,v:unknown){" : "export function read(id:number){");
-        for (uint32_t chunk = 0; chunk * ENTRY_CHUNK < count; ++chunk) {
-            bool any = false;
-            for (uint32_t i = chunk * ENTRY_CHUNK; i < count && i < (chunk + 1) * ENTRY_CHUNK; ++i)
-                any |= writing ? entries[i] == LOCATION_ENTRY : entries[i] != NO_ENTRY;
-            if (!any) continue;
-            if (!any_chunk) ta_adapter_put(source, "switch(id>>>6){");
-            any_chunk = true;
-            ta_adapter_put(source, "case ");
-            ta_adapter_number(source, chunk);
-            ta_adapter_put(source, writing ? ":$tsW" : ":return $tsR");
-            ta_adapter_number(source, chunk);
-            ta_adapter_put(source, writing ? "(id,v);return;" : "(id);");
-        }
-        if (any_chunk) ta_adapter_put(source, "}");
-        ta_adapter_put(source, no_such);
-        for (uint32_t chunk = 0; chunk * ENTRY_CHUNK < count; ++chunk) {
-            bool any = false;
-            for (uint32_t i = chunk * ENTRY_CHUNK; i < count && i < (chunk + 1) * ENTRY_CHUNK; ++i) {
-                bool wanted = writing ? entries[i] == LOCATION_ENTRY : entries[i] != NO_ENTRY;
-                if (!wanted) continue;
-                if (!any) {
-                    ta_adapter_put(source, "function $ts");
-                    ta_adapter_put(source, names[writing]);
-                    ta_adapter_number(source, chunk);
-                    ta_adapter_put(source, writing ? "(id:number,v:unknown){switch(id){" : "(id:number){switch(id){");
-                }
-                any = true;
-                ta_adapter_put(source, "case ");
-                ta_adapter_number(source, i);
-                ta_adapter_put(source, writing ? ":$tsE" : ":return $tsE");
-                ta_adapter_number(source, i);
-                ta_adapter_put(source, writing ? "(v,true);return;" : "();");
-            }
-            if (any) {
-                ta_adapter_put(source, "}");
-                ta_adapter_put(source, no_such);
-            }
-        }
-    }
-    return !source->failed;
-}
+/* An expression's entry: a read ($tsE and its id, called with no arguments), a location's read
+ * and write ($tsW and its id, called with the value), or a script ($tsScript and its id). */
+enum { NO_ENTRY, READ_ENTRY, LOCATION_ENTRY, SCRIPT_ENTRY };
 
 /* A chart's variable, a realm slot every source names directly (d-session-variables); false when
  * the name is one already. */
@@ -427,16 +369,18 @@ static int ta_adapter_write_event_names(ta_adapter_output *source, const ta_adap
     return !source->failed;
 }
 
-/* One expression's function: its kind's wrapper around its source. */
+/* One expression's export: its kind's wrapper around its source, named prefix ("$tsE" or "$tsW") and
+ * its id. */
 typedef struct {
     uint32_t id;
     ta_string_view code;
+    const char *prefix;
 } ta_adapter_expression;
 
 static void ta_adapter_function(ta_adapter_output *source, const ta_adapter_expression *expression, const char *parts) {
-    /* parts: the text before the source, '|' where the source goes, the text after; a second '|' and
-     * the rest repeat it (a location's read and write). */
-    ta_adapter_put(source, "function $tsE");
+    /* parts: the text before the source, '|' where the source goes, the text after. */
+    ta_adapter_put(source, "export function ");
+    ta_adapter_put(source, expression->prefix);
     ta_adapter_number(source, expression->id);
     for (const char *at = parts; *at; ++at) {
         if (*at == '|') ta_adapter_view(source, expression->code);
@@ -501,14 +445,12 @@ static int ta_adapter_write_module(const ta_adapter_module *module) {
         code->uses_in = code->uses_in || ta_adapter_mentions(expr.source, "In");
         code->uses_processors = code->uses_processors || ta_adapter_mentions(expr.source, "_ioprocessors");
     }
-    uint8_t *entries = ta_growable_arena_alloc(scripts->arena, (size_t)code->expressions + 1, 1);
-    if (!entries) return 0;
-    for (uint32_t i = 0; i <= code->expressions; ++i) entries[i] = NO_ENTRY;
+    uint8_t *entries = code->entries;
     for (uint32_t i = 0; i < code->expressions; ++i) {
         ta_expression_info expr;
         if (ta_image_expression(code->image, (ta_chart_item){code->chart, i}, &expr) != TA_OK)
             return 0;
-        ta_adapter_expression expression = {i, expr.source};
+        ta_adapter_expression expression = {i, expr.source, "$tsE"};
         const char *s = expr.source.pointer;
         /* SCXML reports a syntax error when it evaluates that expression.
          * Valid syntax with missing compiler support must still fail attach. */
@@ -538,11 +480,16 @@ static int ta_adapter_write_module(const ta_adapter_module *module) {
                 }
             }
             if (result == TA_TINYSCRIPT_INVALID) {
-                ta_adapter_put(source, "function $tsE");
-                ta_adapter_number(source, i);
-                ta_adapter_put(source, "(){throw new SyntaxError('Invalid SCXML expression at byte ");
-                ta_adapter_number(source, diagnostic.offset);
-                ta_adapter_put(source, "');}\n");
+                /* Its read and its write throw, whatever its kind. */
+                for (unsigned writing = 0; writing < 2; ++writing) {
+                    ta_adapter_put(source, writing ? "export function $tsW" : "export function $tsE");
+                    ta_adapter_number(source, i);
+                    ta_adapter_put(source, writing ? "($tsValue:unknown){" : "(){");
+                    ta_adapter_put(source, "throw new SyntaxError('Invalid SCXML expression at byte ");
+                    ta_adapter_number(source, diagnostic.offset);
+                    ta_adapter_put(source, "');}\n");
+                }
+                ta_adapter_entry_name(code->entry_names[i], "$tsE", i);
                 entries[i] = LOCATION_ENTRY;
                 continue;
             }
@@ -552,14 +499,17 @@ static int ta_adapter_write_module(const ta_adapter_module *module) {
         case TA_EXPRESSION_CONDITION:
             ta_adapter_function(source, &expression, "(){return !!(|\n);}\n");
             entries[i] = READ_ENTRY;
+            ta_adapter_entry_name(code->entry_names[i], "$tsE", i);
             break;
         case TA_EXPRESSION_STRING:
             ta_adapter_function(source, &expression, "(){return String((|\n));}\n");
             entries[i] = READ_ENTRY;
+            ta_adapter_entry_name(code->entry_names[i], "$tsE", i);
             break;
         case TA_EXPRESSION_VALUE:
             ta_adapter_function(source, &expression, "(){return (|\n);}\n");
             entries[i] = READ_ENTRY;
+            ta_adapter_entry_name(code->entry_names[i], "$tsE", i);
             break;
         case TA_EXPRESSION_SCRIPT:
         case TA_EXPRESSION_GLOBAL_SCRIPT: {
@@ -576,8 +526,9 @@ static int ta_adapter_write_module(const ta_adapter_module *module) {
                 ta_adapter_copy(block + 2 + expr.source.length, "\n}", 2);
                 body = (ta_tinyscript_bytes){(const uint8_t *)block, size};
             }
-            ta_adapter_entry_name(code->script_names[i], "$tsScript", i);
-            ta_adapter_add_script(scripts, code->script_names[i], body);
+            ta_adapter_entry_name(code->entry_names[i], "$tsScript", i);
+            ta_adapter_add_script(scripts, code->entry_names[i], body);
+            entries[i] = SCRIPT_ENTRY;
             if (expr.kind == TA_EXPRESSION_GLOBAL_SCRIPT) {
                 ta_adapter_entry_name(code->declare_names[i], "$tsDeclare", i);
                 scripts->exports[scripts->count - 1].declare_name = ta_adapter_text(code->declare_names[i]);
@@ -591,15 +542,16 @@ static int ta_adapter_write_module(const ta_adapter_module *module) {
             if (ta_adapter_protected_location(expr.source) ||
                 (expr.kind == TA_EXPRESSION_ITEM && !ta_adapter_identifier(expr.source)))
                 break;
-            ta_adapter_function(source, &expression,
-                                "($tsValue:unknown,$tsWrite:unknown){if($tsWrite){|=$tsValue;}else{return (|);}}\n");
+            ta_adapter_entry_name(code->entry_names[i], "$tsE", i);
+            ta_adapter_function(source, &expression, "(){return (|);}\n");
+            expression.prefix = "$tsW";
+            ta_adapter_function(source, &expression, "($tsValue:unknown){|=$tsValue;}\n");
             entries[i] = LOCATION_ENTRY;
             break;
         default:
             return 0;
         }
     }
-    if (!ta_adapter_write_dispatch(&(ta_adapter_dispatch){source, entries, code->expressions})) return 0;
     ta_adapter_put(source, ta_adapter_helpers);
     if (!ta_adapter_write_event_names(source, code)) return 0;
     ta_adapter_bytes(source, (ta_bytes){ta_adapter_dom_source, sizeof ta_adapter_dom_source});
@@ -693,11 +645,15 @@ static bool ta_adapter_chart_tables(ta_adapter_chart *code, ta_adapter_scripts *
         ((size_t)SYSTEM_VARIABLES + data_count + expressions) * sizeof *scripts->variables, 8);
     scripts->sources = ta_growable_arena_alloc(scripts->arena, ((size_t)expressions + 2) * sizeof *scripts->sources, 8);
     scripts->exports = ta_growable_arena_alloc(scripts->arena, ((size_t)expressions + 1) * sizeof *scripts->exports, 8);
-    code->script_names = ta_growable_arena_alloc(&code->arena, ((size_t)expressions + 1) * sizeof *code->script_names, 1);
+    code->entry_names = ta_growable_arena_alloc(&code->arena, ((size_t)expressions + 1) * sizeof *code->entry_names, 1);
+    code->entries = ta_growable_arena_alloc(&code->arena, (size_t)expressions + 1, 1);
     code->declare_names = ta_growable_arena_alloc(&code->arena, ((size_t)expressions + 1) * sizeof *code->declare_names, 1);
-    if (!scripts->variables || !scripts->sources || !scripts->exports || !code->script_names || !code->declare_names)
+    if (!scripts->variables || !scripts->sources || !scripts->exports || !code->entry_names || !code->entries || !code->declare_names)
         return false;
-    for (uint32_t i = 0; i <= expressions; ++i) code->script_names[i][0] = code->declare_names[i][0] = 0;
+    for (uint32_t i = 0; i <= expressions; ++i) {
+        code->entry_names[i][0] = code->declare_names[i][0] = 0;
+        code->entries[i] = NO_ENTRY;
+    }
     for (uint32_t i = 0; i < expressions + 1; ++i) scripts->exports[i] = (ta_tinyscript_script){0};
     return true;
 }
@@ -1166,14 +1122,19 @@ static ta_status ta_adapter_evaluate(const ta_datamodel_call *call, uint32_t id,
             return TA_ERROR_EXECUTION;
     }
     ++stats->evaluations;
-    ta_tinyscript_value number = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = id};
-    const uint32_t slots[] = {EXPRESSION, VALUE};
+    const ta_adapter_chart *code = instance->code;
+    uint8_t entry = id < code->expressions ? code->entries[id] : NO_ENTRY;
     if (ta_adapter_refresh_states(instance, call->environment)) {
-        ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
-        if (!write && id < instance->code->expressions && instance->code->script_names[id][0])
-            status = ta_adapter_run_status(instance, &(ta_adapter_call){instance->code->script_names[id], NULL, 0});
-        else if (ta_tinyscript_write_slot(instance->realm, EXPRESSION, &number) == TA_TINYSCRIPT_OK)
-            status = ta_adapter_run_status(instance, &(ta_adapter_call){write ? "write" : "read", slots, write ? 2u : 1u});
+        /* The expression's own export: its read, a location's write with the value, or a script. An
+         * expression without that entry throws, as a TypeError would. */
+        ta_tinyscript_status status = TA_TINYSCRIPT_THROWN;
+        if (write ? entry == LOCATION_ENTRY : entry != NO_ENTRY) {
+            char name[NAME_SPACE];
+            if (write) ta_adapter_entry_name(name, "$tsW", id);
+            const uint32_t value = VALUE;
+            status = ta_adapter_run_status(instance, &(ta_adapter_call){write ? name : code->entry_names[id],
+                                                                        write ? &value : NULL, write ? 1u : 0u});
+        }
         if (status == TA_TINYSCRIPT_DONE) return TA_OK;
         if (status == TA_TINYSCRIPT_THROWN) {
             /* The processor queues error.execution. The chart decides how to
@@ -1192,6 +1153,30 @@ static ta_status ta_adapter_assign(const ta_datamodel_call *call, ta_expression 
         ta_tinyscript_save_result(instance->realm, VALUE) != TA_TINYSCRIPT_OK)
         return TA_ERROR_EXECUTION;
     return ta_adapter_evaluate(call, location, 1);
+}
+
+/* A value expression that is a literal a slot takes as it is, with nothing to run and nothing to
+ * allocate: undefined, null, true, false, or a decimal integer of at most 15 digits (exact as a
+ * double), around spaces. */
+static bool ta_adapter_literal(ta_string_view s, ta_tinyscript_value *value) {
+    while (s.length && ta_adapter_contains(" \t\n\r", *s.pointer)) ++s.pointer, --s.length;
+    while (s.length && ta_adapter_contains(" \t\n\r", s.pointer[s.length - 1])) --s.length;
+    static const char *const words[] = {"undefined", "null", "true", "false"};
+    static const ta_tinyscript_value_kind kinds[] = {TA_TINYSCRIPT_UNDEFINED_VALUE, TA_TINYSCRIPT_NULL_VALUE,
+                                                     TA_TINYSCRIPT_BOOLEAN_VALUE, TA_TINYSCRIPT_BOOLEAN_VALUE};
+    for (unsigned i = 0; i < sizeof words / sizeof words[0]; ++i)
+        if (ta_adapter_same(s, words[i])) {
+            *value = (ta_tinyscript_value){.kind = kinds[i], .number = i == 2};
+            return true;
+        }
+    if (!s.length || s.length > 15 || (s.length > 1 && s.pointer[0] == '0')) return false;
+    double number = 0;
+    for (uint32_t i = 0; i < s.length; ++i) {
+        if (s.pointer[i] < '0' || s.pointer[i] > '9') return false;
+        number = number * 10 + (s.pointer[i] - '0');
+    }
+    *value = (ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = number};
+    return true;
 }
 
 static ta_status ta_adapter_initialize(const ta_datamodel_call *call, uint32_t i) {
@@ -1215,7 +1200,14 @@ static ta_status ta_adapter_initialize(const ta_datamodel_call *call, uint32_t i
         }
     }
     if (data.expression == TA_NIL) return TA_OK;
-    /* <data> i is the chart's variable in slot VARIABLE_BASE + i (write_module). */
+    /* <data> i is the chart's variable in slot VARIABLE_BASE + i (write_module). A literal the slot
+     * holds as it is goes there without a call. */
+    ta_expression_info expr;
+    ta_tinyscript_value literal;
+    if (ta_image_expression(code->image, (ta_chart_item){code->chart, data.expression}, &expr) == TA_OK &&
+        expr.kind == TA_EXPRESSION_VALUE && ta_adapter_literal(expr.source, &literal))
+        return ta_tinyscript_write_slot(instance->realm, VARIABLE_BASE + i, &literal) == TA_TINYSCRIPT_OK ? TA_OK
+                                                                                                    : TA_ERROR_EXECUTION;
     if (ta_adapter_evaluate(call, data.expression, 0) != TA_OK) return TA_ERROR_EXECUTION;
     return ta_tinyscript_save_result(instance->realm, VARIABLE_BASE + i) == TA_TINYSCRIPT_OK ? TA_OK : TA_ERROR_EXECUTION;
 }

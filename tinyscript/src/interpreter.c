@@ -232,9 +232,12 @@ bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *
 
 const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, ta_bytes name)
 {
-    if (!name.data || !name.length) return NULL;
-    for (uint32_t i = module->import_count; i < module->function_count; ++i)
-        if (ta_equal(module->functions[i].name, name)) return &module->functions[i];
+    if (!name.data || !name.length || !module->export_index) return NULL;
+    uint32_t mask = module->export_mask;
+    for (uint32_t slot = ta_export_hash(name) & mask; module->export_index[slot]; slot = (slot + 1) & mask) {
+        const ta_prepared_function *function = &module->functions[module->export_index[slot] - 1];
+        if (ta_equal(function->name, name)) return function;
+    }
     return NULL;
 }
 
