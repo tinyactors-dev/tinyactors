@@ -50,18 +50,30 @@ bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset
     ta_bytes *decoded_units = request.decoded_units;
     ta_buffer *data = &body->program->data;
     size_t start = data->length;
-    if (data->capacity - start < 4) return ta_error(at.place, "literal data workspace exhausted");
-    data->length += 4;
-    bool decoded = literal.kind == TA_LITERAL_REGEX ?
-        true : literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
-        literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) :
-        literal.kind == TA_TEMPLATE_RAW ? ta_template_raw(literal.text, data) : ta_string_decode(literal.text, data);
-    if (literal.kind == TA_LITERAL_REGEX) {
-        ta_buffer raw = {data->data + data->length, data->capacity - data->length, 0};
-        decoded = ta_tinyscript_decode_utf8(literal.text, &raw) == TA_TINYSCRIPT_OK;
-        data->length += raw.length;
+    size_t room = data->capacity - start;
+    bool decoded = false;
+    if (room >= 4) {
+        data->length += 4;
+        decoded = literal.kind == TA_LITERAL_REGEX ?
+            true : literal.kind == TA_WORD ? ta_identifier_string(literal.text, data) :
+            literal.kind == TA_TEMPLATE_CHUNK ? ta_template_decode(literal.text, data) :
+            literal.kind == TA_TEMPLATE_RAW ? ta_template_raw(literal.text, data) : ta_string_decode(literal.text, data);
+        if (literal.kind == TA_LITERAL_REGEX) {
+            ta_buffer raw = {data->data + data->length, data->capacity - data->length, 0};
+            decoded = ta_tinyscript_decode_utf8(literal.text, &raw) == TA_TINYSCRIPT_OK;
+            data->length += raw.length;
+        }
     }
-    if (!decoded) return ta_error(at.place, "invalid string or literal data workspace exhausted");
+    if (!decoded) {
+        data->length = start;
+        /* Each byte of the literal's text gives at most one code unit: with room for that, the text
+         * is what failed. Without, the data is full: a LIMIT, the program's output full, which the
+         * compile names (the image's buffer, or the workspace when that bounds the data) and a host
+         * meets with more room. */
+        if (room >= 4 && (room - 4) / 2 >= literal.text.length) return ta_error(at.place, "invalid string literal");
+        body->program->output_full = true;
+        return ta_limit(at.place, NULL);
+    }
     uint32_t units = (uint32_t)((data->length - start - 4) / 2);
     for (unsigned index = 0; index < 4; ++index)
         data->data[start + index] = (uint8_t)(units >> (8 * index));

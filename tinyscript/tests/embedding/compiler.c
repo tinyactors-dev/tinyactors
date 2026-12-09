@@ -192,6 +192,35 @@ static int small_image_module(regions memory)
         "a module's top level past the image buffer is LIMIT, naming the buffer");
 }
 
+/* A string literal past the room the image buffer leaves the data, here a JSON module's text, is a
+ * LIMIT that names the buffer, never "not lowered yet: string"; the same program compiles with a
+ * larger buffer. */
+static int small_image_literal(regions memory)
+{
+    static char catalog[8192];
+    size_t length = (size_t)snprintf(catalog, sizeof catalog, "{\"sku\":\"");
+    for (unsigned i = 0; i < 3000; ++i) catalog[length++] = (char)('a' + i % 26);
+    length += (size_t)snprintf(catalog + length, sizeof catalog - length, "\"}");
+    static const char main_text[] =
+        "import catalog from './catalog.json' with { type: 'json' };\n"
+        "export function main() { return catalog.sku.length; }\n";
+    static const uint8_t main_name[] = "orders.js", catalog_name[] = "catalog.json";
+    ta_tinyscript_source inputs[] = {
+        {{main_name, sizeof main_name - 1}, {(const uint8_t *)main_text, sizeof main_text - 1}},
+        {{catalog_name, sizeof catalog_name - 1}, {(const uint8_t *)catalog, length}}};
+    static const char full[] = "the image exceeds its output buffer";
+    ta_tinyscript_compile_result small = {.image = {memory.image, 4096, 0}};
+    ta_tinyscript_status status = ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = inputs, .source_count = 2,
+            .workspace = {memory.compilation, COMPILE_BYTES, 0}}, &small);
+    if (!check(status == TA_TINYSCRIPT_LIMIT && small.diagnostic.message && strcmp(small.diagnostic.message, full) == 0,
+            "a string literal past the image buffer is LIMIT, naming the buffer"))
+        return 0;
+    ta_tinyscript_compile_result large = {.image = {memory.image, IMAGE_BYTES, 0}};
+    return check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = inputs, .source_count = 2,
+            .workspace = {memory.compilation, COMPILE_BYTES, 0}}, &large) == TA_TINYSCRIPT_OK,
+        "the same program compiles with a larger image buffer");
+}
+
 /* A compile workspace too small for the parse is LIMIT, a retry with more room, not a parser that
  * failed. The grammar takes no room (the generated parser reads its static tables in place): 16 KiB's
  * half for the parser is too small for the parse itself, 32 KiB is enough. */

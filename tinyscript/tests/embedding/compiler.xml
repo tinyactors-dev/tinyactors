@@ -4,6 +4,7 @@
   <test function="computed_members"/>
   <test function="small_compile_workspace"/>
   <test function="small_image_module"/>
+  <test function="small_image_literal"/>
   <test function="lowering_workspace"/>
   <test function="request_files"/>
   <test function="request_sources_moved"/>
