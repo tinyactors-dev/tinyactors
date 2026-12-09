@@ -5,9 +5,16 @@
   invocation state machine, and machine-executable conformance vectors for
   both engine and host implementations.
 
+  Prose is the restricted XHTML of xhtml.xsd (prefix h:): text with inline
+  markup, or blocks (paragraphs, lists, tables). A vector's description and
+  script and a buffer check stay plain text, as host-protocol-vectors.xq
+  copies them into JSON.
+
   Validated by sxml validate and rendered onto /docs/protocol/ by
   website/sites/tinyscript/render/site.xsl.
---><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" targetNamespace="https://www.tinyactors.dev/ns/tinyscript/host-protocol" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:h="http://www.w3.org/1999/xhtml" targetNamespace="https://www.tinyactors.dev/ns/tinyscript/host-protocol" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
+
+  <xs:import namespace="http://www.w3.org/1999/xhtml" schemaLocation="xhtml.xsd"/>
 
   <xs:element name="host-protocol">
     <xs:complexType>
@@ -51,12 +58,12 @@
         <xs:element name="summary" type="prose"/>
         <xs:element name="rule" maxOccurs="unbounded">
           <xs:complexType>
-            <xs:simpleContent>
+            <xs:complexContent>
               <xs:extension base="prose">
                 <xs:attribute name="id" type="xs:NCName" use="required"/>
                 <xs:attribute name="name" type="text" use="required"/>
               </xs:extension>
-            </xs:simpleContent>
+            </xs:complexContent>
           </xs:complexType>
         </xs:element>
         <xs:element name="types">
@@ -91,12 +98,12 @@
             <xs:sequence>
               <xs:element name="item" maxOccurs="unbounded">
                 <xs:complexType>
-                  <xs:simpleContent>
+                  <xs:complexContent>
                     <xs:extension base="prose">
                       <xs:attribute name="case" type="text" use="required"/>
                       <xs:attribute name="status" type="text" use="required"/>
                     </xs:extension>
-                  </xs:simpleContent>
+                  </xs:complexContent>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>
@@ -118,7 +125,7 @@
               <xs:element name="description" type="prose"/>
               <xs:element name="field" maxOccurs="unbounded">
                 <xs:complexType>
-                  <xs:simpleContent>
+                  <xs:complexContent>
                     <xs:extension base="prose">
                       <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
                       <xs:attribute name="name" type="text" use="required"/>
@@ -128,7 +135,7 @@
                       <xs:attribute name="min" type="xs:nonNegativeInteger"/>
                       <xs:attribute name="non-empty" type="xs:boolean" default="false"/>
                     </xs:extension>
-                  </xs:simpleContent>
+                  </xs:complexContent>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>
@@ -150,14 +157,14 @@
         </xs:element>
         <xs:element name="versioning" minOccurs="0">
           <xs:complexType>
-            <xs:simpleContent>
+            <xs:complexContent>
               <xs:extension base="prose">
                 <xs:attribute name="api" type="text" use="optional"/>
                 <xs:attribute name="reversion-to" type="xs:positiveInteger"/>
                 <xs:attribute name="select" type="text"/>
                 <xs:attribute name="newest" type="xs:positiveInteger"/>
               </xs:extension>
-            </xs:simpleContent>
+            </xs:complexContent>
           </xs:complexType>
         </xs:element>
         <xs:element name="error-mapping">
@@ -223,13 +230,13 @@
         <xs:element name="summary" type="prose"/>
         <xs:element name="entry" maxOccurs="unbounded">
           <xs:complexType>
-            <xs:simpleContent>
+            <xs:complexContent>
               <xs:extension base="prose">
                 <xs:attribute name="key" type="text" use="required"/>
                 <xs:attribute name="shape" type="text" use="required"/>
                 <xs:attribute name="optional" type="xs:boolean" default="false"/>
               </xs:extension>
-            </xs:simpleContent>
+            </xs:complexContent>
           </xs:complexType>
         </xs:element>
         <xs:element name="rule" type="prose" maxOccurs="unbounded"/>
@@ -269,12 +276,12 @@
         </xs:element>
         <xs:element name="invariant" maxOccurs="unbounded">
           <xs:complexType>
-            <xs:simpleContent>
+            <xs:complexContent>
               <xs:extension base="prose">
                 <xs:attribute name="id" type="xs:NCName" use="required"/>
                 <xs:attribute name="name" type="text" use="required"/>
               </xs:extension>
-            </xs:simpleContent>
+            </xs:complexContent>
           </xs:complexType>
         </xs:element>
       </xs:sequence>
@@ -313,7 +320,7 @@
             <xs:sequence>
               <xs:element name="transition" maxOccurs="unbounded">
                 <xs:complexType>
-                  <xs:simpleContent>
+                  <xs:complexContent>
                     <xs:extension base="prose">
                       <xs:attribute name="from" type="xs:NCName" use="required"/>
                       <xs:attribute name="call" type="text" use="required"/>
@@ -321,7 +328,7 @@
                       <xs:attribute name="returns" type="xs:NCName"/>
                       <xs:attribute name="case" type="xs:NCName"/>
                     </xs:extension>
-                  </xs:simpleContent>
+                  </xs:complexContent>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>
@@ -342,8 +349,8 @@
               <xs:element name="vector" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:sequence>
-                    <xs:element name="description" type="prose"/>
-                    <xs:element name="script" type="prose"/>
+                    <xs:element name="description" type="plain"/>
+                    <xs:element name="script" type="plain"/>
                     <xs:element name="step" minOccurs="0" maxOccurs="unbounded">
                       <xs:complexType>
                         <xs:choice>
@@ -430,7 +437,7 @@
               <xs:element name="check" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:simpleContent>
-                    <xs:extension base="prose">
+                    <xs:extension base="plain">
                       <xs:attribute name="id" type="xs:NCName" use="required"/>
                       <xs:attribute name="expect" type="xs:NCName" use="required"/>
                     </xs:extension>
@@ -446,7 +453,7 @@
               <xs:element name="vector" maxOccurs="unbounded">
                 <xs:complexType>
                   <xs:sequence>
-                    <xs:element name="description" type="prose"/>
+                    <xs:element name="description" type="plain"/>
                     <xs:element name="request">
                       <xs:complexType>
                         <xs:attribute name="hex" type="hex" use="required"/>
@@ -494,9 +501,18 @@
   <xs:simpleType name="text">
     <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
   </xs:simpleType>
-  <xs:simpleType name="prose">
+  <xs:simpleType name="plain">
     <xs:restriction base="xs:string"><xs:minLength value="1"/><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction>
   </xs:simpleType>
+  <!-- Text with inline markup, or blocks and no loose text beside them. -->
+  <xs:complexType name="prose" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:group ref="h:inline"/>
+      <xs:group ref="h:block"/>
+    </xs:choice>
+    <xs:assert test="normalize-space(.)"/>
+    <xs:assert test="(: blocks stand alone :) empty(h:p | h:ul | h:ol | h:dl | h:pre | h:table) or (empty(h:code | h:em | h:strong | h:a) and empty(text()[normalize-space()]))"/>
+  </xs:complexType>
   <xs:simpleType name="hex">
     <xs:restriction base="xs:string"><xs:pattern value="([0-9a-f]{2})*"/></xs:restriction>
   </xs:simpleType>

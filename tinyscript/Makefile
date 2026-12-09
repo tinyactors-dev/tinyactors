@@ -30,7 +30,7 @@ FORCE:
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a $(BUILD)/libtinyscript-runtime.a
 spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh $(BUILD)/api-lint $(BUILD)/api-fresh
 
-$(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
+$(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd spec/xhtml.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
 	touch $@
 
@@ -38,7 +38,7 @@ $(BUILD)/host-protocol-vectors.json: spec/host-protocol.xml spec/host-protocol-v
 	$(SXML) xquery --method=json --context-item=$< spec/host-protocol-vectors.xq > $@.tmp
 	mv $@.tmp $@
 
-$(BUILD)/host-protocol-v2.valid: spec/host-protocol-v2.xml spec/host-protocol.xsd | $(BUILD)
+$(BUILD)/host-protocol-v2.valid: spec/host-protocol-v2.xml spec/host-protocol.xsd spec/xhtml.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
 	touch $@
 
@@ -71,7 +71,7 @@ $(BUILD)/host-protocol-fresh: spec/host-protocol-v2.xml spec/host-protocol-gener
 # scenarios as C tables for the embedding suite's api group.
 API_GENERATED := json:api/api.json js:api/api.mjs
 
-$(BUILD)/api.valid: spec/api.xml spec/api.xsd | $(BUILD)
+$(BUILD)/api.valid: spec/api.xml spec/api.xsd spec/xhtml.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/api.xsd $<
 	touch $@
 

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!--
+  The restricted XHTML the specifications write their prose in (prefix h:), imported by api.xsd and
+  host-protocol.xsd. Inline markup (h:inline) is code, emphasis and links; blocks (h:block) are
+  paragraphs, lists, definition lists, code blocks and tables. The page that renders a document owns
+  its headings and layout, so there are no headings, div, span, img, script or style elements, and no
+  class or style attribute but a code block's language. A link goes to an anchor (#), a path on the
+  site (/) or an https:// URL.
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/1999/xhtml" targetNamespace="http://www.w3.org/1999/xhtml" elementFormDefault="qualified" version="1.1">
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="[\s\S]*\S[\s\S]*"/></xs:restriction>
+  </xs:simpleType>
+
+  <!-- Inline: a code span is text alone; emphasis and links hold text and other inline markup. -->
+  <xs:group name="inline">
+    <xs:choice>
+      <xs:element name="code" type="text"/>
+      <xs:element name="em" type="inline"/>
+      <xs:element name="strong" type="inline"/>
+      <xs:element name="a" type="link"/>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="inline" mixed="true">
+    <xs:group ref="inline" minOccurs="0" maxOccurs="unbounded"/>
+  </xs:complexType>
+
+  <!-- A link holds no link. -->
+  <xs:complexType name="link" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="code" type="text"/>
+      <xs:element name="em" type="inline"/>
+      <xs:element name="strong" type="inline"/>
+    </xs:choice>
+    <xs:attribute name="href" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string"><xs:pattern value="(#|/|https://)\S*"/></xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:group name="block">
+    <xs:choice>
+      <xs:element name="p" type="inline"/>
+      <xs:element name="ul" type="list"/>
+      <xs:element name="ol" type="list"/>
+      <xs:element name="dl">
+        <xs:complexType>
+          <xs:sequence maxOccurs="unbounded">
+            <xs:element name="dt" type="inline"/>
+            <xs:element name="dd" type="inline"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="pre">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="code">
+              <xs:complexType>
+                <xs:simpleContent>
+                  <xs:extension base="text">
+                    <xs:attribute name="class">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:token">
+                          <xs:enumeration value="language-c"/>
+                          <xs:enumeration value="language-js"/>
+                          <xs:enumeration value="language-ts"/>
+                        </xs:restriction>
+                      </xs:simpleType>
+                    </xs:attribute>
+                  </xs:extension>
+                </xs:simpleContent>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="table">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="thead" minOccurs="0" type="rows"/>
+            <xs:element name="tbody" type="rows"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="list">
+    <xs:sequence>
+      <xs:element name="li" type="inline" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="rows">
+    <xs:sequence>
+      <xs:element name="tr" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:choice maxOccurs="unbounded">
+            <xs:element name="th" type="inline"/>
+            <xs:element name="td" type="inline"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

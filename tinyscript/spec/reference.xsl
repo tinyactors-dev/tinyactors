@@ -1,70 +1,131 @@
-<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" exclude-result-prefixes="xs">
+<?xml version="1.0" encoding="UTF-8"?><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:h="http://www.w3.org/1999/xhtml" version="3.0" exclude-result-prefixes="xs h">
   <xsl:output method="text"/>
   <xsl:template match="/tinyscript">
-    <xsl:text># Tinyscript reference&#10;</xsl:text>
-    <xsl:for-each select="design/section"><xsl:value-of select="'&#10;## ' || @title || '&#10;&#10;' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Architecture cases&#10;&#10;</xsl:text>
+    <xsl:text># Tinyscript reference
+</xsl:text>
+    <xsl:for-each select="design/section"><xsl:value-of select="'&#xA;## ' || @title || '&#xA;&#xA;' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## Architecture cases
+
+</xsl:text>
     <xsl:for-each select="architecture-cases/case">
-      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || constraint || ' Scenario to exercise. ' || witness || '&#10;'"/>
+      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || constraint || ' Scenario to exercise. ' || witness || '&#xA;'"/>
     </xsl:for-each>
-    <xsl:text>&#10;## WASM coverage&#10;&#10;</xsl:text>
+    <xsl:text>
+## WASM coverage
+
+</xsl:text>
     <xsl:for-each select="wasm-coverage/family">
-      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || . || '&#10;'"/>
+      <xsl:value-of select="'- **' || @name || '** (' || @state || '). ' || . || '&#xA;'"/>
     </xsl:for-each>
-    <xsl:text>&#10;## Feature inventory&#10;&#10;</xsl:text>
+    <xsl:text>
+## Feature inventory
+
+</xsl:text>
     <xsl:for-each-group select="features/feature" group-by="@area">
-      <xsl:value-of select="'&#10;### ' || current-grouping-key() || '&#10;&#10;'"/>
-      <xsl:for-each select="current-group()"><xsl:variable name="tier" select="doc('tiers.xml')/tiers/feature[@key = current()/@area || ':' || current()/@name]"/><xsl:value-of select="'- `' || @name || '` **' || @status || '**' || (if ($tier) then ', ' || $tier/@tier || ' (' || format-number(xs:decimal($tier/@frequency) * 100, '0.0') || ' % of files, ' || $tier/@projects || ' projects)' else '') || '. ' || . || '&#10;'"/></xsl:for-each>
+      <xsl:value-of select="'&#xA;### ' || current-grouping-key() || '&#xA;&#xA;'"/>
+      <xsl:for-each select="current-group()"><xsl:variable name="tier" select="doc('tiers.xml')/tiers/feature[@key = current()/@area || ':' || current()/@name]"/><xsl:value-of select="'- `' || @name || '` **' || @status || '**' || (if ($tier) then ', ' || $tier/@tier || ' (' || format-number(xs:decimal($tier/@frequency) * 100, '0.0') || ' % of files, ' || $tier/@projects || ' projects)' else '') || '. ' || . || '&#xA;'"/></xsl:for-each>
     </xsl:for-each-group>
-    <xsl:text>&#10;## Number members&#10;&#10;</xsl:text>
-    <xsl:for-each select="number-members/*"><xsl:value-of select="'- `Number.' || (if (self::prototype) then 'prototype.' else '') || @name || '` — ' || (@bits, @implementation, 'planned')[1] || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;### Math members&#10;&#10;</xsl:text>
-    <xsl:for-each select="math-members/*"><xsl:value-of select="'- `Math.' || @name || '` — ' || (@value, @opcode, @implementation)[1] || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Source tree&#10;&#10;</xsl:text>
-    <xsl:for-each select="modules/module"><xsl:value-of select="'- `' || @path || '` (' || @layer || '). ' || . || (if (@needs) then ' Depends on ' || string-join(tokenize(@needs,' ') ! ('`' || . || '`'), ', ') || '.' else '') || (if (@uses) then ' Uses ' || @uses || '.' else '') || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Dependencies&#10;&#10;</xsl:text>
-    <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## C API&#10;&#10;</xsl:text>
-    <xsl:for-each select="doc('api.xml')/*:api/*:operations/*:operation"><xsl:value-of select="'- `' || @name || '`. ' || *:summary || '&#10;'"/></xsl:for-each>
-    <xsl:value-of select="'&#10;## Host protocol&#10;&#10;CBOR version ' || host-protocol/@version || '.&#10;&#10;'"/>
-    <xsl:for-each select="host-protocol/frame"><xsl:value-of select="'- ' || @kind || ' `' || . || '`&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;</xsl:text>
-    <xsl:for-each select="host-protocol/rule"><xsl:value-of select="'- ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;</xsl:text>
-    <xsl:for-each select="host-protocol/method"><xsl:value-of select="'- `' || @name || '` takes `' || @arguments || '` and returns `' || @result || '`. ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Export ABI source tags&#10;&#10;</xsl:text>
-    <xsl:for-each select="export-abi/type"><xsl:value-of select="'- ' || @name || ' (' || @tag || '), ' || @wasm || '. ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## WASM intrinsics&#10;&#10;</xsl:text>
-    <xsl:for-each select="wasm-intrinsics/intrinsic"><xsl:value-of select="'- `' || @name || '` (' || @id || '), ' || @type || (if (@method) then ' maps to `' || @method || '`.' else '.') || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## Plan&#10;&#10;</xsl:text>
-    <xsl:for-each select="plan/goal"><xsl:value-of select="'- ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;### Decisions&#10;&#10;</xsl:text>
-    <xsl:for-each select="plan/decision"><xsl:value-of select="'- **' || @id || '** (' || @date || '). ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;### Gates&#10;&#10;</xsl:text>
-    <xsl:for-each select="plan/gate"><xsl:value-of select="'- **' || @id || '** (' || @kind || '). ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:value-of select="'&#10;### Corpus&#10;&#10;Census `' || plan/corpus/@census || '`, taken ' || plan/corpus/@taken || '.&#10;&#10;'"/>
-    <xsl:for-each select="plan/corpus/project"><xsl:value-of select="'- [' || substring-after(@href, 'github.com/') || '](' || @href || ') at `' || @commit || '` (' || @licence || ', ' || @role || '). ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;</xsl:text>
-    <xsl:for-each select="plan/corpus/finding"><xsl:value-of select="'- **' || @name || '.** ' || . || '&#10;'"/></xsl:for-each>
+    <xsl:text>
+## Number members
+
+</xsl:text>
+    <xsl:for-each select="number-members/*"><xsl:value-of select="'- `Number.' || (if (self::prototype) then 'prototype.' else '') || @name || '` — ' || (@bits, @implementation, 'planned')[1] || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+### Math members
+
+</xsl:text>
+    <xsl:for-each select="math-members/*"><xsl:value-of select="'- `Math.' || @name || '` — ' || (@value, @opcode, @implementation)[1] || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## Source tree
+
+</xsl:text>
+    <xsl:for-each select="modules/module"><xsl:value-of select="'- `' || @path || '` (' || @layer || '). ' || . || (if (@needs) then ' Depends on ' || string-join(tokenize(@needs,' ') ! ('`' || . || '`'), ', ') || '.' else '') || (if (@uses) then ' Uses ' || @uses || '.' else '') || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## Dependencies
+
+</xsl:text>
+    <xsl:for-each select="dependencies/dependency"><xsl:value-of select="'- ' || @name || '. ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## C API
+
+</xsl:text>
+    <xsl:for-each select="doc('api.xml')/*:api/*:operations/*:operation"><xsl:value-of select="'- `' || @name || '`. '"/><xsl:apply-templates select="*:summary/node()" mode="md"/><xsl:value-of select="'&#xA;'"/></xsl:for-each>
+    <xsl:value-of select="'&#xA;## Host protocol&#xA;&#xA;CBOR version ' || host-protocol/@version || '.&#xA;&#xA;'"/>
+    <xsl:for-each select="host-protocol/frame"><xsl:value-of select="'- ' || @kind || ' `' || . || '`&#xA;'"/></xsl:for-each>
+    <xsl:text>
+</xsl:text>
+    <xsl:for-each select="host-protocol/rule"><xsl:value-of select="'- ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+</xsl:text>
+    <xsl:for-each select="host-protocol/method"><xsl:value-of select="'- `' || @name || '` takes `' || @arguments || '` and returns `' || @result || '`. ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## Export ABI source tags
+
+</xsl:text>
+    <xsl:for-each select="export-abi/type"><xsl:value-of select="'- ' || @name || ' (' || @tag || '), ' || @wasm || '. ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## WASM intrinsics
+
+</xsl:text>
+    <xsl:for-each select="wasm-intrinsics/intrinsic"><xsl:value-of select="'- `' || @name || '` (' || @id || '), ' || @type || (if (@method) then ' maps to `' || @method || '`.' else '.') || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## Plan
+
+</xsl:text>
+    <xsl:for-each select="plan/goal"><xsl:value-of select="'- ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+### Decisions
+
+</xsl:text>
+    <xsl:for-each select="plan/decision"><xsl:value-of select="'- **' || @id || '** (' || @date || '). ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+### Gates
+
+</xsl:text>
+    <xsl:for-each select="plan/gate"><xsl:value-of select="'- **' || @id || '** (' || @kind || '). ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:value-of select="'&#xA;### Corpus&#xA;&#xA;Census `' || plan/corpus/@census || '`, taken ' || plan/corpus/@taken || '.&#xA;&#xA;'"/>
+    <xsl:for-each select="plan/corpus/project"><xsl:value-of select="'- [' || substring-after(@href, 'github.com/') || '](' || @href || ') at `' || @commit || '` (' || @licence || ', ' || @role || '). ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+</xsl:text>
+    <xsl:for-each select="plan/corpus/finding"><xsl:value-of select="'- **' || @name || '.** ' || . || '&#xA;'"/></xsl:for-each>
     <xsl:for-each select="plan/phase">
-      <xsl:value-of select="'&#10;### ' || @id || ': ' || @title || '&#10;'"/>
+      <xsl:value-of select="'&#xA;### ' || @id || ': ' || @title || '&#xA;'"/>
       <xsl:for-each select="packet">
-        <xsl:value-of select="'&#10;#### ' || @id || ' (' || @status || (if (@landed) then ', ' || @landed else '') || '): ' || title || '&#10;&#10;'"/>
+        <xsl:value-of select="'&#xA;#### ' || @id || ' (' || @status || (if (@landed) then ', ' || @landed else '') || '): ' || title || '&#xA;&#xA;'"/>
         <xsl:if test="@after"><xsl:value-of select="'After ' || string-join(tokenize(@after) ! ('`' || . || '`'), ', ') || '. '"/></xsl:if>
         <xsl:if test="@gates"><xsl:value-of select="'Gates ' || string-join(tokenize(@gates) ! ('`' || . || '`'), ', ') || '. '"/></xsl:if>
         <xsl:if test="@decisions"><xsl:value-of select="'Decisions ' || string-join(tokenize(@decisions) ! ('`' || . || '`'), ', ') || '. '"/></xsl:if>
         <xsl:if test="covers"><xsl:value-of select="'Covers ' || string-join(covers ! ('`' || (@feature, @case)[1] || '`'), ', ') || '.'"/></xsl:if>
-        <xsl:value-of select="'&#10;&#10;Now. ' || now || '&#10;&#10;Then. ' || then || '&#10;&#10;Work:&#10;&#10;'"/>
-        <xsl:for-each select="work/step"><xsl:value-of select="position() || '. ' || . || '&#10;'"/></xsl:for-each>
-        <xsl:text>&#10;Done when:&#10;&#10;</xsl:text>
-        <xsl:for-each select="done-when/check"><xsl:value-of select="'- (' || @kind || ') ' || . || '&#10;'"/></xsl:for-each>
+        <xsl:value-of select="'&#xA;&#xA;Now. ' || now || '&#xA;&#xA;Then. ' || then || '&#xA;&#xA;Work:&#xA;&#xA;'"/>
+        <xsl:for-each select="work/step"><xsl:value-of select="position() || '. ' || . || '&#xA;'"/></xsl:for-each>
+        <xsl:text>
+Done when:
+
+</xsl:text>
+        <xsl:for-each select="done-when/check"><xsl:value-of select="'- (' || @kind || ') ' || . || '&#xA;'"/></xsl:for-each>
       </xsl:for-each>
     </xsl:for-each>
-    <xsl:text>&#10;### Candidates&#10;&#10;</xsl:text>
-    <xsl:for-each select="plan/candidate"><xsl:value-of select="'- **' || @id || '** (needs ' || string-join(tokenize(@needs) ! ('`' || . || '`'), ', ') || '). ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;### Out of scope&#10;&#10;</xsl:text>
-    <xsl:for-each select="plan/out-of-scope"><xsl:value-of select="'- ' || . || '&#10;'"/></xsl:for-each>
-    <xsl:text>&#10;## References&#10;&#10;</xsl:text>
-    <xsl:for-each select="sources/source"><xsl:value-of select="'- [' || @name || '](' || @href || ')&#10;'"/></xsl:for-each>
+    <xsl:text>
+### Candidates
+
+</xsl:text>
+    <xsl:for-each select="plan/candidate"><xsl:value-of select="'- **' || @id || '** (needs ' || string-join(tokenize(@needs) ! ('`' || . || '`'), ', ') || '). ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+### Out of scope
+
+</xsl:text>
+    <xsl:for-each select="plan/out-of-scope"><xsl:value-of select="'- ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:text>
+## References
+
+</xsl:text>
+    <xsl:for-each select="sources/source"><xsl:value-of select="'- [' || @name || '](' || @href || ')&#xA;'"/></xsl:for-each>
   </xsl:template>
+  <!-- Inline XHTML (spec/xhtml.xsd) as Markdown. -->
+  <xsl:template match="h:code" mode="md"><xsl:value-of select="'`' || . || '`'"/></xsl:template>
+  <xsl:template match="h:em" mode="md"><xsl:text>*</xsl:text><xsl:apply-templates mode="md"/><xsl:text>*</xsl:text></xsl:template>
+  <xsl:template match="h:strong" mode="md"><xsl:text>**</xsl:text><xsl:apply-templates mode="md"/><xsl:text>**</xsl:text></xsl:template>
+  <xsl:template match="h:a" mode="md"><xsl:text>[</xsl:text><xsl:apply-templates mode="md"/><xsl:value-of select="'](' || @href || ')'"/></xsl:template>
+  <xsl:template match="text()" mode="md"><xsl:value-of select="replace(., '\s+', ' ')"/></xsl:template>
 </xsl:stylesheet>
