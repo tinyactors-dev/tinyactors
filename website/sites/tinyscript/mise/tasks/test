@@ -68,5 +68,11 @@ failures << "examples/anatomy/main.mjs failed:\n#{out}" unless ok
 failures << "examples/anatomy/main.mjs printed what output.txt does not hold:\n#{out}" unless out == anatomy.join('output.txt').read
 puts "tinyscript: the image browser's #{Tinyscript::Site::IMAGES.size} images are the pinned commit's, and every byte of them decodes" if ok
 
+chess_wasm = site.out.join('examples/playground/tinyscript.wasm')
+chess_image = site.out.join('examples/chess/chess.tsb')
+out, ok = site.capture('node', 'wasm-test.mjs', chess_wasm.to_s, chess_image.to_s, chdir: site.examples.join('chess'))
+failures << "examples/chess/wasm-test.mjs failed:\n#{out}" unless ok
+puts 'tinyscript: the chess demo boots in tinyscript.wasm via Host Protocol v2 (White to move, Mate in 1, Undo, Reset)' if ok
+
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'
