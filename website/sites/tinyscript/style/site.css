@@ -3710,6 +3710,57 @@ main:has(ta-playground) #run .section__body > .prose {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.zine-stage__bar--mem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem 0.9rem;
+}
+.zine-stage__sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem 0.95rem;
+  min-width: 0;
+}
+.zine-stage__bar--mem .zine-stage__slider-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.22rem 0.45rem;
+  min-width: 0;
+}
+.zine-stage__bar--mem .zine-stage__label {
+  grid-column: 1;
+  grid-row: 1;
+}
+.zine-stage__bar--mem .zine-stage__count {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.zine-stage__bar--mem .zine-stage__slider {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.zine-stage__count--sm {
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .zine-stage__bar--mem {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .zine-stage__sliders {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+  .zine-stage__bar--mem .zine-stage__btn {
+    width: 100%;
+    text-align: center;
+  }
+}
 .zine-stage__canvas-wrap {
   position: relative;
   flex: 1 1 auto;
