@@ -1877,7 +1877,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_bc_position_site *positions_mark = program->bc_positions;
     uint16_t result_reg = result.value;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + TA_BC_WIDE_LOCALS) return false;
+    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + emitter.local_count) return false;
     if (!emitter.declined) {
         bool has_end_jump = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
@@ -1912,7 +1912,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     /* The registers: the locals, the temporaries, then the constants. A function with wide slots
      * ends the window with its constants and has its wide slots after it, all of them roots (the
      * loader reads the shape from a root count past the window). */
-    uint32_t registers = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
+    uint32_t registers = emitter.local_count;
     /* A generic entry's frame keeps the lanes up to the highest its code reads: a call fills no more
      * than those (ta_prepared_function.dropped_lanes). Its type stays the program's width. */
     uint32_t lanes = program->arity, reach = 0;
@@ -2233,6 +2233,16 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     emitter.eval_registers = buffers[3];
     emitter.eval_count = 0;
     emitter.local_count = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
+    if (series) {
+        /* The earlier trees' constants took registers expecting at most TA_BC_SERIES_GROWTH more
+         * locals: the locals past what they and the temporaries leave are wide slots. The window
+         * never narrows, since the earlier trees' code holds its locals in registers. */
+        uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
+        uint32_t taken = (temporaries > emitter.temp_reserve ? temporaries : emitter.temp_reserve) + emitter.constant_count;
+        uint32_t room = taken < TA_BC_MAX_FRAME ? TA_BC_MAX_FRAME - taken : 0;
+        if (emitter.local_count > room) emitter.local_count = room;
+        if (emitter.local_count < series->emitter.local_count) emitter.local_count = series->emitter.local_count;
+    }
     emitter.total_locals = total_locals;
     emitter.temp_top = TA_BC_TEMP_BASE;
     if (!series) ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1);
