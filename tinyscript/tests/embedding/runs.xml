@@ -9,4 +9,5 @@
   <test function="resume_values"/>
   <test function="cancelled_calls"/>
   <test function="parked_effect_message"/>
+  <test function="collected_while_waiting"/>
 </group>

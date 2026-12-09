@@ -466,12 +466,14 @@ ta_tinyscript_status ta_tinyscript_collect(ta_tinyscript_session *session, ta_ti
 ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_session *session,
                                               ta_tinyscript_buffer *storage,
                                               ta_tinyscript_value *value);
-/* A DONE call's result as the value table's CBOR, written to output as ta_tinyscript_read_cbor_slot
- * writes a slot's value: records with text keys and dense arrays; NaN, the infinities and -0 as
- * floats, BigInts as tags 2 and 3, undefined as simple value 23. A promise result that is fulfilled
- * (an async function's, once its jobs ran) gives its value. UNSUPPORTED: a value outside the table (a
- * function, a symbol, a pending or rejected promise, a cycle). INVALID: no DONE result. LIMIT:
- * output, or the engine's scratch, is short; retry with a larger output without rerunning. */
+/* A DONE call's result, a SUSPENDED call's yielded value or a THROWN call's thrown value, as the
+ * value table's CBOR, written to output as ta_tinyscript_read_cbor_slot writes a slot's value:
+ * records with text keys and dense arrays; NaN, the infinities and -0 as floats, BigInts as tags 2
+ * and 3, undefined as simple value 23. A DONE promise result that is fulfilled (an async function's,
+ * once its jobs ran) gives its value. UNSUPPORTED: a value outside the table (a function, a symbol, a
+ * pending or rejected promise, a cycle; a thrown Error is a record of its own data properties, so
+ * name and message are ta_tinyscript_read_exception's). INVALID: no such value. LIMIT: output, or
+ * the engine's scratch, is short; retry with a larger output without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_session *session, ta_tinyscript_buffer *output);
 /* An uncaught exception (TA_TINYSCRIPT_THROWN). name and message are the thrown object's, string
  * values found on it or its prototypes, as UTF-16LE in storage; empty for a thrown primitive or a

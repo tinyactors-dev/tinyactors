@@ -1932,6 +1932,54 @@ export const api = {
       ]
     },
     {
+      "id": "generator-yield-value",
+      "summary": "A generator's yielded record reads as CBOR while the call is suspended.",
+      "source": "export function* main() { const quantity = yield { sku: \"sku-1\", quantity: 2 }; return quantity; }",
+      "steps": [
+        {
+          "step": "call",
+          "expect": "OK",
+          "export": "main"
+        },
+        {
+          "step": "run",
+          "expect": "SUSPENDED",
+          "fuel": 10000000,
+          "result": "a263736b7565736b752d31687175616e7469747902"
+        },
+        {
+          "step": "resume",
+          "expect": "OK",
+          "kind": "NEXT",
+          "value": "03"
+        },
+        {
+          "step": "run",
+          "expect": "DONE",
+          "fuel": 10000000,
+          "result": "03"
+        }
+      ]
+    },
+    {
+      "id": "thrown-value",
+      "summary": "A thrown record reads as CBOR once the call finishes THROWN.",
+      "source": "export function main() { throw { code: 7 }; }",
+      "steps": [
+        {
+          "step": "call",
+          "expect": "OK",
+          "export": "main"
+        },
+        {
+          "step": "run",
+          "expect": "THROWN",
+          "fuel": 10000000,
+          "result": "a164636f646507"
+        }
+      ]
+    },
+    {
       "id": "cancel-yield",
       "summary": "Cancel unwinds a call its fuel stopped; the session takes the next call.",
       "source": "export function main() { let total = 0; for (let i = 0; i < 1000; i++) total += i; return total; }",

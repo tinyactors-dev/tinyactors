@@ -543,4 +543,34 @@ static int parked_effect_message(regions memory)
                  "the reply answers the parked request");
 }
 
+/* A module start whose top-level await waits on an async request stops WAITING; a collection there
+ * keeps it waiting, so the reply still answers it and the call finishes with the awaited value. */
+static int collected_while_waiting(regions memory)
+{
+    static const char source[] =
+        "import { requestAsync } from \"tinyscript:host\";\n"
+        "const price = await requestAsync(\"catalog.price\", [\"sku-1\"]) as number;\n"
+        "export function main() { return price * 3; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("waiting.ts"), ta_text(source)});
+    ta_tinyscript_session *session = NULL;
+    if (!check(program && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program,
+                   .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK, "open the waiting session")) return 0;
+    ta_tinyscript_step out;
+    ta_tinyscript_collection gc;
+    bool ok = ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text("main")}) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(session, 1000000, &out) == TA_TINYSCRIPT_NOTIFY && out.request != 0;
+    uint64_t request = out.request;
+    ok = ok && ta_tinyscript_run(session, 1000000, &out) == TA_TINYSCRIPT_WAITING &&
+        ta_tinyscript_collect(session, &gc) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(session, 1000000, &out) == TA_TINYSCRIPT_WAITING;
+    /* [2, request, 14] */
+    uint8_t frame[] = {0x83, 0x02, (uint8_t)request, 0x0e};
+    ok = ok && request < 24 && ta_tinyscript_reply(session, (ta_bytes){frame, sizeof frame}) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+    while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 1000000, &out);
+    ok = ok && status == TA_TINYSCRIPT_DONE && out.number == 42;
+    ta_tinyscript_session_close(session);
+    return check(ok, "a module start collected while it waits on an async reply still takes the reply");
+}
+
 #include "embedding/runs.inc"

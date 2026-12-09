@@ -271,7 +271,7 @@
       <param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out"/>
     </operation>
     <operation name="ta_tinyscript_collect" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_collect">
-      <summary>Collect a session's heap at a safe point: mark-compact in the engine's workspace tail, then an allocator block, then the engine's host scratch. Parked on a request, the request stays parked and its message is cleared.</summary>
+      <summary>Collect a session's heap at a safe point: mark-compact in the engine's workspace tail, then an allocator block, then the engine's host scratch. Parked on a request, or a module start waiting on async replies, the call stays parked and its message is cleared.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
       <param name="result" type="ta_tinyscript_collection *" direction="out"/>
     </operation>
@@ -373,7 +373,7 @@
       <param name="value" type="ta_tinyscript_value *" direction="out"/>
     </operation>
     <operation name="ta_tinyscript_read_result_cbor" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Read a DONE call's result as the value table's CBOR, as ta_tinyscript_read_cbor_slot writes a slot: string-keyed records and dense arrays through the engine's host scratch; a fulfilled promise result gives its value. UNSUPPORTED for a value outside the table (a function, a symbol, a pending or rejected promise, a cycle) or a raw i64 result, INVALID without a DONE result, LIMIT for a short output or scratch.</summary>
+      <summary>Read a DONE call's result, a SUSPENDED call's yielded value or a THROWN call's thrown value as the value table's CBOR, as ta_tinyscript_read_cbor_slot writes a slot: string-keyed records and dense arrays through the engine's host scratch; a fulfilled DONE promise result gives its value. UNSUPPORTED for a value outside the table (a function, a symbol, a pending or rejected promise, a cycle) or a raw i64 result, INVALID without such a value, LIMIT for a short output or scratch.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
       <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
     </operation>
@@ -550,6 +550,20 @@
       <run expect="SUSPENDED"/>
       <resume kind="RETURN" value="09"/>
       <run expect="DONE" result="09"/>
+    </scenario>
+    <scenario id="generator-yield-value">
+      <summary>A generator's yielded record reads as CBOR while the call is suspended.</summary>
+      <source>export function* main() { const quantity = yield { sku: "sku-1", quantity: 2 }; return quantity; }</source>
+      <call export="main"/>
+      <run expect="SUSPENDED" result="A263736B7565736B752D31687175616E7469747902"/>
+      <resume kind="NEXT" value="03"/>
+      <run expect="DONE" result="03"/>
+    </scenario>
+    <scenario id="thrown-value">
+      <summary>A thrown record reads as CBOR once the call finishes THROWN.</summary>
+      <source>export function main() { throw { code: 7 }; }</source>
+      <call export="main"/>
+      <run expect="THROWN" result="A164636F646507"/>
     </scenario>
     <scenario id="cancel-yield">
       <summary>Cancel unwinds a call its fuel stopped; the session takes the next call.</summary>

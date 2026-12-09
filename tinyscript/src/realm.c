@@ -2854,10 +2854,12 @@ static ta_tinyscript_status ta_executor_end_job(ta_tinyscript_executor *state)
  * for the collection's length, else its host scratch; LIMIT when none has room. */
 static ta_tinyscript_status ta_executor_collect(ta_tinyscript_executor *state, ta_tinyscript_collection *result)
 {
+    /* A module start waiting on async replies (WAITING) is a pause like the others: its replies are
+     * still to come, so it is collected where it waits, never abandoned. */
     if (!state || !result ||
         (state->hot.status != TA_TINYSCRIPT_YIELD && state->hot.status != TA_TINYSCRIPT_EFFECT &&
          state->hot.status != TA_TINYSCRIPT_NOTIFY && state->hot.status != TA_TINYSCRIPT_SUSPENDED &&
-         !ta_between_calls(state)))
+         state->hot.status != TA_TINYSCRIPT_WAITING && !ta_between_calls(state)))
         return TA_TINYSCRIPT_INVALID;
     size_t bytes = ta_collect_bytes(state);
     ta_buffer scratch = ta_engine_tail(state);
@@ -3112,18 +3114,23 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_invocation *realm, 
 
 static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor *realm, ta_buffer scratch, ta_buffer *output)
 {
-    if (realm->hot.status != TA_TINYSCRIPT_DONE || !output || (output->capacity && !output->data) ||
-        (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
-    if (realm->result_type == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
-    ta_binary64 value = ta_terminal_value(realm);
+    uint32_t status = realm->hot.status;
+    if ((status != TA_TINYSCRIPT_DONE && status != TA_TINYSCRIPT_SUSPENDED && status != TA_TINYSCRIPT_THROWN) ||
+        !output || (output->capacity && !output->data) || (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
+    /* A suspended yield's value is tagged or a Number, as ta_tinyscript_read_result reads it. */
+    bool yielded = status == TA_TINYSCRIPT_SUSPENDED;
+    if (!yielded && realm->result_type == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    ta_binary64 value = !yielded || ta_tagged_yield(realm) ? ta_terminal_value(realm) :
+        realm->effect.has_result ? ta_pack_value(TA_NUMBER, realm->effect.number) : ta_pack_value(TA_VOID, 0);
     ta_promise_settlement settlement;
-    /* A fulfilled promise's value (read_settled's); any other promise is refused as not data. */
-    if (ta_promise_settled_state(realm, value, &settlement) && settlement.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
+    /* A DONE call's fulfilled promise's value (read_settled's); any other promise is refused as not data. */
+    if (status == TA_TINYSCRIPT_DONE && ta_promise_settled_state(realm, value, &settlement) &&
+        settlement.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
         value = settlement.result;
     ta_buffer packet = {output->data, output->capacity, 0};
-    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){value, scratch, false}, &packet);
-    if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
-    return status;
+    ta_tinyscript_status exported = ta_export_cbor(realm, (ta_cbor_export){value, scratch, false}, &packet);
+    if (exported == TA_TINYSCRIPT_OK) output->length = packet.length;
+    return exported;
 }
 
 /* The CBOR exchanges between calls: rare, so each swaps its session in and lays its CBOR out in the
