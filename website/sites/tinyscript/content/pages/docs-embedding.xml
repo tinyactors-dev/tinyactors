@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
   <title>Embedding · tinyscript</title>
   <description>Embed tinyscript in C with Program, Engine, Session and Step: run calls with a fuel budget, exchange host protocol v2 CBOR frames and link libtinyscript-runtime.a or libtinyscript.a.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
@@ -109,10 +110,10 @@
       <caption>Host protocol v2 frame kinds (see <link to="docs-protocol">the full host protocol reference</link>).</caption>
     </exchange>
   </section>
-  <section id="example">
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="example">
     <heading>Minimal C11 embedding example</heading>
-    <problem>You want a complete C program that compiles a TypeScript module, opens a Program, Engine and Session, answers a host request and reads the result.</problem>
-    <passage>This program compiles an order-pricing function, passes <code>qty = 3</code> directly to <code>ta_tinyscript_call</code>, answers <code>catalog.price</code> with CBOR <code>[2, id, 12]</code> and prints <code>total = 36</code>.</passage>
+    <problem>Hand-coding raw CBOR bytes breaks past request ID 23 and skips parsing the request method or arguments.</problem>
+    <passage><code>tinyscript.h</code> ships the Host Protocol v2 CBOR reader and writer, so your host needs no third-party CBOR library. This program decodes <code>catalog.price</code> with <code>ta_tinyscript_cbor_read_frame</code>, replies with <code>ta_tinyscript_cbor_write_frame</code> and prints <code>total = 36</code>.</passage>
     <code language="c">#include &lt;stdio.h&gt;
 #include &lt;stdint.h&gt;
 #include &lt;string.h&gt;
@@ -120,6 +121,11 @@
 
 static ta_tinyscript_bytes bytes(const char *s) {
     return (ta_tinyscript_bytes){(const uint8_t *)s, strlen(s)};
+}
+
+static int bytes_eq(ta_tinyscript_bytes a, const char *b) {
+    size_t n = strlen(b);
+    return a.length == n &amp;&amp; memcmp(a.data, b, n) == 0;
 }
 
 int main(void) {
@@ -177,9 +183,29 @@ int main(void) {
     while ((st = ta_tinyscript_run(session, 10000, &amp;step))
            != TA_TINYSCRIPT_DONE) {
         if (st == TA_TINYSCRIPT_EFFECT) {
-            /* Value reply frame: [2, request_id, 12] */
-            uint8_t reply[] = {0x83, 0x02, (uint8_t)step.request, 0x0c};
-            ta_tinyscript_bytes r = {reply, sizeof reply};
+            ta_tinyscript_cbor_frame frame = {0};
+            if (ta_tinyscript_cbor_read_frame(step.message, &amp;frame) != TA_TINYSCRIPT_OK)
+                return 3;
+            ta_tinyscript_cbor_item items[4];
+            ta_tinyscript_cbor_document args = {
+                .message = frame.arguments, .items = items, .capacity = 4,
+            };
+            if (ta_tinyscript_cbor_decode(&amp;args) != TA_TINYSCRIPT_OK || args.count &lt; 2)
+                return 3;
+            double price = bytes_eq(frame.method, "catalog.price") &amp;&amp;
+                           bytes_eq(items[1].bytes, "sku-1") ? 12.0 : 0.0;
+
+            uint8_t reply_buf[64];
+            ta_tinyscript_buffer out = {reply_buf, sizeof reply_buf, 0};
+            ta_tinyscript_cbor_writer writer;
+            ta_tinyscript_cbor_writer_init(&amp;writer, &amp;out);
+            ta_tinyscript_cbor_write_frame(&amp;writer, &amp;(ta_tinyscript_cbor_frame){
+                .kind = TA_TINYSCRIPT_FRAME_REPLY, .id = frame.id,
+            });
+            ta_tinyscript_cbor_write_number(&amp;writer, price);
+            if (ta_tinyscript_cbor_writer_end(&amp;writer) != TA_TINYSCRIPT_OK)
+                return 3;
+            ta_tinyscript_bytes r = {reply_buf, out.length};
             if (ta_tinyscript_reply(session, r) != TA_TINYSCRIPT_OK)
                 return 3;
         } else if (st != TA_TINYSCRIPT_YIELD &amp;&amp; st != TA_TINYSCRIPT_NOTIFY) {
@@ -193,7 +219,7 @@ int main(void) {
     ta_tinyscript_program_close(program);
     return 0;
 }</code>
-    <passage>Compile and link against <code>libtinyscript.a</code> (built below) with any C11 compiler:</passage>
+    <passage>Compile and link against <code>libtinyscript.a</code> (no <code>-lm</code> or <code>-lpthread</code> needed):</passage>
     <code language="shell">cc -std=c11 -O2 -Iinclude order_host.c libtinyscript.a -o order_host
 ./order_host   # prints: total = 36</code>
   </section>
@@ -218,6 +244,43 @@ for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
 done
 ar rcs libtinyscript.a *.o</code>
     <passage>Keep <code>-Itinyparse/src</code> ahead of <code>-Isrc</code> when compiling <code>tinyparse/src/*.c</code> and <code>generated/*-parser.c</code>.</passage>
+  </section>
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="dependencies">
+    <heading>Host-side dependencies and link flags</heading>
+    <problem>A freestanding C library still leaves open what your host application must link or provide around it.</problem>
+    <passage><code>libtinyscript.a</code> and <code>libtinyscript-runtime.a</code> bundle their own freestanding math (<code>fdlibm</code>), CBOR codec and UTF-8 helpers, and spawn no threads. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</passage>
+    <table>
+      <head>
+        <cell>Need</cell>
+        <cell>Required?</cell>
+        <cell>What to use</cell>
+      </head>
+      <row>
+        <cell>CBOR codec</cell>
+        <cell>Built in</cell>
+        <cell>Use <code>ta_tinyscript_cbor_*</code> in <code>tinyscript.h</code> (<link to="docs-api" section="utilities">C API reference</link>); no <code>tinycbor</code> or <code>libcbor</code> needed</cell>
+      </row>
+      <row>
+        <cell><code>-lm</code> / <code>-lpthread</code></cell>
+        <cell>Not needed</cell>
+        <cell>Math uses bundled <code>fdlibm</code> and the library spawns no threads (only the CLI binary links <code>-pthread</code>)</cell>
+      </row>
+      <row>
+        <cell>Event loop or timer wheel</cell>
+        <cell>Only for async or timers</cell>
+        <cell>Required only when scripts call <code>setTimeout</code> (<code>timer.set</code>) or <code>requestAsync</code>; sync scripts need none</cell>
+      </row>
+      <row>
+        <cell><code>Intl</code> locale and time-zone data</cell>
+        <cell>Only beyond <code>en</code> / UTC</cell>
+        <cell>Default <code>en</code> is built in; generate CLDR 48 packs for <code>intl.localeData</code>, <code>intl.calendarData</code> and <code>intl.timeZone</code> with <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/tools"><code>tinyscript/tools/intl-*-data.mjs</code></link></cell>
+      </row>
+      <row>
+        <cell>Toolchains and OS</cell>
+        <cell>C11 (Clang or GCC)</cell>
+        <cell>Prebuilt archives ship for Linux and macOS (<code>x86_64</code>, <code>aarch64</code>); Windows/MSVC is not yet a prebuilt target</cell>
+      </row>
+    </table>
   </section>
   <section id="everywhere">
     <heading>Target platforms and current status</heading>
