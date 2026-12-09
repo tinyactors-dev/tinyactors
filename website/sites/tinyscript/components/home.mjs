@@ -1,4 +1,4 @@
-// Interactive choreography for /preview/home/:
+// Interactive choreography for the homepage (/):
 // 1. Real rigged SVG presence ants (ant.svg + ant.mjs high-speed camera gait)
 //    encased in amber tiles over the Signal Yellow hero grid, waking & hibernating
 // 2. Global competitor store (quickjs-wasi default, djs, V8 isolates, QuickJS-ng)

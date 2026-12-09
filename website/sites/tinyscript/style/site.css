@@ -83,7 +83,7 @@
   }
 }
 
-/* On /preview/home/, the sticky header carries Search + Menu; omit the floating ant button. */
+/* On the homepage, the sticky header carries Search + Menu; omit the floating ant button. */
 body:has(.zine-guarantees) .float-nav {
   display: none;
 }
@@ -2312,7 +2312,7 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 
 /* ==========================================================================
-   Preview: Press Proof Broadsheet (/preview/home/)
+   Homepage: Press Proof Broadsheet (/)
    Scoped strictly to .zine-* and :has(.zine-hero) so / stays untouched.
    Signal-first layout: zero eyebrows, zero redundant banners or emblems.
    Full-bleed rhythm: Signal Yellow -> Deep Drafting Pine -> Warm Vellum ->
@@ -2834,7 +2834,7 @@ main:has(ta-playground) #run .section__body > .prose {
   text-decoration-style: dotted;
 }
 
-/* Crisp flat comparison chart on /preview/home/ (#wasm-aot) */
+/* Crisp flat comparison chart on the homepage (#wasm-aot) */
 .zine-comparison {
   gap: 1.25rem;
 }
@@ -3163,7 +3163,7 @@ main:has(ta-playground) #run .section__body > .prose {
   text-decoration-color: #f0db4f;
 }
 
-/* Dark theme polarity for /preview/home/ */
+/* Dark theme polarity for the homepage */
 [data-theme="dark"] .zine-latest {
   background: #140f0b;
   border-bottom-color: rgba(241, 230, 210, 0.14);

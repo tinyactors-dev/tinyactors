@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?>
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -177,14 +178,12 @@
       <link to="compare-scriptc">scriptc</link>
       <link to="compare-duktape">Duktape</link>
       <link to="compare-assemblyscript">AssemblyScript</link>
-    
       <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compare-hermes">Hermes</s:link>
     </group>
     <link to="news">News</link>
   </nav>
   <pages>
     <page src="pages/home.xml"/>
-    <page src="pages/preview-home.xml"/>
     <page src="pages/why.xml"/>
     <page src="pages/compare-djs.xml"/>
     <page src="pages/compare-psychoscript.xml"/>
@@ -258,6 +257,10 @@
       <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
       <package id="lucide" name="lucide-static" files="LICENSE"/>
     </vendor>
+    <redirects xmlns:s="https://www.tinyactors.dev/ns/site">
+      <moved from="/preview/home/" to="/"/>
+      <moved from="/preview/home" to="/"/>
+    </redirects>
     <copywriter/>
   </build>
   <!-- The specification the reference is made from, at a commit of main,

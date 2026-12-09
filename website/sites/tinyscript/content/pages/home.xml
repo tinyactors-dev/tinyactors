@@ -1,260 +1,163 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
-  <title>tinyscript · Fast, sandboxed JS and TypeScript, native or WebAssembly</title>
-  <description>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</description>
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+  <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
+  <description>~1 KB zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
-    <headline>Fast, sandboxed JS and TypeScript, native or WebAssembly</headline>
-    <lede>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</lede>
-    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="playground">Try in Playground</action><action to="docs-install">Install &amp; CLI</action></actions>
+    <headline>Run untrusted JS and TypeScript in your app</headline>
+    <lede>~1 KB zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
+    <actions>
+      <action to="playground">Try in Playground</action>
+      <action to="docs-install">Install &amp; CLI</action>
+    </actions>
   </hero>
-  <section id="chess">
-    <heading>Play XState and JSX inside the sandbox</heading>
-    <p>This is a hot-seat chess game running on tinyscript right in your browser. Click any white piece to see its legal moves, or try <em>Mate in 1</em> to watch the statechart transition into checkmate and inspect its live state tree.</p>
-    <p>Under the hood, one paused sandbox session runs unmodified <link href="https://stately.ai/docs/xstate">XState v6</link>, <link href="https://hono.dev/docs/guides/jsx">hono/jsx</link>, and <link href="https://valibot.dev/">Valibot</link>. Every click sends your move in <link to="glossary" section="cbor">CBOR</link>; the sandbox validates it, transitions the statechart, renders the board HTML back as an <link to="glossary" section="effect">effect</link>, and parks again.</p>
-    <playground src="../../examples/chess/page.mjs">
-      <description>An interactive hot-seat chess match running unmodified XState v6, hono/jsx, and Valibot inside a live sandboxed tinyscript session in your browser, with per-move latency, fuel spent, live heap after garbage collection, and CBOR effect frames.</description>
-    </playground>
+  <section id="fuel" answers="embedder.bounds">
+    <heading>~1 KB sessions, 0 B offloaded</heading>
+    <p>Keep 100,000 idle sessions in one process, or offload only your session's data between calls for 0 B in RAM and zero engine overhead.</p>
+    <code language="c">ta_tinyscript_read_globals(
+  s, &amp;buf, NULL);
+ta_tinyscript_session_close(s);</code>
+    <actions>
+      <action to="architecture">Memory model</action>
+    </actions>
+    <exhibit kind="home-memory" title="Memory density and offloading from RAM">
+      <p>Compare tinyscript's ~1 KB idle sessions and data-only offload against quickjs-wasi's 1.31 MiB VM snapshots, djs, V8 isolates, and QuickJS-ng.</p>
+    </exhibit>
   </section>
-  <section id="wasm-aot" answers="embedder.standard platform.per-request">
-    <heading>Real npm libraries, native or WebAssembly</heading>
-    <p>Unmodified React 19.3.1 SSR, Zod v4, Valibot, Preact 11 SSR, Marked, Hono JSX, XState v6, Semver, jsdiff, YAML, and Acorn compile and match Node.js V8 byte for byte.</p>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Native tinyscript beats quickjs-wasi (up to 3.0×) and djs (up to 2.7×) on all seven measured npm libraries. Standalone <code>--target wasm</code> runs them too.</p>
-    <code language="shell">tinyscript build --target wasm checkout.ts
-tinyscript checkout.wasm   # or Node.js / Wasmtime</code>
-    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install" section="wasm">Build a WASM module</action><action to="architecture" section="wasm-host">How WebAssembly works</action><action to="compare-quickjs-wasi">Compare quickjs-wasi</action></actions>
-    <comparison src="../../data/real-libraries.xml">
-      <caption>Median warm call in ms on unmodified npm packages at <code>0882661e</code> (shorter is faster). React 19.3.1 SSR (10.1 ms native, 18.6 ms WebAssembly on 20 order tables) also matches Node.js V8; quickjs-wasi lacked <code>TextEncoder</code> or <code>console</code> on React 19, Hono JSX, XState v6, and Acorn.</caption>
-    </comparison>
-    <claims>
-      <claim>
-        <statement>One file, dynamic compile optional</statement>
-        <p><code>tinyscript build --target wasm</code> links your code with <code>tinyscript-runtime.wasm</code> (supporting runtime <code>compile</code>, <code>eval</code>, and <code>ShadowRealm</code>, as in <code>order-pricing.ts</code>) or compiler-free <code>tinyscript-runtime-core.wasm</code>, which refuses dynamic compilation cleanly.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/tests/wasm-host/dynamic/order-pricing.ts">tinyscript, <code>tests/wasm-host/dynamic/order-pricing.ts</code></source>
-      </claim>
-      <claim>
-        <statement>99% Node.js WASM parity</statement>
-        <p>On Node.js, <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> (<metric src="../../data/parity.xml" row="test262-parity" as="percent"/>) passing test262 programs match native output while generators and async functions suspend on the bundled runtime loop.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0882661e6be5bb5324be400432e05639457ba101/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source>
-      </claim>
-    </claims>
+  <section id="concurrency" answers="agent-builder.no-freeze embedder.instructions">
+    <heading>Never block the host event loop</heading>
+    <p>Every call burns explicit fuel across bytecode and RegExp. Heavy work slices and resumes cleanly while HTTP and timers keep ticking.</p>
+    <code language="c">status = ta_tinyscript_run(
+  session, fuel, &amp;step);
+/* DONE | EFFECT | YIELD */</code>
+    <actions>
+      <action to="architecture">Scheduler &amp; fuel</action>
+    </actions>
+    <exhibit kind="home-concurrency" title="Host event loop and fuel scheduling">
+      <p>Run Heavy work (250 ms), Inject while(true), or Trigger ReDoS to compare tinyscript's resumable fuel slicing against synchronous host-loop freezes and call aborts.</p>
+    </exhibit>
   </section>
   <section id="effects" answers="embedder.no-io agent-builder.sandbox platform.tenants">
-    <heading>Safe by construction, not by blocklist</heading>
-    <p>tinyscript has no ambient filesystem, sockets, clock, or allocator. Hand it a byte buffer and every external call parks as a CBOR request your application decides how to answer.</p>
-    <code language="javascript">import { request } from "tinyscript:host";
-const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
-    <claims>
-      <claim>
-        <statement>Every effect crosses one message buffer</statement>
-        <p>Scripts call <code>request(method, args)</code>, the runtime writes a CBOR frame into your packet buffer and returns <code>EFFECT</code>, and your reply resumes the call at the same expression.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
-      </claim>
-    </claims>
+    <heading>Zero ambient I/O</heading>
+    <p>Guest code sees no files, sockets or clock. External calls pause on one efficient binary message your host approves or denies.</p>
+    <code language="javascript">import { request }
+  from "tinyscript:host";
+request("queue.read", ["orders"]);</code>
     <actions>
-      <action to="docs-protocol">Read the host protocol</action>
-      <action to="docs-embedding">Embedding guide</action>
+      <action to="docs-protocol">Host Protocol</action>
     </actions>
+    <exhibit kind="home-sandbox" title="Zero ambient I/O">
+      <p>Compare an allowed host request against a blocked fs.readFile attempt and competitor WASI or OS surfaces.</p>
+    </exhibit>
   </section>
-  <section id="fuel" answers="embedder.bounds agent-builder.no-freeze">
-    <heading>Hard fuel limits and ~1 KB sessions</heading>
-    <p>Run hundreds of thousands of idle sessions in one process without a JIT. Every call spends explicit fuel, yields cleanly before starving your host, and parks down to ~1 KB.</p>
-    <code language="c">status = ta_tinyscript_run(realm, &amp;req, fuel);
-/* DONE, EFFECT, YIELD, or THROWN — never blocks a thread */</code>
-    <claims>
-      <claim>
-        <statement>Pausable, resumable, zero-JIT C11</statement>
-        <p><code>ta_tinyscript_run</code> stops when fuel hits zero and resumes on the next call. Parked sessions hold 650 to 1,800 bytes resident and hibernate to pure CBOR values.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
-      </claim>
-    </claims>
+  <section id="wasm-aot" answers="embedder.standard platform.per-request script-author.typescript script-author.strict embedder.subset embedder.evaluate">
+    <heading>Compile to WASM or bytecode</heading>
+    <p>Compile strict TypeScript or JavaScript to standalone <code>.wasm</code> for Node, Wasmtime, or browsers, or to bytecode for tinyscript's embedded VM. Standalone <code>.wasm</code> uses zero WASI and talks to your host only through the host protocol.</p>
+    <code language="shell">tinyscript build --target wasm \
+  app.ts
+tinyscript app.wasm  # Wasmtime</code>
     <actions>
-      <action to="why" section="density">Why ~1 KB matters</action>
-      <action to="architecture">Read the architecture</action>
+      <action to="docs-install" section="wasm">Build a WASM module</action>
+    </actions>
+    <exhibit kind="home-compiler" title="Three-lane execution: WASM, bytecode, and competitors">
+      <p>Toggle TypeScript versus Plain JS to watch direct WASM to machine code and embedded bytecode lanes race against the selected competitor.</p>
+    </exhibit>
+  </section>
+  <section id="chess">
+    <heading>Play Chess</heading>
+    <p>A real <link href="https://react.dev/">React 19</link>, <link href="https://stately.ai/docs/xstate">XState v6</link>, and <link href="https://zod.dev/">Zod v4</link> app running unmodified inside one paused tinyscript sandbox in your browser. Every click wakes it, validates your move, renders the board, and parks it again.</p>
+    <playground src="../../examples/chess/page.mjs">
+      <description>Interactive hot-seat chess running unmodified React 19, XState v6, and Zod v4 inside a live tinyscript sandbox.</description>
+    </playground>
+  </section>
+  <section id="fit" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
+    <heading>Right tool for the job</heading>
+    <p>Use tinyscript when</p>
+    <list>
+      <item>
+        <text><strong>100k+ idle sessions</strong> share one process at ~1 KB each or 0 B offloaded between calls.</text>
+      </item>
+      <item>
+        <text><strong>Untrusted code</strong> needs zero OS access plus hard fuel limits on loops and ReDoS.</text>
+      </item>
+      <item>
+        <text><strong>No JIT</strong> is allowed (iOS, embedded hosts, thin containers).</text>
+      </item>
+      <item>
+        <text><strong>Standalone WASM</strong> builds of strict TypeScript should ship with zero WASI.</text>
+      </item>
+    </list>
+    <p>Use another engine when</p>
+    <list>
+      <item>
+        <text><link to="compare-isolates">V8 isolates</link> for peak 4-tier JIT throughput on trusted code.</text>
+      </item>
+      <item>
+        <text><strong>QuickJS-ng</strong> for small synchronous C scripts without fuel parking or Temporal.</text>
+      </item>
+      <item>
+        <text><link to="compare-quickjs-wasi">quickjs-wasi</link> if you already run a WASI wrapper and skip Intl/Temporal.</text>
+      </item>
+      <item>
+        <text><link to="compare-duktape">Duktape</link> for 8/16-bit C89 microcontrollers that only need ES5.1.</text>
+      </item>
+    </list>
+    <actions>
+      <action to="compare">Compare every engine</action>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading xmlns:s="https://www.tinyactors.dev/ns/site">100% core test262, zero ICU or tzdata</heading>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">tinyscript passes <metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope core strict-mode tests across <code>language/</code>, <code>built-ins/</code>, <code>annexB/</code> and <code>intl402/</code>, with zero differential divergences against Node.js. Only one expected failure remains across all of test262 including <code>staging/</code> (<code>staging/sm/regress/regress-610026.js</code>), ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%).</p>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Both competitors skip <code>Temporal</code> and ECMA-402 <code>Intl</code>; tinyscript runs them by fetching zones and locales from your host. Precompiled register-bytecode built-ins handle reentrant Proxy, Array, RegExp, JSON and Web APIs uniformly without C-stack recursion.</p>
+    <heading>All strict-mode JavaScript tests pass</heading>
+    <p>Full modern ECMAScript in strict mode, ahead of <code>quickjs-wasi</code> and <code>djs</code>, with <code>Intl</code> and <code>Temporal</code> loaded from your host on demand.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
-      <caption xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars">tinyscript · strict-mode test262 @ <code>44cb9212</code>: zero Stage-3 or planned skips (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). All 77 skipped tests in the 49,767 total are 35 <code>document.all</code> (<code>IsHTMLDDA</code>) browser hooks in Annex B and 42 unlabeled sloppy-mode <code>eval</code>/<code>Function</code>/<code>ShadowRealm</code> tests.</caption>
+      <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). All 77 skips are 35 <code>document.all</code> hooks and 42 sloppy-mode tests.</caption>
     </progress>
     <progress src="../../data/test262-quickjs-wasi.xml" rows="all language built-ins annexB intl402 active">
-      <caption>quickjs-wasi (QuickJS-ng v0.18.0) · same 49,767-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link> and <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262_errors.txt"><code>test262_errors.txt</code></link>.</caption>
+      <caption>quickjs-wasi (QuickJS-ng v0.18.0) · 49,767-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>
     </progress>
     <progress src="../../data/test262-djs.xml" rows="all language built-ins annexB intl402 active">
-      <caption>djs (0.3.1) · same 49,767-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link> and <link href="https://github.com/earendil-works/djs/blob/main/tests/test262/expected-failures.txt"><code>expected-failures.txt</code></link>.</caption>
+      <caption>djs (0.3.1) · 49,767-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link>.</caption>
     </progress>
     <actions>
       <action to="compatibility">Browse all test262 tests</action>
       <action to="reference">Feature reference</action>
     </actions>
   </section>
-  <section id="typescript" answers="script-author.typescript script-author.strict embedder.subset">
-    <heading>Strict JS and TypeScript hints, no build step</heading>
-    <p>Every file runs in strict mode with erasable TypeScript parsed directly. Type annotations guide property slot layouts without slowing compilation or replacing <code>tsc</code>.</p>
-    <claims>
-      <claim>
-        <statement>Types speed up property access safely</statement>
-        <p>Reading <code>session.attempt</code> on a parameter typed <code>{ id: number, attempt: number }</code> checks the predicted slot first and falls back normally if the runtime shape differs.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/README.md">tinyscript, <code>README.md</code></source>
-      </claim>
-    </claims>
-    <actions>
-      <action to="reference">Read the reference</action>
-      <action to="docs-anatomy">Inspect a compiled image</action>
-    </actions>
-  </section>
-  <section id="instructions" answers="embedder.instructions embedder.evaluate platform.per-request">
-    <heading>Measure three real workloads in your browser</heading>
-    <p>Run the same programs live across tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript right in your browser, or inspect the emitted WebAssembly binary.</p>
-    <features>
-      <feature to="playground">
-        <name>Order book</name>
-        <text>Generators, Proxy audit traps, RegExp parsing, and dynamic rules over a live order stream.</text>
-      </feature>
-      <feature to="playground">
-        <name>Ant raytracer</name>
-        <text>A 64×64 raytracer rendered pixel by pixel in a synchronized race scaled to each engine's speed.</text>
-      </feature>
-      <feature to="playground">
-        <name>Invoice index</name>
-        <text>Map and Set indexing, grouping, and aggregation over thousands of structured invoice records.</text>
-      </feature>
-    </features>
-    <actions>
-      <action to="playground">Open the playground</action>
-    </actions>
-  </section>
-  <section id="compare" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
-    <heading>How tinyscript compares</heading>
-    <p>Every engine makes a real architectural bet. Each comparison states what the other runtime does best and where tinyscript diverges.</p>
-    <features>
-      <feature to="compare-quickjs-wasi">
-        <name>quickjs-wasi</name>
-        <text xmlns:s="https://www.tinyactors.dev/ns/site">QuickJS-ng inside WASI vs native C11 up to 3.0× faster, with built-in TextEncoder, Intl and Temporal.</text>
-      </feature>
-      <feature to="compare-djs">
-        <name>djs</name>
-        <text>Rust in WebAssembly with 512 KiB throwaway sandboxes, vs ~1 KB sessions and 10,000+ more test262 passes.</text>
-      </feature>
-      <feature to="compare-isolates">
-        <name>V8 isolates</name>
-        <text>Peak 4-tier JIT speed for trusted or multi-process hosts, vs caller-owned C11 sandboxes.</text>
-      </feature>
-      <feature to="compare-psychoscript">
-        <name>Psychoscript</name>
-        <text>Resumable TypeScript VM for a confined JS subset, vs standalone C11 and 99.9% strict test262.</text>
-      </feature>
-      <feature to="compare-scriptc">
-        <name>scriptc</name>
-        <text>LLVM-compiled native binaries for trusted TypeScript, vs sandboxed multi-tenant code with eval.</text>
-      </feature>
-      <feature to="compare-duktape">
-        <name>Duktape</name>
-        <text>ES5.1 for tiny C89 microcontrollers, vs modern strict JS, TypeScript, and WebAssembly.</text>
-      </feature>
-    </features>
-    <actions>
-      <action to="compare">Compare every engine</action>
-    </actions>
-  </section>
   <section id="questions">
-    <heading>Frequently asked questions</heading>
+    <heading>Questions</heading>
     <list as="questions">
       <item>
         <term>Can I use tinyscript today?</term>
-        <text xmlns:s="https://www.tinyactors.dev/ns/site">Yes, as an alpha: install a macOS or Linux snapshot binary or build from the C11 source tarball (zero extra tools required) via <link to="docs-install">Install &amp; CLI</link> and <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>. Expect APIs to change between releases.</text>
+        <text>Yes, as an alpha via macOS/Linux binaries or the zero-dependency C11 tarball on <link to="docs-install">Install &amp; CLI</link>. APIs may change before 1.0.</text>
       </item>
       <item>
-        <term>Can I compile TypeScript ahead of time to standalone WebAssembly?</term>
-        <text>Yes. Run <code>tinyscript build --target wasm app.ts</code> (or pass <code>--runtime core</code> for the half-size compiler-free runtime) to write one standalone <code>app.wasm</code> importing only <code>tinyscript_host.service</code>. It runs directly on Node.js, Wasmtime, and <code>tinyscript app.wasm</code>, matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes, and beating <code>quickjs-wasi</code> on <metric src="../../data/wasm-host.xml" as="wins"/> measured workloads.</text>
+        <term>Does standalone WASM keep <code>eval</code>?</term>
+        <text>Yes. Default <code>--target wasm</code> (1.05 MB gz) keeps <code>eval</code> and <code>ShadowRealm</code>. Pass <code>--runtime core</code> (576 KB gz) to drop the compiler.</text>
       </item>
       <item>
-        <term>Why not QuickJS under a WebAssembly engine?</term>
-        <text>That gives you a sandbox, at the cost of a second engine around the first. tinyscript is a sandbox by construction, in your process. <link to="compare-quickjs-wasi">Compare it with quickjs-wasi</link>.</text>
+        <term>How do <code>Intl</code> and <code>Temporal</code> avoid ICU bloat?</term>
+        <text>Time zones and extra locales are fetched from your host on demand. Scripts that never touch them pay 0 B.</text>
       </item>
       <item>
-        <term>Why not a V8 isolate?</term>
-        <text>An isolate is too heavy to keep one per session, and V8 says it is not a security boundary. <link to="compare-isolates">Compare it with V8 isolates</link>.</text>
+        <term>How does guest code talk to my host?</term>
+        <text>One host protocol: sync <code>request</code>, async <code>requestAsync</code>, and fire-and-forget <code>notify</code>. <link to="docs-embedding">Read the embedding guide</link>.</text>
       </item>
       <item>
-        <term>How does it communicate with the world?</term>
-        <text>Through one positional CBOR protocol, with no ambient filesystem, sockets, clock, or random source. Scripts make blocking sync calls (<code>request</code>), pipeline concurrent Promise-returning calls (<code>requestAsync</code>), or emit one-way notifications (<code>notify</code>, which <code>console.log</code> uses so logging never stalls). <link to="docs-embedding">Read the embedding guide</link>.</text>
+        <term>Does tinyscript type-check TypeScript?</term>
+        <text>No. Annotations are sound compiler hints guarded at runtime; run <code>tsc</code> for static checking.</text>
       </item>
       <item>
-        <term>Does it support <code>eval</code>, <code>new Function</code>, and dynamic <code>import()</code>?</term>
-        <text>Yes. The compiler ships inside the runtime and compiles dynamic code into linked images using the session's fuel and an LRU-bounded cache on your allocator. Even <code>Function.prototype.toString()</code> works without debug builds because images keep their function source text.</text>
-      </item>
-      <item>
-        <term>Does it support <code>Proxy</code> and <code>Reflect</code>?</term>
-        <text>Yes. Traps run on resumable interpreter frames through the same dispatcher as ordinary calls, never re-entering from C. A <code>get</code> or <code>set</code> trap can yield on fuel or park on a host effect without pinning a native stack frame.</text>
-      </item>
-      <item>
-        <term>Does it support <code>Intl</code> and <code>Temporal</code> without megabytes of ICU or tzdata?</term>
-        <text>Yes. <code>Temporal</code> and <code>Date</code> read the host's clock effect and a caller-supplied time-zone transition table, so one process can run sessions in different time zones deterministically with zero tzdata compiled in. <code>Intl</code> is built only when used, defaulting to <code>"en"</code> and reading extra locale data from the host.</text>
-      </item>
-      <item>
-        <term>Does it support generators, async generators, and <code>using</code> / <code>await using</code>?</term>
-        <text>Yes, including <code>yield*</code>, <code>for await...of</code>, top-level <code>await</code>, <code>DisposableStack</code>, and <code>AsyncDisposableStack</code>. Suspended frames park in the session heap so an actor can wait across host replies or fuel slices without blocking a thread.</text>
-      </item>
-      <item>
-        <term>Does it support <code>WeakMap</code>, <code>WeakSet</code>, <code>WeakRef</code>, and <code>FinalizationRegistry</code>?</term>
-        <text>Yes. They integrate with the session's compacting collector, and explicit job boundaries (<code>ta_tinyscript_end_job</code>) release <code>WeakRef</code> keep-alives deterministically between turns.</text>
-      </item>
-      <item>
-        <term>Does it support full regular expressions without ReDoS?</term>
-        <text>Yes, including Unicode property escapes, lookbehind, and <code>v</code>-flag set notation. Patterns compile to bytecode for a non-recursive backtracking VM that burns one unit of fuel per step and per backtrack, pausing mid-match on <code>YIELD</code> and resuming cleanly on the next run.</text>
-      </item>
-      <item>
-        <term>Does it support <code>BigInt</code>, typed arrays, and binary data?</term>
-        <text>Yes, including <code>ArrayBuffer</code>, <code>DataView</code>, <code>Float16Array</code>, <code>BigInt64Array</code>, and <code>BigUint64Array</code>. Binary <code>Uint8Array</code> payloads cross the CBOR host protocol directly without base64 overhead.</text>
-      </item>
-      <item>
-        <term>Does it support npm packages, CommonJS, and TypeScript <code>enum</code>s?</term>
-        <text>Yes. Without touching a filesystem, the compiler resolves Node bare specifiers, <code>package.json</code><code>#imports</code>, TypeScript extensionless imports, CommonJS modules, TypeScript <code>enum</code>s with escape-checked constant folding, and constructor parameter properties.</text>
-      </item>
-      <item>
-        <term>Does tinyscript check my types?</term>
-        <text>No, and it never will. TypeScript annotations are hints for the compiler; run <code>tsc</code> to check them.</text>
-      </item>
-      <item>
-        <term>Can it resolve imports asynchronously over a network or database?</term>
-        <text>Yes. Compilation runs resumably over the host protocol, pausing on <code>source.read</code> requests whenever it needs a module or <code>package.json</code> and continuing once your application supplies the bytes.</text>
-      </item>
-      <item>
-        <term>How does it keep hundreds of thousands of idle sessions in memory?</term>
-        <text>Execution stacks live in one shared executor per thread (about 90 KB), and intrinsics live read-only in the prepared image (about 37 KB across threads). A parked session packs its heap down to live bytes plus a 120-byte header — around 650 to 1,800 bytes resident per idle session.</text>
-      </item>
-      <item>
-        <term>Can it garbage-collect or hibernate a session without heap dumps?</term>
-        <text>Yes. <code>ta_tinyscript_collect</code> compacts a session's heap even while parked mid-effect or mid-yield, and <code>ta_tinyscript_read_globals</code> exports only the CBOR diff against the image's pristine globals so hibernated state stays tiny and survives engine upgrades and CPU architectures.</text>
-      </item>
-      <item>
-        <term>What happens when a script loops forever, spins in <code>finally</code>, or floods Promises?</term>
-        <text>The call runs out of fuel and returns to your application, which can resume it or abandon it cleanly without running untrusted <code>finally</code> or iterator <code>return()</code> code. Microtask checkpoints reserve an eighth of each call's fuel so Promise chains pause between jobs instead of starving your host.</text>
-      </item>
-      <item>
-        <term>Can I inspect images, parse JS/TS to ESTree, or run tinyscript in a browser?</term>
-        <text>Yes. Compiled images carry compact register bytecode for the C11 VM alongside standard WebAssembly you can disassemble with <code>ta_tinyscript_disassemble</code> or any Wasm tool, the same library projects ESTree ASTs, and the whole engine compiles to WebAssembly for browsers. <link to="playground">Try the playground</link>.</text>
-      </item>
-      <item>
-        <term>Is this written in Rust?</term>
-        <text>No, it is written in C.</text>
-      </item>
-      <item>
-        <term>Why is this not written in Rust?</term>
-        <text>C is a fine language if you leave out the stdlib and think about your memory management strategy. The defaults offered by libc are a source of bugs, not the language. Rust is a complex language offering many static guarantees, which is great! For this project, I want a stable, mature toolchain and C offers that. Yes, some tools have warts, but agents take good care of that.</text>
-      </item>
-      <item>
-        <term>Who builds tinyscript?</term>
-        <text>The maintainers of <link href="https://tinyactors.dev">tinyactors</link>, an actor runtime, whose actors it runs first. Its <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/LICENSE">source is MIT-licensed</link>.</text>
+        <term>Why C11 instead of Rust, and what license?</term>
+        <text>C11 gives a stable freestanding toolchain with zero libc dependencies and caller-owned memory. Built by <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed.</text>
       </item>
     </list>
   </section>
   <section id="start" layout="closing">
-    <heading>See where tinyscript wins and loses</heading>
-    <p>Run the real workloads in your browser, inspect the generated WebAssembly, and read how the runtime fits in ~1 KB per session.</p>
-    <actions xmlns:s="https://www.tinyactors.dev/ns/site"><action to="docs-install">Install &amp; CLI</action><action to="playground">Open the playground</action><action to="docs-embedding">Read embedding guide</action></actions>
+    <heading>Try tinyscript now</heading>
+    <p>Benchmark live in your browser or embed a ~1 KB session in C11.</p>
+    <actions>
+      <action to="docs-install">Install &amp; CLI</action>
+      <action to="playground">Open Playground</action>
+    </actions>
   </section>
 </page>
