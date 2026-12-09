@@ -236,6 +236,33 @@ struct ta_tinyscript_program {
  * runtime ABI hash an offload of a session of it records. */
 void ta_program_fingerprint(ta_tinyscript_module *module, ta_bytes image);
 void ta_runtime_abi_hash(const ta_tinyscript_module *program, ta_digest *digest);
+/* realm.c, for a reload: a session opened with copies of the request's input and of arguments, a u32
+ * count then each as a u32 length and its bytes (little-endian, checked by the caller); whether a
+ * session's input is the default; and the caches reset once its heap is filled. */
+ta_tinyscript_status ta_session_open_owned(const ta_tinyscript_session_request *request, ta_bytes arguments,
+                                           ta_tinyscript_session **session);
+bool ta_input_is_default(const ta_tinyscript_executor *state);
+/* linked.c, for an offload: code compiled at run time the running session links, as its compile key,
+ * the linked image, where its literal references start, its data's length, its wrapper's first-line
+ * shift, its functions' count and the guest realm its instance runs in. ta_linked_restore gives the
+ * reloaded session an instance of it: its entry's (the cache's of the same key, the image prepared
+ * at its own base when free, or compiled again from the key), whose literals start at *base. NULL
+ * without a compile cache or room. */
+typedef struct {
+    const ta_tinyscript_module *module;
+    ta_bytes key, image;
+    uint32_t literal_base, data_length, first_line_shift, function_count;
+    uint16_t guest_realm;
+} ta_linked_bundle;
+bool ta_linked_bundle_at(const ta_tinyscript_executor *state, uint32_t index, ta_linked_bundle *bundle);
+const ta_tinyscript_module *ta_linked_restore(ta_tinyscript_executor *state, const ta_linked_bundle *bundle, uint32_t *base);
+void ta_session_reloaded(ta_tinyscript_executor *state);
+/* The engine's compile cache as a reload found it, and the cache put back to it once the reload
+ * failed and closed its session: the entries it placed since evicted, the cache closed when the
+ * reload opened it. */
+typedef struct { const void *entries; uint32_t next_base; bool opened; } ta_linked_mark;
+ta_linked_mark ta_linked_mark_of(const ta_tinyscript_executor *state);
+void ta_linked_rollback(ta_tinyscript_executor *state, ta_linked_mark mark);
 
 /* A prepared module's arrays are read-only to the run (a static const module, the built-ins', has
  * them in read-only memory); preparation writes the ones it just allocated through these. */
@@ -262,6 +289,7 @@ static inline ta_instruction *ta_preparing_instructions(ta_prepared_function *fu
 /* Code compiled at run time (linked.c, d-linked-images). An entry is one compiled source, prepared
  * once per executor; an instance is its module beside one program, for that program's sessions;
  * a link is a session's hold on an instance, kept while the session can still reach its code. */
+static const uint32_t TA_LINKED_FLAG = 0x80000000u; /* A closure's function: a linked image's table slot. */
 typedef struct ta_linked_entry ta_linked_entry;
 typedef struct ta_linked_instance ta_linked_instance;
 typedef struct { ta_tinyscript_invocation *session; ta_linked_instance *instance; } ta_linked_link;

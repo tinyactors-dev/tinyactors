@@ -163,6 +163,14 @@
       <field name="workspace" type="ta_tinyscript_buffer" lifetime="for-owner-life"/>
       <field name="allocator" type="ta_tinyscript_allocator"/>
     </record>
+    <enum name="ta_tinyscript_offload_flags">
+      <constant name="TA_TINYSCRIPT_OFFLOAD_DEFAULT" value="0"/>
+      <constant name="TA_TINYSCRIPT_OFFLOAD_NO_COLLECT" value="1"/>
+    </enum>
+    <record name="ta_tinyscript_offload_request" kind="struct">
+      <field name="flags" type="uint32_t"/>
+      <field name="scope_key" type="const uint8_t *"/>
+    </record>
     <enum name="ta_tinyscript_promise_state">
       <constant name="TA_TINYSCRIPT_PROMISE_PENDING" value="0"/>
       <constant name="TA_TINYSCRIPT_PROMISE_FULFILLED" value="1"/>
@@ -176,6 +184,16 @@
       <field name="field_count" type="uint32_t"/>
     </record>
     <alias name="ta_tinyscript_resolve_source" type="ta_tinyscript_status (*)(void *, ta_tinyscript_bytes, ta_tinyscript_bytes *)"/>
+    <record name="ta_tinyscript_reload_request" kind="struct">
+      <field name="program" type="const ta_tinyscript_program *" lifetime="for-owner-life"/>
+      <field name="engine" type="ta_tinyscript_engine *" lifetime="for-owner-life"/>
+      <field name="workspace" type="ta_tinyscript_buffer" lifetime="for-owner-life"/>
+      <field name="time_zone" type="const ta_tinyscript_time_zone *" lifetime="for-owner-life"/>
+      <field name="image" type="ta_tinyscript_bytes"/>
+      <field name="scope_key" type="const uint8_t *"/>
+      <field name="slot_count" type="uint32_t"/>
+      <field name="flags" type="uint32_t"/>
+    </record>
     <enum name="ta_tinyscript_resume_kind">
       <constant name="TA_TINYSCRIPT_NEXT" value="0"/>
       <constant name="TA_TINYSCRIPT_RETURN" value="1"/>
@@ -568,10 +586,22 @@
       <summary>Release a session from its engine, and its heap to the allocator, before its workspace is freed or reused; the engine's other sessions are unaffected.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
     </operation>
+    <operation name="ta_tinyscript_session_offload" returns="ta_tinyscript_status" tier="core" receiver="session">
+      <summary>Write a session, in any state but a trapped one (paused mid-run, waiting on the host, with promise jobs queued or code compiled at run time included), as ephemeral bytes into the caller's buffer, collected first unless NO_COLLECT; the session is unchanged and runs on. The offload is bound to its program, the runtime build and an optional 32-byte scope key (HMAC-SHA-256 under it, else SHA-256). LIMIT gives the length it needs; UNSUPPORTED only for a session holding shared memory; INVALID for a trapped session or a buffer overlapping the engine's or the session's memory.</summary>
+      <param name="session" type="ta_tinyscript_session *"/>
+      <param name="request" type="const ta_tinyscript_offload_request *"/>
+      <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
+    </operation>
     <operation name="ta_tinyscript_session_open" returns="ta_tinyscript_status" tier="core">
       <summary>Open a session of a program on an engine: the program's globals and heap, with an explicit number of retained value slots, in the request's workspace, or, with a workspace that has no data, in blocks from the engine's allocator, whose heap opens at its live size, grows and shrinks at safe points, never holding more than a nonzero capacity in all (TA_TINYSCRIPT_LIMIT beyond). The request may lend a time zone as Date's local time, and the program's input and command-line arguments, which its first call reads. Refuses a workspace that overlaps the engine's host buffers. Every session speaks host protocol version 2, its built-in effects included.</summary>
       <param name="request" type="const ta_tinyscript_session_request *"/>
       <param name="session" type="ta_tinyscript_session **" direction="out"/>
+    </operation>
+    <operation name="ta_tinyscript_session_reload" returns="ta_tinyscript_status" tier="core">
+      <summary>Open a new session from an offload, in the state it was offloaded in, its request ids, input and arguments included. STALE for an offload of another program, runtime build, format version or scope key, which a caller answers by starting a new session; INVALID for damaged bytes or a request that does not fit them (an offload overlapping the workspace or the engine's memory, an engine without a compile cache for code compiled at run time, or one allowing fewer frames than the run has); LIMIT when its heap has no room, with the engine, its sessions, the one it ran and its compile cache as they were.</summary>
+      <param name="request" type="const ta_tinyscript_reload_request *"/>
+      <param name="session" type="ta_tinyscript_session **" direction="out"/>
+      <param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out"/>
     </operation>
     <operation name="ta_tinyscript_write_cbor_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
       <summary>Import a definite-length CBOR tree between calls. Failed imports restore the old slot, previous result, payload allocator and free handles. The tree is laid out in the engine's host scratch.</summary>

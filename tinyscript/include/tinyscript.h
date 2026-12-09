@@ -381,6 +381,53 @@ ta_tinyscript_status ta_tinyscript_session_open(const ta_tinyscript_session_requ
  * or reused. The session is no longer usable; its engine's other sessions are unaffected. */
 ta_tinyscript_status ta_tinyscript_session_close(ta_tinyscript_session *session);
 
+/* Session offloading: a session written out as bytes, closed, and reloaded later into a new
+ * session in the same state, on this engine or another of the same build. An offload is
+ * ephemeral: it names the program and the runtime build it came from, and reloads only with them
+ * and the same scope key (STALE otherwise). To keep a session's data across builds, read it out as
+ * values and pass them to a new session. */
+typedef enum {
+    TA_TINYSCRIPT_OFFLOAD_DEFAULT = 0,
+    TA_TINYSCRIPT_OFFLOAD_NO_COLLECT = 1u << 0, /* Do not collect first: dead objects go in too. */
+} ta_tinyscript_offload_flags;
+typedef struct {
+    uint32_t flags; /* ta_tinyscript_offload_flags. */
+    /* 32 bytes, borrowed for the call: the offload is authenticated with HMAC-SHA-256 under it and
+     * reloads only with it. NULL: checked with SHA-256 only. */
+    const uint8_t *scope_key;
+} ta_tinyscript_offload_request;
+/* Write a session, in any state but a trapped one (paused mid-run, waiting on the host, with
+ * promise jobs queued or code compiled at run time included), into output, from its start; the
+ * session is unchanged and runs on. request may be NULL (defaults). OK: output->length is the
+ * offload's length. LIMIT: output->length is the capacity it needs (offload again into one that
+ * large), or 0 when the collection first had no room. UNSUPPORTED: the session holds shared
+ * memory. INVALID: a trapped session, or output
+ * missing or overlapping the session's workspace or the engine's buffers. Step views of the engine
+ * end, as after ta_tinyscript_collect. */
+ta_tinyscript_status ta_tinyscript_session_offload(ta_tinyscript_session *session,
+                                                   const ta_tinyscript_offload_request *request,
+                                                   ta_tinyscript_buffer *output);
+typedef struct {
+    const ta_tinyscript_program *program;     /* Borrowed; outlives the session; the offload's program. */
+    ta_tinyscript_engine *engine;             /* Borrowed; outlives the session. */
+    ta_tinyscript_buffer workspace;           /* As ta_tinyscript_session_request's. */
+    const ta_tinyscript_time_zone *time_zone; /* Borrowed for the session's life; NULL: UTC. */
+    ta_tinyscript_bytes image;                /* The offload, borrowed for the call. */
+    const uint8_t *scope_key;                 /* The offload's, 32 bytes, or NULL; borrowed for the call. */
+    uint32_t slot_count;                      /* 0: the offload's; else it must be the offload's. */
+    uint32_t flags;                           /* 0. */
+} ta_tinyscript_reload_request;
+/* A new session from an offload, in the state it was offloaded in, its request ids and its
+ * input included. OK; STALE: another program, runtime build, format or scope key (diagnostic says
+ * which); INVALID: bytes damaged, or a request that does not fit them: an image overlapping the
+ * workspace or the engine's memory, an engine without a compile cache for an offload with code
+ * compiled at run time, or one allowing fewer frames than its run has; LIMIT: no room, and nothing
+ * on the engine changed (its sessions, the one it ran and its compile cache stay as they were).
+ * diagnostic may be NULL; its message is static. */
+ta_tinyscript_status ta_tinyscript_session_reload(const ta_tinyscript_reload_request *request,
+                                                  ta_tinyscript_session **session,
+                                                  ta_tinyscript_diagnostic *diagnostic);
+
 /* A call of an export with argument_count arguments, from one of: slots, the session's slot
  * indices; values, copied before ta_tinyscript_call returns; cbor_args, a CBOR array of the value
  * table's values (read through the engine's scratch). An empty name runs the module start alone

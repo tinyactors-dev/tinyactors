@@ -900,10 +900,52 @@ static ta_binary64 *ta_session_slots(ta_tinyscript_invocation *session, const ta
 typedef struct {
     ta_tinyscript_executor *executor; /* NULL: the record arena holds one of its own. */
     ta_bytes input;
+    ta_wire_join cli_arguments;
+    /* An offload's arguments (a u32 count, then each as a u32 length and its bytes, little-endian),
+     * copied with the request's input into the record, which are borrowed for the call only; NULL
+     * for a session that borrows them. */
+    const ta_bytes *owned;
     ta_arena record;   /* The session record, its slots and globals; and its heap, without heap. */
     uint8_t *heap;     /* A block of the allocator's for the heap, or NULL. */
     size_t heap_bytes;
 } ta_session_setup;
+
+static uint32_t ta_little32(const uint8_t *bytes)
+{
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+/* The record's bytes for copies of the input and the encoded arguments (checked by the reload). */
+static size_t ta_owned_bytes(const ta_tinyscript_session_request *request, ta_bytes arguments)
+{
+    uint32_t count = arguments.length >= 4 ? ta_little32(arguments.data) : 0;
+    return request->input.length + arguments.length + 16 + (size_t)count * sizeof(ta_bytes);
+}
+
+static bool ta_own_inputs(ta_arena *arena, const ta_tinyscript_session_request *request, ta_session_setup *setup)
+{
+    if (request->input.data) {
+        uint8_t *input = ta_allocate(arena, request->input.length, 1);
+        if (!input) return false;
+        ta_copy(input, request->input.data, request->input.length);
+        setup->input = (ta_bytes){input, request->input.length};
+    }
+    ta_bytes encoded = *setup->owned;
+    uint32_t count = ta_little32(encoded.data);
+    if (!count) return true;
+    ta_bytes *arguments = ta_allocate(arena, count * sizeof *arguments, _Alignof(ta_bytes));
+    uint8_t *copy = ta_allocate(arena, encoded.length, 1);
+    if (!arguments || !copy) return false;
+    ta_copy(copy, encoded.data, encoded.length);
+    size_t at = 4;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t length = ta_little32(copy + at);
+        arguments[i] = (ta_bytes){copy + at + 4, length};
+        at += 4 + (size_t)length;
+    }
+    setup->cli_arguments = (ta_wire_join){arguments, count};
+    return true;
+}
 
 /* Opens a session and leaves it swapped in. */
 static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *request, ta_session_setup setup,
@@ -911,7 +953,6 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
 {
     const ta_tinyscript_module *module = request->program;
     uint32_t slot_count = request->slot_count;
-    ta_bytes input = setup.input;
     ta_arena arena = setup.record;
     ta_tinyscript_executor *state = setup.executor ? setup.executor : ta_executor_in(&arena);
     ta_tinyscript_invocation *session = ta_allocate(&arena, ta_session_bytes(request->program), _Alignof(ta_tinyscript_invocation));
@@ -943,6 +984,9 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
             if (global->slot) state->globals[global->slot - 1] = global->initial;
         }
     }
+    if (setup.owned && !ta_own_inputs(&arena, request, &setup)) return TA_TINYSCRIPT_LIMIT;
+    ta_bytes input = setup.input;
+    state->cli_arguments = setup.cli_arguments;
     state->module = state->program = module;
     ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
     state->hot.root = module->image.root;
@@ -988,7 +1032,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
 
 /* A realm whose heap is the allocator's: a record block that never moves (the session, its slots
  * and globals) and a main heap block the safe points resize. The ceiling counts every block. */
-static ta_tinyscript_status ta_open_growing(const ta_tinyscript_session_request *request,
+static ta_tinyscript_status ta_open_growing(const ta_tinyscript_session_request *request, const ta_bytes *owned,
                                              ta_tinyscript_invocation **realm)
 {
     ta_tinyscript_executor *executor = request->engine;
@@ -996,7 +1040,8 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_session_request 
     const ta_tinyscript_module *module = request->program;
     if (!allocator.allocate) return TA_TINYSCRIPT_INVALID;
     /* The record, its slots aligned after it (the allocator's blocks are 8-aligned), and globals. */
-    size_t record = ((ta_session_bytes(module) + 7) & ~(size_t)7) + ((size_t)request->slot_count + module->mutable_globals) * 8;
+    size_t record = ((ta_session_bytes(module) + 7) & ~(size_t)7) + ((size_t)request->slot_count + module->mutable_globals) * 8 +
+        (owned ? ta_owned_bytes(request, *owned) : 0);
     size_t heap = TA_HEAP_INITIAL + (module->memory_writable ? (size_t)module->pages * TA_PAGE_BYTES : 0);
     /* The embedder's cap, or none for capacity 0: then only what the session record counts bounds it. */
     size_t cap = request->workspace.capacity;
@@ -1006,6 +1051,7 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_session_request 
     uint8_t *heap_block = record_block ? allocator.allocate(allocator.context, heap, 8) : NULL;
     ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
     if (heap_block) status = ta_open_state(request, (ta_session_setup){.executor = executor, .input = request->input,
+        .cli_arguments = {request->cli_arguments, request->cli_argument_count}, .owned = owned,
         .record = {record_block, record, 0, NULL}, .heap = heap_block, .heap_bytes = heap}, realm);
     if (status != TA_TINYSCRIPT_OK) {
         if (heap_block) allocator.release(allocator.context, heap_block, heap);
@@ -1022,8 +1068,8 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_session_request 
     return TA_TINYSCRIPT_OK;
 }
 
-ta_tinyscript_status ta_tinyscript_session_open(const ta_tinyscript_session_request *request,
-                                                ta_tinyscript_session **session)
+static ta_tinyscript_status ta_session_open(const ta_tinyscript_session_request *request, const ta_bytes *owned,
+                                           ta_tinyscript_session **session)
 {
     if (!session) return TA_TINYSCRIPT_INVALID;
     *session = NULL;
@@ -1035,15 +1081,40 @@ ta_tinyscript_status ta_tinyscript_session_open(const ta_tinyscript_session_requ
     for (uint32_t i = 0; i < request->cli_argument_count; ++i)
         if (request->cli_arguments[i].length != 0 && request->cli_arguments[i].data == NULL) return TA_TINYSCRIPT_INVALID;
     ta_buffer workspace = request->workspace;
-    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, session) :
+    ta_tinyscript_status status = !workspace.data ? ta_open_growing(request, owned, session) :
         ta_open_state(request, (ta_session_setup){.executor = request->engine, .input = request->input,
+            .cli_arguments = {request->cli_arguments, request->cli_argument_count}, .owned = owned,
             .record = {workspace.data, workspace.capacity, 0, NULL}}, session);
     if (status != TA_TINYSCRIPT_OK) return status;
     ++request->engine->realms;
-    ta_tinyscript_executor *state = (*session)->executor;
-    state->cli_arguments = (ta_wire_join){request->cli_arguments, request->cli_argument_count};
-    state->fresh = true;
+    (*session)->executor->fresh = true;
     return TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_tinyscript_session_open(const ta_tinyscript_session_request *request,
+                                                ta_tinyscript_session **session)
+{
+    return ta_session_open(request, NULL, session);
+}
+
+ta_tinyscript_status ta_session_open_owned(const ta_tinyscript_session_request *request, ta_bytes arguments,
+                                           ta_tinyscript_session **session)
+{
+    return ta_session_open(request, &arguments, session);
+}
+
+bool ta_input_is_default(const ta_tinyscript_executor *state)
+{
+    return state->input.data == (const uint8_t *)ta_default_input;
+}
+
+void ta_session_reloaded(ta_tinyscript_executor *state)
+{
+    ta_clear_session_layouts(state);
+    ta_load_override_mask(state);
+    ta_invalidate_fields(state);
+    state->layouts_indexed = false;
+    state->iterator_result_layout = 0;
 }
 
 ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)

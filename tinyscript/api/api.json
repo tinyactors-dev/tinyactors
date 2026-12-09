@@ -29,6 +29,10 @@
       "TA_TINYSCRIPT_FRAME_THROWN": 3,
       "TA_TINYSCRIPT_FRAME_NOTIFICATION": 4
     },
+    "ta_tinyscript_offload_flags": {
+      "TA_TINYSCRIPT_OFFLOAD_DEFAULT": 0,
+      "TA_TINYSCRIPT_OFFLOAD_NO_COLLECT": 1
+    },
     "ta_tinyscript_promise_state": {
       "TA_TINYSCRIPT_PROMISE_PENDING": 0,
       "TA_TINYSCRIPT_PROMISE_FULFILLED": 1,
@@ -1153,6 +1157,32 @@
       "receiver": "session"
     },
     {
+      "name": "ta_tinyscript_session_offload",
+      "tier": "core",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "session",
+          "type": "ta_tinyscript_session *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "request",
+          "type": "const ta_tinyscript_offload_request *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "output",
+          "type": "ta_tinyscript_buffer *",
+          "direction": "out",
+          "lifetime": "for-call"
+        }
+      ],
+      "receiver": "session"
+    },
+    {
       "name": "ta_tinyscript_session_open",
       "tier": "core",
       "returns": "ta_tinyscript_status",
@@ -1166,6 +1196,31 @@
         {
           "name": "session",
           "type": "ta_tinyscript_session **",
+          "direction": "out",
+          "lifetime": "for-call"
+        }
+      ]
+    },
+    {
+      "name": "ta_tinyscript_session_reload",
+      "tier": "core",
+      "returns": "ta_tinyscript_status",
+      "params": [
+        {
+          "name": "request",
+          "type": "const ta_tinyscript_reload_request *",
+          "direction": "in",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "session",
+          "type": "ta_tinyscript_session **",
+          "direction": "out",
+          "lifetime": "for-call"
+        },
+        {
+          "name": "diagnostic",
+          "type": "ta_tinyscript_diagnostic *",
           "direction": "out",
           "lifetime": "for-call"
         }

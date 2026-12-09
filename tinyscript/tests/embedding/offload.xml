@@ -3,4 +3,13 @@
   <test function="sha256_vectors"/>
   <test function="hmac_vectors"/>
   <test function="program_fingerprints"/>
+  <test function="offload_at_rest"/>
+  <test function="offload_refusals"/>
+  <test function="offload_limit_rollback"/>
+  <test function="offload_moving_checkout"/>
+  <test function="offload_moving_waits"/>
+  <test function="offload_fresh_arguments"/>
+  <test function="offload_thrown_and_trapped"/>
+  <test function="offload_linked_rollback"/>
+  <test function="offload_sizes"/>
 </group>

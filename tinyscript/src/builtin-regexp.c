@@ -1792,6 +1792,42 @@ static void ta_regexp_note(ta_tinyscript_executor *state, ta_regexp_fact_note no
     writable->elements.values[note.slot + 1] = ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
 }
 
+/* A cache entry's or a RegExp's entry's program, checked as an image's are: OK, INVALID for bytes
+ * the VM may not run, LIMIT when the heap's free room cannot lend the check its scratch. */
+static ta_tinyscript_status ta_regexp_entry_check(ta_tinyscript_executor *state, uint32_t entry, ta_buffer scratch)
+{
+    const ta_array *array = ta_array_at(state, entry);
+    ta_string_view program;
+    if (!array || !array->elements.dense || array->elements.size < TA_REGEXP_ENTRY_FIELDS ||
+        !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = array->elements.values[TA_REGEXP_ENTRY_PROGRAM]}), &program))
+        return TA_TINYSCRIPT_INVALID;
+    if (scratch.capacity < program.units.length / 8 + 1) return TA_TINYSCRIPT_LIMIT;
+    return ta_regexp_program_check(program.units, &scratch) ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
+}
+
+ta_tinyscript_status ta_regexp_reloaded(ta_tinyscript_executor *state, ta_buffer scratch)
+{
+    uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
+    const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
+    if (cache && (!slots || !slots->elements.dense || slots->elements.size < TA_REGEXP_CACHE_LENGTH)) return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_status status = TA_TINYSCRIPT_OK;
+    for (uint32_t slot = 0; slots && slot < TA_REGEXP_CACHE_SLOTS && status == TA_TINYSCRIPT_OK; ++slot)
+        if (ta_tag_kind(slots->elements.values[slot]) == TA_ARRAY)
+            status = ta_regexp_entry_check(state, (uint32_t)ta_unpack_scalar((ta_binary64){.bits = slots->elements.values[slot]}), scratch);
+    /* Its notes name the field epochs of the engine it was on. */
+    ta_array *writable = slots && status == TA_TINYSCRIPT_OK ? ta_writable_array(state, slots, cache) : NULL;
+    if (slots && !writable && status == TA_TINYSCRIPT_OK) status = TA_TINYSCRIPT_LIMIT;
+    for (uint32_t slot = TA_REGEXP_PLAIN_PROTOTYPE; writable && slot <= TA_REGEXP_BUILTIN_EPOCH; ++slot)
+        writable->elements.values[slot] = ta_pack_value(TA_VOID, 0).bits;
+    const ta_hot_state *hot = ta_hot_view(state);
+    for (uint32_t id = 1; id <= hot->object_count && status == TA_TINYSCRIPT_OK; ++id) {
+        const ta_object *object = &hot->objects[-(ptrdiff_t)id];
+        if (object->kind == TA_OBJECT_RECORD && object->value.ordinary.regexp & TA_REGEXP_RUNTIME)
+            status = ta_regexp_entry_check(state, object->value.ordinary.regexp & ~TA_REGEXP_RUNTIME, scratch);
+    }
+    return status;
+}
+
 /* Whether a check found no guest accessor among the flags, @@match and the flag getters on the
  * chain of a RegExp of receiver's prototype, while no prototype has been written since. */
 static bool ta_regexp_chain_known(ta_tinyscript_executor *state, ta_binary64 receiver)
