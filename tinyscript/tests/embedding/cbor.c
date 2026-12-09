@@ -149,6 +149,106 @@ static int cbor_refusals(regions memory)
                  "the reader refuses what the protocol refuses, and nests to its limit");
 }
 
+/* A writer opening `arrays` arrays of one, then `last`: what writer_end answers, with the bytes in
+ * output. */
+static ta_tinyscript_status nested(ta_tinyscript_buffer *output, uint32_t arrays, void (*last)(ta_tinyscript_cbor_writer *))
+{
+    ta_tinyscript_cbor_writer writer;
+    ta_tinyscript_cbor_writer_init(&writer, output);
+    for (uint32_t i = 0; i < arrays; ++i) ta_tinyscript_cbor_write_array(&writer, 1);
+    last(&writer);
+    return ta_tinyscript_cbor_writer_end(&writer);
+}
+
+static void write_one(ta_tinyscript_cbor_writer *writer) { ta_tinyscript_cbor_write_unsigned(writer, 1); }
+static void write_empty(ta_tinyscript_cbor_writer *writer) { ta_tinyscript_cbor_write_array(writer, 0); }
+static void write_empty_map(ta_tinyscript_cbor_writer *writer) { ta_tinyscript_cbor_write_map(writer, 0); }
+static void write_tagged(ta_tinyscript_cbor_writer *writer)
+{
+    ta_tinyscript_cbor_write_tag(writer, 2);
+    ta_tinyscript_cbor_write_bytes(writer, (ta_bytes){(const uint8_t *)"\x01", 1});
+}
+
+/* The writer nests as deep as the reader reads, and no deeper: 64 containers and tags, an empty one
+ * counted, write and read back; a 65th is INVALID on both sides. */
+static int cbor_nesting(regions memory)
+{
+    (void)memory;
+    uint8_t room[128];
+    ta_tinyscript_buffer output = {room, sizeof room, 0};
+    bool deepest = nested(&output, 64, write_one) == TA_TINYSCRIPT_OK && output.length == 65 &&
+        read_all((ta_bytes){room, output.length}) == TA_TINYSCRIPT_DONE;
+    bool empty_deepest = nested(&output, 63, write_empty) == TA_TINYSCRIPT_OK && output.length == 64 &&
+        read_all((ta_bytes){room, output.length}) == TA_TINYSCRIPT_DONE;
+    bool tag_deepest = nested(&output, 63, write_tagged) == TA_TINYSCRIPT_OK &&
+        read_all((ta_bytes){room, output.length}) == TA_TINYSCRIPT_DONE;
+    int refused = 0;
+    void (*const past[])(ta_tinyscript_cbor_writer *) = {write_empty, write_empty_map, write_tagged};
+    for (size_t i = 0; i < sizeof past / sizeof past[0]; ++i) refused += nested(&output, 64, past[i]) == TA_TINYSCRIPT_INVALID;
+    refused += nested(&output, 65, write_one) == TA_TINYSCRIPT_INVALID;
+    /* What the writer refuses, the reader refuses: 64 arrays of one around an empty one. */
+    for (size_t i = 0; i < 64; ++i) room[i] = 0x81;
+    room[64] = 0x80;
+    bool unread = read_all((ta_bytes){room, 65}) == TA_TINYSCRIPT_INVALID;
+    return check(deepest && empty_deepest && tag_deepest && refused == 4 && unread,
+                 "the writer nests to the reader's limit, an empty container counted, and no further");
+}
+
+static void write_nothing(ta_tinyscript_cbor_writer *writer) { (void)writer; }
+
+/* A tag of 64 bits reads back; an item left unfinished is INVALID also when output is short; and a
+ * NULL argument or a span with no data is INVALID, not a crash. */
+static int cbor_edges(regions memory)
+{
+    (void)memory;
+    uint8_t room[32];
+    ta_tinyscript_buffer output = {room, sizeof room, 0};
+    ta_tinyscript_cbor_writer writer;
+    ta_tinyscript_cbor_writer_init(&writer, &output);
+    ta_tinyscript_cbor_write_tag(&writer, UINT64_C(0x100000001));
+    ta_tinyscript_cbor_write_unsigned(&writer, 7);
+    ta_tinyscript_cbor_item items[2];
+    ta_tinyscript_cbor_document document = {.message = {room, output.length}, .items = items, .capacity = 2};
+    bool tagged = written_is(&writer, "DB000000010000000107") && ta_tinyscript_cbor_decode(&document) == TA_TINYSCRIPT_OK &&
+        document.count == 2 && items[0].kind == TA_TINYSCRIPT_CBOR_TAG && items[0].value == UINT64_C(0x100000001) &&
+        items[1].value == 7;
+    /* Short and unfinished: an array of two given one; no item at all. */
+    ta_tinyscript_buffer short_output = {room, 1, 0};
+    ta_tinyscript_cbor_writer_init(&writer, &short_output);
+    ta_tinyscript_cbor_write_array(&writer, 2);
+    ta_tinyscript_cbor_write_text(&writer, ta_text("checkout"));
+    bool unfinished = ta_tinyscript_cbor_writer_end(&writer) == TA_TINYSCRIPT_INVALID &&
+        nested(&(ta_tinyscript_buffer){room, 0, 0}, 0, write_nothing) == TA_TINYSCRIPT_INVALID &&
+        nested(&(ta_tinyscript_buffer){room, 1, 0}, 1, write_one) == TA_TINYSCRIPT_LIMIT;
+    ta_bytes unbacked = {NULL, 3};
+    ta_tinyscript_cbor_reader reader;
+    ta_tinyscript_cbor_item item;
+    ta_tinyscript_cbor_reader_init(NULL, ta_text("01"));
+    ta_tinyscript_cbor_reader_init(&reader, unbacked);
+    int refused = ta_tinyscript_cbor_read(&reader, &item) == TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_cbor_reader_init(&reader, hex_bytes("01", room));
+    refused += ta_tinyscript_cbor_read(NULL, &item) == TA_TINYSCRIPT_INVALID;
+    refused += ta_tinyscript_cbor_read(&reader, NULL) == TA_TINYSCRIPT_INVALID;
+    refused += ta_tinyscript_cbor_decode(NULL) == TA_TINYSCRIPT_INVALID;
+    document = (ta_tinyscript_cbor_document){.message = unbacked, .items = items, .capacity = 2, .count = 7};
+    refused += ta_tinyscript_cbor_decode(&document) == TA_TINYSCRIPT_INVALID && document.count == 0;
+    refused += ta_tinyscript_cbor_next(NULL, 0) == UINT32_MAX;
+    refused += ta_tinyscript_cbor_member(NULL, 0, ta_text("order")) == UINT32_MAX;
+    ta_tinyscript_cbor_writer_init(NULL, &output);
+    ta_tinyscript_cbor_write_array(NULL, 1);
+    ta_tinyscript_cbor_write_text(NULL, ta_text("\xc3("));
+    ta_tinyscript_cbor_write_simple(NULL, 19);
+    ta_tinyscript_cbor_write_number(NULL, 1.5);
+    ta_tinyscript_cbor_write_frame(NULL, NULL);
+    refused += ta_tinyscript_cbor_writer_end(NULL) == TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_cbor_writer_init(&writer, &output);
+    ta_tinyscript_cbor_write_text(&writer, unbacked);
+    refused += ta_tinyscript_cbor_writer_end(&writer) == TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_cbor_frame frame;
+    refused += ta_tinyscript_cbor_read_frame(unbacked, &frame) == TA_TINYSCRIPT_INVALID;
+    return check(tagged && unfinished && refused == 10, "a 64-bit tag reads back; unfinished items and NULL arguments are INVALID");
+}
+
 /* A session's request read with the frame reader, its arguments decoded, and the reply written with
  * the frame writer: the session takes it and finishes with the value. A notification's head has no
  * id. */

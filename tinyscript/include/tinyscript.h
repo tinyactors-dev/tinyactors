@@ -611,7 +611,7 @@ typedef struct {
     uint32_t count;
 } ta_tinyscript_cbor_document;
 /* OK; LIMIT: count is the items it needs, so one retry with that capacity reads it; INVALID as
- * ta_tinyscript_cbor_read. */
+ * ta_tinyscript_cbor_read, with count 0. */
 ta_tinyscript_status ta_tinyscript_cbor_decode(ta_tinyscript_cbor_document *document);
 /* The index past the item at `at` and the items inside it; UINT32_MAX when `at` is past the items. */
 uint32_t ta_tinyscript_cbor_next(const ta_tinyscript_cbor_document *document, uint32_t at);
@@ -642,8 +642,9 @@ void ta_tinyscript_cbor_write_number(ta_tinyscript_cbor_writer *writer, double n
 void ta_tinyscript_cbor_write_simple(ta_tinyscript_cbor_writer *writer, uint32_t simple); /* ta_tinyscript_cbor_simple. */
 void ta_tinyscript_cbor_write_tag(ta_tinyscript_cbor_writer *writer, uint64_t tag);
 /* OK when output holds one whole item; LIMIT: output->length is the capacity it needs (write it
- * again into one that large); INVALID: text that is not UTF-8, a simple value outside the enum, more
- * items than a container declared or than one, fewer, or nesting past the limit. */
+ * again into one that large); INVALID, before LIMIT: text that is not UTF-8, a simple value outside
+ * the enum, more items than a container declared or than one, fewer, or more than
+ * TA_TINYSCRIPT_CBOR_DEPTH nested containers and tags (an empty one counts), as the reader's limit. */
 ta_tinyscript_status ta_tinyscript_cbor_writer_end(const ta_tinyscript_cbor_writer *writer);
 
 /* Host protocol version 2's frames: [0, id, method, arguments] a request, [1, id, method, arguments]

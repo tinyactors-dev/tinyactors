@@ -11,9 +11,11 @@ static ta_tinyscript_status ta_cbor_refuse(ta_tinyscript_cbor_reader *reader)
 
 void ta_tinyscript_cbor_reader_init(ta_tinyscript_cbor_reader *reader, ta_bytes message)
 {
+    if (!reader) return;
     /* The message is a container of one item, the root, below every real one. */
     *reader = (ta_tinyscript_cbor_reader){.message = message, .depth = 1, .status = TA_TINYSCRIPT_OK};
     reader->remaining[0] = 1;
+    if (message.length && !message.data) reader->status = TA_TINYSCRIPT_INVALID;
 }
 
 /* The binary64 bits of a binary16 (IEEE 754): sign, five exponent bits, ten fraction bits. */
@@ -64,6 +66,8 @@ static bool ta_cbor_major7(ta_bytes *input, ta_tinyscript_cbor_item *item)
 
 ta_tinyscript_status ta_tinyscript_cbor_read(ta_tinyscript_cbor_reader *reader, ta_tinyscript_cbor_item *item)
 {
+    if (!reader) return TA_TINYSCRIPT_INVALID;
+    if (!item) return ta_cbor_refuse(reader);
     if (reader->status != TA_TINYSCRIPT_OK) return (ta_tinyscript_status)reader->status;
     while (reader->depth && !reader->remaining[reader->depth - 1]) --reader->depth;
     if (!reader->depth) return reader->at == reader->message.length ? TA_TINYSCRIPT_DONE : ta_cbor_refuse(reader);
@@ -93,7 +97,8 @@ ta_tinyscript_status ta_tinyscript_cbor_read(ta_tinyscript_cbor_reader *reader, 
         case TA_CBOR_ARRAY: case TA_CBOR_MAP: case TA_CBOR_TAG: {
             /* Every item takes a byte at least: a count past the input is refused here. */
             uint64_t items = major == TA_CBOR_MAP ? argument * 2 : major == TA_CBOR_TAG ? 1 : argument;
-            if (argument > UINT32_MAX || items > input.length || reader->depth > TA_TINYSCRIPT_CBOR_DEPTH)
+            /* A count is 32 bits; a tag is any of 64. */
+            if ((major != TA_CBOR_TAG && argument > UINT32_MAX) || items > input.length || reader->depth > TA_TINYSCRIPT_CBOR_DEPTH)
                 return ta_cbor_refuse(reader);
             item->kind = major == TA_CBOR_ARRAY ? TA_TINYSCRIPT_CBOR_ARRAY : major == TA_CBOR_MAP ? TA_TINYSCRIPT_CBOR_MAP : TA_TINYSCRIPT_CBOR_TAG;
             if (major == TA_CBOR_TAG) item->value = argument;
@@ -109,13 +114,16 @@ ta_tinyscript_status ta_tinyscript_cbor_read(ta_tinyscript_cbor_reader *reader, 
 
 ta_tinyscript_status ta_tinyscript_cbor_decode(ta_tinyscript_cbor_document *document)
 {
-    if (!document || (document->capacity && !document->items)) return TA_TINYSCRIPT_INVALID;
+    if (!document) return TA_TINYSCRIPT_INVALID;
+    document->count = 0;
+    if (document->capacity && !document->items) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_cbor_reader reader;
     ta_tinyscript_cbor_reader_init(&reader, document->message);
     uint32_t count = 0;
     ta_tinyscript_cbor_item item;
     ta_tinyscript_status status;
     while ((status = ta_tinyscript_cbor_read(&reader, &item)) == TA_TINYSCRIPT_OK) {
+        if (count == UINT32_MAX) return TA_TINYSCRIPT_INVALID;
         if (count < document->capacity) document->items[count] = item;
         ++count;
     }
@@ -126,6 +134,7 @@ ta_tinyscript_status ta_tinyscript_cbor_decode(ta_tinyscript_cbor_document *docu
 
 uint32_t ta_tinyscript_cbor_next(const ta_tinyscript_cbor_document *document, uint32_t at)
 {
+    if (!document || !document->items) return UINT32_MAX;
     uint64_t pending = 1;
     while (pending) {
         if (at >= document->count || at >= document->capacity) return UINT32_MAX;
@@ -139,6 +148,7 @@ uint32_t ta_tinyscript_cbor_next(const ta_tinyscript_cbor_document *document, ui
 
 uint32_t ta_tinyscript_cbor_member(const ta_tinyscript_cbor_document *document, uint32_t map, ta_bytes key)
 {
+    if (!document || !document->items || (key.length && !key.data)) return UINT32_MAX;
     if (map >= document->count || map >= document->capacity || document->items[map].kind != TA_TINYSCRIPT_CBOR_MAP) return UINT32_MAX;
     uint32_t at = map + 1;
     for (uint32_t pair = 0; pair < document->items[map].count && at != UINT32_MAX; ++pair) {
@@ -153,6 +163,7 @@ uint32_t ta_tinyscript_cbor_member(const ta_tinyscript_cbor_document *document, 
 
 void ta_tinyscript_cbor_writer_init(ta_tinyscript_cbor_writer *writer, ta_buffer *output)
 {
+    if (!writer) return;
     *writer = (ta_tinyscript_cbor_writer){.output = output, .status = TA_TINYSCRIPT_OK};
     if (!output || (output->capacity && !output->data)) writer->status = TA_TINYSCRIPT_INVALID;
     else output->length = 0;
@@ -167,10 +178,15 @@ static void ta_cbor_put(ta_tinyscript_cbor_writer *writer, ta_bytes bytes)
     output->length += bytes.length;
 }
 
+static void ta_cbor_invalid(ta_tinyscript_cbor_writer *writer)
+{
+    if (writer) writer->status = TA_TINYSCRIPT_INVALID;
+}
+
 /* An item's place: the next of its container's, or the one item; false (INVALID) past either. */
 static bool ta_cbor_place(ta_tinyscript_cbor_writer *writer)
 {
-    if (writer->status == TA_TINYSCRIPT_INVALID) return false;
+    if (!writer || !writer->output || writer->status == TA_TINYSCRIPT_INVALID) return false;
     while (writer->depth && !writer->remaining[writer->depth - 1]) --writer->depth;
     if (writer->depth) --writer->remaining[writer->depth - 1];
     else if (writer->items++) writer->status = TA_TINYSCRIPT_INVALID;
@@ -188,8 +204,9 @@ static void ta_cbor_put_head(ta_tinyscript_cbor_writer *writer, uint8_t major, u
 
 static void ta_cbor_open(ta_tinyscript_cbor_writer *writer, uint8_t major, uint64_t items)
 {
+    /* The limit counts the containers around an item, an empty one's too, as the reader does. */
     if (!ta_cbor_place(writer)) return;
-    if (items && writer->depth > TA_TINYSCRIPT_CBOR_DEPTH) {
+    if (writer->depth >= TA_TINYSCRIPT_CBOR_DEPTH) {
         writer->status = TA_TINYSCRIPT_INVALID;
         return;
     }
@@ -210,7 +227,7 @@ void ta_tinyscript_cbor_write_map(ta_tinyscript_cbor_writer *writer, uint32_t pa
 void ta_tinyscript_cbor_write_tag(ta_tinyscript_cbor_writer *writer, uint64_t tag)
 {
     if (!ta_cbor_place(writer)) return;
-    if (writer->depth > TA_TINYSCRIPT_CBOR_DEPTH) {
+    if (writer->depth >= TA_TINYSCRIPT_CBOR_DEPTH) {
         writer->status = TA_TINYSCRIPT_INVALID;
         return;
     }
@@ -220,7 +237,7 @@ void ta_tinyscript_cbor_write_tag(ta_tinyscript_cbor_writer *writer, uint64_t ta
 
 static void ta_cbor_put_span(ta_tinyscript_cbor_writer *writer, uint8_t major, ta_bytes bytes)
 {
-    if (bytes.length && !bytes.data) writer->status = TA_TINYSCRIPT_INVALID;
+    if (bytes.length && !bytes.data) ta_cbor_invalid(writer);
     if (!ta_cbor_place(writer)) return;
     ta_cbor_put_head(writer, major, bytes.length);
     ta_cbor_put(writer, bytes);
@@ -228,7 +245,7 @@ static void ta_cbor_put_span(ta_tinyscript_cbor_writer *writer, uint8_t major, t
 
 void ta_tinyscript_cbor_write_text(ta_tinyscript_cbor_writer *writer, ta_bytes text)
 {
-    if (text.length && text.data && !ta_valid_utf8(text)) writer->status = TA_TINYSCRIPT_INVALID;
+    if (text.length && text.data && !ta_valid_utf8(text)) ta_cbor_invalid(writer);
     ta_cbor_put_span(writer, TA_CBOR_TEXT, text);
 }
 
@@ -265,7 +282,7 @@ void ta_tinyscript_cbor_write_number(ta_tinyscript_cbor_writer *writer, double n
 
 void ta_tinyscript_cbor_write_simple(ta_tinyscript_cbor_writer *writer, uint32_t simple)
 {
-    if (simple < TA_TINYSCRIPT_CBOR_FALSE || simple > TA_TINYSCRIPT_CBOR_UNDEFINED) writer->status = TA_TINYSCRIPT_INVALID;
+    if (simple < TA_TINYSCRIPT_CBOR_FALSE || simple > TA_TINYSCRIPT_CBOR_UNDEFINED) ta_cbor_invalid(writer);
     if (!ta_cbor_place(writer)) return;
     uint8_t byte = (uint8_t)(0xe0 | simple);
     ta_cbor_put(writer, (ta_bytes){&byte, 1});
@@ -273,10 +290,12 @@ void ta_tinyscript_cbor_write_simple(ta_tinyscript_cbor_writer *writer, uint32_t
 
 ta_tinyscript_status ta_tinyscript_cbor_writer_end(const ta_tinyscript_cbor_writer *writer)
 {
-    if (writer->status != TA_TINYSCRIPT_OK) return (ta_tinyscript_status)writer->status;
+    /* An item left unfinished is INVALID, also when output was short. */
+    if (!writer || !writer->output || writer->status == TA_TINYSCRIPT_INVALID) return TA_TINYSCRIPT_INVALID;
     uint32_t depth = writer->depth;
     while (depth && !writer->remaining[depth - 1]) --depth;
-    return depth || writer->items != 1 ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_OK;
+    if (depth || writer->items != 1) return TA_TINYSCRIPT_INVALID;
+    return (ta_tinyscript_status)writer->status;
 }
 
 ta_tinyscript_status ta_tinyscript_cbor_read_frame(ta_bytes message, ta_tinyscript_cbor_frame *frame)
@@ -284,15 +303,15 @@ ta_tinyscript_status ta_tinyscript_cbor_read_frame(ta_bytes message, ta_tinyscri
     ta_wire_frame wire;
     if (!frame) return TA_TINYSCRIPT_INVALID;
     *frame = (ta_tinyscript_cbor_frame){0};
-    if (!ta_wire_read_frame(message, &wire) || !ta_valid_utf8(wire.method)) return TA_TINYSCRIPT_INVALID;
+    if ((message.length && !message.data) || !ta_wire_read_frame(message, &wire) || !ta_valid_utf8(wire.method)) return TA_TINYSCRIPT_INVALID;
     *frame = (ta_tinyscript_cbor_frame){wire.kind, wire.id, wire.method, wire.arguments, wire.value};
     return TA_TINYSCRIPT_OK;
 }
 
 void ta_tinyscript_cbor_write_frame(ta_tinyscript_cbor_writer *writer, const ta_tinyscript_cbor_frame *frame)
 {
-    if (!frame || frame->kind >= TA_WIRE_KINDS) {
-        writer->status = TA_TINYSCRIPT_INVALID;
+    if (!frame || frame->kind >= TA_WIRE_KINDS || (frame->method.length && !frame->method.data)) {
+        ta_cbor_invalid(writer);
         return;
     }
     const ta_wire_frame_rule *rule = &ta_wire_frame_rules[frame->kind];
@@ -301,10 +320,10 @@ void ta_tinyscript_cbor_write_frame(ta_tinyscript_cbor_writer *writer, const ta_
     /* The fields between the kind and the last, which the caller writes. */
     for (uint32_t index = 1; index + 1 < rule->arity; ++index) {
         if (rule->fields[index].cbor == TA_WIRE_CBOR_UNSIGNED) {
-            if (frame->id < rule->fields[index].least) writer->status = TA_TINYSCRIPT_INVALID;
+            if (frame->id < rule->fields[index].least) ta_cbor_invalid(writer);
             ta_tinyscript_cbor_write_unsigned(writer, frame->id);
         } else {
-            if (frame->method.length < rule->fields[index].least) writer->status = TA_TINYSCRIPT_INVALID;
+            if (frame->method.length < rule->fields[index].least) ta_cbor_invalid(writer);
             ta_tinyscript_cbor_write_text(writer, frame->method);
         }
     }

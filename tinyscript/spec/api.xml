@@ -407,7 +407,7 @@
       <param name="value" type="uint64_t"/>
     </operation>
     <operation name="ta_tinyscript_cbor_writer_end" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>OK when the buffer holds one whole item; LIMIT when it was short, its length the capacity to write it again into; INVALID for text that is not UTF-8, a simple value outside the enum, more or fewer items than declared, or nesting past the limit.</summary>
+      <summary>OK when the buffer holds one whole item; LIMIT when it was short, its length the capacity to write it again into; INVALID, before LIMIT, for text that is not UTF-8, a simple value outside the enum, more or fewer items than declared, or more than TA_TINYSCRIPT_CBOR_DEPTH nested containers and tags, an empty one counted.</summary>
       <param name="writer" type="const ta_tinyscript_cbor_writer *"/>
     </operation>
     <operation name="ta_tinyscript_cbor_writer_init" returns="void" tier="c-low-level">

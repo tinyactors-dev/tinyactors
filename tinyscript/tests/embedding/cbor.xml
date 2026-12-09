@@ -5,4 +5,6 @@
   <test function="cbor_reads"/>
   <test function="cbor_refusals"/>
   <test function="cbor_frames"/>
+  <test function="cbor_nesting"/>
+  <test function="cbor_edges"/>
 </group>
