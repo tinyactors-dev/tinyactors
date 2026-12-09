@@ -186,6 +186,33 @@ static void test_hibernation(void) {
     fixture_close(&f, "the order chart leaves nothing allocated");
 }
 
+/* An event whose transition does not read _event is _event all the same: the blob holds it, and the
+ * next event's code reads its own. */
+static void test_unread_event(void) {
+    static const char chart[] =
+        "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\">"
+        "<datamodel><data id=\"count\" expr=\"0\"/></datamodel>"
+        "<state id=\"open\">"
+        "<transition event=\"add\"><assign location=\"count\" expr=\"count + _event.data.n\"/></transition>"
+        "<transition event=\"bump\"><assign location=\"count\" expr=\"count + 1\"/></transition>"
+        "<transition event=\"show\"><log label=\"e\" expr=\"_event.name + ' ' + _event.data.n + ' ' + count\"/></transition>"
+        "</state></scxml>";
+    fixture f;
+    bool open = fixture_open(&f, chart) && fixture_run(&f);
+    check(open, "the counting chart runs");
+    if (open) {
+        check(fixture_send(&f, "add", 3) && fixture_send(&f, "bump", 7), "events no code reads are taken");
+        uint8_t blob[4096];
+        ta_buffer out = {blob, sizeof blob, 0};
+        check(ta_actor_hibernate(f.system, f.actor, &out) == TA_OK &&
+              holds((ta_string_view){(const char *)blob, (uint32_t)out.length}, "bump"),
+              "the blob holds the unread event as _event");
+        check(ta_actor_wake(f.system, f.actor, (ta_bytes){blob, out.length}) == TA_OK, "the counter wakes");
+        check(fixture_send(&f, "show", 5) && !strcmp(f.log, "show 5 4"), "the next event's code reads its own _event");
+    }
+    fixture_close(&f, "an unread event's payload goes back");
+}
+
 static void test_xml(void) {
     static const char chart[] =
         "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\">"
@@ -339,6 +366,7 @@ static void test_global_changes(void) {
 int main(void) {
     test_config();
     test_hibernation();
+    test_unread_event();
     test_xml();
     test_promise();
     test_refusal();
