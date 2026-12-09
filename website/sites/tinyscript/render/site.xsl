@@ -6,7 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
---><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" version="4.0" exclude-result-prefixes="xs s f r ps p c a" expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -33,6 +33,8 @@
   <xsl:param name="protocol-v2" as="xs:string" required="yes"/>
   <xsl:param name="api" as="xs:string"/>
   <xsl:variable name="api-spec" select="doc($api)/a:api"/>
+  <xsl:param name="session-memory" as="xs:string"/>
+  <xsl:variable name="session-memory-doc" select="doc($session-memory)/sm:session-memory"/>
   <xsl:param name="compatibility" as="xs:string" required="yes"/>
   <xsl:variable name="compat" select="doc($compatibility)/c:compatibility"/>
   <xsl:variable name="proto" select="doc($protocol)/p:host-protocol"/>
@@ -45,7 +47,7 @@
   <!-- The feature areas, in the order the reference lists them, each with
        the name its page has. An area the specification has and this list
        does not stops the build. -->
-  <xsl:variable xmlns:map="http://www.w3.org/2005/xpath-functions/map" name="areas" as="map(xs:string, xs:string)" select="map:merge((       map:entry('language', 'Language'),       map:entry('statements', 'Statements and declarations'),       map:entry('expressions', 'Expressions'),       map:entry('operators', 'Operators'),       map:entry('built-in', 'Built-in objects'),       map:entry('web-platform', 'Web platform APIs'),       map:entry('TypeScript', 'TypeScript')), map{'duplicates': 'reject'})"/>
+  <xsl:variable name="areas" as="map(xs:string, xs:string)" select="map:merge((       map:entry('language', 'Language'),       map:entry('statements', 'Statements and declarations'),       map:entry('expressions', 'Expressions'),       map:entry('operators', 'Operators'),       map:entry('built-in', 'Built-in objects'),       map:entry('web-platform', 'Web platform APIs'),       map:entry('TypeScript', 'TypeScript')), map{'duplicates': 'reject'})"/>
   <xsl:variable name="area-order" as="xs:string*" select="('language', 'statements', 'expressions', 'operators', 'built-in', 'web-platform', 'TypeScript')"/>
   <xsl:variable name="statuses" as="xs:string*" select="('implemented', 'partial', 'planned', 'excluded')"/>
   <xsl:function name="f:area-id" as="xs:string">
@@ -1044,15 +1046,7 @@ node protocol/harness.mjs --side=engine \
       </div>
     </xsl:if>
   </xsl:template>
-  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:exhibit[ancestor::s:page[@id = 'home']]">
-    <div class="zine-stage" data-exhibit="{@kind}" data-title="{@title}">
-      <noscript>
-        <p class="zine-stage__fallback">
-          <xsl:apply-templates select="s:p/node()"/>
-        </p>
-      </noscript>
-    </div>
-  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:exhibit[ancestor::s:page[@id = 'home']]"><div class="zine-stage" data-exhibit="{@kind}" data-title="{@title}"><xsl:if test="@kind = 'home-memory' and exists($session-memory-doc)"><script type="application/json" data-session-memory="true"><xsl:value-of disable-output-escaping="no" select="serialize(map {&#xA;                'commit': string($session-memory-doc/@commit),&#xA;                'measuredOn': string($session-memory-doc/@measured-on),&#xA;                'about': normalize-space($session-memory-doc/sm:about),&#xA;                'workload': normalize-space($session-memory-doc/sm:workload),&#xA;                'engines': map:merge(&#xA;                  for $e in $session-memory-doc/sm:engines/sm:engine&#xA;                  return map:entry(string($e/@id), map {&#xA;                    'id': string($e/@id),&#xA;                    'name': string($e/@name),&#xA;                    'version': string($e/@version),&#xA;                    'measured': $e/@measured = 'true',&#xA;                    'canOffload': $e/@can-offload = 'true',&#xA;                    'offloadNote': string($e/@offload-note),&#xA;                    'note': normalize-space($e/sm:note),&#xA;                    'baseKiB': xs:double($e/sm:model/@base-kib),&#xA;                    'idleKiB': xs:double($e/sm:model/@idle-kib),&#xA;                    'heapMultiplier': xs:double($e/sm:model/@heap-multiplier),&#xA;                    'offloadFixedKiB': xs:double($e/sm:model/@offload-fixed-kib),&#xA;                    'offloadRawMultiplier': xs:double($e/sm:model/@offload-raw-multiplier),&#xA;                    'offloadGzFixedKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),&#xA;                    'offloadGzMultiplier': xs:double($e/sm:model/@offload-gz-multiplier),&#xA;                    'runs': map:merge(&#xA;                      for $r in $e/sm:run&#xA;                      return map:entry(string($r/@scenario), map {&#xA;                        'sessions': xs:integer($r/@sessions),&#xA;                        'records': xs:integer($r/@records),&#xA;                        'logicalBytes': xs:integer($r/@logical-bytes),&#xA;                        'baseBytes': xs:integer($r/@base-bytes),&#xA;                        'liveBytes': xs:integer($r/@live-bytes),&#xA;                        'offloadRawBytes': xs:integer($r/@offload-raw-bytes),&#xA;                        'offloadGzBytes': xs:integer($r/@offload-gz-bytes)&#xA;                      })&#xA;                    )&#xA;                  })&#xA;                )&#xA;              }, map { 'method': 'json' })"/></script></xsl:if><noscript><p class="zine-stage__fallback"><xsl:apply-templates select="s:p/node()"/></p></noscript></div></xsl:template>
   <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[parent::s:page[@id = 'home']]" exclude-result-prefixes="b">
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="t262-all" select="$t262-data/b:row[@id = 'all'][1]"/>

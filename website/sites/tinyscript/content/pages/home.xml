@@ -12,16 +12,16 @@
     </actions>
   </hero>
   <section id="fuel" answers="embedder.bounds">
-    <heading>~1 KB sessions, 0 B offloaded</heading>
-    <p>Keep 100,000 idle sessions in one process, or offload only your session's data between calls for 0 B in RAM and zero engine overhead.</p>
-    <code language="c">ta_tinyscript_read_globals(
-  s, &amp;buf, NULL);
-ta_tinyscript_session_close(s);</code>
+    <heading>~0.5 KB idle sessions, 0 B offloaded</heading>
+    <p>Keep tens of thousands of idle sessions in one process, or offload each session's live state between calls for 0 B session RAM.</p>
+    <code language="c">ta_tinyscript_session_offload(
+  session, NULL, &amp;output);
+ta_tinyscript_session_close(session);</code>
     <actions>
       <action to="architecture">Memory model</action>
     </actions>
     <exhibit kind="home-memory" title="Memory density and offloading from RAM">
-      <p>Compare tinyscript's ~1 KB idle sessions and data-only offload against quickjs-wasi's 1.31 MiB VM snapshots, djs, V8 isolates, and QuickJS-ng.</p>
+      <p>Compare measured per-session RAM and offload scaling from 10- and 100-session mutating order benchmarks (~5 MB live data) on tinyscript, quickjs-wasi, djs, and QuickJS-ng.</p>
     </exhibit>
   </section>
   <section id="concurrency" answers="agent-builder.no-freeze embedder.instructions">

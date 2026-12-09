@@ -662,23 +662,69 @@ function runVisibleLoop(el, drawFn) {
 
 // ---------------------------------------------------------------------------
 // Exhibit 01: Memory Density & Offload from RAM
-// Dual sliders (IDLE SESSIONS + PROGRAM DATA) + strictly bandwidth-proportional
-// drain & restore timing: both sides transfer at the exact same MB/s or GB/s.
+// Backed directly by measured 10- and 100-session runs in examples/session-memory/results.xml.
+// Both sides multiply per-session application data by session count honestly:
+//   RAM(N, D)     = base + N * (idlePerSession + D * heapMultiplier)
+//   Offload(N, D) = N * (offloadFixed + D * offloadMultiplier)
 // ---------------------------------------------------------------------------
 function mountMemoryExhibit(el) {
-  const counts = [100, 1000, 10000, 50000, 100000];
-  const dataStopsKiB = [100, 1024, 5120]; // 100 KB, 1 MB, 5 MB
-  const dataLabels = ['100 KB', '1 MB', '5 MB'];
+  const dataNode = el.querySelector('[data-session-memory]');
+  const dataset = dataNode ? JSON.parse(dataNode.textContent) : null;
+
+  const fallbackModels = {
+    tinyscript: {
+      id: 'tinyscript', name: 'tinyscript', measured: true, canOffload: true,
+      baseKiB: 563.69, idleKiB: 0.45, heapMultiplier: 8.24,
+      offloadFixedKiB: 0.45, offloadRawMultiplier: 2.49,
+      offloadGzFixedKiB: 0.19, offloadGzMultiplier: 0.47,
+      offloadNote: 'session-only offload',
+      runs: {},
+    },
+    'quickjs-wasi': {
+      id: 'quickjs-wasi', name: 'quickjs-wasi', measured: true, canOffload: true,
+      baseKiB: 0, idleKiB: 1344, heapMultiplier: 3.80,
+      offloadFixedKiB: 1344, offloadRawMultiplier: 3.80,
+      offloadGzFixedKiB: 112.06, offloadGzMultiplier: 0.68,
+      offloadNote: 'build-tied linear-memory VM snapshots',
+      runs: {},
+    },
+    djs: {
+      id: 'djs', name: 'djs', measured: true, canOffload: true,
+      baseKiB: 0, idleKiB: 576, heapMultiplier: 4.29,
+      offloadFixedKiB: 3.77, offloadRawMultiplier: 0.74,
+      offloadGzFixedKiB: 1.88, offloadGzMultiplier: 0.09,
+      offloadNote: 'portable run snapshots',
+      runs: {},
+    },
+    'quickjs-ng': {
+      id: 'quickjs-ng', name: 'QuickJS-ng', measured: true, canOffload: false,
+      baseKiB: 0, idleKiB: 181.82, heapMultiplier: 3.71,
+      offloadFixedKiB: 0, offloadRawMultiplier: 0,
+      offloadGzFixedKiB: 0, offloadGzMultiplier: 0,
+      offloadNote: 'no portable live session offload',
+      runs: {},
+    },
+    isolates: {
+      id: 'isolates', name: 'V8 isolates', measured: false, canOffload: false,
+      baseKiB: 0, idleKiB: 3072, heapMultiplier: 3.80,
+      offloadFixedKiB: 0, offloadRawMultiplier: 0,
+      offloadGzFixedKiB: 0, offloadGzMultiplier: 0,
+      offloadNote: 'no portable live session offload',
+      runs: {},
+    },
+  };
+
+  const getModel = (id) => (dataset && dataset.engines && dataset.engines[id]) || fallbackModels[id];
+  const counts = [10, 100, 1000, 10000, 50000];
+  const dataStopsKiB = [0, 5, 50, 500, 5120]; // 0 KB (idle), 5 KB, 50 KB, 500 KB, 5 MB per session
+  const dataLabels = ['0 KB', '5 KB', '50 KB', '500 KB', '5 MB'];
 
   const state = {
-    idx: 2, // 10,000 sessions default
-    dataIdx: 1, // 1 MB program data default
+    idx: 2, // 1,000 sessions default
+    dataIdx: 2, // 50 KB per session default (50 MB total app data)
     offloaded: false,
-    // Strictly linear progress [0..1] where 0 = in RAM, 1 = offloaded to storage
     tsProg: 0,
     compProg: 0,
-    transferElapsed: 0,
-    transferActive: false,
     flashTS: 0,
   };
 
@@ -686,31 +732,32 @@ function mountMemoryExhibit(el) {
     <div class="zine-stage__bar zine-stage__bar--mem">
       <div class="zine-stage__sliders">
         <label class="zine-stage__slider-wrap">
-          <span class="zine-stage__label">Idle sessions</span>
-          <input class="zine-stage__slider" data-mem-sessions type="range" min="0" max="4" step="1" value="2" aria-label="Idle sessions count">
-          <strong class="zine-stage__count" data-mem-count>10,000</strong>
+          <span class="zine-stage__label">Sessions</span>
+          <input class="zine-stage__slider" data-mem-sessions type="range" min="0" max="4" step="1" value="2" aria-label="Concurrent sessions count">
+          <strong class="zine-stage__count" data-mem-count>1,000</strong>
         </label>
         <label class="zine-stage__slider-wrap">
-          <span class="zine-stage__label">Program data</span>
-          <input class="zine-stage__slider" data-mem-data type="range" min="0" max="2" step="1" value="1" aria-label="Program data size">
-          <strong class="zine-stage__count zine-stage__count--sm" data-mem-data-label>1 MB</strong>
+          <span class="zine-stage__label">Data / sess</span>
+          <input class="zine-stage__slider" data-mem-data type="range" min="0" max="4" step="1" value="2" aria-label="Mutable application data per session">
+          <strong class="zine-stage__count zine-stage__count--sm" data-mem-data-label>50 KB</strong>
         </label>
       </div>
       <button type="button" class="zine-stage__btn" data-mem-offload aria-pressed="false">Offload from RAM</button>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="RAM and bandwidth-proportional offload comparison between tinyscript and selected competitor"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="Measured per-session RAM and offload comparison between tinyscript and selected competitor"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
         <span class="zine-stage__m-name">tinyscript</span>
-        <strong class="zine-stage__m-val" data-mem-ts>11.8 MB RAM</strong>
+        <strong class="zine-stage__m-val" data-mem-ts>403 MB RAM</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-mem-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-mem-comp>12.8 GB RAM</strong>
+        <strong class="zine-stage__m-val" data-mem-comp>1.46 GB RAM</strong>
       </div>
     </div>
+    <div class="zine-stage__evidence" data-mem-evidence></div>
   `;
 
   const sessionSlider = el.querySelector('[data-mem-sessions]');
@@ -721,18 +768,53 @@ function mountMemoryExhibit(el) {
   const tsValEl = el.querySelector('[data-mem-ts]');
   const compNameEl = el.querySelector('[data-mem-comp-name]');
   const compValEl = el.querySelector('[data-mem-comp]');
+  const evidenceEl = el.querySelector('[data-mem-evidence]');
   const canvas = el.querySelector('canvas');
 
-  // Choose one crisp shared memory/serialization bandwidth so the larger transfer takes ~4.0 s
   const computeTiming = () => {
     const n = counts[state.idx];
-    const dataKiB = dataStopsKiB[state.dataIdx];
-    const comp = STORE.current();
-    const tsBytesKiB = dataKiB;
-    const compBytesKiB = comp.canOffload ? (n * comp.offloadRawKiB + dataKiB) : 0;
-    const maxKiB = Math.max(tsBytesKiB, compBytesKiB);
-    // Clean stepped bandwidths in KiB/s (targeting ~3.5-4.5s for the dominant transfer)
-    const targetKiBps = maxKiB / 4.0;
+    const dataPerSessKiB = dataStopsKiB[state.dataIdx];
+    const totalDataKiB = n * dataPerSessKiB;
+    const compUI = STORE.current();
+    const ts = getModel('tinyscript');
+    const comp = getModel(compUI.id);
+
+    // Check if slider lands on an exact measured scenario from data/session-memory.xml
+    let exactScenario = null;
+    if (n === 100 && dataPerSessKiB === 0) exactScenario = 'idle-100';
+    else if (n === 100 && dataPerSessKiB === 50) exactScenario = '5mb-100';
+    else if (n === 10 && dataPerSessKiB === 500) exactScenario = '5mb-10';
+
+    const tsExact = exactScenario && ts.runs && ts.runs[exactScenario];
+    const compExact = exactScenario && comp.runs && comp.runs[exactScenario];
+
+    const tsFullKiB = tsExact
+      ? (tsExact.baseBytes + tsExact.liveBytes) / 1024
+      : ts.baseKiB + n * (ts.idleKiB + dataPerSessKiB * ts.heapMultiplier);
+    const compFullKiB = compExact
+      ? (compExact.baseBytes + compExact.liveBytes) / 1024
+      : comp.baseKiB + n * (comp.idleKiB + dataPerSessKiB * comp.heapMultiplier);
+
+    const tsBytesKiB = tsExact
+      ? tsExact.offloadRawBytes / 1024
+      : n * (ts.offloadFixedKiB + dataPerSessKiB * ts.offloadRawMultiplier);
+    const tsGzKiB = tsExact
+      ? tsExact.offloadGzBytes / 1024
+      : n * (ts.offloadGzFixedKiB + dataPerSessKiB * ts.offloadGzMultiplier);
+
+    const compBytesKiB = comp.canOffload
+      ? (compExact
+        ? compExact.offloadRawBytes / 1024
+        : n * (comp.offloadFixedKiB + dataPerSessKiB * comp.offloadRawMultiplier))
+      : 0;
+    const compGzKiB = comp.canOffload
+      ? (compExact
+        ? compExact.offloadGzBytes / 1024
+        : n * (comp.offloadGzFixedKiB + dataPerSessKiB * comp.offloadGzMultiplier))
+      : 0;
+
+    const maxKiB = Math.max(tsBytesKiB, compBytesKiB, 64);
+    const targetKiBps = maxKiB / 3.8;
     const stepsMBps = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1024, 2048, 3072, 4096, 8192, 16384, 32768];
     const targetMBps = targetKiBps / 1024;
     let chosenMBps = stepsMBps[stepsMBps.length - 1];
@@ -749,7 +831,9 @@ function mountMemoryExhibit(el) {
     const tsSec = tsBytesKiB / bwKiBps;
     const compSec = comp.canOffload ? (compBytesKiB / bwKiBps) : 0;
     return {
-      n, dataKiB, comp, tsBytesKiB, compBytesKiB, bwKiBps, bwLabel, tsSec, compSec,
+      n, dataPerSessKiB, totalDataKiB, ts, comp, compUI, exactScenario,
+      tsFullKiB, compFullKiB, tsBytesKiB, tsGzKiB, compBytesKiB, compGzKiB,
+      bwKiBps, bwLabel, tsSec, compSec,
     };
   };
 
@@ -760,21 +844,33 @@ function mountMemoryExhibit(el) {
     return `${sec.toFixed(2)} s`;
   };
 
+  const fmtKiBShort = (kib) => {
+    if (kib < 1) return `${Math.round(kib * 1024)} B`;
+    return fmtBytes(kib);
+  };
+
   const syncMetrics = () => {
     const {
-      n, dataKiB, comp, tsBytesKiB, compBytesKiB, tsSec, compSec,
+      n, dataPerSessKiB, totalDataKiB, ts, comp, exactScenario,
+      tsFullKiB, compFullKiB, tsBytesKiB, tsGzKiB, compBytesKiB, compGzKiB,
+      tsSec, compSec,
     } = computeTiming();
-    const tsLiveKiB = 37 + n * 1.1 + dataKiB;
-    const compLiveKiB = n * comp.kibPerSession + dataKiB;
-    const compGzKiB = n * comp.offloadGzKiB + dataKiB * 0.4;
-    const oom = (!state.offloaded || !comp.canOffload) && compLiveKiB > 16 * 1024 * 1024;
+    const ramCeilingKiB = 16 * 1024 * 1024;
+    const tsOom = !state.offloaded && tsFullKiB > ramCeilingKiB;
+    const compOom = (!state.offloaded || !comp.canOffload) && compFullKiB > ramCeilingKiB;
 
     countEl.textContent = n.toLocaleString('en-US');
     dataLabelEl.textContent = dataLabels[state.dataIdx];
     compNameEl.textContent = comp.name;
 
     if (state.offloaded) {
-      tsValEl.textContent = `0 B RAM · ${fmtBytes(tsBytesKiB)} saved (${fmtDuration(tsSec)})`;
+      const tsDone = state.tsProg >= 0.999;
+      const tsPct = Math.round(state.tsProg * 100);
+      tsValEl.textContent = tsDone
+        ? `0 B sess RAM · ${fmtBytes(tsBytesKiB)} raw (${fmtBytes(tsGzKiB)} gz) · ${fmtDuration(tsSec)}`
+        : `Draining ${fmtBytes(tsBytesKiB)} · ${tsPct}% (${(state.tsProg * tsSec).toFixed(1)}s / ${tsSec.toFixed(1)}s)`;
+      tsValEl.classList.toggle('is-danger', false);
+
       if (comp.canOffload) {
         const done = state.compProg >= 0.999;
         const pct = Math.round(state.compProg * 100);
@@ -783,30 +879,60 @@ function mountMemoryExhibit(el) {
           : `Draining ${fmtBytes(compBytesKiB)} · ${pct}% (${(state.compProg * compSec).toFixed(1)}s / ${compSec.toFixed(1)}s)`;
         compValEl.classList.toggle('is-danger', compBytesKiB > 4 * 1024 * 1024 || !done);
       } else {
-        compValEl.textContent = `${fmtBytes(compLiveKiB)} stuck in RAM${oom ? ' · OOM!' : ''}`;
+        compValEl.textContent = `${fmtBytes(compFullKiB)} stuck in RAM${compOom ? ' · OOM!' : ''}`;
         compValEl.classList.toggle('is-danger', true);
       }
     } else {
+      const tsRestoring = state.tsProg > 0.001;
       const compRestoring = comp.canOffload && state.compProg > 0.001;
-      tsValEl.textContent = `${fmtBytes(tsLiveKiB)} RAM (${fmtBytes(dataKiB)} data + ~1 KB/sess)`;
+      if (tsRestoring) {
+        const pct = Math.round((1 - state.tsProg) * 100);
+        tsValEl.textContent = `Restoring ${fmtBytes(tsBytesKiB)} · ${pct}% (${((1 - state.tsProg) * tsSec).toFixed(1)}s / ${tsSec.toFixed(1)}s)`;
+        tsValEl.classList.toggle('is-danger', false);
+      } else {
+        const detail = dataPerSessKiB === 0
+          ? `${fmtKiBShort(ts.idleKiB)}/sess + ${fmtBytes(ts.baseKiB)} base`
+          : `${fmtKiBShort(ts.idleKiB)}/sess + ${ts.heapMultiplier.toFixed(1)}× data`;
+        tsValEl.textContent = `${fmtBytes(tsFullKiB)} RAM (${detail})${tsOom ? ' · OOM!' : ''}`;
+        tsValEl.classList.toggle('is-danger', tsOom);
+      }
       if (compRestoring) {
         const pct = Math.round((1 - state.compProg) * 100);
         compValEl.textContent = `Restoring ${fmtBytes(compBytesKiB)} · ${pct}% (${((1 - state.compProg) * compSec).toFixed(1)}s / ${compSec.toFixed(1)}s)`;
         compValEl.classList.add('is-danger');
       } else {
-        compValEl.textContent = `${fmtBytes(compLiveKiB)} RAM${oom ? ' · OOM!' : ''}`;
-        compValEl.classList.toggle('is-danger', oom);
+        const detail = dataPerSessKiB === 0
+          ? `${fmtKiBShort(comp.idleKiB)}/sess`
+          : `${fmtKiBShort(comp.idleKiB)}/sess + ${comp.heapMultiplier.toFixed(1)}× data`;
+        compValEl.textContent = `${fmtBytes(compFullKiB)} RAM (${detail})${compOom ? ' · OOM!' : ''}`;
+        compValEl.classList.toggle('is-danger', compOom);
       }
+    }
+
+    // Transparent measured evidence strip directly from data/session-memory.xml
+    const run100 = ts.runs && ts.runs['5mb-100'];
+    const run10 = ts.runs && ts.runs['5mb-10'];
+    const c100 = comp.runs && comp.runs['5mb-100'];
+    const c10 = comp.runs && comp.runs['5mb-10'];
+    const badge = exactScenario
+      ? `<span class="zine-stage__ev-badge">Exact measured run</span> `
+      : '';
+    if (comp.measured && run100 && run10 && c100 && c10) {
+      evidenceEl.innerHTML = `${badge}<strong>Measured (~5 MB mutated order JSON):</strong> `
+        + `100 × 50 KB → tinyscript ${fmtBytes((run100.baseBytes + run100.liveBytes) / 1024)} (${fmtBytes(run100.offloadRawBytes / 1024)} offload) vs ${comp.name} ${fmtBytes(c100.liveBytes / 1024)}`
+        + ` · 10 × 500 KB → tinyscript ${fmtBytes((run10.baseBytes + run10.liveBytes) / 1024)} vs ${comp.name} ${fmtBytes(c10.liveBytes / 1024)}.`;
+    } else {
+      evidenceEl.innerHTML = `${badge}<strong>Basis:</strong> tinyscript measured at 10 &amp; 100 mutating sessions (~5 MB JSON); ${comp.name} uses published ~3 MiB/isolate baseline + 3.8× heap estimate.`;
     }
   };
 
   const loop = runVisibleLoop(el, (t, dt) => {
     const { ctx, W, H } = prepCanvas(canvas, 540, 266);
     const {
-      n, dataKiB, comp, tsBytesKiB, compBytesKiB, bwLabel, tsSec, compSec,
+      n, dataPerSessKiB, totalDataKiB, ts, comp, compUI,
+      tsFullKiB, compFullKiB, tsBytesKiB, compBytesKiB, bwLabel, tsSec, compSec,
     } = computeTiming();
 
-    // Advance linear bandwidth-proportional progress strictly as dt / duration!
     const target = state.offloaded ? 1 : 0;
     const stepLinear = (cur, dur) => {
       if (REDUCED || dur <= 0.004) return target;
@@ -816,20 +942,18 @@ function mountMemoryExhibit(el) {
       return cur;
     };
 
+    const prevTS = state.tsProg;
     const prevComp = state.compProg;
     state.tsProg = stepLinear(state.tsProg, tsSec);
     state.compProg = comp.canOffload ? stepLinear(state.compProg, compSec) : 0;
     if (state.flashTS > 0) state.flashTS = Math.max(0, state.flashTS - dt * 1.4);
 
-    // Keep footer progress timer live while competitor is still draining/restoring
-    if (Math.abs(state.compProg - prevComp) > 0.0001) {
+    if (Math.abs(state.tsProg - prevTS) > 0.0001 || Math.abs(state.compProg - prevComp) > 0.0001) {
       syncMetrics();
     }
 
     const ramCeilingKiB = 16 * 1024 * 1024;
-    const tsFullKiB = 37 + n * 1.1 + dataKiB;
-    const compFullKiB = n * comp.kibPerSession + dataKiB;
-    const tsRAM = 37 + (tsFullKiB - 37) * (1 - state.tsProg);
+    const tsRAM = ts.baseKiB + Math.max(0, tsFullKiB - ts.baseKiB) * (1 - state.tsProg);
     const compRAM = comp.canOffload ? compFullKiB * (1 - state.compProg) : compFullKiB;
 
     const ceilingY = H * 0.32;
@@ -844,12 +968,22 @@ function mountMemoryExhibit(el) {
 
     const tsH = toH(tsRAM);
     const compH = toH(compRAM);
+    const tsOom = tsRAM > ramCeilingKiB;
+    const compOom = compRAM > ramCeilingKiB;
+    const anyOom = tsOom || compOom;
 
-    // Top shared bandwidth header so the apples-to-apples timing is explicit
-    ctx.fillStyle = '#a89986';
+    // Top bar: total live application data (left) + shared transfer bandwidth (right)
+    ctx.fillStyle = '#cbbba2';
     ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    const dataHeader = totalDataKiB === 0
+      ? `${n.toLocaleString('en-US')} IDLE SESSIONS · 0 B APP DATA`
+      : `${n.toLocaleString('en-US')} × ${dataLabels[state.dataIdx]} = ${fmtBytes(totalDataKiB)} APP DATA`;
+    ctx.fillText(dataHeader, 14, 18);
+
+    ctx.fillStyle = '#a89986';
     ctx.textAlign = 'right';
-    ctx.fillText(`SHARED BANDWIDTH · ${bwLabel}`, W - 14, 18);
+    ctx.fillText(`BANDWIDTH · ${bwLabel}`, W - 14, 18);
 
     // Divider between tinyscript half and competitor half
     const midX = W * 0.5;
@@ -861,43 +995,46 @@ function mountMemoryExhibit(el) {
     ctx.stroke();
 
     // 16 GB RAM ceiling
-    const oom = compRAM > ramCeilingKiB;
     ctx.save();
     ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = oom ? 'rgba(235, 92, 85, 0.75)' : 'rgba(241, 230, 210, 0.22)';
+    ctx.strokeStyle = anyOom ? 'rgba(235, 92, 85, 0.75)' : 'rgba(241, 230, 210, 0.22)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(14, ceilingY);
     ctx.lineTo(W - 14, ceilingY);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = oom ? '#f57c75' : '#a89986';
+    ctx.fillStyle = anyOom ? '#f57c75' : '#a89986';
     ctx.font = '700 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
     ctx.fillText('16 GB RAM CEILING', 14, ceilingY - 6);
     ctx.restore();
 
-    // --- LEFT HALF: tinyscript RAM + data-only STORAGE ---
+    // --- LEFT HALF: tinyscript RAM + session-only STORAGE ---
     const tsX = W * 0.15;
     const tsStoreX = W * 0.37;
     const storeY = floorY - 6;
 
-    drawIsoBox(ctx, tsX, floorY, 32, 16, Math.max(8, tsH), '#f0db4f', '#257d5c', '#194d3d', 1);
+    const tsTopC = tsOom ? '#f06a62' : '#f0db4f';
+    const tsLeftC = tsOom ? '#b53a35' : '#257d5c';
+    const tsRightC = tsOom ? '#7d2320' : '#194d3d';
+    drawIsoBox(ctx, tsX, floorY, 32, 16, Math.max(8, tsH), tsTopC, tsLeftC, tsRightC, 1);
 
-    const tsLayers = state.tsProg > 0.2 ? (state.dataIdx + 1) : 1;
+    const tsInFlight = state.tsProg > 0.001 && state.tsProg < 0.999;
+    const tsLayers = state.tsProg > 0.05 ? Math.min(7, Math.max(1, Math.round(state.tsProg * (1 + Math.log10(Math.max(10, tsBytesKiB)))))) : 1;
     const tsStoredKiB = tsBytesKiB * state.tsProg;
-    const tsPulse = state.flashTS > 0 ? state.flashTS : (state.tsProg > 0.5 ? 0.35 + 0.25 * Math.sin(t * 4) : 0);
+    const tsPulse = state.flashTS > 0 ? state.flashTS : (tsInFlight ? 0.55 + 0.35 * Math.sin(t * 7) : (state.tsProg > 0.5 ? 0.25 : 0));
     drawStorageStack(
       ctx, tsStoreX, storeY,
       tsLayers,
       'STORAGE',
-      state.tsProg > 0.05 ? fmtBytes(tsStoredKiB) : '0 B',
+      state.tsProg > 0.02 ? fmtBytes(tsStoredKiB) : '0 B',
       '#79d4b2', '#257d5c', '#194d3d',
-      state.tsProg > 0.05, tsPulse,
+      state.tsProg > 0.02, tsPulse,
     );
 
-    // Crisp micro-flash badge on tinyscript showing near-instant completion on BOTH offload & restore!
-    const tsBadgeY = storeY - (tsLayers - 1) * 9.5 - 38;
+    const tsStepH = tsLayers > 4 ? 7.5 : 9.5;
+    const tsBadgeY = Math.max(36, storeY - (tsLayers - 1) * tsStepH - 36);
     if (state.tsProg >= 0.999) {
       const glow = 0.22 + state.flashTS * 0.55;
       ctx.fillStyle = `rgba(74, 214, 149, ${glow})`;
@@ -914,7 +1051,7 @@ function mountMemoryExhibit(el) {
 
       ctx.fillStyle = '#79d4b2';
       ctx.font = '600 8px ui-monospace, monospace';
-      ctx.fillText('+0 B VM overhead', tsStoreX, storeY + 37);
+      ctx.fillText(`${fmtKiBShort(ts.offloadFixedKiB)}/sess hdr`, tsStoreX, storeY + 37);
     } else if (!state.offloaded && state.tsProg <= 0.001 && comp.canOffload && state.compProg > 0.001) {
       const glow = 0.22 + state.flashTS * 0.55;
       ctx.fillStyle = `rgba(74, 214, 149, ${glow})`;
@@ -928,51 +1065,79 @@ function mountMemoryExhibit(el) {
       ctx.font = '700 8px ui-monospace, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(`AWAKE · ${fmtDuration(tsSec)}`, tsStoreX, tsBadgeY + 2.5);
-    } else if (state.tsProg > 0.01 && state.tsProg < 0.999) {
+    } else if (tsInFlight) {
       const p0 = [tsX + 20, floorY - Math.max(10, tsH * 0.5)];
-      const p1 = [(tsX + tsStoreX) * 0.5, floorY - 54];
-      const p2 = [tsStoreX - 16, storeY - 8];
+      const p1 = [(tsX + tsStoreX) * 0.5, floorY - 58];
+      const p2 = [tsStoreX - 16, storeY - 12];
       ctx.strokeStyle = 'rgba(240, 219, 79, 0.55)';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(p0[0], p0[1]);
       ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
       ctx.stroke();
-      const [px, py] = quadBezier(p0, p1, p2, state.offloaded ? ((t * 2.4) % 1) : (1 - ((t * 2.4) % 1)));
-      drawGlowDot(ctx, px, py, 2.5, '#f0db4f', 1);
+      for (let k = 0; k < 3; k++) {
+        const rawU = (t * 1.3 + k * 0.33) % 1;
+        const u = state.offloaded ? rawU : (1 - rawU);
+        const [px, py] = quadBezier(p0, p1, p2, u);
+        drawGlowDot(ctx, px, py, 2.5, '#f0db4f', 1);
+      }
     }
 
-    ctx.fillStyle = '#f0db4f';
+    if (tsOom) {
+      const alarm = 0.55 + 0.45 * Math.sin(t * 7);
+      const badgeY = Math.max(36, floorY - tsH - 16);
+      ctx.fillStyle = `rgba(235, 76, 68, ${0.24 + alarm * 0.2})`;
+      ctx.strokeStyle = `rgba(245, 124, 117, ${0.7 + alarm * 0.3})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(tsX - 48, badgeY - 11, 96, 18, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe5e3';
+      ctx.font = '700 8.5px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`OOM · ${fmtBytes(tsRAM)}`, tsX, badgeY + 1);
+    } else if (tsRAM > 64) {
+      ctx.fillStyle = '#f0db4f';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(fmtBytes(tsRAM), tsX, floorY - tsH - 8);
+    }
+
+    ctx.fillStyle = tsOom ? '#f57c75' : '#f0db4f';
     ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillText('TINYSCRIPT', tsX, floorY + 28);
     ctx.fillStyle = '#cbbba2';
     ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(state.tsProg > 0.99 ? '0 B idle RAM' : fmtBytes(tsRAM), tsX, floorY + 40);
+    ctx.fillText(
+      state.tsProg > 0.99 ? '0 B sess RAM' : `${fmtKiBShort(ts.idleKiB)}/sess idle`,
+      tsX,
+      floorY + 40,
+    );
 
-    // --- RIGHT HALF: Competitor RAM + massive VM snapshot transfer ---
+    // --- RIGHT HALF: Competitor RAM + snapshot transfer ---
     const compX = W * 0.65;
     const compStoreX = W * 0.87;
-    const compTopC = oom ? '#f06a62' : comp.accent;
-    const compLeftC = oom ? '#b53a35' : '#6c5a49';
-    const compRightC = oom ? '#7d2320' : '#4a3d32';
+    const compTopC = compOom ? '#f06a62' : compUI.accent;
+    const compLeftC = compOom ? '#b53a35' : '#6c5a49';
+    const compRightC = compOom ? '#7d2320' : '#4a3d32';
 
     drawIsoBox(ctx, compX, floorY, 34, 16, Math.max(8, compH), compTopC, compLeftC, compRightC, 1);
 
     if (comp.canOffload) {
       const compStoredKiB = compBytesKiB * state.compProg;
       const inFlight = state.compProg > 0.001 && state.compProg < 0.999;
-      const stackLayers = state.compProg > 0.05 ? Math.max(1, Math.round(state.compProg * (3 + state.idx))) : 1;
+      const stackLayers = state.compProg > 0.05 ? Math.min(8, Math.max(1, Math.round(state.compProg * (1 + Math.log10(Math.max(10, compBytesKiB)))))) : 1;
       drawStorageStack(
         ctx, compStoreX, storeY,
         stackLayers,
-        'VM SNAPSHOTS',
+        'STORAGE',
         state.compProg > 0.02 ? fmtBytes(compStoredKiB) : '0 B',
         '#f2a65a', '#b55635', '#78321e',
         state.compProg > 0.02, inFlight ? 0.6 + 0.4 * Math.sin(t * 7) : 0.2,
       );
 
-      // Animate heavy memory blocks grinding across while in flight
       if (inFlight) {
         const p0 = [compX + 20, floorY - Math.max(12, compH * 0.5)];
         const p1 = [(compX + compStoreX) * 0.5, floorY - 72];
@@ -995,7 +1160,6 @@ function mountMemoryExhibit(el) {
           ctx.strokeRect(px - 5, py - 4, 10, 8);
         }
 
-        // Live elapsed / total timer badge right above transfer arc!
         const elapsed = state.offloaded ? (state.compProg * compSec) : ((1 - state.compProg) * compSec);
         const pct = Math.round((state.offloaded ? state.compProg : (1 - state.compProg)) * 100);
         const badgeText = `${state.offloaded ? 'SAVING' : 'WAKING'} ${elapsed.toFixed(1)}s / ${compSec.toFixed(1)}s (${pct}%)`;
@@ -1014,10 +1178,9 @@ function mountMemoryExhibit(el) {
         ctx.textAlign = 'center';
         ctx.fillText(badgeText, bx, by + 1);
       } else if (state.compProg >= 0.999) {
-        const compLayers = Math.min(8, 3 + state.idx);
-        const stepH = compLayers > 4 ? 7.5 : 9.5;
+        const stepH = stackLayers > 4 ? 7.5 : 9.5;
         const bx = compStoreX;
-        const by = Math.max(36, storeY - (compLayers - 1) * stepH - 36);
+        const by = Math.max(36, storeY - (stackLayers - 1) * stepH - 36);
         ctx.fillStyle = 'rgba(242, 166, 90, 0.18)';
         ctx.strokeStyle = '#f2a65a';
         ctx.lineWidth = 1.1;
@@ -1045,7 +1208,7 @@ function mountMemoryExhibit(el) {
       ctx.fillText('OFFLOAD', compStoreX, storeY + 3);
     }
 
-    if (oom) {
+    if (compOom) {
       const alarm = 0.55 + 0.45 * Math.sin(t * 7);
       const badgeY = Math.max(36, floorY - compH - 16);
       ctx.fillStyle = `rgba(235, 76, 68, ${0.24 + alarm * 0.2})`;
@@ -1066,24 +1229,23 @@ function mountMemoryExhibit(el) {
       ctx.fillText(fmtBytes(compRAM), compX, floorY - compH - 8);
     }
 
-    ctx.fillStyle = oom ? '#f57c75' : '#faf6ee';
+    ctx.fillStyle = compOom ? '#f57c75' : '#faf6ee';
     ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(comp.name.toUpperCase(), compX, floorY + 28);
     ctx.fillStyle = '#a89986';
     ctx.font = '600 8.5px ui-monospace, monospace';
     ctx.fillText(
-      state.compProg > 0.99 && comp.canOffload ? '0 B RAM · build-tied' : `${fmtBytes(comp.kibPerSession)} / VM`,
+      state.compProg > 0.99 && comp.canOffload ? '0 B RAM · offloaded' : `${fmtKiBShort(comp.idleKiB)}/sess idle`,
       compX,
       floorY + 40,
     );
   });
 
   const snapIfSettled = () => {
-    // When sliders change while already settled, keep settled state crisp immediately
     if (state.offloaded) {
       state.tsProg = 1;
-      state.compProg = STORE.current().canOffload ? 1 : 0;
+      state.compProg = getModel(STORE.current().id).canOffload ? 1 : 0;
     } else {
       state.tsProg = 0;
       state.compProg = 0;

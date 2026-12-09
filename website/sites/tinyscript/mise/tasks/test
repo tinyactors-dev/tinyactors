@@ -74,5 +74,26 @@ out, ok = site.capture('node', 'wasm-test.mjs', chess_wasm.to_s, chess_image.to_
 failures << "examples/chess/wasm-test.mjs failed:\n#{out}" unless ok
 puts 'tinyscript: the chess demo boots in tinyscript.wasm via Host Protocol v2 (White to move, Mate in 1, Undo, Reset)' if ok
 
+sm_query = <<~XQUERY
+  declare namespace sm = "https://tinyscript.tinyactors.dev/ns/session-memory";
+  let $measured := /sm:session-memory/sm:engines/sm:engine[@measured = 'true']
+  let $scenarios := ('idle-100', '5mb-100', '5mb-10')
+  let $bad := for $sc in $scenarios
+    let $runs := $measured/sm:run[@scenario = $sc]
+    where count($runs) ne 4
+       or count(distinct-values($runs/@checksum)) ne 1
+       or count(distinct-values($runs/@logical-bytes)) ne 1
+    return $sc
+  return map { 'engines': count($measured), 'bad': array { $bad } }
+XQUERY
+sm_out, sm_ok = site.capture('sxml', 'xquery', "--context-item=#{site.session_memory_file}", '--method=json', "--expression=#{sm_query}")
+if sm_ok
+  sm = JSON.parse(sm_out)
+  failures << "examples/session-memory/results.xml has invalid measured engine matrix: #{sm_out}" unless sm['engines'] == 4 && sm['bad'].empty?
+  puts 'tinyscript: session-memory results.xml has 4 measured engines with matching checksums across 10 & 100 sessions (~5 MB)' if sm['engines'] == 4 && sm['bad'].empty?
+else
+  failures << "reading examples/session-memory/results.xml failed:\n#{sm_out}"
+end
+
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

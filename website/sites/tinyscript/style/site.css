@@ -4913,6 +4913,8 @@ main:has(ta-playground) #native .claim {
 .zine-stage__bar--mem .zine-stage__label {
   grid-column: 1;
   grid-row: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .zine-stage__bar--mem .zine-stage__count {
   grid-column: 2;
@@ -4994,6 +4996,32 @@ main:has(ta-playground) #native .claim {
 }
 .zine-stage__m-val.is-danger {
   color: #f57c75;
+}
+.zine-stage__evidence {
+  padding: 0.48rem 0.9rem;
+  border-top: 1px solid rgba(241, 230, 210, 0.08);
+  background: #120e0b;
+  color: #b7a996;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+.zine-stage__evidence strong {
+  color: #e6dac7;
+  font-weight: 600;
+}
+.zine-stage__ev-badge {
+  display: inline-block;
+  padding: 0.06rem 0.36rem;
+  margin-right: 0.35rem;
+  border-radius: 3px;
+  background: rgba(74, 214, 149, 0.16);
+  border: 1px solid rgba(74, 214, 149, 0.45);
+  color: #79d4b2;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.62rem;
 }
 .zine-stage__fallback {
   margin: 0;

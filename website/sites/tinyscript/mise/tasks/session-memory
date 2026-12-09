@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+#MISE description="Run 10- and 100-session mutating order-book memory benchmarks on tinyscript, QuickJS-ng, quickjs-wasi and djs and write examples/session-memory/results.xml"
+# vim:ft=ruby
+
+exec 'ruby', File.expand_path('../../examples/session-memory/measure.rb', __dir__)
