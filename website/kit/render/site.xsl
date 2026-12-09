@@ -2286,6 +2286,7 @@
       </xsl:for-each>
     </div>
   </xsl:template>
+  <xsl:template match="s:more"><details class="more"><xsl:if test="@open = 'true'"><xsl:attribute name="open">open</xsl:attribute></xsl:if><summary class="more__summary">{normalize-space(@summary)}</summary><div class="more__body"><xsl:apply-templates select="*"/></div></details></xsl:template>
   <!-- Install commands do one thing in different words: one shows at a
        time, behind tabs (components/tabs.mjs); without its script the
        first shows. A single command needs no tabs. -->

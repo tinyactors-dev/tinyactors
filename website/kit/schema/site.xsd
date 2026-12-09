@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   The website's content model: what a page says and in what order, never how
   it looks. A document is either the site (site.xml: its name, navigation and
   pages) or one page (pages/*.xml). render/site.xsl turns them into HTML; the
@@ -15,8 +14,7 @@
   audiences of site.xml (a purpose's `for`, a section's `answers`) are
   checked when the site is built, since a schema sees one document at a
   time.
--->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/site" targetNamespace="https://www.tinyactors.dev/ns/site" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/site" targetNamespace="https://www.tinyactors.dev/ns/site" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
   <!-- ===================================================== the site -->
   <xs:element name="site">
     <xs:annotation>
@@ -1255,8 +1253,15 @@
       <xs:element ref="diptych"/>
       <xs:element ref="verdict"/>
       <xs:element ref="exhibit"/>
+      <xs:element ref="more"/>
     </xs:choice>
   </xs:group>
+  <xs:element name="more"><xs:annotation><xs:documentation>
+          Progressive disclosure for secondary detail (full C programs,
+          edge-case notes, long explanations): renders as a native HTML
+          &lt;details&gt; collapsed by default (unless open="true") and
+          expands in full in agent-facing Markdown.
+        </xs:documentation></xs:annotation><xs:complexType><xs:sequence><xs:group ref="blocks" maxOccurs="unbounded"/></xs:sequence><xs:attribute name="summary" type="xs:token" use="required"/><xs:attribute name="open" type="xs:boolean"/><xs:assert test="(: a disclosure summary has words :) normalize-space(@summary) != ''"/><xs:assert test="(: a disclosure does not nest inside another disclosure :) empty(.//more)"/></xs:complexType></xs:element>
   <xs:element name="prompt">
     <xs:annotation>
       <xs:documentation>

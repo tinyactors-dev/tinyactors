@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   The site for agents (llmstxt.org): every page as Markdown beside its
   HTML ("/x/" as x/index.md), llms.txt, which lists them in the order and
   groups of site.xml's navigation, and llms-full.txt, every page but the
@@ -16,8 +15,7 @@
   A page whose content is a reference (the changelog) or an application
   (the snapshot inspector) is optional: llms.txt
   lists it under "Optional", and llms-full.txt leaves it out.
--->
-<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" version="4.0" exclude-result-prefixes="xs s f b l bd" expand-text="yes">
+--><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" version="4.0" exclude-result-prefixes="xs s f b l bd" expand-text="yes">
   <xsl:variable name="nl" as="xs:string" select="'&#xA;'"/>
   <xsl:variable name="blank" as="xs:string" select="'&#xA;&#xA;'"/>
   <!-- The pages an agent reads: every page but the 404. -->
@@ -306,6 +304,7 @@
   <xsl:template match="s:claims" mode="md" as="xs:string">
     <xsl:sequence select="string-join(s:claim ! (                             '- **' || f:md-inline(s:statement) || '**: '                             || string-join(s:p ! f:md-inline(.), ' ')                             || ' Source: ' || string-join(s:source ! ('[' || f:md-inline(.) || '](' || f:md-href(.) || ')'), ' · ')), $nl)"/>
   </xsl:template>
+  <xsl:template match="s:more" mode="md" as="xs:string"><xsl:variable name="blocks" as="xs:string*"><xsl:sequence select="'**' || normalize-space(@summary) || '**'"/><xsl:apply-templates select="*" mode="md"/></xsl:variable><xsl:sequence select="string-join($blocks[. != ''], $blank)"/></xsl:template>
   <!-- Install commands: every alternative the tabs hold, each with its
        package's newest version and where its changes are. -->
   <xsl:template match="s:install" mode="md" as="xs:string">

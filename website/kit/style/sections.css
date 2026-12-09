@@ -229,3 +229,46 @@ ol.items .items__term::before { counter-increment: item; content: counter(item) 
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Progressive disclosure (<more summary="...">) */
+.more {
+  margin: var(--space-4) 0;
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-3, 10px);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+.more__summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.72rem 1rem;
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: var(--fw-semibold, 600);
+  color: var(--fg-1);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast, 120ms);
+}
+.more__summary::-webkit-details-marker { display: none; }
+.more__summary::before {
+  content: '▸';
+  color: var(--accent-fg);
+  font-size: 0.85em;
+  flex: none;
+}
+.more[open] > .more__summary::before { content: '▾'; }
+.more__summary:hover {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-1));
+}
+.more__body {
+  padding: 0.25rem 1rem 1rem;
+  border-top: 1px solid var(--border-1);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.more__body > :first-child { margin-top: 0.5rem; }
+.more__body > :last-child { margin-bottom: 0; }

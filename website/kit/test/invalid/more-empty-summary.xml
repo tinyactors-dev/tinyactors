@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- expect: cvc-assertion: element 'Q{https://www.tinyactors.dev/ns/site}more' breaks the assertion '(: a disclosure summary has words -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="test" path="/test/">
+  <title>Test</title>
+  <description>A test page.</description>
+  <purpose kind="how-to" for="tech-lead"/>
+  <hero><headline>Test</headline><lede>A test page.</lede></hero>
+  <section id="example">
+    <heading>Example</heading>
+    <more summary="   ">
+      <p>Hidden note.</p>
+    </more>
+  </section>
+</page>
