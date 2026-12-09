@@ -181,13 +181,13 @@ export function mount(root) {
             <dd data-metric-heap>—</dd>
           </div>
           <div class="chess-metric">
-            <dt>CBOR frame</dt>
+            <dt>Host frame</dt>
             <dd data-metric-cbor>—</dd>
           </div>
         </dl>
 
         <div class="chess-panel">
-          <div class="chess-panel__head">Last CBOR host effect</div>
+          <div class="chess-panel__head">Last host effect</div>
           <pre class="chess-effect" data-chess-effect>Waiting for first chess.render effect…</pre>
         </div>
 

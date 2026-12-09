@@ -1734,7 +1734,7 @@ node protocol/harness.mjs --side=engine \
                 </a>
                 <a class="zine-rail__link" href="#wasm-aot" data-rail-target="wasm-aot">
                   <span class="zine-rail__num">04</span>
-                  <span class="zine-rail__label">C11 &amp; WASM AOT</span>
+                  <span class="zine-rail__label">WASM &amp; bytecode</span>
                 </a>
               </nav>
               <div class="zine-cards">

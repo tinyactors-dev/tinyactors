@@ -51,16 +51,16 @@ request("queue.read", ["orders"]);</code>
     </exhibit>
   </section>
   <section id="wasm-aot" answers="embedder.standard platform.per-request script-author.typescript script-author.strict embedder.subset">
-    <heading>Compile once: C11 or standalone WASM</heading>
-    <p>Parse erasable TypeScript directly into zero-JIT C11 bytecode or one standalone <code>.wasm</code> binary with zero WASI.</p>
+    <heading>Compile to WASM or bytecode</heading>
+    <p>Compile strict TypeScript or JavaScript to standalone <code>.wasm</code> for Node, Wasmtime, or browsers, or to bytecode for tinyscript's embedded VM. Standalone <code>.wasm</code> uses zero WASI and talks to your host only through the host protocol.</p>
     <code language="shell">tinyscript build --target wasm \
   app.ts
 tinyscript app.wasm  # Wasmtime</code>
     <actions>
       <action to="docs-install" section="wasm">Build a WASM module</action>
     </actions>
-    <exhibit kind="home-compiler" title="Dual target compiler and TypeScript hints">
-      <p>Toggle TypeScript hints (shipping.ts 1.02 ms to 0.69 ms, -46% CPU instructions) and switch between Standalone WebAssembly and Embedded C11.</p>
+    <exhibit kind="home-compiler" title="Three-lane execution: WASM, bytecode, and competitors">
+      <p>Toggle TypeScript versus Plain JS to watch direct WASM to machine code and embedded bytecode lanes race against the selected competitor.</p>
     </exhibit>
   </section>
   <section id="chess">
@@ -140,7 +140,7 @@ tinyscript app.wasm  # Wasmtime</code>
       </item>
       <item>
         <term>How does guest code talk to my host?</term>
-        <text>One CBOR protocol: sync <code>request</code>, async <code>requestAsync</code>, and fire-and-forget <code>notify</code>. <link to="docs-embedding">Read the embedding guide</link>.</text>
+        <text>One host protocol: sync <code>request</code>, async <code>requestAsync</code>, and fire-and-forget <code>notify</code>. <link to="docs-embedding">Read the embedding guide</link>.</text>
       </item>
       <item>
         <term>Does tinyscript type-check TypeScript?</term>

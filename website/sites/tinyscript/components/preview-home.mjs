@@ -26,8 +26,10 @@ const COMPETITORS = {
     surfaceLabel: '12 WASI imports + preopen FS layer',
     surfacePorts: ['fd_read', 'fd_write', 'path_open', 'clock_time', 'random_get', 'environ'],
     surfaceWarning: 'Requires WASI host shims & capability mapping',
-    pipelineTitle: 'JS → QuickJS bytecode → WASI VM',
-    pipelineNote: 'Double-interpreted in WASI · no AOT target',
+    laneTag: 'double-interpreted · no direct WASM',
+    laneSteps: ['JS', 'QJS bytecode', 'QJS VM in WASM', 'WASM host'],
+    laneSpeed: 0.24,
+    laneFoot: 'Interpreter inside WASM · ignores TS types',
   },
   djs: {
     id: 'djs',
@@ -45,8 +47,10 @@ const COMPETITORS = {
     surfaceLabel: 'WASM sandbox · skips Intl & Temporal',
     surfacePorts: ['wasm_mem', 'host_fn', 'no_intl', 'no_temporal'],
     surfaceWarning: '79.3% test262 · WASM-only, no native C11',
-    pipelineTitle: 'JS → Rust WASM VM',
-    pipelineNote: 'WASM-only · no native C11 embedding',
+    laneTag: 'no standalone .wasm lane',
+    laneSteps: ['JS', 'Bytecode', 'Rust interpreter'],
+    laneSpeed: 0.36,
+    laneFoot: 'Rust interpreter only · no direct .wasm',
   },
   isolates: {
     id: 'isolates',
@@ -64,8 +68,10 @@ const COMPETITORS = {
     surfaceLabel: 'C++ embedder API · OS sandbox required',
     surfacePorts: ['jit_rwx', 'cpp_bind', 'heap_ptr', 'os_thread', 'gc_stop', 'shared_proc'],
     surfaceWarning: 'V8 docs: isolates are not a security boundary',
-    pipelineTitle: 'JS → 4-tier JIT (TurboFan)',
-    pipelineNote: 'Peak JIT speed · blocked on no-JIT hosts',
+    laneTag: 'requires JIT · no no-JIT lane',
+    laneSteps: ['JS', 'V8 JIT', 'Machine code'],
+    laneSpeed: 0.94,
+    laneFoot: 'JIT only · blocked on no-JIT hosts',
   },
   'quickjs-ng': {
     id: 'quickjs-ng',
@@ -83,8 +89,10 @@ const COMPETITORS = {
     surfaceLabel: 'Native C11 · optional libc / POSIX stdlib',
     surfacePorts: ['libc_malloc', 'std_open', 'os_exec', 'c_reentry', 'no_temporal', 'no_intl'],
     surfaceWarning: 'Caller strips std/os · C stack cannot pause',
-    pipelineTitle: 'JS → QuickJS C bytecode',
-    pipelineNote: 'Native C only · no standalone WASM AOT',
+    laneTag: 'no standalone .wasm lane',
+    laneSteps: ['JS', 'Bytecode', 'C interpreter'],
+    laneSpeed: 0.42,
+    laneFoot: 'C interpreter only · no direct .wasm',
   },
 };
 
@@ -1374,43 +1382,44 @@ function mountSandboxExhibit(el) {
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 04: Crystal-Clear Compilation Pipeline (NO mystery dots, NO truncation)
+// Exhibit 04: Three-Lane Execution Visual (Direct WASM + Bytecode vs 1-lane competitor)
+// Single toggle: TypeScript vs Plain JS. Shows both Tinyscript lanes racing
+// side by side against the selected competitor's single execution lane.
 // ---------------------------------------------------------------------------
 function mountCompilerExhibit(el) {
   const state = {
     typed: true,
-    target: 'wasm', // 'wasm' | 'c11'
-    pulse: 0,
+    speedBlend: 1, // smoothly interpolates 1 (TypeScript) <-> 0 (Plain JS)
+    p1: 0.15,
+    p2: 0.55,
+    p3: 0.3,
   };
 
   el.innerHTML = `
     <div class="zine-stage__bar">
       <div class="zine-stage__btn-group">
-        <button type="button" class="zine-stage__btn is-active" data-cmp-typed="true" aria-pressed="true">TypeScript hints</button>
+        <button type="button" class="zine-stage__btn is-active" data-cmp-typed="true" aria-pressed="true">TypeScript</button>
         <button type="button" class="zine-stage__btn" data-cmp-typed="false" aria-pressed="false">Plain JS</button>
       </div>
-      <div class="zine-stage__btn-group">
-        <button type="button" class="zine-stage__btn is-active" data-cmp-target="wasm" aria-pressed="true">Standalone WASM</button>
-        <button type="button" class="zine-stage__btn" data-cmp-target="c11" aria-pressed="false">Embedded C11</button>
-      </div>
+      <span class="zine-stage__badge" data-cmp-badge>shipping.ts · 0.69 ms (−46% CPU)</span>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Clear 3-stage compiler diagram: source to unboxed IR to standalone WASM or embedded C11"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="Three execution lanes: tinyscript direct WASM, tinyscript bytecode VM, and selected competitor"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
-        <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · WASM</span>
-        <strong class="zine-stage__m-val" data-cmp-ts>576 KB core · 1.05 MB full · 0 WASI</strong>
+        <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · 2 lanes</span>
+        <strong class="zine-stage__m-val" data-cmp-ts>0.69 ms (−46% CPU) · WASM &amp; bytecode</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
-        <span class="zine-stage__m-name" data-cmp-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-cmp-comp>Double-interpreted in WASI · no AOT</strong>
+        <span class="zine-stage__m-name" data-cmp-comp-name>quickjs-wasi · 1 lane only</span>
+        <strong class="zine-stage__m-val" data-cmp-comp>Interpreter inside WASM · ignores TS types</strong>
       </div>
     </div>
   `;
 
   const typedBtns = [...el.querySelectorAll('[data-cmp-typed]')];
-  const targetBtns = [...el.querySelectorAll('[data-cmp-target]')];
+  const badgeEl = el.querySelector('[data-cmp-badge]');
   const tsNameEl = el.querySelector('[data-cmp-ts-name]');
   const tsValEl = el.querySelector('[data-cmp-ts]');
   const compNameEl = el.querySelector('[data-cmp-comp-name]');
@@ -1419,218 +1428,208 @@ function mountCompilerExhibit(el) {
 
   const syncMetrics = () => {
     const comp = STORE.current();
-    compNameEl.textContent = comp.name;
-    compValEl.textContent = comp.pipelineNote;
-
-    if (state.target === 'wasm') {
-      tsNameEl.textContent = state.typed ? 'tinyscript · TS → WASM' : 'tinyscript · JS → WASM';
-      tsValEl.textContent = state.typed
-        ? '−46% instructions · 576 KB core / 1.05 MB full'
-        : '576 KB core / 1.05 MB full · 0 WASI';
+    compNameEl.textContent = `${comp.name} · 1 lane only`;
+    compValEl.textContent = comp.laneFoot;
+    tsNameEl.textContent = state.typed ? 'tinyscript · 2 lanes (typed)' : 'tinyscript · 2 lanes (JS)';
+    if (state.typed) {
+      badgeEl.textContent = 'shipping.ts · 0.69 ms (−46% CPU)';
+      badgeEl.classList.add('is-boosted');
+      tsValEl.textContent = '0.69 ms (−46% CPU) · WASM & bytecode';
     } else {
-      tsNameEl.textContent = state.typed ? 'tinyscript · TS → C11' : 'tinyscript · JS → C11';
-      tsValEl.textContent = state.typed
-        ? 'shipping.ts: −46% instructions · zero JIT'
-        : 'Zero-JIT C11 · mobile & embedded hosts';
+      badgeEl.textContent = 'shipping.js · 1.02 ms baseline';
+      badgeEl.classList.remove('is-boosted');
+      tsValEl.textContent = '1.02 ms · direct WASM + embedded VM';
     }
   };
 
-  const drawArrow = (ctx, x1, y1, x2, y2, active, t) => {
-    ctx.save();
-    ctx.strokeStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.22)';
-    ctx.lineWidth = active ? 2 : 1.2;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2 - 5, y2);
-    ctx.stroke();
+  // Draws one horizontal execution lane with crisp connected step pills + racing packets
+  const drawLane = (ctx, opts) => {
+    const {
+      x, y, w, title, tag, steps, accent, phase, packetCount, muted, compact,
+    } = opts;
 
-    // Crisp arrowhead
-    ctx.fillStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.28)';
-    ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - 7, y2 - 4);
-    ctx.lineTo(x2 - 7, y2 + 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // Subtle single pulse traveling along the active arrow
-    if (active && !REDUCED) {
-      const u = (t * 0.75) % 1;
-      const px = x1 + u * (x2 - 7 - x1);
-      const py = y1 + u * (y2 - y1);
-      drawGlowDot(ctx, px, py, 2.4, '#f0db4f', 0.95);
-    }
-    ctx.restore();
-  };
-
-  const loop = runVisibleLoop(el, (t) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
-    const comp = STORE.current();
-
-    const pad = 16;
-    const midY = H * 0.44;
-
-    // 3 clear horizontal columns: 1) Source  2) Compiler + Hints  3) Target outputs
-    const col1W = Math.min(118, W * 0.22);
-    const col2W = Math.min(168, W * 0.31);
-    const col3W = Math.min(186, W - pad * 2 - col1W - col2W - 44);
-    const col1X = pad;
-    const col2X = col1X + col1W + 22;
-    const col3X = col2X + col2W + 22;
-
-    // Stage headers (1, 2, 3)
-    ctx.fillStyle = '#a89986';
-    ctx.font = '700 8.5px ui-monospace, monospace';
+    // Top row: lane title (left) + capability note (right)
+    ctx.fillStyle = accent;
+    ctx.font = compact ? '700 8px ui-monospace, monospace' : '700 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('1. SOURCE', col1X, 22);
-    ctx.fillText('2. COMPILE ONCE', col2X, 22);
-    ctx.fillText('3. SHIP TARGET', col3X, 22);
+    ctx.fillText(title, x, y);
 
-    // --- Stage 1: Source box ---
-    const sH = 82;
-    const sY = midY - sH * 0.5;
-    ctx.fillStyle = 'rgba(241, 230, 210, 0.06)';
-    ctx.strokeStyle = state.typed ? '#f0db4f' : 'rgba(241, 230, 210, 0.32)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(col1X, sY, col1W, sH, 5);
-    ctx.fill();
-    ctx.stroke();
+    ctx.fillStyle = muted ? '#9a8c7a' : '#cbbba2';
+    ctx.font = compact ? '600 7.5px ui-monospace, monospace' : '600 8px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(tag, x + w, y, w * 0.56);
 
-    ctx.fillStyle = state.typed ? '#f0db4f' : '#faf6ee';
-    ctx.font = '700 10.5px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(state.typed ? 'shipping.ts' : 'shipping.js', col1X + col1W * 0.5, sY + 26, col1W - 10);
-    ctx.fillStyle = '#79d4b2';
-    ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(state.typed ? 'weight: number' : 'weight (any)', col1X + col1W * 0.5, sY + 46, col1W - 10);
-    ctx.fillStyle = '#a89986';
-    ctx.font = '600 8px ui-monospace, monospace';
-    ctx.fillText(state.typed ? 'No tsc step' : 'Strict ES2025', col1X + col1W * 0.5, sY + 64, col1W - 10);
+    // Step pills row
+    const boxY = y + 9;
+    const boxH = 34;
+    const n = steps.length;
+    const arrowGap = compact ? 14 : 22;
 
-    // Arrow 1 -> 2
-    drawArrow(ctx, col1X + col1W + 2, midY, col2X - 2, midY, true, t);
+    // Weight pill widths by character length so short "TS" pill stays compact and longer labels breathe
+    const weights = steps.map((s) => Math.max(4, s.length + 2.5));
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    const usableW = w - arrowGap * (n - 1);
 
-    // --- Stage 2: Compiler optimization card ---
-    const cH = 104;
-    const cY = midY - cH * 0.5;
-    ctx.fillStyle = state.typed ? 'rgba(25, 77, 61, 0.42)' : 'rgba(241, 230, 210, 0.06)';
-    ctx.strokeStyle = state.typed ? '#4ad695' : 'rgba(241, 230, 210, 0.32)';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.roundRect(col2X, cY, col2W, cH, 6);
-    ctx.fill();
-    ctx.stroke();
+    const boxes = [];
+    let cx = x;
+    for (let i = 0; i < n; i++) {
+      const bw = Math.round((weights[i] / totalWeight) * usableW);
+      boxes.push({ x: cx, w: bw, label: steps[i], isFinal: i === n - 1 });
+      cx += bw + arrowGap;
+    }
 
-    ctx.fillStyle = '#faf6ee';
-    ctx.font = '700 10px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('tinyscript build', col2X + col2W * 0.5, cY + 23, col2W - 12);
-
-    // Inner status pill: Unboxed vs Dynamic
-    ctx.fillStyle = state.typed ? 'rgba(74, 214, 149, 0.18)' : 'rgba(241, 230, 210, 0.08)';
-    ctx.strokeStyle = state.typed ? '#4ad695' : 'rgba(241, 230, 210, 0.25)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(col2X + 10, cY + 34, col2W - 20, 24, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = state.typed ? '#79d4b2' : '#dfd3c0';
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.fillText(state.typed ? 'Unboxed ops + guard' : 'Dynamic boxed ops', col2X + col2W * 0.5, cY + 49, col2W - 24);
-
-    // Concrete measured benchmark readout inside Stage 2!
-    ctx.fillStyle = state.typed ? '#f0db4f' : '#a89986';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.fillText(state.typed ? '1.02 ms → 0.69 ms' : '1.02 ms baseline', col2X + col2W * 0.5, cY + 76, col2W - 12);
-    ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 8px ui-monospace, monospace';
-    ctx.fillText(state.typed ? '−46% CPU instructions' : 'Safe fallback on mismatch', col2X + col2W * 0.5, cY + 91, col2W - 12);
-
-    // --- Stage 3: Dual Target Cards (Standalone WASM top, Embedded C11 bottom) ---
-    const tH = 52;
-    const wasmY = midY - tH - 5;
-    const c11Y = midY + 5;
-
-    const drawTargetCard = (y, active, title, line1, line2) => {
-      drawArrow(ctx, col2X + col2W + 2, midY, col3X - 2, y + tH * 0.5, active, t);
-
-      ctx.fillStyle = active ? 'rgba(240, 219, 79, 0.14)' : 'rgba(241, 230, 210, 0.04)';
-      ctx.strokeStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.18)';
-      ctx.lineWidth = active ? 1.8 : 1;
+    // Connecting segments and arrows strictly between boxes (never behind text)
+    const midY = boxY + boxH * 0.5;
+    for (let i = 0; i < n - 1; i++) {
+      const x1 = boxes[i].x + boxes[i].w + 1;
+      const x2 = boxes[i + 1].x - 3;
+      ctx.strokeStyle = muted ? 'rgba(241, 230, 210, 0.28)' : `${accent}88`;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.roundRect(col3X, y, col3W, tH, 5);
+      ctx.moveTo(x1, midY);
+      ctx.lineTo(x2 - 2, midY);
+      ctx.stroke();
+
+      ctx.fillStyle = muted ? 'rgba(241, 230, 210, 0.42)' : `${accent}cc`;
+      ctx.beginPath();
+      ctx.moveTo(x2, midY);
+      ctx.lineTo(x2 - 5, midY - 3);
+      ctx.lineTo(x2 - 5, midY + 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Draw each stage pill
+    boxes.forEach((b, idx) => {
+      const highlight = b.isFinal && !muted;
+      ctx.fillStyle = highlight
+        ? `${accent}24`
+        : muted
+          ? 'rgba(241, 230, 210, 0.05)'
+          : 'rgba(241, 230, 210, 0.07)';
+      ctx.strokeStyle = highlight
+        ? accent
+        : idx === 0 && !muted
+          ? `${accent}88`
+          : muted
+            ? 'rgba(241, 230, 210, 0.18)'
+            : 'rgba(241, 230, 210, 0.22)';
+      ctx.lineWidth = highlight ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.roundRect(b.x, boxY, b.w, boxH, 4);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = active ? '#f0db4f' : '#9a8c7a';
-      ctx.font = '700 9.5px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(title, col3X + 10, y + 17, col3W - 18);
+      ctx.fillStyle = highlight ? accent : muted ? '#cbbba2' : '#faf6ee';
+      ctx.font = highlight
+        ? (compact ? '700 8px ui-monospace, monospace' : '700 8.8px ui-monospace, monospace')
+        : (compact ? '600 7.8px ui-monospace, monospace' : '600 8.5px ui-monospace, monospace');
+      ctx.textAlign = 'center';
+      ctx.fillText(b.label, b.x + b.w * 0.5, midY + 3, b.w - 8);
+    });
 
-      ctx.fillStyle = active ? '#faf6ee' : '#7b7064';
-      ctx.font = '600 8.2px ui-monospace, monospace';
-      ctx.fillText(line1, col3X + 10, y + 31, col3W - 18);
-      ctx.fillStyle = active ? '#cbbba2' : '#655c52';
-      ctx.fillText(line2, col3X + 10, y + 43, col3W - 18);
-    };
+    // Racing execution packets gliding along the bottom rail of the lane
+    const trackY = boxY + boxH + 6;
+    ctx.fillStyle = 'rgba(241, 230, 210, 0.07)';
+    ctx.fillRect(x, trackY - 1.5, w, 3);
+    for (let k = 0; k < packetCount; k++) {
+      const u = (phase + k / packetCount) % 1;
+      const px = x + 6 + u * (w - 12);
+      drawGlowDot(ctx, px, trackY, muted ? 1.9 : 2.3, accent, muted ? 0.78 : 0.96);
+    }
+  };
 
-    drawTargetCard(
-      wasmY,
-      state.target === 'wasm',
-      'app.wasm · Standalone',
-      '0 WASI · Node / Wasmtime',
-      '576 KB core · 1.05 MB full',
-    );
-    drawTargetCard(
-      c11Y,
-      state.target === 'c11',
-      'app.tsb · Embedded C11',
-      'Zero JIT · mobile & servers',
-      '~1 KB sessions in your app',
-    );
+  const loop = runVisibleLoop(el, (_t, dt) => {
+    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
+    const comp = STORE.current();
+    const compact = W < 410;
 
-    // --- Bottom contrast banner: Competitor's pipeline ---
-    const footY = H - 46;
-    ctx.strokeStyle = 'rgba(241, 230, 210, 0.12)';
+    // Smoothly adjust Tinyscript packet velocities when toggling TypeScript <-> Plain JS
+    const targetBlend = state.typed ? 1 : 0;
+    state.speedBlend += (targetBlend - state.speedBlend) * Math.min(1, dt * 7);
+    const boost = state.speedBlend;
+
+    // Lane 1 (Direct WASM) & Lane 2 (Bytecode) accelerate ~1.5x in TypeScript mode;
+    // Competitor lane speed stays completely constant (ignores TS types).
+    const s1 = 0.42 + boost * 0.34;
+    const s2 = 0.32 + boost * 0.25;
+    const s3 = comp.laneSpeed * 0.55;
+    if (!REDUCED) {
+      state.p1 = (state.p1 + dt * s1) % 1;
+      state.p2 = (state.p2 + dt * s2) % 1;
+      state.p3 = (state.p3 + dt * s3) % 1;
+    }
+
+    const pad = 14;
+    const laneW = W - pad * 2;
+    const srcLabel = state.typed ? 'TS' : 'JS';
+
+    // Lane 1: Direct WASM -> Machine code
+    drawLane(ctx, {
+      x: pad,
+      y: 22,
+      w: laneW,
+      title: '1 · DIRECT WASM',
+      tag: '0 WASI · host protocol only',
+      steps: [srcLabel, '.wasm', compact ? 'Node / Wasmtime' : 'Node / Wasmtime / Browser', 'Machine code'],
+      accent: '#f0db4f',
+      phase: state.p1,
+      packetCount: state.typed ? 4 : 3,
+      muted: false,
+      compact,
+    });
+
+    // Lane 2: Embedded Bytecode -> tinyscript VM
+    drawLane(ctx, {
+      x: pad,
+      y: 102,
+      w: laneW,
+      title: '2 · BYTECODE',
+      tag: 'servers · mobile · no JIT',
+      steps: [srcLabel, 'Bytecode', 'tinyscript VM'],
+      accent: '#4ad695',
+      phase: state.p2,
+      packetCount: state.typed ? 3 : 2,
+      muted: false,
+      compact,
+    });
+
+    // Divider separating Tinyscript's 2 lanes from competitor's 1 lane
+    const divY = 171;
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.18)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(pad, footY - 8);
-    ctx.lineTo(W - pad, footY - 8);
+    ctx.moveTo(pad, divY);
+    ctx.lineTo(W - pad, divY);
     ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
 
-    ctx.fillStyle = comp.accent;
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${comp.name.toUpperCase()}:`, pad, footY + 8);
-    const labelW = ctx.measureText(`${comp.name.toUpperCase()}: `).width;
-    ctx.fillStyle = '#faf6ee';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(comp.pipelineTitle, pad + labelW + 4, footY + 8, W - pad * 2 - labelW - 4);
-
-    ctx.fillStyle = '#a89986';
-    ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(comp.pipelineNote, pad, footY + 24, W - pad * 2);
+    // Lane 3: Selected Competitor (1 lane only)
+    const compSteps = state.typed
+      ? ['JS (types stripped)', ...comp.laneSteps.slice(1)]
+      : comp.laneSteps;
+    drawLane(ctx, {
+      x: pad,
+      y: 194,
+      w: laneW,
+      title: `${comp.name.toUpperCase()} · 1 LANE ONLY`,
+      tag: comp.laneTag,
+      steps: compact && state.typed ? ['JS only', ...comp.laneSteps.slice(1)] : compSteps,
+      accent: comp.accent,
+      phase: state.p3,
+      packetCount: 2,
+      muted: true,
+      compact,
+    });
   });
 
   typedBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       state.typed = btn.dataset.cmpTyped === 'true';
       typedBtns.forEach((b) => {
-        const on = b === btn;
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.classList.toggle('is-active', on);
-      });
-      syncMetrics();
-      loop.kick();
-    });
-  });
-
-  targetBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.target = btn.dataset.cmpTarget;
-      targetBtns.forEach((b) => {
         const on = b === btn;
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
         b.classList.toggle('is-active', on);
