@@ -1,4 +1,5 @@
-import { jsx } from "hono/jsx";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { leafPhase, serializeMachine } from "./machine.mjs";
 import { FILES, GLYPHS, findKing, isWhite, sqName } from "./rules.mjs";
 
@@ -28,21 +29,23 @@ export function renderBoardHTML(snapshot) {
     const pieceLabel = ch === "." ? "" : (isWhite(ch) ? "White " : "Black ") + ch.toUpperCase();
     const label = sqName(sq) + (pieceLabel ? ` ${pieceLabel}` : "");
     const children = [];
-    if (c === 0) children.push(jsx("span", { class: "chess-coord chess-coord--rank", "aria-hidden": "true" }, String(8 - r)));
-    if (r === 7) children.push(jsx("span", { class: "chess-coord chess-coord--file", "aria-hidden": "true" }, FILES[c]));
+    if (c === 0) children.push(h("span", { className: "chess-coord chess-coord--rank", "aria-hidden": "true" }, String(8 - r)));
+    if (r === 7) children.push(h("span", { className: "chess-coord chess-coord--file", "aria-hidden": "true" }, FILES[c]));
     if (ch !== ".") {
       children.push(
-        jsx("span", { class: isWhite(ch) ? "chess-piece chess-piece--w" : "chess-piece chess-piece--b", "aria-hidden": "true" }, GLYPHS[ch])
+        h("span", { className: isWhite(ch) ? "chess-piece chess-piece--w" : "chess-piece chess-piece--b", "aria-hidden": "true" }, GLYPHS[ch])
       );
     }
-    if (isTarget) children.push(jsx("span", { class: "chess-dot", "aria-hidden": "true" }));
+    if (isTarget) children.push(h("span", { className: "chess-dot", "aria-hidden": "true" }));
 
     cells.push(
-      jsx("button", { type: "button", class: cls, "data-sq": String(sq), "aria-label": label, "aria-pressed": isSel ? "true" : "false" }, children)
+      h("button", { key: sq, type: "button", className: cls, "data-sq": String(sq), "aria-label": label, "aria-pressed": isSel ? "true" : "false" }, ...children)
     );
   }
 
-  return jsx("div", { class: "chess-board", role: "group", "aria-label": "Chessboard" }, cells).toString();
+  return renderToStaticMarkup(
+    h("div", { className: "chess-board", role: "group", "aria-label": "Chessboard" }, ...cells)
+  );
 }
 
 export function buildFrame(snapshot) {

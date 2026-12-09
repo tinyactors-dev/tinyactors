@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import * as z from "zod/mini";
 
 export const INITIAL_BOARD =
   "rnbqkbnr" +
@@ -17,10 +17,10 @@ export const GLYPHS = {
 
 export const FILES = "abcdefgh";
 
-export const ActionSchema = v.object({
-  type: v.picklist(["SELECT", "UNDO", "RESET", "PRESET"]),
-  sq: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(63))),
-  name: v.optional(v.picklist(["start", "mate-in-1"])),
+export const ActionSchema = z.object({
+  type: z.enum(["SELECT", "UNDO", "RESET", "PRESET"]),
+  sq: z.optional(z.int().check(z.minimum(0), z.maximum(63))),
+  name: z.optional(z.enum(["start", "mate-in-1"])),
 });
 
 export const isWhite = (ch) => ch >= "A" && ch <= "Z";

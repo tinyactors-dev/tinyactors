@@ -1,17 +1,16 @@
 import { createActor } from "xstate";
-import * as v from "valibot";
 import { chessMachine } from "./machine.mjs";
 import { buildFrame } from "./board.mjs";
 import { ActionSchema } from "./rules.mjs";
 
 const actor = createActor(chessMachine).start();
 const dispatch = (action) => {
-  const parsed = v.safeParse(ActionSchema, action);
-  if (parsed.success) actor.send(parsed.output);
+  const parsed = ActionSchema.safeParse(action);
+  if (parsed.success) actor.send(parsed.data);
   return parsed.success;
 };
 
-// Reject invalid host input via Valibot
+// Reject invalid host input via Zod
 const rejected = !dispatch({ type: "SELECT", sq: 99 });
 
 // Play Scholar's Mate: 1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7#

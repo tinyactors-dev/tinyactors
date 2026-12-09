@@ -4,8 +4,8 @@ const { ChessSandbox, statusHeadline } = await import(`./sandbox.mjs${new URL(im
 const GUEST_SOURCE_FILES = [
   { name: "app.js", language: "javascript", src: "/examples/chess/app.js", note: "tinyscript:host · actor loop" },
   { name: "machine.mjs", language: "javascript", src: "/examples/chess/machine.mjs", note: "XState v6 · statechart" },
-  { name: "board.mjs", language: "javascript", src: "/examples/chess/board.mjs", note: "hono/jsx · SSR board" },
-  { name: "rules.mjs", language: "javascript", src: "/examples/chess/rules.mjs", note: "Valibot · chess rules" },
+  { name: "board.mjs", language: "javascript", src: "/examples/chess/board.mjs", note: "React 19 · renderToStaticMarkup" },
+  { name: "rules.mjs", language: "javascript", src: "/examples/chess/rules.mjs", note: "Zod v4 · chess rules" },
 ];
 
 function formatBytes(n) {
@@ -138,7 +138,7 @@ export function mount(root) {
         <button type="button" class="chess-demo__state" data-chess-state data-chess-action="toggle-tree" aria-pressed="false" title="Browse live XState v6 state tree & context">booting</button>
       </div>
       <div class="chess-demo__board-host" data-chess-board>
-        <div class="chess-demo__loading">Preparing precompiled XState v6 + hono/jsx + Valibot image…</div>
+        <div class="chess-demo__loading">Preparing precompiled React 19 + XState v6 + Zod v4 image…</div>
       </div>
       <div class="chess-demo__captured">
         <span class="chess-demo__cap-group" data-chess-cap-w title="Pieces captured by White"></span>
@@ -157,8 +157,8 @@ export function mount(root) {
         <div class="chess-demo__stack" aria-label="Libraries running inside sandbox">
           <span class="chess-pill chess-pill--accent">tinyscript sandbox</span>
           <span class="chess-pill">xstate@6</span>
-          <span class="chess-pill">hono/jsx</span>
-          <span class="chess-pill">valibot</span>
+          <span class="chess-pill">react 19</span>
+          <span class="chess-pill">zod v4</span>
         </div>
         <div class="chess-tabs" role="tablist" aria-label="Inspector view">
           <button type="button" class="chess-tabs__btn is-active" role="tab" aria-selected="true" data-inspector-tab="telemetry">Telemetry</button>
@@ -229,7 +229,7 @@ export function mount(root) {
       <summary class="chess-source__summary">
         <span class="chess-source__title">Inspect guest source</span>
         <span class="chess-source__files">app.js · machine.mjs · board.mjs · rules.mjs</span>
-        <span class="chess-source__stack">XState v6 · hono/jsx · Valibot</span>
+        <span class="chess-source__stack">React 19 · XState v6 · Zod v4</span>
       </summary>
       <div class="chess-source__viewer">
         <ta-source lines max-height="26rem" label="Chess guest source files" data-chess-source></ta-source>

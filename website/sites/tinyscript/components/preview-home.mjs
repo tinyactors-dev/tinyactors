@@ -1,90 +1,90 @@
 // Interactive choreography for /preview/home/:
-// 1. Cursor-reactive WebGL fragment shader over the ant-yellow hero grid (IO-paused)
+// 1. Original WebGL micro-sandbox lattice shader over the Signal Yellow hero grid (IO-paused)
 // 2. Global competitor store (quickjs-wasi default, djs, V8 isolates, QuickJS-ng)
-// 3. Four 2x HiDPI visceral interactive exhibits (Memory, Concurrency, Sandbox, Compiler)
+// 3. Four 2x HiDPI truthful interactive exhibits (Memory/Offload, Scheduler+Event Loop, Sandbox, Compiler)
 // 4. Scroll reveals, sticky-rail progress fill, and cursor-tracked card spotlights
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------------------------------------------------------------------------
-// Measured competitor profiles (matched to research/competitors.xml & /compare/)
+// Empirically verified competitor profiles (quickjs-wasi@3.7.1 measured live)
 // ---------------------------------------------------------------------------
 const COMPETITORS = {
   'quickjs-wasi': {
     id: 'quickjs-wasi',
     name: 'quickjs-wasi',
-    short: 'quickjs-wasi',
     accent: '#e09f52',
-    accentRGB: [0.878, 0.624, 0.322],
-    kibPerSession: 1229, // ~1.2 MB linear memory per WASI sandbox
-    ramNote: '~1.2 MB WASI linear memory per sandbox',
-    stallMode: 'wasi-abort',
-    stallLabel: 'Stalls host, aborts with InternalError',
-    stallBadge: 'INTERNAL ERROR · STATE LOST',
+    kibPerSession: 1344, // 1,376,256 B (~1.31 MiB) linear memory per VM
+    canOffload: true,
+    offloadRawKiB: 1344, // 1,376,284 B (~1.31 MiB raw snapshot)
+    offloadGzKiB: 107.3, // 109,831 B (~107 KiB gzipped snapshot, build-tied)
+    offloadNote: 'build-tied VM snapshots',
+    schedMode: 'sync-block',
+    heavyGapMs: 255,
+    loopStallMs: 37,
+    redosStallMs: 80,
     surfaceLabel: '12 WASI imports + preopen FS layer',
-    surfaceCount: 12,
     surfacePorts: ['fd_read', 'fd_write', 'path_open', 'clock_time', 'random_get', 'environ'],
     surfaceWarning: 'Requires WASI host shims & capability mapping',
-    pipelineLabel: 'JS → QuickJS bytecode → WASI interpreter',
-    pipelineSpeedNote: '10–100× slower on module loops (double-interpreted)',
-    pipelineFactor: 0.24,
+    pipelineTitle: 'JS → QuickJS bytecode → WASI VM',
+    pipelineNote: 'Double-interpreted in WASI · no AOT target',
   },
   djs: {
     id: 'djs',
     name: 'djs',
-    short: 'djs',
     accent: '#d97a4b',
-    accentRGB: [0.851, 0.478, 0.294],
-    kibPerSession: 512,
-    ramNote: '~512 KiB per WASM sandbox instance',
-    stallMode: 'vm-abort',
-    stallLabel: 'Fuel exhaustion aborts entire sandbox call',
-    stallBadge: 'ABORTED · CANNOT RESUME',
-    surfaceLabel: 'WASM sandbox · no Intl, Temporal or Annex B',
-    surfaceCount: 4,
+    kibPerSession: 512, // ~512 KiB per WASM sandbox instance
+    canOffload: true,
+    offloadRawKiB: 512,
+    offloadGzKiB: 96,
+    offloadNote: 'WASM arena snapshots',
+    schedMode: 'resumable-fuel',
+    heavyGapMs: 2,
+    loopStallMs: 2,
+    redosStallMs: 2,
+    surfaceLabel: 'WASM sandbox · skips Intl & Temporal',
     surfacePorts: ['wasm_mem', 'host_fn', 'no_intl', 'no_temporal'],
-    surfaceWarning: '79.3% full test262; WASM-only, no native C11',
-    pipelineLabel: 'JS → Rust WASM VM (no native C11 target)',
-    pipelineSpeedNote: 'Up to 2.7× slower on real npm packages',
-    pipelineFactor: 0.42,
+    surfaceWarning: '79.3% test262 · WASM-only, no native C11',
+    pipelineTitle: 'JS → Rust WASM VM',
+    pipelineNote: 'WASM-only · no native C11 embedding',
   },
   isolates: {
     id: 'isolates',
     name: 'V8 isolates',
-    short: 'V8 isolates',
     accent: '#7aa2f7',
-    accentRGB: [0.478, 0.635, 0.969],
-    kibPerSession: 3072, // ~3 MB base floor before JIT code cache
-    ramNote: '~3 MB+ floor per isolate + JIT code cache',
-    stallMode: 'thread-kill',
-    stallLabel: 'Pins OS thread; TerminateExecution tears down isolate',
-    stallBadge: 'ISOLATE TERMINATED',
-    surfaceLabel: 'C++ embedder API · "not a security boundary"',
-    surfaceCount: 9,
+    kibPerSession: 3072, // ~3 MB+ floor per isolate before JIT cache
+    canOffload: false,
+    offloadRawKiB: 0,
+    offloadGzKiB: 0,
+    offloadNote: 'no portable live session offload',
+    schedMode: 'os-thread',
+    heavyGapMs: 1,
+    loopStallMs: 5,
+    redosStallMs: 5,
+    surfaceLabel: 'C++ embedder API · OS sandbox required',
     surfacePorts: ['jit_rwx', 'cpp_bind', 'heap_ptr', 'os_thread', 'gc_stop', 'shared_proc'],
     surfaceWarning: 'V8 docs: isolates are not a security boundary',
-    pipelineLabel: 'JS → Ignition → Sparkplug → Maglev → TurboFan',
-    pipelineSpeedNote: 'Peak JIT throughput; forbids iOS / RWX-locked hosts',
-    pipelineFactor: 0.92,
+    pipelineTitle: 'JS → 4-tier JIT (TurboFan)',
+    pipelineNote: 'Peak JIT speed · blocked on no-JIT hosts',
   },
   'quickjs-ng': {
     id: 'quickjs-ng',
     name: 'QuickJS-ng',
-    short: 'QuickJS-ng',
     accent: '#b48ead',
-    accentRGB: [0.706, 0.557, 0.678],
-    kibPerSession: 120,
-    ramNote: '~120 KiB per JSRuntime + JSContext',
-    stallMode: 'c-interrupt',
-    stallLabel: 'Interrupt throws unresumable error on C stack',
-    stallBadge: 'THROWN · C STACK UNWOUND',
+    kibPerSession: 120, // ~120 KiB per JSRuntime + JSContext
+    canOffload: false,
+    offloadRawKiB: 0,
+    offloadGzKiB: 0,
+    offloadNote: 'no portable live session offload',
+    schedMode: 'sync-block',
+    heavyGapMs: 250,
+    loopStallMs: 25,
+    redosStallMs: 60,
     surfaceLabel: 'Native C11 · optional libc / POSIX stdlib',
-    surfaceCount: 6,
     surfacePorts: ['libc_malloc', 'std_open', 'os_exec', 'c_reentry', 'no_temporal', 'no_intl'],
-    surfaceWarning: 'Caller must strip std/os; C stack cannot park',
-    pipelineLabel: 'JS → QuickJS bytecode (native C only, no WASM AOT)',
-    pipelineSpeedNote: '1.6–7.3× slower on 18/18 microbenchmarks',
-    pipelineFactor: 0.52,
+    surfaceWarning: 'Caller strips std/os · C stack cannot pause',
+    pipelineTitle: 'JS → QuickJS C bytecode',
+    pipelineNote: 'Native C only · no standalone WASM AOT',
   },
 };
 
@@ -117,7 +117,9 @@ document.addEventListener('click', (event) => {
 });
 
 // ---------------------------------------------------------------------------
-// 1. Hero WebGL Fragment Shader (cursor-reactive contours, IO-paused)
+// 1. Original Hero WebGL Shader: Micro-Sandbox Cell Lattice + Message Pulses
+//    Crisp architectural micro-grid of ~1 KB sandbox cells waking in
+//    deterministic orthogonal message buses, reactive to pointer movement.
 // ---------------------------------------------------------------------------
 function initHeroShader() {
   const canvas = document.querySelector('#preview-hero-shader');
@@ -132,33 +134,71 @@ function initHeroShader() {
     uniform vec2 u_res;
     uniform float u_time;
     uniform vec2 u_mouse;
+
+    float hash21(vec2 p) {
+      p = fract(p * vec2(127.1, 311.7));
+      p += dot(p, p + 34.23);
+      return fract(p.x * p.y);
+    }
+
     void main() {
       vec2 uv = gl_FragCoord.xy / u_res;
-      vec2 p = uv * 2.0 - 1.0;
-      p.x *= u_res.x / max(u_res.y, 1.0);
-      float t = u_time * 0.42;
-      vec2 m = (u_mouse - 0.5) * 0.55;
+      float aspect = u_res.x / max(u_res.y, 1.0);
 
-      // Two coupled interference wave sources + subtle isometric flow lines
-      float d1 = length(p - vec2(-0.72 + m.x * 0.4, 0.14 + m.y * 0.35));
-      float d2 = length(p - vec2( 0.78 - m.x * 0.3, -0.18 - m.y * 0.35));
-      float w1 = sin(d1 * 13.5 - t * 2.1) * exp(-d1 * 0.72);
-      float w2 = sin(d2 * 12.0 - t * 1.7) * exp(-d2 * 0.68);
-      float iso = sin((p.x * 0.866 + p.y * 0.5) * 14.0 - t * 0.9) *
-                  sin((p.x * 0.866 - p.y * 0.5) * 14.0 + t * 0.7);
-      float field = w1 + w2 + iso * 0.18;
+      // Architectural 40px-aligned micro-sandbox cell lattice
+      float cellPx = 40.0 * (u_res.y / max(600.0, u_res.y) * 1.15);
+      vec2 gridCoord = gl_FragCoord.xy / max(28.0, cellPx);
+      vec2 cellID = floor(gridCoord);
+      vec2 cellUV = fract(gridCoord);
 
-      float contour = smoothstep(0.68, 0.96, abs(sin(field * 5.2)));
-      float shimmer = smoothstep(0.32, 1.0, field * 0.5 + 0.5);
+      float t = u_time;
+      float seed = hash21(cellID);
 
-      vec3 cPine   = vec3(0.098, 0.302, 0.239);
-      vec3 cGold   = vec3(0.996, 0.949, 0.620);
-      vec3 cInk    = vec3(0.071, 0.051, 0.035);
-      vec3 col = mix(cPine, cInk, 0.18 * contour);
-      col = mix(col, cGold, shimmer * 0.34);
+      // Subtle rounded inner pad for each ~1 KB sandbox cell
+      vec2 dEdge = abs(cellUV - 0.5);
+      float cellPad = smoothstep(0.45, 0.36, max(dEdge.x, dEdge.y));
+      float hairGrid = smoothstep(0.47, 0.50, max(dEdge.x, dEdge.y));
 
-      float vignette = smoothstep(0.0, 0.14, uv.y) * smoothstep(1.0, 0.80, uv.y);
-      float alpha = (0.035 + 0.125 * contour + 0.05 * shimmer) * vignette;
+      // Deterministic orthogonal host-message pulses traveling along rows & columns
+      float rowHash = hash21(vec2(cellID.y, 11.3));
+      float colHash = hash21(vec2(cellID.x, 29.7));
+      float rowSpeed = 1.6 + rowHash * 2.4;
+      float colSpeed = 1.3 + colHash * 2.1;
+      float rowBus = step(0.68, rowHash) * exp(-abs(fract((gridCoord.x - t * rowSpeed) * 0.08 + rowHash) - 0.5) * 28.0);
+      float colBus = step(0.72, colHash) * exp(-abs(fract((gridCoord.y + t * colSpeed) * 0.09 + colHash) - 0.5) * 26.0);
+      float busSignal = max(rowBus, colBus);
+
+      // Individual micro-sessions waking & parking cleanly on staggered phases
+      float wakePhase = sin(t * (1.2 + seed * 1.6) + seed * 6.2831);
+      float cellWake = smoothstep(0.84, 0.99, wakePhase) * step(0.52, seed);
+
+      // Pointer magnetic wake (soft emerald pulse around cursor)
+      vec2 mDelta = (uv - u_mouse) * vec2(aspect, 1.0);
+      float mDist = length(mDelta);
+      float mRing = exp(-abs(mDist - fract(t * 0.25) * 0.55) * 18.0) * smoothstep(0.6, 0.0, mDist) * 0.55;
+      float mGlow = exp(-mDist * 4.8) * 0.48;
+
+      // Crisp corner tick dots at cell intersections
+      float cornerDot = smoothstep(0.085, 0.03, length(min(cellUV, 1.0 - cellUV)));
+
+      vec3 cPine = vec3(0.098, 0.302, 0.239);   // #194d3d
+      vec3 cInk  = vec3(0.071, 0.051, 0.035);   // #120d09
+      vec3 cWarm = vec3(1.000, 0.976, 0.780);   // bright highlight
+
+      float fillEnergy = clamp(cellWake * 0.65 + busSignal * 0.72 + mGlow + mRing, 0.0, 1.0);
+      vec3 col = mix(cPine, cInk, 0.25 * hairGrid);
+      col = mix(col, cWarm, smoothstep(0.55, 1.0, busSignal) * 0.35);
+
+      // Fade gently behind headline on far left so text stays razor-crisp
+      float headlineGuard = mix(0.58, 1.0, smoothstep(0.05, 0.52, uv.x));
+      float edgeFade = smoothstep(0.0, 0.12, uv.y) * smoothstep(1.0, 0.86, uv.y);
+
+      float alpha = (
+        hairGrid * 0.055 +
+        cornerDot * (0.10 + busSignal * 0.24) +
+        cellPad * fillEnergy * 0.17
+      ) * headlineGuard * edgeFade;
+
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -187,8 +227,8 @@ function initHeroShader() {
   const uTime = gl.getUniformLocation(prog, 'u_time');
   const uMouse = gl.getUniformLocation(prog, 'u_mouse');
 
-  let mx = 0.55;
-  let my = 0.45;
+  let mx = 0.68;
+  let my = 0.56;
   let visible = true;
   let raf = 0;
 
@@ -216,7 +256,7 @@ function initHeroShader() {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform2f(uRes, canvas.width, canvas.height);
-    gl.uniform1f(uTime, REDUCED ? 1.8 : now * 0.001);
+    gl.uniform1f(uTime, REDUCED ? 2.4 : now * 0.001);
     gl.uniform2f(uMouse, mx, my);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (!REDUCED && visible) raf = requestAnimationFrame(render);
@@ -233,12 +273,12 @@ function initHeroShader() {
 }
 
 // ---------------------------------------------------------------------------
-// Shared 2D Canvas Primitives (2x HiDPI, isometric slabs, glowing packets)
+// Shared 2D Canvas Primitives (2x HiDPI)
 // ---------------------------------------------------------------------------
-function prepCanvas(cv, fallbackW = 540, fallbackH = 270) {
+function prepCanvas(cv, fallbackW = 540, fallbackH = 266) {
   const dpr = Math.min(devicePixelRatio || 1, 2);
-  const W = Math.max(240, Math.round(cv.clientWidth || fallbackW));
-  const H = Math.max(180, Math.round(cv.clientHeight || fallbackH));
+  const W = Math.max(260, Math.round(cv.clientWidth || fallbackW));
+  const H = Math.max(190, Math.round(cv.clientHeight || fallbackH));
   if (cv.width !== W * dpr || cv.height !== H * dpr) {
     cv.width = W * dpr;
     cv.height = H * dpr;
@@ -251,7 +291,7 @@ function prepCanvas(cv, fallbackW = 540, fallbackH = 270) {
 
 function fmtBytes(kib) {
   if (kib <= 0.01) return '0 B';
-  if (kib < 1024) return `${Math.round(kib)} KB`;
+  if (kib < 1024) return `${kib < 10 ? kib.toFixed(1) : Math.round(kib)} KB`;
   if (kib < 1024 * 1024) {
     const mb = kib / 1024;
     return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
@@ -303,13 +343,13 @@ function drawIsoBox(ctx, x, y, w, h, d, topC, leftC, rightC, alpha = 1) {
 function drawGlowDot(ctx, x, y, r, color = '#f0db4f', alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  const g = ctx.createRadialGradient(x, y, 0.5, x, y, r * 3.4);
+  const g = ctx.createRadialGradient(x, y, 0.5, x, y, r * 3.2);
   g.addColorStop(0, color);
-  g.addColorStop(0.42, `${color}88`);
+  g.addColorStop(0.45, `${color}88`);
   g.addColorStop(1, `${color}00`);
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.arc(x, y, r * 3.4, 0, Math.PI * 2);
+  ctx.arc(x, y, r * 3.2, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#fff9d6';
   ctx.beginPath();
@@ -318,39 +358,34 @@ function drawGlowDot(ctx, x, y, r, color = '#f0db4f', alpha = 1) {
   ctx.restore();
 }
 
-function drawDatabase(ctx, sx, sy, stored, pulse, active) {
+function drawStorageStack(ctx, sx, sy, layers, label, subLabel, colorTop, colorLeft, colorRight, active, pulse) {
   ctx.save();
-  ctx.strokeStyle = `rgba(240, 219, 79, ${0.18 + pulse * 0.48})`;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.ellipse(sx, sy + 14, 24 + pulse * 6, 9 + pulse * 2.5, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  for (let layer = 0; layer < 3; layer++) {
-    const ly = sy + 6 - layer * 10;
-    const lit = active || layer === 0;
-    drawIsoBox(
-      ctx, sx, ly, 19, 11, 6,
-      lit ? '#3e5449' : '#26211c',
-      lit ? '#1f3b30' : '#1b1713',
-      lit ? '#14261e' : '#130f0c',
-      1,
-    );
-    ctx.strokeStyle = active ? `rgba(240, 219, 79, ${0.42 + pulse * 0.45})` : 'rgba(95, 174, 143, 0.28)';
-    ctx.lineWidth = 0.9;
+  if (active) {
+    ctx.strokeStyle = `${colorTop}66`;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(sx - 17, ly - 1);
-    ctx.lineTo(sx, ly + 4.5);
-    ctx.lineTo(sx + 17, ly - 1);
+    ctx.ellipse(sx, sy + 12, 22 + pulse * 4, 8 + pulse * 2, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.fillStyle = active ? '#f0db4f' : '#a89986';
-  ctx.font = '700 9px ui-monospace, monospace';
+  const n = Math.max(1, Math.min(8, layers));
+  const stepH = n > 4 ? 7.5 : 9.5;
+  for (let i = 0; i < n; i++) {
+    const ly = sy + 4 - i * stepH;
+    drawIsoBox(
+      ctx, sx, ly, 18, 10, 6,
+      active ? colorTop : '#2a241e',
+      active ? colorLeft : '#1e1915',
+      active ? colorRight : '#14100d',
+      1,
+    );
+  }
+  ctx.fillStyle = active ? colorTop : '#9a8c7a';
+  ctx.font = '700 8.5px ui-monospace, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('STORAGE', sx, sy - 27);
-  ctx.fillStyle = '#cbbba2';
+  ctx.fillText(label, sx, sy - (n - 1) * stepH - 12);
+  ctx.fillStyle = active ? '#faf6ee' : '#8a7d6c';
   ctx.font = '600 8.5px ui-monospace, monospace';
-  ctx.fillText(stored > 0 ? `${stored.toLocaleString()} CBOR` : '0 parked', sx, sy + 30);
+  ctx.fillText(subLabel, sx, sy + 26);
   ctx.restore();
 }
 
@@ -385,23 +420,21 @@ function runVisibleLoop(el, drawFn) {
     kick();
   }
 
-  // Always draw an initial frame immediately so screenshots and reduced-motion look crisp
   drawFn(1.2, 0.016);
   return { kick };
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 01: Memory Density & Hibernation (2.5D Isometric RAM Slabs)
+// Exhibit 01: Memory Density & Offload from RAM (animates BOTH sides offloading!)
 // ---------------------------------------------------------------------------
 function mountMemoryExhibit(el) {
   const counts = [100, 1000, 10000, 50000, 100000];
   const state = {
     idx: 2, // 10,000 default
-    hibernated: false,
-    hibProg: 0,
-    compHeight: 0,
-    tsHeight: 0,
-    packets: [],
+    offloaded: false,
+    offloadProg: 0,
+    tsHeight: 14,
+    compHeight: 90,
   };
 
   el.innerHTML = `
@@ -411,26 +444,26 @@ function mountMemoryExhibit(el) {
         <input class="zine-stage__slider" type="range" min="0" max="4" step="1" value="2" aria-label="Idle sessions count">
         <strong class="zine-stage__count" data-mem-count>10,000</strong>
       </label>
-      <button type="button" class="zine-stage__btn" data-mem-hibernate aria-pressed="false">Hibernate to CBOR</button>
+      <button type="button" class="zine-stage__btn" data-mem-offload aria-pressed="false">Offload from RAM</button>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Isometric memory comparison between tinyscript and selected competitor"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="RAM and storage offload comparison between tinyscript and selected competitor"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
         <span class="zine-stage__m-name">tinyscript</span>
-        <strong class="zine-stage__m-val" data-mem-ts>11 MB</strong>
+        <strong class="zine-stage__m-val" data-mem-ts>11 MB RAM</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-mem-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-mem-comp>12.0 GB</strong>
+        <strong class="zine-stage__m-val" data-mem-comp>12.8 GB RAM</strong>
       </div>
     </div>
   `;
 
   const slider = el.querySelector('.zine-stage__slider');
   const countEl = el.querySelector('[data-mem-count]');
-  const hibBtn = el.querySelector('[data-mem-hibernate]');
+  const offloadBtn = el.querySelector('[data-mem-offload]');
   const tsValEl = el.querySelector('[data-mem-ts]');
   const compNameEl = el.querySelector('[data-mem-comp-name]');
   const compValEl = el.querySelector('[data-mem-comp]');
@@ -439,158 +472,233 @@ function mountMemoryExhibit(el) {
   const syncMetrics = () => {
     const n = counts[state.idx];
     const comp = STORE.current();
-    const tsKib = state.hibernated ? 37 : 37 + n * 1.1;
-    const compKib = n * comp.kibPerSession;
-    const oom = compKib > 16 * 1024 * 1024;
+    const tsLiveKiB = 37 + n * 1.1;
+    const compLiveKiB = n * comp.kibPerSession;
+    const compOffRawKiB = n * comp.offloadRawKiB;
+    const compOffGzKiB = n * comp.offloadGzKiB;
+    const oom = (!state.offloaded || !comp.canOffload) && compLiveKiB > 16 * 1024 * 1024;
+
     countEl.textContent = n.toLocaleString('en-US');
-    tsValEl.textContent = state.hibernated ? '37 KB (+ 0 B idle)' : fmtBytes(tsKib);
     compNameEl.textContent = comp.name;
-    compValEl.textContent = `${fmtBytes(compKib)}${oom ? ' · OOM!' : ''}`;
-    compValEl.classList.toggle('is-danger', oom);
+
+    if (state.offloaded) {
+      tsValEl.textContent = '0 B RAM · data only (+0 B VM overhead)';
+      if (comp.canOffload) {
+        compValEl.textContent = `0 B RAM · +${fmtBytes(compOffGzKiB)} gz (+${fmtBytes(compOffRawKiB)} raw VM)`;
+        compValEl.classList.toggle('is-danger', compOffRawKiB > 4 * 1024 * 1024);
+      } else {
+        compValEl.textContent = `${fmtBytes(compLiveKiB)} stuck in RAM${oom ? ' · OOM!' : ''}`;
+        compValEl.classList.toggle('is-danger', true);
+      }
+    } else {
+      tsValEl.textContent = `${fmtBytes(tsLiveKiB)} RAM (~1 KB / session)`;
+      compValEl.textContent = `${fmtBytes(compLiveKiB)} RAM${oom ? ' · OOM!' : ''}`;
+      compValEl.classList.toggle('is-danger', oom);
+    }
   };
 
   const loop = runVisibleLoop(el, (t, dt) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 260);
+    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
     const n = counts[state.idx];
     const comp = STORE.current();
 
-    // Smoothly interpolate hibernation & slab heights
-    const targetHib = state.hibernated ? 1 : 0;
-    state.hibProg += (targetHib - state.hibProg) * Math.min(1, dt * 6.5);
+    const targetOff = state.offloaded ? 1 : 0;
+    state.offloadProg += (targetOff - state.offloadProg) * Math.min(1, dt * 6.0);
+    const off = state.offloadProg;
 
-    const ramCeilingKiB = 16 * 1024 * 1024; // 16 GB server RAM line
-    const tsKib = 37 + n * 1.1 * (1 - state.hibProg);
-    const compKib = n * comp.kibPerSession;
+    const ramCeilingKiB = 16 * 1024 * 1024; // 16 GB server RAM ceiling
+    const tsRAM = 37 + n * 1.1 * (1 - off);
+    const compRAM = comp.canOffload
+      ? n * comp.kibPerSession * (1 - off)
+      : n * comp.kibPerSession;
 
-    // Log-compressed visual height so 10 MB vs 16 GB vs 300 GB reads dramatically
-    const ceilingY = H * 0.34;
-    const floorY = H * 0.82;
+    const ceilingY = H * 0.30;
+    const floorY = H * 0.78;
     const availH = floorY - ceilingY;
     const toH = (kib) => {
       if (kib <= 64) return 8;
       const ratio = kib / ramCeilingKiB;
       if (ratio <= 1) return 10 + Math.pow(ratio, 0.42) * availH;
-      return availH + Math.min(H * 0.22, Math.log10(ratio) * 34 + 14);
+      return availH + Math.min(H * 0.21, Math.log10(ratio) * 32 + 12);
     };
-    const targetTSH = toH(tsKib);
-    const targetCompH = toH(compKib);
-    state.tsHeight += (targetTSH - state.tsHeight) * Math.min(1, dt * 7);
-    state.compHeight += (targetCompH - state.compHeight) * Math.min(1, dt * 7);
 
-    // Subtle isometric grid background
-    ctx.strokeStyle = 'rgba(241, 230, 210, 0.05)';
+    state.tsHeight += (toH(tsRAM) - state.tsHeight) * Math.min(1, dt * 11);
+    state.compHeight += (toH(compRAM) - state.compHeight) * Math.min(1, dt * 11);
+
+    // Subtle vertical divider between tinyscript half and competitor half
+    const midX = W * 0.5;
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.12)';
     ctx.lineWidth = 1;
-    for (let x = 24; x < W; x += 36) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    ctx.moveTo(midX, 14);
+    ctx.lineTo(midX, H - 14);
+    ctx.stroke();
 
     // 16 GB Server RAM ceiling line
-    const oom = compKib > ramCeilingKiB;
+    const oom = compRAM > ramCeilingKiB;
     ctx.save();
     ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = oom ? 'rgba(235, 92, 85, 0.72)' : 'rgba(241, 230, 210, 0.25)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = oom ? 'rgba(235, 92, 85, 0.75)' : 'rgba(241, 230, 210, 0.22)';
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(18, ceilingY);
-    ctx.lineTo(W - 18, ceilingY);
+    ctx.moveTo(14, ceilingY);
+    ctx.lineTo(W - 14, ceilingY);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = oom ? '#f57c75' : '#a89986';
-    ctx.font = '700 9.5px ui-monospace, monospace';
+    ctx.font = '700 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('16 GB SERVER RAM CEILING', 22, ceilingY - 7);
+    ctx.fillText('16 GB RAM CEILING', 16, ceilingY - 6);
     ctx.restore();
 
-    // Left lane: tinyscript (isometric emerald/yellow slab + storage cylinder)
-    const tsX = W * 0.22;
-    const dbX = W * 0.44;
-    const dbY = floorY - 12;
+    // --- LEFT HALF: tinyscript RAM + plain-data storage ---
+    const tsX = W * 0.15;
+    const tsStoreX = W * 0.37;
+    const storeY = floorY - 6;
 
-    // Draw tinyscript shared 37 KiB base + glowing session cells
-    drawIsoBox(ctx, tsX, floorY, 44, 20, Math.max(8, state.tsHeight), '#f0db4f', '#257d5c', '#194d3d', 1);
-    const visibleCells = Math.min(24, Math.max(3, Math.round((state.idx + 1) * 5 * (1 - state.hibProg * 0.85))));
-    for (let i = 0; i < visibleCells; i++) {
-      const col = i % 6;
-      const row = Math.floor(i / 6);
-      const pulse = 0.55 + 0.45 * Math.sin(t * 3 + i * 0.7);
-      const cx = tsX - 25 + col * 9.5;
-      const cy = floorY - state.tsHeight + 3 + row * 4.2;
-      ctx.fillStyle = `rgba(255, 249, 214, ${pulse * (1 - state.hibProg * 0.7)})`;
-      ctx.fillRect(cx, cy, 4.5, 2.4);
+    drawIsoBox(ctx, tsX, floorY, 32, 16, Math.max(8, state.tsHeight), '#f0db4f', '#257d5c', '#194d3d', 1);
+
+    const pulse = off > 0.08 ? 0.5 + 0.5 * Math.sin(t * 5) : 0;
+    drawStorageStack(
+      ctx, tsStoreX, storeY,
+      off > 0.2 ? 2 : 1,
+      'STORAGE',
+      off > 0.25 ? 'data only' : '0 B',
+      '#79d4b2', '#257d5c', '#194d3d',
+      off > 0.2, pulse,
+    );
+    if (off > 0.55) {
+      ctx.fillStyle = '#79d4b2';
+      ctx.font = '600 8px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('+0 B VM overhead', tsStoreX, storeY + 37);
     }
 
-    // Hibernation CBOR stream -> DATABASE cylinder
-    const dbPulse = state.hibProg > 0.08 ? 0.5 + 0.5 * Math.sin(t * 5) : 0;
-    drawDatabase(ctx, dbX, dbY, state.hibernated ? n : 0, dbPulse, state.hibProg > 0.2);
-
-    if (state.hibProg > 0.04) {
-      const p0 = [tsX + 26, floorY - Math.max(10, state.tsHeight * 0.5)];
-      const p1 = [(tsX + dbX) * 0.5, floorY - 62];
-      const p2 = [dbX - 18, dbY - 12];
-      ctx.strokeStyle = `rgba(240, 219, 79, ${0.32 * state.hibProg})`;
-      ctx.lineWidth = 1.4;
+    if (off > 0.05) {
+      const p0 = [tsX + 20, floorY - Math.max(10, state.tsHeight * 0.5)];
+      const p1 = [(tsX + tsStoreX) * 0.5, floorY - 56];
+      const p2 = [tsStoreX - 16, storeY - 8];
+      ctx.strokeStyle = `rgba(240, 219, 79, ${0.35 * off})`;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(p0[0], p0[1]);
       ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
       ctx.stroke();
-
-      for (let k = 0; k < 5; k++) {
-        const u = (t * 0.85 + k * 0.2) % 1;
+      for (let k = 0; k < 4; k++) {
+        const u = (t * 0.9 + k * 0.25) % 1;
         const [px, py] = quadBezier(p0, p1, p2, u);
-        drawGlowDot(ctx, px, py, 2.4, '#f0db4f', state.hibProg);
+        drawGlowDot(ctx, px, py, 2.0, '#f0db4f', off);
       }
     }
 
-    // Labels under tinyscript
     ctx.fillStyle = '#f0db4f';
-    ctx.font = '700 10.5px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillText('TINYSCRIPT', tsX, floorY + 28);
     ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 9.5px ui-monospace, monospace';
-    ctx.fillText(state.hibernated ? '0 B idle RAM' : '~1 KB / session', tsX, floorY + 41);
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.fillText(off > 0.5 ? '0 B idle RAM' : '~1 KB / session', tsX, floorY + 40);
 
-    // Right lane: Selected Competitor towering slab
-    const compX = W * 0.76;
-    const topC = oom ? '#f06a62' : comp.accent;
-    const leftC = oom ? '#b53a35' : '#6c5a49';
-    const rightC = oom ? '#7d2320' : '#4a3d32';
-    drawIsoBox(ctx, compX, floorY, 50, 22, Math.max(12, state.compHeight), topC, leftC, rightC, 1);
+    // --- RIGHT HALF: Competitor RAM + massive VM snapshot storage ---
+    const compX = W * 0.65;
+    const compStoreX = W * 0.87;
+    const compTopC = oom ? '#f06a62' : comp.accent;
+    const compLeftC = oom ? '#b53a35' : '#6c5a49';
+    const compRightC = oom ? '#7d2320' : '#4a3d32';
 
-    // OOM pulsing warning halo if above 16 GB ceiling
+    drawIsoBox(ctx, compX, floorY, 34, 16, Math.max(8, state.compHeight), compTopC, compLeftC, compRightC, 1);
+
+    if (comp.canOffload) {
+      const compOffRawKiB = n * comp.offloadRawKiB;
+      const compOffGzKiB = n * comp.offloadGzKiB;
+      // Tall heavy snapshot stack (visually dwarfs tinyscript's 2-layer stack!)
+      const stackLayers = off > 0.2 ? Math.min(8, 3 + state.idx) : 1;
+      drawStorageStack(
+        ctx, compStoreX, storeY,
+        stackLayers,
+        'VM SNAPSHOTS',
+        off > 0.25 ? `${fmtBytes(compOffGzKiB)} gz` : '0 B',
+        '#f2a65a', '#b55635', '#78321e',
+        off > 0.2, pulse,
+      );
+
+      if (off > 0.05) {
+        const p0 = [compX + 20, floorY - Math.max(12, state.compHeight * 0.5)];
+        const p1 = [(compX + compStoreX) * 0.5, floorY - 70];
+        const p2 = [compStoreX - 16, storeY - 22];
+        ctx.strokeStyle = `rgba(242, 166, 90, ${0.42 * off})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
+        ctx.stroke();
+
+        // Heavy chunky memory blocks transferring to storage
+        for (let k = 0; k < 4; k++) {
+          const u = (t * 0.55 + k * 0.25) % 1;
+          const [px, py] = quadBezier(p0, p1, p2, u);
+          ctx.fillStyle = `rgba(242, 166, 90, ${0.9 * off})`;
+          ctx.fillRect(px - 5, py - 4, 10, 8);
+          ctx.strokeStyle = '#120d09';
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(px - 5, py - 4, 10, 8);
+        }
+      }
+      if (off > 0.55) {
+        ctx.fillStyle = '#f2a65a';
+        ctx.font = '600 8px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${fmtBytes(compOffRawKiB)} raw`, compStoreX, storeY + 37);
+      }
+    } else {
+      // Cannot portably offload live sessions
+      ctx.fillStyle = off > 0.3 ? 'rgba(235, 76, 68, 0.16)' : 'rgba(241, 230, 210, 0.05)';
+      ctx.strokeStyle = off > 0.3 ? 'rgba(245, 124, 117, 0.55)' : 'rgba(241, 230, 210, 0.15)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(compStoreX - 38, storeY - 26, 76, 38, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = off > 0.3 ? '#f57c75' : '#8a7d6c';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO LIVE', compStoreX, storeY - 9);
+      ctx.fillText('OFFLOAD', compStoreX, storeY + 3);
+    }
+
+    // OOM badge when exceeding 16 GB ceiling
     if (oom) {
       const alarm = 0.55 + 0.45 * Math.sin(t * 7);
-      const badgeY = Math.max(22, floorY - state.compHeight - 16);
-      ctx.save();
-      ctx.fillStyle = `rgba(235, 76, 68, ${0.22 + alarm * 0.22})`;
-      ctx.strokeStyle = `rgba(245, 124, 117, ${0.65 + alarm * 0.35})`;
+      const badgeY = Math.max(20, floorY - state.compHeight - 16);
+      ctx.fillStyle = `rgba(235, 76, 68, ${0.24 + alarm * 0.2})`;
+      ctx.strokeStyle = `rgba(245, 124, 117, ${0.7 + alarm * 0.3})`;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(compX - 56, badgeY - 12, 112, 20, 3);
+      ctx.roundRect(compX - 48, badgeY - 11, 96, 18, 3);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#ffe5e3';
-      ctx.font = '700 9.5px ui-monospace, monospace';
+      ctx.font = '700 8.5px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(`OOM · ${fmtBytes(compKib)}`, compX, badgeY + 1.5);
-      ctx.restore();
-    } else {
+      ctx.fillText(`OOM · ${fmtBytes(compRAM)}`, compX, badgeY + 1);
+    } else if (!state.offloaded || !comp.canOffload) {
       ctx.fillStyle = '#faf6ee';
-      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.font = '700 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(fmtBytes(compKib), compX, floorY - state.compHeight - 10);
+      ctx.fillText(fmtBytes(compRAM), compX, floorY - state.compHeight - 8);
     }
 
     ctx.fillStyle = oom ? '#f57c75' : '#faf6ee';
-    ctx.font = '700 10.5px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.fillText(comp.name.toUpperCase(), compX, floorY + 28);
     ctx.fillStyle = '#a89986';
-    ctx.font = '600 9.5px ui-monospace, monospace';
-    ctx.fillText(`${fmtBytes(comp.kibPerSession)} / session`, compX, floorY + 41);
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.fillText(
+      off > 0.5 && comp.canOffload ? '0 B RAM · build-tied' : `${fmtBytes(comp.kibPerSession)} / VM`,
+      compX,
+      floorY + 40,
+    );
   });
 
   slider.addEventListener('input', () => {
@@ -599,11 +707,11 @@ function mountMemoryExhibit(el) {
     loop.kick();
   });
 
-  hibBtn.addEventListener('click', () => {
-    state.hibernated = !state.hibernated;
-    hibBtn.setAttribute('aria-pressed', state.hibernated ? 'true' : 'false');
-    hibBtn.classList.toggle('is-active', state.hibernated);
-    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate to CBOR';
+  offloadBtn.addEventListener('click', () => {
+    state.offloaded = !state.offloaded;
+    offloadBtn.setAttribute('aria-pressed', state.offloaded ? 'true' : 'false');
+    offloadBtn.classList.toggle('is-active', state.offloaded);
+    offloadBtn.textContent = state.offloaded ? 'Restore to RAM' : 'Offload from RAM';
     syncMetrics();
     loop.kick();
   });
@@ -616,33 +724,33 @@ function mountMemoryExhibit(el) {
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 02: Cooperative Fuel Pausing & Zero Stalls (Dual-lane scheduler)
+// Exhibit 02: Scheduler + Visible Host Event Loop (100% truthful per engine)
 // ---------------------------------------------------------------------------
 function mountConcurrencyExhibit(el) {
   const state = {
-    attack: 'none', // 'none' | 'loop' | 'redos'
-    attackAge: 0,
+    scenario: 'heavy', // 'heavy' | 'loop' | 'redos'
+    age: 0,
   };
 
   el.innerHTML = `
     <div class="zine-stage__bar">
       <div class="zine-stage__btn-group">
+        <button type="button" class="zine-stage__btn is-active" data-conc-action="heavy" aria-pressed="true">Heavy work (250 ms)</button>
         <button type="button" class="zine-stage__btn zine-stage__btn--warn" data-conc-action="loop" aria-pressed="false">Inject while(true)</button>
         <button type="button" class="zine-stage__btn zine-stage__btn--warn" data-conc-action="redos" aria-pressed="false">Trigger ReDoS</button>
-        <button type="button" class="zine-stage__btn" data-conc-action="none" aria-pressed="true">Normal traffic</button>
       </div>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Cooperative fuel multiplexing vs competitor thread stall"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="Host event loop and tenant scheduling comparison"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
-        <span class="zine-stage__m-name">tinyscript · 7 other tenants</span>
-        <strong class="zine-stage__m-val" data-conc-ts>0 ms stall · YIELD parked</strong>
+        <span class="zine-stage__m-name">tinyscript · host event loop</span>
+        <strong class="zine-stage__m-val" data-conc-ts>&lt; 2 ms gap · slices &amp; resumes</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-conc-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-conc-comp>Healthy</strong>
+        <strong class="zine-stage__m-val" data-conc-comp>255 ms freeze · 0 host ticks</strong>
       </div>
     </div>
   `;
@@ -656,31 +764,48 @@ function mountConcurrencyExhibit(el) {
   const syncMetrics = () => {
     const comp = STORE.current();
     compNameEl.textContent = comp.name;
-    if (state.attack === 'none') {
-      tsValEl.textContent = '8 tenants · 1 thread · 0 ms';
-      compValEl.textContent = 'Healthy (idle traffic)';
-      compValEl.classList.remove('is-danger');
+
+    if (state.scenario === 'heavy') {
+      tsValEl.textContent = '< 2 ms host gap · Tenant #3 completes via YIELD';
+    } else if (state.scenario === 'loop') {
+      tsValEl.textContent = '< 2 ms host gap · while(true) parked on YIELD';
     } else {
-      const label = state.attack === 'loop' ? 'while(true)' : 'ReDoS /(a+)+$/';
-      tsValEl.textContent = `Tenant #3 YIELD · 7 others 0 ms`;
-      compValEl.textContent = `${label} → ${comp.stallBadge}`;
-      compValEl.classList.add('is-danger');
+      tsValEl.textContent = '< 2 ms host gap · ReDoS parked on regex fuel';
+    }
+
+    if (comp.schedMode === 'sync-block') {
+      if (state.scenario === 'heavy') {
+        compValEl.textContent = `${comp.heavyGapMs} ms loop freeze · 0 host ticks`;
+        compValEl.classList.add('is-danger');
+      } else {
+        const ms = state.scenario === 'loop' ? comp.loopStallMs : comp.redosStallMs;
+        compValEl.textContent = `${ms} ms stall → call aborted (VM reusable)`;
+        compValEl.classList.add('is-danger');
+      }
+    } else if (comp.schedMode === 'resumable-fuel') {
+      compValEl.textContent = 'Resumable fuel ticks host loop (~512 KB / VM)';
+      compValEl.classList.remove('is-danger');
+    } else if (comp.schedMode === 'os-thread') {
+      if (state.scenario === 'heavy') {
+        compValEl.textContent = 'Separate OS thread (~3–10 MB / isolate)';
+        compValEl.classList.remove('is-danger');
+      } else {
+        compValEl.textContent = 'TerminateExecution aborts call (no resume)';
+        compValEl.classList.add('is-danger');
+      }
     }
   };
 
   const loop = runVisibleLoop(el, (t, dt) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 260);
+    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
     const comp = STORE.current();
-    if (state.attack !== 'none') state.attackAge = Math.min(4, state.attackAge + dt);
-    else state.attackAge = 0;
+    state.age = (state.age + dt) % 2.6;
 
     const splitX = W * 0.5;
-    const padX = 16;
-    const laneTop = 36;
-    const laneCount = 8;
-    const laneH = (H - laneTop - 16) / laneCount;
+    const padX = 14;
+    const trackW = splitX - padX * 2 - 22;
 
-    // Divider line
+    // Divider
     ctx.strokeStyle = 'rgba(241, 230, 210, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -688,95 +813,209 @@ function mountConcurrencyExhibit(el) {
     ctx.lineTo(splitX, H - 10);
     ctx.stroke();
 
-    // Left header: tinyscript
+    // Headers
     ctx.fillStyle = '#f0db4f';
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('TINYSCRIPT · 1 THREAD · FUEL SLICE', padX, 22);
+    ctx.fillText('TINYSCRIPT · 1 THREAD', padX, 20);
 
-    // Right header: Competitor
-    ctx.fillStyle = state.attack !== 'none' ? '#f57c75' : '#faf6ee';
-    ctx.fillText(`${comp.name.toUpperCase()} · ${state.attack !== 'none' ? 'BLOCKED' : 'HOST THREAD'}`, splitX + padX, 22);
+    const compBlocked = comp.schedMode === 'sync-block';
+    ctx.fillStyle = compBlocked ? '#f57c75' : '#faf6ee';
+    const compHead = comp.schedMode === 'os-thread'
+      ? `${comp.name.toUpperCase()} · OS THREAD`
+      : comp.schedMode === 'resumable-fuel'
+        ? `${comp.name.toUpperCase()} · FUEL VM`
+        : `${comp.name.toUpperCase()} · SYNC EVAL`;
+    ctx.fillText(compHead, splitX + padX, 20);
 
-    const trackW = splitX - padX * 2 - 26;
-    const rogue = 2; // Tenant #3 (0-indexed 2)
+    // --- VISIBLE HOST EVENT LOOP TRACK (HTTP & TIMERS) ---
+    const evY = 30;
+    const evH = 26;
+    const drawEventLoop = (x0, w, frozen, freezeText) => {
+      ctx.fillStyle = frozen ? 'rgba(235, 76, 68, 0.16)' : 'rgba(74, 214, 149, 0.10)';
+      ctx.strokeStyle = frozen ? 'rgba(245, 124, 117, 0.65)' : 'rgba(74, 214, 149, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x0, evY, w, evH, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = frozen ? '#f57c75' : '#79d4b2';
+      ctx.font = '700 8px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(frozen ? `HOST LOOP · ${freezeText}` : 'HOST LOOP · HTTP & TIMERS ✓', x0 + 6, evY + 10);
+
+      // Animated heartbeat waveform / incoming HTTP ticks
+      const waveY = evY + 19;
+      if (frozen) {
+        // Flatline red stall bar!
+        ctx.strokeStyle = '#f06a62';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x0 + 6, waveY);
+        ctx.lineTo(x0 + w - 6, waveY);
+        ctx.stroke();
+      } else {
+        for (let k = 0; k < 6; k++) {
+          const u = (t * 0.68 + k / 6) % 1;
+          const px = x0 + 8 + u * (w - 16);
+          drawGlowDot(ctx, px, waveY, 2.0, '#4ad695', 0.95);
+        }
+      }
+    };
+
+    const isSyncHeavy = comp.schedMode === 'sync-block' && state.scenario === 'heavy';
+    const isSyncAbortCycle = comp.schedMode === 'sync-block' && state.scenario !== 'heavy' && state.age < 1.35;
+    const rightFrozen = isSyncHeavy || isSyncAbortCycle;
+    const rightFreezeText = state.scenario === 'heavy'
+      ? `FROZEN ${comp.heavyGapMs}ms (0 TICKS)`
+      : `STALLED ${state.scenario === 'loop' ? comp.loopStallMs : comp.redosStallMs}ms`;
+
+    drawEventLoop(padX, splitX - padX * 2, false, '');
+    drawEventLoop(splitX + padX, splitX - padX * 2, rightFrozen, rightFreezeText);
+
+    // --- 5 TENANT LANES BELOW THE HOST EVENT LOOP ---
+    const laneTop = evY + evH + 10;
+    const laneCount = 5;
+    const laneH = (H - laneTop - 10) / laneCount;
+    const rogue = 2; // Tenant #3
 
     for (let i = 0; i < laneCount; i++) {
       const y = laneTop + i * laneH;
       const midY = y + laneH * 0.5;
-      const isRogue = state.attack !== 'none' && i === rogue;
+      const isRogue = i === rogue;
 
-      // --- LEFT: tinyscript ---
+      // LEFT: tinyscript
+      const tx = padX + 20;
       ctx.fillStyle = isRogue ? '#f0db4f' : '#a89986';
-      ctx.font = '600 9px ui-monospace, monospace';
+      ctx.font = '600 8.5px ui-monospace, monospace';
       ctx.textAlign = 'left';
       ctx.fillText(`t${i + 1}`, padX, midY + 3);
 
-      const tx = padX + 22;
-      ctx.fillStyle = isRogue ? 'rgba(240, 219, 79, 0.14)' : 'rgba(241, 230, 210, 0.06)';
+      ctx.fillStyle = isRogue ? 'rgba(240, 219, 79, 0.12)' : 'rgba(241, 230, 210, 0.05)';
       ctx.fillRect(tx, y + 3, trackW, laneH - 6);
 
       if (isRogue) {
-        // Fuel bar draining to 0 then flashing clean YIELD badge
-        const cycle = (t * 0.9) % 1;
-        const fuelLeft = Math.max(0, 1 - cycle * 1.45);
-        ctx.fillStyle = fuelLeft > 0.15 ? '#f0db4f' : '#e09f52';
-        ctx.fillRect(tx, y + 3, trackW * fuelLeft, laneH - 6);
-
-        ctx.fillStyle = '#120d09';
-        if (fuelLeft <= 0.08) {
-          ctx.fillStyle = '#f0db4f';
-          ctx.font = '700 8.5px ui-monospace, monospace';
-          ctx.fillText(state.attack === 'loop' ? 'YIELD · PARKED' : 'REGEX YIELD', tx + 6, midY + 3);
+        if (state.scenario === 'heavy') {
+          // Segmented fuel slices advancing smoothly to completion!
+          const slices = 5;
+          const prog = (t * 0.55) % 1;
+          const filled = Math.ceil(prog * slices);
+          const sliceW = (trackW - (slices - 1) * 4) / slices;
+          for (let s = 0; s < filled; s++) {
+            ctx.fillStyle = s === filled - 1 ? '#f0db4f' : '#3ca379';
+            ctx.fillRect(tx + s * (sliceW + 4), y + 4, sliceW, laneH - 8);
+          }
+          ctx.fillStyle = '#faf6ee';
+          ctx.font = '700 8px ui-monospace, monospace';
+          ctx.fillText('SLICE → YIELD → RESUME ✓', tx + 5, midY + 3);
+        } else {
+          const fuelLeft = Math.max(0, 1 - ((t * 0.9) % 1) * 1.5);
+          ctx.fillStyle = fuelLeft > 0.12 ? '#f0db4f' : '#e09f52';
+          ctx.fillRect(tx, y + 3, trackW * fuelLeft, laneH - 6);
+          if (fuelLeft <= 0.12) {
+            ctx.fillStyle = '#f0db4f';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText(state.scenario === 'loop' ? 'YIELD · PARKED' : 'REGEX FUEL YIELD', tx + 5, midY + 3);
+          }
         }
       } else {
-        // Healthy emerald frames streaming smoothly with ZERO stall!
         for (let p = 0; p < 3; p++) {
-          const u = (t * 0.55 + i * 0.13 + p * 0.33) % 1;
-          const px = tx + u * trackW;
-          drawGlowDot(ctx, px, midY, 2.2, '#4ad695', 0.95);
+          const u = (t * 0.55 + i * 0.17 + p * 0.33) % 1;
+          drawGlowDot(ctx, tx + u * trackW, midY, 2.0, '#4ad695', 0.92);
         }
       }
 
-      // --- RIGHT: Competitor ---
-      const rx = splitX + padX + 22;
-      ctx.fillStyle = state.attack !== 'none' ? '#f57c75' : '#a89986';
-      ctx.font = '600 9px ui-monospace, monospace';
+      // RIGHT: Selected Competitor
+      const rx = splitX + padX + 20;
+      ctx.fillStyle = rightFrozen ? '#f57c75' : '#a89986';
+      ctx.font = '600 8.5px ui-monospace, monospace';
       ctx.fillText(`t${i + 1}`, splitX + padX, midY + 3);
 
-      const stalled = state.attack !== 'none';
-      ctx.fillStyle = stalled ? 'rgba(235, 76, 68, 0.12)' : 'rgba(241, 230, 210, 0.06)';
+      ctx.fillStyle = rightFrozen ? 'rgba(235, 76, 68, 0.10)' : 'rgba(241, 230, 210, 0.05)';
       ctx.fillRect(rx, y + 3, trackW, laneH - 6);
 
-      if (!stalled) {
-        for (let p = 0; p < 2; p++) {
-          const u = (t * 0.42 + i * 0.17 + p * 0.5) % 1;
-          drawGlowDot(ctx, rx + u * trackW, midY, 2.0, comp.accent, 0.85);
+      if (comp.schedMode === 'resumable-fuel') {
+        // djs truthfully slices on fuel without blocking host loop
+        if (isRogue) {
+          const seg = ((t * 0.55) % 1);
+          ctx.fillStyle = comp.accent;
+          ctx.fillRect(rx, y + 4, trackW * seg, laneH - 8);
+          ctx.fillStyle = '#faf6ee';
+          ctx.font = '700 8px ui-monospace, monospace';
+          ctx.fillText(state.scenario === 'heavy' ? 'FUEL SLICE · RESUMES' : 'FUEL YIELD · PARKED', rx + 5, midY + 3);
+        } else {
+          for (let p = 0; p < 2; p++) {
+            const u = (t * 0.45 + i * 0.19 + p * 0.5) % 1;
+            drawGlowDot(ctx, rx + u * trackW, midY, 1.9, comp.accent, 0.9);
+          }
         }
-      } else if (i === rogue) {
-        // Spinning crimson stall bar that hits ABORT / CRASH
-        const fill = Math.min(1, state.attackAge / 1.1);
-        const flash = 0.7 + 0.3 * Math.sin(t * 10);
-        ctx.fillStyle = `rgba(235, 76, 68, ${0.55 * flash})`;
-        ctx.fillRect(rx, y + 3, trackW * fill, laneH - 6);
-        ctx.fillStyle = '#ffe5e3';
-        ctx.font = '700 8.5px ui-monospace, monospace';
-        ctx.fillText(fill >= 0.98 ? comp.stallBadge : `STALLING ${Math.round(fill * 500)}ms…`, rx + 6, midY + 3);
+      } else if (comp.schedMode === 'os-thread') {
+        if (isRogue) {
+          if (state.scenario === 'heavy') {
+            const u = (t * 0.55) % 1;
+            ctx.fillStyle = 'rgba(122, 162, 247, 0.35)';
+            ctx.fillRect(rx, y + 4, trackW * u, laneH - 8);
+            ctx.fillStyle = '#d7e3ff';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText('RUNS ON OS WORKER THREAD', rx + 5, midY + 3);
+          } else {
+            ctx.fillStyle = 'rgba(235, 76, 68, 0.42)';
+            ctx.fillRect(rx, y + 4, trackW, laneH - 8);
+            ctx.fillStyle = '#ffe5e3';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText('TerminateExecution · ABORTED', rx + 5, midY + 3);
+          }
+        } else {
+          for (let p = 0; p < 2; p++) {
+            const u = (t * 0.52 + i * 0.17 + p * 0.5) % 1;
+            drawGlowDot(ctx, rx + u * trackW, midY, 1.9, comp.accent, 0.9);
+          }
+        }
       } else {
-        // Sibling tenants queued / frozen behind the stall
-        ctx.fillStyle = 'rgba(245, 124, 117, 0.55)';
-        ctx.fillRect(rx + 4, midY - 2, 12, 4);
-        ctx.fillStyle = 'rgba(245, 124, 117, 0.65)';
-        ctx.font = '600 8px ui-monospace, monospace';
-        ctx.fillText('waiting…', rx + 22, midY + 3);
+        // sync-block (quickjs-wasi / QuickJS-ng)
+        if (isRogue) {
+          if (state.scenario === 'heavy') {
+            const fill = (t * 0.42) % 1;
+            ctx.fillStyle = 'rgba(235, 76, 68, 0.55)';
+            ctx.fillRect(rx, y + 4, trackW * fill, laneH - 8);
+            ctx.fillStyle = '#ffe5e3';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText('evalCode() BLOCKING THREAD…', rx + 5, midY + 3);
+          } else if (state.age < 1.35) {
+            const fill = Math.min(1, state.age / 1.15);
+            ctx.fillStyle = 'rgba(235, 76, 68, 0.55)';
+            ctx.fillRect(rx, y + 4, trackW * fill, laneH - 8);
+            ctx.fillStyle = '#ffe5e3';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText('STALLING UNTIL INTERRUPT…', rx + 5, midY + 3);
+          } else {
+            ctx.fillStyle = 'rgba(224, 159, 82, 0.35)';
+            ctx.fillRect(rx, y + 4, trackW, laneH - 8);
+            ctx.fillStyle = '#fff0d6';
+            ctx.font = '700 8px ui-monospace, monospace';
+            ctx.fillText('CALL ABORTED · VM REUSABLE', rx + 5, midY + 3);
+          }
+        } else if (rightFrozen) {
+          ctx.fillStyle = 'rgba(245, 124, 117, 0.55)';
+          ctx.fillRect(rx + 4, midY - 1.5, 10, 3);
+          ctx.fillStyle = 'rgba(245, 124, 117, 0.72)';
+          ctx.font = '600 8px ui-monospace, monospace';
+          ctx.fillText('blocked…', rx + 20, midY + 3);
+        } else {
+          for (let p = 0; p < 2; p++) {
+            const u = (t * 0.45 + i * 0.17 + p * 0.5) % 1;
+            drawGlowDot(ctx, rx + u * trackW, midY, 1.9, comp.accent, 0.85);
+          }
+        }
       }
     }
   });
 
   btns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.attack = btn.dataset.concAction;
-      state.attackAge = 0;
+      state.scenario = btn.dataset.concAction;
+      state.age = 0;
       btns.forEach((b) => {
         const on = b === btn;
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -795,7 +1034,7 @@ function mountConcurrencyExhibit(el) {
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 03: Zero Ambient I/O (CBOR Message Gate vs Competitor Surface)
+// Exhibit 03: Zero Ambient I/O (Clean Host Protocol — zero wire jargon!)
 // ---------------------------------------------------------------------------
 function mountSandboxExhibit(el) {
   const state = {
@@ -812,16 +1051,16 @@ function mountSandboxExhibit(el) {
       </div>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Message-only CBOR sandbox perimeter vs competitor host surface"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="Message-only sandbox perimeter vs competitor host surface"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
         <span class="zine-stage__m-name">tinyscript</span>
-        <strong class="zine-stage__m-val" data-sb-ts>[0, 7, "queue.read"] → [2, 7, rows]</strong>
+        <strong class="zine-stage__m-val" data-sb-ts>request("queue.read") → host returns rows</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-sb-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-sb-comp>12 WASI imports + preopen FS</strong>
+        <strong class="zine-stage__m-val" data-sb-comp>12 WASI imports + preopen FS layer</strong>
       </div>
     </div>
   `;
@@ -839,15 +1078,14 @@ function mountSandboxExhibit(el) {
     if (state.mode === 'attack') {
       tsValEl.textContent = 'BLOCKED · 0 syscalls · 0 WASI imports';
     } else {
-      tsValEl.textContent = '[0, 7, "queue.read"] → [2, 7, rows]';
+      tsValEl.textContent = 'request("queue.read") → host returns rows';
     }
   };
 
   const loop = runVisibleLoop(el, (t) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 260);
+    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
     const comp = STORE.current();
 
-    // Auto-alternate gently every 3.6s until user clicks
     const activeMode = state.manual ? state.mode : (Math.floor(t / 3.6) % 2 === 0 ? 'request' : 'attack');
     const localT = state.manual ? ((t - state.pulseStart) % 2.4) / 2.4 : (t % 3.6) / 3.6;
 
@@ -859,18 +1097,17 @@ function mountSandboxExhibit(el) {
     ctx.lineTo(splitX, H - 12);
     ctx.stroke();
 
-    // --- LEFT: tinyscript armored perimeter + single CBOR gate ---
+    // --- LEFT: tinyscript armored perimeter + clean binary message gate ---
     ctx.fillStyle = '#f0db4f';
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('TINYSCRIPT · 0 SYSCALLS · 0 WASI', 16, 22);
+    ctx.fillText('TINYSCRIPT · 0 SYSCALLS · 0 WASI', 14, 22);
 
-    const boxX = 20;
+    const boxX = 16;
     const boxY = 44;
-    const boxW = splitX * 0.44;
+    const boxW = splitX * 0.43;
     const boxH = H - 72;
 
-    // Guest box with solid pine border
     ctx.fillStyle = 'rgba(25, 77, 61, 0.22)';
     ctx.strokeStyle = '#3ca379';
     ctx.lineWidth = 2;
@@ -880,19 +1117,19 @@ function mountSandboxExhibit(el) {
     ctx.stroke();
 
     ctx.fillStyle = '#faf6ee';
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('GUEST SESSION', boxX + boxW * 0.5, boxY + 24);
+    ctx.fillText('GUEST SANDBOX', boxX + boxW * 0.5, boxY + 24);
     ctx.fillStyle = '#79d4b2';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(activeMode === 'request' && localT > 0.25 && localT < 0.78 ? 'STATUS: PARKED' : 'PURE MEMORY', boxX + boxW * 0.5, boxY + 40);
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.fillText(activeMode === 'request' && localT > 0.25 && localT < 0.78 ? 'PAUSED FOR REPLY' : 'PURE MEMORY', boxX + boxW * 0.5, boxY + 40);
 
-    // Host Policy Gate on right of left half
-    const hostX = splitX - 88;
-    const hostY = boxY + 24;
+    // Host Policy Gate
+    const hostX = splitX - 86;
+    const hostY = boxY + 22;
     const hostW = 72;
-    const hostH = boxH - 48;
-    ctx.fillStyle = 'rgba(240, 219, 79, 0.1)';
+    const hostH = boxH - 44;
+    ctx.fillStyle = 'rgba(240, 219, 79, 0.10)';
     ctx.strokeStyle = 'rgba(240, 219, 79, 0.55)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -901,16 +1138,15 @@ function mountSandboxExhibit(el) {
     ctx.stroke();
     ctx.fillStyle = '#f0db4f';
     ctx.font = '700 9px ui-monospace, monospace';
-    ctx.fillText('HOST', hostX + hostW * 0.5, hostY + 22);
-    ctx.fillText('POLICY', hostX + hostW * 0.5, hostY + 34);
+    ctx.fillText('YOUR', hostX + hostW * 0.5, hostY + 22);
+    ctx.fillText('HOST', hostX + hostW * 0.5, hostY + 34);
     ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 8px ui-monospace, monospace';
-    ctx.fillText('CBOR v2', hostX + hostW * 0.5, hostY + hostH - 12);
+    ctx.font = '600 7.8px ui-monospace, monospace';
+    ctx.fillText('ALLOW / DENY', hostX + hostW * 0.5, hostY + hostH - 12);
 
     const gateY = boxY + boxH * 0.52;
     const wallX = boxX + boxW;
 
-    // Draw narrow CBOR pipe
     ctx.strokeStyle = 'rgba(240, 219, 79, 0.35)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
@@ -921,7 +1157,6 @@ function mountSandboxExhibit(el) {
     ctx.setLineDash([]);
 
     if (activeMode === 'request') {
-      // Phase 1: [0, 7, "queue.read"] travels Guest -> Host; Phase 2: [2, 7, rows] returns
       const outbound = localT < 0.5;
       const u = outbound ? localT * 2 : (localT - 0.5) * 2;
       const px = outbound
@@ -929,23 +1164,21 @@ function mountSandboxExhibit(el) {
         : (hostX + 12) - u * (hostX + 12 - (boxX + boxW * 0.5));
       const py = outbound ? gateY - 10 : gateY + 12;
       const color = outbound ? '#f0db4f' : '#4ad695';
-      drawGlowDot(ctx, px, py, 3.6, color, 1);
+      drawGlowDot(ctx, px, py, 3.5, color, 1);
 
       ctx.fillStyle = color;
       ctx.font = '700 8.5px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(outbound ? '[0, 7, "queue.read"]' : '[2, 7, rows] ✓', (wallX + hostX) * 0.5, outbound ? gateY - 24 : gateY + 30);
+      ctx.fillText(outbound ? 'queue.read' : 'rows ✓', (wallX + hostX) * 0.5, outbound ? gateY - 22 : gateY + 29);
     } else {
-      // Attack: fs.readFile slams into the solid perimeter wall & shatters into sparks!
       const hitAt = 0.38;
       const atkY = boxY + boxH * 0.72;
       if (localT < hitAt) {
         const u = localT / hitAt;
         const px = boxX + 20 + u * (wallX - boxX - 24);
-        drawGlowDot(ctx, px, atkY, 3.8, '#f06a62', 1);
+        drawGlowDot(ctx, px, atkY, 3.6, '#f06a62', 1);
       } else {
         const bang = Math.min(1, (localT - hitAt) / 0.45);
-        // Perimeter flash
         ctx.strokeStyle = `rgba(240, 106, 98, ${1 - bang})`;
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -953,28 +1186,25 @@ function mountSandboxExhibit(el) {
         ctx.lineTo(wallX, atkY + 22);
         ctx.stroke();
 
-        // Shatter sparks
         for (let s = 0; s < 8; s++) {
           const ang = Math.PI * 0.65 + (s / 7) * Math.PI * 0.7;
-          const dist = bang * 30;
-          const sx = wallX + Math.cos(ang) * dist;
-          const sy = atkY + Math.sin(ang) * dist;
-          drawGlowDot(ctx, sx, sy, 2 * (1 - bang * 0.6), '#f06a62', 1 - bang);
+          const dist = bang * 28;
+          drawGlowDot(ctx, wallX + Math.cos(ang) * dist, atkY + Math.sin(ang) * dist, 2 * (1 - bang * 0.6), '#f06a62', 1 - bang);
         }
         ctx.fillStyle = '#f57c75';
-        ctx.font = '700 9px ui-monospace, monospace';
+        ctx.font = '700 8.8px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText('BLOCKED · NO FS', boxX + boxW * 0.5, atkY - 12);
       }
     }
 
     // --- RIGHT: Selected Competitor Surface ---
-    const rx = splitX + 16;
-    const rw = W - rx - 16;
+    const rx = splitX + 14;
+    const rw = W - rx - 14;
     ctx.fillStyle = '#faf6ee';
-    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`${comp.name.toUpperCase()} · HOST SURFACE`, rx, 22);
+    ctx.fillText(`${comp.name.toUpperCase()} · SURFACE`, rx, 22);
 
     const ports = comp.surfacePorts;
     const cols = 2;
@@ -999,15 +1229,15 @@ function mountSandboxExhibit(el) {
       ctx.stroke();
 
       ctx.fillStyle = activeMode === 'attack' ? '#ffd6d3' : '#dfd3c0';
-      ctx.font = '600 9.5px ui-monospace, monospace';
+      ctx.font = '600 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(port, px + cellW * 0.5, py + 20);
+      ctx.fillText(port, px + cellW * 0.5, py + 20, cellW - 8);
     });
 
     ctx.fillStyle = activeMode === 'attack' ? '#f57c75' : '#a89986';
-    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.font = '600 8.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(comp.surfaceWarning, rx, H - 22, rw);
+    ctx.fillText(comp.surfaceWarning, rx, H - 20, rw);
   });
 
   btns.forEach((btn) => {
@@ -1033,13 +1263,13 @@ function mountSandboxExhibit(el) {
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 04: Compile Once (Bytecode & Standalone WASM) + TypeScript Hints
+// Exhibit 04: Crystal-Clear Compilation Pipeline (NO mystery dots, NO truncation)
 // ---------------------------------------------------------------------------
 function mountCompilerExhibit(el) {
   const state = {
     typed: true,
     target: 'wasm', // 'wasm' | 'c11'
-    hintProg: 1,
+    pulse: 0,
   };
 
   el.innerHTML = `
@@ -1050,20 +1280,20 @@ function mountCompilerExhibit(el) {
       </div>
       <div class="zine-stage__btn-group">
         <button type="button" class="zine-stage__btn is-active" data-cmp-target="wasm" aria-pressed="true">Standalone WASM</button>
-        <button type="button" class="zine-stage__btn" data-cmp-target="c11" aria-pressed="false">C11 Bytecode</button>
+        <button type="button" class="zine-stage__btn" data-cmp-target="c11" aria-pressed="false">Embedded C11</button>
       </div>
     </div>
     <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Animated compiler prism showing TypeScript unboxing and dual C11 / standalone WASM output"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="Clear 3-stage compiler diagram: source to unboxed IR to standalone WASM or embedded C11"></canvas>
     </div>
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
-        <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · TS hints → WASM</span>
-        <strong class="zine-stage__m-val" data-cmp-ts>−46.4% Ir · 576 KB core / 1.05 MB full</strong>
+        <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · WASM</span>
+        <strong class="zine-stage__m-val" data-cmp-ts>576 KB core · 1.05 MB full · 0 WASI</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-cmp-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-cmp-comp>Double-interpreted in WASI</strong>
+        <strong class="zine-stage__m-val" data-cmp-comp>Double-interpreted in WASI · no AOT</strong>
       </div>
     </div>
   `;
@@ -1079,178 +1309,198 @@ function mountCompilerExhibit(el) {
   const syncMetrics = () => {
     const comp = STORE.current();
     compNameEl.textContent = comp.name;
-    compValEl.textContent = comp.pipelineSpeedNote;
-    const modeLabel = state.typed ? 'TS hints' : 'Plain JS';
-    const tgtLabel = state.target === 'wasm' ? 'Standalone WASM' : 'Zero-JIT C11';
-    tsNameEl.textContent = `tinyscript · ${modeLabel} → ${tgtLabel}`;
-    if (state.typed && state.target === 'wasm') {
-      tsValEl.textContent = '−46.4% Ir · 576 KB gz core · 99.0% Node parity';
-    } else if (state.typed && state.target === 'c11') {
-      tsValEl.textContent = 'shipping.ts −46.4% Ir · orders.ts −19.2% Ir';
-    } else if (!state.typed && state.target === 'wasm') {
-      tsValEl.textContent = '11/11 npm libs match V8 · 0 WASI imports';
+    compValEl.textContent = comp.pipelineNote;
+
+    if (state.target === 'wasm') {
+      tsNameEl.textContent = state.typed ? 'tinyscript · TS → WASM' : 'tinyscript · JS → WASM';
+      tsValEl.textContent = state.typed
+        ? '−46% instructions · 576 KB core / 1.05 MB full'
+        : '576 KB core / 1.05 MB full · 0 WASI';
     } else {
-      tsValEl.textContent = '18/18 microbenches beat QuickJS-ng (1.6–7.3×)';
+      tsNameEl.textContent = state.typed ? 'tinyscript · TS → C11' : 'tinyscript · JS → C11';
+      tsValEl.textContent = state.typed
+        ? 'shipping.ts: −46% instructions · zero JIT'
+        : 'Zero-JIT C11 · mobile & embedded hosts';
     }
   };
 
-  const loop = runVisibleLoop(el, (t, dt) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 260);
-    const comp = STORE.current();
-    const wantHint = state.typed ? 1 : 0;
-    state.hintProg += (wantHint - state.hintProg) * Math.min(1, dt * 6);
-
-    const topAreaH = H * 0.64;
-    const prismX = W * 0.40;
-    const prismY = topAreaH * 0.54;
-    const boxW = Math.min(162, Math.max(122, W * 0.30));
-    const boxLeft = W - boxW - 14;
-    const boxCenterX = boxLeft + boxW * 0.5;
-
-    // Header
-    ctx.fillStyle = '#f0db4f';
-    ctx.font = '700 10px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('TINYSCRIPT · ONE TYPED IR · TWO TARGETS', 16, 20);
-
-    // Input node (JS / TS source)
-    ctx.fillStyle = 'rgba(241, 230, 210, 0.08)';
-    ctx.strokeStyle = state.typed ? '#f0db4f' : '#a89986';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.roundRect(16, prismY - 26, 78, 52, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = state.typed ? '#f0db4f' : '#faf6ee';
-    ctx.font = '700 10px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(state.typed ? 'app.ts' : 'app.js', 55, prismY - 3);
-    ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(state.typed ? 'unboxed hints' : 'dynamic JS', 55, prismY + 13);
-
-    // Stream into prism
-    ctx.strokeStyle = 'rgba(240, 219, 79, 0.25)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(94, prismY);
-    ctx.lineTo(prismX - 38, prismY);
-    ctx.stroke();
-
-    for (let k = 0; k < 4; k++) {
-      const u = (t * (0.65 + state.hintProg * 0.45) + k * 0.25) % 1;
-      const px = 96 + u * (prismX - 134);
-      drawGlowDot(ctx, px, prismY, 2.3, state.typed ? '#f0db4f' : '#cbbba2', 0.95);
-    }
-
-    // Glowing geometric TYPED IR prism
+  const drawArrow = (ctx, x1, y1, x2, y2, active, t) => {
     ctx.save();
-    const grad = ctx.createLinearGradient(prismX - 38, prismY - 36, prismX + 38, prismY + 36);
-    grad.addColorStop(0, 'rgba(25, 77, 61, 0.85)');
-    grad.addColorStop(1, 'rgba(240, 219, 79, 0.28)');
-    ctx.fillStyle = grad;
-    ctx.strokeStyle = '#f0db4f';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.22)';
+    ctx.lineWidth = active ? 2 : 1.2;
     ctx.beginPath();
-    ctx.moveTo(prismX, prismY - 38);
-    ctx.lineTo(prismX + 42, prismY);
-    ctx.lineTo(prismX, prismY + 38);
-    ctx.lineTo(prismX - 42, prismY);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2 - 5, y2);
+    ctx.stroke();
+
+    // Crisp arrowhead
+    ctx.fillStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - 7, y2 - 4);
+    ctx.lineTo(x2 - 7, y2 + 4);
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#faf6ee';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.fillText('TYPED', prismX, prismY - 3);
-    ctx.fillStyle = '#f0db4f';
-    ctx.fillText('IR', prismX, prismY + 11);
-    ctx.restore();
 
-    // NaN-box Guard shield badge when TypeScript hints active
-    if (state.hintProg > 0.15) {
-      ctx.save();
-      ctx.globalAlpha = state.hintProg;
-      ctx.fillStyle = 'rgba(74, 214, 149, 0.16)';
-      ctx.strokeStyle = '#4ad695';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(prismX - 46, prismY + 42, 92, 17, 9);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#79d4b2';
-      ctx.font = '700 8px ui-monospace, monospace';
-      ctx.fillText('NaN-BOX GUARD ✓', prismX, prismY + 53.5);
-      ctx.restore();
+    // Subtle single pulse traveling along the active arrow
+    if (active && !REDUCED) {
+      const u = (t * 0.75) % 1;
+      const px = x1 + u * (x2 - 7 - x1);
+      const py = y1 + u * (y2 - y1);
+      drawGlowDot(ctx, px, py, 2.4, '#f0db4f', 0.95);
     }
+    ctx.restore();
+  };
 
-    // Dual output branches: Top = Standalone .wasm, Bottom = C11 .tsb
-    const wasmY = prismY - 28;
-    const c11Y = prismY + 28;
-    const drawBranch = (y, active, title, sub) => {
-      ctx.strokeStyle = active ? 'rgba(240, 219, 79, 0.55)' : 'rgba(241, 230, 210, 0.14)';
-      ctx.lineWidth = active ? 2.4 : 1.2;
-      ctx.beginPath();
-      ctx.moveTo(prismX + 40, prismY);
-      ctx.quadraticCurveTo(prismX + 74, y, boxLeft - 2, y);
-      ctx.stroke();
+  const loop = runVisibleLoop(el, (t) => {
+    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
+    const comp = STORE.current();
 
-      // Velocity packets along active branch
-      const count = active ? (state.typed ? 5 : 3) : 1;
-      const speed = active ? (state.typed ? 1.15 : 0.68) : 0.35;
-      for (let i = 0; i < count; i++) {
-        const u = (t * speed + i / count) % 1;
-        const [px, py] = quadBezier([prismX + 40, prismY], [prismX + 74, y], [boxLeft - 2, y], u);
-        drawGlowDot(ctx, px, py, active ? (state.typed ? 2.8 : 3.4) : 1.8, active ? '#f0db4f' : '#84796c', active ? 1 : 0.45);
-      }
+    const pad = 16;
+    const midY = H * 0.44;
 
-      // Destination chip
+    // 3 clear horizontal columns: 1) Source  2) Compiler + Hints  3) Target outputs
+    const col1W = Math.min(118, W * 0.22);
+    const col2W = Math.min(168, W * 0.31);
+    const col3W = Math.min(186, W - pad * 2 - col1W - col2W - 44);
+    const col1X = pad;
+    const col2X = col1X + col1W + 22;
+    const col3X = col2X + col2W + 22;
+
+    // Stage headers (1, 2, 3)
+    ctx.fillStyle = '#a89986';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('1. SOURCE', col1X, 22);
+    ctx.fillText('2. COMPILE ONCE', col2X, 22);
+    ctx.fillText('3. SHIP TARGET', col3X, 22);
+
+    // --- Stage 1: Source box ---
+    const sH = 82;
+    const sY = midY - sH * 0.5;
+    ctx.fillStyle = 'rgba(241, 230, 210, 0.06)';
+    ctx.strokeStyle = state.typed ? '#f0db4f' : 'rgba(241, 230, 210, 0.32)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(col1X, sY, col1W, sH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = state.typed ? '#f0db4f' : '#faf6ee';
+    ctx.font = '700 10.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(state.typed ? 'shipping.ts' : 'shipping.js', col1X + col1W * 0.5, sY + 26, col1W - 10);
+    ctx.fillStyle = '#79d4b2';
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.fillText(state.typed ? 'weight: number' : 'weight (any)', col1X + col1W * 0.5, sY + 46, col1W - 10);
+    ctx.fillStyle = '#a89986';
+    ctx.font = '600 8px ui-monospace, monospace';
+    ctx.fillText(state.typed ? 'No tsc step' : 'Strict ES2025', col1X + col1W * 0.5, sY + 64, col1W - 10);
+
+    // Arrow 1 -> 2
+    drawArrow(ctx, col1X + col1W + 2, midY, col2X - 2, midY, true, t);
+
+    // --- Stage 2: Compiler optimization card ---
+    const cH = 104;
+    const cY = midY - cH * 0.5;
+    ctx.fillStyle = state.typed ? 'rgba(25, 77, 61, 0.42)' : 'rgba(241, 230, 210, 0.06)';
+    ctx.strokeStyle = state.typed ? '#4ad695' : 'rgba(241, 230, 210, 0.32)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(col2X, cY, col2W, cH, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#faf6ee';
+    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('tinyscript build', col2X + col2W * 0.5, cY + 23, col2W - 12);
+
+    // Inner status pill: Unboxed vs Dynamic
+    ctx.fillStyle = state.typed ? 'rgba(74, 214, 149, 0.18)' : 'rgba(241, 230, 210, 0.08)';
+    ctx.strokeStyle = state.typed ? '#4ad695' : 'rgba(241, 230, 210, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(col2X + 10, cY + 34, col2W - 20, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = state.typed ? '#79d4b2' : '#dfd3c0';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.fillText(state.typed ? 'Unboxed ops + guard' : 'Dynamic boxed ops', col2X + col2W * 0.5, cY + 49, col2W - 24);
+
+    // Concrete measured benchmark readout inside Stage 2!
+    ctx.fillStyle = state.typed ? '#f0db4f' : '#a89986';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.fillText(state.typed ? '1.02 ms → 0.69 ms' : '1.02 ms baseline', col2X + col2W * 0.5, cY + 76, col2W - 12);
+    ctx.fillStyle = '#cbbba2';
+    ctx.font = '600 8px ui-monospace, monospace';
+    ctx.fillText(state.typed ? '−46% CPU instructions' : 'Safe fallback on mismatch', col2X + col2W * 0.5, cY + 91, col2W - 12);
+
+    // --- Stage 3: Dual Target Cards (Standalone WASM top, Embedded C11 bottom) ---
+    const tH = 52;
+    const wasmY = midY - tH - 5;
+    const c11Y = midY + 5;
+
+    const drawTargetCard = (y, active, title, line1, line2) => {
+      drawArrow(ctx, col2X + col2W + 2, midY, col3X - 2, y + tH * 0.5, active, t);
+
       ctx.fillStyle = active ? 'rgba(240, 219, 79, 0.14)' : 'rgba(241, 230, 210, 0.04)';
       ctx.strokeStyle = active ? '#f0db4f' : 'rgba(241, 230, 210, 0.18)';
-      ctx.lineWidth = active ? 1.6 : 1;
+      ctx.lineWidth = active ? 1.8 : 1;
       ctx.beginPath();
-      ctx.roundRect(boxLeft, y - 20, boxW, 40, 5);
+      ctx.roundRect(col3X, y, col3W, tH, 5);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = active ? '#f0db4f' : '#a89986';
+      ctx.fillStyle = active ? '#f0db4f' : '#9a8c7a';
       ctx.font = '700 9.5px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(title, boxCenterX, y - 3, boxW - 14);
+      ctx.textAlign = 'left';
+      ctx.fillText(title, col3X + 10, y + 17, col3W - 18);
+
       ctx.fillStyle = active ? '#faf6ee' : '#7b7064';
       ctx.font = '600 8.2px ui-monospace, monospace';
-      ctx.fillText(sub, boxCenterX, y + 11, boxW - 14);
+      ctx.fillText(line1, col3X + 10, y + 31, col3W - 18);
+      ctx.fillStyle = active ? '#cbbba2' : '#655c52';
+      ctx.fillText(line2, col3X + 10, y + 43, col3W - 18);
     };
 
-    drawBranch(wasmY, state.target === 'wasm', 'app.wasm (AOT)', '576 KB · Node / Wasmtime');
-    drawBranch(c11Y, state.target === 'c11', 'app.tsb (C11 VM)', 'Zero-JIT · iOS & ~1 KB');
+    drawTargetCard(
+      wasmY,
+      state.target === 'wasm',
+      'app.wasm · Standalone',
+      '0 WASI · Node / Wasmtime',
+      '576 KB core · 1.05 MB full',
+    );
+    drawTargetCard(
+      c11Y,
+      state.target === 'c11',
+      'app.tsb · Embedded C11',
+      'Zero JIT · mobile & servers',
+      '~1 KB sessions in your app',
+    );
 
-    // Bottom contrast strip: Selected Competitor pipeline
-    const stripY = H - 62;
+    // --- Bottom contrast banner: Competitor's pipeline ---
+    const footY = H - 46;
     ctx.strokeStyle = 'rgba(241, 230, 210, 0.12)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(16, stripY - 8);
-    ctx.lineTo(W - 16, stripY - 8);
+    ctx.moveTo(pad, footY - 8);
+    ctx.lineTo(W - pad, footY - 8);
     ctx.stroke();
 
-    ctx.fillStyle = '#a89986';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${comp.name.toUpperCase()} PIPELINE`, 16, stripY + 6);
-    ctx.fillStyle = '#dfd3c0';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(comp.pipelineLabel, 16, stripY + 21);
-
-    // Relative throughput bar race inside competitor strip
-    const barX = 16;
-    const barW = W - 32;
-    const barY = stripY + 30;
-    ctx.fillStyle = 'rgba(241, 230, 210, 0.08)';
-    ctx.fillRect(barX, barY, barW, 8);
-    const compDot = ((t * 0.45 * comp.pipelineFactor) % 1) * barW;
     ctx.fillStyle = comp.accent;
-    ctx.fillRect(barX, barY, barW * comp.pipelineFactor, 8);
-    drawGlowDot(ctx, barX + compDot, barY + 4, 2.2, comp.accent, 0.9);
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${comp.name.toUpperCase()}:`, pad, footY + 8);
+    const labelW = ctx.measureText(`${comp.name.toUpperCase()}: `).width;
+    ctx.fillStyle = '#faf6ee';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillText(comp.pipelineTitle, pad + labelW + 4, footY + 8, W - pad * 2 - labelW - 4);
+
+    ctx.fillStyle = '#a89986';
+    ctx.font = '600 8.5px ui-monospace, monospace';
+    ctx.fillText(comp.pipelineNote, pad, footY + 24, W - pad * 2);
   });
 
   typedBtns.forEach((btn) => {
@@ -1290,7 +1540,6 @@ function mountCompilerExhibit(el) {
 // 4. Scroll Choreography, Sticky Rail Progress & Card Spotlights
 // ---------------------------------------------------------------------------
 function initChoreography() {
-  // Cursor spotlight on exhibit cards
   document.querySelectorAll('[data-spotlight]').forEach((el) => {
     el.addEventListener('pointermove', (e) => {
       const r = el.getBoundingClientRect();
@@ -1299,7 +1548,6 @@ function initChoreography() {
     }, { passive: true });
   });
 
-  // Scroll-triggered reveals
   const reveals = [...document.querySelectorAll('.zine-reveal')];
   if (REDUCED || !('IntersectionObserver' in window)) {
     reveals.forEach((el) => el.classList.add('is-shown'));
@@ -1314,7 +1562,6 @@ function initChoreography() {
     reveals.forEach((el) => io.observe(el));
   }
 
-  // Sticky rail progress bar inside Chapter 1
   const guarantees = document.querySelector('.zine-guarantees');
   const railFill = document.querySelector('.zine-rail__progress-fill');
   if (guarantees && railFill) {

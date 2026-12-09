@@ -2345,6 +2345,46 @@ main:has(ta-playground) #run .section__body > .prose {
   position: relative;
   z-index: 2;
 }
+.zine-hero__console {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+.zine-hero__mark {
+  position: relative;
+  z-index: 4;
+  justify-self: center;
+  margin: -18px 0 14px;
+  pointer-events: none;
+}
+.zine-hero__logo {
+  display: block;
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+  border: 2.5px solid #120d09;
+  border-radius: 10px;
+  box-shadow: 0 14px 26px rgba(18, 13, 9, 0.28);
+  transform: rotate(-6deg);
+  animation: hero-mark-float 5.4s ease-in-out infinite;
+  will-change: transform;
+}
+@media (max-width: 960px) {
+  .zine-hero__mark {
+    margin: 4px 0 12px;
+  }
+  .zine-hero__logo {
+    width: 84px;
+    height: 84px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zine-hero__logo {
+    animation: none;
+    transform: rotate(-6deg);
+  }
+}
 .zine-hero__grid {
   display: grid;
   grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
@@ -2496,16 +2536,18 @@ main:has(ta-playground) #run .section__body > .prose {
 
 /* Right column: High-contrast Deep Umber benchmark console (stripped to pure signal) */
 .zine-hero__console {
-  border: 1.5px solid #120d09;
-  border-radius: 3px;
-  background: #120d09;
-  box-shadow: none;
-  overflow: hidden;
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow: visible;
 }
 .zine-proof-dark.proof-card {
   display: block;
-  border: none;
-  border-radius: 0;
+  border: 1.5px solid #120d09;
+  border-radius: 4px;
+  background: #120d09;
+  overflow: hidden;
   box-shadow: none;
   background: #120d09;
   color: #f1e6d2;
@@ -3655,8 +3697,8 @@ main:has(ta-playground) #run .section__body > .prose {
 .zine-stage__canvas-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 256px;
-  height: 256px;
+  min-height: 266px;
+  height: 266px;
   width: 100%;
   background: radial-gradient(ellipse at 30% 10%, rgba(25, 77, 61, 0.22), transparent 65%), #120d09;
 }

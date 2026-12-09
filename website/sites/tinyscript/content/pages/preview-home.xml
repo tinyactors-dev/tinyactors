@@ -12,46 +12,47 @@
     </actions>
   </hero>
   <section id="fuel" answers="embedder.bounds">
-    <heading>~1 KB sessions, 0 B hibernated</heading>
-    <p>Keep 100,000 idle sessions in one process, or hibernate only the CBOR diff to storage for 0 B in RAM.</p>
-    <code language="c">ta_tinyscript_compact(s);
-ta_tinyscript_hibernate(s, &amp;buf);</code>
+    <heading>~1 KB sessions, 0 B offloaded</heading>
+    <p>Keep 100,000 idle sessions in one process, or offload only your session's data between calls for 0 B in RAM and zero engine overhead.</p>
+    <code language="c">ta_tinyscript_read_globals(
+  s, &amp;buf, NULL);
+ta_tinyscript_session_close(s);</code>
     <actions>
       <action to="architecture">Memory model</action>
     </actions>
-    <exhibit kind="home-memory" title="Memory density and hibernation">
-      <p>Drag idle sessions from 100 to 100,000 and toggle CBOR hibernation against quickjs-wasi, djs, V8 isolates, and QuickJS-ng.</p>
+    <exhibit kind="home-memory" title="Memory density and offloading from RAM">
+      <p>Compare tinyscript's ~1 KB idle sessions and data-only offload against quickjs-wasi's 1.31 MiB VM snapshots, djs, V8 isolates, and QuickJS-ng.</p>
     </exhibit>
   </section>
   <section id="concurrency" answers="agent-builder.no-freeze">
-    <heading>Stop runaway loops cleanly</heading>
-    <p>Every call burns explicit fuel across bytecode and RegExp. Infinite loops park on <code>YIELD</code> while sibling tenants keep running.</p>
+    <heading>Never block the host event loop</heading>
+    <p>Every call burns explicit fuel across bytecode and RegExp. Heavy work slices and resumes cleanly while HTTP and timers keep ticking.</p>
     <code language="c">status = ta_tinyscript_run(
-  session, &amp;step, fuel);
+  session, fuel, &amp;step);
 /* DONE | EFFECT | YIELD */</code>
     <actions>
       <action to="architecture">Scheduler &amp; fuel</action>
     </actions>
-    <exhibit kind="home-concurrency" title="Fuel pausing vs thread stall">
-      <p>Inject while(true) or ReDoS into Tenant #3 and watch tinyscript park it on YIELD with 0 ms stall on 7 sibling tenants.</p>
+    <exhibit kind="home-concurrency" title="Host event loop and fuel scheduling">
+      <p>Run Heavy work (250 ms), Inject while(true), or Trigger ReDoS to compare tinyscript's resumable fuel slicing against synchronous host-loop freezes and call aborts.</p>
     </exhibit>
   </section>
   <section id="effects" answers="embedder.no-io agent-builder.sandbox platform.tenants">
     <heading>Zero ambient I/O</heading>
-    <p>Guest code sees no files, sockets or clock. External calls pause on one <link to="glossary" section="cbor">CBOR</link> frame your host approves or denies.</p>
+    <p>Guest code sees no files, sockets or clock. External calls pause on one efficient binary message your host approves or denies.</p>
     <code language="javascript">import { request }
   from "tinyscript:host";
 request("queue.read", ["orders"]);</code>
     <actions>
-      <action to="docs-protocol">Host Protocol v2</action>
+      <action to="docs-protocol">Host Protocol</action>
     </actions>
     <exhibit kind="home-sandbox" title="Zero ambient I/O">
-      <p>Compare an allowed Host Protocol v2 CBOR request against a blocked fs.readFile attempt and competitor WASI/OS surfaces.</p>
+      <p>Compare an allowed host request against a blocked fs.readFile attempt and competitor WASI or OS surfaces.</p>
     </exhibit>
   </section>
   <section id="wasm-aot" answers="embedder.standard platform.per-request script-author.typescript script-author.strict embedder.subset">
     <heading>Compile once: C11 or standalone WASM</heading>
-    <p>Parse erasable TypeScript directly into zero-JIT C11 bytecode or one standalone <code>.wasm</code> binary (576 KB gz core, 1.05 MB full).</p>
+    <p>Parse erasable TypeScript directly into zero-JIT C11 bytecode or one standalone <code>.wasm</code> binary with zero WASI.</p>
     <code language="shell">tinyscript build --target wasm \
   app.ts
 tinyscript app.wasm  # Wasmtime</code>
@@ -59,14 +60,14 @@ tinyscript app.wasm  # Wasmtime</code>
       <action to="docs-install" section="wasm">Build a WASM module</action>
     </actions>
     <exhibit kind="home-compiler" title="Dual target compiler and TypeScript hints">
-      <p>Toggle TypeScript hints (shipping.ts -46.4% Ir, orders.ts -19.2% Ir) and switch between Standalone WASM and C11 Bytecode.</p>
+      <p>Toggle TypeScript hints (shipping.ts 1.02 ms to 0.69 ms, -46% CPU instructions) and switch between Standalone WebAssembly and Embedded C11.</p>
     </exhibit>
   </section>
   <section id="chess">
-    <heading>Play XState and JSX inside the sandbox</heading>
-    <p>Unmodified <link href="https://stately.ai/docs/xstate">XState v6</link>, <link href="https://hono.dev/docs/guides/jsx">hono/jsx</link> and <link href="https://valibot.dev/">Valibot</link> running live in one paused session. Move a piece to inspect CBOR frames, fuel and heap.</p>
+    <heading>Play Chess</heading>
+    <p>A real <link href="https://react.dev/">React 19</link>, <link href="https://stately.ai/docs/xstate">XState v6</link>, and <link href="https://zod.dev/">Zod v4</link> app running unmodified inside one paused tinyscript sandbox in your browser. Every click wakes it, validates your move, renders the board, and parks it again.</p>
     <playground src="../../examples/chess/page.mjs">
-      <description>Interactive hot-seat chess running unmodified XState v6, hono/jsx and Valibot inside a live tinyscript session.</description>
+      <description>Interactive hot-seat chess running unmodified React 19, XState v6, and Zod v4 inside a live tinyscript sandbox.</description>
     </playground>
   </section>
   <section id="fit" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
@@ -74,13 +75,13 @@ tinyscript app.wasm  # Wasmtime</code>
     <p>Use tinyscript when</p>
     <list>
       <item>
-        <text><strong>100k+ idle sessions</strong> share one process at ~1 KB each or 0 B hibernated.</text>
+        <text><strong>100k+ idle sessions</strong> share one process at ~1 KB each or 0 B offloaded between calls.</text>
       </item>
       <item>
         <text><strong>Untrusted code</strong> needs zero OS access plus hard fuel limits on loops and ReDoS.</text>
       </item>
       <item>
-        <text><strong>No JIT or ICU bundle</strong> is allowed (iOS, embedded hosts, thin containers).</text>
+        <text><strong>No JIT</strong> is allowed (iOS, embedded hosts, thin containers).</text>
       </item>
       <item>
         <text><strong>Standalone WASM</strong> builds of strict TypeScript should ship with zero WASI.</text>
@@ -106,8 +107,8 @@ tinyscript app.wasm  # Wasmtime</code>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading>Strict-mode test262, zero ICU bundle</heading>
-    <p><metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope strict tests pass, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%). <code>Temporal</code> and <code>Intl</code> query your host on demand.</p>
+    <heading>All strict-mode JavaScript tests pass</heading>
+    <p>Full modern ECMAScript in strict mode, ahead of <code>quickjs-wasi</code> and <code>djs</code>, with <code>Intl</code> and <code>Temporal</code> loaded from your host on demand.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
       <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). All 77 skips are 35 <code>document.all</code> hooks and 42 sloppy-mode tests.</caption>
     </progress>

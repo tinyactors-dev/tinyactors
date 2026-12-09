@@ -377,7 +377,8 @@ module Tinyscript
         newest = [*chess_files, chess_dir.join('package.json')].select(&:file?).map(&:mtime).max
         unless chess_cached.file? && chess_cached.mtime >= newest
           FileUtils.mkdir_p(pin_dir)
-          run(esbuild.to_s, chess_files.first.to_s, '--bundle', '--format=esm',
+          run(esbuild.to_s, chess_files.first.to_s, '--bundle', '--format=esm', '--platform=browser',
+              '--minify-whitespace', '--minify-syntax', '--define:process.env.NODE_ENV="production"',
               '--external:tinyscript:host', "--outfile=#{chess_bundle}")
           out_text, ok = capture(compiler!.to_s, 'compile', '--out', chess_cached.to_s, chess_bundle.to_s)
           fail!("tinyscript compile chess-bundle.mjs:\n#{out_text}") unless ok

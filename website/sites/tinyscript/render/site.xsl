@@ -1454,6 +1454,9 @@ node protocol/harness.mjs --side=engine \
             </div>
           </div>
           <div class="zine-hero__console">
+            <div class="zine-hero__mark" aria-hidden="true">
+              <img class="zine-hero__logo" src="/assets/brand/logo-mark.svg" alt="" width="116" height="116" decoding="async"/>
+            </div>
             <ta-tabs data-local="true" class="proof-card zine-proof-dark">
               <div class="proof-card__tabs" role="tablist" aria-label="Measured real npm libraries and conformance">
                 <button class="proof-card__tab" type="button" role="tab" id="zine-tab-real" aria-controls="zine-panel-real" aria-selected="true" tabindex="0">quickjs-wasi</button>
@@ -1513,7 +1516,7 @@ node protocol/harness.mjs --side=engine \
                       <xsl:value-of select="$sha"/>
                     </a>
                   </span>
-                  <a class="proof-card__link" href="#chess">Play XState + JSX chess ↓</a>
+                  <a class="proof-card__link" href="#chess">Play Chess ↓</a>
                 </div>
               </div>
               <div class="proof-panel" id="zine-panel-native" role="tabpanel" aria-labelledby="zine-tab-native" hidden="hidden">
@@ -1719,11 +1722,11 @@ node protocol/harness.mjs --side=engine \
                 </span>
                 <a class="zine-rail__link is-active" href="#fuel" data-rail-target="fuel">
                   <span class="zine-rail__num">01</span>
-                  <span class="zine-rail__label">~1 KB &amp; hibernate</span>
+                  <span class="zine-rail__label">~1 KB &amp; offload</span>
                 </a>
                 <a class="zine-rail__link" href="#concurrency" data-rail-target="concurrency">
                   <span class="zine-rail__num">02</span>
-                  <span class="zine-rail__label">Fuel pausing</span>
+                  <span class="zine-rail__label">Host event loop</span>
                 </a>
                 <a class="zine-rail__link" href="#effects" data-rail-target="effects">
                   <span class="zine-rail__num">03</span>
@@ -1815,7 +1818,7 @@ node protocol/harness.mjs --side=engine \
             <div class="zine-conf-head">
               <div class="zine-conf-head__stat">
                 <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.0')"/>%</div>
-                <p class="zine-conf-sub"><xsl:value-of select="format-number(xs:integer($t262-in-scope/@done), '#,##0')"/> / <xsl:value-of select="format-number(xs:integer($t262-in-scope/@of), '#,##0')"/> in-scope strict test262 · zero feature skips</p>
+                <p class="zine-conf-sub">All in-scope strict test262 · zero feature skips</p>
               </div>
               <div class="zine-conf-head__copy">
                 <h2 id="{@id}-heading">

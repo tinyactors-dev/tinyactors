@@ -33,3 +33,8 @@ assert.equal(statusHeadline(afterUndo.frame), "White to move", "undo must leave 
 const afterReset = sandbox.send({ type: "RESET" });
 assert.equal(statusHeadline(afterReset.frame), "White to move", "reset must return to opening position");
 assert.equal(afterReset.frame.moves.length, 0, "reset must clear move list");
+
+// Verify Zod rejects out-of-range square without mutating game state
+const afterBad = sandbox.send({ type: "SELECT", sq: 99 });
+assert.equal(statusHeadline(afterBad.frame), "White to move", "invalid square must be rejected by Zod");
+assert.equal(afterBad.frame.moves.length, 0, "invalid square must not add moves");
