@@ -163,7 +163,7 @@ if (ta_tinyscript_reply(session, reply) == TA_TINYSCRIPT_OK) {
       <row>
         <cell><code>setTimeout</code> / <code>clearTimeout</code></cell>
         <cell><code>timer.set</code>, <code>timer.cancel</code> (<code>NOTIFY</code>)</cell>
-        <cell>Schedule a timer for <code>timer.set</code> and reply <code>[2, id, null]</code> when it fires; <code>timer.cancel</code> is one-way</cell>
+        <cell>Schedule a timer for <code>timer.set</code> and reply <code>[2, id, undefined]</code> when it fires; <code>timer.cancel</code> is one-way</cell>
       </row>
       <row>
         <cell><code>Intl.*</code>, <code>Temporal.*</code></cell>
@@ -260,6 +260,7 @@ int main(void) {
             };
             if (ta_tinyscript_cbor_decode(&amp;args) != TA_TINYSCRIPT_OK || args.count &lt; 2)
                 return 3;
+            /* items[0] is the outer [arg] array; items[1] is arg 0 */
             double price = bytes_eq(frame.method, "catalog.price") &amp;&amp;
                            bytes_eq(items[1].bytes, "sku-1") ? 12.0 : 0.0;
 
@@ -352,7 +353,7 @@ int main(void) {
   <section id="hibernation">
     <heading>Multiplexing and offloading sessions</heading>
     <problem>Keeping thousands of paused guest sessions resident wastes memory when most of them wait on external events.</problem>
-    <passage>Open one <code>Engine</code> (~90 KiB of stacks and caches) per host thread and share it across every session on that thread. Running another session parks the previous session's live frames in its own heap automatically; one immutable <code>Program</code> serves all threads at once.</passage>
+    <passage>Open one <code>Engine</code> (~90 KiB base for stacks and caches, plus extra workspace bytes such as the 256 KiB quickstart buffer for deeper call frames) per host thread. Running another session parks the previous session's live frames in its own heap automatically; one immutable <code>Program</code> serves all threads at once.</passage>
     <passage>To hibernate an idle or paused session to storage, call <code>ta_tinyscript_session_offload</code> (<link to="docs-api" section="session">Session API</link>). It collects first by default, writes a compact blob (around 350 bytes for a counter) and reports the required size in <code>output.length</code> on <code>TA_TINYSCRIPT_LIMIT</code>.</passage>
     <code language="c">uint8_t blob[4096];
 ta_tinyscript_buffer out = {blob, sizeof blob, 0};
@@ -372,7 +373,7 @@ ta_tinyscript_status st = ta_tinyscript_session_reload(
     &amp;(ta_tinyscript_reload_request){
         .program = program,
         .engine = engine,
-        .workspace = {NULL, 128u &lt;&lt; 10, 0},
+        .workspace = {NULL, 128u &lt;&lt; 10, 0}, /* engine.allocator */
         .image = {blob, out.length},
         .scope_key = tenant_key_32b,
     }, &amp;reloaded, &amp;diag);
