@@ -68,19 +68,33 @@ export async function mount(root) {
   };
   const stem = (file) => file.replace(/\.wasm$/, '');
 
-  const picker = el('select', { 'aria-label': 'Image' }, ...notes.images.map((image) => el('option', { value: stem(image.file) }, `${image.file} — ${image.source}`)));
+  const pickButtons = notes.images.map((image) => {
+    const id = stem(image.file);
+    const btn = el('button', {
+      type: 'button',
+      class: 'anatomy__pick',
+      'data-image': id,
+      'aria-pressed': 'false',
+    }, image.file);
+    btn.addEventListener('click', () => { location.hash = `${id}/${current?.name ?? 'header'}`; });
+    return btn;
+  });
   const program = el('a', { class: 'anatomy__program' });
   const strip = el('div', { class: 'anatomy__strip', role: 'list', 'aria-label': 'The image to scale' });
   const list = el('ul', { class: 'anatomy__list', 'aria-label': 'Regions' });
   const main = el('section', { class: 'anatomy__main', 'aria-live': 'polite', tabindex: '-1' });
   const tip = el('div', { class: 'anatomy__tip', role: 'tooltip', hidden: '' });
   app.append(
-    el('div', { class: 'anatomy__bar' }, el('div', { class: 'ta-control ta-control--sm anatomy__picker' }, picker), program),
+    el('div', { class: 'anatomy__bar' },
+      el('div', { class: 'anatomy__picks', role: 'group', 'aria-label': 'Compiled image' },
+        el('span', { class: 'anatomy__picks-label' }, 'Image:'),
+        ...pickButtons,
+      ),
+      program),
     strip,
     el('div', { class: 'anatomy__body' }, el('nav', { class: 'anatomy__side', 'aria-label': 'Regions' }, list), main),
-    el('p', { class: 'anatomy__meta' }, `compiled with tinyscript build -g at commit ${notes.pin.slice(0, 10)} · the code beside each section is read from the same commit`),
+    el('p', { class: 'anatomy__meta' }, `Compiled with tinyscript build -g at commit ${notes.pin.slice(0, 10)} · C excerpts read from the same commit`),
     tip);
-  picker.addEventListener('change', () => { location.hash = `${picker.value}/${current?.name ?? 'header'}`; });
 
   let shown = null; // the image drawn in the strip and list
   let current = null;
@@ -108,11 +122,15 @@ export async function mount(root) {
 
   function drawImage(image, parsed) {
     shown = image;
-    picker.value = image;
+    for (const btn of pickButtons) {
+      const active = btn.dataset.image === image;
+      btn.classList.toggle('anatomy__pick--active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
     const info = notes.images.find((i) => stem(i.file) === image);
     const isSite = info.source.startsWith('website/');
     program.href = `${REPOSITORY}/tree/${isSite ? 'main' : notes.pin}/${info.source}`;
-    program.textContent = `${number.format(parsed.size)} bytes, ${parsed.sections.length} regions · the program`;
+    program.textContent = `${number.format(parsed.size)} bytes · ${parsed.sections.length} regions · view source →`;
     strip.replaceChildren(...parsed.sections.map((section) => {
       const bytes = section.end - section.start;
       const kind = notes.regions.get(section.name)?.kind ?? 'always';
@@ -266,80 +284,95 @@ function injectStyle() {
   if (document.querySelector('#anatomy-style')) return;
   const style = el('style', { id: 'anatomy-style' });
   style.textContent = `
-.anatomy { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3, 12px); min-width: 0; background: var(--surface-1); border: 1px solid var(--border-1); border-radius: 2px;
-  padding: var(--space-4, 16px); color: var(--fg-1); font-family: var(--font-sans, system-ui); font-size: 14px; }
-.anatomy a { color: var(--accent-fg); text-decoration: none; }
+.anatomy { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; background: var(--surface-1); border: 1px solid var(--border-1); border-radius: 12px;
+  padding: 16px; color: var(--fg-1); font-family: var(--font-sans, system-ui); font-size: 14px; }
+.anatomy a { color: var(--accent); text-decoration: none; }
 .anatomy a:hover { text-decoration: underline; }
-.anatomy a:focus-visible, .anatomy [tabindex]:focus-visible, .anatomy summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.anatomy__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3, 12px); }
-.anatomy__picker { min-width: min(100%, 420px); }
-.anatomy__program { font: 12px var(--font-mono, monospace); }
-.anatomy__strip { display: flex; gap: 1px; height: 36px; border: 1px solid var(--border-strong); background: var(--border-strong); }
+.anatomy a:focus-visible, .anatomy [tabindex]:focus-visible, .anatomy summary:focus-visible, .anatomy button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.anatomy__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.anatomy__picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.anatomy__picks-label { font: 500 12px/1.2 var(--font-sans); color: var(--fg-3); margin-right: 2px; }
+.anatomy__pick {
+  padding: 5px 12px; border: 1px solid var(--border-1); border-radius: 999px;
+  background: var(--surface-0); color: var(--fg-2); font: 500 12.5px/1.2 var(--font-mono, monospace);
+  cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.anatomy__pick:hover { border-color: var(--border-2); background: var(--surface-2); color: var(--fg-1); }
+.anatomy__pick--active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.anatomy__pick--active:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.anatomy__program { font: 500 12.5px/1.3 var(--font-mono, monospace); color: var(--accent); }
+.anatomy__strip { display: flex; gap: 1px; height: 38px; border: 1px solid var(--border-2); border-radius: 8px; overflow: hidden; background: var(--border-1); }
 .anatomy__part { min-width: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--cell-bg); color: var(--cell-fg) !important;
-  font: 11px var(--font-mono, monospace); white-space: nowrap; text-decoration: none !important; }
-.anatomy__part span { overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
-.anatomy__part:hover { filter: brightness(0.94); }
+  font: 500 11px var(--font-mono, monospace); white-space: nowrap; text-decoration: none !important; }
+.anatomy__part span { overflow: hidden; text-overflow: ellipsis; padding: 0 5px; }
+.anatomy__part:hover { filter: brightness(0.95); }
 .anatomy__part.is-current { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
 .anatomy__part--always, .anatomy__dot--always, .anatomy__badge--always { --cell-bg: var(--state-running-bg); --cell-fg: var(--state-running); }
 .anatomy__part--when-used, .anatomy__dot--when-used, .anatomy__badge--when-used { --cell-bg: var(--state-waiting-bg); --cell-fg: var(--state-waiting); }
 .anatomy__part--debug, .anatomy__dot--debug, .anatomy__badge--debug { --cell-bg: var(--surface-2); --cell-fg: var(--fg-2); }
-.anatomy__body { display: grid; grid-template-columns: minmax(180px, 232px) minmax(0, 1fr); gap: var(--space-4, 16px); min-height: 520px; }
-.anatomy__side { border-right: 1px solid var(--border-1); padding-right: var(--space-3, 12px); }
-.anatomy__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.anatomy__item { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px; border-radius: 2px;
-  color: var(--fg-1) !important; font: 13px var(--font-mono, monospace); text-decoration: none !important; }
-.anatomy__item:hover { background: var(--surface-2); }
-.anatomy__item.is-current { background: var(--state-running-bg); }
+.anatomy__body { display: grid; grid-template-columns: 244px minmax(0, 1fr); gap: 18px; min-height: 520px; }
+.anatomy__side { border-right: 1px solid var(--border-1); padding-right: 12px; }
+.anatomy__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.anatomy__item { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 30px; padding: 0 9px; border-radius: 6px;
+  color: var(--fg-2) !important; font: 12.5px var(--font-mono, monospace); text-decoration: none !important; }
+.anatomy__item:hover { background: var(--surface-2); color: var(--fg-1) !important; }
+.anatomy__item.is-current { background: color-mix(in srgb, var(--accent) 11%, var(--surface-0)); color: var(--fg-1) !important; font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
 .anatomy__item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.anatomy__dot { width: 10px; height: 10px; border: 1px solid var(--cell-fg); background: var(--cell-bg); }
-.anatomy__count { color: var(--fg-3); font: 11px var(--font-mono, monospace); }
+.anatomy__dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid var(--cell-fg); background: var(--cell-bg); }
+.anatomy__count { color: var(--fg-3); font: 11px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
 .anatomy__main { min-width: 0; outline: none; }
-.anatomy__head { margin-bottom: var(--space-2, 8px); }
-.anatomy__name { margin: 0; font: 600 20px/1.3 var(--font-mono, monospace); overflow-wrap: anywhere; }
-.anatomy__facts { margin: 4px 0 0; color: var(--fg-2); font-size: 13px; }
-.anatomy__badge { background: var(--cell-bg); color: var(--cell-fg); border-color: var(--cell-fg); }
-.anatomy__holds { margin: var(--space-2, 8px) 0; max-width: 68ch; line-height: 1.5; }
-.anatomy__when { margin: 0 0 var(--space-2, 8px); color: var(--fg-2); font-size: 13px; }
-.anatomy__when code, .anatomy__code summary code { font: 12px var(--font-mono, monospace); border: 0; background: var(--bg-sunken); padding: 1px 4px; }
-.anatomy h4 { margin: var(--space-4, 16px) 0 var(--space-2, 8px); font: 500 11px/1.4 var(--font-mono, monospace); letter-spacing: .12em; text-transform: uppercase; color: var(--fg-3); }
-.anatomy__scroll { overflow-x: auto; }
-.anatomy__table { width: 100%; border-collapse: collapse; font: 12px var(--font-mono, monospace); }
-.anatomy__table th { text-align: left; font: 500 11px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); padding: 4px 8px; border-bottom: 1px solid var(--border-2); }
-.anatomy__table td { padding: 3px 8px; border-bottom: 1px solid var(--border-1); white-space: nowrap; }
-.anatomy__columns { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4, 16px); align-items: start; }
-.anatomy__dump { font: 12px/20px var(--font-mono, monospace); background: var(--bg-sunken); border: 1px solid var(--border-1); padding: 6px 8px; max-height: 420px; overflow: auto; }
+.anatomy__head { margin-bottom: 10px; }
+.anatomy__name { margin: 0; font: 600 20px/1.25 var(--font-mono, monospace); color: var(--fg-1); overflow-wrap: anywhere; }
+.anatomy__facts { margin: 5px 0 0; color: var(--fg-2); font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.anatomy__badge { background: var(--cell-bg); color: var(--cell-fg); border-color: var(--cell-fg); border-radius: 999px; }
+.anatomy__holds { margin: 8px 0; max-width: 72ch; font-size: 14.5px; color: var(--fg-2); line-height: 1.55; }
+.anatomy__when { margin: 0 0 8px; color: var(--fg-2); font-size: 13px; }
+.anatomy__when code, .anatomy__code summary code { font: 12px var(--font-mono, monospace); border: 0; background: var(--surface-0); padding: 1px 5px; border-radius: 4px; }
+.anatomy h4 { margin: 18px 0 8px; font: 600 13px/1.3 var(--font-sans); color: var(--fg-1); }
+.anatomy__scroll { overflow-x: auto; border: 1px solid var(--border-1); border-radius: 8px; background: var(--surface-0); }
+.anatomy__table { width: 100%; border-collapse: collapse; font: 12.5px var(--font-mono, monospace); }
+.anatomy__table th { text-align: left; font: 600 11.5px var(--font-sans); color: var(--fg-2); padding: 8px 12px; border-bottom: 1px solid var(--border-1); background: var(--surface-1); }
+.anatomy__table td { padding: 6px 12px; border-bottom: 1px solid var(--border-1); white-space: nowrap; color: var(--fg-1); }
+.anatomy__table tbody tr:last-child td { border-bottom: 0; }
+.anatomy__columns { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 14px; align-items: start; }
+.anatomy__dump { font: 12px/20px var(--font-mono, monospace); background: var(--surface-0); border: 1px solid var(--border-1); border-radius: 8px; padding: 8px 10px; max-height: 420px; overflow: auto; }
 .anatomy__row { display: flex; gap: 0; white-space: pre; }
 .anatomy__offset { color: var(--fg-3); margin-right: 10px; }
-.anatomy__byte { padding: 0 3px; }
+.anatomy__byte { padding: 0 3px; border-radius: 2px; }
 .anatomy__byte--even { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .anatomy__byte--odd { background: color-mix(in srgb, var(--state-waiting) 14%, transparent); }
 .anatomy__byte--none { color: var(--fg-3); }
 .anatomy__byte--out { visibility: hidden; }
 .anatomy__byte.is-lit { background: var(--accent); color: var(--accent-contrast, #fff); }
-.anatomy__fields { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; font: 12px var(--font-mono, monospace); border: 1px solid var(--border-1); }
-.anatomy__fields li { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; padding: 2px 8px; border-bottom: 1px solid var(--border-1); }
-.anatomy__fields li.is-lit { background: var(--state-running-bg); }
+.anatomy__fields { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; font: 12px var(--font-mono, monospace); border: 1px solid var(--border-1); border-radius: 8px; background: var(--surface-0); }
+.anatomy__fields li { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--border-1); }
+.anatomy__fields li:last-child { border-bottom: 0; }
+.anatomy__fields li.is-lit { background: color-mix(in srgb, var(--accent) 11%, var(--surface-0)); }
 .anatomy__at { color: var(--fg-3); text-align: right; }
 .anatomy__label { color: var(--fg-2); overflow-wrap: anywhere; }
-.anatomy__value { overflow-wrap: anywhere; }
-.anatomy__code { margin: 0 0 var(--space-2, 8px); }
-.anatomy__code summary { cursor: pointer; padding: 4px 0; font-size: 13px; color: var(--fg-2); }
-.anatomy__code .ta-code { margin-top: 4px; }
+.anatomy__value { color: var(--fg-1); overflow-wrap: anywhere; }
+.anatomy__code { margin: 0 0 8px; }
+.anatomy__code summary { cursor: pointer; padding: 5px 0; font-size: 13px; color: var(--fg-2); }
+.anatomy__code .ta-code { margin-top: 6px; }
 .anatomy__code .ta-code__head { justify-content: space-between; gap: 12px; }
 .anatomy__code pre { margin: 0; max-height: 480px; overflow: auto; }
 .anatomy__source { font: 11px var(--font-mono, monospace); color: var(--code-muted) !important; }
 .anatomy__muted { color: var(--fg-3); font-size: 13px; }
-.anatomy__meta { margin: 0; color: var(--fg-3); font: 11px var(--font-mono, monospace); }
+.anatomy__meta { margin: 0; padding-top: 8px; border-top: 1px solid var(--border-1); color: var(--fg-3); font: 11.5px var(--font-mono, monospace); }
 .anatomy__empty { color: var(--state-error); }
-.anatomy__tip { position: absolute; z-index: 10; display: grid; gap: 2px; max-width: 320px; padding: 6px 8px; background: var(--surface-1); border: 1px solid var(--border-2);
-  border-radius: 2px; box-shadow: var(--shadow-pop, 0 4px 12px rgba(0,0,0,.15)); font: 12px var(--font-mono, monospace); pointer-events: none; }
+.anatomy__tip { position: absolute; z-index: 10; display: grid; gap: 2px; max-width: 320px; padding: 7px 10px; background: var(--surface-1); border: 1px solid var(--border-2);
+  border-radius: 8px; box-shadow: var(--shadow-pop, 0 4px 12px rgba(0,0,0,.15)); font: 12px var(--font-mono, monospace); pointer-events: none; }
 .anatomy__tip[hidden] { display: none; }
 .anatomy__tip span { color: var(--fg-2); }
-@media (max-width: 760px) {
-  .anatomy__body { grid-template-columns: minmax(0, 1fr); }
-  .anatomy__side { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--border-1); padding-bottom: var(--space-2, 8px); }
-  .anatomy__list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+@media (max-width: 820px) {
+  .anatomy { padding: 12px; }
+  .anatomy__body { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .anatomy__side { border-right: 0; padding-right: 0; border-bottom: 1px solid var(--border-1); padding-bottom: 10px; }
+  .anatomy__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); max-height: 240px; overflow-y: auto; }
   .anatomy__columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .anatomy__list { grid-template-columns: minmax(0, 1fr); }
 }
 `;
   document.head.append(style);
