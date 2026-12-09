@@ -1,50 +1,47 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
-  <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and work done ahead of time.</description>
+  <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and ahead-of-time compilation.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
   <hero>
     <headline>Why another JavaScript engine</headline>
-    <lede>QuickJS is great, and I tried hard to just use it. This page is about the four jobs where it kept getting in the way, and the engine we built for them instead.</lede>
+    <lede>QuickJS is great, and I tried hard to just use it. Four requirements kept getting in the way, so we built an engine around them from day one.</lede>
     <actions>
-      <action to="why" section="fits">See the four jobs</action>
+      <action to="why" section="fits">The four jobs</action>
       <action to="compare">Compare engines</action>
     </actions>
   </hero>
   <section id="hard-to-beat">
     <heading>QuickJS is hard to beat</heading>
-    <problem>Writing a JavaScript interpreter is easy; writing one that beats quickjs-wasi on real npm libraries is not.</problem>
-    <passage>QuickJS, packaged as quickjs-wasi, is small, complete and quick to start. Point a coding agent at building an interpreter with naive instructions and you find out fast: QuickJS is hard to beat on real code.</passage>
-    <passage>So tinyscript is measured on unmodified npm packages — Zod, Valibot, Preact, marked, jsdiff — against quickjs-wasi and djs on every release.</passage>
+    <passage>QuickJS, packaged as <code>quickjs-wasi</code>, is small, complete and quick to start. Point a coding agent at building an interpreter and you learn fast that beating QuickJS on real libraries is hard.</passage>
+    <passage>So tinyscript measures itself on unmodified npm packages (Zod, Valibot, Preact, marked, jsdiff) against <code>quickjs-wasi</code> and <code>djs</code> on every release.</passage>
     <comparison src="../../data/real-libraries.xml">
-      <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts and harnesses live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript's benchmark suite</link>.</caption>
+      <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript's benchmark suite</link>.</caption>
     </comparison>
   </section>
   <section id="fits">
     <heading>Four jobs QuickJS was not built for</heading>
-    <problem>Some requirements can't be bolted onto an engine afterwards; they decide its design.</problem>
     <list>
       <item>
         <term>Many sessions in one process</term>
-        <text>Hundreds of thousands of JavaScript sessions, with nothing spent on the ones that aren't running.</text>
+        <text>Hundreds of thousands of sessions at 461 B idle, with zero work spent on paused ones.</text>
       </item>
       <item>
-        <term>Full control over the outside world</term>
-        <text>A deterministic runtime, whose clock, randomness and messages all come from your application.</text>
+        <term>Deterministic host control</term>
+        <text>Clocks, randomness, timers and messages all flow through your application.</text>
       </item>
       <item>
         <term>Untrusted code</term>
-        <text>A sandbox for code your users or a model wrote.</text>
+        <text>A strict-mode sandbox with fuel limits and caller-owned memory for user or model code.</text>
       </item>
       <item>
-        <term>The same code, many times</term>
-        <text>Work done ahead of time pays for itself when a program runs on every event or request.</text>
+        <term>Compile once, run everywhere</term>
+        <text>Ahead-of-time compilation into zero-JIT register bytecode or standalone WebAssembly.</text>
       </item>
     </list>
-    <passage>Our actor runtime needed all four at once. So does an agent running code mode, and so does a platform that runs its customers' plugins on every request.</passage>
   </section>
   <section id="others">
     <heading>Each alternative gives one up</heading>
-    <problem>On a server, every usual way to run untrusted JavaScript trades away one of the four.</problem>
     <table>
       <head>
         <cell>Option</cell>
@@ -54,74 +51,42 @@
         <cell>
           <link to="compare-quickjs-wasi">QuickJS in WebAssembly</link>
         </cell>
-        <cell>A second engine around the first, to make it a sandbox.</cell>
+        <cell>A second VM around the first, plus 1.3 MiB of linear memory per session.</cell>
       </row>
       <row>
         <cell>
           <link to="compare-isolates">V8 isolates</link>
         </cell>
-        <cell>Too heavy for one per session, and not a security boundary alone.</cell>
+        <cell>Multi-megabyte isolate overhead, JIT required, and no portable session offload.</cell>
       </row>
       <row>
         <cell>
-          <link to="compare-scriptc">Ahead-of-time compilers such as scriptc</link>
+          <link to="compare-scriptc">Ahead-of-time compilers like scriptc</link>
         </cell>
-        <cell>Native programs, not code you can safely run in your process.</cell>
+        <cell>Native binaries rather than code you can safely sandbox in-process.</cell>
       </row>
     </table>
-    <passage>tinyscript aims at all four jobs, inside your process. The <link to="compare">comparison</link> also covers djs and Psychoscript, which aim at code mode too.</passage>
+    <passage>tinyscript targets all four jobs inside your process. See <link to="compare">the full comparison</link> for <code>djs</code>, Psychoscript, Duktape and Hermes.</passage>
   </section>
   <section id="safe" answers="embedder.no-io embedder.snapshot agent-builder.sandbox platform.tenants">
     <heading>Safe by construction</heading>
-    <problem>A sandbox that filters a script's files and sockets is only as safe as its filter.</problem>
-    <passage>So tinyscript has nothing to filter. All it asks of your program is a buffer of bytes, and it does all of its work in there.</passage>
-    <passage>When a script needs the outside world, it writes a message into another buffer and your program writes the answer back. Because everything is deterministic, you can save a session, restore it later, or inspect everything it holds.</passage>
-    <claims>
-      <claim>
-        <statement>The host owns the buffers</statement>
-        <p>A host request is written into a packet buffer the host supplies, and the host answers it with a reply.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/f679e709f849665f2d9766080d86ab9f4c3f0714/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_engine_open</code></source>
-      </claim>
-    </claims>
+    <passage>tinyscript has no ambient files, sockets or clocks to filter. It runs strictly inside buffers your host owns and exchanges CBOR frames whenever guest code asks for external data.</passage>
+    <passage>Because execution is deterministic, you can snapshot, hibernate, migrate or replay any session without hidden OS state.</passage>
   </section>
   <section id="density" answers="embedder.density embedder.bounds agent-builder.no-freeze">
     <heading>Idle sessions cost no time</heading>
-    <problem>An engine that runs each script to completion makes every session wait for the slowest one, and an endless loop waits forever.</problem>
-    <passage>tinyscript runs a call for the fuel you give it, then returns to your program. You continue the call exactly where it stopped, or abandon it, so a session that isn't running takes no time at all.</passage>
-    <passage>One compiled program runs in many realms, each with its own globals and heap. Between calls, a realm's stacks hold nothing live.</passage>
-    <claims>
-      <claim>
-        <statement>Fuel bounds every call</statement>
-        <p><code>ta_tinyscript_run</code> runs a call for at most the fuel it is given, and the next run continues where it stopped.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code></source>
-      </claim>
-    </claims>
-  </section>
-  <section id="fast" answers="platform.per-request embedder.standard">
-    <heading>Fast in your process or in WebAssembly</heading>
-    <problem>Parsing the same plugin on every request spends most of the request before the plugin runs.</problem>
-    <passage>tinyscript compiles your code once through one typed, optimized IR into two backends. TypeScript annotations are hints for that compiler; it doesn't check types and never will, because tsc does that well.</passage>
-    <passage>For embedded execution, Backend A emits compact 8-byte register bytecode directly for a freestanding C11 interpreter. It needs zero JIT, runs everywhere including iOS at 461 B per idle session, and beats QuickJS-ng on warm workloads.</passage>
-    <passage>For external WebAssembly hosts, <code>tinyscript build --target wasm</code> compiles your TypeScript and merges it with <code>tinyscript-runtime.wasm</code> (or <code>tinyscript-runtime-core.wasm</code>) into one standalone <code>.wasm</code> module. On Node.js and Wasmtime, module-resident loops run 10 to 100 times faster than <code>quickjs-wasi</code>, matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
-    <claims>
-      <claim>
-        <statement>One standalone WebAssembly module, merged in C11</statement>
-        <p><code>tinyscript build --target wasm app.ts</code> emits one standalone <code>.wasm</code> file importing only <code>tinyscript_host.service</code>, running on Node.js and Wasmtime with no external linker.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/741d0cc373ba62a3deaeea67a5320deb63c8aa35/tinyscript/docs/wasm-host.md">tinyscript, <code>--target wasm</code> benchmark notes</source>
-      </claim>
-    </claims>
+    <passage><code>ta_tinyscript_run</code> executes at most the fuel you supply, then hands control back. Continue where a session stopped or cancel it outright, so an endless loop never freezes your host.</passage>
+    <passage>One compiled program serves every session on every thread. Between calls, a session's stacks hold nothing live.</passage>
   </section>
   <section id="early-days" answers="embedder.maturity embedder.subset">
     <heading>How far it has come</heading>
-    <problem>Depending on an engine means knowing exactly what runs today.</problem>
-    <passage>tinyscript is an early alpha: APIs will change, and its internals are not a contract. It runs every source as strict code, so with is always an error.</passage>
-    <passage>Here is the honest number: the share of test262, the ECMAScript conformance suite, that passes today. It goes up with almost every commit.</passage>
+    <passage>tinyscript is early alpha: C APIs still evolve and all code compiles in strict mode. Below is the live strict-mode test262 pass rate from the pinned commit.</passage>
     <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
       <caption>Strict-mode test262 pass rates, derived automatically from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript's expected-failures list</link>.</caption>
     </progress>
     <actions>
-      <action to="reference">Read the reference</action>
-      <action to="playground">Measure it yourself</action>
+      <action to="reference">Language support</action>
+      <action to="playground">Try the playground</action>
     </actions>
   </section>
 </page>

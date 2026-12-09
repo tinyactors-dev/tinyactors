@@ -7182,4 +7182,281 @@ main:has(ta-playground) #native .claim {
   }
 }
 
+/* =====================================================================
+   Packet 7: CLI subhead, capability grid, memory profiles, memory bench,
+   and glossary A-Z jump bar
+   ===================================================================== */
+
+.cli-subhead {
+  margin: 1.5rem 0 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.cap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+  margin: 1.1rem 0 0.9rem;
+}
+.cap-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+}
+.cap-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-1);
+}
+.cap-card__title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-1);
+}
+.cap-card__count {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--fg-3);
+}
+.cap-card__methods {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.cap-card__methods li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+.cap-card__methods code {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--fg-1);
+  word-break: break-word;
+}
+.cap-foot {
+  margin-top: 0.25rem;
+  font-size: 0.88rem;
+  color: var(--fg-2);
+}
+
+.mem-profiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.9rem;
+  margin: 1.15rem 0 1.4rem;
+}
+.mem-profile-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  padding: 1rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.mem-profile-card--accent {
+  border-color: var(--accent, #1b4332);
+  background: color-mix(in srgb, var(--accent, #1b4332) 4%, var(--surface-1));
+}
+.mem-profile-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.mem-profile-card__head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--fg-1);
+}
+.mem-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.mem-pill--pine {
+  background: color-mix(in srgb, var(--accent, #1b4332) 14%, transparent);
+  color: var(--accent-fg, #1b4332);
+}
+.mem-profile-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--fg-2);
+}
+.mem-profile-card__when {
+  margin-top: auto;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border-1);
+  font-size: 0.82rem;
+}
+.mem-profile-card__when strong {
+  color: var(--fg-1);
+}
+
+.mem-bench {
+  margin: 1.35rem 0 1.25rem;
+  padding: 1.05rem 1.15rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+}
+.mem-bench__cap {
+  margin: 0 0 0.9rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--fg-2);
+}
+.mem-bench__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.15rem;
+}
+.mem-bench__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.mem-bench__title {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.mem-bars {
+  display: grid;
+  gap: 0.48rem;
+}
+.mem-bar-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.82rem;
+}
+.mem-bar-row__name {
+  font-weight: 500;
+  color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mem-bar-row--ours .mem-bar-row__name,
+.mem-bar-row--ours .mem-bar-row__val {
+  font-weight: 700;
+  color: var(--accent-fg, #1b4332);
+}
+.mem-bar-row__track {
+  display: block;
+  height: 10px;
+  background: var(--bg-sunken);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.mem-bar-row__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg-3) 55%, transparent);
+}
+.mem-bar-row--ours .mem-bar-row__fill {
+  background: var(--accent, #1b4332);
+}
+.mem-bar-row__val {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  text-align: right;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+.mem-bench__note {
+  margin: 0.2rem 0 0;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: var(--fg-3);
+}
+
+.glossary-az {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 1.5rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  position: sticky;
+  top: calc(var(--header-row, 60px) + 0.5rem);
+  z-index: 4;
+}
+.glossary-az__link,
+.glossary-az__empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.glossary-az__link {
+  color: var(--fg-1);
+  background: var(--bg-sunken);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.glossary-az__link:hover,
+.glossary-az__link:focus-visible {
+  background: var(--accent, #1b4332);
+  color: #fff;
+}
+.glossary-az__empty {
+  color: var(--fg-3);
+  opacity: 0.35;
+}
+.glossary__letter {
+  margin: 1.65rem 0 0.55rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border-1);
+  font-family: var(--font-serif);
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--accent-fg, #1b4332);
+  scroll-margin-top: calc(var(--header-row, 60px) + 4.5rem);
+}
+.glossary__letter:first-child {
+  margin-top: 0;
+}
+
+
 

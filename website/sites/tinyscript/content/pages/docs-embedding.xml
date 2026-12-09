@@ -1,480 +1,102 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
-  <title>Embedding · tinyscript</title>
-  <description>Embed tinyscript in C with Program, Engine, Session and Step: run calls with a fuel budget, exchange host protocol v2 CBOR frames and link libtinyscript-runtime.a or libtinyscript.a.</description>
+  <title>Embedding in C11 · tinyscript</title>
+  <description>Embed tinyscript in a C11 host: drive fuel-bounded runs, answer Host Protocol v2 CBOR frames, and compile a verified order-pricing host.</description>
   <purpose kind="how-to" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
   <hero>
-    <headline>Talk to a VM in messages</headline>
-    <lede>Your application never hands tinyscript a file handle, a socket or a clock. Open a Program, an Engine and a Session, run a call for some fuel and answer the CBOR messages it emits.</lede>
+    <headline>Embed tinyscript in a C11 host</headline>
+    <lede>Compile once, share one Program across threads, and drive each Session through a fuel-bounded step loop with Host Protocol v2 CBOR frames.</lede>
     <actions>
-      <action to="docs-embedding" section="loop">See the loop</action>
-      <action to="docs-embedding" section="example">Read C example</action>
-      <action xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</action>
+      <action to="docs-embedding" section="loop">Step loop</action>
+      <action to="docs-embedding" section="example">Verified C11 example</action>
+      <action to="docs-api">C API reference</action>
     </actions>
   </hero>
   <section id="loop">
     <heading>One loop drives every call</heading>
-    <p>tinyscript never takes the thread. You call <code>ta_tinyscript_run</code> with a fuel budget, and it fills a <code>ta_tinyscript_step</code> and returns one status before the fuel runs out.</p>
-    <p>Each status tells your loop the exact next step, with no re-entrant callbacks firing underneath you.</p>
+    <p>tinyscript never takes the thread or fires re-entrant callbacks. Call <code>ta_tinyscript_run</code> with a fuel budget, inspect the returned status, and handle one step at a time.</p>
     <table>
       <head>
         <cell>Status</cell>
-        <cell>What happened</cell>
-        <cell>What you do</cell>
+        <cell>Meaning</cell>
+        <cell>Host action</cell>
       </head>
       <row>
         <cell>
-          <code>YIELD</code>
+          <code>TA_TINYSCRIPT_DONE</code>
         </cell>
-        <cell>Fuel ran out mid-call</cell>
-        <cell>Call <code>ta_tinyscript_run</code> again to continue, <code>ta_tinyscript_cancel</code> to unwind it or start another call</cell>
+        <cell>Call returned normally</cell>
+        <cell>Read <code>step</code> or <code>ta_tinyscript_read_result_cbor</code>, then call <code>ta_tinyscript_end_job</code></cell>
       </row>
       <row>
         <cell>
-          <code>EFFECT</code>
+          <code>TA_TINYSCRIPT_EFFECT</code>
         </cell>
-        <cell>The script sent a synchronous host request</cell>
-        <cell>Read <code>step.message</code>, pass a reply to <code>ta_tinyscript_reply</code> and run again</cell>
+        <cell>Sync request in <code>step.message</code></cell>
+        <cell>Decode frame, call <code>ta_tinyscript_reply</code>, then call <code>ta_tinyscript_run</code></cell>
       </row>
       <row>
         <cell>
-          <code>NOTIFY</code>
+          <code>TA_TINYSCRIPT_NOTIFY</code>
         </cell>
-        <cell>The script emitted a one-way notification or pipelined async request</cell>
-        <cell>Read or copy <code>step.message</code>, start any async work and run again (no reply now)</cell>
+        <cell>Notification or async request</cell>
+        <cell>Copy <code>step.message</code> if needed, start async work, then call <code>ta_tinyscript_run</code></cell>
       </row>
       <row>
         <cell>
-          <code>WAITING</code>
+          <code>TA_TINYSCRIPT_YIELD</code>
         </cell>
-        <cell>Top-level <code>await</code> is waiting on an in-flight async request</cell>
-        <cell>Deliver an answer via <code>ta_tinyscript_reply</code> when ready, then run again</cell>
+        <cell>Fuel budget exhausted</cell>
+        <cell>Call <code>ta_tinyscript_run</code> later to continue, or stop the call</cell>
       </row>
       <row>
         <cell>
-          <code>SUSPENDED</code>
+          <code>TA_TINYSCRIPT_WAITING</code>
         </cell>
-        <cell>A generator yielded a value</cell>
-        <cell>Resume it with <code>ta_tinyscript_resume</code> (next, return or throw)</cell>
+        <cell>Top-level <code>await</code> blocked on async reply</cell>
+        <cell>Deliver reply with <code>ta_tinyscript_reply</code>, then call <code>ta_tinyscript_run</code></cell>
       </row>
       <row>
         <cell>
-          <code>DONE</code>
+          <code>TA_TINYSCRIPT_THROWN</code>
         </cell>
-        <cell>The call returned</cell>
-        <cell>Read the result and call <code>ta_tinyscript_end_job</code></cell>
-      </row>
-      <row>
-        <cell>
-          <code>THROWN</code>
-        </cell>
-        <cell>The call threw and nothing caught it</cell>
-        <cell>Read the exception with <code>ta_tinyscript_read_exception</code> and call <code>ta_tinyscript_end_job</code></cell>
+        <cell>Uncaught JavaScript exception</cell>
+        <cell>Read exception with <code>ta_tinyscript_read_exception</code>, then call <code>ta_tinyscript_end_job</code></cell>
       </row>
     </table>
-    <claims>
-      <claim>
-        <statement>A run never outlives its fuel</statement>
-        <p>A run that spends its fuel returns <code>YIELD</code>; running again continues the same call, and <code>ta_tinyscript_cancel</code> or a new call unwinds it.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/f679e709f849665f2d9766080d86ab9f4c3f0714/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_run</code></source>
-      </claim>
-    </claims>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="async">
-    <heading>Async exports, WAITING and promise jobs</heading>
-    <p>Calling an async export without top-level await returns <code>DONE</code>, not <code>WAITING</code>. Each <code>requestAsync</code> or <code>setTimeout</code> pauses with <code>NOTIFY</code> and a <code>[1, id, method, args]</code> frame. Start the I/O or timer in your event loop, then call <code>ta_tinyscript_run</code> again.</p>
-    <p>When an async operation finishes later in your <code>epoll</code> or <code>libuv</code> loop, pass <code>[2, id, value]</code> or <code>[3, id, error]</code> to <code>ta_tinyscript_reply</code> while the session is in <code>DONE</code>. That settles the Promise and queues its continuations; call <code>ta_tinyscript_run_jobs</code> and drive <code>ta_tinyscript_run</code> to <code>DONE</code>.</p>
-    <p><code>WAITING</code> appears only when top-level <code>await</code> during module start blocks on an unanswered async request. Deliver the reply with <code>ta_tinyscript_reply</code> and call <code>ta_tinyscript_run</code> again to resume module start.</p>
-    <code language="c">/* When epoll, libuv or a timer finishes async request id: */
-if (ta_tinyscript_reply(session, reply) == TA_TINYSCRIPT_OK) {
-    if (ta_tinyscript_run_jobs(session) == TA_TINYSCRIPT_OK) {
-        for (;;) {
-            st = ta_tinyscript_run(session, fuel, &amp;step);
-            if (st == TA_TINYSCRIPT_YIELD) continue;
-            if (st == TA_TINYSCRIPT_NOTIFY ||
-                st == TA_TINYSCRIPT_EFFECT) {
-                /* handle follow-up frames */
-                continue;
-            }
-            break;
-        }
-    }
-    /* Inspect a returned Promise with read_settled */
-}</code>
+  <section id="async">
+    <heading>Async exports and promise jobs</heading>
+    <p>Calling an async export without top-level await returns <code>DONE</code>, not <code>WAITING</code>. Each <code>requestAsync</code> or <code>setTimeout</code> pauses with <code>NOTIFY</code> and a <code>[1, id, method, args]</code> frame.</p>
+    <p>Start the I/O or timer in your event loop and immediately call <code>ta_tinyscript_run</code> again. When the work finishes later, call <code>ta_tinyscript_reply</code> with <code>[2, id, value]</code> or <code>[3, id, error]</code> while the session is in <code>DONE</code>.</p>
+    <p>That settles the Promise and queues continuations. Call <code>ta_tinyscript_run_jobs</code> and drive <code>ta_tinyscript_run</code> back to <code>DONE</code>. <code>WAITING</code> appears only when top-level await blocks module start.</p>
   </section>
   <section id="messages">
     <heading>Host protocol messages</heading>
-    <p>A script imports <code>request</code>, <code>requestAsync</code> or <code>notify</code> from <code>tinyscript:host</code> and sends positional CBOR arrays through your engine's packet buffer.</p>
-    <p>Host protocol v2 is the sole wire format; slot 0 identifies the frame kind: <code>0</code> sync request, <code>1</code> async request, <code>2</code> value reply, <code>3</code> thrown reply and <code>4</code> notification.</p>
-    <exchange from="Script in the VM" to="Your host">
-      <message by="from" label="Sync request">
-        <code language="javascript">const rows = request("queue.read", [{queue, after: cursor}, 32]).rows;</code>
-        <note><code>ta_tinyscript_run</code> parks with <code>EFFECT</code> and writes <code>[0, 7, "queue.read", [{"queue": "orders", "after": 4120}, 32]]</code>.</note>
-      </message>
-      <message by="from" label="Async request">
-        <code language="javascript">const rate = await requestAsync("fx.rate", ["EUR"]);</code>
-        <note>Returns a Promise and pauses with <code>NOTIFY</code> on <code>[1, 8, "fx.rate", ["EUR"]]</code>; execution continues until it awaits the reply.</note>
-      </message>
-      <message by="from" label="Notification">
-        <code language="javascript">notify("log.info", ["order queued"]);</code>
-        <note>Emits <code>NOTIFY</code> with <code>[4, "log.info", ["order queued"]]</code> (no id, no reply expected).</note>
-      </message>
-      <message by="to" label="Value reply">
-        <code language="text">[2, 7, {"rows": [...]}]</code>
-        <note>Passed to <code>ta_tinyscript_reply</code>. Stale or malformed replies return <code>INVALID</code> without consuming the request.</note>
-      </message>
-      <message by="to" label="Thrown reply">
-        <code language="text">[3, 7, {"name": "TypeError", "message": "no such queue"}]</code>
-        <note>Throws that error inside the script (or rejects the Promise for an async request), where <code>try</code>/<code>catch</code> can handle it.</note>
-      </message>
-      <caption>Host protocol v2 frame kinds (see <link to="docs-protocol">the full host protocol reference</link>).</caption>
-    </exchange>
+    <p>Guest scripts import <code>request</code>, <code>requestAsync</code> or <code>notify</code> from <code>tinyscript:host</code>. Every message crosses the engine's packet buffer as a positional CBOR array.</p>
+    <p>Slot 0 tags the frame kind: <code>0</code> sync request, <code>1</code> async request, <code>2</code> value reply, <code>3</code> thrown reply and <code>4</code> notification. See <link to="docs-protocol">the host protocol reference</link> for wire rules.</p>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="builtins">
-    <heading>Standard built-ins emit protocol frames too</heading>
-    <p>Every built-in that reads the clock, randomness, timers, console output or non-<code>en</code> locale tables uses the exact same Host Protocol v2 lane. Your host decides which capabilities to grant, mock or refuse.</p>
-    <table>
-      <head>
-        <cell>JavaScript built-in</cell>
-        <cell>Method and stop</cell>
-        <cell>Host policy</cell>
-      </head>
-      <row>
-        <cell><code>Date.now()</code>, <code>new Date()</code></cell>
-        <cell><code>clock.now</code> (<code>EFFECT</code>)</cell>
-        <cell>Must answer <code>[2, id, epochMs]</code> (rejects thrown replies; ignoring leaves the session parked)</cell>
-      </row>
-      <row>
-        <cell>
-          <code>Math.random()</code>
-        </cell>
-        <cell><code>random.next</code> (<code>EFFECT</code>)</cell>
-        <cell>Must answer <code>[2, id, floatIn0To1]</code> (rejects thrown replies; supply a deterministic PRNG for replay)</cell>
-      </row>
-      <row>
-        <cell><code>console.log</code> / <code>warn</code> / <code>error</code></cell>
-        <cell><code>console.write</code> (<code>NOTIFY</code>)</cell>
-        <cell>One-way notification; safe to log or ignore (never call <code>ta_tinyscript_reply</code>)</cell>
-      </row>
-      <row>
-        <cell><code>setTimeout</code> / <code>clearTimeout</code></cell>
-        <cell><code>timer.set</code>, <code>timer.cancel</code> (<code>NOTIFY</code>)</cell>
-        <cell>Schedule a timer for <code>timer.set</code> and reply <code>[2, id, undefined]</code> when it fires; <code>timer.cancel</code> is one-way</cell>
-      </row>
-      <row>
-        <cell><code>Intl.*</code>, <code>Temporal.*</code></cell>
-        <cell><code>intl.localeData</code>, <code>intl.timeZone</code>, <code>intl.calendarData</code> (<code>EFFECT</code>)</cell>
-        <cell>Default <code>en</code> and UTC need nothing; reply with CLDR packs, <code>null</code> for default zone, or a thrown reply <code>[3, id, err]</code></cell>
-      </row>
-      <row>
-        <cell>Custom <code>tinyscript:host</code></cell>
-        <cell><code>request</code> (<code>EFFECT</code>), <code>requestAsync</code> (<code>NOTIFY</code>)</cell>
-        <cell>Answer with <code>[2, id, value]</code> or reject unknown methods with <code>[3, id, {"name": "Error", "message": "..."}]</code></cell>
-      </row>
-    </table>
-    <p>For every built-in method's exact argument and reply schema, see <link to="docs-protocol" section="methods">service methods in the host protocol reference</link>.</p>
+  <section id="builtins">
+    <heading>Standard built-ins emit protocol frames</heading>
+    <p>Clock, randomness, timers, console output and non-<code>en</code> locale tables all use the same Host Protocol v2 lane. Your host decides which capabilities to grant, mock or refuse.</p>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="example">
+  <section id="example">
     <heading>Minimal C11 embedding example</heading>
-    <p><code>tinyscript.h</code> ships the Host Protocol v2 CBOR reader and writer, so your host needs no third-party CBOR library. This program decodes <code>catalog.price</code> with <code>ta_tinyscript_cbor_read_frame</code>, replies with <code>ta_tinyscript_cbor_write_frame</code> and prints <code>total = 36</code>.</p>
-    <code language="c">#include &lt;stdio.h&gt;
-#include &lt;stdint.h&gt;
-#include &lt;string.h&gt;
-#include "tinyscript.h"
-
-static ta_tinyscript_bytes bytes(const char *s) {
-    return (ta_tinyscript_bytes){(const uint8_t *)s, strlen(s)};
-}
-
-static int bytes_eq(ta_tinyscript_bytes a, const char *b) {
-    size_t n = strlen(b);
-    return a.length == n &amp;&amp; memcmp(a.data, b, n) == 0;
-}
-
-int main(void) {
-    static uint8_t compile_work[4 * 1024 * 1024], image_buf[128 * 1024];
-    static uint8_t program_work[512 * 1024], engine_work[256 * 1024];
-    static uint8_t session_work[128 * 1024], packet[4096], scratch[4096];
-
-    const char *src =
-        "import { request } from \"tinyscript:host\";\n"
-        "export function total(qty: number): number {\n"
-        "  const unit = request(\"catalog.price\", [\"sku-1\"]) as number;\n"
-        "  return unit * qty;\n"
-        "}\n";
-    ta_tinyscript_source sources[] = {{bytes("order.ts"), bytes(src)}};
-    ta_tinyscript_compile_result compiled = {
-        .image = {image_buf, sizeof image_buf, 0},
-    };
-    ta_tinyscript_compile_request creq = {
-        .sources = sources, .source_count = 1,
-        .workspace = {compile_work, sizeof compile_work, 0},
-    };
-    if (ta_tinyscript_compile(&amp;creq, &amp;compiled) != TA_TINYSCRIPT_OK)
-        return 1;
-
-    ta_tinyscript_program *program = NULL;
-    ta_tinyscript_program_request preq = {
-        .image = {compiled.image.data, compiled.image.length},
-        .workspace = {program_work, sizeof program_work, 0},
-    };
-    if (ta_tinyscript_program_open(&amp;preq, &amp;program, NULL) != TA_TINYSCRIPT_OK)
-        return 2;
-
-    ta_tinyscript_engine *engine = NULL;
-    ta_tinyscript_engine_open(&amp;(ta_tinyscript_engine_request){
-        .workspace = {engine_work, sizeof engine_work, 0},
-        .host_packet = {packet, sizeof packet, 0},
-        .host_scratch = {scratch, sizeof scratch, 0},
-    }, &amp;engine);
-
-    ta_tinyscript_session *session = NULL;
-    ta_tinyscript_session_open(&amp;(ta_tinyscript_session_request){
-        .program = program, .engine = engine,
-        .workspace = {session_work, sizeof session_work, 0},
-    }, &amp;session);
-
-    ta_tinyscript_value qty = {
-        .kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3,
-    };
-    ta_tinyscript_call(session, &amp;(ta_tinyscript_call_request){
-        .name = bytes("total"), .values = &amp;qty, .argument_count = 1,
-    });
-
-    ta_tinyscript_step step = {0};
-    ta_tinyscript_status st;
-    while ((st = ta_tinyscript_run(session, 10000, &amp;step))
-           != TA_TINYSCRIPT_DONE) {
-        if (st == TA_TINYSCRIPT_EFFECT) {
-            ta_tinyscript_cbor_frame frame = {0};
-            if (ta_tinyscript_cbor_read_frame(step.message, &amp;frame) != TA_TINYSCRIPT_OK)
-                return 3;
-            ta_tinyscript_cbor_item items[4];
-            ta_tinyscript_cbor_document args = {
-                .message = frame.arguments, .items = items, .capacity = 4,
-            };
-            if (ta_tinyscript_cbor_decode(&amp;args) != TA_TINYSCRIPT_OK || args.count &lt; 2)
-                return 3;
-            /* items[0] is the outer [arg] array; items[1] is arg 0 */
-            double price = bytes_eq(frame.method, "catalog.price") &amp;&amp;
-                           bytes_eq(items[1].bytes, "sku-1") ? 12.0 : 0.0;
-
-            uint8_t reply_buf[64];
-            ta_tinyscript_buffer out = {reply_buf, sizeof reply_buf, 0};
-            ta_tinyscript_cbor_writer writer;
-            ta_tinyscript_cbor_writer_init(&amp;writer, &amp;out);
-            ta_tinyscript_cbor_write_frame(&amp;writer, &amp;(ta_tinyscript_cbor_frame){
-                .kind = TA_TINYSCRIPT_FRAME_REPLY, .id = frame.id,
-            });
-            ta_tinyscript_cbor_write_number(&amp;writer, price);
-            if (ta_tinyscript_cbor_writer_end(&amp;writer) != TA_TINYSCRIPT_OK)
-                return 3;
-            ta_tinyscript_bytes r = {reply_buf, out.length};
-            if (ta_tinyscript_reply(session, r) != TA_TINYSCRIPT_OK)
-                return 3;
-        } else if (st != TA_TINYSCRIPT_YIELD &amp;&amp; st != TA_TINYSCRIPT_NOTIFY) {
-            return 4;
-        }
-    }
-    printf("total = %.0f\n", step.number);
-    ta_tinyscript_end_job(session);
-    ta_tinyscript_session_close(session);
-    ta_tinyscript_engine_close(engine);
-    ta_tinyscript_program_close(program);
-    return 0;
-}</code>
-    <p>Compile and link against <code>libtinyscript.a</code> (no <code>-lm</code> or <code>-lpthread</code> needed):</p>
+    <p><code>tinyscript.h</code> ships the Host Protocol v2 CBOR reader and writer, so your host needs no third-party CBOR library. Compile and run the verified example against <code>libtinyscript.a</code>:</p>
     <code language="shell">cc -std=c11 -O2 -Iinclude order_host.c libtinyscript.a -o order_host
 ./order_host   # prints: total = 36</code>
+    <more summary="Full C11 program (order_host.c, compiled and tested against libtinyscript.a)">
+      <code language="c" src="../../examples/embedding/order_host.c"/>
+    </more>
   </section>
-  <section id="buffers">
-    <heading>Memory budgets, allocators and garbage collection</heading>
-    <p>tinyscript never calls <code>malloc</code>. Give a session either a fixed caller buffer (<code>workspace.data != NULL</code>, like the 128 KiB quickstart array) or a byte cap backed by <code>engine.allocator</code> (<code>workspace.data == NULL</code>).</p>
-    <p>An allocator-backed session opens at 1 KiB, grows in overflow blocks up to <code>workspace.capacity</code> and packs back down when parked or collected. That is how idle sessions hold 461 B while active ones stay strictly bounded.</p>
-    <table>
-      <head>
-        <cell>Buffer mode</cell>
-        <cell>How to configure</cell>
-        <cell>Memory behavior</cell>
-      </head>
-      <row>
-        <cell>Fixed session workspace</cell>
-        <cell>Non-null <code>workspace.data</code> and <code>capacity</code></cell>
-        <cell>Zero allocator callbacks; flat fixed footprint and hard cap for small pools</cell>
-      </row>
-      <row>
-        <cell>Allocator-backed session</cell>
-        <cell>Set <code>engine.allocator</code>; pass <code>workspace = {NULL, cap, 0}</code></cell>
-        <cell>Opens at 1 KiB, grows to <code>cap</code>, shrinks below 1 KiB when parked or collected</cell>
-      </row>
-      <row>
-        <cell>Engine shared buffers</cell>
-        <cell><code>host_packet</code> and <code>host_scratch</code> on <code>Engine</code></cell>
-        <cell>Reused by every session on that engine; <code>step.message</code> stays valid until the next engine call</cell>
-      </row>
-    </table>
-    <p>During execution, the runtime runs a compacting collector automatically whenever free heap space runs low. <code>TA_TINYSCRIPT_LIMIT</code> means the live set still exceeds the cap after collection.</p>
-    <p>Call <code>ta_tinyscript_collect</code> between slices (or while parked) to reclaim garbage immediately, shrink an idle allocator-backed heap or inspect <code>live_handles</code>. Copy <code>step.message</code> first because collection ends active step views.</p>
-    <p>For copyable C11 <s:code xmlns:s="https://www.tinyactors.dev/ns/site">ta_tinyscript_allocator</s:code> recipes, a shared 1 GiB ceiling across all sessions, the complete buffer sizing table, and resizing session caps via offload, see the <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-memory">Memory and allocators guide</s:link>.</p>
-  </section>
-  <section id="fuel">
-    <heading>Choosing a fuel budget</heading>
-    <p>Fuel counts bytecode instructions plus work inside heavy built-ins such as <code>RegExp</code> backtracking and runtime compilation. Wall-clock throughput per fuel unit depends on how much native C work each tick triggers.</p>
-    <table>
-      <head>
-        <cell>Workload (single x86_64 core)</cell>
-        <cell>Measured rate</cell>
-        <cell>Why it differs</cell>
-      </head>
-      <row>
-        <cell>Tight arithmetic loop</cell>
-        <cell>~1.5M fuel/ms</cell>
-        <cell>Pure register bytecode dispatch with no heap allocation</cell>
-      </row>
-      <row>
-        <cell>Object and array allocation</cell>
-        <cell>~130K fuel/ms</cell>
-        <cell>Heap allocation, property shapes and periodic collection</cell>
-      </row>
-      <row>
-        <cell><code>JSON.parse</code> loop</cell>
-        <cell>~35K fuel/ms</cell>
-        <cell>Native C parser work inside each built-in call</cell>
-      </row>
-    </table>
-    <p>Start with 10,000 to 50,000 fuel per slice for sub-millisecond preemption, or 100,000 to 500,000 for roughly 1 to 5 ms slices in mixed logic. Measure <code>step.instructions</code> against your own workloads to tune per-tenant limits.</p>
-  </section>
-  <section id="hibernation">
-    <heading>Multiplexing and offloading sessions</heading>
-    <p>Open one <code>Engine</code> (~148 KiB base for stacks and caches, plus extra workspace bytes such as the 256 KiB quickstart buffer for deeper call frames) per host thread. Running another session parks the previous session's live frames in its own heap automatically; one immutable <code>Program</code> serves all threads at once.</p>
-    <p>To hibernate an idle or paused session to storage, call <code>ta_tinyscript_session_offload</code> (<link to="docs-api" section="session">Session API</link>). It collects first by default, writes a compact blob (around 350 bytes for a counter) and reports the required size in <code>output.length</code> on <code>TA_TINYSCRIPT_LIMIT</code>.</p>
-    <code language="c">uint8_t blob[4096];
-ta_tinyscript_buffer out = {blob, sizeof blob, 0};
-ta_tinyscript_offload_request req = {
-    .flags = TA_TINYSCRIPT_OFFLOAD_DEFAULT,
-    .scope_key = tenant_key_32b, /* optional HMAC-SHA-256 */
-};
-if (ta_tinyscript_session_offload(session, &amp;req, &amp;out)
-    == TA_TINYSCRIPT_OK) {
-    save_blob(tenant_id, out.data, out.length);
-    ta_tinyscript_session_close(session);
-}
-
-/* Later, on any engine of the same build and Program: */
-ta_tinyscript_session *reloaded = NULL;
-ta_tinyscript_status st = ta_tinyscript_session_reload(
-    &amp;(ta_tinyscript_reload_request){
-        .program = program,
-        .engine = engine,
-        .workspace = {NULL, 128u &lt;&lt; 10, 0}, /* engine.allocator */
-        .image = {blob, out.length},
-        .scope_key = tenant_key_32b,
-    }, &amp;reloaded, &amp;diag);
-/* st == TA_TINYSCRIPT_STALE if build, program or key changed */</code>
-    <p>Pass a 32-byte <code>scope_key</code> to authenticate offloads with HMAC-SHA-256 instead of plain SHA-256. Offloads are ephemeral for hibernation and migration across the same build and program; persist cross-version state as CBOR values instead.</p>
-  </section>
-  <section id="build">
-    <heading>Link prebuilt or build from source</heading>
-    <p>For hosts that run ahead-of-time <code>.tsb</code> images without compiling at run time, every CLI release tarball already ships prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code> beside <code>bin/tinyscript</code>. The archive omits the compiler and needs nothing beyond <code>memcpy</code> and <code>memset</code>:</p>
-    <code language="shell">cc -std=c11 -O2 -I~/.local/include server.c ~/.local/lib/libtinyscript-runtime.a -o server</code>
-    <p>When your application also compiles scripts at run time, download <code>tinyscript-&lt;version&gt;-src.tar.gz</code> from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> and archive full <code>libtinyscript.a</code>:</p>
-    <code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
-cd tinyscript-&lt;version&gt;
-for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
-  case $f in src/*) first= ;; *) first=-Itinyparse/src ;; esac
-  cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \
-     -c "$f" -o "$(echo "$f" | tr / -).o"
-done
-ar rcs libtinyscript.a *.o</code>
-    <p>Keep <code>-Itinyparse/src</code> ahead of <code>-Isrc</code> when compiling <code>tinyparse/src/*.c</code> and <code>generated/*-parser.c</code>.</p>
-  </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="dependencies">
-    <heading>Host-side dependencies and link flags</heading>
-    <p><code>libtinyscript.a</code> and <code>libtinyscript-runtime.a</code> bundle their own freestanding math (<code>fdlibm</code>), CBOR codec and UTF-8 helpers, and spawn no threads. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</p>
-    <table>
-      <head>
-        <cell>Need</cell>
-        <cell>Required?</cell>
-        <cell>What to use</cell>
-      </head>
-      <row>
-        <cell>CBOR codec</cell>
-        <cell>Built in</cell>
-        <cell>Use <code>ta_tinyscript_cbor_*</code> in <code>tinyscript.h</code> (<link to="docs-api" section="utilities">C API reference</link>); no <code>tinycbor</code> or <code>libcbor</code> needed</cell>
-      </row>
-      <row>
-        <cell><code>-lm</code> / <code>-lpthread</code></cell>
-        <cell>Not needed</cell>
-        <cell>Math uses bundled <code>fdlibm</code> and the library spawns no threads (only the CLI binary links <code>-pthread</code>)</cell>
-      </row>
-      <row>
-        <cell>Event loop or timer wheel</cell>
-        <cell>Only for async or timers</cell>
-        <cell>Required only when scripts call <code>setTimeout</code> (<code>timer.set</code>) or <code>requestAsync</code>; sync scripts need none</cell>
-      </row>
-      <row>
-        <cell><code>Intl</code> locale and time-zone data</cell>
-        <cell>Only beyond <code>en</code> / UTC</cell>
-        <cell>Default <code>en</code> is built in; generate CLDR 48 packs for <code>intl.localeData</code>, <code>intl.calendarData</code> and <code>intl.timeZone</code> with <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/tools"><code>tinyscript/tools/intl-*-data.mjs</code></link></cell>
-      </row>
-      <row>
-        <cell>Toolchains and OS</cell>
-        <cell>C11 (Clang or GCC)</cell>
-        <cell>Prebuilt archives ship for Linux and macOS (<code>x86_64</code>, <code>aarch64</code>); Windows/MSVC is not yet a prebuilt target</cell>
-      </row>
-    </table>
-  </section>
-  <section id="everywhere">
-    <heading>Target platforms and current status</heading>
-    <p>Today tinyscript ships standalone CLI binaries, prebuilt <code>libtinyscript-runtime.a</code> archives and C11 source tarballs on <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>. The C11 API is consolidated around <code>Program</code>, <code>Engine</code>, <code>Session</code> and <code>Step</code> in <link href="https://github.com/tinyactors-dev/tinyactors/blob/f679e709f849665f2d9766080d86ab9f4c3f0714/tinyscript/spec/api.xml"><code>spec/api.xml</code></link> ahead of the first language packages.</p>
-    <table>
-      <head>
-        <cell>Artifact</cell>
-        <cell>Target</cell>
-        <cell>Form</cell>
-        <cell>Status</cell>
-      </head>
-      <row>
-        <cell>C11 runtime, source library and CLI</cell>
-        <cell>C, C++ and native shells</cell>
-        <cell>Prebuilt <code>bin/tinyscript</code> + <code>lib/libtinyscript-runtime.a</code> and source tarball (<code>-src.tar.gz</code>)</cell>
-        <cell>Available today (dev snapshots)</cell>
-      </row>
-      <row>
-        <cell>Amalgamation</cell>
-        <cell>Drop-in C and C++ builds</cell>
-        <cell>One C file and one header, in the style of SQLite</cell>
-        <cell>Planned</cell>
-      </row>
-      <row>
-        <cell>WebAssembly package</cell>
-        <cell>Browsers and WebAssembly hosts</cell>
-        <cell>Packaged WebAssembly module and JavaScript host</cell>
-        <cell>Planned</cell>
-      </row>
-      <row>
-        <cell>Node-API (<code>napi</code>)</cell>
-        <cell>Node.js servers</cell>
-        <cell>Native addon over the host protocol</cell>
-        <cell>Planned</cell>
-      </row>
-      <row>
-        <cell>Swift package</cell>
-        <cell>iOS, macOS and Apple platforms</cell>
-        <cell>Static XCFramework on GitHub Releases</cell>
-        <cell>Planned</cell>
-      </row>
-      <row>
-        <cell>Android / Kotlin binding</cell>
-        <cell>Android (JVM / JNI)</cell>
-        <cell>AAR on GitHub Releases</cell>
-        <cell>Planned</cell>
-      </row>
-    </table>
+  <section id="linking">
+    <heading>Linking, memory and hibernation</heading>
+    <p>Link prebuilt <code>libtinyscript-runtime.a</code> from any CLI release tarball to run ahead-of-time <code>.tsb</code> images without the compiler. Build full <code>libtinyscript.a</code> from the source tarball on <link to="docs-install" section="source">the install page</link>.</p>
+    <p>Neither archive needs <code>-lm</code> or <code>-lpthread</code>, and neither calls <code>malloc</code>. Read <link to="docs-memory">Memory &amp; hibernation</link> for allocator recipes, shared ceilings, fuel budgets and session offload.</p>
     <actions>
-      <action xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</action>
-      <action to="docs-protocol">Read host protocol</action>
-      <action to="docs-anatomy">Look inside an image</action>
+      <action to="docs-memory">Memory &amp; hibernation</action>
+      <action to="docs-api">C API reference</action>
+      <action to="docs-protocol">Host protocol</action>
     </actions>
   </section>
 </page>

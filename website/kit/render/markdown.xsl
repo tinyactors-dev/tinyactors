@@ -150,7 +150,7 @@
   <xsl:template match="s:reference" mode="md" as="xs:string*">
     <xsl:apply-templates select="* except s:headline" mode="md"/>
   </xsl:template>
-  <xsl:template match="s:lede | s:section/s:p | s:section/s:passage | s:reference/s:p" mode="md" as="xs:string">
+  <xsl:template match="s:lede | s:section/s:p | s:section/s:passage | s:reference/s:p | s:more/s:p | s:more/s:passage" mode="md" as="xs:string">
     <xsl:sequence select="f:md-inline(.)"/>
   </xsl:template>
   <!-- Who wrote the page, and a post's date beside the name, as the HTML. -->

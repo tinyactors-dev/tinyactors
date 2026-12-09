@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
-#MISE sources=["content/**/*", "components/**/*", "data/**/*", "research/**/*", "../../../tinyscript/install.sh", "../../../tinyscript/spec/host-protocol.{xml,xsd}", "../../../tinyscript/spec/host-protocol-v2.xml", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt,xml,wasm,ts,c}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE sources=["content/**/*", "components/**/*", "data/**/*", "research/**/*", "../../../tinyscript/install.sh", "../../../tinyscript/spec/host-protocol.xsd", "../../../tinyscript/spec/host-protocol-v2.xml", "../../../tinyscript/spec/api.{xml,xsd}", "../../../tinyscript/spec/cli.{xml,xsd}", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt,xml,wasm,ts,c}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
 #MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby
@@ -21,6 +21,7 @@
 
 require_relative '../site'
 require_relative '../../../../kit/lib/checks'
+require Kit::REPO.join('mise/lib/toolchain').to_s
 
 site = Tinyscript.site
 failures = []
@@ -93,6 +94,36 @@ if sm_ok
   puts 'tinyscript: session-memory results.xml has 4 measured engines with matching checksums across 10 & 100 sessions (~5 MB)' if sm['engines'] == 4 && sm['bad'].empty?
 else
   failures << "reading examples/session-memory/results.xml failed:\n#{sm_out}"
+end
+
+embedding = site.examples.join('embedding')
+if embedding.join('order_host.c').file?
+  emb_ts = site.build.join('embedding/ts')
+  emb_lib = emb_ts.join('libtinyscript.a')
+  emb_bin = site.build.join('embedding/order_host')
+  FileUtils.mkdir_p(emb_ts)
+  ts_rel = emb_ts.relative_path_from(Kit::REPO.join('tinyscript')).to_s
+  mk_out, mk_ok = site.capture('make', '-C', Kit::REPO.join('tinyscript').to_s, '-j4',
+                               "BUILD=#{ts_rel}", "CC=#{Toolchain::Tool[:clang].path}",
+                               "AR=#{Toolchain::Tool[:llvm_ar].path}", "SXML=#{Toolchain::Tool[:sxml].path}",
+                               "#{ts_rel}/libtinyscript.a")
+  if mk_ok
+    cc_out, cc_ok = site.capture(Toolchain::Tool[:clang].path, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                                 "-I#{Kit::REPO.join('tinyscript/include')}",
+                                 embedding.join('order_host.c').to_s, emb_lib.to_s, '-o', emb_bin.to_s)
+    if cc_ok
+      run_out, run_ok = site.capture(emb_bin.to_s)
+      if run_ok && run_out == embedding.join('output.txt').read
+        puts 'tinyscript: examples/embedding/order_host.c compiles cleanly (-std=c11 -Werror) and prints output.txt'
+      else
+        failures << "examples/embedding/order_host output mismatch (ok=#{run_ok}):\n#{run_out}"
+      end
+    else
+      failures << "examples/embedding/order_host.c failed to compile:\n#{cc_out}"
+    end
+  else
+    failures << "building libtinyscript.a for examples/embedding failed:\n#{mk_out}"
+  end
 end
 
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?

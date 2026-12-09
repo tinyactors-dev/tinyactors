@@ -5,152 +5,65 @@
   <purpose kind="how-to" for="script-author embedder agent-builder platform" answers="script-author.run embedder.embed embedder.standard"/>
   <hero>
     <headline>Install and run tinyscript</headline>
-    <lede>Install the standalone CLI binary, compile from the source tarball or build bytecode and WebAssembly modules from TypeScript and JavaScript.</lede>
+    <lede>Install the CLI binary, compile from the C11 source tarball or build bytecode and standalone WebAssembly modules.</lede>
     <actions>
       <action to="docs-install" section="binary">Install the binary</action>
-      <action to="docs-install" section="commands">See CLI commands</action>
-      <action to="docs-embedding">Read embedding guide</action>
+      <action to="docs-install" section="commands">Commands and flags</action>
+      <action to="docs-embedding">Embedding guide</action>
     </actions>
   </hero>
   <section id="binary">
     <heading>Install the binary</heading>
-    <p>Run the installer to fetch the latest development snapshot from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> into <code>~/.local</code>. It checks the archive's SHA-256 digest against the release's plain <code>SHA256SUMS</code> file.</p>
+    <p>Fetch the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> into <code>~/.local</code>. The script verifies the archive against <code>SHA256SUMS</code>.</p>
     <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 tinyscript -p '6 * 7'</code>
-    <p>Each release publishes tarballs for <code>aarch64-macos</code>, <code>x86_64-macos</code>, <code>x86_64-linux</code> and <code>aarch64-linux</code>. Installing puts <code>bin/tinyscript</code> (with both <code>full</code> and <code>core</code> WebAssembly runtimes built in), <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code> under your prefix.</p>
-    <p>Pass <code>--no-wasm</code> (or <code>TINYSCRIPT_NO_WASM=1</code>) for the CLI without the two embedded WebAssembly runtimes (3.8 MB vs 6.4 MB on x86-64 Linux). Pass <code>--prefix DIR</code> (or <code>TINYSCRIPT_INSTALL</code>), <code>--version VER</code> (or <code>TINYSCRIPT_VERSION</code>) or <code>--from-file FILE</code> to customize the install.</p>
+    <p>Tarballs ship for macOS and Linux on <code>aarch64</code> and <code>x86_64</code>. Installing adds <code>bin/tinyscript</code>, prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code>.</p>
+    <p>Pass <code>--no-wasm</code> for a smaller binary without embedded WebAssembly runtimes (3.8 MB vs 6.4 MB on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to customize the install.</p>
   </section>
   <section id="source">
-    <heading>Build from the source tarball</heading>
-    <p>Every release includes <code>tinyscript-&lt;version&gt;-src.tar.gz</code>, which contains <code>include/tinyscript.h</code>, the C sources, pre-generated parsers and tables in <code>generated/</code>, both embedded runtimes and <code>BUILD.md</code>. On Linux, unpack the tarball and compile with a C compiler:</p>
-    <code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
+    <heading>Build from source or link C11</heading>
+    <p>Every release tarball ships prebuilt <code>lib/libtinyscript-runtime.a</code> for running ahead-of-time <code>.tsb</code> images. For runtime compilation too, build <code>libtinyscript.a</code> or the CLI from <code>tinyscript-&lt;version&gt;-src.tar.gz</code>.</p>
+    <p>Both static archives are freestanding C11 with bundled math, CBOR and UTF-8 helpers. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</p>
+    <more summary="Build the CLI and libtinyscript.a from the source tarball">
+      <code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
 cd tinyscript-&lt;version&gt;
 for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
   case $f in src/*) first= ;; *) first=-Itinyparse/src ;; esac
   cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \
      -c "$f" -o "$(echo "$f" | tr / -).o"
 done
+ar rcs libtinyscript.a *.o
 cc -std=c23 -O2 -Iinclude --embed-dir=generated -c tools/runtimes-embedded.c -o runtimes.o
 cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \
    tools/main.c tools/agents.c tools/clock_linux.c runtimes.o *.o -o tinyscript</code>
-    <p>On macOS, substitute <code>tools/clock_macos.c</code> for <code>tools/clock_linux.c</code>. The objects compiled from <code>src/</code>, <code>tinyparse/src/</code> and <code>generated/*-parser.c</code> form the library behind <code>include/tinyscript.h</code>; see <link to="docs-embedding" section="build">the embedding guide</link> to archive <code>libtinyscript.a</code>.</p>
-    <p>To build directly from a checkout of <link href="https://github.com/tinyactors-dev/tinyactors">the repository</link>, run <code>make -C tinyscript</code>.</p>
+      <p>On macOS, substitute <code>tools/clock_macos.c</code> for <code>tools/clock_linux.c</code>. From a repository checkout, run <code>make -C tinyscript</code>.</p>
+    </more>
   </section>
   <section id="run">
     <heading>Run TypeScript and JavaScript</heading>
-    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.mjs</code> or <code>.cjs</code> file, a directory containing <code>index.ts</code> or <code>index.js</code>, stdin (<code>-</code>) or a compiled <code>.tsb</code> or <code>.wasm</code> image. When the entry module exports <code>main</code>, tinyscript calls it with the remaining arguments and prints the return value as JSON.</p>
+    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.mjs</code> or <code>.cjs</code> file, a directory, stdin (<code>-</code>), or a compiled <code>.tsb</code> or <code>.wasm</code> image. When the entry exports <code>main</code>, tinyscript calls it and prints JSON.</p>
     <code language="shell">tinyscript order.ts                         # run a TypeScript module
 tinyscript examples/cli hello world         # run a directory with arguments
 tinyscript order.tsb                        # run a compiled bytecode image
 tinyscript -e 'console.log(6 * 7)'          # evaluate a module snippet
 tinyscript -p '[1, 2, 3].map((n) =&gt; n * n)' # print one expression</code>
-    <p>Use <code>--raw</code> to print strings without JSON quotes, <code>--flat</code> for one <code>path = value</code> line per leaf and <code>--max-memory 64M</code> to cap compile and heap memory. Pass <code>--locale-data DIR</code> and <code>--time-zone-data DIR</code> to supply host <code>Intl</code> and <code>Temporal</code> data.</p>
   </section>
   <section id="wasm">
     <heading>Build bytecode and WebAssembly modules</heading>
-    <p><code>tinyscript build</code> writes a <code>.tsb</code> bytecode image for tinyscript's native runtime by default. Add <code>--target wasm</code> to write one standalone <code>.wasm</code> module linked with the built-in runtime for Node.js, Wasmtime or any WebAssembly host.</p>
+    <p><code>tinyscript build</code> writes a <code>.tsb</code> bytecode image by default. Pass <code>--target wasm</code> to write one standalone <code>.wasm</code> module linked with the runtime for Node.js, Wasmtime or any WebAssembly host.</p>
     <code language="shell">tinyscript build order.ts                              # order.tsb (bytecode)
 tinyscript build -g -o dist/ order.ts                  # with debug names
 tinyscript build --target wasm order.ts                # standalone order.wasm
 tinyscript build --target wasm --runtime core order.ts # smaller, no eval
 tinyscript build --target wasm --no-link order.ts      # module without runtime</code>
-    <p>The default <code>--runtime full</code> includes the compiler for runtime <code>eval</code> and <code>new Function</code>; <code>--runtime core</code> omits the compiler for smaller modules, and <code>--runtime PATH</code> links a custom runtime file. A standalone <code>.wasm</code> module imports one host function (<code>tinyscript_host.service</code>) and also runs under <code>tinyscript order.wasm</code>; see <link to="docs-protocol">the host protocol</link> for the WebAssembly import and memory contract.</p>
+    <p>Standalone <code>.wasm</code> modules import one host function (<code>tinyscript_host.service</code>) and also run under <code>tinyscript order.wasm</code>. See <link to="docs-protocol">the host protocol</link> for the import contract.</p>
   </section>
   <section id="commands">
     <heading>Commands and flags</heading>
     <p>All subcommands share one strict-mode compiler and flag parser. Prefix a filename that collides with a subcommand with <code>./</code>.</p>
-    <table>
-      <head>
-        <cell>Command</cell>
-        <cell>What it does</cell>
-      </head>
-      <row>
-        <cell>
-          <code>tinyscript [flags] FILE [ARGS...]</code>
-        </cell>
-        <cell>Run a source file, directory, stdin (<code>-</code>) or compiled <code>.tsb</code> / <code>.wasm</code> image</cell>
-      </row>
-      <row>
-        <cell>
-          <code>tinyscript build [flags] FILE...</code>
-        </cell>
-        <cell>Compile each file to a <code>.tsb</code> image or a <code>--target wasm</code><code>.wasm</code> module</cell>
-      </row>
-      <row>
-        <cell>
-          <code>tinyscript check [flags] FILE...</code>
-        </cell>
-        <cell>Check that files and their imports compile without writing output</cell>
-      </row>
-      <row>
-        <cell>
-          <code>tinyscript inspect [flags] FILE</code>
-        </cell>
-        <cell>Disassemble an image, or compile a source with debug names and disassemble it</cell>
-      </row>
-      <row>
-        <cell>
-          <code>tinyscript help [COMMAND]</code>
-        </cell>
-        <cell>Print general help or one command's usage and flags</cell>
-      </row>
-      <row>
-        <cell>
-          <code>tinyscript completions bash|zsh|fish</code>
-        </cell>
-        <cell>Print shell tab-completion scripts for bash, zsh or fish</cell>
-      </row>
-    </table>
-    <p>Flags accepted across running and building programs:</p>
-    <table>
-      <head>
-        <cell>Flag</cell>
-        <cell>What it does</cell>
-      </head>
-      <row>
-        <cell><code>-e, --eval CODE</code> / <code>-p, --print EXPR</code></cell>
-        <cell>Run a TypeScript module snippet or print one expression's value</cell>
-      </row>
-      <row>
-        <cell>
-          <code>--target bytecode|wasm</code>
-        </cell>
-        <cell>Select native bytecode (default) or standalone WebAssembly</cell>
-      </row>
-      <row>
-        <cell><code>--runtime full|core|PATH</code> / <code>--no-link</code></cell>
-        <cell>Choose the built-in runtime to link into a <code>--target wasm</code> module, or leave it unlinked</cell>
-      </row>
-      <row>
-        <cell><code>-o, --out PATH</code> / <code>-g, --debug</code></cell>
-        <cell>Set output file, directory or <code>-</code> (stdout), and keep function names and source text</cell>
-      </row>
-      <row>
-        <cell><code>--raw</code> / <code>--flat</code></cell>
-        <cell>Print strings unquoted, or print structured results as <code>path = value</code> lines</cell>
-      </row>
-      <row>
-        <cell><code>--script</code> / <code>--global NAME=FILE#EXPORT</code></cell>
-        <cell>Compile the entry as a Script instead of a module and bind host globals</cell>
-      </row>
-      <row>
-        <cell>
-          <code>--max-memory N</code>
-        </cell>
-        <cell>Cap compile buffers and heap memory (e.g. <code>512k</code>, <code>64M</code>, <code>1gb</code>)</cell>
-      </row>
-      <row>
-        <cell><code>--locale-data DIR</code> / <code>--time-zone-data DIR</code></cell>
-        <cell>Supply host <code>Intl</code> locale, calendar and named time-zone data</cell>
-      </row>
-      <row>
-        <cell><code>-V, --version</code> / <code>-h, --help</code></cell>
-        <cell>Print the binary version or command help</cell>
-      </row>
-    </table>
     <actions>
-      <action to="docs-embedding">Read embedding guide</action>
-      <action to="docs-protocol">Read host protocol</action>
+      <action to="docs-embedding">Embedding guide</action>
+      <action to="docs-protocol">Host protocol</action>
       <action to="playground">Open the playground</action>
     </actions>
   </section>

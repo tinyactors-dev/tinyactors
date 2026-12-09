@@ -1185,6 +1185,7 @@ module Tinyscript
         sections_schema => [sections_file],
         protocol_schema => [protocol_v2_file],
         api_schema => [api_file],
+        cli_schema => [cli_file],
         session_memory_schema => [session_memory_file]
       )
     end
@@ -1209,6 +1210,11 @@ module Tinyscript
     def api_file = Kit::REPO.join('tinyscript/spec/api.xml')
     def api_schema = Kit::REPO.join('tinyscript/spec/api.xsd')
 
+    # The CLI command and option specification (tinyscript/spec/cli.xml):
+    # /docs/install/#commands is generated directly from it.
+    def cli_file = Kit::REPO.join('tinyscript/spec/cli.xml')
+    def cli_schema = Kit::REPO.join('tinyscript/spec/cli.xsd')
+
     # Multi-session memory benchmark data (examples/session-memory/results.xml),
     # produced by `mise run session-memory` and embedded into the homepage memory exhibit.
     def session_memory_file = examples.join('session-memory/results.xml')
@@ -1224,12 +1230,13 @@ module Tinyscript
         "--param=compatibility=file://#{compatibility_file.expand_path}",
         "--param=protocol-v2=file://#{protocol_v2_file.expand_path}",
         "--param=api=file://#{api_file.expand_path}",
+        "--param=cli=file://#{cli_file.expand_path}",
         "--param=session-memory=file://#{session_memory_file.expand_path}"
       ]
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_v2_file, api_file, session_memory_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, protocol_v2_file, api_file, cli_file, session_memory_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/,

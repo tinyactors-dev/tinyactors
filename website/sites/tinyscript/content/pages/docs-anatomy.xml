@@ -1,8 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="docs-anatomy" path="/docs/anatomy/">
   <title>Anatomy of an image · tinyscript</title>
   <description>What a tinyscript image holds, region by region: direct register bytecode for the native VM alongside standard WebAssembly sections and tinyscript.* metadata.</description>
   <purpose kind="explanation" for="embedder script-author" answers="embedder.standard embedder.design"/>
-
   <hero>
     <headline>Inside a compiled image</headline>
     <lede>A tinyscript image packages direct register bytecode and standard WebAssembly in one inspectable module container. Open a real one below, section by section, with the C that writes and reads every byte.</lede>
@@ -11,37 +11,29 @@
       <action to="docs-anatomy" section="regions">See the regions</action>
     </actions>
   </hero>
-
   <section id="browser">
     <heading>Open a real image</heading>
-    <problem>A list of regions says what an image can hold. It does not say why <code>tinyscript.abi</code> exists when WebAssembly already declares every function's types.</problem>
     <passage>So here are three real images, compiled with <code>tinyscript build -g</code> at the commit this site pins. Pick a section and you get its bytes with every field marked, then the C that writes it, reads it and uses what it keeps.</passage>
     <passage>Try <code>tinyscript.abi</code> in checkout.wasm first. WebAssembly says <code>total</code> takes an f64 and returns an i64. Then read what the section says that i64 holds, and which functions refuse an image without it.</passage>
     <playground src="../../examples/anatomy/page.mjs">
       <description>Three images tinyscript compiled, drawn to scale. Each section shows what it says, its bytes with every field marked, and the C at the pinned commit that writes it, reads it and uses it.</description>
     </playground>
   </section>
-
   <section id="regions">
     <heading>Standard sections, plus what the compiler knows</heading>
-    <problem>A bytecode format of its own makes an engine a black box. Nothing but the engine can read it, so you take its word for what is inside.</problem>
     <passage>I wanted images that ordinary tools can open, even while the embedded interpreter runs direct register bytecode. Standard WebAssembly sections hold Backend B's code, imports and exports so standard Wasm tools read them cleanly.</passage>
     <passage>What the native C11 VM needs travels in custom sections named <code>tinyscript.*</code>: direct register bytecode in <code>tinyscript.bc</code>, object shapes, ABI metadata and source positions. External WebAssembly engines skip them; tinyscript's interpreter loads them directly.</passage>
     <layout src="../../data/anatomy.xml">
       <caption>The regions of an image, in order, read with tree-sitter from <link href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/src/emit.c"><code>src/emit.c</code></link>, the C that writes them. A condition is the source's own test.</caption>
     </layout>
   </section>
-
   <section id="imports">
     <heading>Imports are the only way out</heading>
-    <problem>A module that imports anything a host offers can reach anything a host has. Reading its imports tells you what it might do.</problem>
     <passage>A tinyscript image imports only the runtime's built-ins, by name. Even a request to your host goes through one of them, so the import section is a complete list of what a program can ask for.</passage>
     <passage>That is a list you can check before you run anything. I find it a much shorter conversation than a permissions file.</passage>
   </section>
-
   <section id="debug">
     <heading>Debug images carry their source</heading>
-    <problem>An error stack that points into bytecode is useless at three in the morning. A release image that carries every source file is wasteful.</problem>
     <passage>So positions are written whenever a program has them, and the source text and the standard name section only in debug images. A release image stays small; a debug image explains itself to <code>Function.prototype.toString</code> and to your tools.</passage>
     <actions>
       <action to="architecture" section="image">Read how images run</action>
