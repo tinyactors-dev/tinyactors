@@ -36,6 +36,10 @@ rules and how its plan is executed.
   maintainer's principles in their own words, the precedents, and how an
   escalation is decided and recorded. The coordinator loads it for every
   question an agent escalates; an agent reads it before proposing options.
+- **Public API changes and ADRs use the `api-design` skill**
+  (`tinyscript/.agents/skills/api-design`): the evidence-first, adversarial
+  seven-step process for designing public capabilities, boundaries, error
+  states, and concise ADRs.
 
 ## Executing the plan
 
