@@ -1666,7 +1666,7 @@ node protocol/harness.mjs --side=engine \
         <a href="#example">Full example ↓</a>
       </div>
       <pre class="doc-rail-card__code">
-        <code>
+        <code data-language="c">
           <xsl:text expand-text="no">for (;;) {
   ta_tinyscript_run(call, &amp;req, &amp;step);
   if (step.status == TA_TINYSCRIPT_EFFECT) {
@@ -1723,7 +1723,7 @@ node protocol/harness.mjs --side=engine \
         <span>WIRE FRAMES · SLOT 0 TAG</span>
       </div>
       <pre class="doc-rail-card__code">
-        <code>
+        <code data-language="javascript">
           <xsl:text expand-text="no">[0, reqID, method, args]  // sync request
 [1, reqID, method, args]  // async pipelined
 [2, reqID, value]         // reply: fulfill

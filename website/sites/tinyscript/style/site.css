@@ -1248,12 +1248,71 @@ main:has(ta-playground) #native .claim {
   padding: 4px 10px; font-size: var(--fs-12); border-radius: 6px;
   background: rgba(255, 255, 255, 0.08); color: #f4efe6; border: 1px solid rgba(255, 255, 255, 0.2);
 }
+.bench__editor-wrap {
+  position: relative;
+  display: grid;
+  margin-top: -0.9rem;
+  background: #14110e;
+  border: 1px solid #2b251e;
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  overflow: hidden;
+  min-height: 24rem;
+  max-height: 36rem;
+}
+.bench__highlight,
 .bench__editor {
-  width: 100%; min-width: 0; box-sizing: border-box; margin-top: -0.9rem;
-  font-family: var(--font-mono); font-size: 0.84rem; line-height: 1.58;
-  color: #f4efe6; background: #14110e;
-  border: 1px solid #2b251e; border-top: 0; border-radius: 0 0 9px 9px;
-  padding: 1rem 1.15rem; resize: vertical; tab-size: 4;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 24rem;
+  max-height: 36rem;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 1rem 1.15rem;
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.58;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+}
+.bench__highlight {
+  pointer-events: none;
+  background: transparent;
+  color: #f4efe6;
+}
+.bench__highlight code {
+  display: block;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: inherit;
+}
+.bench__editor {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: #f4efe6;
+  caret-color: #f0db4f;
+  resize: none;
+  outline: none;
+}
+.bench__editor-wrap--highlighted .bench__editor {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.bench__editor::selection {
+  background: rgba(240, 219, 79, 0.28);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.bench__editor-wrap:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(240, 219, 79, 0.45);
 }
 
 /* Compiled WebAssembly inspection tab */
@@ -2615,7 +2674,7 @@ main:has(ta-playground) #native .claim {
   font-family: var(--font-mono);
   font-size: 0.76rem;
   line-height: 1.52;
-  color: #f7e49e;
+  color: #faf6ee;
 }
 .doc-rail-card__code code {
   background: transparent;
@@ -3999,26 +4058,68 @@ main:has(ta-playground) #native .claim {
   white-space: inherit;
 }
 .zine-card__code .hljs-comment,
-.zine-card__code .hljs-meta { color: #a89986; font-style: italic; }
+.zine-card__code .hljs-meta,
+.bench__highlight .hljs-comment,
+.bench__highlight .hljs-meta,
+.doc-rail-card__code .hljs-comment,
+.doc-rail-card__code .hljs-meta { color: #a89986; font-style: italic; }
 .zine-card__code .hljs-keyword,
 .zine-card__code .hljs-built_in,
 .zine-card__code .hljs-literal,
 .zine-card__code .hljs-attr,
-.zine-card__code .hljs-type { color: #f0db4f; }
+.zine-card__code .hljs-type,
+.bench__highlight .hljs-keyword,
+.bench__highlight .hljs-built_in,
+.bench__highlight .hljs-literal,
+.bench__highlight .hljs-attr,
+.bench__highlight .hljs-type,
+.doc-rail-card__code .hljs-keyword,
+.doc-rail-card__code .hljs-built_in,
+.doc-rail-card__code .hljs-literal,
+.doc-rail-card__code .hljs-attr,
+.doc-rail-card__code .hljs-type { color: #f0db4f; }
 .zine-card__code .hljs-string,
 .zine-card__code .hljs-regexp,
-.zine-card__code .hljs-template-variable { color: #79d4b2; }
+.zine-card__code .hljs-template-variable,
+.bench__highlight .hljs-string,
+.bench__highlight .hljs-regexp,
+.bench__highlight .hljs-template-variable,
+.doc-rail-card__code .hljs-string,
+.doc-rail-card__code .hljs-regexp,
+.doc-rail-card__code .hljs-template-variable { color: #79d4b2; }
 .zine-card__code .hljs-number,
 .zine-card__code .hljs-name,
-.zine-card__code .hljs-tag { color: #f2b46d; }
+.zine-card__code .hljs-tag,
+.bench__highlight .hljs-number,
+.bench__highlight .hljs-name,
+.bench__highlight .hljs-tag,
+.doc-rail-card__code .hljs-number,
+.doc-rail-card__code .hljs-name,
+.doc-rail-card__code .hljs-tag { color: #f2b46d; }
 .zine-card__code .hljs-title,
 .zine-card__code .hljs-title.function_,
 .zine-card__code .hljs-title.class_,
 .zine-card__code .hljs-variable,
 .zine-card__code .hljs-params,
-.zine-card__code .hljs-property { color: #faf6ee; }
+.zine-card__code .hljs-property,
+.bench__highlight .hljs-title,
+.bench__highlight .hljs-title.function_,
+.bench__highlight .hljs-title.class_,
+.bench__highlight .hljs-variable,
+.bench__highlight .hljs-params,
+.bench__highlight .hljs-property,
+.doc-rail-card__code .hljs-title,
+.doc-rail-card__code .hljs-title.function_,
+.doc-rail-card__code .hljs-title.class_,
+.doc-rail-card__code .hljs-variable,
+.doc-rail-card__code .hljs-params,
+.doc-rail-card__code .hljs-property { color: #faf6ee; }
 .zine-card__code .hljs-punctuation,
-.zine-card__code .hljs-operator { color: #cbbba2; }
+.zine-card__code .hljs-operator,
+.bench__highlight .hljs-punctuation,
+.bench__highlight .hljs-operator,
+.doc-rail-card__code .hljs-punctuation,
+.doc-rail-card__code .hljs-operator { color: #cbbba2; }
 .zine-card__code .copy__button {
   background: rgba(240, 219, 79, 0.14);
   color: #f0db4f;

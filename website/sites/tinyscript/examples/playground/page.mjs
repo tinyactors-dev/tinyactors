@@ -16,6 +16,14 @@ const CACHE_NAME = 'tinyscript-playground-wasm-v1';
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const made = new Map();
 
+let highlighterPromise = null;
+function loadHighlighter() {
+  if (!highlighterPromise) {
+    highlighterPromise = import('/assets/components/highlight.mjs').catch(() => null);
+  }
+  return highlighterPromise;
+}
+
 const ASSETS = {
   tinyscript: {
     label: 'tinyscript.wasm',
@@ -681,10 +689,22 @@ export async function mount(root) {
     'aria-labelledby': 'bench-tab-results',
   }, summary, raceWrap, board);
 
-  // 3b. Code panel
+  // 3b. Code panel (live syntax-highlighted editable code using kit highlight.mjs)
   const codeFile = element('span', { class: 'bench__code-file' });
   const resetBtn = element('button', { class: 'ta-btn bench__reset-btn', type: 'button', disabled: '' }, 'Reset program');
-  const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program source', rows: '18' });
+  const highlightCode = element('code', { class: 'hljs' });
+  const highlightPre = element('pre', { class: 'bench__highlight', 'aria-hidden': 'true' }, highlightCode);
+  const editor = element('textarea', {
+    class: 'bench__editor',
+    spellcheck: 'false',
+    autocomplete: 'off',
+    autocorrect: 'off',
+    autocapitalize: 'off',
+    wrap: 'off',
+    'aria-label': 'Program source',
+    rows: '18',
+  });
+  const editorWrap = element('div', { class: 'bench__editor-wrap' }, highlightPre, editor);
   const codePanel = element('div', {
     class: 'bench__panel',
     id: 'bench-panel-code',
@@ -696,7 +716,27 @@ export async function mount(root) {
     codeFile,
     element('span', { class: 'bench__code-hint' }, '⌘/Ctrl + Enter to run'),
     resetBtn),
-  editor);
+  editorWrap);
+
+  let highlighterMod = null;
+  function syncHighlight() {
+    const source = editor.value;
+    const padded = source.endsWith('\n') ? `${source} ` : source;
+    if (highlighterMod) {
+      const { html } = highlighterMod.highlightText(padded, 'typescript', `${current().id}.ts`);
+      highlightCode.innerHTML = html;
+      editorWrap.classList.add('bench__editor-wrap--highlighted');
+    } else {
+      highlightCode.textContent = padded;
+    }
+    highlightPre.scrollTop = editor.scrollTop;
+    highlightPre.scrollLeft = editor.scrollLeft;
+  }
+  loadHighlighter().then((mod) => {
+    if (!mod) return;
+    highlighterMod = mod;
+    syncHighlight();
+  });
 
   // 3c. WebAssembly inspection panel
   const wasmStatus = element('p', { class: 'bench__summary', role: 'status' });
@@ -792,6 +832,7 @@ export async function mount(root) {
       button.setAttribute('aria-checked', String(active));
     }
     editor.value = current().source;
+    syncHighlight();
     syncEditedState();
     clearWASM();
     resetBoard();
@@ -951,12 +992,18 @@ export async function mount(root) {
   stopBtn.addEventListener('click', cancelRun);
   resetBtn.addEventListener('click', () => {
     editor.value = current().source;
+    syncHighlight();
     syncEditedState();
     clearWASM();
   });
   editor.addEventListener('input', () => {
+    syncHighlight();
     syncEditedState();
     wasmCacheSource = null;
+  });
+  editor.addEventListener('scroll', () => {
+    highlightPre.scrollTop = editor.scrollTop;
+    highlightPre.scrollLeft = editor.scrollLeft;
   });
   editor.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
