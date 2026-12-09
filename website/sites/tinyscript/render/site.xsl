@@ -64,7 +64,7 @@
       <s:purpose kind="reference" for="script-author embedder" answers="script-author.coverage script-author.look-up embedder.subset"/>
       <s:reference>
         <s:headline>Reference</s:headline>
-        <s:p>Every feature tinyscript compiles or plans to, named as MDN names it. A partial feature works as its notes say, and no further.</s:p>
+        <s:p xmlns:b="https://www.tinyactors.dev/ns/bars">tinyscript passes 100.0% of in-scope strict-mode test262 (<s:link to="compatibility">browse all 52,338 live tests</s:link>). The table below indexes the architectural design notes in <s:code>spec/tinyscript.xml</s:code>, named as MDN names each feature.</s:p>
         <s:table>
           <s:caption>Features by area and status, at tinyscript commit <s:link href="{$site/s:spec/@repository}/tree/{$commit}/tinyscript"><s:code>{substring($commit, 1, 8)}</s:code></s:link>.</s:caption>
           <s:head>
@@ -105,7 +105,7 @@
         <s:purpose kind="reference" for="script-author embedder" answers="script-author.coverage"/>
         <s:reference>
           <s:headline>{$areas($area)}</s:headline>
-          <s:p>{count($in)} features: {string-join(for $s in $statuses[. = $in/@status] return count($in[@status = $s]) || ' ' || $s, ', ')}. Back to <s:link to="reference">all areas</s:link>.</s:p>
+          <s:p xmlns:b="https://www.tinyactors.dev/ns/bars">{count($in)} specification notes in this area. For live ECMAScript pass/fail status, see <s:link to="compatibility">the interactive test262 catalogue</s:link> (100.0% in-scope strict pass). Back to <s:link to="reference">all areas</s:link>.</s:p>
           <s:table>
             <s:caption>At tinyscript commit <s:link href="{$site/s:spec/@repository}/tree/{$commit}/tinyscript"><s:code>{substring($commit, 1, 8)}</s:code></s:link>; each test is a program that runs the feature.</s:caption>
             <s:head>
@@ -144,34 +144,13 @@
          choose each engine, linking its guide (compare-ID, written by hand
          from the same research). -->
     <xsl:variable name="axes" select="doc($research)/r:research/r:axes/r:axis"/>
-    <s:page id="compare" path="/compare/">
+    <s:page xmlns:b="https://www.tinyactors.dev/ns/bars" id="compare" path="/compare/">
       <s:title>Compare JavaScript engines · tinyscript</s:title>
-      <s:description>tinyscript beside djs, Psychoscript, quickjs-wasi, V8 isolates, scriptc, Duktape and AssemblyScript: who is ahead on each axis, and when to choose which.</s:description>
+      <s:description>When to choose djs, Psychoscript, quickjs-wasi, V8 isolates, scriptc, Duktape, AssemblyScript or Hermes instead of tinyscript.</s:description>
       <s:purpose kind="reference" for="embedder agent-builder platform" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native"/>
       <s:reference>
         <s:headline>Compare engines</s:headline>
-        <s:p>Each engine on the questions people ask when they run code they did not write. A cell names who is ahead on that question, by each project's own published facts, researched {format-date(xs:date(doc($research)/r:research/@date), '[D] [MNn] [Y]')}.</s:p>
-        <s:table>
-          <s:caption>Who is ahead of whom, axis by axis: "even" when both do it, "open" when no source settles it. Each guide gives the facts and their sources.</s:caption>
-          <s:head>
-            <s:cell>Question</s:cell>
-            <xsl:for-each select="$compared">
-              <s:cell>
-                <s:link to="compare-{@id}">{r:name}</s:link>
-              </s:cell>
-            </xsl:for-each>
-          </s:head>
-          <xsl:for-each select="$axes">
-            <xsl:variable name="axis" select="@id"/>
-            <s:row>
-              <s:cell>{r:question}</s:cell>
-              <xsl:for-each select="$compared">
-                <xsl:variable name="verdict" select="string(r:assessment[@axis = $axis]/@verdict)"/>
-                <s:cell>{map{'competitor': string(r:name), 'tinyscript': 'tinyscript', 'even': 'even', 'unknown': 'open'}($verdict)}</s:cell>
-              </xsl:for-each>
-            </s:row>
-          </xsl:for-each>
-        </s:table>
+        <s:p>Every engine below owns a real job. Pick the one that fits yours to see where it beats tinyscript and where the tradeoffs split, researched {format-date(xs:date(doc($research)/r:research/@date), '[D] [MNn] [Y]')}.</s:p>
         <s:list>
           <xsl:for-each select="$compared">
             <s:item>
@@ -329,13 +308,13 @@
     <!-- /docs/protocol/: generated directly from tinyscript/spec/host-protocol.xml
          so independent engine and host implementers can implement either side and
          run the conformance harness against the exact same normative data. -->
-    <s:page id="docs-protocol" path="/docs/protocol/">
+    <s:page xmlns:b="https://www.tinyactors.dev/ns/bars" id="docs-protocol" path="/docs/protocol/">
       <s:title>Host protocol · tinyscript</s:title>
-      <s:description>Normative specification of tinyscript's CBOR host protocol (version {$proto/@version}): wire framing, data model, built-in methods, caller-owned buffers, state machine and conformance harnesses for both sides.</s:description>
+      <s:description>Normative specification of tinyscript's host message boundary: frames, values, built-in methods, caller-owned buffers, state machine and conformance vectors.</s:description>
       <s:purpose kind="reference" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds embedder.snapshot agent-builder.sandbox"/>
       <s:hero>
-        <s:headline>Host protocol v{$proto/@version}</s:headline>
-        <s:lede>{normalize-space($proto/p:overview/p:summary)}</s:lede>
+        <s:headline>Host protocol</s:headline>
+        <s:lede>{normalize-space($proto-v2/p:overview/p:summary)}</s:lede>
         <s:actions>
           <s:action to="docs-protocol" section="buffers">Read buffer rules</s:action>
           <s:action to="docs-protocol" section="conformance">Run conformance tests</s:action>
@@ -343,16 +322,16 @@
       </s:hero>
       <s:section id="frames">
         <s:heading>Request and reply frames</s:heading>
-        <s:p>{normalize-space($proto/p:frames/p:summary)}</s:p>
+        <s:p>{normalize-space($proto-v2/p:frames/p:summary)}</s:p>
         <s:table>
-          <s:caption>Protocol version {$proto/@version} frames ({$proto/@encoding}).</s:caption>
+          <s:caption>Host protocol frames ({$proto-v2/@encoding}).</s:caption>
           <s:head>
             <s:cell>Frame</s:cell>
             <s:cell>Direction</s:cell>
             <s:cell>Syntax</s:cell>
             <s:cell>Meaning</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:frames/p:frame">
+          <xsl:for-each select="$proto-v2/p:frames/p:frame">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>{@direction}</s:cell>
@@ -363,9 +342,9 @@
             </s:row>
           </xsl:for-each>
         </s:table>
-        <s:p>{normalize-space($proto/p:frames/p:error-mapping/p:summary)} Built-in classes: {string-join($proto/p:frames/p:error-mapping/p:class, ', ')}.</s:p>
+        <s:p>When a thrown reply carries a map, the engine reconstructs the named ECMAScript Error subclass, a WebIDL DOMException or an ordinary Error. Built-in classes: {string-join($proto-v2/p:frames/p:error-mapping/p:class, ', ')}.</s:p>
         <s:list>
-          <xsl:for-each select="$proto/p:frames/p:error-mapping/p:rule">
+          <xsl:for-each select="$proto-v2/p:frames/p:error-mapping/p:rule">
             <s:item>
               <s:text>{normalize-space(.)}</s:text>
             </s:item>
@@ -373,10 +352,10 @@
         </s:list>
       </s:section>
       <s:section id="wire">
-        <s:heading>CBOR wire profile and values</s:heading>
-        <s:p>{normalize-space($proto/p:wire/p:summary)}</s:p>
+        <s:heading>Wire encoding and values</s:heading>
+        <s:p>{normalize-space($proto-v2/p:wire/p:summary)}</s:p>
         <s:list>
-          <xsl:for-each select="$proto/p:wire/p:rule">
+          <xsl:for-each select="$proto-v2/p:wire/p:rule">
             <s:item>
               <s:term>{@name}</s:term>
               <s:text>{normalize-space(.)}</s:text>
@@ -384,14 +363,14 @@
           </xsl:for-each>
         </s:list>
         <s:table>
-          <s:caption>JavaScript-to-CBOR value encoding and decoding rules.</s:caption>
+          <s:caption>JavaScript value encoding and decoding rules.</s:caption>
           <s:head>
             <s:cell>Value</s:cell>
-            <s:cell>CBOR</s:cell>
+            <s:cell>Wire type</s:cell>
             <s:cell>Encode</s:cell>
             <s:cell>Decode</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:wire/p:types/p:type">
+          <xsl:for-each select="$proto-v2/p:wire/p:types/p:type">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>{p:cbor}</s:cell>
@@ -407,7 +386,7 @@
             <s:cell>Status</s:cell>
             <s:cell>Behaviour</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:wire/p:rejected/p:item">
+          <xsl:for-each select="$proto-v2/p:wire/p:rejected/p:item">
             <s:row>
               <s:cell>{@case}</s:cell>
               <s:cell>
@@ -420,40 +399,42 @@
       </s:section>
       <s:section id="methods">
         <s:heading>Built-in and custom service methods</s:heading>
-        <s:p>{normalize-space($proto/p:methods/p:summary)}</s:p>
+        <s:p>Built-in synchronous requests, async requests, one-way notifications and custom host methods share one typed message lane without overloading frame tags.</s:p>
         <s:table>
-          <s:caption>Service methods, reply constraints and buffer placement.</s:caption>
+          <s:caption>Service methods, delivery modes, reply constraints and buffer placement.</s:caption>
           <s:head>
             <s:cell>Method</s:cell>
+            <s:cell>Mode</s:cell>
             <s:cell>Arguments</s:cell>
-            <s:cell>Result</s:cell>
-            <s:cell>Constraints and buffers</s:cell>
+            <s:cell>Result and constraints</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:methods/p:method">
+          <xsl:for-each select="$proto-v2/p:methods/p:method">
             <s:row>
               <s:cell>
                 <s:code>{@name}</s:code>
               </s:cell>
               <s:cell>
+                <s:code>{@mode}</s:code>
+              </s:cell>
+              <s:cell>
                 <s:code>{p:arguments}</s:code>
               </s:cell>
-              <s:cell>{p:result}</s:cell>
-              <s:cell>{normalize-space(p:constraints)} {normalize-space(p:buffers)}</s:cell>
+              <s:cell>{p:result}. {normalize-space(p:constraints)} {normalize-space(p:buffers)}</s:cell>
             </s:row>
           </xsl:for-each>
         </s:table>
       </s:section>
       <s:section id="globals">
         <s:heading>Session slots and globals exchange</s:heading>
-        <s:p>{normalize-space($proto/p:globals-exchange/p:summary)}</s:p>
+        <s:p>{normalize-space($proto-v2/p:globals-exchange/p:summary)}</s:p>
         <s:table>
-          <s:caption>CBOR map keys for ta_tinyscript_read_globals and ta_tinyscript_write_globals.</s:caption>
+          <s:caption>Map keys for ta_tinyscript_read_globals and ta_tinyscript_write_globals.</s:caption>
           <s:head>
             <s:cell>Key</s:cell>
             <s:cell>Shape</s:cell>
             <s:cell>Meaning</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:globals-exchange/p:entry">
+          <xsl:for-each select="$proto-v2/p:globals-exchange/p:entry">
             <s:row>
               <s:cell>
                 <s:code>"{@key}"</s:code>
@@ -466,7 +447,7 @@
           </xsl:for-each>
         </s:table>
         <s:list>
-          <xsl:for-each select="$proto/p:globals-exchange/p:rule">
+          <xsl:for-each select="$proto-v2/p:globals-exchange/p:rule">
             <s:item>
               <s:text>{normalize-space(.)}</s:text>
             </s:item>
@@ -475,7 +456,7 @@
       </s:section>
       <s:section id="buffers">
         <s:heading>Buffer ownership, lifetimes and sizing</s:heading>
-        <s:p>{normalize-space($proto/p:buffers/p:summary)}</s:p>
+        <s:p>{normalize-space($proto-v2/p:buffers/p:summary)}</s:p>
         <s:table>
           <s:caption>Every buffer across compile, prepare, execution, realms and host messages.</s:caption>
           <s:head>
@@ -484,7 +465,7 @@
             <s:cell>Owner and lifetime</s:cell>
             <s:cell>Sizing and on LIMIT</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:buffers/p:buffer">
+          <xsl:for-each select="$proto-v2/p:buffers/p:buffer">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>
@@ -496,7 +477,7 @@
           </xsl:for-each>
         </s:table>
         <s:list>
-          <xsl:for-each select="$proto/p:buffers/p:invariant">
+          <xsl:for-each select="$proto-v2/p:buffers/p:invariant">
             <s:item>
               <s:term>{@name}</s:term>
               <s:text>{normalize-space(.)}</s:text>
@@ -506,7 +487,7 @@
       </s:section>
       <s:section id="states">
         <s:heading>Invocation states and transitions</s:heading>
-        <s:p>{normalize-space($proto/p:states/p:summary)}</s:p>
+        <s:p>{normalize-space($proto-v2/p:states/p:summary)}</s:p>
         <s:table>
           <s:caption>All status codes returned by the engine API.</s:caption>
           <s:head>
@@ -515,7 +496,7 @@
             <s:cell>Meaning</s:cell>
             <s:cell>Host action</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:states/p:status">
+          <xsl:for-each select="$proto-v2/p:states/p:status">
             <s:row>
               <s:cell>
                 <s:code>{@name}</s:code>
@@ -534,7 +515,7 @@
             <s:cell>To</s:cell>
             <s:cell>Rule</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:states/p:transitions/p:transition">
+          <xsl:for-each select="$proto-v2/p:states/p:transitions/p:transition">
             <s:row>
               <s:cell>
                 <s:code>{@from}</s:code>
@@ -550,8 +531,8 @@
       </s:section>
       <s:section id="conformance">
         <s:heading>Independent conformance harnesses</s:heading>
-        <s:p>{normalize-space($proto/p:vectors/p:summary)}</s:p>
-        <s:p>The specification currently ships {count($proto/p:vectors/p:engine/p:vector)} engine vectors, {count($proto/p:vectors/p:buffer-checks/p:check)} buffer-contract checks and {count($proto/p:vectors/p:host/p:vector)} host vectors.</s:p>
+        <s:p>{normalize-space($proto-v2/p:vectors/p:summary)}</s:p>
+        <s:p>The specification currently ships {count($proto-v2/p:vectors/p:engine/p:vector)} engine vectors, {count($proto-v2/p:vectors/p:buffer-checks/p:check)} buffer-contract checks and {count($proto-v2/p:vectors/p:host/p:vector)} host vectors.</s:p>
         <s:code language="shell">cd tinyscript
 mise run protocol
 
@@ -563,14 +544,14 @@ node protocol/harness.mjs --side=host \
 node protocol/harness.mjs --side=engine \
   --vectors=build/host-protocol-vectors.json -- &lt;your-engine-adapter&gt;</s:code>
         <s:table>
-          <s:caption>Engine-side conformance vectors in tinyscript/spec/host-protocol.xml.</s:caption>
+          <s:caption>Engine-side conformance vectors in tinyscript/spec/host-protocol-v2.xml.</s:caption>
           <s:head>
             <s:cell>Vector</s:cell>
             <s:cell>Category</s:cell>
             <s:cell>Checks</s:cell>
             <s:cell>Outcome</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:vectors/p:engine/p:vector">
+          <xsl:for-each select="$proto-v2/p:vectors/p:engine/p:vector">
             <s:row>
               <s:cell>
                 <s:code>{@id}</s:code>
@@ -584,14 +565,14 @@ node protocol/harness.mjs --side=engine \
           </xsl:for-each>
         </s:table>
         <s:table>
-          <s:caption>Host-side conformance vectors in tinyscript/spec/host-protocol.xml.</s:caption>
+          <s:caption>Host-side conformance vectors in tinyscript/spec/host-protocol-v2.xml.</s:caption>
           <s:head>
             <s:cell>Vector</s:cell>
             <s:cell>Category</s:cell>
             <s:cell>Accept</s:cell>
             <s:cell>Checks</s:cell>
           </s:head>
-          <xsl:for-each select="$proto/p:vectors/p:host/p:vector">
+          <xsl:for-each select="$proto-v2/p:vectors/p:host/p:vector">
             <s:row>
               <s:cell>
                 <s:code>{@id}</s:code>
@@ -603,64 +584,9 @@ node protocol/harness.mjs --side=engine \
           </xsl:for-each>
         </s:table>
         <s:actions>
-          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol.xml">Read v1 XML spec</s:action>
+          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol-v2.xml">Read protocol XML spec</s:action>
           <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/protocol/README.md">Read harness guide</s:action>
           <s:action to="docs-embedding">Read embedding guide</s:action>
-        </s:actions>
-      </s:section>
-      <s:section id="evolution">
-        <s:heading>Current host protocol (version 2)</s:heading>
-        <s:p>{normalize-space($proto-v2/p:overview/p:summary)}</s:p>
-        <xsl:for-each select="$proto-v2/p:overview/p:p">
-          <s:p>{normalize-space(.)}</s:p>
-        </xsl:for-each>
-        <xsl:if test="$proto-v2/p:frames/p:versioning">
-          <s:p>{normalize-space($proto-v2/p:frames/p:versioning)}</s:p>
-        </xsl:if>
-        <s:table>
-          <s:caption>Target positional CBOR frames in tinyscript/spec/host-protocol-v2.xml (slot 0 is a pure frame-kind tag 0..4; reversioned to v1 on landing packet p2-host-protocol).</s:caption>
-          <s:head>
-            <s:cell>Frame</s:cell>
-            <s:cell>Direction</s:cell>
-            <s:cell>Syntax</s:cell>
-            <s:cell>Meaning</s:cell>
-          </s:head>
-          <xsl:for-each select="$proto-v2/p:frames/p:frame">
-            <s:row>
-              <s:cell>{p:name}</s:cell>
-              <s:cell>{@direction}</s:cell>
-              <s:cell>
-                <s:code>{p:syntax}</s:code>
-              </s:cell>
-              <s:cell>{normalize-space(p:description)}</s:cell>
-            </s:row>
-          </xsl:for-each>
-        </s:table>
-        <s:table>
-          <s:caption>Target method modes in tinyscript/spec/host-protocol-v2.xml ({count($proto-v2/p:vectors/p:engine/p:vector)} engine vectors, {count($proto-v2/p:vectors/p:host/p:vector)} host vectors, {count($proto-v2/p:vectors/p:buffer-checks/p:check)} buffer checks).</s:caption>
-          <s:head>
-            <s:cell>Method</s:cell>
-            <s:cell>Mode</s:cell>
-            <s:cell>Arguments</s:cell>
-            <s:cell>Result</s:cell>
-          </s:head>
-          <xsl:for-each select="$proto-v2/p:methods/p:method">
-            <s:row>
-              <s:cell>
-                <s:code>{@name}</s:code>
-              </s:cell>
-              <s:cell>
-                <s:code>{@mode}</s:code>
-              </s:cell>
-              <s:cell>
-                <s:code>{p:arguments}</s:code>
-              </s:cell>
-              <s:cell>{p:result}</s:cell>
-            </s:row>
-          </xsl:for-each>
-        </s:table>
-        <s:actions>
-          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol-v2.xml">Read v2 target XML spec</s:action>
         </s:actions>
       </s:section>
     </s:page>
@@ -906,7 +832,7 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="parity-data" select="doc(resolve-uri('../data/parity.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="hero-libs" select="('zod', 'valibot', 'preact', 'diff')"/>
-    <xsl:variable name="sha" select="replace(normalize-space(string($real-data/b:about)), '.*tinyscript ([0-9a-f]{7,12}).*', '$1')"/>
+    <xsl:variable name="sha" select="substring($commit, 1, 8)"/>
     <xsl:variable name="headline-text" select="normalize-space(string(s:headline))"/>
     <section class="hero hero--split zine-hero" aria-labelledby="title">
       <canvas id="preview-hero-shader" class="zine-hero__shader" aria-hidden="true"/>
@@ -1664,5 +1590,239 @@ node protocol/harness.mjs --side=engine \
         </div>
       </xsl:for-each>
     </div>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:reference[parent::s:page[@id = 'compare']]" priority="5">
+    <section class="section compare-index" aria-labelledby="title">
+      <div class="wrap">
+        <header class="compare-index__head">
+          <h1 id="title" class="compare-index__title">
+            <xsl:apply-templates select="s:headline/node()"/>
+          </h1>
+          <div class="compare-index__lede">
+            <xsl:apply-templates select="s:p"/>
+          </div>
+        </header>
+        <div class="compare-grid" role="list">
+          <xsl:for-each select="$compared">
+            <xsl:variable name="raw-when" select="normalize-space(r:use-when[@choose = 'competitor'][1])"/>
+            <xsl:variable name="salient" select="replace($raw-when, concat('^Use ', r:name, ' when '), '')"/>
+            <a class="compare-card" role="listitem" href="/compare/{@id}/">
+              <div class="compare-card__top">
+                <span class="compare-card__icon" aria-hidden="true">
+                  <img src="/assets/logos/{substring-after(r:logo/@file, 'logos/')}" alt="" width="44" height="44" loading="lazy" decoding="async"/>
+                </span>
+                <div class="compare-card__meta">
+                  <span class="compare-card__kicker">Use instead when</span>
+                  <h2 class="compare-card__name">
+                    <xsl:value-of select="r:name"/>
+                  </h2>
+                </div>
+              </div>
+              <p class="compare-card__reason">
+                <xsl:value-of select="concat(upper-case(substring($salient, 1, 1)), substring($salient, 2))"/>
+              </p>
+              <span class="compare-card__cta">
+                <span>Read full comparison</span>
+                <span class="compare-card__arrow" aria-hidden="true">→</span>
+              </span>
+            </a>
+          </xsl:for-each>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'loop' and parent::s:page[@id = 'docs-embedding']]" priority="5">
+    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
+      <div class="wrap">
+        <header class="section__head">
+          <h2 id="{@id}-heading">
+            <a class="section__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:heading/node()"/>
+            </a>
+          </h2>
+        </header>
+        <div class="section__body">
+          <xsl:apply-templates select="s:problem"/>
+          <div class="prose-split">
+            <div class="prose-split__copy">
+              <xsl:apply-templates select="s:passage | s:p"/>
+            </div>
+            <aside class="prose-split__visual" aria-label="Fuel and yield execution loop diagram">
+              <div class="doc-diagram">
+                <div class="doc-diagram__title">Host-driven fuel loop</div>
+                <svg class="doc-diagram__svg" viewBox="0 0 320 210" role="img" aria-label="Host calls ta_tinyscript_run with a fuel budget, VM steps until YIELD, EFFECT, WAITING, or DONE, then returns control to the host loop.">
+                  <rect x="14" y="16" width="112" height="46" rx="6" class="dd-box dd-box--pine"/>
+                  <text x="70" y="36" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
+                  <text x="70" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">event loop</text>
+                  <rect x="194" y="16" width="112" height="46" rx="6" class="dd-box dd-box--ink"/>
+                  <text x="250" y="36" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
+                  <text x="250" y="51" text-anchor="middle" class="dd-sub dd-sub--inv">guest session</text>
+                  <path d="M126 32 H190" class="dd-arrow dd-arrow--flow"/>
+                  <polygon points="190,28 197,32 190,36" class="dd-head"/>
+                  <text x="160" y="24" text-anchor="middle" class="dd-mono">run(fuel)</text>
+                  <path d="M250 62 V114 Q250 124 240 124 H80 Q70 124 70 114 V66" class="dd-arrow dd-arrow--ret"/>
+                  <polygon points="66,68 70,61 74,68" class="dd-head dd-head--pine"/>
+                  <rect x="26" y="142" width="60" height="24" rx="4" class="dd-pill dd-pill--gold"/>
+                  <text x="56" y="158" text-anchor="middle" class="dd-pill-t">YIELD</text>
+                  <rect x="94" y="142" width="66" height="24" rx="4" class="dd-pill dd-pill--pine"/>
+                  <text x="127" y="158" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">EFFECT</text>
+                  <rect x="168" y="142" width="68" height="24" rx="4" class="dd-pill"/>
+                  <text x="202" y="158" text-anchor="middle" class="dd-pill-t">WAITING</text>
+                  <rect x="244" y="142" width="52" height="24" rx="4" class="dd-pill"/>
+                  <text x="270" y="158" text-anchor="middle" class="dd-pill-t">DONE</text>
+                  <text x="160" y="192" text-anchor="middle" class="dd-cap">Zero re-entrant callbacks · host keeps the thread</text>
+                </svg>
+              </div>
+            </aside>
+          </div>
+          <xsl:apply-templates select="s:table | s:claims"/>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'frames' and parent::s:page[@id = 'docs-protocol']]" priority="5">
+    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
+      <div class="wrap">
+        <header class="section__head">
+          <h2 id="{@id}-heading">
+            <a class="section__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:heading/node()"/>
+            </a>
+          </h2>
+        </header>
+        <div class="section__body">
+          <xsl:apply-templates select="s:p[1] | s:table"/>
+          <div class="prose-split">
+            <div class="prose-split__copy">
+              <xsl:apply-templates select="s:p[position() gt 1] | s:list"/>
+            </div>
+            <aside class="prose-split__visual" aria-label="Host boundary message diagram">
+              <div class="doc-diagram">
+                <div class="doc-diagram__title">Single message boundary</div>
+                <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="Guest code has no ambient filesystem, sockets, or clock; every effect crosses one caller-owned request and reply packet lane.">
+                  <rect x="14" y="14" width="118" height="120" rx="6" class="dd-box dd-box--ink"/>
+                  <text x="73" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">GUEST CODE</text>
+                  <text x="73" y="56" text-anchor="middle" class="dd-strike">no filesystem</text>
+                  <text x="73" y="76" text-anchor="middle" class="dd-strike">no sockets</text>
+                  <text x="73" y="96" text-anchor="middle" class="dd-strike">no ambient clock</text>
+                  <text x="73" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">caller-owned RAM</text>
+                  <rect x="188" y="14" width="118" height="120" rx="6" class="dd-box dd-box--pine"/>
+                  <text x="247" y="34" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
+                  <text x="247" y="58" text-anchor="middle" class="dd-sub dd-sub--inv">validates policy</text>
+                  <text x="247" y="78" text-anchor="middle" class="dd-sub dd-sub--inv">owns I/O &amp; clock</text>
+                  <text x="247" y="98" text-anchor="middle" class="dd-sub dd-sub--inv">supplies buffers</text>
+                  <text x="247" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">returns value/err</text>
+                  <path d="M132 56 H184" class="dd-arrow dd-arrow--flow"/>
+                  <polygon points="184,52 190,56 184,60" class="dd-head"/>
+                  <text x="160" y="48" text-anchor="middle" class="dd-mono">request</text>
+                  <path d="M188 94 H136" class="dd-arrow dd-arrow--ret"/>
+                  <polygon points="136,90 130,94 136,98" class="dd-head dd-head--pine"/>
+                  <text x="160" y="110" text-anchor="middle" class="dd-mono">reply</text>
+                  <rect x="14" y="150" width="292" height="52" rx="6" class="dd-box"/>
+                  <text x="160" y="170" text-anchor="middle" class="dd-mono">Zero heap allocation on the wire</text>
+                  <text x="160" y="189" text-anchor="middle" class="dd-cap">Host owns host_packet and host_scratch buffers</text>
+                </svg>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'path' and parent::s:page[@id = 'architecture']]" priority="5">
+    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
+      <div class="wrap">
+        <header class="section__head">
+          <h2 id="{@id}-heading">
+            <a class="section__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:heading/node()"/>
+            </a>
+          </h2>
+        </header>
+        <div class="section__body">
+          <xsl:apply-templates select="s:problem"/>
+          <div class="prose-split">
+            <div class="prose-split__copy">
+              <xsl:apply-templates select="s:passage | s:p"/>
+            </div>
+            <aside class="prose-split__visual" aria-label="One compiler, two backends diagram">
+              <div class="doc-diagram">
+                <div class="doc-diagram__title">One typed IR · two backends</div>
+                <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="JS and TS source compiles through one parser and typed IR into either 8-byte C11 register bytecode or a standalone WebAssembly module.">
+                  <rect x="86" y="12" width="148" height="32" rx="5" class="dd-box"/>
+                  <text x="160" y="32" text-anchor="middle" class="dd-mono">JS / TS source</text>
+                  <path d="M160 44 V62" class="dd-arrow dd-arrow--flow"/>
+                  <rect x="66" y="64" width="188" height="36" rx="6" class="dd-box dd-box--ink"/>
+                  <text x="160" y="86" text-anchor="middle" class="dd-lbl dd-lbl--gold">TYPED IR + OPTIMIZER</text>
+                  <path d="M116 100 V120 H78 V136" class="dd-arrow dd-arrow--flow"/>
+                  <path d="M204 100 V120 H242 V136" class="dd-arrow dd-arrow--ret"/>
+                  <rect x="14" y="138" width="132" height="58" rx="6" class="dd-box dd-box--pine"/>
+                  <text x="80" y="158" text-anchor="middle" class="dd-lbl dd-lbl--inv">REGISTER BC</text>
+                  <text x="80" y="174" text-anchor="middle" class="dd-sub dd-sub--inv">8-byte C11 · no JIT</text>
+                  <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB / idle session</text>
+                  <rect x="174" y="138" width="132" height="58" rx="6" class="dd-box"/>
+                  <text x="240" y="158" text-anchor="middle" class="dd-lbl">DIRECT WASM</text>
+                  <text x="240" y="174" text-anchor="middle" class="dd-cap">--target wasm</text>
+                  <text x="240" y="187" text-anchor="middle" class="dd-cap">Node · Wasmtime</text>
+                </svg>
+              </div>
+            </aside>
+          </div>
+          <xsl:apply-templates select="s:table | s:claims"/>
+        </div>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[@id = 'others' and parent::s:page[@id = 'why']]" priority="5">
+    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
+      <div class="wrap">
+        <header class="section__head">
+          <h2 id="{@id}-heading">
+            <a class="section__anchor" href="#{@id}">
+              <xsl:apply-templates select="s:heading/node()"/>
+            </a>
+          </h2>
+        </header>
+        <div class="section__body">
+          <xsl:apply-templates select="s:problem | s:table"/>
+          <div class="prose-split">
+            <div class="prose-split__copy">
+              <xsl:apply-templates select="s:passage | s:p"/>
+            </div>
+            <aside class="prose-split__visual" aria-label="Shared image vs per-VM heap density">
+              <div class="doc-diagram">
+                <div class="doc-diagram__title">Shared image vs per-VM heaps</div>
+                <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one 37 KB prepared image across 1 KB sessions whereas per-VM engines replicate megabyte heaps per tenant.">
+                  <rect x="14" y="14" width="136" height="154" rx="6" class="dd-box dd-box--ink"/>
+                  <text x="82" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
+                  <rect x="26" y="46" width="112" height="24" rx="4" class="dd-pill dd-pill--pine"/>
+                  <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">37 KB shared image</text>
+                  <g class="dd-dots">
+                    <rect x="26" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="55" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="84" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="113" y="80" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="26" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="55" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                    <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
+                  </g>
+                  <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">~1 KB per session</text>
+                  <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
+                  <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
+                  <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
+                  <rect x="184" y="46" width="108" height="32" rx="4" class="dd-pill"/>
+                  <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · 1.3 MB</text>
+                  <rect x="184" y="86" width="108" height="32" rx="4" class="dd-pill"/>
+                  <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · 1.3 MB</text>
+                  <text x="238" y="138" text-anchor="middle" class="dd-cap">Full heap copied</text>
+                  <text x="238" y="154" text-anchor="middle" class="dd-cap">for every tenant</text>
+                </svg>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
   </xsl:template>
 </xsl:stylesheet>

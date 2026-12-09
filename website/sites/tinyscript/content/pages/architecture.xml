@@ -1,8 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
   <title>Architecture</title>
   <description>How tinyscript compiles JavaScript and TypeScript through one optimized IR to internal register bytecode and standard WebAssembly, preparing an image once per program.</description>
   <purpose kind="explanation" for="embedder" answers="embedder.design"/>
-
   <hero>
     <headline>How tinyscript runs a script</headline>
     <lede>tinyscript is a compiler and a register-bytecode interpreter in one C library: it compiles source through one typed IR into compact register bytecode for embedded runs and standard WebAssembly for external hosts. After reading, you can judge where its speed comes from and what it does not do yet.</lede>
@@ -11,20 +11,47 @@
       <action to="glossary">Learn the words</action>
     </actions>
   </hero>
-
   <section id="path">
     <heading>Source becomes an image before it runs</heading>
     <problem>An application that runs the same handler on every event cannot afford to parse it each time. Two evaluators, one for source and one for compiled code, would also disagree on edge cases.</problem>
     <passage>tinyscript has one way in: its compiler. It parses each source into a syntax tree, resolves names across the program, lowers each function to a typed IR, optimizes it, and emits the chosen backend.</passage>
     <passage>The primary backend emits 8-byte register bytecode directly for tinyscript's C11 interpreter; a second backend emits clean standard WebAssembly from the same IR. There is no second evaluator, so <code>new Function</code> goes through the same compiler.</passage>
     <table>
-      <head><cell>Stage</cell><cell>What it makes</cell><cell>How often</cell></head>
-      <row><cell>Parse</cell><cell>One syntax tree per source, with parsers generated from JavaScript and TypeScript grammars</cell><cell>Once per compile</cell></row>
-      <row><cell>Scan and resolve</cell><cell>Side tables: functions, imports, scopes, captured variables and the call graph</cell><cell>Once per compile</cell></row>
-      <row><cell>Lower</cell><cell>A typed, optimized IR per function, then register bytecode and/or WebAssembly</cell><cell>Once per function</cell></row>
-      <row><cell>Link</cell><cell>The image, with direct calls linked and drivers added</cell><cell>Once per compile</cell></row>
-      <row><cell>Prepare</cell><cell>A validated, ready-to-run image loaded directly into the register VM</cell><cell>Once per image</cell></row>
-      <row><cell>Run</cell><cell>Calls, in a realm per session</cell><cell>Every call</cell></row>
+      <head>
+        <cell>Stage</cell>
+        <cell>What it makes</cell>
+        <cell>How often</cell>
+      </head>
+      <row>
+        <cell>Parse</cell>
+        <cell>One syntax tree per source, with parsers generated from JavaScript and TypeScript grammars</cell>
+        <cell>Once per compile</cell>
+      </row>
+      <row>
+        <cell>Scan and resolve</cell>
+        <cell>Side tables: functions, imports, scopes, captured variables and the call graph</cell>
+        <cell>Once per compile</cell>
+      </row>
+      <row>
+        <cell>Lower</cell>
+        <cell>A typed, optimized IR per function, then register bytecode and/or WebAssembly</cell>
+        <cell>Once per function</cell>
+      </row>
+      <row>
+        <cell>Link</cell>
+        <cell>The image, with direct calls linked and drivers added</cell>
+        <cell>Once per compile</cell>
+      </row>
+      <row>
+        <cell>Prepare</cell>
+        <cell>A validated, ready-to-run image loaded directly into the register VM</cell>
+        <cell>Once per image</cell>
+      </row>
+      <row>
+        <cell>Run</cell>
+        <cell>Calls, in a realm per session</cell>
+        <cell>Every call</cell>
+      </row>
     </table>
     <claims>
       <claim>
@@ -34,22 +61,54 @@
       </claim>
     </claims>
   </section>
-
   <section id="image">
     <heading>Two backends, one inspectable image</heading>
     <problem>A compiled program in a private format can only be read with the engine that made it. Debugging a failed call then means trusting that engine's own tools.</problem>
     <passage>An image carries compact register bytecode in <code>tinyscript.bc</code> for tinyscript's built-in VM alongside standard WebAssembly sections for external hosts and inspection tools. Extra compiler metadata travels in <code>tinyscript.*</code> custom sections.</passage>
     <passage>One section says how each export takes and returns values. Another maps every call and throw to its source line and column, so an error names where it happened. A debug build adds the source text itself.</passage>
     <table>
-      <head><cell>Section</cell><cell>What it carries</cell></head>
-      <row><cell><code>tinyscript.bc</code></cell><cell>Direct 8-byte register bytecode for the built-in C11 VM</cell></row><row><cell><code>tinyscript.abi</code></cell><cell>How each exported function takes and returns values</cell></row>
-      <row><cell><code>tinyscript.positions</code></cell><cell>The source line and column of every call and throw</cell></row>
-      <row><cell><code>tinyscript.session-variables</code></cell><cell>The session variables the program reads</cell></row>
-      <row><cell><code>tinyscript.layouts</code></cell><cell>The field layouts the compiler predicted</cell></row>
-      <row><cell><code>tinyscript.sources</code></cell><cell>The source text, in debug builds</cell></row>
+      <head>
+        <cell>Section</cell>
+        <cell>What it carries</cell>
+      </head>
+      <row>
+        <cell>
+          <code>tinyscript.bc</code>
+        </cell>
+        <cell>Direct 8-byte register bytecode for the built-in C11 VM</cell>
+      </row>
+      <row>
+        <cell>
+          <code>tinyscript.abi</code>
+        </cell>
+        <cell>How each exported function takes and returns values</cell>
+      </row>
+      <row>
+        <cell>
+          <code>tinyscript.positions</code>
+        </cell>
+        <cell>The source line and column of every call and throw</cell>
+      </row>
+      <row>
+        <cell>
+          <code>tinyscript.session-variables</code>
+        </cell>
+        <cell>The session variables the program reads</cell>
+      </row>
+      <row>
+        <cell>
+          <code>tinyscript.layouts</code>
+        </cell>
+        <cell>The field layouts the compiler predicted</cell>
+      </row>
+      <row>
+        <cell>
+          <code>tinyscript.sources</code>
+        </cell>
+        <cell>The source text, in debug builds</cell>
+      </row>
     </table>
   </section>
-
   <section id="representations">
     <heading>Values keep their native representation</heading>
     <problem>An engine that boxes every number pays for a tag check on each addition, in every iteration of a checksum loop.</problem>
@@ -63,7 +122,6 @@
       </claim>
     </claims>
   </section>
-
   <section id="shapes">
     <heading>Shapes are predictions the run time checks</heading>
     <problem>An event handler reads the same fields of every event it gets. Looking each field up by name on every read costs a search the program's types could have answered.</problem>
@@ -77,11 +135,37 @@
       </claim>
     </claims>
   </section>
-
-  <section id="prepare"><heading>Direct register bytecode runs with zero JIT</heading><problem>Stack-machine bytecode moves values on and off an operand stack for every addition. A runtime JIT is complex and banned on iOS, yet naive interpretation cannot beat QuickJS.</problem><passage>Backend A emits 8-byte register instructions directly from optimized IR, with fused JS ops for shapes, properties, arithmetic and calls. Preparation validates and loads those tables once in one linear pass, with 100% of functions (11,780 of 11,780 across tests and benchmarks) executing directly as <code>bc_direct</code>.</passage><passage>Hot callback built-ins run as resumable C state machines on the interpreter's explicit frame stack, never pinning a native C frame below guest code. Every session shares the prepared image, and zero JIT means it runs everywhere including iOS.</passage><claims><claim><statement>Register blocks halved the numeric loop</statement><p>Before register blocks, the numeric loop retired 150,900,935 instructions; after them, 72,903,466.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/741d0cc373ba62a3deaeea67a5320deb63c8aa35/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code>, What changed</source></claim></claims></section>
-
-  <section id="wasm-host"><heading>Standalone WebAssembly modules for external hosts</heading><problem>Running an interpreter inside WebAssembly pays twice: once for the host JIT and once for guest dispatch. Yet compiling dynamic JavaScript to WebAssembly still needs a heap, shapes, closures and suspension.</problem><passage>Backend B emits <code>--target wasm</code> modules that link against <code>tinyscript-runtime.wasm</code>, the freestanding C11 runtime compiled to <code>wasm32</code>. The host engine JIT-compiles your program's code while the runtime owns linear memory, the heap and intrinsics.</passage><s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Run <s:code>tinyscript build --target wasm app.ts</s:code> and <s:code>src/wasm-merge.c</s:code> merges both into one standalone <s:code>app.wasm</s:code> with zero external linker tools. Runtime imports become direct internal calls that V8 and Wasmtime inline, unreachable runtime functions drop out, and an embedded <s:code>tinyscript.module</s:code> section lets <s:code>tinyscript app.wasm</s:code> run the same file directly.</s:passage><passage>Hot intrinsics expose direct C fast paths without re-entering the interpreter loop, while suspending generators and async functions run on the bundled register loop via <code>run_interpreted/N</code>. Between export calls, the runtime collects garbage with the module's globals as roots.</passage><claims><claim><statement>Freestanding C11 merger with zero external tools</statement><p><code>ta_tinyscript_merge</code> combines user code and <code>tinyscript-runtime.wasm</code> (or <code>tinyscript-runtime-core.wasm</code>) into one standalone module matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes on Node.js.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/741d0cc373ba62a3deaeea67a5320deb63c8aa35/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source></claim></claims><actions><action to="home" section="wasm-aot">See WebAssembly benchmarks</action><action to="docs-anatomy">Look inside an image</action></actions></section>
-
+  <section id="prepare">
+    <heading>Direct register bytecode runs with zero JIT</heading>
+    <problem>Stack-machine bytecode moves values on and off an operand stack for every addition. A runtime JIT is complex and banned on iOS, yet naive interpretation cannot beat QuickJS.</problem>
+    <passage>Backend A emits 8-byte register instructions directly from optimized IR, with fused JS ops for shapes, properties, arithmetic and calls. Preparation validates and loads those tables once in one linear pass, with 100% of functions (11,780 of 11,780 across tests and benchmarks) executing directly as <code>bc_direct</code>.</passage>
+    <passage>Hot callback built-ins run as resumable C state machines on the interpreter's explicit frame stack, never pinning a native C frame below guest code. Every session shares the prepared image, and zero JIT means it runs everywhere including iOS.</passage>
+    <claims>
+      <claim>
+        <statement>Register blocks halved the numeric loop</statement>
+        <p>Before register blocks, the numeric loop retired 150,900,935 instructions; after them, 72,903,466.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/741d0cc373ba62a3deaeea67a5320deb63c8aa35/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code>, What changed</source>
+      </claim>
+    </claims>
+  </section>
+  <section id="wasm-host">
+    <heading>Standalone WebAssembly modules for external hosts</heading>
+    <problem>Running an interpreter inside WebAssembly pays twice: once for the host JIT and once for guest dispatch. Yet compiling dynamic JavaScript to WebAssembly still needs a heap, shapes, closures and suspension.</problem>
+    <passage>Backend B emits <code>--target wasm</code> modules that link against <code>tinyscript-runtime.wasm</code>, the freestanding C11 runtime compiled to <code>wasm32</code>. The host engine JIT-compiles your program's code while the runtime owns linear memory, the heap and intrinsics.</passage>
+    <passage>Run <code>tinyscript build --target wasm app.ts</code> and <code>src/wasm-merge.c</code> merges both into one standalone <code>app.wasm</code> with zero external linker tools. Runtime imports become direct internal calls that V8 and Wasmtime inline, unreachable runtime functions drop out, and an embedded <code>tinyscript.module</code> section lets <code>tinyscript app.wasm</code> run the same file directly.</passage>
+    <passage>Hot intrinsics expose direct C fast paths without re-entering the interpreter loop, while suspending generators and async functions run on the bundled register loop via <code>run_interpreted/N</code>. Between export calls, the runtime collects garbage with the module's globals as roots.</passage>
+    <claims>
+      <claim>
+        <statement>Freestanding C11 merger with zero external tools</statement>
+        <p><code>ta_tinyscript_merge</code> combines user code and <code>tinyscript-runtime.wasm</code> (or <code>tinyscript-runtime-core.wasm</code>) into one standalone module matching native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes on Node.js.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/741d0cc373ba62a3deaeea67a5320deb63c8aa35/tinyscript/docs/wasm-host.md">tinyscript, <code>--target wasm</code> benchmark notes</source>
+      </claim>
+    </claims>
+    <actions>
+      <action to="home" section="wasm-aot">See WebAssembly benchmarks</action>
+      <action to="docs-anatomy">Look inside an image</action>
+    </actions>
+  </section>
   <section id="realms">
     <heading>One prepared image runs in many realms</heading>
     <problem>A host with thousands of sessions cannot compile and prepare a program for each one. Sharing one copy is only safe if no session can see another's objects.</problem>
@@ -95,9 +179,50 @@
       </claim>
     </claims>
   </section>
-
-  <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="buffers"><s:heading>Buffers have explicit owners and lifetimes</s:heading><s:problem>Calling an engine "zero-allocator" means little until you know which buffers you allocate, who holds them and when you can free or reuse them.</s:problem><s:passage>tinyscript splits memory into four runtime nouns by lifetime: <s:code>Program</s:code>, <s:code>Engine</s:code>, <s:code>Session</s:code> and <s:code>Step</s:code>. You own every backing buffer, and a short buffer returns <s:code>TA_TINYSCRIPT_LIMIT</s:code> without corrupting state.</s:passage><s:passage>The compiler takes a reusable parser workspace plus transient compile scratch, writing an independent image buffer. <s:code>ta_tinyscript_program_open</s:code> retains its workspace (decoded code and ~37 KiB of shared read-only intrinsics) and borrows the image bytes while sessions remain open.</s:passage><s:passage>One <s:code>Engine</s:code> per host thread retains ~90 KiB for call frames, the value stack and run-loop caches, plus shared <s:code>host_packet</s:code> and <s:code>host_scratch</s:code> CBOR buffers. Each <s:code>Session</s:code> takes a fixed exclusive workspace or the engine's allocator up to a ceiling.</s:passage><s:passage>While a step pauses on <s:code>EFFECT</s:code> or <s:code>NOTIFY</s:code>, <s:code>step.message</s:code> borrows the engine's <s:code>host_packet</s:code> until the next call into that engine, <s:code>ta_tinyscript_collect</s:code> included. Neither host buffer may overlap any workspace.</s:passage><s:table><s:head><s:cell>Buffer</s:cell><s:cell>Scope</s:cell><s:cell>Typical size and lifetime</s:cell></s:head><s:row><s:cell>Compiler &amp; scratch</s:cell><s:cell>Per compile</s:cell><s:cell>Reusable parser workspace; scratch freed on return</s:cell></s:row><s:row><s:cell>Program workspace</s:cell><s:cell>Shared read-only</s:cell><s:cell>~37 KiB kept intrinsics + code; outlives sessions</s:cell></s:row><s:row><s:cell>Engine workspace</s:cell><s:cell>Per host thread</s:cell><s:cell>~90 KiB frames &amp; caches; outlives its sessions</s:cell></s:row><s:row><s:cell>Host packet &amp; scratch</s:cell><s:cell>Per engine</s:cell><s:cell>Disjoint CBOR buffers passed to <s:code>ta_tinyscript_engine_open</s:code></s:cell></s:row><s:row><s:cell>Session workspace</s:cell><s:cell>Per session</s:cell><s:cell>Fixed exclusive buffer, or engine allocator up to ceiling</s:cell></s:row></s:table><s:actions><s:action to="docs-protocol" section="buffers">Read full buffer contract</s:action><s:action to="docs-embedding">Read embedding guide</s:action></s:actions></s:section>
-
+  <section id="buffers">
+    <heading>Buffers have explicit owners and lifetimes</heading>
+    <problem>Calling an engine "zero-allocator" means little until you know which buffers you allocate, who holds them and when you can free or reuse them.</problem>
+    <passage>tinyscript splits memory into four runtime nouns by lifetime: <code>Program</code>, <code>Engine</code>, <code>Session</code> and <code>Step</code>. You own every backing buffer, and a short buffer returns <code>TA_TINYSCRIPT_LIMIT</code> without corrupting state.</passage>
+    <passage>The compiler takes a reusable parser workspace plus transient compile scratch, writing an independent image buffer. <code>ta_tinyscript_program_open</code> retains its workspace (decoded code and ~37 KiB of shared read-only intrinsics) and borrows the image bytes while sessions remain open.</passage>
+    <passage>One <code>Engine</code> per host thread retains ~90 KiB for call frames, the value stack and run-loop caches, plus shared <code>host_packet</code> and <code>host_scratch</code> CBOR buffers. Each <code>Session</code> takes a fixed exclusive workspace or the engine's allocator up to a ceiling.</passage>
+    <passage>While a step pauses on <code>EFFECT</code> or <code>NOTIFY</code>, <code>step.message</code> borrows the engine's <code>host_packet</code> until the next call into that engine, <code>ta_tinyscript_collect</code> included. Neither host buffer may overlap any workspace.</passage>
+    <table>
+      <head>
+        <cell>Buffer</cell>
+        <cell>Scope</cell>
+        <cell>Typical size and lifetime</cell>
+      </head>
+      <row>
+        <cell>Compiler &amp; scratch</cell>
+        <cell>Per compile</cell>
+        <cell>Reusable parser workspace; scratch freed on return</cell>
+      </row>
+      <row>
+        <cell>Program workspace</cell>
+        <cell>Shared read-only</cell>
+        <cell>~37 KiB kept intrinsics + code; outlives sessions</cell>
+      </row>
+      <row>
+        <cell>Engine workspace</cell>
+        <cell>Per host thread</cell>
+        <cell>~90 KiB frames &amp; caches; outlives its sessions</cell>
+      </row>
+      <row>
+        <cell>Host packet &amp; scratch</cell>
+        <cell>Per engine</cell>
+        <cell>Disjoint CBOR buffers passed to <code>ta_tinyscript_engine_open</code></cell>
+      </row>
+      <row>
+        <cell>Session workspace</cell>
+        <cell>Per session</cell>
+        <cell>Fixed exclusive buffer, or engine allocator up to ceiling</cell>
+      </row>
+    </table>
+    <actions>
+      <action to="docs-protocol" section="buffers">Read full buffer contract</action>
+      <action to="docs-embedding">Read embedding guide</action>
+    </actions>
+  </section>
   <section id="why">
     <heading>One tree and one IR, not a pipeline</heading>
     <problem>The compiler also runs while programs run, for <code>new Function</code>, so every pass it makes is time and memory a running program pays.</problem>

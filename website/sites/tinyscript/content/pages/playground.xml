@@ -1,8 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
   <description>Tap Order book, Ant raytracer, or Invoice index to compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in your browser.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
-
   <hero>
     <headline>Measure the workloads yourself</headline>
     <lede>Tap one of three workloads — Order book, Ant raytracer, or Invoice index — and compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in this page.</lede>
@@ -11,7 +11,6 @@
       <action to="playground" section="native">See tinyscript's times</action>
     </actions>
   </hero>
-
   <section id="run">
     <heading>Run a workload in your browser</heading>
     <p>Pick a workload and run all five engines in your browser, or switch to Code or WebAssembly to edit the source and inspect the compiled --target wasm module. On Ant raytracer, all five engines paint the 64×64 image pixel by pixel scaled to their measured speed.</p>
@@ -19,16 +18,20 @@
       <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an action and tab bar (Results, Code, WebAssembly), a live five-engine scoreboard, a five-column pixel-by-pixel raytracer race, a TypeScript/JavaScript editor, and an ahead-of-time --target wasm binary inspector.</description>
     </playground>
   </section>
-
   <section id="native" answers="embedder.instructions">
-    <heading>Native times, from the benchmark report</heading>
-    <p>The playground above runs tinyscript in WebAssembly inside your browser. For native C numbers on one machine, the benchmark report runs every workload on tinyscript, QuickJS-ng and quickjs-wasi.</p>
-    <comparison src="../../data/speed.xml">
-      <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/36f847c6e7c01e98f14051ba580af2b9442973d5/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
+    <heading>Real npm libraries, measured natively</heading>
+    <p>The playground above runs tinyscript in WebAssembly inside your browser. For native C and WebAssembly numbers on one machine, the chart below measures unmodified npm packages on tinyscript against quickjs-wasi and djs.</p>
+    <comparison src="../../data/real-libraries.xml">
+      <caption>Median warm call across unmodified npm packages on Linux x64 (4-core Xeon), from <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript's benchmark suite</link>.</caption>
     </comparison>
-    <claims><claim><statement>Fastest engine sets the 1s baseline</statement><p>On the Ant raytracer, the fastest engine paints all 4,096 pixels in one second while every other engine renders at its measured relative speed.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/f9d1135d12759b78b07f6a17447cfa3d3d02ec4f/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source></claim></claims>
+    <claims>
+      <claim>
+        <statement>Fastest engine sets the 1s baseline</statement>
+        <p>On the Ant raytracer, the fastest engine paints all 4,096 pixels in one second while every other engine renders at its measured relative speed.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript benchmark suite</source>
+      </claim>
+    </claims>
   </section>
-
   <section id="profiles">
     <heading>How a host runs code</heading>
     <p>One order-book program runs three ways: loaded once, run 50 times, and across 100 sessions fed 10,000 events. It parses events with RegExp, generates sequences with generators and async generators, audits state through Proxy and Reflect, and compiles rules via new Function.</p>

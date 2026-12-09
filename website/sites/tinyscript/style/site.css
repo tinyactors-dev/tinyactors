@@ -83,7 +83,12 @@
   }
 }
 
-/* On the homepage, the sticky header carries Search + Menu; omit the floating ant button. */
+/* On desktop, the sticky header carries Search + Menu + links; keep the floating ant button on mobile only. */
+@media (min-width: 901px) {
+  .float-nav {
+    display: none;
+  }
+}
 body:has(.zine-guarantees) .float-nav {
   display: none;
 }
@@ -931,12 +936,11 @@ main:has(.hero__author) .progress {
 #conformance .table td:first-child,
 #evolution .table td:first-child { white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-13); }
 
-/* Compact page header on /playground/ so the interactive workspace sits
-   immediately above the fold without pushing controls or results off-screen. */
-main:has(ta-playground) .hero:not(.hero--split) { padding-block: var(--space-3) var(--space-2); }
-main:has(ta-playground) .hero:not(.hero--split) .hero__body { padding: var(--space-3) var(--space-5); gap: var(--space-1); }
-main:has(ta-playground) .hero:not(.hero--split) .hero__headline { font-size: clamp(1.45rem, 2.2vw, 1.85rem); line-height: 1.15; }
-main:has(ta-playground) .hero:not(.hero--split) .hero__lede { font-size: var(--fs-14); max-width: 78ch; line-height: 1.4; }
+/* Compact page header on /playground/ with generous breathing room inside corner crop marks. */
+main:has(ta-playground) .hero:not(.hero--split) { padding-block: var(--space-4) var(--space-3); }
+main:has(ta-playground) .hero:not(.hero--split) .ta-sheet__body.hero__body { padding: var(--space-8) var(--space-10); gap: var(--space-2); }
+main:has(ta-playground) .hero:not(.hero--split) .hero__headline { font-size: clamp(1.5rem, 2.3vw, 1.95rem); line-height: 1.15; }
+main:has(ta-playground) .hero:not(.hero--split) .hero__lede { font-size: var(--fs-14); max-width: 78ch; line-height: 1.45; }
 main:has(ta-playground) .hero:not(.hero--split) .actions { display: none; }
 main:has(ta-playground) #run { padding-top: var(--space-2); }
 main:has(ta-playground) #run .section__head,
@@ -2309,6 +2313,281 @@ main:has(ta-playground) #run .section__body > .prose {
 @media (max-width: 480px) {
   .chess-metrics { grid-template-columns: minmax(0, 1fr); }
   .chess-piece { font-size: 1.45rem; }
+}
+
+.table td {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.table td:first-child {
+  white-space: nowrap;
+}
+.docs-main pre,
+.docs-body pre,
+.section__body pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* ==========================================================================
+   /compare/ Index: Large Clickable Competitor Icon Cards
+   Highlights the most salient reason to choose each competitor instead.
+   ========================================================================== */
+.compare-index {
+  padding-block: clamp(2rem, 4vw, 3.25rem) clamp(3rem, 5vw, 4.5rem);
+}
+.compare-index__head {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: clamp(1.75rem, 3vw, 2.5rem);
+  max-width: 68ch;
+}
+.compare-index__title {
+  font: var(--fw-regular) clamp(2.1rem, 4vw, 3rem)/1.08 var(--font-display);
+  letter-spacing: -0.025em;
+  margin: 0;
+  color: var(--fg-1);
+}
+.compare-index__lede p {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--fg-2);
+  line-height: 1.55;
+}
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.15rem;
+}
+.compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.35rem 1.45rem 1.2rem;
+  background: var(--surface-1);
+  border: 1.5px solid var(--border-1);
+  border-radius: var(--radius-3, 10px);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+.compare-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent, #194d3d);
+  box-shadow: 0 12px 26px -14px rgba(18, 13, 9, 0.24);
+}
+.compare-card:focus-visible {
+  outline: 2px solid var(--accent, #194d3d);
+  outline-offset: 2px;
+}
+.compare-card__top {
+  display: flex;
+  align-items: center;
+  gap: 0.95rem;
+}
+.compare-card__icon {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 10px;
+  border: 1px solid var(--border-1);
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(18, 13, 9, 0.06);
+}
+.compare-card__icon img {
+  max-width: 100%;
+  max-height: 100%;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  display: block;
+}
+.compare-card__meta {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.compare-card__kicker {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-fg, #194d3d);
+}
+.compare-card__name {
+  margin: 0;
+  font: 700 1.3rem/1.15 var(--font-display);
+  letter-spacing: -0.015em;
+  color: var(--fg-1);
+}
+.compare-card__reason {
+  margin: 0;
+  font: var(--type-body-sm);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+  flex: 1 1 auto;
+}
+.compare-card__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-1);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent-fg, #194d3d);
+}
+.compare-card__arrow {
+  transition: transform 150ms ease;
+}
+.compare-card:hover .compare-card__arrow {
+  transform: translateX(4px);
+}
+@media (max-width: 760px) {
+  .compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   Reusable Layout Primitive: .prose-split
+   Pairs narrow prose beneath wide tables with an inline visual / animated
+   diagram so docs pages never leave empty right-hand holes.
+   ========================================================================== */
+.prose-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
+  gap: var(--space-6, 1.5rem);
+  align-items: start;
+}
+.prose-split__copy {
+  display: grid;
+  gap: var(--space-4, 1rem);
+  min-width: 0;
+}
+.prose-split__copy > p,
+.prose-split__copy > .prose,
+.prose-split__copy > .items {
+  margin: 0;
+  max-width: none;
+}
+.prose-split__visual {
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--header-row, 60px) + 1rem);
+}
+.doc-diagram {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-3, 10px);
+  padding: 0.95rem 1rem 0.85rem;
+  box-shadow: 0 8px 22px -16px rgba(18, 13, 9, 0.2);
+}
+.doc-diagram__title {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--fg-3);
+  margin-bottom: 0.65rem;
+}
+.doc-diagram__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.doc-diagram__svg .dd-box {
+  fill: var(--surface-2, #f1eadc);
+  stroke: var(--border-2, #d4cab7);
+  stroke-width: 1.25;
+}
+.doc-diagram__svg .dd-box--ink {
+  fill: #18130e;
+  stroke: #18130e;
+}
+.doc-diagram__svg .dd-box--pine {
+  fill: #194d3d;
+  stroke: #194d3d;
+}
+.doc-diagram__svg .dd-pill {
+  fill: var(--surface-2, #f1eadc);
+  stroke: var(--border-2, #d4cab7);
+  stroke-width: 1;
+}
+.doc-diagram__svg .dd-pill--gold {
+  fill: #f0db4f;
+  stroke: #d4bd2a;
+}
+.doc-diagram__svg .dd-pill--pine {
+  fill: #257d5c;
+  stroke: #194d3d;
+}
+.doc-diagram__svg .dd-lbl {
+  font: 700 10.5px ui-monospace, monospace;
+  fill: var(--fg-1, #18130e);
+  letter-spacing: 0.04em;
+}
+.doc-diagram__svg .dd-lbl--inv { fill: #faf6ee; }
+.doc-diagram__svg .dd-lbl--gold { fill: #f0db4f; }
+.doc-diagram__svg .dd-sub {
+  font: 500 9.5px var(--font-sans, system-ui, sans-serif);
+  fill: var(--fg-2, #574e44);
+}
+.doc-diagram__svg .dd-sub--inv { fill: #e0d6c4; }
+.doc-diagram__svg .dd-strike {
+  font: 600 9.5px ui-monospace, monospace;
+  fill: #c78d86;
+  text-decoration: line-through;
+}
+.doc-diagram__svg .dd-mono {
+  font: 700 9.5px ui-monospace, monospace;
+  fill: var(--fg-1, #18130e);
+}
+.doc-diagram__svg .dd-cap {
+  font: 500 9.5px var(--font-sans, system-ui, sans-serif);
+  fill: var(--fg-3, #6d6357);
+}
+.doc-diagram__svg .dd-pill-t {
+  font: 700 9px ui-monospace, monospace;
+  fill: #18130e;
+}
+.doc-diagram__svg .dd-pill-t--inv { fill: #faf6ee; }
+.doc-diagram__svg .dd-arrow {
+  fill: none;
+  stroke: #194d3d;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  animation: dd-dash 1.35s linear infinite;
+}
+.doc-diagram__svg .dd-arrow--ret {
+  stroke: #b57b14;
+  animation-direction: reverse;
+}
+.doc-diagram__svg .dd-head { fill: #194d3d; }
+.doc-diagram__svg .dd-head--pine { fill: #b57b14; }
+@keyframes dd-dash {
+  to { stroke-dashoffset: -18; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-diagram__svg .dd-arrow { animation: none; stroke-dasharray: none; }
+  .compare-card, .compare-card__arrow { transition: none; }
+}
+@media (max-width: 1120px) {
+  .prose-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prose-split__visual {
+    position: static;
+    max-width: 420px;
+  }
 }
 
 /* ==========================================================================
