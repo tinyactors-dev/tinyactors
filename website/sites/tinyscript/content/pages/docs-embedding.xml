@@ -81,6 +81,29 @@
       </claim>
     </claims>
   </section>
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="async">
+    <heading>Async exports, WAITING and promise jobs</heading>
+    <problem>An async export returns a pending Promise instead of blocking, so you need to know when to expect DONE versus WAITING in an event loop.</problem>
+    <passage>Calling an <code>async</code> export without top-level <code>await</code> returns <code>DONE</code>, not <code>WAITING</code>. Along the way, each <code>requestAsync</code> or <code>setTimeout</code> pauses with <code>NOTIFY</code> and a frame <code>[1, id, method, args]</code> so your event loop can start the I/O or timer and immediately call <code>ta_tinyscript_run</code> again.</passage>
+    <passage>When an async operation finishes later in your <code>epoll</code> or <code>libuv</code> loop, pass <code>[2, id, value]</code> or <code>[3, id, error]</code> to <code>ta_tinyscript_reply</code> while the session is in <code>DONE</code>. That settles the Promise and queues its continuations; call <code>ta_tinyscript_run_jobs</code> and drive <code>ta_tinyscript_run</code> to <code>DONE</code>.</passage>
+    <passage><code>WAITING</code> appears only when top-level <code>await</code> during module start blocks on an unanswered async request. Deliver the reply with <code>ta_tinyscript_reply</code> and call <code>ta_tinyscript_run</code> again to resume module start.</passage>
+    <code language="c">/* When epoll, libuv or a timer finishes async request id: */
+if (ta_tinyscript_reply(session, reply) == TA_TINYSCRIPT_OK) {
+    if (ta_tinyscript_run_jobs(session) == TA_TINYSCRIPT_OK) {
+        for (;;) {
+            st = ta_tinyscript_run(session, fuel, &amp;step);
+            if (st == TA_TINYSCRIPT_YIELD) continue;
+            if (st == TA_TINYSCRIPT_NOTIFY ||
+                st == TA_TINYSCRIPT_EFFECT) {
+                /* handle follow-up frames */
+                continue;
+            }
+            break;
+        }
+    }
+    /* Inspect a returned Promise with read_settled */
+}</code>
+  </section>
   <section id="messages">
     <heading>Host protocol messages</heading>
     <problem>A guest script needs data from your application without getting ambient filesystem, network or clock access.</problem>
@@ -109,6 +132,51 @@
       </message>
       <caption>Host protocol v2 frame kinds (see <link to="docs-protocol">the full host protocol reference</link>).</caption>
     </exchange>
+  </section>
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="builtins">
+    <heading>Standard built-ins emit protocol frames too</heading>
+    <problem>A script that never imports tinyscript:host can still call Date.now, Math.random, console.log or setTimeout.</problem>
+    <passage>Every built-in that reads the clock, randomness, timers, console output or non-<code>en</code> locale tables uses the exact same Host Protocol v2 lane. Your host decides which capabilities to grant, mock or refuse.</passage>
+    <table>
+      <head>
+        <cell>JavaScript built-in</cell>
+        <cell>Method and stop</cell>
+        <cell>Host policy</cell>
+      </head>
+      <row>
+        <cell><code>Date.now()</code>, <code>new Date()</code></cell>
+        <cell><code>clock.now</code> (<code>EFFECT</code>)</cell>
+        <cell>Must answer <code>[2, id, epochMs]</code> (rejects thrown replies; ignoring leaves the session parked)</cell>
+      </row>
+      <row>
+        <cell>
+          <code>Math.random()</code>
+        </cell>
+        <cell><code>random.next</code> (<code>EFFECT</code>)</cell>
+        <cell>Must answer <code>[2, id, floatIn0To1]</code> (rejects thrown replies; supply a deterministic PRNG for replay)</cell>
+      </row>
+      <row>
+        <cell><code>console.log</code> / <code>warn</code> / <code>error</code></cell>
+        <cell><code>console.write</code> (<code>NOTIFY</code>)</cell>
+        <cell>One-way notification; safe to log or ignore (never call <code>ta_tinyscript_reply</code>)</cell>
+      </row>
+      <row>
+        <cell><code>setTimeout</code> / <code>clearTimeout</code></cell>
+        <cell><code>timer.set</code>, <code>timer.cancel</code> (<code>NOTIFY</code>)</cell>
+        <cell>Schedule a timer for <code>timer.set</code> and reply <code>[2, id, null]</code> when it fires; <code>timer.cancel</code> is one-way</cell>
+      </row>
+      <row>
+        <cell><code>Intl.*</code>, <code>Temporal.*</code></cell>
+        <cell><code>intl.localeData</code>, <code>intl.timeZone</code>, <code>intl.calendarData</code> (<code>EFFECT</code>)</cell>
+        <cell>Default <code>en</code> and UTC need nothing; reply with CLDR packs, <code>null</code> for default zone, or a thrown reply <code>[3, id, err]</code></cell>
+      </row>
+      <row>
+        <cell>Custom <code>tinyscript:host</code></cell>
+        <cell><code>request</code> (<code>EFFECT</code>), <code>requestAsync</code> (<code>NOTIFY</code>)</cell>
+        <cell>Answer with <code>[2, id, value]</code> or reject unknown methods with <code>[3, id, {"name": "Error", "message": "..."}]</code></cell>
+      </row>
+    </table>
+    <passage>For every built-in method's exact argument and reply schema, see <link to="docs-protocol" section="methods">service methods in the host protocol reference</link>.</passage>
   </section>
   <section xmlns:s="https://www.tinyactors.dev/ns/site" id="example">
     <heading>Minimal C11 embedding example</heading>
