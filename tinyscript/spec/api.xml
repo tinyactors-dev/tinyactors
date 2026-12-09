@@ -1,16 +1,15 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<api xmlns="https://www.tinyactors.dev/ns/tinyscript/api" protocol="host-protocol-v2.xml">
+<?xml version="1.0" encoding="UTF-8"?><api xmlns="https://www.tinyactors.dev/ns/tinyscript/api" protocol="host-protocol-v2.xml">
   <summary>The C embedding API of include/tinyscript.h and datamodel/datamodel.h: who holds what, the types, and every operation with its parameters, lifetimes and tier. spec/api-lint.xq checks it against the headers as clang reads them; spec/api-generate.xq writes the binding tables and the scenarios from it.</summary>
   <headers>
     <header path="include/tinyscript.h" prefix="ta_tinyscript_"/>
     <header path="datamodel/datamodel.h" prefix="ta_tinyscript_datamodel_"/>
   </headers>
   <objects>
-    <object name="compiler" type="ta_tinyscript_compiler" threading="single-caller" opens="ta_tinyscript_compiler_init">A compiler in its caller's workspace, reused from compile to compile through the compile request; separate from the engine, so a host that runs only precompiled images holds none.</object>
-    <object name="compilation" type="ta_tinyscript_compilation" threading="single-caller" opens="ta_tinyscript_compile_begin" closes="ta_tinyscript_compile_close">A compile that asks for its files through host protocol v2 source.read requests, in rounds.</object>
-    <object name="program" type="ta_tinyscript_program" threading="shared" opens="ta_tinyscript_program_open" closes="ta_tinyscript_program_close" outlived-by="session">A compiled image, opened: immutable, shared by every session that runs the program, on any engine.</object>
-    <object name="engine" type="ta_tinyscript_engine" threading="serialized" opens="ta_tinyscript_engine_open" closes="ta_tinyscript_engine_close" outlived-by="session">The run stacks, the compile cache and the host packet and scratch the sessions on it share; one host thread, one call at a time across all of them.</object>
-    <object name="session" type="ta_tinyscript_session" threading="serialized" opens="ta_tinyscript_session_open" closes="ta_tinyscript_session_close">A program's globals and heap on one engine, running one call at a time.</object>
+    <object name="compiler" type="ta_tinyscript_compiler" threading="single-caller" opens="ta_tinyscript_compiler_init" phase="build-time">A compiler in its caller's workspace, reused from compile to compile through the compile request; separate from the engine, so a host that runs only precompiled images holds none.</object>
+    <object name="compilation" type="ta_tinyscript_compilation" threading="single-caller" opens="ta_tinyscript_compile_begin" closes="ta_tinyscript_compile_close" phase="build-time">A compile that asks for its files through host protocol v2 source.read requests, in rounds.</object>
+    <object name="program" type="ta_tinyscript_program" threading="shared" opens="ta_tinyscript_program_open" closes="ta_tinyscript_program_close" outlived-by="session" phase="runtime">A compiled image, opened: immutable, shared by every session that runs the program, on any engine.</object>
+    <object name="engine" type="ta_tinyscript_engine" threading="serialized" opens="ta_tinyscript_engine_open" closes="ta_tinyscript_engine_close" outlived-by="session" phase="runtime">The run stacks, the compile cache and the host packet and scratch the sessions on it share; one host thread, one call at a time across all of them.</object>
+    <object name="session" type="ta_tinyscript_session" threading="serialized" opens="ta_tinyscript_session_open" closes="ta_tinyscript_session_close" phase="runtime">A program's globals and heap on one engine, running one call at a time.</object>
   </objects>
   <types>
     <record name="ta_tinyscript_allocator" kind="struct">
@@ -329,334 +328,198 @@
     </record>
   </types>
   <operations>
-    <operation name="ta_tinyscript_bind_global" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Between calls, bind the name in a string slot to the value in another slot. A host-owned global is non-enumerable and guest assignment throws a TypeError. Later host updates preserve object identity, and cannot replace an existing guest-owned global.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="name_slot" type="uint32_t"/>
-      <param name="value_slot" type="uint32_t"/>
-    </operation>
-    <operation name="ta_tinyscript_call" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_call">
-      <summary>Start a call of an export with arguments from one source: the session's slots, values copied before the call returns, or a CBOR array of the value table's values read through the engine's scratch. An empty name runs the module start alone; a session's first call runs the module start before the export. A rejected call preserves the preceding result; a run its fuel stopped is abandoned first.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="request" type="const ta_tinyscript_call_request *"/>
-    </operation>
-    <operation name="ta_tinyscript_cancel" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_cancel">
-      <summary>Unwind the call in flight, one its fuel stopped, one paused on an effect or a notification, a module start waiting on async replies, or a suspended generator, as an abandoned run is: no guest code runs, async requests already handed out stay in flight, and a cancelled module start leaves the start failed. OK, changing nothing, between calls.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-    </operation>
-    <operation name="ta_tinyscript_cbor_decode" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>Read a message whole into the caller's items, in the cursor's order. LIMIT gives the count it needs, so one retry with that capacity reads it; INVALID as the cursor refuses.</summary>
-      <param name="document" type="ta_tinyscript_cbor_document *"/>
-    </operation>
-    <operation name="ta_tinyscript_cbor_member" returns="uint32_t" tier="c-low-level">
+    <operation name="ta_tinyscript_bind_global" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="globals"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Bind a host-owned global variable from two retained slots between calls.</summary><param name="session" type="ta_tinyscript_session *">Idle session between calls.</param><param name="name_slot" type="uint32_t">Retained slot holding the global property name string.</param><param name="value_slot" type="uint32_t">Retained slot holding the bound value.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Read-only to guest">Host-owned globals are non-enumerable; guest assignments throw a <code>TypeError</code>.</item><item label="Identity preserved">Subsequent host updates preserve object identity and cannot overwrite an existing guest-owned global.</item></list></details></operation>
+    <operation name="ta_tinyscript_call" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_call" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Queue a call to a compiled export (or module start) ready to be stepped by <code>ta_tinyscript_run</code>.</summary><param name="session" type="ta_tinyscript_session *">Target session on a serialized engine.</param><param name="request" type="const ta_tinyscript_call_request *">Export name and arguments from slots, C values, or CBOR.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Argument sources">Accepts arguments from one source per call: the session's retained slots, C values copied before return, or a CBOR array decoded through the engine's host scratch.</item><item label="Module start">Pass an empty export name to run module start alone; a session's first call automatically runs module start before entering the export.</item></list><note>A rejected call leaves the previous result untouched. If a prior call was paused by fuel exhaustion, it is abandoned before starting the new call.</note></details></operation>
+    <operation name="ta_tinyscript_cancel" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_cancel" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Unwind an in-flight, fuel-paused, effect-parked, or suspended call without running guest code.</summary><param name="session" type="ta_tinyscript_session *">Session whose active call should be abandoned.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="No guest execution">Unwinds stacks immediately without invoking <code>finally</code> blocks or user handlers.</item><item label="Pending async requests">Async requests already emitted remain in flight on the host side.</item><item label="Module start">Cancelling during module start leaves the start marked failed.</item></list><note>Calling <code>ta_tinyscript_cancel</code> between calls is a safe no-op returning <code>TA_TINYSCRIPT_OK</code>.</note></details></operation>
+    <operation name="ta_tinyscript_cbor_decode" returns="ta_tinyscript_status" tier="c-low-level" group="cbor-read"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Decode a whole CBOR message into a caller-owned flat array of items in pre-order.</summary><param name="document" type="ta_tinyscript_cbor_document *">Input bytes and caller-owned output item array.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><status code="TA_TINYSCRIPT_LIMIT">Item array was too small; sets the exact item count needed for a single retry.</status><status code="TA_TINYSCRIPT_INVALID">Input violated Host Protocol v2 CBOR rules.</status></details></operation>
+    <operation name="ta_tinyscript_cbor_member" returns="uint32_t" tier="c-low-level" group="cbor-read">
       <summary>In a decoded map, the index of the value whose key is the given UTF-8 text; UINT32_MAX when none is or the item is no map.</summary>
       <param name="document" type="const ta_tinyscript_cbor_document *"/>
       <param name="map" type="uint32_t"/>
       <param name="key" type="ta_tinyscript_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_next" returns="uint32_t" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_next" returns="uint32_t" tier="c-low-level" group="cbor-read">
       <summary>The index past an item of a decoded document and the items inside it; UINT32_MAX past the items.</summary>
       <param name="document" type="const ta_tinyscript_cbor_document *"/>
       <param name="at" type="uint32_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_read" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>The next item in pre-order, its text and bytes views into the message: OK, DONE once the item is read whole with nothing after it, or INVALID, which sticks, for what host protocol v2 refuses: indefinite lengths, longer heads than needed, text that is not UTF-8, simple values other than false, true, null and undefined, nesting past TA_TINYSCRIPT_CBOR_DEPTH, trailing bytes.</summary>
-      <param name="reader" type="ta_tinyscript_cbor_reader *"/>
-      <param name="item" type="ta_tinyscript_cbor_item *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_cbor_read_frame" returns="ta_tinyscript_status" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_read" returns="ta_tinyscript_status" tier="c-low-level" group="cbor-read"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Advance a CBOR reader to the next item in pre-order, yielding borrowed views into the source message.</summary><param name="reader" type="ta_tinyscript_cbor_reader *">Initialized CBOR cursor.</param><param name="item" type="ta_tinyscript_cbor_item *" direction="out">Receives the next item with text/bytes views into the message.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><status code="TA_TINYSCRIPT_OK">Read one item; call again for the next.</status><status code="TA_TINYSCRIPT_DONE">Finished reading the top-level item with no trailing bytes.</status><status code="TA_TINYSCRIPT_INVALID">Sticky error on indefinite lengths, non-minimal heads, invalid UTF-8, unsupported simple values, nesting beyond <code>TA_TINYSCRIPT_CBOR_DEPTH</code>, or trailing bytes.</status></details></operation>
+    <operation name="ta_tinyscript_cbor_read_frame" returns="ta_tinyscript_status" tier="c-low-level" group="cbor-read">
       <summary>Read a host protocol v2 frame as the engine checks one: its kind, its id, its method, and its arguments array's or value's CBOR, views into the message. OK or INVALID.</summary>
       <param name="message" type="ta_tinyscript_bytes"/>
       <param name="frame" type="ta_tinyscript_cbor_frame *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_reader_init" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_reader_init" returns="void" tier="c-low-level" group="cbor-read">
       <summary>Start a cursor over one CBOR item of the caller's message, borrowed while the cursor reads it.</summary>
       <param name="reader" type="ta_tinyscript_cbor_reader *"/>
       <param name="message" type="ta_tinyscript_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_array" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_array" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Open an array of the given count of items.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="items" type="uint32_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_bytes" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_bytes" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write a byte string.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="bytes" type="ta_tinyscript_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_frame" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_frame" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write a host protocol v2 frame's head, its array, kind, id and method; the writer then takes the frame's last item, a request's arguments array, a reply's value or a thrown reply's error.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="frame" type="const ta_tinyscript_cbor_frame *"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_map" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_map" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Open a map of the given count of pairs, each key then its value.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="pairs" type="uint32_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_negative" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_negative" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write the integer -1 - n in its shortest head.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="n" type="uint64_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_number" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_number" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write a Number as the engine does: a safe integer other than -0 as an integer, any other as binary64, every NaN as the quiet NaN.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="number" type="double"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_simple" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_simple" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write false, true, null or undefined; any other simple value makes the item INVALID.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="simple" type="uint32_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_tag" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_tag" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write a tag, which takes the next item (2 and 3 a BigInt's magnitude).</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="tag" type="uint64_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_text" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_text" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write UTF-8 text; text that is not UTF-8 makes the item INVALID.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="text" type="ta_tinyscript_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_write_unsigned" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_write_unsigned" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Write a non-negative integer in its shortest head.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="value" type="uint64_t"/>
     </operation>
-    <operation name="ta_tinyscript_cbor_writer_end" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>OK when the buffer holds one whole item; LIMIT when it was short, its length the capacity to write it again into; INVALID, before LIMIT, for text that is not UTF-8, a simple value outside the enum, more or fewer items than declared, or more than TA_TINYSCRIPT_CBOR_DEPTH nested containers and tags, an empty one counted.</summary>
-      <param name="writer" type="const ta_tinyscript_cbor_writer *"/>
-    </operation>
-    <operation name="ta_tinyscript_cbor_writer_init" returns="void" tier="c-low-level">
+    <operation name="ta_tinyscript_cbor_writer_end" returns="ta_tinyscript_status" tier="c-low-level" group="cbor-write"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Finalize a CBOR writer and verify the buffer contains exactly one valid encoded item.</summary><param name="writer" type="const ta_tinyscript_cbor_writer *">CBOR writer to validate and close.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><status code="TA_TINYSCRIPT_OK">Buffer contains one complete, valid CBOR item.</status><status code="TA_TINYSCRIPT_LIMIT">Output buffer was too short; its length holds the exact required byte capacity for retry.</status><status code="TA_TINYSCRIPT_INVALID">Reported before <code>LIMIT</code> for invalid UTF-8, unsupported simple values, item count mismatch, or nesting past <code>TA_TINYSCRIPT_CBOR_DEPTH</code>.</status></details></operation>
+    <operation name="ta_tinyscript_cbor_writer_init" returns="void" tier="c-low-level" group="cbor-write">
       <summary>Start a writer of one item into the caller's buffer, from its start; the buffer's length then counts what the item takes, also past its capacity, where nothing is written.</summary>
       <param name="writer" type="ta_tinyscript_cbor_writer *"/>
       <param name="output" type="ta_tinyscript_buffer *"/>
     </operation>
-    <operation name="ta_tinyscript_check_syntax" returns="ta_tinyscript_status" tier="c-low-level" receiver="compiler">
-      <summary>Check a syntax request's source as a whole program or a single expression, its goal, with the generated JS or TS grammar, selected by source extension. Return a byte offset for syntax failure. Binding and executable support are checked by the compiler.</summary>
-      <param name="compiler" type="ta_tinyscript_compiler *"/>
-      <param name="request" type="const ta_tinyscript_syntax_request *"/>
-      <param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_collect" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_collect">
-      <summary>Collect a session's heap at a safe point: mark-compact in the engine's workspace tail, then an allocator block, then the engine's host scratch. Parked on a request, or a module start waiting on async replies, the call stays parked and its message is cleared.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="result" type="ta_tinyscript_collection *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_compile" returns="ta_tinyscript_status" tier="core">
-      <summary>Compile source modules and independently callable script sources into caller-owned WebAssembly bytes. Each script mapping names one source index and a unique UTF-8 WebAssembly export. Calling the export evaluates that script in the realm of the caller. An optional resolver provides missing source bytes by relative name and keeps them valid until the compile returns. The request’s session variables name free identifiers that every source, module or script entry, reads and writes in a realm slot before the global environment: a script’s var of one declares nothing, any other declaration of one is a compile error, and a write to a read-only one throws TypeError. A script mapping may also name a declaration entry: calling it instantiates the script’s declarations, its functions made, its lexicals uninitialized and its vars declared, and runs none of its statements, as a realm whose values come back from storage needs them. The resolver is also asked for the package.json files that # and bare specifiers read and for the sources they name below node_modules, and, for a TypeScript importer, for the names an extensionless or .js specifier is tried as. A failed compile's diagnostic names its source by the source's name as well as its index, since the index also counts sources the compiler adds itself; the name is borrowed until the workspace is reused. A request that names a compiler from ta_tinyscript_compiler_init reuses its parsers; without one the compile builds its own in the workspace.</summary>
-      <param name="request" type="const ta_tinyscript_compile_request *"/>
-      <param name="result" type="ta_tinyscript_compile_result *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_compile_begin" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>Start a compile that asks for its files through host protocol version 2 source.read requests; the request and the workspace are borrowed until ta_tinyscript_compile_close. A compiler the request names is reused, as ta_tinyscript_compile reuses it.</summary>
-      <param name="start" type="const ta_tinyscript_compile_start *"/>
-      <param name="compilation" type="ta_tinyscript_compilation **" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_compile_close" returns="void" tier="c-low-level" receiver="compilation">
+    <operation name="ta_tinyscript_check_syntax" returns="ta_tinyscript_status" tier="c-low-level" receiver="compiler" group="inspect"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Validate JS or TS syntax as a program or single expression without full compilation.</summary><param name="compiler" type="ta_tinyscript_compiler *">Initialized compiler holding the JS/TS grammars.</param><param name="request" type="const ta_tinyscript_syntax_request *">Source bytes, filename extension (selects JS vs TS), and parse goal.</param><param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out">Receives the failing byte offset on syntax error.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Checks grammar only; binding rules and executable feature support are checked during full compilation.</p></details></operation>
+    <operation name="ta_tinyscript_collect" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_collect" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Run mark-compact garbage collection on a session's heap at a safe point.</summary><param name="session" type="ta_tinyscript_session *">Session at a safe point.</param><param name="result" type="ta_tinyscript_collection *" direction="out">Receives live/reclaimed byte counts from the collection.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Compacts using the engine's workspace tail first, falling back to an allocator block or the engine's host scratch.</p><note>If called while parked on a host request or awaiting async replies during module start, the call remains parked and its message view is cleared.</note></details></operation>
+    <operation name="ta_tinyscript_compile" returns="ta_tinyscript_status" tier="core" group="compile"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Compile JS/TS modules and script entries ahead of time into a caller-owned compiled image.</summary><param name="request" type="const ta_tinyscript_compile_request *">Sources, optional compiler handle, resolver, session variables, and target options.</param><param name="result" type="ta_tinyscript_compile_result *" direction="out">Receives the output image size and any structured compile diagnostic.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Reusable compiler">Attach a handle from <code>ta_tinyscript_compiler_init</code> to reuse parsed grammar tables; omit it to build temporary parsers in the workspace.</item><item label="Script mappings">Each script mapping binds one source index to a unique UTF-8 export that evaluates the script in the caller's realm. An optional declaration entry instantiates declarations without executing statements (for state restoration).</item><item label="Session variables">Free identifiers resolved in a realm slot ahead of the global object: script <code>var</code> is a no-op, other declarations are compile errors, and writes to read-only variables throw <code>TypeError</code>.</item><item label="Module resolver">Optional callback supplying missing relative modules, <code>package.json</code> files for bare/<code>#</code> specifiers under <code>node_modules</code>, and TypeScript extension candidates. Bytes stay valid until compile returns.</item></list><note>On compile failure, <code>result.diagnostic</code> reports both source name and source index (the index includes compiler-synthesized sources). The name view is borrowed until the workspace is reused.</note></details></operation>
+    <operation name="ta_tinyscript_compile_begin" returns="ta_tinyscript_status" tier="c-low-level" group="compile"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Start an incremental compilation that requests missing files via Host Protocol v2 <code>source.read</code> frames.</summary><param name="start" type="const ta_tinyscript_compile_start *">Initial compile request, workspace, and optional reusable compiler.</param><param name="compilation" type="ta_tinyscript_compilation **" direction="out">Receives the active compilation handle.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Drive the returned handle with <code>ta_tinyscript_compile_run</code> and <code>ta_tinyscript_compile_reply</code> until <code>DONE</code>, then close it with <code>ta_tinyscript_compile_close</code>.</p><note>The request struct and workspace remain borrowed until <code>ta_tinyscript_compile_close</code>.</note></details></operation>
+    <operation name="ta_tinyscript_compile_close" returns="void" tier="c-low-level" receiver="compilation" group="compile">
       <summary>End a compile started with ta_tinyscript_compile_begin.</summary>
       <param name="compilation" type="ta_tinyscript_compilation *"/>
     </operation>
-    <operation name="ta_tinyscript_compile_reply" returns="ta_tinyscript_status" tier="c-low-level" receiver="compilation" call="ta_tinyscript_compile_reply">
+    <operation name="ta_tinyscript_compile_reply" returns="ta_tinyscript_status" tier="c-low-level" receiver="compilation" call="ta_tinyscript_compile_reply" group="compile">
       <summary>Answer a source.read request with a reply frame (the file's bytes) or a thrown reply (NotFoundError); the frame is borrowed until ta_tinyscript_compile_close.</summary>
       <param name="compilation" type="ta_tinyscript_compilation *"/>
       <param name="frame" type="ta_tinyscript_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_compile_run" returns="ta_tinyscript_status" tier="c-low-level" receiver="compilation" call="ta_tinyscript_compile_run">
+    <operation name="ta_tinyscript_compile_run" returns="ta_tinyscript_status" tier="c-low-level" receiver="compilation" call="ta_tinyscript_compile_run" group="compile">
       <summary>Go on with a compile: NOTIFY with each source.read request, WAITING while a request is unanswered, DONE with the image.</summary>
       <param name="compilation" type="ta_tinyscript_compilation *"/>
       <param name="result" type="ta_tinyscript_compile_result *" direction="out"/>
       <param name="step" type="ta_tinyscript_step *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_compiler_init" returns="ta_tinyscript_status" tier="c-low-level">
+    <operation name="ta_tinyscript_compiler_init" returns="ta_tinyscript_status" tier="c-low-level" group="compile">
       <summary>Initialize retained compiler memory. Load each generated grammar on first use and share it across compilations.</summary>
       <param name="workspace" type="ta_tinyscript_buffer"/>
       <param name="compiler" type="ta_tinyscript_compiler **" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_decode_utf8" returns="ta_tinyscript_status" tier="c-low-level">
+    <operation name="ta_tinyscript_decode_utf8" returns="ta_tinyscript_status" tier="c-low-level" group="utf8">
       <summary>Decode literal UTF-8 into caller-owned UTF-16LE bytes. Reject malformed, overlong and surrogate encodings.</summary>
       <param name="text" type="ta_tinyscript_bytes"/>
       <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_disassemble" returns="ta_tinyscript_status" tier="c-low-level" receiver="program">
+    <operation name="ta_tinyscript_disassemble" returns="ta_tinyscript_status" tier="c-low-level" receiver="program" group="inspect">
       <summary>Write a program's decoded code as text, for inspection.</summary>
       <param name="program" type="const ta_tinyscript_program *"/>
       <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_encode_utf8" returns="ta_tinyscript_status" tier="c-low-level">
+    <operation name="ta_tinyscript_encode_utf8" returns="ta_tinyscript_status" tier="c-low-level" group="utf8">
       <summary>Encode UTF-16LE into caller-owned UTF-8, replacing isolated surrogate code units with U+FFFD.</summary>
       <param name="units" type="ta_tinyscript_bytes"/>
       <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_end_job" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Clear kept objects at an explicit ECMAScript job boundary after a yielded, returned or thrown invocation. Synchronous host requests and fuel pauses remain in the current job.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-    </operation>
-    <operation name="ta_tinyscript_engine_close" returns="ta_tinyscript_status" tier="core" receiver="engine">
-      <summary>Close an engine once every session on it is closed: the code it compiled at run time, its stacks and its allocated host buffers go back to its allocator.</summary>
-      <param name="engine" type="ta_tinyscript_engine *"/>
-    </operation>
-    <operation name="ta_tinyscript_engine_open" returns="ta_tinyscript_status" tier="core">
-      <summary>Open an engine: the value stack, frames and caches every session on one host thread runs on, in caller workspace, with the host packet that tinyscript:host requests write their frames into and the host scratch that every CBOR exchange is laid out in, each the caller's or a block of the given capacity from the allocator. Refuses host buffers that overlap each other or the workspace.</summary>
-      <param name="request" type="const ta_tinyscript_engine_request *"/>
-      <param name="engine" type="ta_tinyscript_engine **" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_merge" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>Write one WebAssembly module from a module compiled for an external WebAssembly host and tinyscript-runtime.wasm: the runtime's unreachable functions left out, the module's intrinsic imports calling the runtime's functions directly, and the module's own bytes kept for the runtime to prepare.</summary>
-      <param name="request" type="const ta_tinyscript_merge_request *"/>
-      <param name="merged" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_program_close" returns="void" tier="core" receiver="program">
-      <summary>Close a program once its sessions are closed: an allocator block goes back to its allocator, a workspace is the caller's again.</summary>
-      <param name="program" type="ta_tinyscript_program *"/>
-    </operation>
-    <operation name="ta_tinyscript_program_open" returns="ta_tinyscript_status" tier="core">
-      <summary>Open a compiled image as a program: decoded, validated, and the intrinsics every session of it shares built. In the request's workspace, retained, or with no data in a block from the request's allocator sized from the image, which ta_tinyscript_program_close gives back; never a loop of guesses. A workspace too small is TA_TINYSCRIPT_LIMIT with a diagnostic. The program is immutable: sessions on any engine, on any thread, may run it at once.</summary>
-      <param name="request" type="const ta_tinyscript_program_request *"/>
-      <param name="program" type="ta_tinyscript_program **" direction="out"/>
-      <param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_cbor_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Write a data tree with string-keyed records and dense arrays to a caller buffer. Traversal uses the engine's host scratch, ignores prototypes, and refuses cycles, unsupported values and lone surrogates. Repeated shared subtrees are written by value.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="slot" type="uint32_t"/>
-      <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_exception" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Read an uncaught exception after TA_TINYSCRIPT_THROWN: the thrown error's name and message, copied as UTF-16LE to caller storage with the required size reported on LIMIT, and the throw site's source file, line and column from the image's tinyscript.positions section, empty and zero when unknown.</summary>
-      <param name="session" type="const ta_tinyscript_session *"/>
-      <param name="storage" type="ta_tinyscript_buffer *" direction="out"/>
-      <param name="exception" type="ta_tinyscript_exception *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_globals" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Between calls, write a session’s global state to a caller buffer as values: what differs from the image’s global object. The own data properties the image lacks, enumerable, writable and configurable or declared by a script, as name and value; every other own data property that differs from the image’s (a built-in the session overwrote, a property it defined with other attributes) with its attributes; the names of the image’s properties the session deleted; and the script environment’s lexical bindings with their kind, an uninitialized one without a value. The last two kinds of property are written only when there are some. Host-owned globals are not state, nor a global a script’s function declaration made while it holds a function, which the script’s declaration entry makes again. Any other value outside the value table, an accessor included, refuses the read with the binding’s name. The refused names go to refused when it is given. Traversal uses the engine's host scratch.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
-      <param name="refused" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_result" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Read a tagged terminal result or a suspended yield. Copy string, BigInt or raw i64 bytes to caller storage and report the required size on LIMIT.</summary>
-      <param name="session" type="const ta_tinyscript_session *"/>
-      <param name="storage" type="ta_tinyscript_buffer *" direction="out"/>
-      <param name="value" type="ta_tinyscript_value *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_result_cbor" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Read a DONE call's result, a SUSPENDED call's yielded value or a THROWN call's thrown value as the value table's CBOR, as ta_tinyscript_read_cbor_slot writes a slot: string-keyed records and dense arrays through the engine's host scratch; a fulfilled DONE promise result gives its value. UNSUPPORTED for a value outside the table (a function, a symbol, a pending or rejected promise, a cycle) or a raw i64 result, INVALID without such a value, LIMIT for a short output or scratch.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_read_settled" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Read the settlement of the promise a DONE call returned, once the call's jobs ran: its state (pending, fulfilled or rejected) and its value or reason as ta_tinyscript_read_result reads a result, and for a reason the name and message ta_tinyscript_read_exception gives a thrown object, copied as UTF-16LE to caller storage with the required size reported on LIMIT. INVALID for a result that is no promise; UNSUPPORTED when the value or reason is an object, with the state set.</summary>
-      <param name="session" type="const ta_tinyscript_session *"/>
-      <param name="storage" type="ta_tinyscript_buffer *" direction="out"/>
-      <param name="settled" type="ta_tinyscript_settled *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_reply" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_reply">
-      <summary>Accept a CBOR response to the pending host request. Validate the version, request number, payload and end of message before resuming execution.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="message" type="ta_tinyscript_bytes"/>
-    </operation>
-    <operation name="ta_tinyscript_resume" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_resume">
-      <summary>Inject a next, return or throw completion at a suspended yield, with a value, the value table's CBOR read through the engine's host scratch, or undefined, copied before the call returns. Next gives the yield its value; return and throw act where the yield is, through the finally blocks around it, or end the call as DONE or THROWN with the value when no try guards it. Run again to observe further yields, effects or the terminal outcome.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="request" type="const ta_tinyscript_resume_request *"/>
-    </operation>
-    <operation name="ta_tinyscript_run" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_run">
-      <summary>Execute a bounded instruction slice and produce a terminal result, effect, or yield.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="fuel" type="uint64_t"/>
-      <param name="step" type="ta_tinyscript_step *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_run_jobs" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_run_jobs">
-      <summary>Start the promise jobs an export's drain left queued when its fuel ran low, as a call that ta_tinyscript_run drives to DONE; DONE at once when none is queued. Refused while a call is suspended or waits on an effect; a run its fuel stopped is abandoned first.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-    </operation>
-    <operation name="ta_tinyscript_runtime_image" returns="ta_tinyscript_status" tier="c-low-level">
-      <summary>Write the image a runtime prepares for a module compiled for an external WebAssembly host: the module's imported memory and exception tag become its own, its literals a data segment, and every function, type and table index stays the same.</summary>
-      <param name="request" type="const ta_tinyscript_runtime_image_request *"/>
-      <param name="image" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_save_result" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
+    <operation name="ta_tinyscript_end_job" returns="ta_tinyscript_status" tier="core" receiver="session" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Clear weak-ref kept objects at an explicit ECMAScript job boundary.</summary><param name="session" type="ta_tinyscript_session *">Session after a yielded, returned, or thrown invocation.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Call after a yielded, returned, or thrown invocation completes a host job. Synchronous host requests and fuel pauses stay inside the current job.</p></details></operation>
+    <operation name="ta_tinyscript_engine_close" returns="ta_tinyscript_status" tier="core" receiver="engine" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Close an engine after all of its sessions are closed, returning stacks and allocated host buffers to its allocator.</summary><param name="engine" type="ta_tinyscript_engine *">Engine handle to close.</param></operation>
+    <operation name="ta_tinyscript_engine_open" returns="ta_tinyscript_status" tier="core" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Open a serialized per-thread execution engine with run stacks, caches, and host protocol buffers.</summary><param name="request" type="const ta_tinyscript_engine_request *">Workspace, optional allocator, and host packet / scratch buffer specs.</param><param name="engine" type="ta_tinyscript_engine **" direction="out">Receives the opened engine handle on success.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Shared stacks">Holds the value stack, call frames, and compile caches shared by every session opened on this engine.</item><item label="Host packet">Buffer where <code>tinyscript:host</code> requests serialize outgoing frames — supplied by the caller or allocated to the requested capacity.</item><item label="Host scratch">Temporary buffer used for CBOR encoding and decoding across calls and replies.</item></list><note>Refuses host packet or scratch buffers that overlap each other or the engine workspace.</note></details></operation>
+    <operation name="ta_tinyscript_merge" returns="ta_tinyscript_status" tier="c-low-level" group="compile"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Link an external-host WebAssembly module with <code>tinyscript-runtime.wasm</code> into one standalone Wasm file.</summary><param name="request" type="const ta_tinyscript_merge_request *">Compiled Wasm module and tinyscript-runtime.wasm bytes.</param><param name="merged" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the single merged Wasm binary.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Dead-code stripping">Drops unreachable runtime functions automatically.</item><item label="Direct calls">Rewrites intrinsic imports into direct intra-module calls while preserving the module's bytes for runtime preparation.</item></list></details></operation>
+    <operation name="ta_tinyscript_program_close" returns="void" tier="core" receiver="program" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Release a program after every session opened from it has been closed.</summary><param name="program" type="ta_tinyscript_program *">Program handle to release.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Returns allocator-backed memory to the program's allocator, or hands a caller-supplied workspace back to the caller.</p></details></operation>
+    <operation name="ta_tinyscript_program_open" returns="ta_tinyscript_status" tier="core" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Decode and validate a compiled image into an immutable <code>ta_tinyscript_program</code> shared across sessions and threads.</summary><param name="request" type="const ta_tinyscript_program_request *">Compiled image bytes plus either a caller workspace or an allocator.</param><param name="program" type="ta_tinyscript_program **" direction="out">Receives the opened immutable program handle on success.</param><param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out">Optional diagnostic populated if validation or sizing fails.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Caller workspace">Pass a non-empty workspace in <code>request</code> to keep the program in caller-managed memory with zero allocator calls.</item><item label="Allocator mode">Leave the workspace empty and supply an allocator; the runtime allocates one exact block sized from the image header (never a retry loop) and releases it in <code>ta_tinyscript_program_close</code>.</item><item label="Thread safety">The opened program is immutable. Sessions on any engine, on any thread, may execute it concurrently.</item></list><status code="TA_TINYSCRIPT_LIMIT">Caller workspace was too small for the decoded program and shared intrinsics; <code>diagnostic</code> reports the reason.</status></details></operation>
+    <operation name="ta_tinyscript_read_cbor_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="slots"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Serialize a retained slot's data tree (string-keyed records and dense arrays) to CBOR.</summary><param name="session" type="ta_tinyscript_session *">Session holding the slot.</param><param name="slot" type="uint32_t">Zero-based retained slot index.</param><param name="output" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the encoded CBOR bytes.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Uses the engine's host scratch, ignores prototype chains, and writes repeated shared subtrees by value.</p><note>Refuses cyclic graphs, values outside the wire value table, and lone UTF-16 surrogates.</note></details></operation>
+    <operation name="ta_tinyscript_read_exception" returns="ta_tinyscript_status" tier="core" receiver="session" group="results"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Read an uncaught exception's name, message, and source location after <code>TA_TINYSCRIPT_THROWN</code>.</summary><param name="session" type="const ta_tinyscript_session *">Session stopped at TA_TINYSCRIPT_THROWN.</param><param name="storage" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving UTF-16LE name and message bytes.</param><param name="exception" type="ta_tinyscript_exception *" direction="out">Receives name, message, source file, line, and column.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Source file, line, and column come from the image's <code>tinyscript.positions</code> section (empty and zero when stripped).</p><status code="TA_TINYSCRIPT_LIMIT"><code>storage</code> was too small; required size is reported for retry.</status></details></operation>
+    <operation name="ta_tinyscript_read_globals" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="globals"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Snapshot a session's global and lexical state diff against its image into CBOR between calls.</summary><param name="session" type="ta_tinyscript_session *">Idle session between calls.</param><param name="output" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the encoded globals map.</param><param name="refused" type="ta_tinyscript_buffer *" direction="out">Optional buffer receiving binding names that failed serialization.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Added globals">Own enumerable, writable, configurable (or script-declared) data properties absent from the base image, written as name and value.</item><item label="Modified globals">Any other own data property differing from the image (overwritten built-ins or custom descriptors), written with its attributes.</item><item label="Deleted globals">Names of base image properties deleted by the session (emitted only when non-empty).</item><item label="Lexical bindings">Script-environment <code>let</code>/<code>const</code> bindings with their kind, omitting values for uninitialized bindings.</item></list><note>Skips host-owned globals and unmodified script function declarations (recreated by the declaration entry). Accessors or values outside the value table refuse the read and write their names to <code>refused</code>. Traversal uses the engine's host scratch.</note></details></operation>
+    <operation name="ta_tinyscript_read_result" returns="ta_tinyscript_status" tier="core" receiver="session" group="results"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Read a terminal return value or suspended yield into a tagged <code>ta_tinyscript_value</code>.</summary><param name="session" type="const ta_tinyscript_session *">Session stopped at DONE or SUSPENDED.</param><param name="storage" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving copied string, BigInt, or raw i64 bytes.</param><param name="value" type="ta_tinyscript_value *" direction="out">Receives the tagged value view.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><status code="TA_TINYSCRIPT_LIMIT"><code>storage</code> was too small; its length is updated with the exact byte capacity needed.</status></details></operation>
+    <operation name="ta_tinyscript_read_result_cbor" returns="ta_tinyscript_status" tier="core" receiver="session" group="results"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Serialize a <code>DONE</code> result, <code>SUSPENDED</code> yield, or <code>THROWN</code> value as Host Protocol v2 CBOR.</summary><param name="session" type="ta_tinyscript_session *">Session with a terminal or suspended value.</param><param name="output" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the encoded CBOR bytes.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Encodes string-keyed records and dense arrays through the engine's host scratch, matching <code>ta_tinyscript_read_cbor_slot</code>. If a <code>DONE</code> call returned a fulfilled promise, encodes its fulfillment value.</p><status code="TA_TINYSCRIPT_UNSUPPORTED">Value is outside the wire value table (function, symbol, pending/rejected promise, cycle, or raw i64).</status><status code="TA_TINYSCRIPT_INVALID">Session does not currently hold a readable result, yield, or exception.</status><status code="TA_TINYSCRIPT_LIMIT">Output buffer or engine host scratch was too small.</status></details></operation>
+    <operation name="ta_tinyscript_read_settled" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="results"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Inspect the settlement state (pending, fulfilled, or rejected) of a promise returned by a <code>DONE</code> call.</summary><param name="session" type="const ta_tinyscript_session *">Session whose DONE result is a promise (after jobs ran).</param><param name="storage" type="ta_tinyscript_buffer *" direction="out">Caller buffer for UTF-16LE string/BigInt or exception name and message.</param><param name="settled" type="ta_tinyscript_settled *" direction="out">Receives promise state plus value or rejection reason.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><status code="TA_TINYSCRIPT_INVALID">The last result is not a promise.</status><status code="TA_TINYSCRIPT_UNSUPPORTED">The fulfilled value or rejection reason is a non-primitive object (the promise state field is still populated).</status><status code="TA_TINYSCRIPT_LIMIT"><code>storage</code> was too small; required size is reported.</status></details></operation>
+    <operation name="ta_tinyscript_reply" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_reply" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Deliver a Host Protocol v2 CBOR reply frame to a session parked on a host request.</summary><param name="session" type="ta_tinyscript_session *">Session paused at TA_TINYSCRIPT_EFFECT or waiting on async replies.</param><param name="message" type="ta_tinyscript_bytes">Encoded CBOR value reply [2, id, val] or thrown reply [3, id, err].</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Validates frame tag, request ID, payload encoding, and trailing bytes before allowing <code>ta_tinyscript_run</code> to resume.</p></details></operation>
+    <operation name="ta_tinyscript_resume" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_resume" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Resume a suspended generator with a <code>next</code>, <code>return</code>, or <code>throw</code> completion.</summary><param name="session" type="ta_tinyscript_session *">Session stopped at TA_TINYSCRIPT_SUSPENDED.</param><param name="request" type="const ta_tinyscript_resume_request *">Completion kind plus optional C value, CBOR payload, or undefined.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Next">Feeds the supplied value back as the result of the <code>yield</code> expression.</item><item label="Return / throw">Unwinds through any enclosing <code>finally</code> blocks, or finishes immediately as <code>DONE</code> / <code>THROWN</code> when no <code>try</code> guards the yield.</item></list><p>Call <code>ta_tinyscript_run</code> afterward to observe subsequent yields, host effects, or the terminal outcome.</p></details></operation>
+    <operation name="ta_tinyscript_run" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_run" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Execute up to <code>fuel</code> instructions and return the next stop condition in <code>step</code>.</summary><param name="session" type="ta_tinyscript_session *">Session with an active call or queued jobs.</param><param name="fuel" type="uint64_t">Maximum bytecode instructions to execute before yielding.</param><param name="step" type="ta_tinyscript_step *" direction="out">Receives stop status (DONE, YIELD, EFFECT, NOTIFY, SUSPENDED, or THROWN) and any host message view.</param></operation>
+    <operation name="ta_tinyscript_run_jobs" returns="ta_tinyscript_status" tier="core" receiver="session" call="ta_tinyscript_run_jobs" group="execution"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Drain queued promise microtasks left behind when an export finished or ran low on fuel.</summary><param name="session" type="ta_tinyscript_session *">Session with queued promise jobs.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Starts a job-drain cycle driven to <code>DONE</code> by <code>ta_tinyscript_run</code>, or returns <code>DONE</code> immediately if the queue is empty.</p><note>Refused while a call is suspended or parked on an effect; an active fuel-paused run is abandoned first.</note></details></operation>
+    <operation name="ta_tinyscript_runtime_image" returns="ta_tinyscript_status" tier="c-low-level" group="compile"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Rewrite an external-host Wasm module so its imported memory and exception tag become internal definitions.</summary><param name="request" type="const ta_tinyscript_runtime_image_request *">External-host module bytes and preparation options.</param><param name="image" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the prepared Wasm module.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Packs literals into a data segment while keeping every function, type, and table index unchanged.</p></details></operation>
+    <operation name="ta_tinyscript_save_result" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="results">
       <summary>Keep a returned or thrown guest value by identity in a realm slot, including closures and cyclic objects.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
       <param name="slot" type="uint32_t"/>
     </operation>
-    <operation name="ta_tinyscript_session_close" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Release a session from its engine, and its heap to the allocator, before its workspace is freed or reused; the engine's other sessions are unaffected.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-    </operation>
-    <operation name="ta_tinyscript_session_offload" returns="ta_tinyscript_status" tier="core" receiver="session">
-      <summary>Write a session, in any state but a trapped one (paused mid-run, waiting on the host, with promise jobs queued or code compiled at run time included), as ephemeral bytes into the caller's buffer, collected first unless NO_COLLECT; the session is unchanged and runs on. The offload is bound to its program, the runtime build and an optional 32-byte scope key (HMAC-SHA-256 under it, else SHA-256). LIMIT gives the length it needs; UNSUPPORTED only for a session holding shared memory; INVALID for a trapped session or a buffer overlapping the engine's or the session's memory.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="request" type="const ta_tinyscript_offload_request *"/>
-      <param name="output" type="ta_tinyscript_buffer *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_session_open" returns="ta_tinyscript_status" tier="core">
-      <summary>Open a session of a program on an engine: the program's globals and heap, with an explicit number of retained value slots, in the request's workspace, or, with a workspace that has no data, in blocks from the engine's allocator, whose heap opens at its live size, grows and shrinks at safe points, never holding more than a nonzero capacity in all (TA_TINYSCRIPT_LIMIT beyond). The request may lend a time zone as Date's local time, and the program's input and command-line arguments, which its first call reads. Refuses a workspace that overlaps the engine's host buffers. Every session speaks host protocol version 2, its built-in effects included.</summary>
-      <param name="request" type="const ta_tinyscript_session_request *"/>
-      <param name="session" type="ta_tinyscript_session **" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_session_reload" returns="ta_tinyscript_status" tier="core">
-      <summary>Open a new session from an offload, in the state it was offloaded in, its request ids, input and arguments included. STALE for an offload of another program, runtime build, format version or scope key, which a caller answers by starting a new session; INVALID for damaged bytes or a request that does not fit them (an offload overlapping the workspace or the engine's memory, an engine without a compile cache for code compiled at run time or for a session with other realms, or one allowing fewer frames than the run has); LIMIT when its heap or the compile cache has no room, or when code compiled at run time must move to other literal references and a paused lane without a type holds a number among them, with the engine, its sessions, the one it ran and its compile cache as they were.</summary>
-      <param name="request" type="const ta_tinyscript_reload_request *"/>
-      <param name="session" type="ta_tinyscript_session **" direction="out"/>
-      <param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out"/>
-    </operation>
-    <operation name="ta_tinyscript_write_cbor_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Import a definite-length CBOR tree between calls. Failed imports restore the old slot, previous result, payload allocator and free handles. The tree is laid out in the engine's host scratch.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="slot" type="uint32_t"/>
-      <param name="message" type="ta_tinyscript_bytes"/>
-    </operation>
-    <operation name="ta_tinyscript_write_globals" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
-      <summary>Between calls, give a session’s global state back to a realm whose scripts’ declaration entries ran: each global as a data property of the global object, never over a built-in or a host-owned global; each property with attributes defined with them, never over a host-owned or a non-configurable one with other attributes; each deleted name deleted again; and each lexical value into the uninitialized binding of that name and kind, which must exist. The values are laid out in the engine's host scratch.</summary>
-      <param name="session" type="ta_tinyscript_session *"/>
-      <param name="message" type="ta_tinyscript_bytes"/>
-    </operation>
-    <operation name="ta_tinyscript_write_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session">
+    <operation name="ta_tinyscript_session_close" returns="ta_tinyscript_status" tier="core" receiver="session" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Detach a session from its engine and release its heap before freeing or reusing its workspace.</summary><param name="session" type="ta_tinyscript_session *">Session handle to close; other sessions on the same engine are unaffected.</param></operation>
+    <operation name="ta_tinyscript_session_offload" returns="ta_tinyscript_status" tier="core" receiver="session" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Serialize a session in any non-trapped state into ephemeral bytes in a caller buffer without stopping it.</summary><param name="session" type="ta_tinyscript_session *">Session to snapshot (idle, fuel-paused, parked on host, or with queued jobs).</param><param name="request" type="const ta_tinyscript_offload_request *">Flags (such as NO_COLLECT) and optional 32-byte scope key.</param><param name="output" type="ta_tinyscript_buffer *" direction="out">Caller buffer receiving the integrity-checked offload bytes.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Non-destructive">Collects the heap first unless <code>NO_COLLECT</code> is set; the live session remains unchanged and can keep running.</item><item label="Integrity binding">Bound to its program, runtime build, and optional 32-byte scope key (HMAC-SHA-256 with a key, SHA-256 without).</item></list><status code="TA_TINYSCRIPT_LIMIT">Output buffer was too small; sets the exact byte length needed.</status><status code="TA_TINYSCRIPT_UNSUPPORTED">Session currently holds shared memory.</status><status code="TA_TINYSCRIPT_INVALID">Session is trapped, or <code>output</code> overlaps engine or session memory.</status></details></operation>
+    <operation name="ta_tinyscript_session_open" returns="ta_tinyscript_status" tier="core" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Open an isolated guest session of a program on an engine, with its own globals, heap, and retained slots.</summary><param name="request" type="const ta_tinyscript_session_request *">Program, engine, slot count, workspace or heap cap, optional time zone, input, and CLI args.</param><param name="session" type="ta_tinyscript_session **" direction="out">Receives the opened session handle on success.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Fixed workspace">Pass a caller workspace to run the session heap inside a fixed byte slice with zero allocator calls.</item><item label="Allocator heap">Leave the workspace empty to allocate blocks from the engine's allocator: the heap opens at its live size, grows and shrinks at safe points, and stops at any non-zero capacity cap.</item><item label="Borrowed environment"><code>request</code> may lend a time zone (used as <code>Date</code> local time) plus initial input and command-line arguments read on the first call.</item></list><status code="TA_TINYSCRIPT_LIMIT">Heap growth exceeded the configured non-zero capacity cap.</status><note>Refuses a workspace overlapping the engine's host buffers. Every session speaks Host Protocol v2, including its built-in effects.</note></details></operation>
+    <operation name="ta_tinyscript_session_reload" returns="ta_tinyscript_status" tier="core" group="lifecycle"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Restore a new session from offloaded bytes in the exact execution state it was offloaded in.</summary><param name="request" type="const ta_tinyscript_reload_request *">Offload bytes, target engine, program, workspace or heap cap, and scope key.</param><param name="session" type="ta_tinyscript_session **" direction="out">Receives the restored session handle on success.</param><param name="diagnostic" type="ta_tinyscript_diagnostic *" direction="out">Optional diagnostic populated on failure.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Restores request IDs, input, arguments, pending host waits, queued promise jobs, and runtime-compiled code.</p><status code="TA_TINYSCRIPT_STALE">Offload came from a different program, runtime build, format version, or scope key — start a fresh session instead.</status><status code="TA_TINYSCRIPT_INVALID">Damaged bytes, buffer overlap, missing compile cache for runtime code/realms, or engine frame limit too small.</status><status code="TA_TINYSCRIPT_LIMIT">Heap or compile cache lacked room (or a paused untyped lane blocked literal relocation); engine and compile cache remain untouched.</status></details></operation>
+    <operation name="ta_tinyscript_write_cbor_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="slots"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Decode a definite-length CBOR tree into a retained slot between calls.</summary><param name="session" type="ta_tinyscript_session *">Idle session between calls.</param><param name="slot" type="uint32_t">Destination slot index.</param><param name="message" type="ta_tinyscript_bytes">Definite-length CBOR payload.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><p>Laid out through the engine's host scratch. On any failure, restores the previous slot value, previous result, payload allocator, and free handles atomically.</p></details></operation>
+    <operation name="ta_tinyscript_write_globals" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="globals"><summary xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api">Restore a serialized globals diff into a fresh session after running its script declaration entries.</summary><param name="session" type="ta_tinyscript_session *">Idle session whose script declaration entries have run.</param><param name="message" type="ta_tinyscript_bytes">CBOR globals snapshot produced by ta_tinyscript_read_globals.</param><details xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api"><list><item label="Data properties">Writes each added global onto the global object, refusing to overwrite built-ins or host-owned globals.</item><item label="Attribute overrides">Defines modified properties with their recorded descriptors, refusing host-owned or incompatible non-configurable targets.</item><item label="Deletions &amp; lexicals">Re-deletes recorded deleted names and initializes matching uninitialized lexical bindings by name and kind.</item></list><p>Values are decoded through the engine's host scratch.</p></details></operation>
+    <operation name="ta_tinyscript_write_slot" returns="ta_tinyscript_status" tier="c-low-level" receiver="session" group="slots">
       <summary>Between calls, copy a primitive or release a slot by setting it to undefined.</summary>
       <param name="session" type="ta_tinyscript_session *"/>
       <param name="slot" type="uint32_t"/>
       <param name="value" type="const ta_tinyscript_value *"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_binding" returns="ta_datamodel_binding" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_binding" returns="ta_datamodel_binding" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>The datamodel binding a system or host registers: tinyactors-core's datamodel vtable and this datamodel.</summary>
       <param name="datamodel" type="ta_tinyscript_datamodel *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_error" returns="ta_string_view" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_error" returns="ta_string_view" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>Why the last serialize or snapshot refused a session, naming the variable, as a view valid until the next call.</summary>
       <param name="datamodel" type="const ta_tinyscript_datamodel *"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_free" returns="void" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_free" returns="void" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>Free a datamodel, its sessions, payloads and realms, after the system or host that used it.</summary>
       <param name="datamodel" type="ta_tinyscript_datamodel *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_new" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_new" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>Make a datamodel from a configuration holding the allocator every block of it and its realms comes from. Refuse a configuration without one.</summary>
       <param name="config" type="const ta_tinyscript_datamodel_config *"/>
       <param name="out" type="ta_tinyscript_datamodel **" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_observe" returns="ta_tinyscript_datamodel_observation *" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_observe" returns="ta_tinyscript_datamodel_observation *" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>The datamodel's counters: evaluations, guest exceptions, datamodel errors and live payloads.</summary>
       <param name="datamodel" type="ta_tinyscript_datamodel *" direction="out"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_payload_bytes" returns="ta_bytes" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_payload_bytes" returns="ta_bytes" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>A payload's data as the value table's CBOR, a view valid until the payload's release.</summary>
       <param name="datamodel" type="const ta_tinyscript_datamodel *"/>
       <param name="payload" type="ta_payload"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_restore" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_restore" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>Read a snapshot's datamodel state back into a new datamodel whose charts the host's restore attached.</summary>
       <param name="datamodel" type="ta_tinyscript_datamodel *" direction="out"/>
       <param name="state" type="ta_bytes"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_session" returns="struct ta_tinyscript_session *" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_session" returns="struct ta_tinyscript_session *" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>The Tinyscript session of a resident SCXML session, or NULL: what bench/memory measures.</summary>
       <param name="datamodel" type="const ta_tinyscript_datamodel *"/>
       <param name="instance" type="uint64_t"/>
     </operation>
-    <operation name="ta_tinyscript_datamodel_snapshot" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h">
+    <operation name="ta_tinyscript_datamodel_snapshot" returns="ta_status" tier="c-low-level" header="datamodel/datamodel.h" group="datamodel">
       <summary>Write every session and payload as a host snapshot's datamodel state into a caller's buffer, or the room it needs.</summary>
       <param name="datamodel" type="ta_tinyscript_datamodel *" direction="out"/>
       <param name="out" type="ta_buffer *" direction="out"/>

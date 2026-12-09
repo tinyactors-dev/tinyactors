@@ -35,6 +35,12 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <!-- Prose with inline code spans; string-value stays plain text for flat generators. -->
+  <xs:complexType name="rich-text" mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element name="code" type="text"/></xs:choice></xs:complexType>
+
+  <!-- Semantic subsection grouping for API reference rendering. -->
+  <xs:simpleType name="operation-group"><xs:restriction base="xs:token"><xs:enumeration value="lifecycle"/><xs:enumeration value="execution"/><xs:enumeration value="results"/><xs:enumeration value="globals"/><xs:enumeration value="slots"/><xs:enumeration value="compile"/><xs:enumeration value="inspect"/><xs:enumeration value="cbor-read"/><xs:enumeration value="cbor-write"/><xs:enumeration value="utf8"/><xs:enumeration value="datamodel"/></xs:restriction></xs:simpleType>
+
   <xs:element name="api">
     <xs:complexType>
       <xs:sequence>
@@ -91,6 +97,7 @@
                 <xs:attribute name="closes" type="xs:string"/>
                 <!-- Objects that must outlive this one, space-separated. -->
                 <xs:attribute name="outlived-by" type="xs:string"/>
+                <xs:attribute name="phase"><xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="build-time"/><xs:enumeration value="runtime"/></xs:restriction></xs:simpleType></xs:attribute>
               </xs:extension>
             </xs:simpleContent>
           </xs:complexType>
@@ -180,35 +187,7 @@
     </xs:complexType>
   </xs:element>
 
-  <xs:element name="operation">
-    <xs:complexType>
-      <xs:sequence>
-        <xs:element name="summary" type="text"/>
-        <xs:element name="param" minOccurs="0" maxOccurs="3">
-          <xs:complexType>
-            <xs:attribute name="name" type="xs:string" use="required"/>
-            <xs:attribute name="type" type="xs:string" use="required"/>
-            <xs:attribute name="direction" default="in">
-              <xs:simpleType>
-                <xs:restriction base="xs:token">
-                  <xs:enumeration value="in"/>
-                  <xs:enumeration value="out"/>
-                </xs:restriction>
-              </xs:simpleType>
-            </xs:attribute>
-            <xs:attribute name="lifetime" type="lifetime" default="for-call"/>
-          </xs:complexType>
-        </xs:element>
-      </xs:sequence>
-      <xs:attributeGroup ref="declared"/>
-      <xs:attribute name="returns" type="xs:string" use="required"/>
-      <xs:attribute name="tier" type="tier" use="required"/>
-      <!-- The object it acts on, when it acts on one. -->
-      <xs:attribute name="receiver" type="xs:NCName"/>
-      <!-- Its call in the protocol's state table, when the table follows it. -->
-      <xs:attribute name="call" type="c-name"/>
-    </xs:complexType>
-  </xs:element>
+  <xs:element name="operation"><xs:complexType><xs:sequence><xs:element name="summary" type="rich-text"/><xs:element name="param" minOccurs="0" maxOccurs="3"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element name="code" type="text"/></xs:choice><xs:attribute name="name" type="xs:string" use="required"/><xs:attribute name="type" type="xs:string" use="required"/><xs:attribute name="direction" default="in"><xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="in"/><xs:enumeration value="out"/></xs:restriction></xs:simpleType></xs:attribute><xs:attribute name="lifetime" type="lifetime" default="for-call"/></xs:complexType></xs:element><xs:element name="details" minOccurs="0"><xs:complexType><xs:choice maxOccurs="unbounded"><xs:element name="p" type="rich-text"/><xs:element name="list"><xs:complexType><xs:sequence><xs:element name="item" maxOccurs="unbounded"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element name="code" type="text"/></xs:choice><xs:attribute name="label" type="text"/></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element><xs:element name="status"><xs:complexType mixed="true"><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element name="code" type="text"/></xs:choice><xs:attribute name="code" type="c-name" use="required"/></xs:complexType></xs:element><xs:element name="note" type="rich-text"/></xs:choice></xs:complexType></xs:element></xs:sequence><xs:attributeGroup ref="declared"/><xs:attribute name="returns" type="xs:string" use="required"/><xs:attribute name="tier" type="tier" use="required"/><xs:attribute name="group" type="operation-group"/><xs:attribute name="receiver" type="xs:NCName"/><xs:attribute name="call" type="c-name"/></xs:complexType></xs:element>
 
   <!-- Scenarios: a program and the calls a binding makes on it, with what each returns. -->
   <xs:element name="scenarios">
