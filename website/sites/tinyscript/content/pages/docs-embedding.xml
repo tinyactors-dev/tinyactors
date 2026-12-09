@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
   <title>Embedding · tinyscript</title>
   <description>Embed tinyscript in C with Program, Engine, Session and Step: run calls with a fuel budget, exchange host protocol v2 CBOR frames and link libtinyscript-runtime.a or libtinyscript.a.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
@@ -321,6 +320,7 @@ int main(void) {
     </table>
     <passage>During execution, the runtime runs a compacting collector automatically whenever free heap space runs low. <code>TA_TINYSCRIPT_LIMIT</code> means the live set still exceeds the cap after collection.</passage>
     <passage>Call <code>ta_tinyscript_collect</code> between slices (or while parked) to reclaim garbage immediately, shrink an idle allocator-backed heap or inspect <code>live_handles</code>. Copy <code>step.message</code> first because collection ends active step views.</passage>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">For copyable C11 <s:code>ta_tinyscript_allocator</s:code> recipes, a shared 1 GiB ceiling across all sessions, the complete buffer sizing table, and resizing session caps via offload, see the <s:link to="docs-memory">Memory and allocators guide</s:link>.</s:passage>
   </section>
   <section id="fuel">
     <heading>Choosing a fuel budget</heading>
@@ -353,7 +353,7 @@ int main(void) {
   <section id="hibernation">
     <heading>Multiplexing and offloading sessions</heading>
     <problem>Keeping thousands of paused guest sessions resident wastes memory when most of them wait on external events.</problem>
-    <passage>Open one <code>Engine</code> (~90 KiB base for stacks and caches, plus extra workspace bytes such as the 256 KiB quickstart buffer for deeper call frames) per host thread. Running another session parks the previous session's live frames in its own heap automatically; one immutable <code>Program</code> serves all threads at once.</passage>
+    <passage>Open one <code>Engine</code> (~148 KiB base for stacks and caches, plus extra workspace bytes such as the 256 KiB quickstart buffer for deeper call frames) per host thread. Running another session parks the previous session's live frames in its own heap automatically; one immutable <code>Program</code> serves all threads at once.</passage>
     <passage>To hibernate an idle or paused session to storage, call <code>ta_tinyscript_session_offload</code> (<link to="docs-api" section="session">Session API</link>). It collects first by default, writes a compact blob (around 350 bytes for a counter) and reports the required size in <code>output.length</code> on <code>TA_TINYSCRIPT_LIMIT</code>.</passage>
     <code language="c">uint8_t blob[4096];
 ta_tinyscript_buffer out = {blob, sizeof blob, 0};

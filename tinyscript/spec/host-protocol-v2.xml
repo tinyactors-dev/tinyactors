@@ -300,7 +300,7 @@
       <owner>Caller-owned; one per host thread, shared by every session on that thread.</owner>
       <lifetime>Retained until ta_tinyscript_engine_close, which requires every session on the engine to be closed first.</lifetime>
       <disjoint-from>Disjoint from program workspaces, session workspaces and the engine's host packet and scratch.</disjoint-from>
-      <sizing>~90 KiB base (value stack, 64 inline frames, field/key/layout caches), plus extra workspace bytes (~300 B/call) for deeper calls before spilling to engine.allocator (e.g. 256 KiB holds ~500 deeper calls).</sizing>
+      <sizing>~148 KiB base (value stack, 64 inline frames, field/key/layout caches), plus extra workspace bytes (~300 B/call) for deeper calls before spilling to engine.allocator (e.g. 256 KiB holds ~500 deeper calls).</sizing>
       <on-limit>Returns TA_TINYSCRIPT_LIMIT from ta_tinyscript_engine_open; no session runs without an engine.</on-limit>
     </buffer>
 

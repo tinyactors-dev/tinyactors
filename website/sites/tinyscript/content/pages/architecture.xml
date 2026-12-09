@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
   <title>Architecture</title>
   <description>How tinyscript compiles JavaScript and TypeScript through one optimized IR to internal register bytecode and standard WebAssembly, preparing an image once per program.</description>
   <purpose kind="explanation" for="embedder" answers="embedder.design"/>
@@ -184,7 +183,7 @@
     <problem>Calling an engine "zero-allocator" means little until you know which buffers you allocate, who holds them and when you can free or reuse them.</problem>
     <passage>tinyscript splits memory into four runtime nouns by lifetime: <code>Program</code>, <code>Engine</code>, <code>Session</code> and <code>Step</code>. You own every backing buffer, and a short buffer returns <code>TA_TINYSCRIPT_LIMIT</code> without corrupting state.</passage>
     <passage>The compiler takes a reusable parser workspace plus transient compile scratch, writing an independent image buffer. <code>ta_tinyscript_program_open</code> retains its workspace (decoded code and ~37 KiB of shared read-only intrinsics) and borrows the image bytes while sessions remain open.</passage>
-    <passage>One <code>Engine</code> per host thread retains ~90 KiB for call frames, the value stack and run-loop caches, plus shared <code>host_packet</code> and <code>host_scratch</code> CBOR buffers. Each <code>Session</code> takes a fixed exclusive workspace or the engine's allocator up to a ceiling.</passage>
+    <passage>One <code>Engine</code> per host thread retains ~148 KiB for call frames, the value stack and run-loop caches, plus shared <code>host_packet</code> and <code>host_scratch</code> CBOR buffers. Each <code>Session</code> takes a fixed exclusive workspace or the engine's allocator up to a ceiling.</passage>
     <passage>While a step pauses on <code>EFFECT</code> or <code>NOTIFY</code>, <code>step.message</code> borrows the engine's <code>host_packet</code> until the next call into that engine, <code>ta_tinyscript_collect</code> included. Neither host buffer may overlap any workspace.</passage>
     <table>
       <head>
@@ -205,7 +204,7 @@
       <row>
         <cell>Engine workspace</cell>
         <cell>Per host thread</cell>
-        <cell>~90 KiB frames &amp; caches; outlives its sessions</cell>
+        <cell>~148 KiB frames &amp; caches; outlives its sessions</cell>
       </row>
       <row>
         <cell>Host packet &amp; scratch</cell>

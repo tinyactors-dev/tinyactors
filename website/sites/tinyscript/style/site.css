@@ -930,9 +930,13 @@ main:has(.hero__author) .progress {
 #methods .table td,
 #globals .table td,
 #buffers .table td,
+#profiles .table td,
+#sizing .table td,
 #states .table td,
 #conformance .table td,
-#evolution .table td { white-space: normal; overflow-wrap: break-word; font-family: var(--font-sans); font-size: var(--fs-14); line-height: 1.5; }
+#evolution .table td { white-space: normal; overflow-wrap: break-word; font-family: var(--font-sans); font-size: var(--fs-14); line-height: 1.5; vertical-align: top; }
+#profiles .table td code,
+#sizing .table td code { white-space: normal; overflow-wrap: anywhere; }
 #frames .table td:first-child,
 #methods .table td:first-child,
 #globals .table td:first-child,

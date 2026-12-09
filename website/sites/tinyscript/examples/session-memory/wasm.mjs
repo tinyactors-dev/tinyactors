@@ -32,7 +32,7 @@ function callNumber(vm, name, args = []) {
   return value;
 }
 
-async function measureQuickJSWasi(scenario) {
+async function measureQuickJSWASI(scenario) {
   const wasmBytes = await readFile(require.resolve('quickjs-wasi/quickjs.wasm'));
   const wasm = await WebAssembly.compile(wasmBytes);
   const vms = [];
@@ -157,6 +157,6 @@ await __park(__check, __bytes);
 }
 
 for (const scenario of SCENARIOS) {
-  await measureQuickJSWasi(scenario);
+  await measureQuickJSWASI(scenario);
   await measureDjs(scenario);
 }

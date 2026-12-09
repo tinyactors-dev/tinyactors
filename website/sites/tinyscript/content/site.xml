@@ -146,6 +146,7 @@
     <group label="Docs">
       <link to="docs-install">Install &amp; CLI</link>
       <link to="docs-embedding">Embedding</link>
+      <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-memory">Memory &amp; allocators</s:link>
       <link xmlns:s="https://www.tinyactors.dev/ns/site" to="docs-api">C API reference</link>
       <link to="docs-protocol">Host protocol</link>
       <link to="docs-anatomy">Anatomy of an image</link>
@@ -196,6 +197,7 @@
     <page src="pages/architecture.xml"/>
     <page src="pages/docs-install.xml"/>
     <page src="pages/docs-embedding.xml"/>
+    <s:page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/docs-memory.xml"/>
     <page src="pages/docs-anatomy.xml"/>
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>

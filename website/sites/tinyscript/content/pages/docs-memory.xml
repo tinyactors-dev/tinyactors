@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
+  <title>Memory and allocators · tinyscript</title>
+  <description>How to size tinyscript buffers, implement ta_tinyscript_allocator, enforce a shared memory ceiling across all sessions, and resize session caps via offload.</description>
+  <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.bounds embedder.embed"/>
+  <hero>
+    <headline>Memory and allocators</headline>
+    <lede>tinyscript never calls malloc. Pick fixed caller buffers, dynamic per-session heaps that grow from 1 KiB and pack down when idle, or one shared byte ceiling across every session through the same three-field allocator struct.</lede>
+    <actions>
+      <action to="docs-memory" section="profiles">Three memory profiles</action>
+      <action to="docs-memory" section="shared-budget">Shared 1 GiB budget</action>
+      <action to="docs-memory" section="sizing">Buffer sizing table</action>
+    </actions>
+  </hero>
+
+  <section id="profiles">
+    <heading>Three memory profiles</heading>
+    <problem>Some hosts want flat upfront pools with zero allocator calls, while others want thousands of sessions sharing one process ceiling like 1 GiB without guessing each session's peak in advance.</problem>
+    <passage>Every runtime buffer in tinyscript belongs to the host. You choose the profile per object when you open it.</passage>
+    <passage>Pass a non-null <code>workspace.data</code> for a fixed buffer. Pass <code>workspace.data = NULL</code> with a <code>ta_tinyscript_allocator</code> so the runtime grows on demand and returns memory when sessions compact or close.</passage>
+    <table>
+      <head>
+        <cell>Profile</cell>
+        <cell>How to configure</cell>
+        <cell>Runtime behavior</cell>
+        <cell>Best fit</cell>
+      </head>
+      <row>
+        <cell>Fixed buffers</cell>
+        <cell>Non-null <code>workspace.data</code> and <code>capacity</code> on every object; leave <code>allocator</code> zeroed</cell>
+        <cell>Zero allocator calls after init; flat upfront RAM and a hard per-session wall</cell>
+        <cell>Embedded targets, hard real-time loops, small fixed pools</cell>
+      </row>
+      <row>
+        <cell>Dynamic per-session cap</cell>
+        <cell>Set <code>engine.allocator</code>; open sessions with <code>workspace = {NULL, cap, 0}</code></cell>
+        <cell>Opens at ~184 B record + 1 KiB heap, grows in overflow blocks up to <code>cap</code>, shrinks below 1 KiB when parked or collected</cell>
+        <cell>Multi-tenant hosts with many idle sessions and per-tenant quotas</cell>
+      </row>
+      <row>
+        <cell>Shared host ceiling (e.g. ≤ 1 GiB)</cell>
+        <cell>Pass a byte-counting <code>ta_tinyscript_allocator</code> that returns <code>NULL</code> past your shared ceiling; set session <code>cap</code> to <code>0</code> (up to ~4 GiB) or a per-session guard</cell>
+        <cell>Sessions share one elastic pool without pre-slicing RAM; hitting the ceiling compacts in place first and then returns <code>TA_TINYSCRIPT_LIMIT</code> cleanly</cell>
+        <cell>Server processes and worker nodes that cap total guest memory instead of sizing every tenant upfront</cell>
+      </row>
+    </table>
+    <passage>You can mix profiles on the same engine: one session can run in a fixed stack buffer while ten thousand others share the engine's allocator.</passage>
+  </section>
+
+  <section id="allocator">
+    <heading>Implementing ta_tinyscript_allocator</heading>
+    <problem>The embedding guide tells you to set engine.allocator, but you need the exact struct layout, alignment contract and lifecycle rules to write one.</problem>
+    <passage><code>ta_tinyscript_allocator</code> has three fields: an opaque <code>context</code> pointer, <code>allocate(context, size, align)</code> and <code>release(context, pointer, size)</code>. Both function pointers must be non-null when set, or both null when omitted.</passage>
+    <code language="c">typedef struct {
+    void *context;
+    void *(*allocate)(void *context, size_t size, size_t align);
+    void (*release)(void *context, void *pointer, size_t size);
+} ta_tinyscript_allocator;
+
+static void *libc_allocate(void *context, size_t size, size_t align) {
+    (void)context;
+    (void)align; /* align is always a power of two, at most 8 */
+    return malloc(size);
+}
+
+static void libc_release(void *context, void *pointer, size_t size) {
+    (void)context;
+    (void)size;
+    free(pointer);
+}
+
+const ta_tinyscript_allocator alloc = {
+    .context = NULL,
+    .allocate = libc_allocate,
+    .release = libc_release,
+};</code>
+    <claims>
+      <claim>
+        <statement>Alignment is at most 8 bytes</statement>
+        <p><code>align</code> is always a power of two and at most <code>8</code>. Standard 64-bit <code>malloc</code> already guarantees 8- or 16-byte alignment; on 32-bit targets with 4-byte <code>malloc</code>, use <code>aligned_alloc</code> or round up.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_allocator</code></source>
+      </claim>
+      <claim>
+        <statement>release always gets the exact allocated size</statement>
+        <p><code>release</code> receives the exact <code>size</code> passed to its matching <code>allocate</code> call. You can track live bytes with one counter without storing block headers.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_allocator</code></source>
+      </claim>
+      <claim>
+        <s:statement xmlns:s="https://www.tinyactors.dev/ns/site">Engines serialize calls on one thread</s:statement>
+        <p>An allocator private to one <code>Engine</code> needs no locks. If multiple engines on multiple threads share one allocator (such as a process-wide 1 GiB budget), update the shared counter atomically.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/include/tinyscript.h">tinyscript, <code>include/tinyscript.h</code>, <code>ta_tinyscript_engine</code></source>
+      </claim>
+    </claims>
+    <passage>Pass the same allocator to <code>ta_tinyscript_program_open</code> with <code>workspace = {0}</code> so you never guess a fixed program buffer. tinyscript allocates one block sized from the image header and frees it in <code>ta_tinyscript_program_close</code>.</passage>
+    <code language="c">ta_tinyscript_program *prog = NULL;
+ta_tinyscript_program_request preq = {
+    .image = { tsb_bytes, tsb_len },
+    .allocator = alloc, /* workspace = {0}: sized automatically from the image */
+};
+ta_tinyscript_program_open(&amp;preq, &amp;prog, &amp;diag);
+
+static uint8_t engine_work[256 * 1024]; /* Engine workspace is always caller-supplied */
+ta_tinyscript_engine *engine = NULL;
+ta_tinyscript_engine_request ereq = {
+    .workspace = { engine_work, sizeof(engine_work), 0 },
+    .allocator = alloc,
+    .host_packet = { NULL, 64 * 1024, 0 },  /* allocated once at open, freed at close */
+    .host_scratch = { NULL, 64 * 1024, 0 },
+};
+ta_tinyscript_engine_open(&amp;ereq, &amp;engine);
+
+/* Opens at ~184 B record + 1 KiB heap; grows up to 16 MiB, shrinks when parked */
+ta_tinyscript_session *session = NULL;
+ta_tinyscript_session_request sreq = {
+    .program = prog,
+    .engine = engine,
+    .workspace = { NULL, 16u * 1024u * 1024u, 0 },
+};
+ta_tinyscript_session_open(&amp;sreq, &amp;session);</code>
+  </section>
+
+  <section id="shared-budget">
+    <heading>Enforcing a shared ceiling across all sessions</heading>
+    <problem>Per-session caps stop one runaway tenant, but often you only care that every session combined stays under a hard host limit like 1 GiB.</problem>
+    <passage>tinyscript has no separate engine-wide budget knob because your allocator sees every byte allocated and released across every <code>Program</code>, <code>Engine</code> and <code>Session</code>. Wrap <code>malloc</code> and <code>free</code> with an atomic counter and return <code>NULL</code> once <code>used + size &gt; limit</code>.</passage>
+    <code language="c">#include &lt;stdatomic.h&gt;
+#include &lt;stdlib.h&gt;
+#include "tinyscript.h"
+
+typedef struct {
+    _Atomic size_t used;
+    size_t limit;
+} shared_budget;
+
+static void *budget_allocate(void *ctx, size_t size, size_t align) {
+    (void)align;
+    shared_budget *b = (shared_budget *)ctx;
+    size_t cur = atomic_load_explicit(&amp;b-&gt;used, memory_order_relaxed);
+    for (;;) {
+        if (size &gt; b-&gt;limit - cur) return NULL;
+        if (atomic_compare_exchange_weak_explicit(
+                &amp;b-&gt;used, &amp;cur, cur + size,
+                memory_order_acq_rel, memory_order_relaxed)) break;
+    }
+    void *ptr = malloc(size);
+    if (!ptr) atomic_fetch_sub_explicit(&amp;b-&gt;used, size, memory_order_release);
+    return ptr;
+}
+
+static void budget_release(void *ctx, void *ptr, size_t size) {
+    shared_budget *b = (shared_budget *)ctx;
+    free(ptr);
+    atomic_fetch_sub_explicit(&amp;b-&gt;used, size, memory_order_release);
+}
+
+/* Share &amp;budget across one or many engines: */
+shared_budget budget = { .used = 0, .limit = (size_t)1024 * 1024 * 1024 }; /* 1 GiB */
+ta_tinyscript_allocator capped_alloc = {
+    .context = &amp;budget,
+    .allocate = budget_allocate,
+    .release = budget_release,
+};</code>
+    <passage>Open sessions with <code>workspace = { NULL, 0, 0 }</code> to let the shared 1 GiB allocator govern them alone (each session's internal 32-bit cap is ~4 GiB). Combine it with a per-session cap like <code>64 MiB</code> so one tenant cannot consume the entire pool.</passage>
+    <claims>
+      <claim>
+        <statement>Compaction runs before refusal, falling back in place</statement>
+        <p>Safe points run compacting collection whenever free heap space drops below its watermark. If allocating a fresh target block during collection returns <code>NULL</code>, the collector compacts in place inside the existing main block with zero new allocation.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/src/realm.c">tinyscript, <code>src/realm.c</code>, <code>ta_collect_place</code></source>
+      </claim>
+      <claim>
+        <statement>Returning NULL yields TA_TINYSCRIPT_LIMIT cleanly</statement>
+        <p>When live objects still exceed either <code>workspace.capacity</code> or your shared allocator ceiling, <code>ta_tinyscript_run</code> returns <code>TA_TINYSCRIPT_LIMIT</code> cleanly with no crash and no corruption of other sessions.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/src/realm.c">tinyscript, <code>src/realm.c</code>, <code>ta_spill_allocate</code></source>
+      </claim>
+      <claim>
+        <s:statement xmlns:s="https://www.tinyactors.dev/ns/site">Close a LIMIT session to reclaim every block</s:statement>
+        <p>A session whose run ended with <code>TA_TINYSCRIPT_LIMIT</code> refuses further calls and offloads (<code>TA_TINYSCRIPT_INVALID</code>). Calling <code>ta_tinyscript_session_close</code> returns every block (record, main heap and overflow blocks) to your <code>release</code> callback while sibling sessions keep running.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/src/realm.c">tinyscript, <code>src/realm.c</code>, <code>ta_tinyscript_session_close</code></source>
+      </claim>
+      <claim>
+        <s:statement xmlns:s="https://www.tinyactors.dev/ns/site">Deep calls spill to tail, then allocator</s:statement>
+        <p>Calls past the inline frames take ~300 B/call from the engine workspace tail first and then from <code>engine.allocator</code>. Without an allocator, running out throws a guest <code>RangeError</code>; if an allocator returns <code>NULL</code>, the run returns <code>TA_TINYSCRIPT_LIMIT</code>.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/src/interpreter.c">tinyscript, <code>src/interpreter.c</code>, <code>ta_executor_short</code></source>
+      </claim>
+    </claims>
+  </section>
+
+  <section id="sizing">
+    <heading>Buffer sizing reference</heading>
+    <problem>Six distinct buffers appear across the C API, and guessing which ones take an allocator or how big to make them leads to avoidable LIMIT errors.</problem>
+    <passage>Every buffer in the embedding API follows one of two modes: fixed caller storage only, or fixed caller storage with an optional allocator fallback.</passage>
+    <table>
+      <head>
+        <cell>Buffer</cell>
+        <cell>Allocator-backed?</cell>
+        <cell>Minimum / typical size</cell>
+        <cell>Lifetime &amp; notes</cell>
+      </head>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Compiler</s:strong> (<s:code>compile</s:code>)</s:cell>
+        <cell>Fixed only</cell>
+        <cell>4 MiB typical scratch (~100× source bytes for syntax trees); retry larger on <code>LIMIT</code></cell>
+        <cell><code>compile</code> scratch is discarded on return; <code>compiler_init</code> workspace is retained so grammar tables are parsed once</cell>
+      </row>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Program</s:strong> (<s:code>program_open</s:code>)</s:cell>
+        <cell>Fixed or allocator</cell>
+        <cell>~37 KiB kept (~80 KiB peak) for shared intrinsics + decoded bytecode</cell>
+        <cell>Immutable and shared across all engines and threads; with <code>workspace = {0}</code> + <code>allocator</code>, sized automatically as <code>image × 32 + 256 KiB</code> (retried up to 4× twice)</cell>
+      </row>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Engine</s:strong> (<s:code>engine_open</s:code>)</s:cell>
+        <cell>Fixed only (<code>data != NULL</code>)</cell>
+        <cell>~148 KiB minimum (151,240 B on 64-bit); <strong>256 KiB</strong> recommended default</cell>
+        <cell>One per host thread; outlives its sessions. Extra bytes past ~148 KiB hold deep call frames (~300 B/call) and GC scratch before spilling to <code>engine.allocator</code> (512 KiB holds ~1,400 nested calls with no allocator)</cell>
+      </row>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Host buffers</s:strong> (<s:code>host_packet</s:code>, <s:code>host_scratch</s:code>)</s:cell>
+        <cell>Fixed or allocator</cell>
+        <cell>64 KiB each typical; <code>0</code> disables host requests / CBOR conversion (<code>LIMIT</code>)</cell>
+        <cell>With <code>{NULL, cap, 0}</code> + <code>engine.allocator</code>, allocated once in <code>engine_open</code> and freed in <code>engine_close</code>. Bounds the largest single CBOR frame or value crossing the host boundary</cell>
+      </row>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Session</s:strong> (<s:code>session_open</s:code>)</s:cell>
+        <cell>Fixed or allocator</cell>
+        <cell>Fixed: 64–512 KiB+. Allocator: opens at ~184 B record + 1 KiB heap, up to <code>cap</code> (or ~4 GiB if <code>cap == 0</code>)</cell>
+        <cell>Exclusive to one session; shrinks below 1 KiB when parked or collected. See measured ratios below when sizing for large active payloads</cell>
+      </row>
+      <row>
+        <s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:strong>Compile cache</s:strong> (<s:code>compile_cache_bytes</s:code>)</s:cell>
+        <cell>Allocator only</cell>
+        <cell><code>0</code> disables runtime <code>eval</code> / <code>tinyscript:compiler</code></cell>
+        <cell>LRU ceiling for runtime-compiled code; unreachable entries are evicted automatically and freed on <code>engine_close</code></cell>
+      </row>
+    </table>
+  </section>
+
+  <section id="lifecycle">
+    <heading>Changing caps, explicit GC and real heap ratios</heading>
+    <problem>Long-lived sessions outgrow their initial cap guesses, and raw JSON bytes never equal live JS object-graph bytes.</problem>
+    <passage><strong>Changing a session's cap:</strong> <code>workspace.capacity</code> is fixed at <code>ta_tinyscript_session_open</code>. There is no in-place resize call. To raise or lower a live session's cap, or switch between fixed and allocator-backed storage, offload it, close the old handle and reload with the new cap.</passage>
+    <code language="c">ta_tinyscript_buffer blob = { offload_buf, sizeof(offload_buf), 0 };
+if (ta_tinyscript_session_offload(session, NULL, &amp;blob) == TA_TINYSCRIPT_OK) {
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_reload_request rreq = {
+        .program = prog,
+        .engine = engine,
+        .workspace = { NULL, 64u * 1024u * 1024u, 0 }, /* raised from 16 MiB to 64 MiB */
+        .image = { blob.data, blob.length },
+    };
+    ta_tinyscript_session_reload(&amp;rreq, &amp;session, &amp;diag);
+}</code>
+    <passage><strong>Automatic GC vs. explicit collection:</strong> tinyscript collects automatically during execution whenever free heap space drops below its watermark. Call <code>ta_tinyscript_collect(session, &amp;stats)</code> between calls or while parked to reclaim garbage immediately, pack an idle heap down or inspect <code>stats.live_handles</code>. Copy <code>step.message</code> first because collection ends active step views.</passage>
+    <passage><strong>Sizing for real payloads:</strong> idle allocator-backed sessions measure <strong>461 B/session</strong> in our multi-session benchmark (<code>mise run session-memory</code>). Live mutable JS object graphs occupy roughly <strong>8.2× their raw JSON byte size</strong> while resident (UTF-16LE strings plus compacting-GC headroom) and <strong>2.5× raw (0.47× gzipped)</strong> when offloaded. Size active session caps around 8–10× expected peak JSON state, or offload idle sessions to drop session RAM to 0 B.</passage>
+    <actions>
+      <action to="docs-embedding">Back to embedding guide</action>
+      <action to="docs-api" section="structs">See structs in C API</action>
+      <action to="docs-protocol">Host protocol v2</action>
+    </actions>
+  </section>
+</page>
