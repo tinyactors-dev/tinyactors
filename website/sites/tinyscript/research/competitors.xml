@@ -287,8 +287,8 @@
       <fact source="js">It runs in Node.js 20 or newer, Bun, Deno, browsers, web workers and Cloudflare Workers as a 419 KB brotli WebAssembly module with zero npm dependencies, plus native Rust (no_std + alloc).</fact>
       <text>Every JavaScript host and Rust today; tinyscript is a zero-dependency freestanding C11 library (no libc allocator) and CLI today, targeting WebAssembly, Node-API, Swift, Android/Kotlin and a C amalgamation.</text>
     </assessment>
-    <use-when choose="competitor">Use djs when you run short-lived, isolated JavaScript or TypeScript codemode scripts in a JS host (Node.js, Bun, Deno, browsers or Workers) and want 99.9% test262 coverage, microsecond sandbox startup, zero-copy host reads and mid-run suspension today.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run thousands to millions of long-lived sessions in one process (~1 KB resident per session), embed a zero-allocator freestanding C11 library, or want ahead-of-time IR optimization, TypeScript type hints and value-only hibernation (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Short-lived, isolated JavaScript or TypeScript agent scripts in Node.js, Bun, Deno, browsers or Workers: 99.9% of its active test262 subset (79.3% overall), microsecond sandbox startup, zero-copy host reads and arbitrary mid-run suspension.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Thousands to millions of long-lived sessions in one process (461 B idle), zero-allocator C11 embedding, ahead-of-time IR optimization, TypeScript hints, full ES2026 (including Temporal, Intl and eval) and standalone WebAssembly.</r:use-when>
     <guidance>djs is the closest peer and far ahead on test262 coverage, published cold-start figures and mid-builtin suspension: state that plainly up front.</guidance>
     <guidance>Be precise on djs's speed: its current status.md (edd129067f) beats quickjs-wasi across all 12 workloads (0.26 to 1.00x retired instructions), superseding older ARCH.md 0095 figures.</guidance>
     <guidance>Be precise on djs's ES modules and snapshots: full ES modules work in Rust hosts but not in the JS Sandbox (leading host-module imports only), and cross-process snapshots are named records at idle points verified by bytecode hash (not continuation dumps).</guidance>
@@ -399,8 +399,8 @@
       <fact source="mobile">Pure-Rust crates run natively on Linux, macOS and Windows, compile to wasm32-unknown-unknown, and ship iOS Swift and Android Kotlin bindings via UniFFI (no C API).</fact>
       <text>Ships across JS/TS hosts, native Rust, wasm32 and mobile today; tinyscript ships a freestanding C11 library and CLI today with WebAssembly, Node-API, Swift and Android targets planned for p4-release.</text>
     </assessment>
-    <use-when choose="competitor">Use Psychoscript when you run agent scripts in Node.js, Bun, browsers or Rust that fit its strict subset and must suspend mid-call across process restarts while waiting on tools.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you need TypeScript hints, ES modules, Proxy, Reflect or new Function, exact resumable fuel, thousands of long-lived sessions in one process (~1 KB resident) or a freestanding C11 library (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Agent scripts in Node.js, Bun, browsers or Rust that fit a strict subset and must suspend mid-call across process restarts while waiting on external tools.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">TypeScript hints, ES modules, Proxy, Reflect or new Function, exact resumable fuel (including regexes), thousands of long-lived sessions in one process (461 B idle) or a freestanding C11 library.</r:use-when>
     <guidance>psychoscript.com is written as satire ("NormalScript") and lags behind the repository; quote the pinned README, interpreter-support.md and rust/ docs instead.</guidance>
     <guidance>Do not understate the Rust implementation: it is a published crate with incremental GC, max_heap_bytes, slice_ms, wasm32 and iOS/Android bindings — still without user-facing fuel or interruptible regex.</guidance>
     <guidance>Its test262 numbers count its own filtered manifest (19,802 in README, 19,984 in rust/AGENTS.md post-DataView); never set them beside tinyscript's strict-mode share as one measure.</guidance>
@@ -504,8 +504,8 @@
       <fact source="readme">Runs in Node.js, Deno, Bun and browsers through TypeScript and standard WebAssembly APIs today.</fact>
       <text>quickjs-wasi runs in every JS/TS WebAssembly host today; tinyscript ships a freestanding C11 library and CLI today with WebAssembly and Node-API bindings planned for p4-release.</text>
     </assessment>
-    <use-when choose="competitor">Use quickjs-wasi when you need near-complete modern ECMAScript and ES modules inside a JavaScript or TypeScript host today, with whole-VM linear-memory snapshots between calls and optional C Web API extensions.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you host thousands of long-lived sessions in one process (~1 KB resident vs ~1.2 MB per VM), need exact resumable fuel and upgrade-safe hibernation, want TypeScript hints, or embed directly from C without a WebAssembly engine around the interpreter (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Modern ECMAScript and ES modules inside a JavaScript or TypeScript host with whole-VM linear-memory snapshots between calls and optional C Web API extensions.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Thousands of long-lived sessions in one process (461 B idle vs 1.3 MiB per WASM VM), exact resumable fuel, value snapshots or offload, TypeScript hints and standalone WebAssembly or direct C11 embedding.</r:use-when>
     <guidance>Watch stale lines inside quickjs-wasi's own README: its Makefile and source confirm ~620 KB wasm (not 1.4 MB), ~1.2 MB baseline linear memory from the 1 MiB stack (not 256 KB), 12 imports (not 7), ES module support, maxStackSize, and quickjs-ng's 10,000-tick interrupt counter (not every instruction).</guidance>
     <guidance>It bundles quickjs-ng v0.18.0, not Bellard's QuickJS; cite bench/report.xml (commit e0af6be6) directly when comparing native tinyscript against quickjs-wasi@3.7.1, including the workloads tinyscript loses.</guidance>
   </competitor>
@@ -619,8 +619,8 @@
       <fact source="rusty-v8">V8 ships in Chrome, Node.js, Deno and workerd and embeds in C++, Rust (rusty_v8, noting V8 is over 600,000 lines of C++ taking ~30 minutes to build) and Node.js (maintenance-mode isolated-vm v7.0.2 for Node 22/24/26).</fact>
       <text>Embedded across major production runtimes today (though heavy to build and embed directly); tinyscript ships a freestanding C11 library and CLI today with WebAssembly, Node-API, Swift and Android targets planned.</text>
     </assessment>
-    <use-when choose="competitor">Use V8 isolates when you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers), and killing a runaway call is acceptable.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you host hundreds of thousands of long-lived sessions in one process (~1 KB resident vs megabytes per isolate), want zero-allocator C11 embedding with no OS/JIT hardening stack, and need exact resumable fuel and value-only hibernation (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Peak four-tier JIT throughput across full ECMAScript and WebAssembly when you can wrap each trust domain in an OS-sandboxed process or run on Cloudflare Workers.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Hundreds of thousands of long-lived sessions in one process (461 B idle vs megabytes per isolate), zero-allocator C11 embedding without a JIT engine, exact resumable fuel and session hibernation.</r:use-when>
     <guidance>Quote V8's SECURITY.md accurately: credit the V8 Sandbox (write containment on 64-bit at ~1% overhead) alongside its explicit requirement for an OS-sandboxed process and its non-protection against Spectre reads.</guidance>
     <guidance>Keep Cloudflare's 2018 (~3 MB, 5 ms) and 2025–2026 updates (V8 Sandbox + MPK, 12 bit/s Spectre audit, "a few megabytes" Dynamic Workers) dated clearly, and do not cite Deno Deploy as a live isolate-only cloud (it moved to Linux microVMs and sunsets in April 2027).</guidance>
   </competitor>
@@ -724,8 +724,8 @@
       <fact source="platforms">Emits standalone executables for macOS, Linux and Windows, WASI Preview 1 commands and async-free reactors, and async-free static .lib.a archives including iOS arm64 and Android arm64.</fact>
       <text>Different jobs: scriptc builds standalone applications and sync static/WASI libraries for code you ship; tinyscript is an embeddable C11 library and WebAssembly compiler for code your application hosts.</text>
     </assessment>
-    <use-when choose="competitor">Use scriptc when you write typed TypeScript you trust and want a standalone native executable, static library or WASI module compiled through LLVM with Node.js APIs.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run untrusted or dynamic JavaScript and TypeScript inside your process across many sessions, with exact resumable fuel, value hibernation and zero ambient I/O (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Trusted TypeScript you write yourself and ship as a standalone native executable, static library or WASI module compiled through LLVM 22 with Node.js APIs.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Untrusted or dynamic JavaScript and TypeScript hosted inside your process across many sessions, with exact resumable fuel, session hibernation and zero ambient I/O.</r:use-when>
     <guidance>scriptc is not a sandbox competitor; frame it as the other half of ahead-of-time TypeScript compilation, built for trusted programs you ship.</guidance>
     <guidance>Do not repeat removed v0.2 facts: --dynamic quickjs-ng was removed in v0.3.0 (replaced by the native dynamic tier and lazy libnode Node islands), and the ~320 KB / ~4 ms claims were removed from scriptc.dev.</guidance>
   </competitor>
@@ -822,8 +822,8 @@
       <fact source="guide">Compiles almost anywhere a C89/C99/C++ compiler exists — Linux, macOS, Windows, BSD, RISC-V, ARM Thumb, WebAssembly and bare-metal microcontrollers with no OS or standard library.</fact>
       <text>Duktape reaches bare-metal microcontrollers and legacy C89 platforms that tinyscript does not target.</text>
     </assessment>
-    <use-when choose="competitor">Use Duktape when you target a bare-metal microcontroller or constrained C89 device with kilobytes of flash and RAM, your scripts are ES5 and you trust them.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run modern JavaScript or TypeScript from untrusted sources, host thousands of isolated sessions in one server process (~1 KB resident, 0 B hibernated), and need exact resumable fuel (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">Bare-metal microcontrollers or constrained C89 devices with kilobytes of flash and RAM where scripts are trusted ES5.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Modern untrusted JavaScript or TypeScript across thousands of isolated server sessions (461 B idle, 0 B hibernated) with exact resumable fuel.</r:use-when>
     <guidance>Its last release (2.7.0) is from 2022; state that neutrally as context, not as criticism.</guidance>
     <guidance>Separate minimum single-engine MCU footprint (where Duktape wins at 1.5 to 78 kB RAM / 96 to 187 kB flash) from multi-session server density with isolation and hibernation (where tinyscript wins at 811 to 1,740 B resident and 0 B hibernated).</guidance>
   </competitor>
@@ -922,8 +922,8 @@
       <fact source="objections">Standard .wasm runs in any WebAssembly engine today with generated ESM/raw JS bindings; AssemblyScript explicitly objects to WASI and the Component Model, requiring external shims for WASI.</fact>
       <text>Runs anywhere a WebAssembly engine runs today; tinyscript ships a freestanding C11 library and CLI today with packaged WebAssembly and native bindings planned.</text>
     </assessment>
-    <use-when choose="competitor">Use AssemblyScript when you are writing new, strictly typed numeric or low-level compute kernels specifically for WebAssembly and want predictable, interpreter-free modules.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run JavaScript or TypeScript that already exists — or that users and models write — with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process (once the rebuild reaches your coverage bar).</use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">New, strictly typed numeric or low-level compute kernels written specifically for WebAssembly when you want lean, interpreter-free modules.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Existing JavaScript or TypeScript (or code users and models write) with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process.</r:use-when>
     <guidance>Do not present AssemblyScript as a broken JavaScript engine; it explicitly rejects an interpreter mode and waits for WebAssembly proposals to stay a thin layer over WebAssembly.</guidance>
     <guidance>Keep its runtime details accurate: incremental is ITCMS (Incremental Tri-Color Mark &amp; Sweep) with a 32 KiB shadow stack, minimal is manual TCMS, and stub is a bump allocator — not reference counting.</guidance>
   </competitor>
@@ -1028,8 +1028,8 @@
       <r:fact source="readme">Hermes runs on Android, iOS, macOS, Linux and Windows via C++17 JSI, runs unmodified Node-API native addons and compiles to WebAssembly via Emscripten.</r:fact>
       <r:text>Hermes is production-proven across mobile and desktop platforms with JSI and Node-API support; tinyscript offers a smaller freestanding C11 core and standalone WebAssembly output, with a younger packaging ecosystem.</r:text>
     </r:assessment>
-    <r:use-when choose="competitor">Use Hermes when you build a React Native or C++17 mobile/desktop app whose JS bundle you trust and want instant memory-mapped start-up, low-pause concurrent GC and optional JIT or shermes native compilation.</r:use-when>
-    <r:use-when choose="tinyscript">Use tinyscript when you embed untrusted modern JS or TypeScript across thousands of isolated sessions in one process (~1 KB resident, 0 B hibernated), need exact resumable fuel and deterministic CBOR effects, or want ES modules, Temporal and Intl without bundling ICU.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="competitor">React Native or C++17 mobile and desktop apps with a trusted JS bundle that need instant memory-mapped start-up, low-pause concurrent GC and optional JIT or shermes native compilation.</r:use-when>
+    <r:use-when xmlns:s="https://www.tinyactors.dev/ns/site" choose="tinyscript">Untrusted modern JS or TypeScript across thousands of isolated sessions in one process (461 B idle, 0 B hibernated), exact resumable fuel, zero ambient I/O and ES modules, Temporal and Intl without bundled ICU.</r:use-when>
     <r:guidance>Cover Hermes V1 (static_h branch, date-and-bytecode releases like 260318099.0.0) rather than the legacy 0.x main branch; note clearly that Static Hermes is not a separate engine but Hermes V1's development line.</r:guidance>
     <r:guidance>Credit Hermes's genuine strengths — memory-mapped AOT startup, Hades concurrent GC, optional baseline JIT, shermes native AOT and React Native maturity — before contrasting its 4 MiB segment app-heap model and default ES deviations against tinyscript's multi-session sandbox.</r:guidance>
   </r:competitor>

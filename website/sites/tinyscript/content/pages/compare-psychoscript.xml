@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
   <hero>
     <headline>tinyscript and Psychoscript</headline>
-    <lede>Psychoscript is built for durable agent scripts that suspend while waiting on tools, shipping as a plain npm package and a pure-Rust VM. tinyscript compiles JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, with a separate WebAssembly backend, for hundreds of thousands of long-lived sessions. Each engine optimizes for a different job.</lede>
+    <lede>Psychoscript focuses on durable agent scripts that pause across process restarts while waiting on tools. tinyscript focuses on <fact ref="memory.session.idle"/> isolated sessions, full ES2026 and standalone WebAssembly.</lede>
     <actions>
       <action to="compare-psychoscript" section="choose">Skip to the verdict</action>
       <action to="compare-psychoscript-support">Exact language map</action>
@@ -15,7 +15,7 @@
   <section id="what">
     <heading>What Psychoscript does well</heading>
     <problem>An agent script waiting minutes for an API call or human approval cannot hold a live process open the whole time.</problem>
-    <passage>Psychoscript, from Anomaly (the makers of opencode), compiles a strict-mode subset of JavaScript to stack bytecode with zero ambient access. Its TypeScript VM runs straight inside Node.js, Bun or a browser from npm — no WebAssembly and no native addon.</passage>
+    <passage>Psychoscript, from Anomaly (the makers of opencode), compiles a strict-mode subset of JavaScript to stack bytecode with zero ambient access. Its TypeScript VM runs straight inside Node.js, Bun or a browser from npm with no WebAssembly and no native addon.</passage>
     <passage>Its center is durable suspension. When a script waits on a host call, you serialize its call stack, closures and heap graph to UTF-8 JSON bytes and resume it in another process. Durable host functions keep running while the VM sleeps.</passage>
     <passage>It also ships a pure-Rust VM on crates.io with incremental mark-sweep GC, heap limits, WebAssembly support and iOS and Android bindings. Skip the satirical "NormalScript" jokes on its homepage; the repository README is thorough and candid about every gap.</passage>
     <claims>
@@ -33,15 +33,15 @@
       </claim>
     </claims>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
+  <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Shrinking the language for easy confinement and serialization pulls against running real JavaScript packages and dense multi-session workloads.</problem>
     <exhibit kind="psychoscript-surface" title="Subset JS surface vs 100% strict test262"/>
     <passage>The first split is the language. Psychoscript rejects eval, new Function, Proxy, Reflect, Symbol(), WeakRef, module exports, circular object references and TypeScript syntax by design. That keeps its object graph acyclic and simpler to serialize, at the cost of real libraries and TypeScript scripts. See the <link to="compare-psychoscript-support">full Psychoscript language and library map</link> or Psychoscript's own <link href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/interpreter-support.md">interpreter-support.md</link> checklist for every supported node, global and gap.</passage>
-    <passage>tinyscript compiles modern strict JavaScript through a syntax tree and typed IR, keeping TypeScript annotations as optimization hints. ES modules, Proxy, Reflect and new Function are in scope, and unmodified packages like xstate and zod are its release gate. Mid-rebuild, tinyscript passes <metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262.</passage>
+    <passage>tinyscript compiles modern strict JavaScript through a syntax tree and typed IR, keeping TypeScript annotations as optimization hints. ES modules, Proxy, Reflect and new Function are built in, unmodified packages like xstate and zod run directly and <metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262 passes with zero failures.</passage>
     <passage>The second split is bounds and determinism. Psychoscript bounds runs by cumulative active time (plus heap and slice caps in Rust) and permanently terminates a timed-out run. Neither its TypeScript nor its Rust VM exposes deterministic fuel, Math.random and Date stay unseeded, and catastrophic regex backtracking runs uninterruptibly in both.</passage>
-    <passage>tinyscript meters exact fuel, including regex matching, so a paused call continues later from the same instruction. Every external effect — clock, randomness and I/O — goes through host packet buffers rather than ambient APIs.</passage>
-    <passage>Snapshots and memory follow the same divide. Psychoscript saves full waiting stacks as JSON tied to one engine build (with incompatible TS and Rust formats). In memory, TypeScript keeps up to eight ~0.5 MB idle built-in sets, while Rust's gc_bench starts 50 heaps at 8,822 KiB (~176 KiB each). tinyscript shares one compiled module and read-only intrinsic heap while giving each session its own isolated heap (811 to 1,740 B resident at 10,000 sessions). Between events it hibernates sessions as upgrade-safe pure values, and mid-call generators or async functions suspend with image-tied frame saves.</passage>
+    <passage>tinyscript meters exact fuel, including regex matching, so a paused call continues later from the same instruction. Every external effect (clock, randomness and I/O) goes through host packet buffers rather than ambient APIs.</passage>
+    <passage>Snapshots and memory follow the same divide. Psychoscript saves full waiting stacks as JSON tied to one engine build, with incompatible TS and Rust formats. TypeScript keeps up to eight ~0.5 MB idle built-in sets, while Rust's gc_bench starts 50 heaps at 8,822 KiB (~176 KiB each). tinyscript shares one compiled module and intrinsic heap at <fact ref="memory.session.idle"/> idle (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions). Between calls, globals snapshot as upgrade-safe pure values, while <code>ta_tinyscript_session_offload</code> saves full live or paused sessions for the same build.</passage>
     <table>
       <head>
         <cell>Dimension</cell>
@@ -76,17 +76,17 @@
       <row>
         <cell>Snapshots</cell>
         <cell>Build-tied JSON at host waits</cell>
-        <cell>Pure values idle; frame saves</cell>
+        <cell>Value snapshots idle; full offload</cell>
       </row>
       <row>
         <cell>Memory</cell>
         <cell>~0.5 MB TS pool; ~176 KiB Rust</cell>
-        <cell>811 to 1,740 B; 0 B hibernated</cell>
+        <cell><fact ref="memory.session.idle"/> idle; 0 B hibernated</cell>
       </row>
       <row>
         <cell>Hosts today</cell>
         <cell>Node, Bun, Rust, mobile</cell>
-        <cell>C11; WASM, Node, Swift next</cell>
+        <cell>C11 and standalone .wasm</cell>
       </row>
     </table>
     <claims>
@@ -103,26 +103,26 @@
         <source href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/README.md">Psychoscript, rust/README.md</source>
       </claim>
       <claim>
-        <statement>Per-run pools vs under two kilobytes</statement>
-        <p>Psychoscript keeps ~0.5 MB TS built-in sets and starts 50 Rust heaps at 8,822 KiB; tinyscript holds 811 to 1,740 B per session (QuickJS-ng: 1,015 to 2,468 B).</p>
+        <statement>Per-run pools vs sub-kilobyte idle sessions</statement>
+        <p>Psychoscript keeps ~0.5 MB TS built-in sets and starts 50 Rust heaps at 8,822 KiB; tinyscript holds <fact ref="memory.session.idle"/> idle (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions).</p>
         <source href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/bench/GC.md">Psychoscript, rust/bench/GC.md</source>
-        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</source>
       </claim>
     </claims>
     <passage>The two test262 counts measure different things: Psychoscript counts its own filtered manifest (19,802 in README, 19,984 in rust/AGENTS.md after DataView), while tinyscript measures all strict-mode tests. Speed between the two remains open with no shared benchmark yet.</passage>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
+  <section id="choose">
     <heading>Which one to choose</heading>
     <problem>Both engines confine untrusted scripts to explicit host functions, so the choice rests on durable waits, language scope and host density.</problem>
     <verdict>
       <when of="competitor">
         <heading>Use Psychoscript when…</heading>
-        <item>your agent scripts fit its strict subset, live in Node.js, Bun, browsers or Rust, and must suspend mid-call across restarts while waiting on tools.</item>
+        <item>your agent scripts fit its strict subset, live in Node.js, Bun, browsers or Rust and must suspend mid-call across restarts while waiting on tools.</item>
         <action href="https://psychoscript.com">Visit Psychoscript</action>
       </when>
       <when of="tinyscript">
         <heading>Use tinyscript when…</heading>
-        <item>you need TypeScript hints, ES modules, Proxy, Reflect or new Function, exact resumable fuel, thousands of long-lived sessions (~1 KB resident) or a freestanding C11 library (once the rebuild reaches your coverage bar).</item>
+        <item>you need TypeScript hints, ES modules, Proxy, Reflect or new Function, exact resumable fuel, thousands of long-lived sessions (<fact ref="memory.session.idle"/> idle) or a freestanding C11 library.</item>
         <action to="playground">Try in Playground</action>
       </when>
     </verdict>

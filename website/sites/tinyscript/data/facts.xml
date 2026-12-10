@@ -4,17 +4,17 @@
   <about>Published numbers for tinyscript.tinyactors.dev, generated from measured XML datasets and tinyscript specs via mise run facts.</about>
   <!-- Strict-mode test262 conformance (data/test262*.xml, research/compatibility.xml) -->
   <fact id="test262.commit" value="44cb9212" raw="44cb9212bee64bec2775f53af2c988662818eb66" source="research/compatibility.xml">Pinned tc39/test262 commit</fact>
-  <fact id="test262.tinyscript.in-scope.done" value="49,690" raw="49690" source="data/test262.xml">In-scope strict-mode test262 passes</fact>
-  <fact id="test262.tinyscript.in-scope.of" value="49,690" raw="49690" source="data/test262.xml">In-scope strict-mode test262 total</fact>
+  <fact id="test262.tinyscript.in-scope.done" value="49,697" raw="49697" source="data/test262.xml">In-scope strict-mode test262 passes</fact>
+  <fact id="test262.tinyscript.in-scope.of" value="49,697" raw="49697" source="data/test262.xml">In-scope strict-mode test262 total</fact>
   <fact id="test262.tinyscript.in-scope.pct" value="100.0%" raw="100.0" unit="%" source="data/test262.xml">In-scope strict-mode test262 pass rate</fact>
-  <fact id="test262.tinyscript.all.done" value="49,690" raw="49690" source="data/test262.xml">Strict-mode test262 passes across the full suite</fact>
-  <fact id="test262.tinyscript.all.of" value="49,767" raw="49767" source="data/test262.xml">Strict-mode test262 total suite size</fact>
+  <fact id="test262.tinyscript.all.done" value="49,697" raw="49697" source="data/test262.xml">Strict-mode test262 passes across the full suite</fact>
+  <fact id="test262.tinyscript.all.of" value="49,774" raw="49774" source="data/test262.xml">Strict-mode test262 total suite size</fact>
   <fact id="test262.tinyscript.all.pct" value="99.8%" raw="99.8" unit="%" source="data/test262.xml">Unfiltered strict-mode test262 pass rate</fact>
   <fact id="test262.tinyscript.skipped" value="77" raw="77" source="data/test262.xml">Tests skipped by policy (document.all and sloppy-mode eval/Function)</fact>
   <fact id="test262.tinyscript.skipped.document-all" value="35" raw="35" source="research/compatibility.xml">Browser document.all (IsHTMLDDA) tests skipped by policy</fact>
   <fact id="test262.tinyscript.skipped.sloppy" value="42" raw="42" source="data/test262.xml">Sloppy-mode eval/Function tests skipped by policy</fact>
   <fact id="test262.tinyscript.language.done" value="22,235" raw="22235" source="data/test262.xml">In-scope language test262 passes</fact>
-  <fact id="test262.tinyscript.builtins.done" value="23,674" raw="23674" source="data/test262.xml">In-scope built-ins test262 passes</fact>
+  <fact id="test262.tinyscript.builtins.done" value="23,681" raw="23681" source="data/test262.xml">In-scope built-ins test262 passes</fact>
   <fact id="test262.tinyscript.intl402.done" value="3,406" raw="3406" source="data/test262.xml">In-scope ECMA-402 Intl test262 passes</fact>
   <fact id="test262.tinyscript.annexb.done" value="258" raw="258" source="data/test262.xml">In-scope Annex B test262 passes</fact>
   <fact id="test262.quickjs-wasi.all.done" value="40,904" raw="40904" source="data/test262-quickjs-wasi.xml">quickjs-wasi strict-mode test262 passes</fact>

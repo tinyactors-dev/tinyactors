@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
-  <description>Tap Order book, Ant raytracer, or Invoice index to compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in your browser.</description>
+  <description>Pick Order book, Ant raytracer or Invoice index to compare tinyscript, quickjs-ng, quickjs-wasi, djs and Psychoscript across 20 runs right in your browser.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
   <hero>
     <headline>Measure the workloads yourself</headline>
-    <lede>Tap one of three workloads — Order book, Ant raytracer, or Invoice index — and compare tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs right in this page.</lede>
+    <lede>Run three real workloads across tinyscript, quickjs-ng, quickjs-wasi, djs and Psychoscript right in your browser, or edit the code and inspect its compiled WebAssembly.</lede>
     <actions>
       <action to="playground" section="run">Run a workload</action>
       <action to="playground" section="native">See tinyscript's times</action>
@@ -13,9 +13,9 @@
   </hero>
   <section id="run">
     <heading>Run a workload in your browser</heading>
-    <p>Pick a workload and run all five engines in your browser, or switch to Code or WebAssembly to edit the source and inspect the compiled --target wasm module. On Ant raytracer, all five engines paint the 64×64 image pixel by pixel scaled to their measured speed.</p>
+    <p>Pick a workload and run all five engines in your browser, or switch to Code or WebAssembly to edit the source and inspect the compiled <code>--target wasm</code> module. On Ant raytracer, all five engines paint the 64×64 image pixel by pixel scaled to their measured speed.</p>
     <playground src="../../examples/playground/page.mjs">
-      <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an action and tab bar (Results, Code, WebAssembly), a live five-engine scoreboard, a five-column pixel-by-pixel raytracer race, a TypeScript/JavaScript editor, and an ahead-of-time --target wasm binary inspector.</description>
+      <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an action and tab bar (Results, Code, WebAssembly), a live five-engine scoreboard, a five-column pixel-by-pixel raytracer race, a TypeScript/JavaScript editor and an ahead-of-time --target wasm binary inspector.</description>
     </playground>
   </section>
   <section id="native" answers="embedder.instructions">
@@ -34,7 +34,7 @@
   </section>
   <section id="profiles">
     <heading>How a host runs code</heading>
-    <p>One order-book program runs three ways: loaded once, run 50 times, and across 100 sessions fed 10,000 events. It parses events with RegExp, generates sequences with generators and async generators, audits state through Proxy and Reflect, and compiles rules via new Function.</p>
+    <p>One order-book program runs three ways: loaded once, run 50 times and across 100 sessions fed 10,000 events. It parses events with <code>RegExp</code>, generates sequences with generators and async generators, audits state through <code>Proxy</code> and <code>Reflect</code> and compiles rules via <code>new Function</code>.</p>
     <comparison src="../../data/profiles.xml">
       <caption>Median whole run of each profile, its load included, on the engines that ran all three, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/36f847c6e7c01e98f14051ba580af2b9442973d5/tinyscript/bench/report.xml">tinyscript's benchmark report</link>; the <link href="https://github.com/tinyactors-dev/tinyactors/blob/36f847c6e7c01e98f14051ba580af2b9442973d5/tinyscript/bench/profiles/README.md">profiles' README</link> says what each run does.</caption>
     </comparison>

@@ -1,10 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
   <title>Install &amp; CLI · tinyscript</title>
   <description>Install the standalone tinyscript binary and runtime archive, build from the C11 source tarball or compile strict JavaScript and TypeScript to bytecode or WebAssembly.</description>
   <purpose kind="how-to" for="script-author embedder agent-builder platform" answers="script-author.run embedder.embed embedder.standard"/>
   <hero>
     <headline>Install and run tinyscript</headline>
-    <lede>Install the CLI binary, compile from the C11 source tarball or build bytecode and standalone WebAssembly modules.</lede>
+    <lede>Get the tinyscript CLI and prebuilt C11 runtime in one command, then run TypeScript or compile to bytecode and standalone WebAssembly.</lede>
     <actions>
       <action to="docs-install" section="binary">Install the binary</action>
       <action to="docs-install" section="commands">Commands and flags</action>
@@ -17,12 +18,12 @@
     <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 tinyscript -p '6 * 7'</code>
     <p>Tarballs ship for macOS and Linux on <code>aarch64</code> and <code>x86_64</code>. Installing adds <code>bin/tinyscript</code>, prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code>.</p>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Pass <code>--no-wasm</code> for a smaller binary without embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to customize the install.</p>
+    <p>Pass flags through <code>sh -s --</code>. Use <code>curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh -s -- --no-wasm</code> to drop embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to pick the destination or release.</p>
   </section>
   <section id="source">
     <heading>Build from source or link C11</heading>
     <p>Every release tarball ships prebuilt <code>lib/libtinyscript-runtime.a</code> for running ahead-of-time <code>.tsb</code> images. For runtime compilation too, build <code>libtinyscript.a</code> or the CLI from <code>tinyscript-&lt;version&gt;-src.tar.gz</code>.</p>
-    <p>Both static archives are freestanding C11 with bundled math, CBOR and UTF-8 helpers. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</p>
+    <p>Both static archives are freestanding C11 with bundled math and UTF-8 helpers and no external dependencies. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</p>
     <more summary="Build the CLI and libtinyscript.a from the source tarball">
       <code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
 cd tinyscript-&lt;version&gt;
@@ -40,12 +41,12 @@ cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \
   </section>
   <section id="run">
     <heading>Run TypeScript and JavaScript</heading>
-    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.mjs</code> or <code>.cjs</code> file, a directory, stdin (<code>-</code>), or a compiled <code>.tsb</code> or <code>.wasm</code> image. When the entry exports <code>main</code>, tinyscript calls it and prints JSON.</p>
-    <code language="shell">tinyscript order.ts                         # run a TypeScript module
-tinyscript examples/cli hello world         # run a directory with arguments
-tinyscript order.tsb                        # run a compiled bytecode image
-tinyscript -e 'console.log(6 * 7)'          # evaluate a module snippet
-tinyscript -p '[1, 2, 3].map((n) =&gt; n * n)' # print one expression</code>
+    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.mjs</code> or <code>.cjs</code> file, a directory, stdin (<code>-</code>) or a compiled <code>.tsb</code> or <code>.wasm</code> image. When the entry exports <code>main</code>, tinyscript calls it and prints JSON.</p>
+    <code language="shell">tinyscript order.ts                         # runs main() and prints JSON
+tinyscript examples/cli hello world         # prints CLI args from directory entry
+tinyscript order.tsb                        # runs compiled bytecode image
+tinyscript -e 'console.log(6 * 7)'          # prints: 42
+tinyscript -p '[1, 2, 3].map((n) =&gt; n * n)' # prints: [1,4,9]</code>
   </section>
   <section id="wasm">
     <heading>Build bytecode and WebAssembly modules</heading>

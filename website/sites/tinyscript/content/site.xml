@@ -1,6 +1,7 @@
-<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?>
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
-  <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
+  <tagline>Deterministic, zero-JIT JavaScript and TypeScript: embed 461 B sandboxes in C11 or compile ahead of time to standalone WebAssembly.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
        the use cases QuickJS is not a great fit for. Pages name them in
        their purpose, sections the needs they answer. -->
@@ -173,7 +174,7 @@
       <link to="compare-scriptc">scriptc</link>
       <link to="compare-duktape">Duktape</link>
       <link to="compare-assemblyscript">AssemblyScript</link>
-      <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compare-hermes">Hermes</s:link>
+      <link to="compare-hermes">Hermes</link>
     </group>
     <link to="news">News</link>
   </nav>
@@ -187,11 +188,11 @@
     <page src="pages/compare-scriptc.xml"/>
     <page src="pages/compare-duktape.xml"/>
     <page src="pages/compare-assemblyscript.xml"/>
-    <s:page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/compare-hermes.xml"/>
+    <page src="pages/compare-hermes.xml"/>
     <page src="pages/architecture.xml"/>
     <page src="pages/docs-install.xml"/>
     <page src="pages/docs-embedding.xml"/>
-    <s:page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/docs-memory.xml"/>
+    <page src="pages/docs-memory.xml"/>
     <page src="pages/docs-anatomy.xml"/>
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
@@ -199,7 +200,7 @@
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>
-  <facts xmlns:s="https://www.tinyactors.dev/ns/site" src="../data/facts.xml"/>
+  <facts src="../data/facts.xml"/>
   <footer>
     <note>tinyscript is part of <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed and maintained by <link href="https://x.com/_dhamidi">_dhamidi</link> at <link href="https://ampcode.com">Amp</link>.</note>
     <links>
@@ -253,13 +254,13 @@
       <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
       <package id="lucide" name="lucide-static" files="LICENSE"/>
     </vendor>
-    <redirects xmlns:s="https://www.tinyactors.dev/ns/site">
+    <redirects>
       <moved from="/preview/home/" to="/"/>
       <moved from="/preview/home" to="/"/>
-      <s:moved from="/reference/web-platform/" to="/reference/built-in/"/>
-      <s:moved from="/reference/web-platform" to="/reference/built-in/"/>
-      <s:moved from="/wip/" to="/"/>
-      <s:moved from="/wip" to="/"/>
+      <moved from="/reference/web-platform/" to="/reference/built-in/"/>
+      <moved from="/reference/web-platform" to="/reference/built-in/"/>
+      <moved from="/wip/" to="/"/>
+      <moved from="/wip" to="/"/>
     </redirects>
     <copywriter/>
   </build>

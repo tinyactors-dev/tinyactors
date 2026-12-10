@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
   <hero>
     <headline>tinyscript and Duktape</headline>
-    <lede>Duktape is the benchmark for running ES5 JavaScript on tiny C89 hardware: three source files, a Lua-like stack API and a footprint that fits a microcontroller. tinyscript compiles modern JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter (with a separate WebAssembly backend) for hundreds of thousands of server sessions. Both embed in C, for opposite worlds.</lede>
+    <lede>Duktape puts trusted ES5 JavaScript onto bare-metal C89 microcontrollers with kilobytes of RAM. tinyscript runs untrusted ES2026 across thousands of <fact ref="memory.session.idle"/> server sessions in C11.</lede>
     <actions>
       <action to="compare-duktape" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -14,7 +14,7 @@
   <section id="what">
     <heading>What Duktape does well</heading>
     <problem>A bare-metal microcontroller with 160 kB of flash and 64 kB of RAM still benefits from an embedded scripting language developers recognize.</problem>
-    <passage>Duktape explicitly puts small code and RAM footprint ahead of execution speed. Drop three C89 files — duktape.c, duktape.h and duk_config.h — into almost any C or C++ build and you have an ES5.1 interpreter with custom allocators and a Lua-like value stack.</passage>
+    <passage>Duktape explicitly puts small code and RAM footprint ahead of execution speed. Drop three C89 files (duktape.c, duktape.h and duk_config.h) into almost any C or C++ build and you have an ES5.1 interpreter with custom allocators and a Lua-like value stack.</passage>
     <passage>Its combined reference counting and mark-and-sweep GC keep peak RAM tightly bounded. On 32-bit x86 or ARM Thumb, hello world starts in 78 kB by default, 27 kB in low-memory builds, and 1.5 kB when built-ins move to ROM with 16-bit compressed pointers.</passage>
     <passage>Its latest release, 2.7.0, shipped in 2022 as a maintenance release while master moves incompatibly toward 3.x. For trusted ES5 scripting on constrained hardware, Duktape remains hard to beat.</passage>
     <claims>
@@ -32,15 +32,15 @@
       </claim>
     </claims>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
+  <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Shrinking one ES5 engine onto a microcontroller is a very different problem from isolating thousands of untrusted modern JavaScript sessions on a server.</problem>
     <exhibit kind="duktape-fuel" title="Wall-clock abort vs exact resumable fuel"/>
-    <passage>The first split is the language. Duktape targets ES5.1 with selected ES2015 extras like TypedArrays, Buffers and a Proxy subset — no let, arrow functions, classes, Promises, async/await, ES modules or TypeScript. tinyscript compiles modern strict JavaScript, ES modules and TypeScript hints (<metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262 mid-rebuild).</passage>
+    <passage>The first split is the language. Duktape targets ES5.1 with selected ES2015 extras like TypedArrays, Buffers and a Proxy subset, with no let, arrow functions, classes, Promises, async/await, ES modules or TypeScript. tinyscript compiles modern strict JavaScript, ES modules and TypeScript hints, passing <metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262.</passage>
     <passage>The second split is hostile-code safety and bounds. Duktape's own sandboxing guide calls 2.x sandboxing "not yet a complete solution" and warns that untrusted bytecode is memory-unsafe. Its optional DUK_USE_EXEC_TIMEOUT_CHECK fires only every 262,144 opcodes by default, skips C built-ins, is explicitly unreliable against malicious code and aborts with RangeError.</passage>
     <passage>tinyscript isolates sessions in caller-owned C11 buffers with explicit host messages and exact fuel metering (including built-ins) that pauses a call and resumes it later. It has no external security audit yet, so treat that as architecture rather than audited proof.</passage>
     <passage>The third split is single-engine footprint vs multi-session server density. Duktape wins minimum footprint for one standalone engine on a 64 kB device, yet isolated sessions require separate heaps at 78 to 118 kB each (27 kB in stripped lowmem). Duktape's shared-heap threads drop per-tenant memory isolation, keep a 96-slot value stack (768 to 1,536 B) idle before user data, and cannot hibernate.</passage>
-    <passage>tinyscript shares one compiled module, one read-only intrinsic heap and one per-thread executor while giving each session its own isolated heap. At 10,000 live 64-bit sessions after one event, tinyscript uses 811 to 1,740 bytes resident per session. Idle sessions hibernate as pure CBOR values at zero engine bytes, and mid-call generators or async functions suspend with frame saves.</passage>
+    <passage>tinyscript shares one compiled module, one read-only intrinsic heap and one per-thread executor while giving each session its own isolated heap. Idle sessions take <fact ref="memory.session.idle"/> (<fact ref="round-robin.tinyscript.bytes"/> active across 1,000,000 live 64-bit sessions in <fact ref="round-robin.tinyscript.ram-1m"/>). Between calls, globals snapshot as upgrade-safe pure values at 0 B RAM, and <code>ta_tinyscript_session_offload</code> saves full paused sessions for the same build.</passage>
     <table>
       <head>
         <cell>Dimension</cell>
@@ -65,7 +65,7 @@
       <row>
         <cell>Multi-session RAM</cell>
         <cell>78–118 kB/heap; no hibernation</cell>
-        <cell>811 to 1,740 B; 0 B hibernated</cell>
+        <cell><fact ref="memory.session.idle"/> idle; 0 B hibernated</cell>
       </row>
       <row>
         <cell>Bounding a call</cell>
@@ -80,7 +80,7 @@
       <row>
         <cell>Snapshots</cell>
         <cell>Function bytecode only</cell>
-        <cell>Pure values idle; frame saves</cell>
+        <cell>Value snapshots idle; full offload</cell>
       </row>
     </table>
     <claims>
@@ -91,14 +91,14 @@
         <source href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/doc/bytecode.rst">Duktape, doc/bytecode.rst</source>
       </claim>
       <claim>
-        <statement>Sub-2 KB live sessions and zero-byte hibernation</statement>
-        <p>At 10,000 sessions after one event, tinyscript holds 811 to 1,740 B resident per session (vs QuickJS-ng's 1,015 to 2,468 B) and 0 engine bytes when hibernated.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+        <statement>Sub-kilobyte idle sessions and zero-byte hibernation</statement>
+        <p>An idle tinyscript session takes <fact ref="memory.session.idle"/> (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions) and 0 B when hibernated.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</source>
       </claim>
     </claims>
     <passage>No shared speed or startup benchmark exists between the two engines yet. On C89 portability and bare-metal microcontrollers, Duktape reaches hardware tinyscript does not target.</passage>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
+  <section id="choose">
     <heading>Which one to choose</heading>
     <problem>Both embed directly in C without an external WebAssembly engine, so the choice comes down to hardware constraints, JavaScript era and trust.</problem>
     <verdict>
@@ -109,7 +109,7 @@
       </when>
       <when of="tinyscript">
         <heading>Use tinyscript when…</heading>
-        <item>you run modern JavaScript or TypeScript from untrusted sources, host thousands of isolated sessions in one server process (~1 KB resident, 0 B hibernated), and need exact resumable fuel (once the rebuild reaches your coverage bar).</item>
+        <item>you run modern JavaScript or TypeScript from untrusted sources, host thousands of isolated sessions in one server process (<fact ref="memory.session.idle"/> idle, 0 B hibernated) and need exact resumable fuel.</item>
         <action to="playground">Try in Playground</action>
       </when>
     </verdict>

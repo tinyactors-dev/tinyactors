@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
   <hero>
     <headline>tinyscript and V8 isolates</headline>
-    <lede>V8 isolates run the full JavaScript and WebAssembly standards at four-tier JIT speed, powering Cloudflare Workers at global scale. tinyscript compiles JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, with a separate WebAssembly backend, for hundreds of thousands of tiny, resumable sessions. One optimizes for peak JIT throughput; the other for density and control.</lede>
+    <lede>V8 isolates deliver peak four-tier JIT speed inside megabyte heaps that need an OS sandbox. tinyscript drops the JIT for <fact ref="memory.session.idle"/> resumable sessions and caller-owned C11 memory.</lede>
     <actions>
       <action to="compare-isolates" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -14,7 +14,7 @@
   <section id="what">
     <heading>What V8 isolates do well</heading>
     <problem>Most JavaScript in production was written for V8 and expects full ECMAScript, Intl and WebAssembly at full JIT speed.</problem>
-    <passage>A v8::Isolate is an independent instance of Google's engine with its own heap and state, runnable in parallel across threads. Its four-tier pipeline — Ignition, Sparkplug, Maglev and TurboFan/Turboshaft — delivers peak throughput no interpreter can match on hot loops.</passage>
+    <passage>A v8::Isolate is an independent instance of Google's engine with its own heap and state, runnable in parallel across threads. Its four-tier pipeline (Ignition, Sparkplug, Maglev and TurboFan/Turboshaft) delivers peak throughput no interpreter can match on hot loops.</passage>
     <passage>With the V8 Sandbox enabled on 64-bit platforms, V8 also contains heap corruption from writing outside its pointer-compressed cage at roughly 1% overhead. Paired with Cloudflare's hardened workerd stack, isolates power multi-tenant serverless computing at massive scale.</passage>
     <claims>
       <claim>
@@ -29,15 +29,15 @@
       </claim>
     </claims>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
+  <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Putting untrusted tenant code inside a multi-tier JIT engine demands an OS sandbox, megabytes per tenant and timers that kill runaway work.</problem>
-    <exhibit kind="isolates-coldstart" title="V8 isolates &amp; JIT tiers vs zero-JIT ~1 KiB realms"/>
+    <exhibit kind="isolates-coldstart" title="V8 isolates &amp; JIT tiers vs zero-JIT 461 B sessions"/>
     <passage>The first split is the security boundary. Bare V8 has no ambient OS I/O, yet V8's security policy states untrusted code must always run inside an OS-sandboxed process. An isolate is not a process boundary, roughly half of exploited V8 bugs hit its JIT compilers, and the V8 Sandbox does not stop Spectre reads.</passage>
     <passage>Cloudflare's open-source workerd warns it is not a hardened sandbox on its own. Running multi-tenant isolates safely takes seccomp, namespaces, frozen timers, dynamic process isolation and rotating Intel MPK keys. Even so, Cloudflare's 2024–2025 audit leaked 12 bit/s across isolates before its 2025 hardening, and Deno Deploy moved from isolate pools to Linux microVMs.</passage>
     <passage>tinyscript drops the JIT compiler and RWX code pages completely: it runs in caller-owned C11 memory buffers and reaches the host only through explicit packet buffers. Any in-process C engine running hostile tenants beside secrets still faces Spectre and memory-safety risks without an outer OS sandbox, and tinyscript has no external audit yet.</passage>
-    <passage>The second split is density. Cloudflare reported ~3 MB per empty Worker isolate in 2018 and "a few megabytes" in March 2026, while isolated-vm defaults to 128 MB (8 MB minimum). Each V8 Sandbox also reserves 8 GiB to 1 TiB of virtual address space, constraining how many isolate groups pack into one 64-bit process. tinyscript shares one compiled module and intrinsic heap at 811 to 1,740 bytes resident per session (10,000 sessions) and zero bytes when hibernated.</passage>
-    <passage>Bounding and snapshots diverge sharply too. V8 terminates runaway calls asynchronously with TerminateExecution (and OOM can crash the host process), while startup snapshots carry compiled machine code and are strictly trusted inputs. tinyscript pauses on exact fuel to continue later, hibernates idle sessions as upgrade-safe pure CBOR values, and suspends in-flight generators or async functions with image-tied frame saves.</passage>
+    <passage>The second split is density. Cloudflare reported ~3 MB per empty Worker isolate in 2018 and "a few megabytes" in March 2026, while isolated-vm defaults to 128 MB (8 MB minimum). Each V8 Sandbox also reserves 8 GiB to 1 TiB of virtual address space, limiting how many isolate groups pack into one 64-bit process. tinyscript shares one compiled module and intrinsic heap at <fact ref="memory.session.idle"/> idle (<fact ref="round-robin.tinyscript.bytes"/> active across 1,000,000 live sessions in <fact ref="round-robin.tinyscript.ram-1m"/>) and 0 B when hibernated.</passage>
+    <passage>Bounding and snapshots diverge sharply too. V8 terminates runaway calls asynchronously with TerminateExecution (and OOM can crash the host process), while startup snapshots carry compiled machine code and are strictly trusted inputs. tinyscript pauses on exact fuel to continue later, snapshots idle globals as upgrade-safe pure values and offloads full live or paused sessions for the same runtime build.</passage>
     <table>
       <head>
         <cell>Dimension</cell>
@@ -57,7 +57,7 @@
       <row>
         <cell>Memory per unit</cell>
         <cell>Few MB (8–128 MB isolated-vm)</cell>
-        <cell>811 to 1,740 B; 0 B hibernated</cell>
+        <cell><fact ref="memory.session.idle"/> idle; 0 B hibernated</cell>
       </row>
       <row>
         <cell>Bounding a call</cell>
@@ -67,7 +67,7 @@
       <row>
         <cell>Snapshots</cell>
         <cell>Trusted boot snapshots only</cell>
-        <cell>Pure values idle; frame saves</cell>
+        <cell>Value snapshots idle; full offload</cell>
       </row>
       <row>
         <cell>Embedding</cell>
@@ -89,10 +89,10 @@
         <source href="https://blog.cloudflare.com/revisiting-spectre-attacks-on-workers/">Cloudflare, "Revisiting Spectre" (2026)</source>
       </claim>
       <claim>
-        <statement>Megabytes per isolate vs under two kilobytes</statement>
-        <p>Cloudflare reports ~3 MB (2018) and "a few megabytes" (2026) per isolate vs tinyscript's 811 to 1,740 B resident at 10,000 sessions.</p>
+        <statement>Megabytes per isolate vs sub-kilobyte idle sessions</statement>
+        <p>Cloudflare reports ~3 MB (2018) and "a few megabytes" (2026) per isolate vs tinyscript's <fact ref="memory.session.idle"/> idle (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions).</p>
         <source href="https://blog.cloudflare.com/dynamic-workers/">Cloudflare, "Dynamic Workers" (2026)</source>
-        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</source>
       </claim>
       <claim>
         <statement>Startup snapshots are trusted machine code</statement>
@@ -103,21 +103,21 @@
     </claims>
     <passage>Multiple v8::Contexts inside one isolate use less memory than separate isolates, but share one heap, GC and termination boundary. V8 also boots in milliseconds (under 2 ms with startup snapshots, or a few milliseconds for small Dynamic Workers); tinyscript has no standalone cold-start benchmark yet.</passage>
     <progress src="../../data/test262.xml" rows="all language built-ins">
-      <caption>How far tinyscript has come on strict-mode test262 during its compiler rebuild, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
+      <caption>Strict-mode test262 pass rates at commit <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>).</caption>
     </progress>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
+  <section id="choose">
     <heading>Which one to choose</heading>
     <problem>Choose between peak JIT throughput inside a hardened multi-process stack and ultra-dense, resumable sessions inside one process.</problem>
     <verdict>
       <when of="competitor">
         <heading>Use V8 isolates when…</heading>
-        <item>you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers), and killing a runaway call is acceptable.</item>
+        <item>you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers) and killing a runaway call is acceptable.</item>
         <action href="https://v8.dev">Visit V8 isolates</action>
       </when>
       <when of="tinyscript">
         <heading>Use tinyscript when…</heading>
-        <item>you host hundreds of thousands of long-lived sessions in one process (~1 KB resident vs megabytes per isolate), want zero-allocator C11 embedding without a JIT engine, and need exact resumable fuel and value-only hibernation (once the rebuild reaches your coverage bar).</item>
+        <item>you host hundreds of thousands of long-lived sessions in one process (<fact ref="memory.session.idle"/> idle vs megabytes per isolate), want zero-allocator C11 embedding without a JIT engine and need exact resumable fuel and session hibernation.</item>
         <action to="playground">Try in Playground</action>
       </when>
     </verdict>

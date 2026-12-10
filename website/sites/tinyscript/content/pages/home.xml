@@ -1,19 +1,30 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
   <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
   <description>461 B zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
     <headline>Run untrusted JS and TypeScript in your app</headline>
-    <lede xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.session.idle"/> zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
+    <lede>Embed <fact ref="memory.session.idle"/> sandboxes in C11 with no JIT, or compile straight to standalone WebAssembly with no WASI.</lede>
     <actions>
       <action to="playground">Try in Playground</action>
-      <action to="docs-install">Install &amp; CLI</action>
+      <action to="why">Why tinyscript</action>
     </actions>
   </hero>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="fuel" answers="embedder.bounds"><heading>1,000,000 isolated realms in <fact ref="round-robin.tinyscript.ram-1m"/></heading><p>Each realm holds live objects, arrays, and strings mutated on every tick, hot-swapped at <fact ref="round-robin.tinyscript.us"/> per event. Offload idle state between calls when you want 0 B RAM.</p><code language="c">for (size_t i = 0; i &lt; n; i++) {
+  <section id="fuel" answers="embedder.bounds">
+    <heading>1,000,000 isolated sessions in <fact ref="round-robin.tinyscript.ram-1m"/></heading>
+    <p>Each session keeps its own live objects, arrays and strings, switching at <fact ref="round-robin.tinyscript.us"/> per event. Hibernate idle sessions to your store when you want 0 B in RAM.</p>
+    <code language="c">for (size_t i = 0; i &lt; n; i++) {
   ta_tinyscript_call(s[i], &amp;tick);
   ta_tinyscript_run(s[i], fuel, &amp;st);
-}</code><actions><action to="docs-memory">Memory model</action></actions><exhibit kind="home-obelisk" title="1,000,000 isolated realms round-robin obelisk"><p>Compare RAM and round-robin switching speed up to 1,000,000 isolated realms across tinyscript, QuickJS-ng, djs, and quickjs-wasi.</p></exhibit></section>
+}</code>
+    <actions>
+      <action to="docs-memory">Memory model</action>
+    </actions>
+    <exhibit kind="home-obelisk" title="1,000,000 isolated sessions round-robin obelisk">
+      <p>Compare RAM and round-robin switching speed up to 1,000,000 isolated sessions across tinyscript, QuickJS-ng, djs and quickjs-wasi.</p>
+    </exhibit>
+  </section>
   <section id="concurrency" answers="agent-builder.no-freeze embedder.instructions">
     <heading>Never block the host event loop</heading>
     <p>Every call burns explicit fuel across bytecode and RegExp. Heavy work slices and resumes cleanly while HTTP and timers keep ticking.</p>
@@ -24,12 +35,12 @@
       <action to="architecture">Scheduler &amp; fuel</action>
     </actions>
     <exhibit kind="home-concurrency" title="Host event loop and fuel scheduling">
-      <p>Run Heavy work (250 ms), Inject while(true), or Trigger ReDoS to compare tinyscript's resumable fuel slicing against synchronous host-loop freezes and call aborts.</p>
+      <p>Run Heavy work (250 ms), Inject while(true) or Trigger ReDoS to compare tinyscript's resumable fuel slicing against synchronous host-loop freezes and call aborts.</p>
     </exhibit>
   </section>
   <section id="effects" answers="embedder.no-io agent-builder.sandbox platform.tenants">
     <heading>Zero ambient I/O</heading>
-    <p>Guest code sees no files, sockets or clock. External calls pause on one efficient binary message your host approves or denies.</p>
+    <p>Guest code sees no files, sockets or clock. Every external call pauses on a binary frame your host approves, mocks or denies.</p>
     <code language="javascript">import { request }
   from "tinyscript:host";
 request("queue.read", ["orders"]);</code>
@@ -42,39 +53,39 @@ request("queue.read", ["orders"]);</code>
   </section>
   <section id="wasm-aot" answers="embedder.standard platform.per-request script-author.typescript script-author.strict embedder.subset embedder.evaluate">
     <heading>Compile to WASM or bytecode</heading>
-    <p>Compile strict TypeScript or JavaScript to standalone <code>.wasm</code> for Node, Wasmtime, or browsers, or to bytecode for tinyscript's embedded VM. Standalone <code>.wasm</code> uses zero WASI and talks to your host only through the host protocol.</p>
+    <p>Compile strict TypeScript or JavaScript once. Ship a standalone <code>.wasm</code> file with no WASI for Node, Wasmtime or browsers, or compact bytecode for tinyscript's embedded C11 VM.</p>
     <code language="shell">tinyscript build --target wasm \
   app.ts
 tinyscript app.wasm  # Wasmtime</code>
     <actions>
       <action to="docs-install" section="wasm">Build a WASM module</action>
     </actions>
-    <exhibit kind="home-compiler" title="Three-lane execution: WASM, bytecode, and competitors">
+    <exhibit kind="home-compiler" title="Three-lane execution: WASM, bytecode and competitors">
       <p>Toggle TypeScript versus Plain JS to watch direct WASM to machine code and embedded bytecode lanes race against the selected competitor.</p>
     </exhibit>
   </section>
   <section id="chess">
     <heading>Play Chess</heading>
-    <p>A real <link href="https://react.dev/">React 19</link>, <link href="https://stately.ai/docs/xstate">XState v6</link>, and <link href="https://zod.dev/">Zod v4</link> app running unmodified inside one paused tinyscript sandbox in your browser. Every click wakes it, validates your move, renders the board, and parks it again.</p>
+    <p>A real <link href="https://react.dev/">React 19</link>, <link href="https://stately.ai/docs/xstate">XState v6</link> and <link href="https://zod.dev/">Zod v4</link> app running unmodified inside one paused tinyscript sandbox in your browser. Every click wakes it, validates your move, renders the board and parks it again.</p>
     <playground src="../../examples/chess/page.mjs">
-      <description>Interactive hot-seat chess running unmodified React 19, XState v6, and Zod v4 inside a live tinyscript sandbox.</description>
+      <description>Interactive hot-seat chess running unmodified React 19, XState v6 and Zod v4 inside a live tinyscript sandbox.</description>
     </playground>
   </section>
   <section id="fit" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native">
-    <heading>Right tool for the job</heading>
+    <heading>When to use tinyscript</heading>
     <p>Use tinyscript when</p>
     <list>
       <item>
-        <text xmlns:s="https://www.tinyactors.dev/ns/site"><strong>100k+ idle sessions</strong> share one process at <fact ref="memory.session.idle"/> each or 0 B offloaded between calls.</text>
+        <text><strong>100k+ idle sessions</strong> share one process at <fact ref="memory.session.idle"/> each, or hibernate to 0 B RAM between calls.</text>
       </item>
       <item>
         <text><strong>Untrusted code</strong> needs zero OS access plus hard fuel limits on loops and ReDoS.</text>
       </item>
       <item>
-        <text><strong>No JIT</strong> is allowed (iOS, embedded hosts, thin containers).</text>
+        <text><strong>Your platform forbids a JIT</strong> (iOS, embedded hosts and thin containers).</text>
       </item>
       <item>
-        <text><strong>Standalone WASM</strong> builds of strict TypeScript should ship with zero WASI.</text>
+        <text><strong>Strict TypeScript</strong> needs to ship as a standalone WebAssembly module with no WASI.</text>
       </item>
     </list>
     <p>Use another engine when</p>
@@ -97,16 +108,16 @@ tinyscript app.wasm  # Wasmtime</code>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="test262.tinyscript.all.done"/> of <fact ref="test262.tinyscript.all.of"/> strict-mode tests pass</heading>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Every test tinyscript runs passes with zero failures, ahead of <code>quickjs-wasi</code> (<fact ref="test262.quickjs-wasi.all.pct"/>) and <code>djs</code> (<fact ref="test262.djs.all.pct"/>). The other <fact ref="test262.tinyscript.skipped"/> are skipped by policy: <fact ref="test262.tinyscript.skipped.document-all"/> require browser <code>document.all</code> and <fact ref="test262.tinyscript.skipped.sloppy"/> assert sloppy-mode <code>eval</code> or <code>Function</code>.</p>
+    <heading><fact ref="test262.tinyscript.all.done"/> of <fact ref="test262.tinyscript.all.of"/> strict-mode tests pass</heading>
+    <p>Every test tinyscript runs passes with zero failures, ahead of <code>quickjs-wasi</code> (<fact ref="test262.quickjs-wasi.all.pct"/>) and <code>djs</code> (<fact ref="test262.djs.all.pct"/>). The other <fact ref="test262.tinyscript.skipped"/> are skipped by policy: <fact ref="test262.tinyscript.skipped.document-all"/> require browser <code>document.all</code> and <fact ref="test262.tinyscript.skipped.sloppy"/> assert sloppy-mode <code>eval</code> or <code>Function</code>.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
-      <caption xmlns:s="https://www.tinyactors.dev/ns/site">tinyscript · strict-mode test262 @ <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). Zero failures; <fact ref="test262.tinyscript.skipped"/> skipped by policy (<fact ref="test262.tinyscript.skipped.document-all"/><code>document.all</code>, <fact ref="test262.tinyscript.skipped.sloppy"/> sloppy-mode).</caption>
+      <caption>tinyscript · strict-mode test262 @ <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). Zero failures; <fact ref="test262.tinyscript.skipped"/> skipped by policy (<fact ref="test262.tinyscript.skipped.document-all"/><code>document.all</code>, <fact ref="test262.tinyscript.skipped.sloppy"/> sloppy-mode).</caption>
     </progress>
     <progress src="../../data/test262-quickjs-wasi.xml" rows="all language built-ins annexB intl402 active">
-      <caption xmlns:s="https://www.tinyactors.dev/ns/site">quickjs-wasi (QuickJS-ng v0.18.0) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>
+      <caption>quickjs-wasi (QuickJS-ng v0.18.0) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>
     </progress>
     <progress src="../../data/test262-djs.xml" rows="all language built-ins annexB intl402 active">
-      <caption xmlns:s="https://www.tinyactors.dev/ns/site">djs (0.3.1) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link>.</caption>
+      <caption>djs (0.3.1) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link>.</caption>
     </progress>
     <actions>
       <action to="compatibility">Browse all test262 tests</action>
@@ -122,15 +133,15 @@ tinyscript app.wasm  # Wasmtime</code>
       </item>
       <item>
         <term>Does standalone WASM keep <code>eval</code>?</term>
-        <text xmlns:s="https://www.tinyactors.dev/ns/site">Yes. Default <code>--target wasm</code> (<fact ref="wasm.runtime.full.gz"/>) keeps <code>eval</code> and <code>ShadowRealm</code>. Pass <code>--runtime core</code> (<fact ref="wasm.runtime.core.gz"/>) to drop the compiler.</text>
+        <text>Yes. Default <code>--target wasm</code> (<fact ref="wasm.runtime.full.gz"/>) keeps <code>eval</code> and <code>ShadowRealm</code>. Pass <code>--runtime core</code> (<fact ref="wasm.runtime.core.gz"/>) to drop the compiler.</text>
       </item>
       <item>
-        <term>How do <code>Intl</code> and <code>Temporal</code> avoid ICU bloat?</term>
-        <text>Time zones and extra locales are fetched from your host on demand. Scripts that never touch them pay 0 B.</text>
+        <term>Why doesn't <code>Intl</code> bloat my binary?</term>
+        <text>tinyscript bundles no locale or time-zone databases. Your host supplies extra locales and time zones on demand, so scripts that skip them pay 0 B.</text>
       </item>
       <item>
         <term>How does guest code talk to my host?</term>
-        <text>One host protocol: sync <code>request</code>, async <code>requestAsync</code>, and fire-and-forget <code>notify</code>. <link to="docs-embedding">Read the embedding guide</link>.</text>
+        <text>One host protocol: sync <code>request</code>, async <code>requestAsync</code> and fire-and-forget <code>notify</code>. <link to="docs-embedding">Read the embedding guide</link>.</text>
       </item>
       <item>
         <term>Does tinyscript type-check TypeScript?</term>
@@ -138,13 +149,13 @@ tinyscript app.wasm  # Wasmtime</code>
       </item>
       <item>
         <term>Why C11 instead of Rust, and what license?</term>
-        <text>C11 gives a stable freestanding toolchain with zero libc dependencies and caller-owned memory. Built by <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed.</text>
+        <text>C11 gives a stable freestanding toolchain with no libc dependencies and caller-owned memory. Built by <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed.</text>
       </item>
     </list>
   </section>
   <section id="start" layout="closing">
     <heading>Try tinyscript now</heading>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Benchmark live in your browser or embed a <fact ref="memory.session.idle"/> session in C11.</p>
+    <p>Benchmark live in your browser or embed a <fact ref="memory.session.idle"/> session in C11.</p>
     <actions>
       <action to="docs-install">Install &amp; CLI</action>
       <action to="playground">Open Playground</action>

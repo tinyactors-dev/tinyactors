@@ -38,9 +38,9 @@ const COMPETITORS = {
     id: 'djs',
     name: 'djs',
     accent: '#d97a4b',
-    kibPerSession: 512, // ~512 KiB per WASM sandbox instance
+    kibPerSession: 576, // 576 KiB per WASM sandbox instance (examples/session-memory/results.xml)
     canOffload: true,
-    offloadRawKiB: 512,
+    offloadRawKiB: 576,
     offloadGzKiB: 96,
     offloadNote: 'WASM arena snapshots',
     schedMode: 'resumable-fuel',
@@ -80,7 +80,7 @@ const COMPETITORS = {
     id: 'quickjs-ng',
     name: 'QuickJS-ng',
     accent: '#b48ead',
-    kibPerSession: 120, // ~120 KiB per JSRuntime + JSContext
+    kibPerSession: 182, // ~182 KiB per JSRuntime + JSContext (examples/session-memory/results.xml)
     canOffload: false,
     offloadRawKiB: 0,
     offloadGzKiB: 0,
@@ -800,26 +800,26 @@ function mountObeliskExhibit(el) {
   el.innerHTML = `
     <div class="zine-stage__bar zine-stage__bar--obelisk">
       <div class="zine-stage__obelisk-top">
-        <span class="zine-stage__label">Isolated realms</span>
+        <span class="zine-stage__label">Isolated sessions</span>
         <div class="zine-stage__obelisk-controls">
-          <div class="zine-stage__btn-group" role="group" aria-label="Preset isolated realm counts">
+          <div class="zine-stage__btn-group" role="group" aria-label="Preset isolated session counts">
             ${stops.map((s) => `<button type="button" class="zine-stage__btn zine-stage__btn--xs${s.slider === state.slider ? ' is-active' : ''}" data-ob-stop="${s.slider}">${s.label}</button>`).join('')}
           </div>
           <button type="button" class="zine-stage__btn zine-stage__btn--xs" data-ob-toggle aria-pressed="${state.playing ? 'true' : 'false'}">${state.playing ? 'Pause' : 'Play'}</button>
         </div>
       </div>
       <label class="zine-stage__obelisk-slider">
-        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated realms, from 100 to 1,000,000">
+        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated sessions, from 100 to 1,000,000">
         <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
       </label>
     </div>
     <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk" data-ob-stage>
-      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk comparing total RAM and round-robin switching speed across 1,000,000 isolated realms"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk comparing total RAM and round-robin switching speed across 1,000,000 isolated sessions"></canvas>
       <div class="zine-stage__ob-tip" data-ob-tip hidden role="status" aria-live="polite"></div>
     </div>
     <div class="zine-stage__ob-legend" role="list" aria-label="Isolated runtimes">
       ${engines.map((e) => `
-        <button type="button" class="zine-stage__ob-chip" data-ob-chip="${e.id}" aria-label="Inspect ${e.name} isolated realm numbers">
+        <button type="button" class="zine-stage__ob-chip" data-ob-chip="${e.id}" aria-label="Inspect ${e.name} isolated session numbers">
           <span class="zine-stage__swatch" style="background:${e.style.stroke}"></span>
           <span class="zine-stage__ob-chip-name">${e.name}</span>
         </button>
@@ -868,14 +868,14 @@ function mountObeliskExhibit(el) {
         ? `${(eng.bytesPerInstance / 1024).toFixed(eng.bytesPerInstance >= 100 * 1024 ? 0 : 1)} KiB`
         : `${(eng.bytesPerInstance / (1024 * 1024)).toFixed(2)} MiB`;
     const basis = n <= eng.measuredMaxInstances
-      ? (n === 1000000 ? 'Measured live at 1M isolated realms' : 'Measured live')
-      : `Projected from ${fmtCount(eng.measuredMaxInstances)} isolated realms${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}`;
+      ? (n === 1000000 ? 'Measured live at 1M isolated sessions' : 'Measured live')
+      : `Projected from ${fmtCount(eng.measuredMaxInstances)} isolated sessions${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}`;
 
     tipEl.style.setProperty('--ob-accent', eng.style.stroke);
     const frame = state.lastFrames.find((f) => f.id === id);
     const placeBottom = frame && frame.y < (canvas.clientHeight || 412) * 0.48;
     tipEl.classList.toggle('is-bottom', Boolean(placeBottom));
-    const isoText = (eng.isolation || '').replace(/\bper instance\b/g, 'per realm');
+    const isoText = (eng.isolation || '').replace(/\bper (instance|realm)\b/g, 'per session');
     tipEl.innerHTML = `
       <div class="zine-stage__ob-tip-head">
         <span class="zine-stage__swatch" style="background:${eng.style.stroke}"></span>
@@ -887,7 +887,7 @@ function mountObeliskExhibit(el) {
         <span>·</span>
         <span>${fmtEps(eng.eventsPerSec)}</span>
         <span>·</span>
-        <span>${perRealm}/realm</span>
+        <span>${perRealm}/session</span>
       </div>
       <div class="zine-stage__ob-tip-iso">${isoText}</div>
       <div class="zine-stage__ob-tip-basis">${basis}</div>
@@ -1954,13 +1954,32 @@ function mountCompilerExhibit(el) {
     p3: 0.3,
   };
 
+  // Measured warm medians from data/wasm-host.xml (Intel Xeon 2.60 GHz, Node 26.13.1)
+  const benchRows = {
+    calls: {
+      file: 'calls.ts',
+      wasmMs: 0.22,
+      nativeMs: 2.27,
+      wasiMs: 20.2,
+      qjsMs: 15.1,
+    },
+    deadline: {
+      file: 'deadline.ts',
+      wasmMs: 0.16,
+      nativeMs: 2.21,
+      wasiMs: 10.4,
+      qjsMs: 7.50,
+    },
+  };
+  state.bench = 'calls';
+
   el.innerHTML = `
     <div class="zine-stage__bar">
       <div class="zine-stage__btn-group">
-        <button type="button" class="zine-stage__btn is-active" data-cmp-typed="true" aria-pressed="true">TypeScript</button>
-        <button type="button" class="zine-stage__btn" data-cmp-typed="false" aria-pressed="false">Plain JS</button>
+        <button type="button" class="zine-stage__btn is-active" data-cmp-bench="calls" aria-pressed="true">Numeric loop (calls)</button>
+        <button type="button" class="zine-stage__btn" data-cmp-bench="deadline" aria-pressed="false">Retry clamp (deadline)</button>
       </div>
-      <span class="zine-stage__badge" data-cmp-badge>shipping.ts · 0.69 ms (−46% CPU)</span>
+      <span class="zine-stage__badge is-boosted" data-cmp-badge>calls.ts · 0.22 ms (.wasm) · 2.27 ms (VM)</span>
     </div>
     <div class="zine-stage__canvas-wrap">
       <canvas class="zine-stage__canvas" aria-label="Three execution lanes: tinyscript direct WASM, tinyscript bytecode VM, and selected competitor"></canvas>
@@ -1968,16 +1987,16 @@ function mountCompilerExhibit(el) {
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
         <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · 2 lanes</span>
-        <strong class="zine-stage__m-val" data-cmp-ts>0.69 ms (−46% CPU) · WASM &amp; bytecode</strong>
+        <strong class="zine-stage__m-val" data-cmp-ts>0.22 ms .wasm · 2.27 ms C11 VM</strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
         <span class="zine-stage__m-name" data-cmp-comp-name>quickjs-wasi · 1 lane only</span>
-        <strong class="zine-stage__m-val" data-cmp-comp>Interpreter inside WASM · ignores TS types</strong>
+        <strong class="zine-stage__m-val" data-cmp-comp>20.2 ms · 92× slower than .wasm</strong>
       </div>
     </div>
   `;
 
-  const typedBtns = [...el.querySelectorAll('[data-cmp-typed]')];
+  const benchBtns = [...el.querySelectorAll('[data-cmp-bench]')];
   const badgeEl = el.querySelector('[data-cmp-badge]');
   const tsNameEl = el.querySelector('[data-cmp-ts-name]');
   const tsValEl = el.querySelector('[data-cmp-ts]');
@@ -1987,17 +2006,19 @@ function mountCompilerExhibit(el) {
 
   const syncMetrics = () => {
     const comp = STORE.current();
+    const row = benchRows[state.bench] || benchRows.calls;
     compNameEl.textContent = `${comp.name} · 1 lane only`;
-    compValEl.textContent = comp.laneFoot;
-    tsNameEl.textContent = state.typed ? 'tinyscript · 2 lanes (typed)' : 'tinyscript · 2 lanes (JS)';
-    if (state.typed) {
-      badgeEl.textContent = 'shipping.ts · 0.69 ms (−46% CPU)';
-      badgeEl.classList.add('is-boosted');
-      tsValEl.textContent = '0.69 ms (−46% CPU) · WASM & bytecode';
+    tsNameEl.textContent = 'tinyscript · 2 lanes';
+    badgeEl.textContent = `${row.file} · ${row.wasmMs.toFixed(2)} ms .wasm · ${row.nativeMs.toFixed(2)} ms VM`;
+    tsValEl.textContent = `${row.wasmMs.toFixed(2)} ms standalone .wasm · ${row.nativeMs.toFixed(2)} ms C11 VM`;
+    if (comp.id === 'quickjs-wasi') {
+      const ratio = Math.round(row.wasiMs / row.wasmMs);
+      compValEl.textContent = `${row.wasiMs.toFixed(1)} ms in WASI (${ratio}× slower than .wasm)`;
+    } else if (comp.id === 'quickjs-ng') {
+      const ratio = Math.round(row.qjsMs / row.wasmMs);
+      compValEl.textContent = `${row.qjsMs.toFixed(1)} ms native (${ratio}× slower than .wasm)`;
     } else {
-      badgeEl.textContent = 'shipping.js · 1.02 ms baseline';
-      badgeEl.classList.remove('is-boosted');
-      tsValEl.textContent = '1.02 ms · direct WASM + embedded VM';
+      compValEl.textContent = comp.laneFoot;
     }
   };
 
@@ -2103,15 +2124,10 @@ function mountCompilerExhibit(el) {
     const comp = STORE.current();
     const compact = W < 410;
 
-    // Smoothly adjust Tinyscript packet velocities when toggling TypeScript <-> Plain JS
-    const targetBlend = state.typed ? 1 : 0;
-    state.speedBlend += (targetBlend - state.speedBlend) * Math.min(1, dt * 7);
-    const boost = state.speedBlend;
-
-    // Lane 1 (Direct WASM) & Lane 2 (Bytecode) accelerate ~1.5x in TypeScript mode;
-    // Competitor lane speed stays completely constant (ignores TS types).
-    const s1 = 0.42 + boost * 0.34;
-    const s2 = 0.32 + boost * 0.25;
+    // Lane 1 (Direct WASM) runs fastest; Lane 2 (Bytecode) is zero-JIT portable.
+    const isDeadline = state.bench === 'deadline';
+    const s1 = isDeadline ? 0.82 : 0.72;
+    const s2 = isDeadline ? 0.52 : 0.48;
     const s3 = comp.laneSpeed * 0.55;
     if (!REDUCED) {
       state.p1 = (state.p1 + dt * s1) % 1;
@@ -2121,7 +2137,7 @@ function mountCompilerExhibit(el) {
 
     const pad = 14;
     const laneW = W - pad * 2;
-    const srcLabel = state.typed ? 'TS' : 'JS';
+    const srcLabel = 'TS / JS';
 
     // Lane 1: Direct WASM -> Machine code
     drawLane(ctx, {
@@ -2133,7 +2149,7 @@ function mountCompilerExhibit(el) {
       steps: [srcLabel, '.wasm', compact ? 'Node / Wasmtime' : 'Node / Wasmtime / Browser', 'Machine code'],
       accent: '#f0db4f',
       phase: state.p1,
-      packetCount: state.typed ? 4 : 3,
+      packetCount: 4,
       muted: false,
       compact,
     });
@@ -2148,12 +2164,12 @@ function mountCompilerExhibit(el) {
       steps: [srcLabel, 'Bytecode', 'tinyscript VM'],
       accent: '#4ad695',
       phase: state.p2,
-      packetCount: state.typed ? 3 : 2,
+      packetCount: 3,
       muted: false,
       compact,
     });
 
-    // Divider separating Tinyscript's 2 lanes from competitor's 1 lane
+    // Divider separating tinyscript's 2 lanes from competitor's 1 lane
     const divY = 171;
     ctx.save();
     ctx.setLineDash([4, 4]);
@@ -2167,16 +2183,13 @@ function mountCompilerExhibit(el) {
     ctx.restore();
 
     // Lane 3: Selected Competitor (1 lane only)
-    const compSteps = state.typed
-      ? ['JS (types stripped)', ...comp.laneSteps.slice(1)]
-      : comp.laneSteps;
     drawLane(ctx, {
       x: pad,
       y: 194,
       w: laneW,
       title: `${comp.name.toUpperCase()} · 1 LANE ONLY`,
       tag: comp.laneTag,
-      steps: compact && state.typed ? ['JS only', ...comp.laneSteps.slice(1)] : compSteps,
+      steps: comp.laneSteps,
       accent: comp.accent,
       phase: state.p3,
       packetCount: 2,
@@ -2185,10 +2198,10 @@ function mountCompilerExhibit(el) {
     });
   });
 
-  typedBtns.forEach((btn) => {
+  benchBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.typed = btn.dataset.cmpTyped === 'true';
-      typedBtns.forEach((b) => {
+      state.bench = btn.dataset.cmpBench;
+      benchBtns.forEach((b) => {
         const on = b === btn;
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
         b.classList.toggle('is-active', on);

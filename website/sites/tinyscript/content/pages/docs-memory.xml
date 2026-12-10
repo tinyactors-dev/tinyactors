@@ -1,10 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
   <title>Memory, allocators &amp; hibernation · tinyscript</title>
   <description>Control tinyscript RAM with fixed buffers, custom ta_tinyscript_allocator pools, shared ceilings, fuel budgets and session offloading.</description>
   <purpose kind="how-to" for="embedder agent-builder platform" answers="embedder.bounds embedder.embed"/>
   <hero>
     <headline>Memory, allocators and hibernation</headline>
-    <lede>tinyscript never calls malloc. Pick a memory profile per handle, share one host ceiling across sessions, bound slices with fuel, and offload idle sessions to storage.</lede>
+    <lede>tinyscript never calls malloc. Hand it fixed slabs or your own allocator, cap total memory across all sessions and hibernate idle sessions to storage at 0 B RAM.</lede>
     <actions>
       <action to="docs-memory" section="profiles">Three profiles</action>
       <action to="docs-memory" section="allocator">Allocator recipe</action>
@@ -93,26 +94,26 @@ static void budget_release(void *ctx, void *ptr, size_t size) {
           <code>program.workspace</code>
         </cell>
         <cell>Yes</cell>
-        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.program.baseline"/> shared intrinsics plus decoded bytecode; pass <code>{0}</code> with allocator</cell>
+        <cell><fact ref="memory.program.baseline"/> shared intrinsics plus decoded bytecode; pass <code>{0}</code> with allocator</cell>
       </row>
       <row>
         <cell>
           <code>engine.workspace</code>
         </cell>
         <cell>No (fixed)</cell>
-        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.engine.min-kib"/> minimum (<fact ref="memory.engine.min-bytes"/>); <fact ref="memory.engine.recommended"/> recommended for deep stacks</cell>
+        <cell><fact ref="memory.engine.min-kib"/> minimum (<fact ref="memory.engine.min-bytes"/>); <fact ref="memory.engine.recommended"/> recommended for deep stacks</cell>
       </row>
       <row>
         <cell><code>host_packet</code> &amp; <code>host_scratch</code></cell>
-        <cell>No (fixed)</cell>
-        <cell><code>4 KiB</code>–<code>64 KiB</code> each; disjoint from workspaces; sized to max CBOR message</cell>
+        <cell>Yes (pass <code>NULL</code> with capacity)</cell>
+        <cell><code>4 KiB</code>–<code>64 KiB</code> each; disjoint from workspaces; sized to max host message</cell>
       </row>
       <row>
         <cell>
           <code>session.workspace</code>
         </cell>
         <cell>Yes</cell>
-        <cell xmlns:s="https://www.tinyactors.dev/ns/site">Opens at 1 KiB (<fact ref="memory.session.idle"/> idle); grows up to <code>capacity</code> or allocator ceiling</cell>
+        <cell>Opens at 1 KiB (<fact ref="memory.session.idle"/> idle); grows up to <code>capacity</code> or allocator ceiling</cell>
       </row>
       <row>
         <cell>
@@ -136,9 +137,10 @@ static void budget_release(void *ctx, void *ptr, size_t size) {
     <p>Start with <code>10,000</code> to <code>50,000</code> fuel per slice for sub-millisecond preemption, or <code>100,000</code> to <code>500,000</code> for 1 to 5 ms slices. Tune caps by reading <code>step.instructions</code>.</p>
   </section>
   <section id="hibernation">
-    <heading>Offloading, resizing and measured ratios</heading>
+    <heading>Hibernation, offload and GC</heading>
     <p>Open one <code>Engine</code> per host thread and multiplex sessions across it. Running another session parks the previous session's frames in its own heap automatically.</p>
-    <p xmlns:s="https://www.tinyactors.dev/ns/site">Call <code>ta_tinyscript_session_offload</code> to serialize an idle or paused session to storage (around <fact ref="memory.offload.counter"/> for a counter; pass a 32-byte <code>scope_key</code> for HMAC-SHA-256). To change a session's cap, offload, close and reload with the new cap.</p>
+    <p>Hibernate a session in two ways. Call <code>ta_tinyscript_session_offload</code> to save an idle or paused session (<fact ref="memory.offload.counter"/> for a counter, with an optional 32-byte <code>scope_key</code>). Reload it on the same runtime build, or offload, close and reload to change its cap.</p>
+    <p>Between calls, use <code>ta_tinyscript_read_globals</code> and <code>ta_tinyscript_write_globals</code> when you need pure value snapshots that survive engine upgrades.</p>
     <p>Call <code>ta_tinyscript_collect(session, &amp;stats)</code> between calls to pack an idle heap down immediately. Copy <code>step.message</code> first because collection ends active step views.</p>
     <actions>
       <action to="docs-api">C API reference</action>

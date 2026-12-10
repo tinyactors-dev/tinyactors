@@ -2,14 +2,14 @@
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
   <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 9b29c357edbd82116af5bc918272264ed835ddf1</about>
-  <row id="in-scope" label="Own active subset (no document.all or sloppy eval)" done="49690" of="49690"/>
+  <row id="in-scope" label="Own active subset (no document.all or sloppy eval)" done="49697" of="49697"/>
   <row id="in-scope-language" label="Language syntax and semantics" done="22235" of="22235"/>
-  <row id="in-scope-built-ins" label="Built-in objects" done="23674" of="23674"/>
+  <row id="in-scope-built-ins" label="Built-in objects" done="23681" of="23681"/>
   <row id="in-scope-annexB" label="Annex B, web compatibility" done="258" of="258"/>
   <row id="in-scope-intl402" label="Internationalization (ECMA-402)" done="3406" of="3406"/>
-  <row id="all" label="All strict-mode test262 (49,767 tests)" done="49690" of="49767"/>
+  <row id="all" label="All strict-mode test262 (49,774 tests)" done="49697" of="49774"/>
   <row id="language" label="Language syntax and semantics" done="22235" of="22259"/>
-  <row id="built-ins" label="Built-in objects" done="23674" of="23692"/>
+  <row id="built-ins" label="Built-in objects" done="23681" of="23699"/>
   <row id="annexB" label="Annex B, web compatibility" done="258" of="293"/>
   <row id="intl402" label="Internationalization (ECMA-402)" done="3406" of="3406"/>
 </progress>

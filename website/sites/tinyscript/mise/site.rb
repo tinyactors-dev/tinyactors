@@ -504,7 +504,7 @@ module Tinyscript
                               ['in-scope-built-ins', 'Built-in objects', 'built-ins'],
                               ['in-scope-annexB', 'Annex B, web compatibility', 'annexB'],
                               ['in-scope-intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
-    TEST262_SKIPPED = %w[noStrict raw CanBlockIsTrue].freeze
+    TEST262_SKIPPED = %w[noStrict raw].freeze
     TEST262_INDEX_FORMAT = 3
 
     # Query skips.xml with sxml as structured JSON so both test262 progress
@@ -701,7 +701,7 @@ module Tinyscript
         {
           id: 'tinyscript', name: 'tinyscript', version: spec['commit'][0, 8],
           runtime: 'wasm32-freestanding', separates_compile: true,
-          summary: 'Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.'
+          summary: 'Compiles strict JavaScript to register bytecode at run time inside a dedicated Web Worker.'
         },
         {
           id: 'djs', name: 'djs', version: deps.fetch('@earendil-works/djs'),
@@ -1244,6 +1244,32 @@ module Tinyscript
       property-accessors super tagged-template template-literal this yield
     ].freeze
 
+    # User-facing Web Platform descriptions for /reference/built-in/ (strips VM struct sizes,
+    # internal driver names, test runner paths and stale DOMException notes from tinyscript.xml).
+    WEB_PLATFORM_NOTES = {
+      'AbortController' => 'DOM AbortController: new AbortController() creates a controller and its AbortSignal; signal reads it and abort(reason) aborts it.',
+      'AbortSignal' => 'DOM AbortSignal: aborted, reason, throwIfAborted, onabort, AbortSignal.abort, AbortSignal.any and AbortSignal.timeout(ms) backed by the host timer. Aborting with no reason throws an AbortError DOMException; dependent signals propagate aborts and are garbage-collected once unreachable without listeners.',
+      'DOMException' => 'WebIDL DOMException with name, message, legacy code getters and constants; inherits Error.prototype and passes Error.isError. Supported by structuredClone and thrown by built-ins such as atob and btoa.',
+      'Event' => 'DOM Event: new Event(type, init), standard attributes, preventDefault, stopPropagation, stopImmediatePropagation, composedPath, initEvent and phase constants. timeStamp is always 0 and isTrusted is a prototype getter.',
+      'EventTarget' => 'DOM EventTarget: new EventTarget(), addEventListener, removeEventListener and dispatchEvent. Targets have no parent hierarchy, so events dispatch at the target only.',
+      'Headers' => 'Fetch Headers constructed from nothing, another Headers, an array of pairs or a record, with append, delete, get, getSetCookie, has, set, forEach and sorted iteration. Request/Response header guards and arbitrary custom iterables in init are not built yet.',
+      'MessageChannel' => 'HTML MessageChannel: new MessageChannel() creates two entangled MessagePorts exposed as port1 and port2.',
+      'MessageEvent' => 'HTML MessageEvent extending Event with data, origin, event ID, source and ports getters. initMessageEvent is not built.',
+      'MessagePort' => 'HTML MessagePort extending EventTarget with postMessage, start, close, onmessage and onmessageerror. postMessage clones values as structuredClone does and delivers them via promise jobs in post order once start() or onmessage is set. Port transfer and workers are outside scope.',
+      'Request' => 'Fetch Request value with method, URL, Headers, body, signal, clone and promise readers text(), json(), arrayBuffer() and bytes() for string and BufferSource bodies. Network fetch is a host capability; Blob, FormData and ReadableStream bodies are not built yet.',
+      'Response' => 'Fetch Response value with status, statusText, Headers, body, Response.error, Response.redirect, Response.json, clone and promise readers text(), json(), arrayBuffer() and bytes() for string and BufferSource bodies. Blob, FormData and ReadableStream bodies are not built yet.',
+      'TextDecoder' => 'Encoding standard TextDecoder for UTF-8, UTF-16LE and UTF-16BE with fatal, ignoreBOM and streaming decode. All standard encoding labels resolve; other encodings are refused as unsupported.',
+      'TextEncoder' => 'Encoding standard TextEncoder with UTF-8 encode, encodeInto and the encoding getter.',
+      'URL' => 'WHATWG URL class with basic URL parsing, state overrides, domain/IPv4/IPv6/opaque host parsing, serialization, getters, setters, URL.parse and URL.canParse. IDNA (non-ASCII or xn-- hostnames) is refused as unsupported.',
+      'URLSearchParams' => 'WHATWG URLSearchParams constructed from a string, pair array, record, iterable or another URLSearchParams, with append, delete, get, getAll, has, set, sort, toString, size, forEach and live iterators.',
+      'atob' => 'HTML atob forgiving-base64 decode: ignores ASCII whitespace, accepts optional padding and throws InvalidCharacterError DOMException on invalid input.',
+      'btoa' => 'HTML btoa base64 encoder with padding; throws InvalidCharacterError DOMException on code units above 255.',
+      'clearTimeout' => 'HTML clearTimeout(id): cancels a pending timer handler and notifies the host via timer.cancel; unknown IDs are ignored.',
+      'performance' => 'High Resolution Time performance global with now() backed by the host clock and timeOrigin = 0 (epoch-based so values stay valid across hibernation). Observer APIs (mark, measure, entries) are omitted.',
+      'setTimeout' => 'HTML setTimeout(handler, timeout, ...args) backed by the host protocol timer.set request. Pending timers keep the session active until they fire or clearTimeout cancels them. String handlers, setInterval and clearInterval are omitted.',
+      'structuredClone' => 'HTML structuredClone(value, options) supporting primitives, wrapper objects, Dates, RegExps, Errors, DOMExceptions, Maps, Sets, Arrays, plain objects (including cycles), ArrayBuffers (including resizable and transfer lists), TypedArrays and DataViews. Getters on cloned objects and non-array transfer options are refused.',
+    }.freeze
+
     def language_support_xml
       spec!
       tree_path = test262_index!.join('tree.json')
@@ -1272,7 +1298,10 @@ module Tinyscript
       XQUERY
       wp_out, wp_ok = capture('sxml', 'xquery', "--context-item=#{spec_file}", '--method=json', "--expression=#{wp_query}")
       fail!("reading web-platform features failed:\n#{wp_out}") unless wp_ok
-      wp_items = JSON.parse(wp_out)
+      wp_items = JSON.parse(wp_out).map do |item|
+        clean = WEB_PLATFORM_NOTES[item['name']]
+        clean ? item.merge('note' => clean) : item
+      end
 
       esc = ->(s) { s.to_s.encode(xml: :text) }
       attr = ->(s) { s.to_s.encode(xml: :attr) }
@@ -1364,7 +1393,7 @@ module Tinyscript
         ['Decorators', 'excluded', 'tinyscript/tests/cases/typescript.xml',
          'Legacy and experimental TypeScript decorators are outside the supported TypeScript profile.'],
         ['JSX / TSX', 'excluded', '',
-         'UI template syntax belongs in a separate build step before compiling to Tinyscript Bytecode or WASM.'],
+         'UI template syntax belongs in a separate build step before compiling to tinyscript bytecode or WASM.'],
         ['tsconfig & static type checking', 'excluded', '',
          'tinyscript compiles an explicit module graph and treats annotations as guarded runtime hints; run tsc for project-wide static diagnostics.']
       ].map do |name, st, ev, text|
@@ -1377,7 +1406,7 @@ module Tinyscript
         ['document.all (IsHTMLDDA)', 'Browser legacy', 'Browser-only quirky falsy-object host hook (35 skipped test262 tests).'],
         ['JSX / TSX', 'Build step', 'UI template syntax should be compiled to standard JavaScript or TypeScript before tinyscript compiles it.'],
         ['Value namespaces & decorators', 'TypeScript', 'Runtime namespace emit and decorators are excluded; use standard ES modules and plain functions/classes.'],
-        ['Ambient OS I/O (fs, net, fetch)', 'Sandbox', 'Guest code has zero ambient I/O. Timers, clocks, locales and application services flow exclusively through Host Protocol v2.']
+        ['Ambient OS I/O (fs, net, fetch)', 'Sandbox', 'Guest code has zero ambient I/O. Timers, clocks, locales and application services flow exclusively through the host protocol.']
       ].map do |name, cat, text|
         "    <item name=#{attr.call(name)} category=#{attr.call(cat)}>#{esc.call(text)}</item>\n"
       end
@@ -1401,13 +1430,13 @@ module Tinyscript
         #{annex_items.join}    </group>
           </area>
           <area id="statements" short="Statements" title="Statements &amp; declarations" pass="#{stmts_node['c'][1]}" fail="#{stmts_node['c'][2]}" dir="language/statements">
-            <lead>All strict-mode ES2026 statements and declarations — including class, for await...of, using, await using, async generators and destructuring — pass test262 with zero failures.</lead>
+            <lead>All strict-mode ES2026 statements and declarations (including class, for await...of, using, await using, async generators and destructuring) pass test262 with zero failures.</lead>
             <group id="statements-all" title="ECMA-262 statements" dir="language/statements">
               <note>#{fmt.call(stmts_node['c'][1])} passing, 0 failures across 28 supported statements; the sloppy-only with statement is excluded.</note>
         #{stmt_items.join}    </group>
           </area>
           <area id="expressions" short="Expressions" title="Expressions" pass="#{expr_pass}" fail="0" dir="language/expressions">
-            <lead>All strict-mode expression forms — classes, arrows, async/generators, optional chaining, dynamic import(), import.meta, super, tagged templates and private fields — pass test262 with zero failures.</lead>
+            <lead>All strict-mode expression forms (classes, arrows, async/generators, optional chaining, dynamic import(), import.meta, super, tagged templates and private fields) pass test262 with zero failures.</lead>
             <group id="expressions-all" title="ECMA-262 expressions" dir="language/expressions">
               <note>#{fmt.call(expr_pass)} passing, 0 failures across #{expr_children.size} expression directories.</note>
         #{expr_items.join}    </group>

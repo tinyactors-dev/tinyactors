@@ -1,10 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
-  <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and ahead-of-time compilation.</description>
+  <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code and ahead-of-time compilation.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
   <hero>
     <headline>Why another JavaScript engine</headline>
-    <lede>QuickJS is great, and I tried hard to just use it. Four requirements kept getting in the way, so we built an engine around them from day one.</lede>
+    <lede>QuickJS is great, and we tried hard to just use it. Four requirements kept getting in the way, so we built an engine around them.</lede>
     <actions>
       <action to="why" section="fits">The four jobs</action>
       <action to="compare">Compare engines</action>
@@ -12,8 +13,8 @@
   </hero>
   <section id="hard-to-beat">
     <heading>QuickJS is hard to beat</heading>
-    <passage>QuickJS, packaged as <code>quickjs-wasi</code>, is small, complete and quick to start. Point a coding agent at building an interpreter and you learn fast that beating QuickJS on real libraries is hard.</passage>
-    <passage>So tinyscript measures itself on unmodified npm packages (Zod, Valibot, Preact, marked, jsdiff) against <code>quickjs-wasi</code> and <code>djs</code> on every release.</passage>
+    <passage>QuickJS is small, complete and fast to start, and <code>quickjs-wasi</code> wraps it cleanly in WebAssembly. Beating it on real JavaScript is hard.</passage>
+    <passage>That's why we benchmark unmodified npm packages (Zod, Valibot, Preact, marked and jsdiff) against <code>quickjs-wasi</code> and <code>djs</code> on every release.</passage>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript's benchmark suite</link>.</caption>
     </comparison>
@@ -23,7 +24,7 @@
     <list>
       <item>
         <term>Many sessions in one process</term>
-        <text xmlns:s="https://www.tinyactors.dev/ns/site">Hundreds of thousands of sessions at <fact ref="memory.session.idle"/> idle, with zero work spent on paused ones.</text>
+        <text>Hundreds of thousands of sessions at <fact ref="memory.session.idle"/> idle, with zero work spent on paused ones.</text>
       </item>
       <item>
         <term>Deterministic host control</term>
@@ -50,13 +51,13 @@
         <cell>
           <link to="compare-quickjs-wasi">QuickJS in WebAssembly</link>
         </cell>
-        <cell xmlns:s="https://www.tinyactors.dev/ns/site">A second VM around the first, plus <fact ref="memory.quickjs-wasi.idle"/> of linear memory per session.</cell>
+        <cell>A second VM around the first, plus <fact ref="memory.quickjs-wasi.idle"/> of linear memory per session.</cell>
       </row>
       <row>
         <cell>
           <link to="compare-isolates">V8 isolates</link>
         </cell>
-        <cell>Multi-megabyte isolate overhead, JIT required, and no portable session offload.</cell>
+        <cell>Multi-megabyte isolate overhead, JIT required and no portable session offload.</cell>
       </row>
       <row>
         <cell>
@@ -69,7 +70,7 @@
   </section>
   <section id="safe" answers="embedder.no-io embedder.snapshot agent-builder.sandbox platform.tenants">
     <heading>Safe by construction</heading>
-    <passage>tinyscript has no ambient files, sockets or clocks to filter. It runs strictly inside buffers your host owns and exchanges CBOR frames whenever guest code asks for external data.</passage>
+    <passage>tinyscript has no ambient files, sockets or clocks to block. Guest code runs inside buffers your host owns and pauses on a binary frame whenever it needs outside data.</passage>
     <passage>Because execution is deterministic, you can snapshot, hibernate, migrate or replay any session without hidden OS state.</passage>
   </section>
   <section id="density" answers="embedder.density embedder.bounds agent-builder.no-freeze">
@@ -81,7 +82,7 @@
     <heading>How far it has come</heading>
     <passage>tinyscript is early alpha: C APIs still evolve and all code compiles in strict mode. Below is the live strict-mode test262 pass rate from the pinned commit.</passage>
     <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
-      <caption>Strict-mode test262 pass rates, derived automatically from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript's expected-failures list</link>.</caption>
+      <caption>Strict-mode test262 pass rates at commit <fact ref="test262.commit"/> (source: <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>).</caption>
     </progress>
     <actions>
       <action to="reference">Language support</action>

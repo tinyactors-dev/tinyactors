@@ -140,16 +140,16 @@ function drawDatabase(ctx, sx, sy, storedCount, pulse, active) {
   ctx.restore();
 }
 
-// Shared tinyscript side: 37 KiB Core + ~1 KiB realms hopping to DATABASE
+// Shared tinyscript side: ~564 KiB shared base + 461 B idle sessions hopping to DATABASE
 function drawTinyscriptRealms(ctx, W, H, state, time, reduced) {
   const { n, hibernated, transitionStart } = state;
   const coreX = W * 0.13;
   const coreY = H * 0.56;
   drawIsoBox(ctx, coreX, coreY, 22, 16, 16, '#f0db4f', '#c9b434', '#9e8c22');
   ctx.fillStyle = '#f0db4f';
-  ctx.font = '700 9.5px ui-monospace, monospace';
+  ctx.font = '700 9px ui-monospace, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('37 KiB CORE', coreX, coreY + 34);
+  ctx.fillText('~564 KiB BASE', coreX, coreY + 34);
 
   const storeX = W * 0.85;
   const storeY = H * 0.52;
@@ -303,13 +303,13 @@ function buildShell(el, { title, leftName, leftCaption, rightCaption, controlsHT
   };
 }
 
-// 1. HERMES: 4 MiB aligned mmap segments + Hades concurrent GC mark/sweep scanner vs tinyscript realms -> DATABASE
+// 1. HERMES: 4 MiB aligned mmap segments + Hades concurrent GC mark/sweep scanner vs tinyscript sessions -> DATABASE
 function mountHermes(el, { reduced }) {
   const ui = buildShell(el, {
-    title: el.dataset.title || '4 MiB mmap segments & Hades GC vs ~1 KiB sessions',
+    title: el.dataset.title || '4 MiB mmap segments & Hades GC vs 461 B idle sessions',
     leftName: 'Hermes',
     leftCaption: '4 MiB aligned mmap segments (YG + Old Gen) scanned concurrently by a background Hades GC thread.',
-    rightCaption: 'One 37 KiB shared image serves every session; idle sessions serialize into your database.',
+    rightCaption: 'One ~564 KiB shared base serves every session at 461 B idle; idle sessions serialize into your database.',
     controlsHTML: `
       <label class="compare-lab__slider-wrap">
         <span>Sessions</span>
@@ -328,10 +328,10 @@ function mountHermes(el, { reduced }) {
     state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
     countEl.textContent = state.n.toLocaleString();
     ui.mL.textContent = fmtBytes(state.n * 4096);
-    ui.mR.textContent = state.hibernated ? '37 KiB (+ 0 B idle)' : fmtBytes(37 + state.n * 1.1);
+    ui.mR.textContent = state.hibernated ? '~564 KiB (+ 0 B idle)' : fmtBytes(564 + state.n * 0.45);
     ui.capR.textContent = state.hibernated
-      ? 'Idle sessions serialize out of RAM into your database (0 engine bytes left in memory), and wake back on the next request.'
-      : `One 37 KiB shared image serves ${state.n.toLocaleString()} isolated sessions at ~1 KiB each, flushing state to your database when idle.`;
+      ? 'Idle sessions serialize out of RAM into your database (0 engine bytes left in memory) and wake back on the next request.'
+      : `One ~564 KiB shared base serves ${state.n.toLocaleString()} isolated sessions at 461 B idle each, flushing state to your database when idle.`;
   };
   slider.addEventListener('input', sync);
   hibBtn.addEventListener('click', () => {
@@ -439,8 +439,8 @@ function mountIsolates(el, { reduced }) {
   const sync = () => {
     state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
     countEl.textContent = state.n.toLocaleString();
-    ui.mL.textContent = fmtBytes(state.n * 10240);
-    ui.mR.textContent = state.hibernated ? '37 KiB (+ 0 B idle)' : fmtBytes(37 + state.n * 1.1);
+    ui.mL.textContent = fmtBytes(state.n * 3072);
+    ui.mR.textContent = state.hibernated ? '~564 KiB (+ 0 B idle)' : fmtBytes(564 + state.n * 0.45);
   };
   slider.addEventListener('input', sync);
   hibBtn.addEventListener('click', () => {
@@ -470,7 +470,7 @@ function mountIsolates(el, { reduced }) {
     ctx.fillStyle = '#8bb8ff';
     ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('~10 MiB FLOOR + JIT TIER-UP', 14, 16);
+    ctx.fillText('~3 MiB FLOOR + JIT TIER-UP', 14, 16);
 
     const r = prepCanvas(ui.cR);
     drawGrid(r.ctx, r.W, r.H);
@@ -480,12 +480,75 @@ function mountIsolates(el, { reduced }) {
   requestAnimationFrame(frame);
 }
 
-// 3. QUICKJS-WASI: Per-instance ~1 MiB WASI module & ambient syscalls vs single message boundary
+// 2b. DJS: 576 KiB per fuel-metered WASM sandbox vs ~564 KiB shared base + 461 B idle sessions
+function mountDjsDensity(el, { reduced }) {
+  const ui = buildShell(el, {
+    title: el.dataset.title || '576 KiB per djs sandbox vs 461 B idle sessions',
+    leftName: 'djs',
+    leftCaption: 'Both engines meter fuel and pause cleanly; djs allocates one 576 KiB WASM sandbox per session.',
+    rightCaption: 'One ~564 KiB shared base serves every session at 461 B idle, hibernating idle state to your database.',
+    controlsHTML: `
+      <label class="compare-lab__slider-wrap">
+        <span>Sessions</span>
+        <input class="compare-lab__slider" type="range" min="0" max="100" value="67" aria-label="Number of isolated sessions">
+        <span class="compare-lab__count">479</span>
+      </label>
+      <button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate idle</button>
+    `,
+  });
+  const slider = el.querySelector('.compare-lab__slider');
+  const countEl = el.querySelector('.compare-lab__count');
+  const hibBtn = el.querySelector('.compare-lab__toggle');
+  const state = { n: 479, hibernated: false, transitionStart: -10000, storePulse: 0 };
+
+  const sync = () => {
+    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
+    countEl.textContent = state.n.toLocaleString();
+    ui.mL.textContent = fmtBytes(state.n * 576);
+    ui.mR.textContent = state.hibernated ? '~564 KiB (+ 0 B idle)' : fmtBytes(564 + state.n * 0.45);
+  };
+  slider.addEventListener('input', sync);
+  hibBtn.addEventListener('click', () => {
+    state.hibernated = !state.hibernated;
+    state.transitionStart = performance.now();
+    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
+    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate idle';
+    sync();
+  });
+  sync();
+
+  const frame = (time) => {
+    const { ctx, W, H } = prepCanvas(ui.cL);
+    drawGrid(ctx, W, H);
+    const shown = Math.min(12, Math.max(2, Math.round(Math.pow(state.n, 0.28))));
+    const cols = 4;
+    for (let i = 0; i < shown; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const bx = W * 0.18 + col * (W * 0.21);
+      const by = H * 0.34 + row * 46;
+      const pulse = reduced ? 0 : Math.sin(time * 0.0025 + i * 0.7) * 1.6;
+      drawIsoBox(ctx, bx, by + pulse, 22, 13, 18, '#e89d6b', '#cf6e38', '#99481d');
+    }
+    ctx.fillStyle = '#f2b891';
+    ctx.font = '700 9.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('576 KiB WASM SANDBOX / SESSION (RESUMABLE FUEL)', 14, 16);
+
+    const r = prepCanvas(ui.cR);
+    drawGrid(r.ctx, r.W, r.H);
+    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced);
+    if (!reduced) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// 3. QUICKJS-WASI: Per-instance ~1.3 MiB WASI module & ambient syscalls vs single message boundary
 function mountWASIBoundary(el, { reduced }) {
   const ui = buildShell(el, {
     title: el.dataset.title || 'WASI syscall surface vs message-only host boundary',
     leftName: 'quickjs-wasi',
-    leftCaption: 'Each WASI instance ships a ~1 MiB engine module and maps ambient POSIX-like syscalls.',
+    leftCaption: 'Each WASI instance allocates ~1.3 MiB of linear memory and maps ambient POSIX-like syscalls.',
     rightCaption: 'One linked core with zero ambient syscalls: every external call crosses one message port.',
     controlsHTML: `<button class="compare-lab__toggle" type="button" aria-pressed="false">Send host call</button>`,
   });
@@ -502,7 +565,7 @@ function mountWASIBoundary(el, { reduced }) {
     ctx.fillStyle = '#f5a5a2';
     ctx.font = '700 9.5px ui-monospace, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('~1 MiB .wasm', W * 0.28, H * 0.56 + 38);
+    ctx.fillText('~1.3 MiB .wasm', W * 0.28, H * 0.56 + 38);
 
     syscalls.forEach((name, i) => {
       const y = 36 + i * 36;
@@ -552,9 +615,11 @@ function mountFuelOrSurface(el, kind, { reduced }) {
       title: 'Wall-clock abort vs exact resumable fuel',
       leftName: 'Duktape',
       leftMetric: 'ES5.1 · abort',
-      rightMetric: 'ES2025 · YIELD',
+      rightMetric: 'ES2026 · YIELD',
       leftCaption: 'Timeout callback aborts execution on wall-clock expiry; partial work is lost.',
       rightCaption: 'Exact instruction fuel pauses cleanly on YIELD and resumes on the next call.',
+      leftRun: 'RUNNING UNTIL WALL-CLOCK TIMEOUT...',
+      leftHit: 'TIMEOUT → ABORT / STATE LOST',
       accent: '#9f82e0',
     },
     'as-compile': {
@@ -563,34 +628,31 @@ function mountFuelOrSurface(el, kind, { reduced }) {
       leftMetric: 'Static subset',
       rightMetric: '100% strict test262',
       leftCaption: 'Compiles strictly typed AssemblyScript ahead of time; dynamic JS objects and eval cannot run.',
-      rightCaption: 'Runs full modern JS and TypeScript dynamically in ~1 KiB realms or standalone .wasm.',
+      rightCaption: 'Runs full modern JS and TypeScript dynamically in 461 B idle sessions or standalone .wasm.',
+      leftRun: 'STATIC TYPED WASM ONLY...',
+      leftHit: 'DYNAMIC JS / EVAL UNSUPPORTED',
       accent: '#3aa0ff',
-    },
-    'djs-fuel': {
-      title: 'Run-to-completion vs metered fuel & hibernation',
-      leftName: 'djs',
-      leftMetric: 'Per-context',
-      rightMetric: 'YIELD + 0 B idle',
-      leftCaption: 'Minimal interpreter without shared prepared images or resumable instruction metering.',
-      rightCaption: 'Shared image + exact fuel pauses on YIELD and flushes idle realms to your database.',
-      accent: '#e88d52',
     },
     'psychoscript-surface': {
       title: 'Subset JS surface vs 100% strict test262',
       leftName: 'Psychoscript',
       leftMetric: 'Subset JS',
-      rightMetric: '49,690 / 49,690',
+      rightMetric: '49,697 / 49,697',
       leftCaption: 'Trades broad ECMAScript coverage for a small embedded runtime.',
-      rightCaption: 'Passes 100.0% of in-scope strict test262 (ESM, Temporal, Intl) at ~1 KiB per idle realm.',
+      rightCaption: 'Passes 100.0% of in-scope strict test262 (ESM, Temporal, Intl) at 461 B per idle session.',
+      leftRun: 'CONFINED JS SUBSET...',
+      leftHit: 'FULL ES2026 FEATURE OUT OF SCOPE',
       accent: '#e06d97',
     },
     'scriptc-runtime': {
-      title: 'C-compiled scripts vs prepared bytecode & hibernation',
+      title: 'LLVM 22 AOT vs prepared bytecode & hibernation',
       leftName: 'scriptc',
-      leftMetric: 'C toolchain',
-      rightMetric: '37 KiB + ~1 KiB/realm',
-      leftCaption: 'Compiles scripts through native C build steps without multi-tenant realm hibernation.',
-      rightCaption: 'Compiles once to bytecode or .wasm, then multiplexes thousands of resumable realms.',
+      leftMetric: 'LLVM 22 AOT',
+      rightMetric: '~564 KiB + 461 B/sess',
+      leftCaption: 'Compiles scripts via LLVM 22 ahead of time without resumable fuel slices or multi-tenant hibernation.',
+      rightCaption: 'Compiles once to bytecode or .wasm, then multiplexes resumable sessions at 461 B idle.',
+      leftRun: 'AOT NATIVE EXECUTION...',
+      leftHit: 'NO RESUMABLE FUEL OR HIBERNATION',
       accent: '#54bfb3',
     },
   };
@@ -610,7 +672,7 @@ function mountFuelOrSurface(el, kind, { reduced }) {
   const frame = (time) => {
     const p = reduced ? 0.65 : ((time * 0.00032 + manualOffset) % 1);
 
-    // Left: single continuous progress bar that hits limit and aborts/resets
+    // Left: single continuous progress bar
     const { ctx, W, H } = prepCanvas(ui.cL);
     drawGrid(ctx, W, H);
     const barW = W - 64;
@@ -624,7 +686,7 @@ function mountFuelOrSurface(el, kind, { reduced }) {
     ctx.fillStyle = hit ? '#ff9494' : '#cbbba2';
     ctx.font = '700 10.5px ui-monospace, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(hit ? 'LIMIT HIT → ABORT / REJECT' : 'RUNNING UNMETERED CALL...', 32, H * 0.48 - 12);
+    ctx.fillText(hit ? cfg.leftHit : cfg.leftRun, 32, H * 0.48 - 12);
 
     // Right: metered slices pausing cleanly on YIELD and resuming without losing state
     const r = prepCanvas(ui.cR);
@@ -661,6 +723,7 @@ export function mountExhibit(el, opts) {
   const kind = el.dataset.exhibit;
   if (kind === 'hermes-heaps') return mountHermes(el, opts);
   if (kind === 'isolates-coldstart') return mountIsolates(el, opts);
+  if (kind === 'djs-fuel' || kind === 'djs-density') return mountDjsDensity(el, opts);
   if (kind === 'wasi-boundary') return mountWASIBoundary(el, opts);
   return mountFuelOrSurface(el, kind, opts);
 }

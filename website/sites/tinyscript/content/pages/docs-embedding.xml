@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="docs-embedding" path="/docs/embedding/">
   <title>Embedding in C11 · tinyscript</title>
-  <description>Embed tinyscript in a C11 host: drive fuel-bounded runs, answer Host Protocol v2 CBOR frames, and compile a verified order-pricing host.</description>
+  <description>Embed tinyscript in a C11 host: drive fuel-bounded runs, answer host protocol frames and compile a verified order-pricing host.</description>
   <purpose kind="how-to" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds agent-builder.sandbox"/>
   <hero>
     <headline>Embed tinyscript in a C11 host</headline>
-    <lede>Compile once, share one Program across threads, and drive each Session through a fuel-bounded step loop with Host Protocol v2 CBOR frames.</lede>
+    <lede>Compile once, share one Program across threads and step each Session under a fuel budget. Your host keeps the thread and answers every external request.</lede>
     <actions>
       <action to="docs-embedding" section="loop">Step loop</action>
       <action to="docs-embedding" section="example">Verified C11 example</action>
@@ -14,7 +14,7 @@
   </hero>
   <section id="loop">
     <heading>One loop drives every call</heading>
-    <p>tinyscript never takes the thread or fires re-entrant callbacks. Call <code>ta_tinyscript_run</code> with a fuel budget, inspect the returned status, and handle one step at a time.</p>
+    <p>tinyscript never calls back into your code mid-run. Step <code>ta_tinyscript_run</code> with a fuel budget, switch on the returned status and handle one event at a time.</p>
     <table>
       <head>
         <cell>Status</cell>
@@ -26,42 +26,42 @@
           <code>TA_TINYSCRIPT_DONE</code>
         </cell>
         <cell>Call returned normally</cell>
-        <cell>Read <code>step</code> or <code>ta_tinyscript_read_result_cbor</code>, then call <code>ta_tinyscript_end_job</code></cell>
+        <cell>Read result, then call <code>ta_tinyscript_end_job</code></cell>
       </row>
       <row>
         <cell>
           <code>TA_TINYSCRIPT_EFFECT</code>
         </cell>
         <cell>Sync request in <code>step.message</code></cell>
-        <cell>Decode frame, call <code>ta_tinyscript_reply</code>, then call <code>ta_tinyscript_run</code></cell>
+        <cell>Decode frame, call <code>ta_tinyscript_reply</code>, then run</cell>
       </row>
       <row>
         <cell>
           <code>TA_TINYSCRIPT_NOTIFY</code>
         </cell>
         <cell>Notification or async request</cell>
-        <cell>Copy <code>step.message</code> if needed, start async work, then call <code>ta_tinyscript_run</code></cell>
+        <cell>Copy <code>step.message</code>, start async work, then run</cell>
       </row>
       <row>
         <cell>
           <code>TA_TINYSCRIPT_YIELD</code>
         </cell>
         <cell>Fuel budget exhausted</cell>
-        <cell>Call <code>ta_tinyscript_run</code> later to continue, or stop the call</cell>
+        <cell>Call <code>ta_tinyscript_run</code> later, or cancel</cell>
       </row>
       <row>
         <cell>
           <code>TA_TINYSCRIPT_WAITING</code>
         </cell>
-        <cell>Top-level <code>await</code> blocked on async reply</cell>
-        <cell>Deliver reply with <code>ta_tinyscript_reply</code>, then call <code>ta_tinyscript_run</code></cell>
+        <cell>Top-level <code>await</code> blocked on reply</cell>
+        <cell>Deliver reply via <code>ta_tinyscript_reply</code>, then run</cell>
       </row>
       <row>
         <cell>
           <code>TA_TINYSCRIPT_THROWN</code>
         </cell>
         <cell>Uncaught JavaScript exception</cell>
-        <cell>Read exception with <code>ta_tinyscript_read_exception</code>, then call <code>ta_tinyscript_end_job</code></cell>
+        <cell>Read exception, then call <code>ta_tinyscript_end_job</code></cell>
       </row>
     </table>
   </section>
@@ -73,16 +73,16 @@
   </section>
   <section id="messages">
     <heading>Host protocol messages</heading>
-    <p>Guest scripts import <code>request</code>, <code>requestAsync</code> or <code>notify</code> from <code>tinyscript:host</code>. Every message crosses the engine's packet buffer as a positional CBOR array.</p>
+    <p>Guest scripts import <code>request</code>, <code>requestAsync</code> or <code>notify</code> from <code>tinyscript:host</code>. Each message crosses the packet buffer as a compact binary array (CBOR).</p>
     <p>Slot 0 tags the frame kind: <code>0</code> sync request, <code>1</code> async request, <code>2</code> value reply, <code>3</code> thrown reply and <code>4</code> notification. See <link to="docs-protocol">the host protocol reference</link> for wire rules.</p>
   </section>
   <section id="builtins">
     <heading>Standard built-ins emit protocol frames</heading>
-    <p>Clock, randomness, timers, console output and non-<code>en</code> locale tables all use the same Host Protocol v2 lane. Your host decides which capabilities to grant, mock or refuse.</p>
+    <p><code>Date.now()</code>, <code>Math.random()</code>, <code>setTimeout</code>, console output and extra locales all pause through the same host protocol. Your host decides what to grant, mock or refuse.</p>
   </section>
   <section id="example">
     <heading>Minimal C11 embedding example</heading>
-    <p><code>tinyscript.h</code> ships the Host Protocol v2 CBOR reader and writer, so your host needs no third-party CBOR library. Compile and run the verified example against <code>libtinyscript.a</code>:</p>
+    <p><code>tinyscript.h</code> ships the host protocol's CBOR reader and writer, so your host needs no third-party CBOR library. Compile and run the verified example against <code>libtinyscript.a</code>:</p>
     <code language="shell">cc -std=c11 -O2 -Iinclude order_host.c libtinyscript.a -o order_host
 ./order_host   # prints: total = 36</code>
     <more summary="Full C11 program (order_host.c, compiled and tested against libtinyscript.a)">

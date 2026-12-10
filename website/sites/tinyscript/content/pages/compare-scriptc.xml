@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
   <hero>
     <headline>tinyscript and scriptc</headline>
-    <lede>scriptc, from Vercel Labs, compiles trusted TypeScript and npm packages ahead of time through LLVM 22 into standalone native binaries and WASI modules. tinyscript compiles JavaScript and TypeScript to internal register bytecode — ahead of time or at run time — for a freestanding C11 interpreter, plus a separate WebAssembly backend, for untrusted multi-session code. Both bet on TypeScript types, for opposite jobs.</lede>
+    <lede>scriptc compiles trusted TypeScript through LLVM 22 into standalone native binaries with Node.js APIs. tinyscript embeds untrusted JavaScript and TypeScript inside your app at <fact ref="memory.session.idle"/> per session.</lede>
     <actions>
       <action to="compare-scriptc" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -32,14 +32,14 @@
       </claim>
     </claims>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
+  <section id="differences">
     <heading>Trusted binaries vs an embedded sandbox</heading>
     <problem>Ahead-of-time compilation serves completely different constraints when you run your own program vs someone else's code inside your process.</problem>
-    <exhibit kind="scriptc-runtime" title="C-compiled scripts vs prepared bytecode &amp; hibernation"/>
-    <passage>The core split is trust. scriptc builds programs with full OS access — files, sockets, child processes and C FFI — and explicitly warns that even build-time comptime is not a hardened sandbox. You can wrap a scriptc --lib WASI reactor in Wasmtime for sandboxing, yet --lib drops async, promises, timers and dynamic-tier code, and any panic poisons the instance.</passage>
+    <exhibit kind="scriptc-runtime" title="LLVM native binaries vs prepared bytecode &amp; hibernation"/>
+    <passage>The core split is trust. scriptc builds programs with full OS access (files, sockets, child processes and C FFI) and explicitly warns that even build-time comptime is not a hardened sandbox. You can wrap a scriptc --lib WASI reactor in Wasmtime for sandboxing, yet --lib drops async, promises, timers and dynamic-tier code, and any panic poisons the instance.</passage>
     <passage>tinyscript is built for untrusted code hosted inside one process or an external WebAssembly host. It emits register bytecode and standalone <code>--target wasm</code> WebAssembly modules with zero ambient I/O, talking to your host only through message buffers. Today tinyscript passes <metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262 and matches native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs on Node.js and Wasmtime.</passage>
     <passage>The second split is runtime code and types. Because a scriptc binary embeds no JavaScript engine, eval, new Function and node:vm throw EvalError by design, and inaccurate .d.ts files trigger runtime TypeErrors. tinyscript runs the same compiler ahead of time or at run time for eval and new Function, treating TypeScript purely as optimization hints.</passage>
-    <passage>The third split is multi-session control. scriptc has no fixed heap ceiling, no per-call fuel and no session snapshots. Loading libnode for a Node island adds 102 to 244 ms on startup and makes callback order vary across runs. tinyscript meters exact resumable fuel and holds 811 to 1,740 bytes resident per session at 10,000 sessions. Idle sessions hibernate as pure CBOR values, while mid-call generators and async functions suspend with frame saves.</passage>
+    <passage>The third split is multi-session control. scriptc has no fixed heap ceiling, no per-call fuel and no session snapshots. Loading libnode for a Node island adds 102 to 244 ms on startup and makes callback order vary across runs. tinyscript meters exact resumable fuel and holds <fact ref="memory.session.idle"/> idle per session (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions). Idle globals snapshot as upgrade-safe pure values, while <code>ta_tinyscript_session_offload</code> saves live or paused sessions for the same runtime build.</passage>
     <table>
       <head>
         <cell>Dimension</cell>
@@ -79,7 +79,7 @@
       <row>
         <cell>Snapshots</cell>
         <cell>None (v8 snapshots refused)</cell>
-        <cell>Pure values idle; frame saves</cell>
+        <cell>Value snapshots idle; full offload</cell>
       </row>
     </table>
     <claims>
@@ -96,15 +96,15 @@
         <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/runtime-differences-from-node-js/event-order-across-native-code-and-islands.mdx">scriptc, event order</source>
       </claim>
       <claim>
-        <statement>Node islands vs under two kilobytes per session</statement>
-        <p>Loading the typescript package in a Node island adds 102 to 244 ms on startup; tinyscript holds 811 to 1,740 B resident per session at 10,000 sessions.</p>
+        <statement>Node islands vs sub-kilobyte idle sessions</statement>
+        <p>Loading the typescript package in a Node island adds 102 to 244 ms on startup; tinyscript holds <fact ref="memory.session.idle"/> idle per session (<fact ref="round-robin.tinyscript.bytes"/> active at 1,000,000 sessions).</p>
         <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/how-it-works.mdx">scriptc, how it works</source>
-        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</source>
       </claim>
     </claims>
     <passage>Neither project publishes a controlled cold-start benchmark table yet (scriptc removed its earlier 4 ms and 320 KB headline claims from scriptc.dev).</passage>
   </section>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">
+  <section id="choose">
     <heading>Which one to choose</heading>
     <problem>The two tools are not direct rivals: they answer whether you are compiling your own application or hosting somebody else's code.</problem>
     <verdict>
@@ -115,7 +115,7 @@
       </when>
       <when of="tinyscript">
         <heading>Use tinyscript when…</heading>
-        <item>you run untrusted or dynamic JavaScript and TypeScript inside your process across many sessions, with exact resumable fuel, value hibernation and zero ambient I/O (once the rebuild reaches your coverage bar).</item>
+        <item>you run untrusted or dynamic JavaScript and TypeScript inside your process across many sessions, with exact resumable fuel, session hibernation and zero ambient I/O.</item>
         <action to="playground">Try in Playground</action>
       </when>
     </verdict>

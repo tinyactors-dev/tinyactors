@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
   <title>Architecture</title>
   <description>How tinyscript compiles JavaScript and TypeScript through one optimized IR to direct register bytecode and standard WebAssembly.</description>
   <purpose kind="explanation" for="embedder" answers="embedder.design"/>
@@ -13,7 +14,7 @@
   </hero>
   <section id="path">
     <heading>Source becomes an image before it runs</heading>
-    <passage>tinyscript has one way in: its compiler. It parses each source into a syntax tree, resolves names across the program, lowers each function to a typed IR, optimizes it once, and emits the chosen backend.</passage>
+    <passage>tinyscript has one way in: its compiler. It parses each source into a syntax tree, resolves names across the program, lowers each function to a typed IR, optimizes it once and emits the chosen backend.</passage>
     <passage>There is no separate AST interpreter. Dynamic <code>eval</code> and <code>new Function</code> run through the exact same compiler.</passage>
     <table>
       <head>
@@ -33,12 +34,12 @@
       </row>
       <row>
         <cell>Emit &amp; link</cell>
-        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><code>.tsb</code> Tinyscript Bytecode or standalone merged <code>.wasm</code></cell>
+        <cell><code>.tsb</code> tinyscript bytecode or standalone merged <code>.wasm</code></cell>
         <cell>Once per compile</cell>
       </row>
       <row>
         <cell>Prepare &amp; run</cell>
-        <cell>One validated immutable <code>Program</code> shared across isolated session realms</cell>
+        <cell>One validated immutable <code>Program</code> shared across isolated sessions</cell>
         <cell>Prepare once, run per call</cell>
       </row>
     </table>
@@ -90,21 +91,21 @@
   </section>
   <section id="prepare">
     <heading>Direct register bytecode with zero JIT</heading>
-    <passage xmlns:s="https://www.tinyactors.dev/ns/site">Tinyscript Bytecode emits 8-byte register instructions directly from optimized IR, with fused operations for shapes, properties, arithmetic and calls. Preparation validates those tables in one linear pass, with 100% of functions executing directly as <code>bc_direct</code>.</passage>
+    <passage>tinyscript bytecode emits 8-byte register instructions directly from optimized IR, with fused operations for shapes, properties, arithmetic and calls. Preparation validates those tables in one linear pass, with every function running directly on the register VM and no fallback interpreter.</passage>
     <passage>Hot callback built-ins run as resumable C state machines on the explicit frame stack, never pinning native C frames beneath guest code. Zero JIT means the same engine runs everywhere, including iOS.</passage>
   </section>
   <section id="wasm-host">
     <heading>Standalone WebAssembly for external hosts</heading>
-    <passage xmlns:s="https://www.tinyactors.dev/ns/site">The WASM backend compiles strict TypeScript and JavaScript into standard WebAssembly modules linked against <code>tinyscript-runtime.wasm</code>. Run <code>tinyscript build --target wasm app.ts</code> and freestanding <code>src/wasm-merge.c</code> merges both into one standalone <code>app.wasm</code> with zero external linker tools.</passage>
-    <passage>Runtime imports collapse into direct internal calls that V8 and Wasmtime inline, unreachable runtime code drops out, and module-resident loops match native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
+    <passage>The WASM backend compiles strict TypeScript and JavaScript into standard WebAssembly modules linked against <code>tinyscript-runtime.wasm</code>. Run <code>tinyscript build --target wasm app.ts</code> to merge both into one standalone <code>app.wasm</code> with no external linker.</passage>
+    <passage>Runtime imports collapse into direct internal calls that V8 and Wasmtime inline, unreachable runtime code drops out and module-resident loops match native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
     <actions>
       <action to="home" section="wasm-aot">WebAssembly benchmarks</action>
       <action to="docs-anatomy">Inside an image</action>
     </actions>
   </section>
   <section id="realms">
-    <heading>Shared programs, isolated realms and buffers</heading>
-    <passage>One immutable <code>Program</code> runs across any number of threads and isolated <code>Session</code> realms, each with its own globals and heap. Between calls, a session's stacks hold nothing live.</passage>
+    <heading>Shared programs, isolated sessions and buffers</heading>
+    <passage>One immutable <code>Program</code> runs across any number of threads and isolated sessions, each with its own globals and heap. Between calls, a session's stacks hold nothing live.</passage>
     <passage>Every backing buffer is caller-owned across four explicit lifetimes: <code>Program</code>, <code>Engine</code>, <code>Session</code> and transient <code>Step</code> views. See <link to="docs-memory">Memory &amp; hibernation</link> for sizing tables, custom allocators and offloading.</passage>
   </section>
   <section id="why">
