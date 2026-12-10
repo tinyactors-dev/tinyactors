@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><!--
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -1162,6 +1163,15 @@ node protocol/harness.mjs --side=engine \
                     <span class="copy__status" role="status"/>
                   </ta-copy>
                 </div>
+                <div class="hero-cmd__panel" id="zine-cmd-npm" role="tabpanel" aria-labelledby="zine-cmd-tab-npm" hidden="hidden">
+                  <ta-copy class="hero-cmd__copy">
+                    <pre>
+                      <code><span class="hero-cmd__prompt" aria-hidden="true">$ </span>npm install @tinyactors/tinyscript</code>
+                    </pre>
+                    <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+                    <span class="copy__status" role="status"/>
+                  </ta-copy>
+                </div>
                 <div class="hero-cmd__panel" id="zine-cmd-cli" role="tabpanel" aria-labelledby="zine-cmd-tab-cli" hidden="hidden">
                   <ta-copy class="hero-cmd__copy">
                     <pre>
@@ -1193,6 +1203,7 @@ node protocol/harness.mjs --side=engine \
               <div class="hero-cmd__foot">
                 <div class="hero-cmd__tabs" role="tablist" aria-label="Install, run, compile, or embed">
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-install" aria-controls="zine-cmd-install" aria-selected="true" tabindex="0">Install</button>
+                  <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-npm" aria-controls="zine-cmd-npm" aria-selected="false" tabindex="-1">npm</button>
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-cli" aria-controls="zine-cmd-cli" aria-selected="false" tabindex="-1">CLI</button>
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-wasm" aria-controls="zine-cmd-wasm" aria-selected="false" tabindex="-1">WASM</button>
                   <button class="hero-cmd__tab" type="button" role="tab" id="zine-cmd-tab-c11" aria-controls="zine-cmd-c11" aria-selected="false" tabindex="-1">C11</button>
@@ -3556,6 +3567,15 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <span class="copy__status" role="status"/>
           </ta-copy>
         </div>
+        <div class="hero-cmd__panel" id="docs-install-npm" role="tabpanel" aria-labelledby="docs-install-tab-npm" hidden="hidden">
+          <ta-copy class="hero-cmd__copy">
+            <pre>
+              <code data-copy-text=""><span class="hero-cmd__prompt" aria-hidden="true">$ </span>npm install @tinyactors/tinyscript</code>
+            </pre>
+            <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+            <span class="copy__status" role="status"/>
+          </ta-copy>
+        </div>
         <div class="hero-cmd__panel" id="docs-install-mise" role="tabpanel" aria-labelledby="docs-install-tab-mise" hidden="hidden">
           <ta-copy class="hero-cmd__copy">
             <pre>
@@ -3569,6 +3589,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
       <div class="hero-cmd__foot">
         <div class="hero-cmd__tabs" role="tablist" aria-label="Install method">
           <button class="hero-cmd__tab" type="button" role="tab" id="docs-install-tab-curl" aria-controls="docs-install-curl" aria-selected="true" tabindex="0">curl</button>
+          <button class="hero-cmd__tab" type="button" role="tab" id="docs-install-tab-npm" aria-controls="docs-install-npm" aria-selected="false" tabindex="-1">npm</button>
           <button class="hero-cmd__tab" type="button" role="tab" id="docs-install-tab-mise" aria-controls="docs-install-mise" aria-selected="false" tabindex="-1">mise</button>
         </div>
         <a class="hero-cmd__source" href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">GitHub Releases →</a>

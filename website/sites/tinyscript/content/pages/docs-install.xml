@@ -1,23 +1,70 @@
-<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
+<?xml version="1.0" encoding="UTF-8"?>
+<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
   <title>Install &amp; CLI · tinyscript</title>
-  <description>Install the standalone tinyscript binary and runtime archive, build from the C11 source tarball or compile strict JavaScript and TypeScript to bytecode or WebAssembly.</description>
+  <description>Install the tinyscript CLI or @tinyactors/tinyscript npm package, run TypeScript and JavaScript, or build bytecode and standalone WebAssembly.</description>
   <purpose kind="how-to" for="script-author embedder agent-builder platform" answers="script-author.run embedder.embed embedder.standard"/>
   <hero>
     <headline>Install and run tinyscript</headline>
-    <lede>Get the tinyscript CLI and prebuilt C11 runtime in one command, then run TypeScript or compile to bytecode and standalone WebAssembly.</lede>
+    <lede>Install the CLI or the npm package, then run TypeScript or build standalone WebAssembly.</lede>
     <actions>
-      <action to="docs-install" section="binary">Install the binary</action>
-      <action to="docs-install" section="commands">Commands and flags</action>
-      <action to="docs-embedding">Embedding guide</action>
+      <action to="docs-install" section="binary">Install</action>
+      <action to="docs-install" section="js">Use from JS</action>
+      <action to="docs-install" section="commands">Commands</action>
     </actions>
   </hero>
-  <section id="binary"><heading>Install the binary</heading><p>Fetch <link href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">tinyscript v0.1.0</link> (or the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>). Both installers verify the archive against <code>SHA256SUMS</code>.</p><code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
-# or with mise:
-mise use -g github:tinyactors-dev/tinyscript</code><p>With <code>curl</code>, pass flags through <code>sh -s --</code>: <code>--no-wasm</code> drops embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux), <code>--prefix DIR</code> picks the destination and <code>--version VER</code> picks a release.</p></section>
+  <section id="binary">
+    <heading>Install</heading>
+    <p>Install the <link href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">v0.1.0</link> CLI (verified against <code>SHA256SUMS</code>) or the npm package for Node 22+ and browsers.</p>
+    <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
+# or npm (Node 22+ &amp; browsers):
+npm install @tinyactors/tinyscript
+# or mise:
+mise use -g github:tinyactors-dev/tinyscript</code>
+    <more summary="curl installer flags (--no-wasm, --prefix, --version)">
+      <p>Pass flags through <code>sh -s --</code>: <code>--no-wasm</code> drops embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux), <code>--prefix DIR</code> sets the install directory and <code>--version VER</code> pins a release.</p>
+    </more>
+  </section>
+  <section id="js">
+    <heading>Use from Node.js or browsers</heading>
+    <p><code>@tinyactors/tinyscript</code> runs isolated, fuel-bounded realms in Node 22+ and browsers with zero dependencies.</p>
+    <code language="javascript">import { load } from "@tinyactors/tinyscript";
+
+const ts = await load();
+const program = ts.compile(`
+  export function total(items: { price: number; qty: number }[]): number {
+    return items.reduce((s, i) =&gt; s + i.price * i.qty, 0);
+  }
+`, { filename: "order.ts" });
+
+const engine = ts.openEngine();
+const session = engine.openSession(program);
+session.call("total", [[{ price: 1200, qty: 2 }, { price: 350, qty: 1 }]]);
+session.run(1_000_000);
+console.log(session.readResult()); // 2750
+
+session.close(); engine.close(); program.close();</code>
+  </section>
+  <section id="run">
+    <heading>Run TypeScript and JavaScript</heading>
+    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.tsb</code> or <code>.wasm</code> file, a directory or stdin (<code>-</code>).</p>
+    <code language="shell">tinyscript order.ts                         # runs main() and prints JSON
+tinyscript examples/cli hello world         # prints CLI args from directory entry
+tinyscript order.tsb                        # runs compiled bytecode image
+tinyscript -e 'console.log(6 * 7)'          # prints: 42
+tinyscript -p '[1, 2, 3].map((n) =&gt; n * n)' # prints: [1,4,9]</code>
+  </section>
+  <section id="wasm">
+    <heading>Build bytecode and WebAssembly</heading>
+    <p><code>tinyscript build</code> emits <code>.tsb</code> bytecode by default, or a standalone <code>.wasm</code> module with <code>--target wasm</code> (<link to="docs-protocol">host protocol</link>).</p>
+    <code language="shell">tinyscript build order.ts                              # order.tsb (bytecode)
+tinyscript build -g -o dist/ order.ts                  # with debug names
+tinyscript build --target wasm order.ts                # standalone order.wasm
+tinyscript build --target wasm --runtime core order.ts # smaller, no eval
+tinyscript build --target wasm --no-link order.ts      # module without runtime</code>
+  </section>
   <section id="source">
     <heading>Build from source or link C11</heading>
-    <p>Every release tarball ships prebuilt <code>lib/libtinyscript-runtime.a</code> for running ahead-of-time <code>.tsb</code> images. For runtime compilation too, build <code>libtinyscript.a</code> or the CLI from <code>tinyscript-&lt;version&gt;-src.tar.gz</code>.</p>
-    <p>Both static archives are freestanding C11 with bundled math and UTF-8 helpers and no external dependencies. Link with plain <code>cc -std=c11</code> and no <code>-lm</code> or <code>-lpthread</code>.</p>
+    <p>Release tarballs ship freestanding <code>lib/libtinyscript-runtime.a</code> (no <code>-lm</code> or <code>-lpthread</code>); build <code>libtinyscript.a</code> and the CLI from <code>tinyscript-&lt;version&gt;-src.tar.gz</code>.</p>
     <more summary="Build the CLI and libtinyscript.a from the source tarball">
       <code language="shell">tar -xzf tinyscript-&lt;version&gt;-src.tar.gz
 cd tinyscript-&lt;version&gt;
@@ -33,28 +80,9 @@ cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \
       <p>On macOS, substitute <code>apps/cli/platform_macos.c</code> for <code>apps/cli/platform_linux.c</code>. From a repository checkout, run <code>mise run build</code> inside <code>tinyscript/</code>.</p>
     </more>
   </section>
-  <section id="run">
-    <heading>Run TypeScript and JavaScript</heading>
-    <p>Pass a <code>.ts</code>, <code>.js</code>, <code>.mjs</code> or <code>.cjs</code> file, a directory, stdin (<code>-</code>) or a compiled <code>.tsb</code> or <code>.wasm</code> image. When the entry exports <code>main</code>, tinyscript calls it and prints JSON.</p>
-    <code language="shell">tinyscript order.ts                         # runs main() and prints JSON
-tinyscript examples/cli hello world         # prints CLI args from directory entry
-tinyscript order.tsb                        # runs compiled bytecode image
-tinyscript -e 'console.log(6 * 7)'          # prints: 42
-tinyscript -p '[1, 2, 3].map((n) =&gt; n * n)' # prints: [1,4,9]</code>
-  </section>
-  <section id="wasm">
-    <heading>Build bytecode and WebAssembly modules</heading>
-    <p><code>tinyscript build</code> writes a <code>.tsb</code> bytecode image by default. Pass <code>--target wasm</code> to write one standalone <code>.wasm</code> module linked with the runtime for Node.js, Wasmtime or any WebAssembly host.</p>
-    <code language="shell">tinyscript build order.ts                              # order.tsb (bytecode)
-tinyscript build -g -o dist/ order.ts                  # with debug names
-tinyscript build --target wasm order.ts                # standalone order.wasm
-tinyscript build --target wasm --runtime core order.ts # smaller, no eval
-tinyscript build --target wasm --no-link order.ts      # module without runtime</code>
-    <p>Standalone <code>.wasm</code> modules import one host function (<code>tinyscript_host.service</code>) and also run under <code>tinyscript order.wasm</code>. See <link to="docs-protocol">the host protocol</link> for the import contract.</p>
-  </section>
   <section id="commands">
     <heading>Commands and flags</heading>
-    <p>All subcommands share one strict-mode compiler and flag parser. Prefix a filename that collides with a subcommand with <code>./</code>.</p>
+    <p>Prefix a filename that collides with a subcommand with <code>./</code>.</p>
     <actions>
       <action to="docs-embedding">Embedding guide</action>
       <action to="docs-protocol">Host protocol</action>
