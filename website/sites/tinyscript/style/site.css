@@ -3162,6 +3162,13 @@ main:has(ta-playground) #native .claim {
   max-width: 100%;
   overflow-x: auto;
 }
+@media (max-width: 720px) {
+  .docs-content p code,
+  .docs-content li code {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+}
 
 /* ==========================================================================
    /compare/ Index: Large Clickable Competitor Icon Cards

@@ -76,7 +76,7 @@ function decodeCBOR(bytes) {
   return read();
 }
 
-// Encode a host protocol v2 reply frame [2, id, value] for clock.now, random.next.
+// Encode a host protocol reply frame [2, id, value] for clock.now, random.next.
 function encodeHostReply(id, value) {
   const out = [];
   const pushUint = (major, n) => {

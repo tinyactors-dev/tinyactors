@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>mise run real-code at fc3d08e468e5, as tinyscript's specification at 03efc1a0af06dd3b2b2f914559109ab7d45b0b3a records it</about>
+  <about>mise run real-code at fc3d08e468e5, as tinyscript's specification at 1a70676b7d3b7e5341ecb4fea8dc19d6d36af9d4 records it</about>
   <row id="corpus" label="Real-world programs in the corpus" done="38" of="149"/>
   <row id="zod" label="zod: its own tests" done="1" of="22"/>
   <row id="xstate" label="xstate: its own tests" done="2" of="56"/>

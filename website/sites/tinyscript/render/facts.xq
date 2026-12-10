@@ -160,7 +160,7 @@ return
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>
   <fact id="memory.engine.min-kib" value="~148 KiB" raw="151240" unit="B" source="tinyscript C11 engine workspace minimum">Minimum fixed engine.workspace buffer size</fact>
   <fact id="memory.engine.min-bytes" value="151,240 B" raw="151240" unit="B" source="tinyscript C11 engine workspace minimum">Exact minimum fixed engine.workspace size in bytes</fact>
-  <fact id="memory.engine.recommended" value="256 KiB" raw="262144" unit="B" source="tinyscript/spec/host-protocol-v2.xml">Recommended engine.workspace size for deep JS call stacks</fact>
+  <fact id="memory.engine.recommended" value="256 KiB" raw="262144" unit="B" source="tinyscript/spec/host-protocol.xml">Recommended engine.workspace size for deep JS call stacks</fact>
   <fact id="memory.offload.counter" value="~350 B" raw="350" unit="B" source="tinyscript session offload measurement">Typical serialized offload size for a simple counter session</fact>
   <fact id="binary.cli.linux-x64" value="6.4 MB" raw="6400000" unit="B" source="tinyscript GitHub release tarball (x86_64 Linux)">Default CLI binary size including embedded WebAssembly runtimes</fact>
   <fact id="binary.cli.linux-x64.no-wasm" value="3.8 MB" raw="3800000" unit="B" source="tinyscript GitHub release tarball (--no-wasm, x86_64 Linux)">CLI binary size built with --no-wasm</fact>
@@ -169,9 +169,9 @@ return
 
   <!-- Spec & contract counts (tinyscript/spec/*.xml, build/spec/tinyscript.xml) -->
   <fact id="spec.features.count" value="{$int($spec-features)}" raw="{$spec-features}" source="build/spec/tinyscript.xml">Language and built-in feature entries tracked in spec/tinyscript.xml</fact>
-  <fact id="protocol.statuses.count" value="{$int($proto-statuses)}" raw="{$proto-statuses}" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 invocation statuses</fact>
-  <fact id="protocol.transitions.count" value="{$int($proto-transitions)}" raw="{$proto-transitions}" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 state transitions</fact>
-  <fact id="protocol.methods.count" value="{$int($proto-methods)}" raw="{$proto-methods}" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 service methods</fact>
+  <fact id="protocol.statuses.count" value="{$int($proto-statuses)}" raw="{$proto-statuses}" source="tinyscript/spec/host-protocol.xml">Host protocol (version 1) invocation statuses</fact>
+  <fact id="protocol.transitions.count" value="{$int($proto-transitions)}" raw="{$proto-transitions}" source="tinyscript/spec/host-protocol.xml">Host protocol (version 1) state transitions</fact>
+  <fact id="protocol.methods.count" value="{$int($proto-methods)}" raw="{$proto-methods}" source="tinyscript/spec/host-protocol.xml">Host protocol (version 1) service methods</fact>
   <fact id="api.operations.count" value="{$int($api-operations)}" raw="{$api-operations}" source="tinyscript/spec/api.xml">Public C11 API operations in spec/api.xml</fact>
   <fact id="cli.commands.count" value="{$int($cli-commands)}" raw="{$cli-commands}" source="tinyscript/spec/cli.xml">CLI subcommands defined in spec/cli.xml</fact>
 </facts>

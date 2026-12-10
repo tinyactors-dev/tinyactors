@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Median warm milliseconds of one call of `main` (11 runs), on 2026-12-07 (`main` at 1dbbaff8 with the callback loops calling the engine), an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js 26.13.1: `tinyscript run` and QuickJS-ng natively (`build/benchmark/engines`), the `--target wasm` module with `tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), the same program merged with the runtime (`compile --link`, `bench.mjs --merged`), and quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`). — from tinyscript/docs/wasm-host.md at 03efc1a0</about>
+  <about>Median warm milliseconds of one call of `main` (11 runs), on 2026-12-07 (`main` at 1dbbaff8 with the callback loops calling the engine), an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js 26.13.1: `tinyscript run` and QuickJS-ng natively (`build/benchmark/engines`), the `--target wasm` module with `tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), the same program merged with the runtime (`compile --link`, `bench.mjs --merged`), and quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`). — from tinyscript/docs/wasm-host.md at 1a70676b</about>
 <competitor>tinyscript (wasm)</competitor>
 <competitor>quickjs-wasi</competitor>
 <competitor>tinyscript (native)</competitor>

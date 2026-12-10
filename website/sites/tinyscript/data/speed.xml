@@ -1,93 +1,93 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run workloads from tinyscript's bench/report.xml: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Median warm call of each workload in milliseconds, measured by mise run bench:report on 2026-12-10 at tinyscript commit 6310140b on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores): tinyscript 6310140b native, QuickJS-ng 0.17.0 native, quickjs-wasi 3.7.1 on Node.js v22.23.5; bench/report.xml at 03efc1a0af06dd3b2b2f914559109ab7d45b0b3a</about>
+  <about>Median warm call of each workload in milliseconds, measured by mise run bench:report on 2026-12-10 at tinyscript commit db6edfcd on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores): tinyscript db6edfcd native, QuickJS-ng 0.17.0 native, quickjs-wasi 3.7.1 on Node.js v22.23.5; bench/report.xml at 1a70676b7d3b7e5341ecb4fea8dc19d6d36af9d4</about>
   <competitor>tinyscript</competitor>
   <competitor>QuickJS-ng</competitor>
   <competitor>quickjs-wasi</competitor>
   <row id="scalar" label="Numeric loop">
-    <value>2.536</value>
-    <value>10.788</value>
-    <value>22.040078</value>
+    <value>2.21</value>
+    <value>10.117</value>
+    <value>20.80649</value>
   </row>
   <row id="checksum" label="Rolling 32-bit checksum with Math.imul">
-    <value>0.311</value>
-    <value>0.662</value>
-    <value>3.311753</value>
+    <value>0.341</value>
+    <value>0.93</value>
+    <value>6.123026</value>
   </row>
   <row id="calls" label="Numeric loop with a helper">
-    <value>2.243</value>
-    <value>17.26</value>
-    <value>36.178344</value>
+    <value>2.167</value>
+    <value>16.417</value>
+    <value>35.78787</value>
   </row>
   <row id="reconnect" label="Branching reconnect policy">
-    <value>10.105</value>
-    <value>37.576</value>
-    <value>90.312142</value>
+    <value>10.096</value>
+    <value>38.586</value>
+    <value>88.652114</value>
   </row>
   <row id="deadline" label="Clamp a retry deadline with Math.min/max">
-    <value>3.784</value>
-    <value>10.969</value>
-    <value>24.794579</value>
+    <value>2.673</value>
+    <value>9.313</value>
+    <value>25.131478</value>
   </row>
   <row id="fragments" label="Append status lines and branch from a saved header">
-    <value>0.076</value>
-    <value>0.259</value>
-    <value>1.114911</value>
+    <value>0.073</value>
+    <value>0.238</value>
+    <value>0.924979</value>
   </row>
   <row id="deduplicate" label="Deduplicate message IDs within each batch">
-    <value>1.626</value>
-    <value>8.053</value>
-    <value>16.292556</value>
+    <value>1.53</value>
+    <value>7.531</value>
+    <value>16.395533</value>
   </row>
   <row id="offsets" label="Track the last offset for each of 64 partitions">
-    <value>0.836</value>
-    <value>5.679</value>
-    <value>8.723076</value>
+    <value>0.506</value>
+    <value>3.484</value>
+    <value>8.446797</value>
   </row>
   <row id="recent" label="Maintain a rolling total in a 16-sample latency buffer">
-    <value>0.773</value>
-    <value>2.088</value>
-    <value>4.816211</value>
+    <value>0.508</value>
+    <value>1.893</value>
+    <value>7.70556</value>
   </row>
   <row id="backlog" label="Sum pending counts across live partition records">
-    <value>0.565</value>
-    <value>1.036</value>
-    <value>4.213798</value>
+    <value>0.761</value>
+    <value>1.508</value>
+    <value>5.285672</value>
   </row>
   <row id="policy" label="Read inherited and overridden session retry delays">
-    <value>0.43</value>
-    <value>0.978</value>
-    <value>4.203183</value>
+    <value>0.361</value>
+    <value>0.859</value>
+    <value>5.668846</value>
   </row>
   <row id="callbacks" label="Select a delivery policy for each event">
     <value>0.472</value>
-    <value>0.99</value>
-    <value>5.68853</value>
+    <value>0.97</value>
+    <value>7.146582</value>
   </row>
   <row id="closures" label="Advance a captured high-water mark per delivered offset">
-    <value>0.716</value>
-    <value>1.153</value>
-    <value>4.371285</value>
+    <value>1.247</value>
+    <value>2.109</value>
+    <value>4.214848</value>
   </row>
   <row id="reduction" label="Fold delivered byte counts across telemetry batches">
-    <value>0.187</value>
-    <value>0.319</value>
-    <value>1.083276</value>
+    <value>0.162</value>
+    <value>0.276</value>
+    <value>1.953206</value>
   </row>
   <row id="requests" label="Keep the latest cyclic request receipt per partition">
-    <value>1.027</value>
-    <value>3.964</value>
-    <value>13.071471</value>
+    <value>0.9</value>
+    <value>3.747</value>
+    <value>10.194462</value>
   </row>
   <row id="telemetry" label="Decode telemetry frames and recover from invalid JSON">
-    <value>0.137</value>
-    <value>0.343</value>
-    <value>1.025402</value>
+    <value>0.135</value>
+    <value>0.407</value>
+    <value>1.048978</value>
   </row>
   <row id="dispatch" label="Dispatch decoded telemetry event tags">
-    <value>4.341</value>
-    <value>17.184</value>
-    <value>30.320614</value>
+    <value>3.283</value>
+    <value>13.358</value>
+    <value>26.890899</value>
   </row>
 </comparison>

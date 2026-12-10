@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run images from tinyscript's C at the pinned commit: do not edit. -->
-<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="03efc1a0af06dd3b2b2f914559109ab7d45b0b3a">
-  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit 03efc1a0 with tree-sitter</about>
+<sections xmlns="https://tinyscript.tinyactors.dev/ns/sections" pin="1a70676b7d3b7e5341ecb4fea8dc19d6d36af9d4">
+  <about>What writes, reads and uses each section of a tinyscript image, read from tinyscript's C at commit 1a70676b with tree-sitter</about>
   <image file="checkout.wasm" source="website/sites/tinyscript/examples/anatomy/checkout"/>
   <image file="bigint.wasm" source="tinyscript/examples/bigint"/>
   <image file="deadline.wasm" source="tinyscript/bench/deadline.js"/>

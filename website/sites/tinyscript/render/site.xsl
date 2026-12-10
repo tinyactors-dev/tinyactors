@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -7,8 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
--->
-<xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
+--><xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -31,7 +29,7 @@
   </xsl:function>
   <!-- The standalone host protocol specifications (tinyscript/spec/host-protocol*.xml,
        valid against tinyscript/spec/host-protocol.xsd): /docs/protocol/ is made from them. -->
-  <xsl:param name="protocol-v2" as="xs:string" required="yes"/>
+  <xsl:param name="protocol" as="xs:string" required="yes"/>
   <xsl:param name="api" as="xs:string"/>
   <xsl:variable name="api-spec" select="doc($api)/a:api"/>
   <xsl:param name="cli" as="xs:string"/>
@@ -44,7 +42,7 @@
   <xsl:param name="language-support" as="xs:string" required="yes"/>
   <xsl:variable name="compat" select="doc($compatibility)/c:compatibility"/>
   <xsl:variable name="lang-support" select="doc($language-support)/ls:language-support"/>
-  <xsl:variable name="proto-v2" select="doc($protocol-v2)/p:host-protocol"/>
+  <xsl:variable name="proto" select="doc($protocol)/p:host-protocol"/>
   <!-- A file of tinyscript at the pinned commit. -->
   <xsl:function name="f:spec-href" as="xs:string">
     <xsl:param name="path" as="xs:string"/>
@@ -525,7 +523,7 @@
               <s:cell>Meaning</s:cell>
             </s:head>
             <xsl:for-each select="a:constant">
-              <xsl:variable name="ps" select="$proto-v2/p:states/p:status[@c-name = current()/@name][1]"/>
+              <xsl:variable name="ps" select="$proto/p:states/p:status[@c-name = current()/@name][1]"/>
               <s:row>
                 <s:cell>
                   <s:code>{@name}</s:code>
@@ -590,14 +588,14 @@
         <s:heading>Request and reply frames</s:heading>
         <s:p>Definite-length CBOR arrays with frame kind 0 to 4 in slot 0.</s:p>
         <s:table>
-          <s:caption>Host protocol frames ({$proto-v2/@encoding}).</s:caption>
+          <s:caption>Host protocol frames ({$proto/@encoding}).</s:caption>
           <s:head>
             <s:cell>Frame</s:cell>
             <s:cell>Direction</s:cell>
             <s:cell>Syntax</s:cell>
             <s:cell>Meaning</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:frames/p:frame">
+          <xsl:for-each select="$proto/p:frames/p:frame">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>{@direction}</s:cell>
@@ -608,20 +606,20 @@
             </s:row>
           </xsl:for-each>
         </s:table>
-        <s:p>When a thrown reply carries a map, the engine reconstructs the named ECMAScript Error subclass, a WebIDL DOMException or an ordinary Error. Built-in classes: {string-join($proto-v2/p:frames/p:error-mapping/p:class, ', ')}.</s:p>
+        <s:p>When a thrown reply carries a map, the engine reconstructs the named ECMAScript Error subclass, a WebIDL DOMException or an ordinary Error. Built-in classes: {string-join($proto/p:frames/p:error-mapping/p:class, ', ')}.</s:p>
         <s:list>
-          <xsl:for-each select="$proto-v2/p:frames/p:error-mapping/p:rule">
+          <xsl:for-each select="$proto/p:frames/p:error-mapping/p:rule">
             <s:item>
               <s:text>{f:clean-spec-text(normalize-space(.))}</s:text>
             </s:item>
           </xsl:for-each>
         </s:list>
       </s:section>
-      <xsl:if test="exists($proto-v2/p:examples/p:interaction)">
+      <xsl:if test="exists($proto/p:examples/p:interaction)">
         <s:section id="examples">
           <s:heading>Worked interactions</s:heading>
-          <xsl:apply-templates select="$proto-v2/p:examples/p:summary/node()" mode="h-to-s"/>
-          <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+          <xsl:apply-templates select="$proto/p:examples/p:summary/node()" mode="h-to-s"/>
+          <xsl:for-each select="$proto/p:examples/p:interaction">
             <s:p><s:strong>{p:title}</s:strong> (<s:code>{@pattern}</s:code>)</s:p>
             <xsl:apply-templates select="p:summary/node()" mode="h-to-s"/>
             <s:table>
@@ -648,9 +646,9 @@
       </xsl:if>
       <s:section id="wire">
         <s:heading>Wire encoding and values</s:heading>
-        <s:p>{normalize-space($proto-v2/p:wire/p:summary)}</s:p>
+        <s:p>{normalize-space($proto/p:wire/p:summary)}</s:p>
         <s:list>
-          <xsl:for-each select="$proto-v2/p:wire/p:rule">
+          <xsl:for-each select="$proto/p:wire/p:rule">
             <s:item>
               <s:term>{@name}</s:term>
               <s:text>{normalize-space(.)}</s:text>
@@ -665,7 +663,7 @@
             <s:cell>Encode</s:cell>
             <s:cell>Decode</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:wire/p:types/p:type">
+          <xsl:for-each select="$proto/p:wire/p:types/p:type">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>{f:clean-spec-text(string(p:cbor))}</s:cell>
@@ -681,7 +679,7 @@
             <s:cell>Status</s:cell>
             <s:cell>Behaviour</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:wire/p:rejected/p:item">
+          <xsl:for-each select="$proto/p:wire/p:rejected/p:item">
             <s:row>
               <s:cell>{f:clean-spec-text(@case)}</s:cell>
               <s:cell>
@@ -703,7 +701,7 @@
             <s:cell>Arguments</s:cell>
             <s:cell>Result and constraints</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:methods/p:method">
+          <xsl:for-each select="$proto/p:methods/p:method">
             <s:row>
               <s:cell>
                 <s:code>{@name}</s:code>
@@ -721,7 +719,7 @@
       </s:section>
       <s:section id="globals">
         <s:heading>Session slots and globals exchange</s:heading>
-        <s:p>{normalize-space($proto-v2/p:globals-exchange/p:summary)}</s:p>
+        <s:p>{normalize-space($proto/p:globals-exchange/p:summary)}</s:p>
         <s:table>
           <s:caption>Map keys for ta_tinyscript_read_globals and ta_tinyscript_write_globals.</s:caption>
           <s:head>
@@ -729,7 +727,7 @@
             <s:cell>Shape</s:cell>
             <s:cell>Meaning</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:globals-exchange/p:entry">
+          <xsl:for-each select="$proto/p:globals-exchange/p:entry">
             <s:row>
               <s:cell>
                 <s:code>"{@key}"</s:code>
@@ -742,7 +740,7 @@
           </xsl:for-each>
         </s:table>
         <s:list>
-          <xsl:for-each select="$proto-v2/p:globals-exchange/p:rule">
+          <xsl:for-each select="$proto/p:globals-exchange/p:rule">
             <s:item>
               <s:text>{f:clean-spec-text(normalize-space(.))}</s:text>
             </s:item>
@@ -751,7 +749,7 @@
       </s:section>
       <s:section id="buffers">
         <s:heading>Buffer ownership, lifetimes and sizing</s:heading>
-        <s:p>{normalize-space($proto-v2/p:buffers/p:summary)}</s:p>
+        <s:p>{normalize-space($proto/p:buffers/p:summary)}</s:p>
         <s:table>
           <s:caption>Every buffer across compile, prepare, execution, realms and host messages.</s:caption>
           <s:head>
@@ -760,7 +758,7 @@
             <s:cell>Owner and lifetime</s:cell>
             <s:cell>Sizing and on LIMIT</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:buffers/p:buffer">
+          <xsl:for-each select="$proto/p:buffers/p:buffer">
             <s:row>
               <s:cell>{p:name}</s:cell>
               <s:cell>
@@ -772,7 +770,7 @@
           </xsl:for-each>
         </s:table>
         <s:list>
-          <xsl:for-each select="$proto-v2/p:buffers/p:invariant">
+          <xsl:for-each select="$proto/p:buffers/p:invariant">
             <s:item>
               <s:term>{@name}</s:term>
               <s:text>{f:clean-spec-text(normalize-space(.))}</s:text>
@@ -782,7 +780,7 @@
       </s:section>
       <s:section id="states">
         <s:heading>Invocation states and transitions</s:heading>
-        <s:p>{normalize-space($proto-v2/p:states/p:summary)}</s:p>
+        <s:p>{normalize-space($proto/p:states/p:summary)}</s:p>
         <s:table>
           <s:caption>All status codes returned by the engine API.</s:caption>
           <s:head>
@@ -791,7 +789,7 @@
             <s:cell>Meaning</s:cell>
             <s:cell>Host action</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:states/p:status">
+          <xsl:for-each select="$proto/p:states/p:status">
             <s:row>
               <s:cell>
                 <s:code>{@name}</s:code>
@@ -810,7 +808,7 @@
             <s:cell>To</s:cell>
             <s:cell>Rule</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:states/p:transitions/p:transition">
+          <xsl:for-each select="$proto/p:states/p:transitions/p:transition">
             <s:row>
               <s:cell>
                 <s:code>{@from}</s:code>
@@ -827,17 +825,17 @@
       <s:section id="conformance">
         <s:heading>Independent conformance harnesses</s:heading>
         <s:p>Normative machine-executable conformance vectors for the host protocol. Run with: mise run protocol.</s:p>
-        <s:p>The specification currently ships {count($proto-v2/p:vectors/p:engine/p:vector)} engine vectors, {count($proto-v2/p:vectors/p:buffer-checks/p:check)} buffer-contract checks and {count($proto-v2/p:vectors/p:host/p:vector)} host vectors.</s:p>
+        <s:p>The specification currently ships {count($proto/p:vectors/p:engine/p:vector)} engine vectors, {count($proto/p:vectors/p:buffer-checks/p:check)} buffer-contract checks and {count($proto/p:vectors/p:host/p:vector)} host vectors.</s:p>
         <s:code language="shell">cd tinyscript
 mise run protocol
 
 # Test your own host adapter against the normative host vectors
 node protocol/harness.mjs --side=host \
-  --vectors=build/host-protocol-v2-vectors.json -- &lt;your-host-adapter&gt;
+  --vectors=build/host-protocol-vectors.json -- &lt;your-host-adapter&gt;
 
 # Test your own engine adapter against the normative engine vectors
 node protocol/harness.mjs --side=engine \
-  --vectors=build/host-protocol-v2-vectors.json -- &lt;your-engine-adapter&gt;</s:code>
+  --vectors=build/host-protocol-vectors.json -- &lt;your-engine-adapter&gt;</s:code>
         <s:table>
           <s:caption>Engine-side conformance vectors.</s:caption>
           <s:head>
@@ -846,7 +844,7 @@ node protocol/harness.mjs --side=engine \
             <s:cell>Checks</s:cell>
             <s:cell>Outcome</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:vectors/p:engine/p:vector">
+          <xsl:for-each select="$proto/p:vectors/p:engine/p:vector">
             <s:row>
               <s:cell>
                 <s:code>{@id}</s:code>
@@ -867,7 +865,7 @@ node protocol/harness.mjs --side=engine \
             <s:cell>Accept</s:cell>
             <s:cell>Checks</s:cell>
           </s:head>
-          <xsl:for-each select="$proto-v2/p:vectors/p:host/p:vector">
+          <xsl:for-each select="$proto/p:vectors/p:host/p:vector">
             <s:row>
               <s:cell>
                 <s:code>{@id}</s:code>
@@ -879,7 +877,7 @@ node protocol/harness.mjs --side=engine \
           </xsl:for-each>
         </s:table>
         <s:actions>
-          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol-v2.xml">Read protocol XML spec</s:action>
+          <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/spec/host-protocol.xml">Read protocol XML spec</s:action>
           <s:action href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/protocol/README.md">Read harness guide</s:action>
           <s:action to="docs-embedding">Read embedding guide</s:action>
         </s:actions>
@@ -2772,7 +2770,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </thead>
               <tbody>
                 <xsl:for-each select="a:constant">
-                  <xsl:variable name="ps" select="$proto-v2/p:states/p:status[@c-name = current()/@name][1]"/>
+                  <xsl:variable name="ps" select="$proto/p:states/p:status[@c-name = current()/@name][1]"/>
                   <tr>
                     <td>
                       <code>
@@ -2937,7 +2935,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </tr>
             </thead>
             <tbody>
-              <xsl:for-each select="$proto-v2/p:frames/p:frame">
+              <xsl:for-each select="$proto/p:frames/p:frame">
                 <tr>
                   <td class="proto-kv-key">
                     <div class="proto-kv-head">
@@ -2962,18 +2960,18 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Error reconstruction rules</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:frames/p:error-mapping/p:class)} classes · {count($proto-v2/p:frames/p:error-mapping/p:rule)} rules</span>
+            <span class="proto-disclosure__count">{count($proto/p:frames/p:error-mapping/p:class)} classes · {count($proto/p:frames/p:error-mapping/p:rule)} rules</span>
           </summary>
           <div class="proto-disclosure__body">
             <p class="proto-inline-classes">
               <strong>Built-in classes: </strong>
-              <xsl:for-each select="$proto-v2/p:frames/p:error-mapping/p:class">
+              <xsl:for-each select="$proto/p:frames/p:error-mapping/p:class">
                 <code>{.}</code>
                 <xsl:if test="position() != last()"/>
               </xsl:for-each>
             </p>
             <ul class="proto-rules">
-              <xsl:for-each select="$proto-v2/p:frames/p:error-mapping/p:rule">
+              <xsl:for-each select="$proto/p:frames/p:error-mapping/p:rule">
                 <li>
                   <xsl:apply-templates select="node()" mode="h-to-html"/>
                 </li>
@@ -2994,7 +2992,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         </header>
         <p class="proto-lead">Definite-length CBOR (RFC 8949) with minimal encodings. Click any type for encode and decode rules.</p>
         <div class="wire-grid">
-          <xsl:for-each select="$proto-v2/p:wire/p:types/p:type">
+          <xsl:for-each select="$proto/p:wire/p:types/p:type">
             <xsl:variable name="short-name" select="                 if (@id = 'safe-integer') then 'Safe integer'                 else if (@id = 'float') then 'Float (−0, ±∞, NaN)'                 else if (@id = 'object') then 'Plain object'                 else if (@id = 'bytes') then 'Uint8Array'                 else if (@id = 'shared') then 'SharedArrayBuffer'                 else string(p:name)"/>
             <xsl:variable name="short-wire" select="                 if (@id = 'safe-integer') then 'Major 0 / 1'                 else if (@id = 'float') then '0xfb (f64)'                 else if (@id = 'bigint') then 'Tag 2 / 3 + bytes'                 else if (@id = 'string') then 'Major 3 (UTF-8)'                 else if (@id = 'boolean') then '0xf4 / 0xf5'                 else if (@id = 'null') then '0xf6'                 else if (@id = 'undefined') then '0xf7'                 else if (@id = 'array') then 'Major 4 (array)'                 else if (@id = 'object') then 'Major 5 (map)'                 else if (@id = 'bytes') then 'Major 2 (bytes)'                 else if (@id = 'shared') then 'Tag 42000 [id]'                 else f:clean-spec-text(string(p:cbor))"/>
             <details class="wire-card">
@@ -3033,12 +3031,12 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           <summary class="proto-disclosure__summary">
             <span>Wire invariants</span>
             <span class="proto-disclosure__count">
-              <xsl:value-of select="concat(count($proto-v2/p:wire/p:rule), ' rules')"/>
+              <xsl:value-of select="concat(count($proto/p:wire/p:rule), ' rules')"/>
             </span>
           </summary>
           <div class="proto-disclosure__body">
             <dl class="proto-inv-list">
-              <xsl:for-each select="$proto-v2/p:wire/p:rule">
+              <xsl:for-each select="$proto/p:wire/p:rule">
                 <div class="proto-inv-item">
                   <dt>
                     <code>
@@ -3057,12 +3055,12 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           <summary class="proto-disclosure__summary">
             <span>Rejected wire inputs</span>
             <span class="proto-disclosure__count">
-              <xsl:value-of select="concat(count($proto-v2/p:wire/p:rejected/p:item), ' cases')"/>
+              <xsl:value-of select="concat(count($proto/p:wire/p:rejected/p:item), ' cases')"/>
             </span>
           </summary>
           <div class="proto-disclosure__body">
             <div class="proto-stack proto-stack--tight">
-              <xsl:for-each select="$proto-v2/p:wire/p:rejected/p:item">
+              <xsl:for-each select="$proto/p:wire/p:rejected/p:item">
                 <div class="proto-rejected">
                   <div class="proto-rejected__head">
                     <strong>
@@ -3092,7 +3090,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           </h2>
         </header>
         <div class="proto-lead proto-prose">
-          <xsl:apply-templates select="$proto-v2/p:methods/p:summary/node()" mode="h-to-html"/>
+          <xsl:apply-templates select="$proto/p:methods/p:summary/node()" mode="h-to-html"/>
         </div>
         <div class="table-wrap">
           <table class="table proto-table proto-kv-table proto-methods-table">
@@ -3103,7 +3101,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </tr>
             </thead>
             <tbody>
-              <xsl:for-each select="$proto-v2/p:methods/p:method">
+              <xsl:for-each select="$proto/p:methods/p:method">
                 <tr>
                   <td class="proto-kv-key">
                     <div class="proto-kv-head">
@@ -3153,7 +3151,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           </h2>
         </header>
         <p class="proto-lead">
-          <xsl:apply-templates select="$proto-v2/p:globals-exchange/p:summary/node()" mode="h-to-html"/>
+          <xsl:apply-templates select="$proto/p:globals-exchange/p:summary/node()" mode="h-to-html"/>
         </p>
         <div class="table-wrap">
           <table class="table proto-table proto-globals-table">
@@ -3165,7 +3163,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </tr>
             </thead>
             <tbody>
-              <xsl:for-each select="$proto-v2/p:globals-exchange/p:entry">
+              <xsl:for-each select="$proto/p:globals-exchange/p:entry">
                 <tr>
                   <td>
                     <code>"{@key}"</code>
@@ -3184,11 +3182,11 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Globals exchange rules</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:globals-exchange/p:rule)} rules</span>
+            <span class="proto-disclosure__count">{count($proto/p:globals-exchange/p:rule)} rules</span>
           </summary>
           <div class="proto-disclosure__body">
             <ul class="proto-rules">
-              <xsl:for-each select="$proto-v2/p:globals-exchange/p:rule">
+              <xsl:for-each select="$proto/p:globals-exchange/p:rule">
                 <li>
                   <xsl:apply-templates select="node()" mode="h-to-html"/>
                 </li>
@@ -3208,7 +3206,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           </h2>
         </header>
         <p class="proto-lead">
-          <xsl:apply-templates select="$proto-v2/p:buffers/p:summary/node()" mode="h-to-html"/>
+          <xsl:apply-templates select="$proto/p:buffers/p:summary/node()" mode="h-to-html"/>
         </p>
         <div class="table-wrap">
           <table class="table proto-table proto-kv-table proto-buffers-table">
@@ -3219,7 +3217,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </tr>
             </thead>
             <tbody>
-              <xsl:for-each select="$proto-v2/p:buffers/p:buffer">
+              <xsl:for-each select="$proto/p:buffers/p:buffer">
                 <tr>
                   <td class="proto-kv-key">
                     <div class="proto-kv-head">
@@ -3260,11 +3258,11 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Buffer invariants</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:buffers/p:invariant)} invariants</span>
+            <span class="proto-disclosure__count">{count($proto/p:buffers/p:invariant)} invariants</span>
           </summary>
           <div class="proto-disclosure__body">
             <dl class="proto-inv-list">
-              <xsl:for-each select="$proto-v2/p:buffers/p:invariant">
+              <xsl:for-each select="$proto/p:buffers/p:invariant">
                 <div class="proto-inv-item">
                   <dt>
                     <code>{@name}</code>
@@ -3281,10 +3279,10 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
     </section>
   </xsl:template>
   <xsl:template match="s:section[@id = 'states' and parent::s:page[@id = 'docs-protocol']]" priority="3">
-    <xsl:variable name="trs" select="$proto-v2/p:states/p:transitions/p:transition"/>
-    <xsl:variable name="parked" select="$proto-v2/p:states/p:status[@kind = 'parked']"/>
-    <xsl:variable name="terminal" select="$proto-v2/p:states/p:status[@kind = 'terminal']"/>
-    <xsl:variable name="errors" select="$proto-v2/p:states/p:status[@kind = 'error']"/>
+    <xsl:variable name="trs" select="$proto/p:states/p:transitions/p:transition"/>
+    <xsl:variable name="parked" select="$proto/p:states/p:status[@kind = 'parked']"/>
+    <xsl:variable name="terminal" select="$proto/p:states/p:status[@kind = 'terminal']"/>
+    <xsl:variable name="errors" select="$proto/p:states/p:status[@kind = 'error']"/>
     <section id="states" class="section proto-section" aria-labelledby="states-heading">
       <div class="wrap">
         <header class="section__head">
@@ -3293,10 +3291,10 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           </h2>
         </header>
         <p class="proto-lead">
-          <xsl:apply-templates select="$proto-v2/p:states/p:summary/node()" mode="h-to-html"/>
+          <xsl:apply-templates select="$proto/p:states/p:summary/node()" mode="h-to-html"/>
         </p>
         <figure class="api-diagram proto-state-diagram" aria-label="Host protocol state machine">
-          <figcaption class="api-diagram__cap">Session state machine ({count($proto-v2/p:states/p:status)} states, {count($trs)} transitions): every parked state returns to <code>OK</code> via <code>run</code>, <code>reply</code> or <code>resume</code>.</figcaption>
+          <figcaption class="api-diagram__cap">Session state machine ({count($proto/p:states/p:status)} states, {count($trs)} transitions): every parked state returns to <code>OK</code> via <code>run</code>, <code>reply</code> or <code>resume</code>.</figcaption>
           <svg class="api-diagram__svg" viewBox="0 0 760 286" role="img" aria-label="State machine diagram from OK (running) to five parked states (YIELD, EFFECT, NOTIFY, WAITING, SUSPENDED), two terminal states (DONE, THROWN), and four error states (INVALID, UNSUPPORTED, LIMIT, TRAP).">
             <text x="86" y="20" text-anchor="middle" class="ad-zone-lbl ad-zone-lbl--pine">RUNNING</text>
             <text x="336" y="20" text-anchor="middle" class="ad-zone-lbl">PARKED ({count($parked)})</text>
@@ -3352,7 +3350,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
               </tr>
             </thead>
             <tbody>
-              <xsl:for-each select="$proto-v2/p:states/p:status">
+              <xsl:for-each select="$proto/p:states/p:status">
                 <tr>
                   <td class="proto-state-cell">
                     <div class="proto-state-name">
@@ -3418,21 +3416,21 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <a class="section__anchor" href="#conformance">Independent conformance harnesses</a>
           </h2>
         </header>
-        <p class="proto-lead">{f:clean-spec-text(normalize-space($proto-v2/p:vectors/p:summary))}</p>
+        <p class="proto-lead">{f:clean-spec-text(normalize-space($proto/p:vectors/p:summary))}</p>
         <p class="proto-counts">
-          <span><strong>{count($proto-v2/p:vectors/p:engine/p:vector)}</strong> engine vectors</span>
-          <span><strong>{count($proto-v2/p:vectors/p:buffer-checks/p:check)}</strong> buffer checks</span>
-          <span><strong>{count($proto-v2/p:vectors/p:host/p:vector)}</strong> host vectors</span>
+          <span><strong>{count($proto/p:vectors/p:engine/p:vector)}</strong> engine vectors</span>
+          <span><strong>{count($proto/p:vectors/p:buffer-checks/p:check)}</strong> buffer checks</span>
+          <span><strong>{count($proto/p:vectors/p:host/p:vector)}</strong> host vectors</span>
         </p>
         <xsl:apply-templates select="s:code"/>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Engine-side conformance vectors</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:vectors/p:engine/p:vector)} vectors</span>
+            <span class="proto-disclosure__count">{count($proto/p:vectors/p:engine/p:vector)} vectors</span>
           </summary>
           <div class="proto-disclosure__body">
             <div class="proto-stack proto-stack--tight">
-              <xsl:for-each select="$proto-v2/p:vectors/p:engine/p:vector">
+              <xsl:for-each select="$proto/p:vectors/p:engine/p:vector">
                 <div class="proto-vec">
                   <div class="proto-vec__head">
                     <code>{@id}</code>
@@ -3448,11 +3446,11 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Buffer-contract checks</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:vectors/p:buffer-checks/p:check)} checks</span>
+            <span class="proto-disclosure__count">{count($proto/p:vectors/p:buffer-checks/p:check)} checks</span>
           </summary>
           <div class="proto-disclosure__body">
             <div class="proto-stack proto-stack--tight">
-              <xsl:for-each select="$proto-v2/p:vectors/p:buffer-checks/p:check">
+              <xsl:for-each select="$proto/p:vectors/p:buffer-checks/p:check">
                 <div class="proto-vec">
                   <div class="proto-vec__head">
                     <code>{@id}</code>
@@ -3467,11 +3465,11 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Host-side conformance vectors</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:vectors/p:host/p:vector)} vectors</span>
+            <span class="proto-disclosure__count">{count($proto/p:vectors/p:host/p:vector)} vectors</span>
           </summary>
           <div class="proto-disclosure__body">
             <div class="proto-stack proto-stack--tight">
-              <xsl:for-each select="$proto-v2/p:vectors/p:host/p:vector">
+              <xsl:for-each select="$proto/p:vectors/p:host/p:vector">
                 <div class="proto-vec">
                   <div class="proto-vec__head">
                     <code>{@id}</code>
@@ -3685,7 +3683,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         </header>
         <xsl:apply-templates select="s:p"/>
         <div class="cap-grid" role="region" aria-label="Built-in host protocol capabilities">
-          <xsl:for-each-group select="$proto-v2/p:methods/p:method[contains(@name, '.')]" group-by="substring-before(@name, '.')">
+          <xsl:for-each-group select="$proto/p:methods/p:method[contains(@name, '.')]" group-by="substring-before(@name, '.')">
             <article class="cap-card">
               <header class="cap-card__head">
                 <h3 class="cap-card__title">
@@ -4252,7 +4250,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
       </div>
     </section>
   </xsl:template>
-  <!-- Shared XHTML (h:) prose pipeline for api.xml and host-protocol-v2.xml (both HTML and s:* Markdown). -->
+  <!-- Shared XHTML (h:) prose pipeline for api.xml and host-protocol.xml (both HTML and s:* Markdown). -->
   <xsl:variable name="api-op-names" as="xs:string*" select="$api-spec/a:operations/a:operation/@name ! string()"/>
   <xsl:variable name="api-type-names" as="xs:string*" select="$api-spec/a:types/(a:enum | a:record)/@name ! string()"/>
   <xsl:variable name="api-const-to-enum" as="map(xs:string, xs:string)" select="map:merge($api-spec/a:types/a:enum/a:constant ! map:entry(string(@name), string(../@name)), map{'duplicates': 'use-first'})"/>
@@ -4287,23 +4285,18 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
     <xsl:variable name="s1" select="replace($s0, '~652 B idle', f:fact-by-id('memory.session.idle') || ' idle')"/>
     <xsl:variable name="s2" select="replace($s1, 'not the chart''s', 'not the script''s')"/>
     <xsl:variable name="s3" select="replace($s2, 'Tinyscript', 'tinyscript')"/>
-    <xsl:variable name="s4" select="replace($s3, ', only under protocol version 2', '')"/>
-    <xsl:variable name="s5" select="replace($s4, ' only under protocol version 2', '')"/>
-    <xsl:variable name="s6" select="replace($s5, 'Host Protocol v2|host protocol v2|host protocol version 2|protocol version 2', 'host protocol')"/>
-    <xsl:variable name="s7" select="replace($s6, 'legacy v1 ', '')"/>
-    <xsl:variable name="s8" select="replace($s7, ' by ta_cbor_read_head', '')"/>
-    <xsl:variable name="s9" select="replace($s8, ' in ta_exception_codes', '')"/>
-    <xsl:variable name="s10" select="replace($s9, 'branded TA_BRAND_DOMEXCEPTION instance', 'branded DOMException instance')"/>
-    <xsl:variable name="s11" select="replace($s10, 'clears state->effect\.message', 'invalidates step.message')"/>
-    <xsl:variable name="s12" select="replace($s11, 'compact ta_at_rest / ta_session_kept park path', 'compact idle park path')"/>
-    <xsl:variable name="s13" select="replace($s12, 'ta_at_rest compact parking', 'compact idle parking')"/>
-    <xsl:variable name="s14" select="replace($s13, 'compact ta_at_rest park path', 'compact idle park path')"/>
-    <xsl:variable name="s15" select="replace($s14, '\(0 bytes in ta_session_kept for idle sessions\)', '(0 bytes for idle sessions)')"/>
-    <xsl:variable name="s16" select="replace($s15, ', matching d-jobs-between-events| \(matching d-jobs-between-events\)', '')"/>
-    <xsl:variable name="s17" select="replace($s16, 'tools/intl-locale-data\.mjs writes a locale''s data in this form from CLDR''s JSON; ', '')"/>
-    <xsl:variable name="s18" select="replace($s17, 'mise run protocol -- --v2', 'mise run protocol')"/>
-    <xsl:variable name="s19" select="replace($s18, 'via host protocol ', 'via the host protocol ')"/>
-    <xsl:sequence select="$s19"/>
+    <xsl:variable name="s4" select="replace($s3, ' by ta_cbor_read_head', '')"/>
+    <xsl:variable name="s5" select="replace($s4, ' in ta_exception_codes', '')"/>
+    <xsl:variable name="s6" select="replace($s5, 'branded TA_BRAND_DOMEXCEPTION instance', 'branded DOMException instance')"/>
+    <xsl:variable name="s7" select="replace($s6, 'clears state->effect\.message', 'invalidates step.message')"/>
+    <xsl:variable name="s8" select="replace($s7, 'compact ta_at_rest / ta_session_kept park path', 'compact idle park path')"/>
+    <xsl:variable name="s9" select="replace($s8, 'ta_at_rest compact parking', 'compact idle parking')"/>
+    <xsl:variable name="s10" select="replace($s9, 'compact ta_at_rest park path', 'compact idle park path')"/>
+    <xsl:variable name="s11" select="replace($s10, '\(0 bytes in ta_session_kept for idle sessions\)', '(0 bytes for idle sessions)')"/>
+    <xsl:variable name="s12" select="replace($s11, ', matching d-jobs-between-events| \(matching d-jobs-between-events\)', '')"/>
+    <xsl:variable name="s13" select="replace($s12, 'tools/intl-locale-data\.mjs writes a locale''s data in this form from CLDR''s JSON; ', '')"/>
+    <xsl:variable name="s14" select="replace($s13, 'via host protocol ', 'via the host protocol ')"/>
+    <xsl:sequence select="$s14"/>
   </xsl:function>
   <xsl:template match="text()" mode="h-to-s">
     <xsl:value-of select="f:clean-spec-text(.)"/>
@@ -4464,14 +4457,14 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <p class="proto-lead">Each interaction traces a conformance vector across guest, engine and host.</p>
         <ta-tabs data-local="true" class="proto-examples-tabs">
           <div role="tablist" class="ta-tabs ta-tabs--segmented ta-seg" aria-label="Worked protocol interactions">
-            <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+            <xsl:for-each select="$proto/p:examples/p:interaction">
               <xsl:variable name="short" select="                   if (@id = 'sync-request') then 'Sync request'                   else if (@id = 'async-pipelining') then 'Async pipelining'                   else if (@id = 'console-notification') then 'Notifications'                   else if (@id = 'promise-rejection') then 'Rejections'                   else if (@id = 'thrown-reply') then 'Thrown reply'                   else string(p:title)"/>
               <button type="button" role="tab" class="ta-tab" id="tab-example-{@id}" aria-controls="panel-example-{@id}" aria-selected="{if (position() eq 1) then 'true' else 'false'}" tabindex="{if (position() eq 1) then '0' else '-1'}">
                 <xsl:value-of select="$short"/>
               </button>
             </xsl:for-each>
           </div>
-          <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+          <xsl:for-each select="$proto/p:examples/p:interaction">
             <xsl:variable name="steps" select="p:step"/>
             <xsl:variable name="x-guest" as="xs:integer" select="148"/>
             <xsl:variable name="x-engine" as="xs:integer" select="432"/>

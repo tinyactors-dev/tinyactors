@@ -5,7 +5,7 @@ const STATUS_YIELD = 5;
 const STATUS_EFFECT = 6;
 const STATUS_NOTIFY = 10;
 
-// Host Protocol v2 frame tags (tinyscript/spec/host-protocol-v2.xml)
+// Host protocol frame tags (tinyscript/spec/host-protocol.xml, version 1)
 const FRAME_SYNC_REQUEST = 0;
 const FRAME_ASYNC_REQUEST = 1;
 const FRAME_REPLY_VALUE = 2;
@@ -211,7 +211,7 @@ export class ChessSandbox {
         throw new Error(msg);
       }
       const packet = decodeCBOR(out.bytes);
-      // Host protocol v2:
+      // Host protocol (version 1):
       //   0 = sync request  [0, id, method, args]
       //   1 = async request [1, id, method, args]
       //   4 = notification  [4, method, args]

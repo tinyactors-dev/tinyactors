@@ -1191,7 +1191,7 @@ module Tinyscript
         compatibility_schema => [compatibility_file],
         language_support_schema => [language_support_file],
         sections_schema => [sections_file],
-        protocol_schema => [protocol_v2_file],
+        protocol_schema => [protocol_file],
         api_schema => [api_file],
         cli_schema => [cli_file],
         session_memory_schema => [session_memory_file],
@@ -1209,9 +1209,9 @@ module Tinyscript
     def psychoscript_support_file = root.join('research/psychoscript-support.xml')
     def psychoscript_support_schema = root.join('schema/psychoscript-support.xsd')
 
-    # The host protocol v2 specification (tinyscript/spec/host-protocol-v2.xml):
+    # The host protocol specification (tinyscript/spec/host-protocol.xml, version 1):
     # /docs/protocol/ is generated directly from it.
-    def protocol_v2_file = Kit::REPO.join('tinyscript/spec/host-protocol-v2.xml')
+    def protocol_file = Kit::REPO.join('tinyscript/spec/host-protocol.xml')
     def protocol_schema = Kit::REPO.join('tinyscript/spec/host-protocol.xsd')
 
     # The C embedding API contract (tinyscript/spec/api.xml):
@@ -1496,7 +1496,7 @@ module Tinyscript
         "--param=round-robin-uri=file://#{round_robin_file.expand_path}",
         "--param=spec-uri=file://#{spec_file.expand_path}",
         "--param=api-uri=file://#{api_file.expand_path}",
-        "--param=protocol-uri=file://#{protocol_v2_file.expand_path}",
+        "--param=protocol-uri=file://#{protocol_file.expand_path}",
         "--param=cli-uri=file://#{cli_file.expand_path}",
         'render/facts.xq'
       )
@@ -1519,7 +1519,7 @@ module Tinyscript
         "--param=psychoscript-support=file://#{psychoscript_support_file.expand_path}",
         "--param=compatibility=file://#{compatibility_file.expand_path}",
         "--param=language-support=file://#{language_support_file.expand_path}",
-        "--param=protocol-v2=file://#{protocol_v2_file.expand_path}",
+        "--param=protocol=file://#{protocol_file.expand_path}",
         "--param=api=file://#{api_file.expand_path}",
         "--param=cli=file://#{cli_file.expand_path}",
         "--param=session-memory=file://#{session_memory_file.expand_path}",
@@ -1528,7 +1528,7 @@ module Tinyscript
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_v2_file, api_file, cli_file, session_memory_file, round_robin_file, facts_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_file, api_file, cli_file, session_memory_file, round_robin_file, facts_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/,

@@ -13,11 +13,11 @@
   </hero>
   <section id="binary">
     <heading>Install the binary</heading>
-    <p>Fetch the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link> into <code>~/.local</code>. The script verifies the archive against <code>SHA256SUMS</code>.</p>
+    <p>Fetch <link href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">tinyscript v0.1.0</link> (or the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>) into <code>~/.local</code>. The script verifies the archive against <code>SHA256SUMS</code>.</p>
     <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 tinyscript -p '6 * 7'</code>
     <p>Tarballs ship for macOS and Linux on <code>aarch64</code> and <code>x86_64</code>. Installing adds <code>bin/tinyscript</code>, prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code>.</p>
-    <p>Pass flags through <code>sh -s --</code>. Use <code>curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh -s -- --no-wasm</code> to drop embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to pick the destination or release.</p>
+    <p>Pass flags through <code>sh -s --</code>. Pass <code>--no-wasm</code> to drop embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux), <code>--prefix DIR</code> for the destination or <code>--version VER</code> for a release.</p>
   </section>
   <section id="source">
     <heading>Build from source or link C11</heading>
