@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { evaluateChecks, median, pushWindow } from '../lib/checks.mjs';
 import { downsample, RunHistory } from '../lib/history.mjs';
-import { CountedStore } from '../lib/store.mjs';
+import { CountedStore, SQLiteStore } from '../lib/store.mjs';
 
 describe('checks', () => {
   const baseSample = {
@@ -69,6 +69,49 @@ describe('checks', () => {
     for (let i = 1; i <= 8; i++) pushWindow(early, late, i);
     assert.deepEqual(early, [1, 2, 3]);
     assert.deepEqual(late, [4, 5, 6, 7, 8]);
+  });
+
+  it('evaluates hibernated-mode turnover and store bounds', () => {
+    const hibOpts = { population: 500000, resident: 2000, datamodel: 'ecmascript' };
+    const hibSample = {
+      ...baseSample,
+      spawned: 505000,
+      hibernations: 503000,
+      wakes: 5000,
+      storeEntries: 498000,
+      storeBytes: 150 * 1048576,
+    };
+    const pass = evaluateChecks(hibSample, baseBaseline, hibOpts);
+    assert.equal(pass.ok, true);
+
+    const noWakes = evaluateChecks({ ...hibSample, wakes: 0 }, baseBaseline, hibOpts);
+    assert.equal(noWakes.ok, false);
+    assert.match(noWakes.failures[0], /population churned via hibernation/);
+  });
+});
+
+describe('SQLiteStore', () => {
+  it('handles batched save, overwrite, read-your-own-writes, delete, and cleanup', async () => {
+    const store = await SQLiteStore.open();
+    const dir = store.dir;
+    try {
+      store.save(10n, new Uint8Array([1, 2, 3]));
+      store.save(20n, new Uint8Array([4, 5]));
+      assert.deepEqual(Array.from(store.load(10n)), [1, 2, 3]);
+      assert.equal(store.entries, 2);
+      assert.ok(store.bytes > 0);
+
+      // Overwrite existing committed row and delete another
+      store.save(10n, new Uint8Array([9, 8, 7, 6]));
+      store.delete(20n);
+      store.delete(undefined);
+      assert.equal(store.entries, 1);
+      assert.deepEqual(Array.from(store.load(10n)), [9, 8, 7, 6]);
+      assert.throws(() => store.load(20n), /missing hibernated blob/);
+    } finally {
+      store.close();
+    }
+    assert.equal(fs.existsSync(dir), false);
   });
 });
 

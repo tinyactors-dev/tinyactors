@@ -20,13 +20,21 @@ export function evaluateChecks(sample, baseline, opts) {
   const lateSpawn = median(baseline.lateSpawnUs);
   const earlyMiss = median(baseline.earlyMissUs);
   const lateMiss = median(baseline.lateMissUs);
+  const resident = opts.resident || Math.round(opts.population * 0.85);
+  const hibernatedMode = resident < opts.population * 0.5;
 
   const checks = [
-    {
-      name: 'multiple lifetimes turned over',
-      ok: sample.spawned >= opts.population * 2,
-      detail: `${sample.spawned} spawned (${sample.lifetimes}x pop)`,
-    },
+    hibernatedMode
+      ? {
+          name: 'population churned via hibernation',
+          ok: sample.spawned >= opts.population + resident * 2 && sample.hibernations > 0 && sample.wakes > 0,
+          detail: `${sample.spawned} spawned (${sample.hibernations} hib, ${sample.wakes} wakes)`,
+        }
+      : {
+          name: 'multiple lifetimes turned over',
+          ok: sample.spawned >= opts.population * 2,
+          detail: `${sample.spawned} spawned (${sample.lifetimes}x pop)`,
+        },
     {
       name: 'no faults or handler errors',
       ok: sample.faults === 0,
@@ -66,7 +74,7 @@ export function evaluateChecks(sample, baseline, opts) {
     },
     {
       name: 'hibernation store bounded',
-      ok: sample.storeEntries <= opts.population,
+      ok: sample.storeEntries <= (hibernatedMode ? opts.population + resident : opts.population),
       detail: `${sample.storeEntries} entries (${toMB(sample.storeBytes).toFixed(2)} MB)`,
     },
     {

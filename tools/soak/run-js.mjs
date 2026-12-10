@@ -11,17 +11,20 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { evaluateChecks, median, pushWindow, toMB } from './lib/checks.mjs';
-import { CountedStore } from './lib/store.mjs';
+import { CountedStore, SQLiteStore } from './lib/store.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
 
 function parseArgs(argv) {
   const opts = {
+    profile: '',
     runtime: 'napi',
     datamodel: 'ecmascript',
     duration: 30,
     population: 2000,
+    resident: 0,
+    store: 'memory',
     churnRate: 0,
     interval: 1000,
     tracing: 'off',
@@ -38,10 +41,13 @@ function parseArgs(argv) {
       if (i + 1 >= argv.length) throw new Error(`missing value for ${a}`);
       return argv[++i];
     };
-    if (a === '--runtime') opts.runtime = next();
+    if (a === '--profile') opts.profile = next();
+    else if (a === '--runtime') opts.runtime = next();
     else if (a === '--datamodel') opts.datamodel = next();
     else if (a === '--duration') opts.duration = Number(next());
     else if (a === '--population') opts.population = Math.max(128, Number(next()));
+    else if (a === '--resident') opts.resident = Math.max(64, Number(next()));
+    else if (a === '--store') opts.store = next();
     else if (a === '--churn-rate') opts.churnRate = Number(next());
     else if (a === '--interval') opts.interval = Math.max(100, Number(next()));
     else if (a === '--tracing') opts.tracing = next();
@@ -53,7 +59,12 @@ function parseArgs(argv) {
     else if (a === '--seed') opts.seed = Number(next());
     else throw new Error(`unknown argument: ${a}`);
   }
-  if (!opts.churnRate) opts.churnRate = Math.max(250, Math.round(opts.population * 2));
+  if (!opts.resident) opts.resident = Math.max(64, Math.round(opts.population * 0.85));
+  opts.resident = Math.min(opts.resident, opts.population);
+  if (!opts.churnRate) {
+    const workingSet = Math.min(opts.population, opts.resident);
+    opts.churnRate = Math.max(250, Math.round(workingSet * 2));
+  }
   return opts;
 }
 
@@ -131,9 +142,9 @@ async function main() {
     : path.join(REPO, 'tinyactors-napi/index.mjs');
   const { Host, compileCharts, StaleError } = await import(pkgPath);
 
-  const profile = opts.tracing === 'on'
+  const profile = opts.profile || (opts.tracing === 'on'
     ? `${opts.runtime}-${opts.datamodel}-tracing`
-    : `${opts.runtime}-${opts.datamodel}`;
+    : `${opts.runtime}-${opts.datamodel}`);
 
   const outStream = opts.out ? fs.createWriteStream(opts.out, { flags: 'w' }) : null;
   const emit = (record) => {
@@ -142,14 +153,21 @@ async function main() {
     if (opts.jsonl) process.stdout.write(`${line}\n`);
   };
 
+  const residentBound = opts.resident;
+  const hibernatedMode = residentBound < opts.population * 0.5;
+  const entityChart = hibernatedMode ? 'subscription.scxml' : 'order.scxml';
+  const entityName = hibernatedMode ? 'subscription' : 'order';
+
   const compiled = compileCharts([
-    { name: 'order.scxml', text: loadChartText('order.scxml', opts.datamodel) },
+    { name: entityChart, text: loadChartText(entityChart, opts.datamodel) },
     { name: 'probe.scxml', text: loadChartText('probe.scxml', opts.datamodel) },
   ]);
 
-  const maxActors = Math.max(opts.population * 2 + 512, 1024);
-  const residentBound = Math.max(64, Math.round(opts.population * 0.85));
-  const store = new CountedStore();
+  const maxActors = hibernatedMode
+    ? opts.population + residentBound + 1024
+    : Math.max(opts.population * 2 + 512, 1024);
+  const workingRoom = residentBound + 2048;
+  const store = opts.store === 'sqlite' ? await SQLiteStore.open() : new CountedStore();
   const tracingOn = opts.tracing === 'on';
   const probeLatMs = [];
   let shipped = 0;
@@ -157,19 +175,31 @@ async function main() {
   let otlpFlushes = 0;
   let handlerErrors = 0;
 
-  const host = new Host(compiled, {
-    system: 'orders',
-    datamodels: opts.datamodel === 'node' ? { node: {} } : { ecmascript: {} },
-    store,
-    resident: residentBound,
-    config: {
-      system: {
+  const systemConfig = hibernatedMode
+    ? {
+        maxActors,
+        maxEvents: Math.max(workingRoom * 2, 8192),
+        maxTimers: Math.max(workingRoom * 2, 8192),
+        instanceBytes: 256 * workingRoom,
+        stringBytes: 32768 + 64 * workingRoom,
+        quantum: 400,
+        tracing: tracingOn,
+      }
+    : {
         maxActors,
         maxEvents: Math.max(maxActors * 2, 4096),
         maxTimers: Math.max(maxActors * 2, 4096),
         quantum: 400,
         tracing: tracingOn,
-      },
+      };
+
+  const host = new Host(compiled, {
+    system: hibernatedMode ? 'subscriptions' : 'orders',
+    datamodels: opts.datamodel === 'node' ? { node: {} } : { ecmascript: {} },
+    store,
+    resident: residentBound,
+    config: {
+      system: systemConfig,
       telemetry: {
         spanMetrics: tracingOn,
         flushInterval: 1e9,
@@ -186,8 +216,13 @@ async function main() {
         },
       },
     },
-    onDone(done) { store.delete(done.session); },
-    onHandlerError() { handlerErrors++; },
+    onDone(actor) { store.delete(actor.id); },
+    onHandlerError(error) {
+      handlerErrors++;
+      if (handlerErrors <= 5 && !opts.quiet) {
+        process.stderr.write(`handler error #${handlerErrors}: ${error?.stack || error}\n`);
+      }
+    },
     telemetry(signal, bytes) {
       otlpBytes += bytes.byteLength;
       otlpFlushes++;
@@ -199,11 +234,11 @@ async function main() {
 
   const probe = host.spawn('probe', { name: 'health-probe' });
   const rng = makeRNG(opts.seed);
-  const ids = new Array(opts.population);
+  const ids = new BigUint64Array(opts.population);
   const stages = new Uint8Array(opts.population);
-  const hotCount = Math.max(64, Math.floor(opts.population * 0.85));
+  const hotCount = Math.max(64, Math.floor(Math.min(opts.population, residentBound) * 0.85));
   const coldCount = opts.population - hotCount;
-  const deadIDs = new Array(256);
+  const deadIDs = new BigUint64Array(256);
   let filled = 0;
   let hotCursor = 0;
   let coldCursor = 0;
@@ -213,29 +248,33 @@ async function main() {
   let deadCount = 0;
 
   const recordDead = (id) => {
-    if (id == null) return;
+    if (!id) return;
     deadIDs[deadCursor] = id;
     deadCursor = (deadCursor + 1) % deadIDs.length;
     if (deadCount < deadIDs.length) deadCount++;
   };
 
   const isAlive = (id) => {
-    if (id == null) return false;
+    if (!id) return false;
     try { host.actor(id); return true; }
     catch (error) { if (error instanceof StaleError) return false; throw error; }
   };
 
-  const spawnOrder = (slot) => {
+  const spawnEntity = (slot) => {
     const seq = ++sequence;
-    const actor = host.spawn('order', {
-      name: `order-${seq}`,
-      params: {
-        orderID: `ord-${seq}`,
-        amount: 500 + (seq % 20000),
-        items: [`sku-${seq % 64}`, `sku-${(seq + 17) % 64}`],
-      },
-    });
-    ids[slot] = actor.id;
+    const actor = hibernatedMode
+      ? host.spawn(entityName, {
+          params: { plan: seq % 3 === 0 ? 'team' : 'starter' },
+        })
+      : host.spawn(entityName, {
+          name: `order-${seq}`,
+          params: {
+            orderID: `ord-${seq}`,
+            amount: 500 + (seq % 20000),
+            items: [`sku-${seq % 64}`, `sku-${(seq + 17) % 64}`],
+          },
+        });
+    ids[slot] = BigInt(actor.id);
     stages[slot] = 0;
   };
 
@@ -247,26 +286,59 @@ async function main() {
   const terminateSafe = (id) => {
     try { host.terminate(id); }
     catch (error) { if (!(error instanceof StaleError)) throw error; }
-    finally { store.delete(id); }
   };
 
   const stepSlot = (slot) => {
     const id = ids[slot];
-    if (!isAlive(id)) { recordDead(id); spawnOrder(slot); return 1; }
+    if (!isAlive(id)) { recordDead(id); spawnEntity(slot); return 1; }
     const stage = stages[slot];
+    if (hibernatedMode) {
+      if (stage === 1) {
+        if (rng() < 0.35) {
+          sendSafe(id, 'cancel');
+          recordDead(id);
+          spawnEntity(slot);
+          return 1;
+        }
+        sendSafe(id, 'recover');
+        stages[slot] = 0;
+        return 0;
+      }
+      const roll = rng();
+      if (roll < 0.08) {
+        terminateSafe(id);
+        recordDead(id);
+        spawnEntity(slot);
+        return 1;
+      }
+      if (roll < 0.28) {
+        sendSafe(id, 'cancel');
+        recordDead(id);
+        spawnEntity(slot);
+        return 1;
+      }
+      if (roll < 0.45) {
+        sendSafe(id, 'charge.failed');
+        stages[slot] = 1;
+        return 0;
+      }
+      sendSafe(id, 'renew');
+      return 0;
+    }
+
     if (stage >= 2) {
       const roll = rng();
       if (roll < 0.1) terminateSafe(id);
       else if (roll < 0.25) sendSafe(id, 'cancel');
       else sendSafe(id, 'deliver');
       recordDead(id);
-      spawnOrder(slot);
+      spawnEntity(slot);
       return 1;
     }
     if (rng() < 0.15) {
       sendSafe(id, 'cancel');
       recordDead(id);
-      spawnOrder(slot);
+      spawnEntity(slot);
       return 1;
     }
     sendSafe(id, stage === 0 ? 'pay' : 'deliver');
@@ -295,16 +367,40 @@ async function main() {
   const TICK_MS = 25;
   let churnAcc = 0;
   let stopped = false;
+  let ramping = false;
 
   const pingTimer = setInterval(() => {
     if (!stopped) sendSafe(probe.id, 'ping', { t: performance.now() });
   }, 100);
 
+  if (hibernatedMode) {
+    ramping = true;
+    void (async () => {
+      const BATCH = 256;
+      while (!stopped && filled < opts.population) {
+        const end = Math.min(opts.population, filled + BATCH);
+        while (filled < end) spawnEntity(filled++);
+        await host.idle();
+      }
+      if (!stopped) {
+        baseline.phase = 'steady';
+        if (!opts.quiet) {
+          process.stderr.write(
+            `[${((performance.now() - startTime) / 1000).toFixed(3).padStart(7)}] ramp done: ` +
+            `${fmt(opts.population)} subscriptions (${fmt(residentBound)} resident, profile ${profile})\n`,
+          );
+        }
+      }
+      ramping = false;
+    })();
+  }
+
   const tickTimer = setInterval(() => {
     if (stopped) return;
     if (baseline.phase === 'ramp') {
+      if (hibernatedMode) return;
       const batch = Math.min(opts.population - filled, 256);
-      for (let i = 0; i < batch; i++) spawnOrder(filled++);
+      for (let i = 0; i < batch; i++) spawnEntity(filled++);
       if (filled >= opts.population) {
         baseline.phase = 'steady';
         if (!opts.quiet) {
@@ -318,21 +414,33 @@ async function main() {
     }
 
     churnAcc += (opts.churnRate * TICK_MS) / 1000;
-    const steps = Math.min(Math.floor(churnAcc), Math.max(64, Math.round(opts.population * 0.25)));
+    const maxSteps = hibernatedMode
+      ? Math.max(32, Math.round(residentBound * 0.15))
+      : Math.max(64, Math.round(opts.population * 0.25));
+    const steps = Math.min(Math.floor(churnAcc), maxSteps);
     churnAcc -= steps;
     if (steps <= 0) return;
 
     let spawns = 0;
     const t0 = performance.now();
-    for (let i = 0; i < steps; i++) {
-      spawns += stepSlot(hotCursor);
-      hotCursor = (hotCursor + 1) % hotCount;
-    }
-    if (coldCount > 0 && ++coldTick % 20 === 0) {
-      const coldSteps = Math.max(1, Math.min(coldCount, Math.round(coldCount * 0.08)));
-      for (let i = 0; i < coldSteps; i++) {
-        spawns += stepSlot(hotCount + coldCursor);
-        coldCursor = (coldCursor + 1) % coldCount;
+    if (hibernatedMode) {
+      for (let i = 0; i < steps; i++) {
+        const slot = (coldCount > 0 && rng() < 0.6)
+          ? hotCount + Math.floor(rng() * coldCount)
+          : (hotCursor = (hotCursor + 1) % hotCount);
+        spawns += stepSlot(slot);
+      }
+    } else {
+      for (let i = 0; i < steps; i++) {
+        spawns += stepSlot(hotCursor);
+        hotCursor = (hotCursor + 1) % hotCount;
+      }
+      if (coldCount > 0 && ++coldTick % 20 === 0) {
+        const coldSteps = Math.max(1, Math.min(coldCount, Math.round(coldCount * 0.08)));
+        for (let i = 0; i < coldSteps; i++) {
+          spawns += stepSlot(hotCount + coldCursor);
+          coldCursor = (coldCursor + 1) % coldCount;
+        }
       }
     }
     if (spawns > 0) tickSpawnUs.push(((performance.now() - t0) * 1000) / spawns);
@@ -428,7 +536,7 @@ async function main() {
       v8HeapBytes: mem.heapUsed,
       rssBytes: mem.rss,
       externalBytes: mem.external,
-      storeEntries: store.blobs.size,
+      storeEntries: store.entries,
       storeBytes: store.bytes,
       hibernations: store.saves,
       wakes: store.loads,
@@ -466,7 +574,7 @@ async function main() {
     clearInterval(tickTimer);
     clearInterval(pingTimer);
     clearInterval(sampleTimer);
-    while (sampling) await new Promise((r) => setTimeout(r, 10));
+    while (sampling || ramping) await new Promise((r) => setTimeout(r, 10));
     await host.idle();
     await collectSample();
 
@@ -506,6 +614,7 @@ async function main() {
     emit(summary);
     if (!opts.jsonl) process.stdout.write(`${JSON.stringify(summary)}\n`);
     host.close();
+    store.close();
     if (outStream) await new Promise((r) => outStream.end(r));
     process.exitCode = summary.ok ? 0 : 1;
   };

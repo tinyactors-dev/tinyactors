@@ -169,9 +169,11 @@ export class SoakScheduler {
     this.active = run;
 
     const nodeArgs = [];
+    if (profile.store === 'sqlite') nodeArgs.push('--disable-warning=ExperimentalWarning');
     if (profile.runtime === 'wasm') nodeArgs.push('--conditions=tinyactors-wasm');
     nodeArgs.push(
       this.runScript,
+      '--profile', profile.id,
       '--runtime', profile.runtime,
       '--datamodel', profile.datamodel,
       '--tracing', profile.tracing,
@@ -180,6 +182,8 @@ export class SoakScheduler {
       '--interval', '1000',
       '--jsonl',
     );
+    if (profile.resident) nodeArgs.push('--resident', String(profile.resident));
+    if (profile.store) nodeArgs.push('--store', profile.store);
     if (this.otlpEndpoint) nodeArgs.push('--otlp-endpoint', this.otlpEndpoint);
 
     const child = spawn(process.execPath, nodeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });

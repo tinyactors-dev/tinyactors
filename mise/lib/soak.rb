@@ -106,6 +106,9 @@ module Soak
       %w[order.scxml probe.scxml].each do |file|
         FileUtils.cp(CHARTS.join(file), File.join(charts_dir, file))
       end
+      Dir.glob(TOOLS.join('charts/*.scxml').to_s).each do |file|
+        FileUtils.cp(file, File.join(charts_dir, File.basename(file)))
+      end
       BRAND_FILES.each do |rel|
         target = File.join(assets_dir, rel)
         FileUtils.mkdir_p(File.dirname(target))

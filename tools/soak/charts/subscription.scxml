@@ -1,0 +1,29 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="subscription" initial="active">
+  <datamodel>
+    <data id="plan" expr="'starter'"/>
+    <data id="renewals" expr="0"/>
+    <data id="balance" expr="0"/>
+  </datamodel>
+  <state id="active">
+    <transition event="renew">
+      <assign location="renewals" expr="renewals + 1"/>
+      <assign location="balance" expr="balance + 2900"/>
+    </transition>
+    <transition event="charge.failed" target="past_due"/>
+    <transition event="cancel" target="cancelled"/>
+  </state>
+  <state id="past_due">
+    <onentry>
+      <send event="grace.expired" id="grace" delay="5s"/>
+    </onentry>
+    <transition event="recover" target="active">
+      <cancel sendid="grace"/>
+      <assign location="renewals" expr="renewals + 1"/>
+    </transition>
+    <transition event="grace.expired" target="cancelled"/>
+    <transition event="cancel" target="cancelled">
+      <cancel sendid="grace"/>
+    </transition>
+  </state>
+  <final id="cancelled"/>
+</scxml>

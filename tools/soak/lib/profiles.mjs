@@ -44,6 +44,18 @@ export const PROFILES = Object.freeze([
     defaultPopulation: 2000,
     envPopulationKey: 'SOAK_TRACING_POPULATION',
   }),
+  Object.freeze({
+    id: 'napi-hibernated-500k',
+    shortLabel: '500k Hibernated',
+    label: '@tinyactors/node · QuickJS · 500k Hibernated (SQLite)',
+    runtime: 'napi',
+    datamodel: 'ecmascript',
+    tracing: 'off',
+    defaultPopulation: 500000,
+    resident: 2000,
+    store: 'sqlite',
+    envPopulationKey: 'SOAK_HIBERNATED_POPULATION',
+  }),
 ]);
 
 export function resolveProfiles(env = process.env) {

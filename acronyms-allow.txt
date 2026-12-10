@@ -32,6 +32,7 @@ CpuType        mise/lib/c_release/build.rb                               # llvm-
 
 # The DOM's names (Document.getElementById).
 getElementById tinyactors-core/web/**/*                                # DOM API
+getElementById tools/soak/web/**/*                                     # DOM API
 getElementById website/kit/components/*.mjs                                  # DOM API
 
 # scxmljs's compiled chart names its state lookup `byId` (Model.byId).
