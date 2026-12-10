@@ -67,7 +67,7 @@ void ta_runtime_abi_hash(const ta_tinyscript_module *program, ta_digest *digest)
  * (a key's text from its value, a record's layout from its identity, a view from its store). */
 enum {
     TA_OFFLOAD_MAGIC = 0x464f5354, /* "TSOF" */
-    TA_OFFLOAD_VERSION = 2,
+    TA_OFFLOAD_VERSION = 3, /* 3: a promise's rejection_state and the run's rejections_queued (host hooks). */
     TA_OFFLOAD_KEYED = 1,
     TA_OFFLOAD_KEY_CHECK = 16,
     TA_OFFLOAD_HEADER = 12 + 2 * TA_DIGEST_BYTES + TA_OFFLOAD_KEY_CHECK,
@@ -323,6 +323,7 @@ static void ta_put_box(ta_offload *offload, const ta_object *object)
             ta_put_u32(offload, promise->reactions);
             ta_put_u8(offload, promise->state);
             ta_put_u8(offload, promise->handled);
+            ta_put_u8(offload, promise->rejection_state);
             break;
         }
         default: break;
@@ -588,6 +589,7 @@ static void ta_put_run(ta_offload *offload)
     ta_put_u32(offload, state->promise_head);
     ta_put_u32(offload, state->pending_requests);
     ta_put_u8(offload, state->promise_draining);
+    ta_put_u8(offload, state->rejections_queued);
     ta_put_u32(offload, state->fuel_credit);
     ta_put_u32(offload, state->frame_count);
     for (uint32_t i = 0; i < state->frame_count; ++i) {
@@ -1132,6 +1134,7 @@ static void ta_get_box(ta_reload *reload, ta_object *object)
             promise->reactions = ta_get_u32(reload);
             promise->state = ta_get_u8(reload);
             promise->handled = ta_get_u8(reload);
+            promise->rejection_state = ta_get_u8(reload);
             break;
         }
         default: break;
@@ -1469,6 +1472,8 @@ static void ta_get_run(ta_reload *reload)
     state->promise_head = ta_get_u32(reload);
     state->pending_requests = ta_get_u32(reload);
     state->promise_draining = ta_get_u8(reload);
+    /* On an engine that does not report rejections, none is queued: the tracker stays, unread. */
+    state->rejections_queued = ta_get_u8(reload) && state->track_rejections;
     state->fuel_credit = ta_get_u32(reload);
     uint32_t frames = ta_get_u32(reload);
     /* An engine that allows fewer frames than the run has does not fit it. */

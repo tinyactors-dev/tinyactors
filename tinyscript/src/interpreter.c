@@ -815,7 +815,7 @@ bool ta_leave_frame(ta_tinyscript_executor *invocation)
     }
     if (invocation->frame_count + 1 == invocation->initializing) invocation->initializing = 0;
     if (invocation->frame_count == 0) {
-        if (__builtin_expect(invocation->promise_jobs || invocation->promise_draining, 0)) {
+        if (__builtin_expect(invocation->promise_jobs || invocation->promise_draining || invocation->rejections_queued, 0)) {
             ta_promise_outcome outcome = {value, has_result, false, invocation->result_type};
             if (!invocation->promise_draining) return ta_promise_drain(invocation, &outcome);
             ta_promise_drained(invocation, &outcome);
@@ -824,6 +824,9 @@ bool ta_leave_frame(ta_tinyscript_executor *invocation)
             has_result = outcome.has_result;
             invocation->result_type = outcome.lane;
         }
+        /* The promise an export returns is the host's to handle: its rejection is never reported. */
+        if (__builtin_expect(invocation->track_rejections, 0) && has_result)
+            ta_rejection_returned(invocation, value, invocation->result_type);
         invocation->result_bits = value.bits;
         if (has_result && invocation->result_type == TA_DYNAMIC && ta_tag_kind(value.bits) == TA_NUMBER)
             invocation->result_type = TA_NUMBER;
@@ -1266,7 +1269,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
         if ((best->tag != TA_NO_TARGET || ta_driver_code_at(fn->instructions)) && carries) return ta_push_slot(state, payload);
         return true;
     }
-    if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {
+    if (__builtin_expect(state->promise_jobs || state->promise_draining || state->rejections_queued, 0)) {
         if (!state->promise_draining) return ta_promise_drain(state, &(ta_promise_outcome){payload, carries, true, lane});
         state->promise_draining = false; /* The driver itself threw: the queued jobs go with the outcome it kept. */
         state->module = state->program;

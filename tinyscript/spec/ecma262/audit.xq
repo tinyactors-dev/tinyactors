@@ -95,7 +95,7 @@ let $host-report :=
     else if ($name = "LocalizedListSeparator") then "protocol: intl.localeData (default en)"
     else if ($name = "HostGetImportMetaProperties") then "in-engine: import.meta.url at compile time (src/lower-tree-module.c)"
     else if ($name = "HostEnsureCanCompileStrings") then "spec default (allow); no host veto: compile_cache_bytes 0 refuses as UNSUPPORTED (spec/ecma262/host-hooks.md)"
-    else if ($name = "HostPromiseRejectionTracker") then "spec default (no-op); [[PromiseIsHandled]] kept, not reported (spec/ecma262/host-hooks.md)"
+    else if ($name = "HostPromiseRejectionTracker") then "protocol: promise.rejection, opt-in host_hooks TA_TINYSCRIPT_HOOK_PROMISE_REJECTION (src/promise.c); default no-op (spec/ecma262/host-hooks.md)"
     else if ($name = "HostEnqueueFinalizationRegistryCleanupJob") then "in-engine no-op (intentional, src/builtin-collection.c)"
     else "in-engine default/no-op"
   return "  [" || $type || "] " || $name || " (" || $id || ", callers=" || $callers || ") -> " || $mapping

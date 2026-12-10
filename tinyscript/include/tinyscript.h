@@ -185,6 +185,13 @@ typedef struct {
     void (*release)(void *context, ta_tinyscript_shared_block *block);
 } ta_tinyscript_shared_memory;
 
+/* The ECMA-262 host hooks an engine reports through host protocol version 2, bits of the engine
+ * request's host_hooks. PROMISE_REJECTION (HostPromiseRejectionTracker): at the end of each
+ * microtask turn one notification [4, "promise.rejection", [[[id, "reject", reason] or
+ * [id, "handle"], ...]]] lists the rejections the turn left unhandled and those a later turn
+ * handled; a rejection handled in its own turn sends nothing. */
+typedef enum { TA_TINYSCRIPT_HOOK_PROMISE_REJECTION = 1 } ta_tinyscript_host_hook;
+
 typedef struct {
     ta_tinyscript_buffer workspace;    /* The engine's own storage; retained. */
     ta_tinyscript_allocator allocator; /* Optional: heaps of sessions opened without a workspace. */
@@ -214,6 +221,10 @@ typedef struct {
      * data and a capacity, a block from the allocator, kept until the engine closes. Capacity 0:
      * none, and those calls answer LIMIT. It bounds a value's nesting and size, not the heap's. */
     ta_tinyscript_buffer host_scratch;
+    /* The host hooks reported (ta_tinyscript_host_hook bits). 0: ECMA-262's defaults, no report and
+     * every compile allowed. Any other bit, or a hook without a host packet and a host scratch, is
+     * INVALID. */
+    uint32_t host_hooks;
 } ta_tinyscript_engine_request;
 
 /* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,

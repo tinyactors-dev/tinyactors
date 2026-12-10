@@ -135,14 +135,14 @@
       <field name="name" type="ta_tinyscript_bytes">The source's name, borrowed until the workspace is reused; empty when there is no source.</field>
     </record>
     <opaque name="ta_tinyscript_engine"/>
-    <record name="ta_tinyscript_engine_request" kind="struct">
+    <enum name="ta_tinyscript_host_hook"><constant name="TA_TINYSCRIPT_HOOK_PROMISE_REJECTION" value="1">HostPromiseRejectionTracker: at the end of each microtask turn, one <h:code xmlns="">promise.rejection</h:code> notification lists the rejections the turn left unhandled and those a later turn handled.</constant></enum><record name="ta_tinyscript_engine_request" kind="struct">
       <field name="workspace" type="ta_tinyscript_buffer" lifetime="for-owner-life">The engine's own storage, about 90 KB for its stacks and caches; retained until it closes.</field>
       <field name="allocator" type="ta_tinyscript_allocator">Optional: the heaps of sessions opened without a workspace, deep call frames, allocated host buffers and the compile cache.</field>
       <field name="shared" type="ta_tinyscript_shared_memory">Optional: the memory of SharedArrayBuffers. Without <h:code>create</h:code>, <h:code>new SharedArrayBuffer</h:code> is <h:code>UNSUPPORTED</h:code> and a value naming a block is <h:code>INVALID</h:code>.</field>
       <field name="compile_cache_bytes" type="size_t">The most bytes of code compiled at run time (<h:code>tinyscript:compiler</h:code>) the engine keeps, from its allocator, least recently used evicted first. 0, or no allocator: compiling at run time is unsupported.</field>
       <field name="max_call_depth" type="uint32_t">The deepest guest call; past it the call throws a <h:code>RangeError</h:code>. 0 means 10,000. Calls past the first 64 or so take about 300 bytes each, from the workspace, then the allocator.</field>
       <field name="host_packet" type="ta_tinyscript_buffer" lifetime="for-owner-life">Where a request's frame (a step's message) is written for every session on the engine: the host's storage, disjoint from every workspace; or no data and a capacity, allocated. Capacity 0: requests fail with <h:code>LIMIT</h:code> and Intl uses only its built-in locale data.</field>
-      <field name="host_scratch" type="ta_tinyscript_buffer" lifetime="for-owner-life">Where CBOR the engine reads or writes is laid out (replies, slots, globals, results, arguments), given as <h:code>host_packet</h:code> is. Capacity 0: those calls answer <h:code>LIMIT</h:code>.</field>
+      <field name="host_scratch" type="ta_tinyscript_buffer" lifetime="for-owner-life">Where CBOR the engine reads or writes is laid out (replies, slots, globals, results, arguments), given as <h:code>host_packet</h:code> is. Capacity 0: those calls answer <h:code>LIMIT</h:code>.</field><field name="host_hooks" type="uint32_t">The ECMA-262 host hooks the engine reports through host protocol version 2, <h:code xmlns="">ta_tinyscript_host_hook</h:code> bits. 0: ECMA-262's defaults. Any other bit, or a hook without a host packet and a host scratch, is <h:code xmlns="">INVALID</h:code>.</field>
     </record>
     <record name="ta_tinyscript_exception" kind="struct">
       <field name="name" type="ta_tinyscript_bytes">The thrown object's <h:code>name</h:code>, UTF-16LE in storage; empty for a primitive.</field>

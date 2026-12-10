@@ -480,6 +480,9 @@ struct ta_tinyscript_engine {
      * (host protocol version 2); zero when none is in flight. A session holding one parks whole. */
     uint32_t pending_requests;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
+    /* A rejection left unhandled, or a reported one handled, since the last turn's end: the promise
+     * driver's end reports them (host-hooks.c) before the call ends. */
+    bool rejections_queued;
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     uint32_t fuel_credit; /* Partial fuel banked for an unsplit register instruction across runs. */
@@ -545,6 +548,9 @@ struct ta_tinyscript_engine {
      * packet's, bit 1 the scratch's), released when the engine closes. */
     ta_buffer host_packet, host_scratch;
     uint8_t host_owned;
+    /* The engine request's host hooks: HostPromiseRejectionTracker reported as promise.rejection
+     * notifications (host-hooks.c). Out of the session part, which every session's entry rewrites. */
+    bool track_rejections;
     ta_tinyscript_shared_memory shared; /* SharedArrayBuffer's blocks (d-shared-memory); create NULL: none. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
      * and the executor request's compile_cache_bytes (zero without an allocator). */
@@ -926,6 +932,10 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
 /* shared: a SharedArrayBuffer may be written, as host protocol v2's shared tag (a request's
  * arguments); the slot and result readers leave it false, so they refuse one (d-shared-memory). */
 typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; } ta_cbor_export;
+/* The string a thrown object has, or inherits, under a fixed key (its name, its message), without
+ * running guest code: its UTF-16 units in view, empty when none. */
+typedef struct { ta_binary64 thrown; int32_t field; } ta_exception_part;
+void ta_exception_text(const ta_tinyscript_executor *state, ta_exception_part part, ta_string_view *view);
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_export source, ta_buffer *output);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
 /* interpreter.c: a collection at a boundary where every operand lives in a frame or the value stack,

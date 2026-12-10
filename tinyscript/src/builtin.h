@@ -255,14 +255,26 @@ enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GEN
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
  * guest array of its pending reactions, three slots each (capability, on fulfilled, on rejected),
- * or 0 while none is pending. */
+ * or 0 while none is pending. Its rejection_state is HostPromiseRejectionTracker's (host-hooks.c),
+ * TA_REJECTION_NONE unless the engine tracks rejections, in the record's padding. */
 typedef struct {
     ta_record ordinary;
     ta_binary64 result;
     uint32_t reactions;
     uint8_t state;
     bool handled;
+    uint8_t rejection_state;
 } ta_promise_record;
+
+_Static_assert(sizeof(ta_promise_record) == offsetof(ta_promise_record, reactions) + 8,
+               "rejection_state takes the promise record's padding: a promise stays as large");
+
+enum {
+    TA_REJECTION_NONE = 0,     /* Not tracked, or handled within the turn it was rejected in. */
+    TA_REJECTION_PENDING = 1,  /* Rejected unhandled during this turn. */
+    TA_REJECTION_REPORTED = 2, /* Its "reject" was sent. */
+    TA_REJECTION_HANDLED = 3   /* Handled after its "reject" was sent. */
+};
 
 /* Index properties are views into the original UTF-16 backing. Image and
  * managed strings borrow it. Immediate characters retain up to two units. */
@@ -860,6 +872,9 @@ bool ta_promise_queue_settle(ta_tinyscript_executor *state, const ta_settle_job 
  * resolving functions (ta_settle_job). */
 bool ta_promise_with_settle(ta_tinyscript_executor *state);
 void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome);
+/* An export's result in its lane: when it is a promise, the host handles it, so its rejection is
+ * not reported (HostPromiseRejectionTracker, promise.c). */
+void ta_rejection_returned(ta_tinyscript_executor *state, ta_binary64 value, uint8_t lane);
 /* The answer to TA_ERROR_JOB_TAKE: with room, the next job; without, undefined, which ends the drain
  * with the jobs left queued. */
 bool ta_promise_next(ta_tinyscript_executor *state, bool room);

@@ -183,7 +183,7 @@ static bool ta_at_rest(const ta_tinyscript_executor *executor)
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
         !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_result &&
-        !executor->effect_date_result && !executor->promise_jobs && !executor->pending_requests &&
+        !executor->effect_date_result && !executor->promise_jobs && !executor->pending_requests && !executor->rejections_queued &&
         executor->resume_kind == TA_TINYSCRIPT_NEXT &&
         !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
         !executor->effect.message.length && executor->input.data == (const uint8_t *)ta_default_input;
@@ -864,6 +864,16 @@ static size_t ta_host_buffer_bytes(const ta_tinyscript_engine_request *request, 
     return buffer.capacity;
 }
 
+/* Whether a host buffer of the engine request's resolves to some bytes: its own, or a block of the
+ * allocator's. A host hook needs both, so that its reports never stop a run with LIMIT for want of
+ * them. */
+static bool ta_host_buffer_given(const ta_tinyscript_engine_request *request, ta_buffer buffer)
+{
+    return buffer.capacity && (buffer.data || request->allocator.allocate);
+}
+
+enum { TA_HOST_HOOKS_KNOWN = TA_TINYSCRIPT_HOOK_PROMISE_REJECTION };
+
 enum { TA_HOST_PACKET_OWNED = 1, TA_HOST_SCRATCH_OWNED = 2 };
 
 static void ta_release_host_buffers(ta_tinyscript_executor *engine)
@@ -888,7 +898,10 @@ ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_reques
         !shared->create != !shared->open || !shared->create != !shared->release ||
         ta_buffers_overlap(request->host_packet, request->host_scratch) ||
         ta_buffers_overlap(request->host_packet, request->workspace) ||
-        ta_buffers_overlap(request->host_scratch, request->workspace))
+        ta_buffers_overlap(request->host_scratch, request->workspace) ||
+        (request->host_hooks & ~(uint32_t)TA_HOST_HOOKS_KNOWN) ||
+        (request->host_hooks && (!ta_host_buffer_given(request, request->host_packet) ||
+                                 !ta_host_buffer_given(request, request->host_scratch))))
         return TA_TINYSCRIPT_INVALID;
     ta_arena arena = {request->workspace.data, request->workspace.capacity, 0, NULL};
     *executor = ta_executor_in(&arena);
@@ -912,6 +925,7 @@ ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_reques
     (*executor)->rest_end = arena.data + arena.capacity;
     (*executor)->allocator = request->allocator;
     (*executor)->shared = request->shared;
+    (*executor)->track_rejections = (request->host_hooks & TA_TINYSCRIPT_HOOK_PROMISE_REJECTION) != 0;
     (*executor)->compile_cache_bytes = request->allocator.allocate ? request->compile_cache_bytes : 0;
     /* Two frames per guest call (the callee's and the call's return). */
     uint32_t depth = request->max_call_depth;
@@ -1518,7 +1532,7 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     realm->module = realm->program;
     ta_guest_realm_home(realm);
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
-    if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
+    if (!realm->promise_jobs && !realm->rejections_queued) return TA_TINYSCRIPT_DONE;
     uint32_t previous = realm->hot.status;
     /* The preceding call's result stays the realm's once the jobs ran: it waits below the driver as an
      * export's outcome does, so an async main's promise is read after the timers that settle it. */
@@ -2444,9 +2458,7 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
 
 /* The string a thrown object has, or inherits, under a fixed key, in the caller's view (a
  * one-character string's units are in the view itself): its UTF-16 units, empty when none. */
-typedef struct { ta_binary64 thrown; int32_t field; } ta_exception_part;
-
-static void ta_exception_text(const ta_tinyscript_executor *state, ta_exception_part part, ta_string_view *view)
+void ta_exception_text(const ta_tinyscript_executor *state, ta_exception_part part, ta_string_view *view)
 {
     ta_key key = ta_fixed_key(part.field);
     ta_binary64 value;

@@ -158,13 +158,16 @@ enum { TA_JOBS_TAKE, TA_JOBS_TAKEN, TA_JOBS_HANDLED, TA_JOBS_THENABLE, TA_JOBS_D
 enum { TA_JOBS_JOB = 1, TA_JOBS_RESULT, TA_JOBS_FAILED, TA_JOBS_BODY };
 
 static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body, ta_frame *driver);
+static bool ta_rejections_report(ta_tinyscript_executor *state, ta_frame *driver);
 
-/* The next job, or the drain's end once the queue is empty, which then lets the queue go. */
+/* The next job, or the drain's end once the queue is empty, which then lets the queue go. The turn
+ * ends there: the rejections it left unhandled are reported first (ta_rejections_report). */
 static bool ta_promise_take(ta_tinyscript_executor *state, ta_frame *driver)
 {
     const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
     if (!queue || state->promise_head >= queue->length) {
         state->promise_jobs = state->promise_head = 0;
+        if (__builtin_expect(state->rejections_queued, 0) && !ta_rejections_report(state, driver)) return false;
         ta_binary64 body = driver->locals[TA_JOBS_BODY];
         if (ta_tag_kind(body.bits) != TA_VOID) return ta_promise_settled(state, body, driver);
         return ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
@@ -354,6 +357,307 @@ static ta_promise_record *ta_promise_record_at(ta_tinyscript_executor *state, ta
     return (ta_promise_record *)(uintptr_t)ta_promise_at(state, value);
 }
 
+/* HostPromiseRejectionTracker (27.2.1.9), on an engine that reports it (host_hooks): a rejection with
+ * no handler is tracked to its turn's end, and one handled within the turn is forgotten there, in its
+ * record, so that a caught rejection costs no frame. At the turn's end (the job loop's empty queue,
+ * ta_rejections_report), each rejection still unhandled is given an id and reported, and a reported
+ * one handled later is reported again, in one notification [4, "promise.rejection", [entries]].
+ *
+ * The tracker is an array of the program realm's function registry, under ta_rejections_key, made at
+ * the session's first unhandled rejection, so a session without one pays nothing and a parked or
+ * offloaded one keeps it in its heap: the promises rejected this turn (strong, until its end); a
+ * WeakMap from each reported promise to its id, which forgets a promise once it is collected; the
+ * entries still to send, each [true, id, reason] or [false, id, undefined]; and the next id. */
+enum { TA_TRACKER_PENDING, TA_TRACKER_REPORTED, TA_TRACKER_BATCH, TA_TRACKER_NEXT, TA_TRACKER_WORDS };
+
+static ta_key ta_rejections_key(void)
+{
+    return ta_index_key(-1.5); /* A key no function's record takes, beside ta_guest_realms_key's -0.5. */
+}
+
+/* The tracker's array handle, or 0 before the session's first unhandled rejection. */
+static uint32_t ta_rejections(const ta_tinyscript_executor *state)
+{
+    uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+    ta_key key = ta_rejections_key();
+    uint64_t word;
+    if (!registry || !ta_record_own(ta_record_at(state, registry), &key, &word) || ta_tag_kind(word) != TA_ARRAY) return 0;
+    const ta_array *tracker = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = word}));
+    return tracker && tracker->elements.dense && tracker->elements.size == TA_TRACKER_WORDS ?
+        (uint32_t)(int32_t)ta_unpack_scalar((ta_binary64){.bits = word}) : 0;
+}
+
+/* One word of the tracker. */
+static ta_binary64 ta_tracker_word(const ta_tinyscript_executor *state, uint32_t tracker, uint32_t index)
+{
+    return (ta_binary64){.bits = ta_array_at(state, (int32_t)tracker)->elements.values[index]};
+}
+
+static bool ta_rejections_make(ta_tinyscript_executor *state, uint32_t *tracker)
+{
+    if ((*tracker = ta_rejections(state)) != 0) return true;
+    ta_ordered_table *reported = ta_allocate(ta_heap_arena(state), sizeof *reported, _Alignof(ta_ordered_table));
+    if (!reported) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *reported = (ta_ordered_table){.mapped = true, .weak = true};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = reported})) return false;
+    ta_binary64 table = ta_pack_value(TA_WEAK_MAP, ta_pop(state));
+    if (!ta_promise_make_array(state, NULL, 0)) return false;
+    ta_binary64 pending = ta_pop_slot(state);
+    if (!ta_promise_make_array(state, NULL, 0)) return false;
+    ta_binary64 batch = ta_pop_slot(state);
+    const ta_binary64 words[TA_TRACKER_WORDS] = {pending, table, batch, ta_pack_value(TA_NUMBER, 1)};
+    if (!ta_promise_make_array(state, words, TA_TRACKER_WORDS)) return false;
+    ta_binary64 made = ta_pop_slot(state);
+    /* A guest realm runs only once the program realm made its registry, which holds the realms. */
+    if (!state->guest_realm && !ta_get_function_registry(state)) return false;
+    uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+    ta_record *record = registry ? ta_writable_record(state, ta_record_at(state, registry)) : NULL;
+    ta_map_pair entry = {.key = ta_rejections_key(), .value = made.bits};
+    if (!record || !ta_record_put(record, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *tracker = (uint32_t)(int32_t)ta_unpack_scalar(made);
+    return true;
+}
+
+/* A promise's key in the reported WeakMap. */
+static bool ta_rejection_key(const ta_tinyscript_executor *state, ta_binary64 promise, ta_key *key)
+{
+    *key = (ta_key){.type = TA_RECORD, .value = ta_unpack_scalar(promise)};
+    return ta_make_key(state, key);
+}
+
+/* "reject": the promise joins this turn's; its state changes only once it has. */
+static __attribute__((noinline, cold)) bool ta_rejection_reject(ta_tinyscript_executor *state, ta_binary64 promise)
+{
+    uint32_t tracker;
+    if (!ta_rejections_make(state, &tracker)) return false;
+    ta_binary64 pending = ta_tracker_word(state, tracker, TA_TRACKER_PENDING);
+    if (!ta_promise_dense_push(state, (uint32_t)(int32_t)ta_unpack_scalar(pending), promise)) return false;
+    ta_promise_record_at(state, promise)->rejection_state = TA_REJECTION_PENDING;
+    state->rejections_queued = true;
+    return true;
+}
+
+/* "handle": a rejection of this turn is forgotten; a reported one is reported handled, with its id. */
+static __attribute__((noinline, cold)) bool ta_rejection_handle(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    ta_promise_record *promise = ta_promise_record_at(state, value);
+    uint32_t tracker = promise->rejection_state == TA_REJECTION_REPORTED && state->track_rejections ? ta_rejections(state) : 0;
+    if (!tracker) {
+        /* Within its turn; or reloaded onto an engine that does not report rejections. */
+        if (promise->rejection_state == TA_REJECTION_PENDING || !state->track_rejections) promise->rejection_state = TA_REJECTION_NONE;
+        return true;
+    }
+    ta_ordered_table *reported = ta_table_at(state, ta_unpack_scalar(ta_tracker_word(state, tracker, TA_TRACKER_REPORTED)), TA_WEAK_MAP);
+    ta_key key;
+    uint64_t id;
+    if (!reported || !ta_rejection_key(state, value, &key) || !ta_map_get(reported, &key, &id)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_binary64 entry[3] = {ta_pack_value(TA_BOOLEAN, 0), {.bits = id}, ta_pack_value(TA_VOID, 0)};
+    ta_binary64 batch = ta_tracker_word(state, tracker, TA_TRACKER_BATCH);
+    if (!ta_promise_make_array(state, entry, 3) ||
+        !ta_promise_dense_push(state, (uint32_t)(int32_t)ta_unpack_scalar(batch), ta_pop_slot(state))) return false;
+    if (ta_map_delete(reported, &key, ta_heap_arena(state)) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_promise_record_at(state, value)->rejection_state = TA_REJECTION_HANDLED;
+    state->rejections_queued = true;
+    return true;
+}
+
+void ta_rejection_returned(ta_tinyscript_executor *state, ta_binary64 value, uint8_t lane)
+{
+    if (lane != TA_DYNAMIC) value = ta_object_type(lane) ? ta_pack_value(lane, value.number) : ta_pack_value(TA_VOID, 0);
+    ta_promise_record *promise = ta_promise_record_at(state, value);
+    if (!promise || promise->rejection_state >= TA_REJECTION_REPORTED) return;
+    promise->handled = true;
+    promise->rejection_state = TA_REJECTION_NONE; /* Off this turn's list, which skips it. */
+}
+
+/* An array's elements from first on dropped (it stays dense). */
+static void ta_rejections_shift(ta_tinyscript_executor *state, uint32_t handle, uint32_t first)
+{
+    ta_array *array = ta_writable_array(state, ta_array_at(state, (int32_t)handle), (int32_t)handle);
+    uint32_t size = array->elements.size, left = size > first ? size - first : 0;
+    for (uint32_t i = 0; i < left; ++i) array->elements.values[i] = array->elements.values[first + i];
+    array->elements.size = array->elements.used = array->length = left;
+}
+
+/* Text of UTF-16 units, at most most bytes of UTF-8 (lone surrogates as U+FFFD), and "..." after a
+ * text cut short. */
+static void ta_rejection_text(ta_writer *writer, ta_bytes units, size_t most)
+{
+    size_t bytes = 0, cursor = 0, end = 0;
+    bool cut = false;
+    while (cursor < units.length) {
+        uint32_t point = ta_next_codepoint(units, &cursor);
+        size_t size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+        if (bytes + size > most) {
+            cut = true;
+            break;
+        }
+        bytes += size;
+        end = cursor;
+    }
+    static const char ellipsis[] = "...";
+    ta_cbor_head(writer, TA_CBOR_TEXT, bytes + (cut ? sizeof ellipsis - 1 : 0));
+    for (cursor = 0; cursor < end;) {
+        uint32_t point = ta_next_codepoint(units, &cursor);
+        ta_write_utf8_point(writer, point >= 0xd800 && point <= 0xdfff ? 0xfffd : point);
+    }
+    if (cut) ta_write(writer, ta_text(ellipsis));
+}
+
+/* A reason, written without running guest code: a primitive as its CBOR, an Error as {name,
+ * message}, anything else as console.log shows it; brief, in the room left, a text cut short. */
+typedef struct { ta_binary64 reason; ta_writer *writer; bool brief; } ta_rejection_reason;
+
+static void ta_rejection_reason_write(ta_tinyscript_executor *state, const ta_rejection_reason *write)
+{
+    ta_writer *writer = write->writer;
+    ta_binary64 reason = write->reason;
+    uint8_t kind = ta_tag_kind(reason.bits);
+    ta_buffer *output = writer->output;
+    size_t most = write->brief ? (output->capacity > output->length + 16 ? output->capacity - output->length - 16 : 0) : SIZE_MAX;
+    const ta_object *object = kind == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(reason), TA_OBJECT_RECORD) : NULL;
+    if (object && object->value.ordinary.error) {
+        ta_string_view name, message;
+        ta_exception_text(state, (ta_exception_part){reason, TA_FIELD_NAME}, &name);
+        ta_exception_text(state, (ta_exception_part){reason, TA_FIELD_MESSAGE}, &message);
+        ta_cbor_head(writer, TA_CBOR_MAP, 2);
+        ta_cbor_head(writer, TA_CBOR_TEXT, 4);
+        ta_write(writer, ta_text("name"));
+        ta_rejection_text(writer, name.units, most / 2);
+        ta_cbor_head(writer, TA_CBOR_TEXT, 7);
+        ta_write(writer, ta_text("message"));
+        ta_rejection_text(writer, message.units, most / 2);
+        return;
+    }
+    if (kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_NULL || kind == TA_VOID || kind == TA_BIGINT) {
+        ta_tinyscript_status status = writer->failed ? TA_TINYSCRIPT_LIMIT :
+            ta_export_cbor(state, (ta_cbor_export){reason, state->host_scratch, false}, output);
+        if (status == TA_TINYSCRIPT_OK) return;
+        if (status == TA_TINYSCRIPT_LIMIT && !write->brief) {
+            writer->failed = true;
+            return;
+        }
+        ta_rejection_text(writer, ta_text(""), 0); /* A huge BigInt, cut to nothing: "...". */
+        return;
+    }
+    ta_string_view view = {0};
+    if (kind != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(reason), &view)) {
+        /* An object or a symbol, as console.log shows it; text when even that has no room. */
+        uint32_t status = state->hot.status, pending = state->hot.pending_error, values = state->hot.value_count;
+        bool shown = ta_console_inspect(state, reason) && ta_string_view_at(state, ta_pop(state), &view);
+        state->hot.status = status;
+        state->hot.pending_error = pending;
+        state->hot.value_count = values;
+        if (!shown) view.units = ta_text("[\0u\0n\0f\0o\0r\0m\0a\0t\0t\0a\0b\0l\0e\0]\0");
+    }
+    ta_rejection_text(writer, view.units, most);
+}
+
+/* An entry [id, "reject", reason] or [id, "handle"] written; false when it does not fit. */
+static bool ta_rejection_entry(ta_tinyscript_executor *state, ta_binary64 entry, ta_rejection_reason *write)
+{
+    const ta_array *fields = ta_array_at(state, ta_unpack_scalar(entry));
+    bool reject = fields->elements.values[0] == ta_pack_value(TA_BOOLEAN, 1).bits;
+    ta_writer *writer = write->writer;
+    ta_cbor_head(writer, TA_CBOR_ARRAY, reject ? 3 : 2);
+    ta_cbor_head(writer, TA_CBOR_UNSIGNED, (uint64_t)((ta_binary64){.bits = fields->elements.values[1]}).number);
+    ta_cbor_head(writer, TA_CBOR_TEXT, 6);
+    ta_write(writer, ta_text(reject ? "reject" : "handle"));
+    if (reject && !writer->failed) {
+        write->reason = (ta_binary64){.bits = fields->elements.values[2]};
+        ta_rejection_reason_write(state, write);
+    }
+    return !writer->failed;
+}
+
+/* The entries that fit in the host packet, sent as one notification and dropped from the batch. */
+enum { TA_REJECTION_HEAD = 32 };
+
+static bool ta_rejections_send(ta_tinyscript_executor *state, uint32_t batch)
+{
+    ta_buffer packet = state->host_packet;
+    if (!packet.data || packet.capacity <= TA_REJECTION_HEAD) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_buffer body = {packet.data + TA_REJECTION_HEAD, packet.capacity - TA_REJECTION_HEAD, 0};
+    uint32_t total = ta_array_at(state, (int32_t)batch)->elements.size, count = 0;
+    while (count < total) {
+        size_t before = body.length;
+        ta_writer writer = {&body, false};
+        ta_rejection_reason write = {.writer = &writer};
+        ta_binary64 entry = {.bits = ta_array_at(state, (int32_t)batch)->elements.values[count]};
+        if (!ta_rejection_entry(state, entry, &write)) {
+            body.length = before;
+            if (count) break;
+            /* One entry larger than the packet: its reason cut short. */
+            writer = (ta_writer){&body, false};
+            write = (ta_rejection_reason){.writer = &writer, .brief = true};
+            if (!ta_rejection_entry(state, entry, &write)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+        ++count;
+    }
+    uint8_t head[TA_REJECTION_HEAD];
+    ta_buffer prefix = {head, sizeof head, 0};
+    ta_writer writer = {&prefix, false};
+    static const char method[] = "promise.rejection";
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_NOTIFICATION, 0});
+    ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof method - 1);
+    ta_write(&writer, ta_text(method));
+    ta_cbor_head(&writer, TA_CBOR_ARRAY, 1);
+    ta_cbor_head(&writer, TA_CBOR_ARRAY, count);
+    if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (size_t i = 0; i < body.length; ++i) packet.data[prefix.length + i] = body.data[i]; /* Down: never overlaps ahead. */
+    ta_copy(packet.data, head, prefix.length);
+    ta_rejections_shift(state, batch, count);
+    state->effect = (ta_tinyscript_outcome){.message = {packet.data, prefix.length + body.length}};
+    return ta_runtime_error(state, TA_TINYSCRIPT_NOTIFY);
+}
+
+/* The turn's end, the job loop's queue empty: the promise the export returns (kept below the
+ * driver) and a module start's body are the host's, so never reported; each other rejection still
+ * pending gets its id and goes to the batch, and the batch is sent, as many notifications as the host
+ * packet takes, the driver taking its queue again after each. True once nothing is left to send. */
+static __attribute__((noinline, cold)) bool ta_rejections_report(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    if (state->promise_draining && driver->value_base >= 2) {
+        unsigned kept = (unsigned)state->hot.values[driver->value_base - 1].number;
+        if ((kept & TA_PROMISE_KEPT_RESULT) && !(kept & TA_PROMISE_KEPT_THROWN))
+            ta_rejection_returned(state, state->hot.values[driver->value_base - 2], (uint8_t)(kept / TA_PROMISE_KEPT_LANE));
+    }
+    ta_rejection_returned(state, driver->locals[TA_JOBS_BODY], TA_DYNAMIC);
+    uint32_t tracker = state->track_rejections ? ta_rejections(state) : 0;
+    if (!tracker) {
+        state->rejections_queued = false;
+        return true;
+    }
+    uint32_t pending = (uint32_t)(int32_t)ta_unpack_scalar(ta_tracker_word(state, tracker, TA_TRACKER_PENDING));
+    uint32_t batch = (uint32_t)(int32_t)ta_unpack_scalar(ta_tracker_word(state, tracker, TA_TRACKER_BATCH));
+    ta_ordered_table *reported = ta_table_at(state, ta_unpack_scalar(ta_tracker_word(state, tracker, TA_TRACKER_REPORTED)), TA_WEAK_MAP);
+    if (!reported) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t count = ta_array_at(state, (int32_t)pending)->elements.size, done = 0;
+    for (; done < count; ++done) {
+        ta_binary64 promise = {.bits = ta_array_at(state, (int32_t)pending)->elements.values[done]};
+        ta_promise_record *record = ta_promise_record_at(state, promise);
+        if (!record || record->rejection_state != TA_REJECTION_PENDING) continue; /* Handled within the turn. */
+        double id = ta_tracker_word(state, tracker, TA_TRACKER_NEXT).number;
+        const ta_binary64 entry[3] = {ta_pack_value(TA_BOOLEAN, 1), ta_pack_value(TA_NUMBER, id), record->result};
+        ta_map_pair pair = {.value = ta_pack_value(TA_NUMBER, id).bits};
+        if (!ta_promise_make_array(state, entry, 3) || !ta_promise_dense_push(state, batch, ta_pop_slot(state)) ||
+            !ta_rejection_key(state, promise, &pair.key) || !ta_map_put(reported, &pair, ta_heap_arena(state))) {
+            ta_rejections_shift(state, pending, done); /* The ones reported stay reported. */
+            return state->hot.status == TA_TINYSCRIPT_YIELD ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : false;
+        }
+        ta_promise_record_at(state, promise)->rejection_state = TA_REJECTION_REPORTED;
+        ta_array *words = ta_writable_array(state, ta_array_at(state, (int32_t)tracker), (int32_t)tracker);
+        words->elements.values[TA_TRACKER_NEXT] = ta_pack_value(TA_NUMBER, id < 9007199254740991.0 ? id + 1 : 1).bits;
+    }
+    ta_rejections_shift(state, pending, count);
+    if (!ta_array_at(state, (int32_t)batch)->elements.size) {
+        state->rejections_queued = false;
+        return true;
+    }
+    ta_driver_continue(driver, TA_JOBS_TAKE); /* Past the notification, the queue is taken again. */
+    return ta_rejections_send(state, batch);
+}
+
 /* PerformPromiseThen's end (27.2.5.4.1, steps 9 to 13): a pending promise keeps the reaction, a
  * settled one queues its job at once; the promise is handled either way. Leaves nothing. */
 typedef struct { ta_binary64 promise, capability, fulfilled, rejected; } ta_promise_reaction;
@@ -362,6 +666,11 @@ static bool ta_promise_then(ta_tinyscript_executor *state, const ta_promise_reac
 {
     ta_promise_record *promise = ta_promise_record_at(state, reaction->promise);
     if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    /* HostPromiseRejectionTracker(promise, "handle"), for a rejection tracked unhandled. */
+    if (__builtin_expect(promise->rejection_state != TA_REJECTION_NONE, 0)) {
+        if (!ta_rejection_handle(state, reaction->promise)) return false;
+        promise = ta_promise_record_at(state, reaction->promise);
+    }
     promise->handled = true;
     if (promise->state)
         return ta_promise_reaction_job(state, &(ta_reaction_job){reaction->capability, reaction->fulfilled, reaction->rejected,
@@ -387,6 +696,11 @@ bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclus
     if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     promise->state = conclusion->rejected ? 2 : 1;
     promise->result = conclusion->value;
+    /* HostPromiseRejectionTracker(promise, "reject") (27.2.1.7 step 7): tracked to the turn's end. */
+    if (__builtin_expect(state->track_rejections, 0) && conclusion->rejected && !promise->handled) {
+        if (!ta_rejection_reject(state, conclusion->promise)) return false;
+        promise = ta_promise_record_at(state, conclusion->promise);
+    }
     uint32_t reactions = promise->reactions;
     promise->reactions = 0;
     for (uint32_t k = 0; reactions; k += 3) {
@@ -1778,6 +2092,8 @@ static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body, 
     }
     if (promise->state == 1)
         return driver ? ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0)) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    /* The body's rejection is the start's throw: reported as THROWN, never as an unhandled rejection. */
+    ta_rejection_returned(state, body, TA_DYNAMIC);
     ta_binary64 thrown = promise->result;
     if (promise->state != 2) {
         if (!ta_ascii_value(state, ta_text("top-level await did not settle"))) return false;
