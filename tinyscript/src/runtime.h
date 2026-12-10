@@ -477,7 +477,7 @@ struct ta_tinyscript_engine {
     uint32_t promise_jobs; /* An array handle: the queued promise jobs from promise_head on; zero when none is queued. */
     uint32_t promise_head;
     /* A map handle: each in-flight async host request's id -> its promise's [resolve, reject]
-     * (host protocol version 2); zero when none is in flight. A session holding one parks whole. */
+     * (the host protocol); zero when none is in flight. A session holding one parks whole. */
     uint32_t pending_requests;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     /* A rejection left unhandled, or a reported one handled, since the last turn's end: the promise
@@ -946,7 +946,7 @@ void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena);
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
 /* A value to write as CBOR, and the scratch its frames take. */
-/* shared: a SharedArrayBuffer may be written, as host protocol v2's shared tag (a request's
+/* shared: a SharedArrayBuffer may be written, as the host protocol's shared tag (a request's
  * arguments); the slot and result readers leave it false, so they refuse one (d-shared-memory). */
 typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; } ta_cbor_export;
 /* compiler.allow's state on the executor (compile_vet): none; asked, its request parked; allowed

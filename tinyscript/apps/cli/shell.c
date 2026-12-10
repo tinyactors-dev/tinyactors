@@ -1,7 +1,7 @@
 /* The host shell of the tool's TypeScript layer (shell.h). It opens apps/cli/cli.ts's image, which
  * tools/compile-app.c built into the tool (build/cli-app.inc), on an engine and a session of its
  * own, calls main(args) and answers what the layer asks, through the public API and host protocol
- * version 2 alone:
+ * alone:
  *
  *   [0, id, "cli.table", []]       answered [2, id, table], the table the request's write_table writes
  *   [4, "stdout.write", [text]]    text written to standard output

@@ -1,8 +1,8 @@
-// Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run
+// Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run
 // protocol-generate); do not edit. The host protocol's frames, built-in methods, statuses and
 // state transitions, for the harness and the host adapter.
 
-export const NEWEST = 2;
+export const NEWEST = 1;
 
 export const KIND = Object.freeze({
   REQUEST: 0,

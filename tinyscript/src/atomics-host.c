@@ -1,4 +1,4 @@
-/* Atomics' host requests (host protocol version 2, d-shared-memory): Atomics.wait, waitAsync and
+/* Atomics' host requests (the host protocol, d-shared-memory): Atomics.wait, waitAsync and
  * notify on shared memory ask the host, which keeps the waiters and compares an element with the
  * expected value under its waiter table's lock. Apart from atomics.c because a request reaches the
  * executor's effect, which built-ins do not see. */

@@ -141,8 +141,7 @@ module Tinyscript
         generated
         transform(path('reference.md'), 'spec/reference.xsl', 'spec/tinyscript.xml', inputs: %w[spec/api.xml])
         host_protocol_vectors('host-protocol', 'spec/host-protocol.xml')
-        host_protocol_vectors('host-protocol-v2', 'spec/host-protocol-v2.xml')
-        fresh_tables('host-protocol-fresh', 'spec/host-protocol-v2.xml', 'spec/host-protocol-generate.xq', PROTOCOL_GENERATED,
+        fresh_tables('host-protocol-fresh', 'spec/host-protocol.xml', 'spec/host-protocol-generate.xq', PROTOCOL_GENERATED,
                      'protocol-generate')
         cli_valid
         cli_docs_fresh
@@ -168,7 +167,7 @@ module Tinyscript
 
     # Fails when a checked-in table differs from what `query` gives; `task` writes them.
     def fresh_tables(name, source, query, targets, task, valid: nil)
-      stamp(path(name), [source, query, 'spec/host-protocol-v2.xml', *targets.values, *valid]) do
+      stamp(path(name), [source, query, 'spec/host-protocol.xml', *targets.values, *valid]) do
         targets.each do |target, output|
           sh!(@sxml, 'xquery', "--context-item=#{source}", "--param=target=#{target}", query, "--output=#{path("#{name}.tmp")}", '--force')
           raise Failed, "#{output} is stale: run mise run #{task}" unless file(path("#{name}.tmp")).binread == file(output).binread
@@ -177,8 +176,8 @@ module Tinyscript
     end
 
     def protocol_generate
-      host_protocol_vectors('host-protocol-v2', 'spec/host-protocol-v2.xml')
-      write_tables('spec/host-protocol-v2.xml', 'spec/host-protocol-generate.xq', PROTOCOL_GENERATED)
+      host_protocol_vectors('host-protocol', 'spec/host-protocol.xml')
+      write_tables('spec/host-protocol.xml', 'spec/host-protocol-generate.xq', PROTOCOL_GENERATED)
     end
 
     # The embedding API's contract (spec/api.xml): valid; the same as the headers as clang reads them
@@ -198,7 +197,7 @@ module Tinyscript
                    'ruby', 'tools/api-describe.rb', 'datamodel/datamodel.h', 'ta_tinyscript_datamodel_', 'include',
                    "#{@core}/include")
       described = [path('tinyscript.api.json'), path('datamodel.api.json')]
-      stamp(path('api-lint'), ['spec/api.xml', 'spec/api-lint.xq', 'spec/host-protocol-v2.xml', *described]) do
+      stamp(path('api-lint'), ['spec/api.xml', 'spec/api-lint.xq', 'spec/host-protocol.xml', *described]) do
         sh!(@sxml, 'xquery', '--context-item=spec/api.xml', "--param=described=#{described.join(' ')}", 'spec/api-lint.xq')
       end
     end
@@ -479,9 +478,9 @@ module Tinyscript
       run!(ast_grep, 'scan')
     end
 
-    # Both sides of host protocol v2 against its vectors.
+    # Both sides of the host protocol against its vectors.
     def protocol_test
-      vectors = host_protocol_vectors('host-protocol-v2', 'spec/host-protocol-v2.xml')
+      vectors = host_protocol_vectors('host-protocol', 'spec/host-protocol.xml')
       adapter = protocol_engine_adapter
       node = Toolchain::Tool[:node].path
       run!(node, 'protocol/harness.mjs', '--side=host', "--vectors=#{vectors}", '--', node, 'protocol/host-adapter.mjs')

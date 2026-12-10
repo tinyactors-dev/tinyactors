@@ -1,5 +1,5 @@
 /* The public CBOR codec (include/tinyscript.h): a cursor, a decoder into the caller's items, a writer
- * into the caller's buffer, and host protocol version 2's frames, as the engine reads and writes them
+ * into the caller's buffer, and the host protocol's frames, as the engine reads and writes them
  * (wire.c). No allocation and no recursion. */
 #include "wire.h"
 

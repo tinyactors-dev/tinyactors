@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?><!--
   Schema for Tinyscript's embedding API contract (spec/api.xml): the objects an embedder holds and
   who owns them, the C types and constants, every operation with its parameters, lifetimes, tier and
-  the call it is in host protocol v2's state table (spec/host-protocol-v2.xml), and the scenarios
+  the call it is in the host protocol's state table (spec/host-protocol.xml), and the scenarios
   every binding runs. spec/api-lint.xq checks it against the headers as clang reads them
   (tools/api-describe.rb); spec/api-generate.xq writes the tables and scenarios from it.
 --><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:h="http://www.w3.org/1999/xhtml" targetNamespace="https://www.tinyactors.dev/ns/tinyscript/api" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">

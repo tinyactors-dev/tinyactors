@@ -1100,7 +1100,7 @@
     <dependency name="tinyxml">XML parsing (txml) for the SCXML datamodel's XML content, compiled into libtinyscript-datamodel.a</dependency>
   </dependencies>
   
-  <host-protocol version="2" encoding="CBOR" specification="spec/host-protocol-v2.xml">
+  <host-protocol version="1" encoding="CBOR" specification="spec/host-protocol.xml">
     <rule>The caller owns the transport and authorizes methods. The core exposes a byte view while parked and never calls the clock, entropy source, output sink, or a transport.</rule>
     <rule>One protocol operation per external service action. Value types belong in payloads. VM instructions and portable image imports are private adapter details.</rule>
     <rule>The built-in module tinyscript:host exports request(method, args), requestAsync(method, args) and notify(method, args). A nonempty string names the operation, and one JavaScript Array supplies the argument list. request emits a sync request and returns the reply's value or throws its error; requestAsync emits an async request and returns a Promise a later reply settles; notify emits a one-way notification and returns undefined. The embedder implements and authorizes methods by name. Invalid data produces a guest TypeError before emission.</rule>

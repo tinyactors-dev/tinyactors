@@ -5,7 +5,7 @@
 #USAGE Runs the selected tests of the real-code libraries (corpus/real-code.xml: zod, xstate,
 #USAGE @xstate/store and Pi's packages), and the node:* shims' smoke test (tools/suites/smoke), in
 #USAGE one Node.js process on three engines, each against the
-#USAGE same host (tools/suites/host.mjs) that answers host protocol version 2 from Node.js:
+#USAGE same host (tools/suites/host.mjs) that answers the host protocol from Node.js:
 #USAGE
 #USAGE   - quickjs-wasi (corpus/vendor/quickjs-wasi@3.6.2), on the program's JavaScript;
 #USAGE   - Tinyscript interpreted: tinyscript build --target bytecode, run on the interpreter of

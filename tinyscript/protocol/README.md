@@ -1,11 +1,9 @@
 # tinyscript Host Protocol Conformance Kit
 
 This directory holds the independent, language-agnostic conformance harness for
-tinyscript's host protocol (version 2, CBOR), driven directly from the normative
-specification in [`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml)
-(schema: [`../spec/host-protocol.xsd`](../spec/host-protocol.xsd)). Version 1,
-[`../spec/host-protocol.xml`](../spec/host-protocol.xml), is kept as a record
-(`status="removed"`); the engine no longer speaks it.
+tinyscript's host protocol (version 1, CBOR), driven directly from the normative
+specification in [`../spec/host-protocol.xml`](../spec/host-protocol.xml)
+(schema: [`../spec/host-protocol.xsd`](../spec/host-protocol.xsd)).
 
 The specification's `<examples>` walk through five interactions call by call: a
 sync request, pipelined async requests answered out of order, `console.write`
@@ -20,9 +18,9 @@ normative byte-level vectors here.
 ## Export the vectors from the XML specification
 
 ```sh
-sxml validate --schema=spec/host-protocol.xsd spec/host-protocol-v2.xml
-sxml xquery --method=json --context-item=spec/host-protocol-v2.xml \
-  spec/host-protocol-vectors.xq > build/host-protocol-v2-vectors.json
+sxml validate --schema=spec/host-protocol.xsd spec/host-protocol.xml
+sxml xquery --method=json --context-item=spec/host-protocol.xml \
+  spec/host-protocol-vectors.xq > build/host-protocol-vectors.json
 ```
 
 Or run `mise run test` inside `tinyscript/`, which builds both reference
@@ -49,7 +47,7 @@ Run the harness against your host adapter:
 
 ```sh
 node protocol/harness.mjs --side=host \
-  --vectors=build/host-protocol-v2-vectors.json -- <your-host-adapter-cmd>
+  --vectors=build/host-protocol-vectors.json -- <your-host-adapter-cmd>
 ```
 
 Reference host adapter: [`host-adapter.mjs`](host-adapter.mjs).
@@ -70,14 +68,14 @@ Run the harness against your engine adapter:
 
 ```sh
 node protocol/harness.mjs --side=engine \
-  --vectors=build/host-protocol-v2-vectors.json -- <your-engine-adapter-cmd>
+  --vectors=build/host-protocol-vectors.json -- <your-engine-adapter-cmd>
 ```
 
 Reference C11 engine adapter (against `libtinyscript.a`): [`engine-adapter.c`](engine-adapter.c).
 
 ## Frames
 
-Every realm speaks version 2. Frames start with their kind:
+Every realm speaks host protocol version 1. Frames start with their kind:
 
 - `[0, id, method, args]` — sync request (`TA_TINYSCRIPT_EFFECT`)
 - `[1, id, method, args]` — async request from `requestAsync` (`TA_TINYSCRIPT_NOTIFY`, a `Promise`)
@@ -96,7 +94,7 @@ Every realm speaks version 2. Frames start with their kind:
   checks after every call it makes (a call with no row is reported as `"violation"`,
   which fails the harness);
 - `protocol/generated.mjs` — the same tables for the harness, `cbor.mjs`'s
-  `decodeV2Frame` and the host adapter.
+  `decodeFrame` and the host adapter.
 
 `mise run spec` fails when a checked-in one is stale. `spec/host-protocol-vectors.xq`
 adds negative vectors mutated from each frame's example (wrong and unknown kinds,

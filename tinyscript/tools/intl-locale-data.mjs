@@ -1,4 +1,4 @@
-// Writes a locale's data in the form a host answers intl.localeData with (spec/host-protocol-v2.xml),
+// Writes a locale's data in the form a host answers intl.localeData with (spec/host-protocol.xml),
 // from CLDR's JSON (the cldr-core, cldr-numbers-full, cldr-dates-full, cldr-misc-full,
 // cldr-localenames-full and cldr-units-full packages, version 48 to match tools/intl-data.mjs):
 //

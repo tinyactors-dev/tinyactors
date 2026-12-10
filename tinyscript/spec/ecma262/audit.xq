@@ -1,10 +1,10 @@
-(: Audit Tinyscript's spec/tinyscript.xml and spec/host-protocol-v2.xml against
+(: Audit Tinyscript's spec/tinyscript.xml and spec/host-protocol.xml against
    the pinned tc39/ecma262 spec/ecma262/spec.html.
    Run via: mise run spec:ecma262 :)
 
 declare variable $spec_html external := "spec/ecma262/spec.html";
 declare variable $tinyscript_xml external := "spec/tinyscript.xml";
-declare variable $host_protocol_xml external := "spec/host-protocol-v2.xml";
+declare variable $host_protocol_xml external := "spec/host-protocol.xml";
 declare variable $spec := parse-html(file:read-text($spec_html));
 
 (: Built-ins of Stage 3 proposals Tinyscript implements before the pinned spec.html has them, with

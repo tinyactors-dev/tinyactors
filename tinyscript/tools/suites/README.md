@@ -7,8 +7,8 @@ one Node.js process on three engines:
 | Engine | What runs | How it reaches the host |
 |---|---|---|
 | `quickjs` | quickjs-wasi 3.6.2 (`corpus/vendor/quickjs-wasi@3.6.2`), the program's JavaScript with its types erased | host functions installed in the VM |
-| `interpreted` | `tinyscript build --target bytecode`, on the interpreter of `tinyscript-runtime.wasm` (`ta_wasm_run_*`) | host protocol version 2 frames |
-| `wasm-host` | `tinyscript build --target wasm`, linked with the runtime (`--split`: beside it), on Node.js's WebAssembly engine | host protocol version 2 frames |
+| `interpreted` | `tinyscript build --target bytecode`, on the interpreter of `tinyscript-runtime.wasm` (`ta_wasm_run_*`) | host protocol frames |
+| `wasm-host` | `tinyscript build --target wasm`, linked with the runtime (`--split`: beside it), on Node.js's WebAssembly engine | host protocol frames |
 
 All three talk to one host, `host.mjs`'s `NodeHost`, which answers from
 Node.js:

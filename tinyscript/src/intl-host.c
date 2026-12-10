@@ -1,4 +1,4 @@
-/* Intl's host requests (host protocol version 2): intl.localeData asks the host for a locale's data,
+/* Intl's host requests (the host protocol): intl.localeData asks the host for a locale's data,
  * intl.timeZone for a time zone's rules and intl.calendarData for a calendar's years, when an Intl
  * or Temporal call needs one it has not cached; the call is parked until the reply, which is cached
  * (a null too) and the call made again (builtin-intl.c). Apart from builtin-intl.c because a

@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Audit spec/tinyscript.xml and host-protocol-v2.xml against pinned spec/ecma262/spec.html"
+#MISE description="Audit spec/tinyscript.xml and host-protocol.xml against pinned spec/ecma262/spec.html"
 # vim:ft=ruby
 
 require 'open3'

@@ -1,4 +1,4 @@
-// CBOR as host protocol version 2 carries it (spec/host-protocol-v2.xml): frames and the values of
+// CBOR as the host protocol carries it (spec/host-protocol.xml): frames and the values of
 // the value table. undefined is simple value 23, a BigInt tags 2 and 3, bytes a Uint8Array, a map a
 // plain object with text keys.
 

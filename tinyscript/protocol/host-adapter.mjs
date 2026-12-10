@@ -5,7 +5,7 @@
 // {"accepted":false,"reason":"..."} on stdout.
 
 import readline from "node:readline";
-import { bytesToHex, decodeV2EngineFrame, encodeCBOR, hexToBytes } from "./cbor.mjs";
+import { bytesToHex, decodeEngineFrame, encodeCBOR, hexToBytes } from "./cbor.mjs";
 import { KIND, methods } from "./generated.mjs";
 
 // The host's own notifications beside the built-in ones; any other is refused.
@@ -14,7 +14,7 @@ const HOST_NOTIFICATIONS = new Set(["timer.cancel", "request.cancel"]);
 function handle(requestHex) {
   let frame;
   try {
-    frame = decodeV2EngineFrame(hexToBytes(requestHex));
+    frame = decodeEngineFrame(hexToBytes(requestHex));
   } catch (error) {
     return { accepted: false, reason: error.message };
   }

@@ -25,7 +25,7 @@ the call throw a catchable `EvalError` of the running realm (or the error the
 thrown reply names). `ShadowRealm.prototype.evaluate` throws it as it is, not as
 the `TypeError` an evaluation's own throw becomes. A session's cached approvals
 are its own, never another session's on the same engine, and a reloaded session
-asks again. `spec/host-protocol-v2.xml` states the frame.
+asks again. `spec/host-protocol.xml` states the frame.
 
 Whether an engine can compile at run time at all is still its configuration: one
 opened without an allocator or with `compile_cache_bytes` 0 stops such a compile
@@ -40,12 +40,12 @@ Its default returns ~unused~, and so does Tinyscript's on an engine opened with
 `host_hooks` 0.
 
 An engine opened with `TA_TINYSCRIPT_HOOK_PROMISE_REJECTION` reports the hook through
-host protocol version 2, as WHATWG HTML and Node.js do: it waits for the end of the
+the host protocol (version 1), as WHATWG HTML and Node.js do: it waits for the end of the
 microtask turn, then sends one `promise.rejection` notification
 (`[4, "promise.rejection", [[[id, "reject", reason], [id, "handle"], ...]]]`) for the
 rejections the turn left unhandled and those a later turn handled. A rejection
 handled within its own turn sends nothing and costs no frame. The promise an export
 returns and a module's body promise are the host's to read, so they are never
 reported. The engine keeps the turn's rejections in each promise and in the
-session's heap, and holds reported promises weakly. `spec/host-protocol-v2.xml`
+session's heap, and holds reported promises weakly. `spec/host-protocol.xml`
 states the frame.

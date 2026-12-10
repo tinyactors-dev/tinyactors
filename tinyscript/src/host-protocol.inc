@@ -1,8 +1,8 @@
-/* Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run
+/* Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run
    protocol-generate); do not edit. The frame kinds, each frame's validation rules, the built-in
-   methods and the status values of the host protocol's version 2. */
+   methods and the status values of the host protocol's version 1. */
 
-enum { TA_HOST_PROTOCOL_NEWEST = 2 };
+enum { TA_HOST_PROTOCOL_NEWEST = 1 };
 
 /* Slot 0 of every frame. */
 enum ta_wire_kind {

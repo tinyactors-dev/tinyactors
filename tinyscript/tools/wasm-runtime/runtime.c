@@ -1160,7 +1160,7 @@ __attribute__((export_name("ta_wasm_host_describe"))) uint32_t ta_wasm_host_desc
     return ta_wasm_host_result((int64_t)text.bits);
 }
 
-/* -- Host protocol version 2 between calls -------------------------------------------------------- */
+/* -- Host protocol between calls -------------------------------------------------------------------- */
 
 /* An async request's reply ([2, id, value] or [3, id, error]), which the host gives once its work
  * finished, between two calls of exports: the job that settles the request's promise is queued, and

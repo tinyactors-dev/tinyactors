@@ -1,4 +1,4 @@
-/* Intl's host request (spec/host-protocol-v2.xml, intl.localeData): a locale other than "en" is
+/* Intl's host request (spec/host-protocol.xml, intl.localeData): a locale other than "en" is
  * asked of the host once per session, its answer (data, null, or a thrown reply) cached; "en" and
  * "en-US" never ask, another English asks and falls back to "en"; a realm without host buffers
  * never asks and formats every locale as "en". */

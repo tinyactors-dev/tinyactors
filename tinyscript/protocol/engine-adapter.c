@@ -1,7 +1,7 @@
 /* Reference engine adapter for tinyscript host protocol conformance tests.
  * Speaks the newline-delimited JSON stdio protocol described in protocol/README.md
  * against libtinyscript.a. It checks every call it makes against the protocol's
- * transition table (host-protocol-states.inc, generated from spec/host-protocol-v2.xml) and
+ * transition table (host-protocol-states.inc, generated from spec/host-protocol.xml) and
  * reports a call the table does not allow as "violation". */
 
 #include "tinyscript.h"

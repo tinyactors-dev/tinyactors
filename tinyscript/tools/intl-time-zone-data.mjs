@@ -1,4 +1,4 @@
-// Writes a time zone's rules in the form a host answers intl.timeZone with (spec/host-protocol-v2.xml),
+// Writes a time zone's rules in the form a host answers intl.timeZone with (spec/host-protocol.xml),
 // from the time zone data of the Node that runs it (node 26 or later, whose Temporal reads ICU's copy
 // of tzdata):
 //

@@ -1,5 +1,5 @@
 // Writes a calendar's table of years in the form a host answers intl.calendarData with
-// (spec/host-protocol-v2.xml), as CBOR, from the calendar data of the Node that runs it (node 26 or
+// (spec/host-protocol.xml), as CBOR, from the calendar data of the Node that runs it (node 26 or
 // later, whose Temporal reads ICU's):
 //
 //   node tools/intl-calendar-data.mjs chinese 1600 2500 > test262/intl-data/calendars/chinese.cbor

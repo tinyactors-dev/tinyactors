@@ -282,7 +282,7 @@ static bool timer_reply(driver *state, uint64_t id)
     return status == TA_TINYSCRIPT_OK;
 }
 
-/* A frame the run paused on (host protocol version 2): a notification, [4, method, arguments], is
+/* A frame the run paused on (the host protocol): a notification, [4, method, arguments], is
  * taken (console.write logged) with no reply; a request, [0, id, method, arguments], is answered. */
 static bool effect(driver *state, ta_tinyscript_bytes message)
 {

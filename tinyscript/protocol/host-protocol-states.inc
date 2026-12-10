@@ -1,4 +1,4 @@
-/* Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run
+/* Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run
    protocol-generate); do not edit. The host protocol's state transitions: from a status, a call
    that returns a status leaves the invocation in another; a reply's case says which reply it was. */
 

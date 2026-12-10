@@ -1525,7 +1525,7 @@ static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t 
     return 1;
 }
 
-/* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
+/* The host protocol: a console.write notification is written out; a clock.now or random.next
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
  * intl.timeZone request with the zone's rules, another request, with --host-replies, from its file, and
  * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */

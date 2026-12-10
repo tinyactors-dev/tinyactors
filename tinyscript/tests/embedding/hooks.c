@@ -1,4 +1,4 @@
-/* The ECMA-262 host hooks an engine reports through host protocol version 2 when its request asks
+/* The ECMA-262 host hooks an engine reports through the host protocol when its request asks
  * (host_hooks): HostPromiseRejectionTracker as promise.rejection notifications at a turn's end. */
 #include "support.h"
 

@@ -1,7 +1,7 @@
 /* The HTML standard's timers (8.6) over the host: setTimeout and clearTimeout, and the DOM
  * standard's AbortSignal.timeout, a timer whose handler aborts its signal.
  *
- * A timer is an async request of host protocol version 2, [1, id, "timer.set", [delay]], whose id
+ * A timer is an async request of the host protocol, [1, id, "timer.set", [delay]], whose id
  * is the timer's handle; the host answers [2, id, undefined] once delay milliseconds have passed, on
  * its clock (the CLI's real one, a replay's transcript clock). The request's entry in the executor's
  * pending requests holds the timer's settle array: the callback (bound to the extra arguments when

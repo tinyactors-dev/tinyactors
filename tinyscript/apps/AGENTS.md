@@ -21,7 +21,7 @@ apply.
   on one at run time, and nothing in `tools/` is linked into a shipped
   program but the generated tables it writes.
 - An application uses the library only through `include/tinyscript.h`
-  and the host protocol (`spec/host-protocol-v2.xml`). The CLI still
+  and the host protocol (`spec/host-protocol.xml`). The CLI still
   reads a few internal headers of `src/` (`wire.h`, `json.h`, `bigint.h`,
   `number.h`) for its result writer and its host answers; that is a
   debt to pay by moving those parts into TypeScript or into the public
@@ -77,7 +77,7 @@ moves there a slice at a time.
    `ta_tinyscript_program_open`, on an engine and a session of its own,
    and calls `main(args)` with the action and its operands as one CBOR
    array of strings. It uses only `include/tinyscript.h`.
-3. **Talk.** The layer asks and tells the shell over host protocol v2,
+3. **Talk.** The layer asks and tells the shell over the host protocol,
    and the shell answers nothing else:
 
    | Frame | The shell |

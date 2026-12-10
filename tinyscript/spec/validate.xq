@@ -293,7 +293,7 @@ let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
 let $builtin-methods := ($intrinsics[@member], $root/native-methods/method)
-(: The host protocol's own specification (spec/host-protocol-v2.xml) holds its methods. :)
+(: The host protocol's own specification (spec/host-protocol.xml) holds its methods. :)
 let $protocol := doc(string($root/host-protocol/@specification))/*:host-protocol
 let $methods := $protocol/*:methods/*:method/@wire
 let $catalog := doc(string($root/member-coverage/@catalog))/inventory

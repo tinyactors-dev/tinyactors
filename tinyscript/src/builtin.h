@@ -889,7 +889,7 @@ bool ta_promise_operation(ta_tinyscript_executor *state);
 bool ta_promise_prototype(ta_tinyscript_executor *state);
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor);
 bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *outcome);
-/* An async host request's reply (host protocol version 2): its promise's [resolve, reject], the
+/* An async host request's reply (the host protocol): its promise's [resolve, reject], the
  * value, and whether it is thrown. */
 typedef struct { ta_binary64 functions, value; bool thrown; } ta_settle_job;
 /* Queues the job that settles the request's promise: resolve or reject called with the value, as a
@@ -1665,7 +1665,7 @@ bool ta_exception_constants_on(ta_tinyscript_executor *state, ta_record *record)
 bool ta_exception_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
 /* Whether name, a string, is "DOMException" or a name of WebIDL's DOMException names table. */
 bool ta_exception_named(const ta_tinyscript_executor *state, ta_binary64 name);
-/* A thrown reply's error map whose name is a DOMException's (host protocol version 2): a new
+/* A thrown reply's error map whose name is a DOMException's (the host protocol): a new
  * DOMException of that name and the map's string message (empty for none), with the map's other
  * own fields copied onto it, pushed. */
 bool ta_exception_from_reply(ta_tinyscript_executor *state, ta_binary64 data, ta_binary64 name);
@@ -1698,7 +1698,7 @@ enum { TA_TARGET_LISTENERS, TA_SIGNAL_REASON, TA_SIGNAL_SOURCES, TA_SIGNAL_DEPEN
 bool ta_signal_new(ta_tinyscript_executor *state);
 
 /* timers.c */
-/* setTimeout and clearTimeout, as host protocol version 2's timer.set request and timer.cancel notification. */
+/* setTimeout and clearTimeout, as the host protocol's timer.set request and timer.cancel notification. */
 bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call);
 /* AbortSignal.timeout(milliseconds): a new signal a timer aborts with a TimeoutError DOMException. */
 bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds);
@@ -2051,7 +2051,7 @@ bool ta_shared_grow(ta_tinyscript_shared_block *block, size_t length);
 /* Atomics' functions, and the Atomics namespace on the global object (atomics.c). */
 bool ta_atomics_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 bool ta_atomics_namespace(ta_tinyscript_executor *state, ta_record *global);
-/* Atomics' host requests (atomics-host.c, host protocol version 2): atomics.wait, atomics.waitAsync
+/* Atomics' host requests (atomics-host.c, the host protocol): atomics.wait, atomics.waitAsync
  * and atomics.notify. The arguments after the block are values: the byte index, then the size, the
  * expected value, the timeout and waitAsync's async id (state->next_request when asking), or the
  * count. waitAsync's settle (ta_promise_with_settle) goes into pending_requests under its async id,

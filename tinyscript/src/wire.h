@@ -31,7 +31,7 @@ typedef struct {
     uint32_t count;
 } ta_wire_join;
 
-/* Host protocol v2's shared type: a SharedArrayBuffer's block id (d-shared-memory). */
+/* The host protocol's shared type: a SharedArrayBuffer's block id (d-shared-memory). */
 enum { TA_CBOR_TAG_SHARED = 42000 };
 enum { TA_CBOR_UNSIGNED = 0, TA_CBOR_NEGATIVE = 1, TA_CBOR_BYTES = 2, TA_CBOR_TEXT = 3, TA_CBOR_ARRAY = 4, TA_CBOR_MAP = 5, TA_CBOR_TAG = 6,
        TA_CBOR_POSITIVE_BIGNUM = 2, TA_CBOR_NEGATIVE_BIGNUM = 3,
@@ -54,7 +54,7 @@ bool ta_wire_write_request(ta_buffer *output, const ta_wire_request *request, co
 
 #include "host-protocol.inc"
 
-/* A version 2 frame as ta_wire_read_frame found it: its kind, its id (0 for a notification), and
+/* A host protocol frame as ta_wire_read_frame found it: its kind, its id (0 for a notification), and
  * the spans of its method's text, its arguments' array item and its value item (each empty when
  * the kind has none). */
 typedef struct {
@@ -67,7 +67,7 @@ typedef struct {
  * value; nesting is counted, not recursed. Text is not checked for UTF-8 nor maps for duplicate
  * keys: that is the import's. */
 bool ta_cbor_skip(ta_bytes *input);
-/* Reads one version 2 frame: checks its kind, its arity and each field against the rules the
+/* Reads one host protocol frame: checks its kind, its arity and each field against the rules the
  * protocol's specification gives (host-protocol.inc), and that nothing follows it, before anything
  * else reads it. */
 bool ta_wire_read_frame(ta_bytes input, ta_wire_frame *frame);

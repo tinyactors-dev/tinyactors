@@ -896,7 +896,7 @@ ta_tinyscript_version_number ta_tinyscript_version(void)
 
 uint32_t ta_tinyscript_host_protocol_version(void)
 {
-    enum { host_protocol_version = 2 }; /* spec/host-protocol-v2.xml's version. */
+    enum { host_protocol_version = 1 }; /* spec/host-protocol.xml's version. */
     return host_protocol_version;
 }
 
@@ -3226,7 +3226,7 @@ static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocatio
     return TA_TINYSCRIPT_OK;
 }
 
-/* A reply for an in-flight async request (host protocol version 2): its value imported and the job
+/* A reply for an in-flight async request (the host protocol): its value imported and the job
  * that settles its promise queued, for the end of the running call or ta_tinyscript_run_jobs. Not
  * while the run is paused on a notification; refused, with nothing changed, for an id not in
  * flight (unknown, or settled already). */

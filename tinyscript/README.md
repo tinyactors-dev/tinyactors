@@ -5,8 +5,8 @@ strict JavaScript and erasable TypeScript ahead of time to register bytecode, wh
 interpreter runs in many small isolated sessions, and to standard WebAssembly for hosts
 that bring their own WebAssembly engine.
 
-- **Conformant.** It passes all 49,690 in-scope strict-mode test262 tests at the pinned
-  commit; 77 more are skipped by policy (sloppy-mode `eval` and `Function`, and
+- **Conformant.** It passes all 49,697 non-staging in-scope strict-mode test262 tests at
+  the pinned commit; 77 more are skipped by policy (sloppy-mode `eval`/`Function` and
   `document.all`).
 - **Small sessions.** A session is an isolated realm with its own heap. One million live
   order sessions take 2.4 GB, about 2.3 KiB each, and switching between them round robin
@@ -15,7 +15,7 @@ that bring their own WebAssembly engine.
   the next run continues where it stopped.
 - **No ambient I/O.** The library calls no clock, entropy source, output sink or
   transport. The clock, randomness, console, timers and the embedder's own capabilities
-  are CBOR frames of the [host protocol](spec/host-protocol-v2.xml), which the host answers:
+  are CBOR frames of the [host protocol](spec/host-protocol.xml), which the host answers:
   sync requests, pipelined async requests and one-way notifications.
 - **Offload.** A session, even one paused mid-run or waiting on the host, can be written
   out as bytes, closed, and reloaded into a new session in the same state on an engine of

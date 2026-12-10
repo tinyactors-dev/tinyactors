@@ -596,7 +596,7 @@ bool ta_pending_add(ta_tinyscript_executor *state, uint64_t id, ta_binary64 sett
     return ta_map_put(ta_handle_slot(state, state->pending_requests)->value.table, &pair, arena);
 }
 
-/* requestAsync's [1, id, method, args] and notify's [4, method, args] (host protocol version 2): the
+/* requestAsync's [1, id, method, args] and notify's [4, method, args] (the host protocol): the
  * run pauses on NOTIFY with the frame, the call's result, undefined, already on the stack. An async
  * request's promise is settled by a later reply with its id (ta_tinyscript_reply). */
 static __attribute__((noinline, cold)) bool ta_host_send(ta_tinyscript_executor *state, uint32_t intrinsic)
@@ -789,7 +789,7 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     return false;
 }
 
-/* The run goes on past a notification or an async request's frame (host protocol version 2): the
+/* The run goes on past a notification or an async request's frame (the host protocol): the
  * call that paused it returns what a reply would have left, undefined and its truth test. */
 static __attribute__((noinline, cold)) bool ta_notified(ta_tinyscript_executor *invocation)
 {

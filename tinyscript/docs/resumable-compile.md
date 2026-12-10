@@ -11,7 +11,7 @@ tested by `resumable_compile` in `tests/embedding/compiler.c`). Next: the caller
 It serves the embedder that cannot answer a source lookup synchronously: a binding fetching
 modules over the network or from an asynchronous file system, and a program whose `import()`
 names its module only at run time (Pi's computed imports). Compile time and run time fetch
-modules the same way, through host protocol version 2. The CLI, the bench, the tests, the
+modules the same way, through the host protocol. The CLI, the bench, the tests, the
 replayer and `images.rb` pay a migration (the callback goes, with `!`). Nothing is paid per event
 or per session: the compile is not on the run loop, and images do not change.
 

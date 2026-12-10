@@ -1,5 +1,5 @@
 (: The parts of the host protocol's implementation the specification can describe, written from
-   spec/host-protocol-v2.xml: the frame kinds, their validators' rules, the built-in methods, the
+   spec/host-protocol.xml: the frame kinds, their validators' rules, the built-in methods, the
    status values and the state transitions. $target names the output:
      engine  src/host-protocol.inc, included by src/wire.c
      states  protocol/host-protocol-states.inc, the transition table the C engine adapter checks
@@ -37,7 +37,7 @@ declare function local:js-string($value as xs:string?) as xs:string {
 
 declare function local:engine() as xs:string {
   string-join((
-    "/* Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run",
+    "/* Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run",
     "   protocol-generate); do not edit. The frame kinds, each frame's validation rules, the built-in",
     "   methods and the status values of the host protocol's version " || $spec/@version || ". */",
     "",
@@ -86,7 +86,7 @@ declare function local:engine() as xs:string {
 
 declare function local:states() as xs:string {
   string-join((
-    "/* Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run",
+    "/* Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run",
     "   protocol-generate); do not edit. The host protocol's state transitions: from a status, a call",
     "   that returns a status leaves the invocation in another; a reply's case says which reply it was. */",
     "",
@@ -110,7 +110,7 @@ declare function local:states() as xs:string {
 
 declare function local:js() as xs:string {
   string-join((
-    "// Generated from spec/host-protocol-v2.xml by spec/host-protocol-generate.xq (mise run",
+    "// Generated from spec/host-protocol.xml by spec/host-protocol-generate.xq (mise run",
     "// protocol-generate); do not edit. The host protocol's frames, built-in methods, statuses and",
     "// state transitions, for the harness and the host adapter.",
     "",

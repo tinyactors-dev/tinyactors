@@ -1,5 +1,5 @@
-// Strict definite-length minimal CBOR codec for tinyscript's host protocol (version 2).
-// Zero dependencies; implements every framing and value rule in spec/host-protocol-v2.xml.
+// Strict definite-length minimal CBOR codec for tinyscript's host protocol (version 1).
+// Zero dependencies; implements every framing and value rule in spec/host-protocol.xml.
 
 import { frames } from "./generated.mjs";
 
@@ -303,11 +303,11 @@ export function decodeCBOR(bytes, options = {}) {
   return value;
 }
 
-// A version 2 frame, checked against the frame rules generated from spec/host-protocol-v2.xml
+// A host protocol frame, checked against the frame rules generated from spec/host-protocol.xml
 // (generated.mjs): its kind, its arity and each field's item and least value. direction is
 // "engine-to-host" or "host-to-engine". Gives { kind, requestID (0 for a notification), method,
 // args, value }.
-export function decodeV2Frame(bytes, direction) {
+export function decodeFrame(bytes, direction) {
   const frame = decodeCBOR(bytes, { allowBytes: true });
   if (!Array.isArray(frame) || frame.length === 0) throw new CBORError("a frame is a non-empty array");
   const rule = frames.find((candidate) => candidate.kind === frame[0]);
@@ -337,6 +337,6 @@ export function decodeV2Frame(bytes, direction) {
   return out;
 }
 
-export function decodeV2EngineFrame(bytes) {
-  return decodeV2Frame(bytes, "engine-to-host");
+export function decodeEngineFrame(bytes) {
+  return decodeFrame(bytes, "engine-to-host");
 }

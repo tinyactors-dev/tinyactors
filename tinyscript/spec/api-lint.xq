@@ -1,5 +1,5 @@
 (: The API contract (spec/api.xml, the context item) against the headers as clang reads them
-   (tools/api-describe.rb, one JSON file per header, in api.xml's order) and against host protocol v2's
+   (tools/api-describe.rb, one JSON file per header, in api.xml's order) and against the host protocol's
    state table: the same functions with the same return and parameter types, the same types with the
    same fields and constants, the same constant values, and every call the table follows an operation.
    Prints every difference and fails when there is one. :)

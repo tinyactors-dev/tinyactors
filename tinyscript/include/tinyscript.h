@@ -14,7 +14,7 @@ typedef enum {
 } ta_tinyscript_header_version;
 typedef struct { uint32_t major, minor, patch; } ta_tinyscript_version_number;
 ta_tinyscript_version_number ta_tinyscript_version(void);
-/* The host protocol the engine speaks, the version of spec/host-protocol-v2.xml: 2. */
+/* The host protocol the engine speaks, the version of spec/host-protocol.xml: 1. */
 uint32_t ta_tinyscript_host_protocol_version(void);
 
 typedef struct { const uint8_t *data; size_t length; } ta_tinyscript_bytes;
@@ -171,7 +171,7 @@ typedef struct {
  * stays until the host frees the block after its last reference is released. length is the current
  * byte length: once the block is shared the engine reads it, and grow() raises it, only with
  * sequentially consistent atomic operations, and so must the host. id is the host's name for the
- * block in frames (host protocol v2's shared type). growable: made with maxByteLength. */
+ * block in frames (the host protocol's shared type). growable: made with maxByteLength. */
 typedef struct {
     uint8_t *data;
     size_t max_length;
@@ -198,7 +198,7 @@ typedef struct {
     void (*release)(void *context, ta_tinyscript_shared_block *block);
 } ta_tinyscript_shared_memory;
 
-/* The ECMA-262 host hooks an engine reports through host protocol version 2, bits of the engine
+/* The ECMA-262 host hooks an engine reports through the host protocol, bits of the engine
  * request's host_hooks. PROMISE_REJECTION (HostPromiseRejectionTracker): at the end of each
  * microtask turn one notification [4, "promise.rejection", [[[id, "reject", reason] or
  * [id, "handle"], ...]]] lists the rejections the turn left unhandled and those a later turn
@@ -327,7 +327,7 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result);
 /* A compile that asks the host for the files its imports read (d-compile-rounds), through host
- * protocol version 2: it discovers them round by round, each round's requests
+ * protocol: it discovers them round by round, each round's requests
  * [1, id, "source.read", [name]] answered by [2, id, bytes] or [3, id, {"name": "NotFoundError"}],
  * then compiles the request as ta_tinyscript_compile does over the request's files and the answers.
  * The request and the workspace, discovery's own (the answers' table, each
@@ -395,7 +395,7 @@ typedef struct {
  * exclusive to it; with no data, its heap comes from the engine's allocator instead: opened small,
  * grown and shrunk as its live size changes, never more than capacity bytes in all when capacity is
  * nonzero (a collection's move included; LIMIT beyond). Slots initially hold undefined. Every
- * session speaks the host protocol of spec/host-protocol-v2.xml, its built-in effects included. */
+ * session speaks the host protocol of spec/host-protocol.xml, its built-in effects included. */
 typedef struct {
     const ta_tinyscript_program *program; /* Borrowed; outlives the session. */
     ta_tinyscript_engine *engine;         /* Borrowed; outlives the session. */
@@ -643,7 +643,7 @@ ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_session *session, 
  * INVALID refuses a message that does not fit; the session may then hold some of its bindings. */
 ta_tinyscript_status ta_tinyscript_write_globals(ta_tinyscript_session *session, ta_tinyscript_bytes message);
 
-/* CBOR (RFC 8949) as the host protocol writes and reads it (spec/host-protocol-v2.xml): definite
+/* CBOR (RFC 8949) as the host protocol writes and reads it (spec/host-protocol.xml): definite
  * lengths, minimal heads, UTF-8 text, one item with nothing after it. A C host needs no other CBOR
  * library to answer requests, build call arguments or read results. Freestanding, no allocation: a
  * reader is a cursor over the caller's message, whose items' text and bytes are views into it, and a
@@ -733,7 +733,7 @@ void ta_tinyscript_cbor_write_tag(ta_tinyscript_cbor_writer *writer, uint64_t ta
  * TA_TINYSCRIPT_CBOR_DEPTH nested containers and tags (an empty one counts), as the reader's limit. */
 ta_tinyscript_status ta_tinyscript_cbor_writer_end(const ta_tinyscript_cbor_writer *writer);
 
-/* Host protocol version 2's frames: [0, id, method, arguments] a request, [1, id, method, arguments]
+/* The host protocol's frames: [0, id, method, arguments] a request, [1, id, method, arguments]
  * an async request, [2, id, value] a reply, [3, id, error] a thrown reply, [4, method, arguments] a
  * notification. */
 typedef enum {
