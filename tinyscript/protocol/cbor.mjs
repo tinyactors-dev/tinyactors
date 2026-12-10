@@ -1,5 +1,5 @@
-// Strict definite-length minimal CBOR codec for tinyscript's host protocol v1.
-// Zero dependencies; implements every framing and value rule in spec/host-protocol.xml.
+// Strict definite-length minimal CBOR codec for tinyscript's host protocol (version 2).
+// Zero dependencies; implements every framing and value rule in spec/host-protocol-v2.xml.
 
 import { frames } from "./generated.mjs";
 

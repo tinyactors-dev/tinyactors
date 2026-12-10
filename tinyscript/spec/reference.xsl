@@ -51,14 +51,15 @@
 
 </xsl:text>
     <xsl:for-each select="doc('api.xml')/*:api/*:operations/*:operation"><xsl:value-of select="'- `' || @name || '`. '"/><xsl:apply-templates select="*:summary/node()" mode="md"/><xsl:value-of select="'&#xA;'"/></xsl:for-each>
-    <xsl:value-of select="'&#xA;## Host protocol&#xA;&#xA;CBOR version ' || host-protocol/@version || '.&#xA;&#xA;'"/>
-    <xsl:for-each select="host-protocol/frame"><xsl:value-of select="'- ' || @kind || ' `' || . || '`&#xA;'"/></xsl:for-each>
+    <xsl:variable name="protocol" select="doc(resolve-uri('../' || host-protocol/@specification, static-base-uri()))/*:host-protocol"/>
+    <xsl:value-of select="'&#xA;## Host protocol&#xA;&#xA;CBOR, version ' || $protocol/@version || ', specified in `' || host-protocol/@specification || '`. ' || normalize-space($protocol/*:overview/*:summary) || '&#xA;&#xA;'"/>
+    <xsl:for-each select="$protocol/*:frames/*:frame"><xsl:value-of select="'- ' || *:name || ': `' || *:syntax || '`&#xA;'"/></xsl:for-each>
     <xsl:text>
 </xsl:text>
     <xsl:for-each select="host-protocol/rule"><xsl:value-of select="'- ' || . || '&#xA;'"/></xsl:for-each>
     <xsl:text>
 </xsl:text>
-    <xsl:for-each select="host-protocol/method"><xsl:value-of select="'- `' || @name || '` takes `' || @arguments || '` and returns `' || @result || '`. ' || . || '&#xA;'"/></xsl:for-each>
+    <xsl:for-each select="$protocol/*:methods/*:method"><xsl:value-of select="'- `' || @name || '` takes `' || normalize-space(*:arguments) || '` and returns ' || normalize-space(*:result) || '. '"/><xsl:apply-templates select="*:description/node()" mode="md"/><xsl:value-of select="'&#xA;'"/></xsl:for-each>
     <xsl:text>
 ## Export ABI source tags
 

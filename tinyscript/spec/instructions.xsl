@@ -342,7 +342,6 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:value-of select="'enum { TA_HOST_PROTOCOL_VERSION = ' || host-protocol/@version || ' };&#xA;'"/>
     <xsl:text>enum ta_intrinsic {
 </xsl:text>
     <xsl:for-each select="wasm-intrinsics/intrinsic">
@@ -385,11 +384,11 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
       <xsl:value-of select="'    [' || wasm:opcode(@name, $instruction-names) || '] = true,&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
-/* The token compiler finds an operator by its text, the lowering from the tree by its grammar symbol. */
-static const struct { const char *text; uint8_t opcode, precedence; uint16_t symbol; } ta_binary_operators[] = {
+/* The lowering from the tree finds a binary operator by its grammar symbol (instanceof has a lowering of its own). */
+static const struct { const char *text; uint8_t opcode; uint16_t symbol; } ta_binary_operators[] = {
 </xsl:text>
-    <xsl:for-each select="operators/binary">
-      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || '&quot;, ' || wasm:opcode(@opcode, $instruction-names) || ', ' || @precedence || ', ' || wasm:symbol(@text) || ' },&#xA;'"/>
+    <xsl:for-each select="operators/binary[@text != 'instanceof']">
+      <xsl:value-of select="'    { &quot;' || replace(@text, '\?', '\\?') || '&quot;, ' || wasm:opcode(@opcode, $instruction-names) || ', ' || wasm:symbol(@text) || ' },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 static const struct { const char *text; uint8_t opcode; uint16_t symbol; } ta_assignment_operators[] = {

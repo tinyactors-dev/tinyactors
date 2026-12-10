@@ -599,7 +599,7 @@ the plan, so update both in one commit):
 | p2-control | todo | Iteration and exceptions complete |
 | p2-library | done (638506cb) | Map, Set, Date, Math and Number complete |
 | p2-regexp | done (7a729a08) | Regular expressions complete |
-| p2-host-protocol | doing | Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads |
+| p2-host-protocol | done (f1a31a362189f298153b8bd9cdc29f90906ea5a8) | Redesigned host protocol: notifications, async pipelining and binary payloads |
 | p2-web-platform | done (33fea0693f03) | The pure web-platform APIs as built-ins |
 | p2-dynamic-code | todo | eval, new Function, import() and tinyscript:compiler |
 | p2-linked-parity | done (39330ed4) | Code compiled at run time is indistinguishable from code compiled ahead of time |
@@ -626,7 +626,7 @@ the plan, so update both in one commit):
 | p5-bc-promises-web | done (d7f568e55c5697ef701f83c24b8bb3854483c75b) | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
 | p5-bc-cleanup | done (db562da29010408b9c446ed2e6554a9971767023) | Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification |
 | p6-strict-harness | done (4195193f916a7c3a4cb8b69672e7b17bc2fa05c9) | Enforce negative_type and include staging/ in test262 harness |
-| p6-strict-runtime | doing | Close all runtime, Proxy, class-private, realm, Intl, and Proxy-ToPrimitive strict failures |
+| p6-strict-runtime | done (58763c61894e0ac81ba7ff2a3429361bb9d50ec0) | Close all runtime, Proxy, class-private, realm, Intl, and Proxy-ToPrimitive strict failures |
 | p6-strict-parser-modules | doing | Close all parser, RegExp literal, comment, dynamic-import, and module strict failures |
 | p7-compiler-profile | done (039832485cd0171c6410e1d96260bb8b02c663fd) | Profile real libraries under Callgrind and lock compiler optimization targets |
 | p7-temp-locals-and-opt | todo | Temp-local reuse, liveness regalloc, SCCP/GVN/LICM, inlining, and fixpoint summaries |

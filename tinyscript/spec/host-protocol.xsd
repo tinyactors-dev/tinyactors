@@ -33,6 +33,7 @@
         <xs:element ref="globals-exchange"/>
         <xs:element ref="buffers"/>
         <xs:element ref="states"/>
+        <xs:element ref="examples" minOccurs="0"/>
         <xs:element ref="vectors"/>
       </xs:sequence>
       <xs:attribute name="version" type="xs:positiveInteger" use="required"/>
@@ -49,6 +50,14 @@
       <xs:assert test="(: every engine vector has a unique id :) count(vectors/engine/vector/@id) = count(distinct-values(vectors/engine/vector/@id))"/>
       <xs:assert test="(: every host vector has a unique id :) count(vectors/host/vector/@id) = count(distinct-values(vectors/host/vector/@id))"/>
       <xs:assert test="(: every buffer check has a unique id :) count(vectors/buffer-checks/check/@id) = count(distinct-values(vectors/buffer-checks/check/@id))"/>
+      <xs:assert test="(: the current protocol shows its interactions :) @status != 'current' or exists(examples)"/>
+      <xs:assert test="(: every interaction has a unique id :) count(examples/interaction/@id) = count(distinct-values(examples/interaction/@id))"/>
+      <xs:assert test="(: an example's frame is a declared frame, travelling its direction :) every $s in examples/interaction/step[@frame] satisfies (some $f in frames/frame[@id = $s/@frame] satisfies ($f/@direction = 'engine-to-host') = ($s/@from = 'engine'))"/>
+      <xs:assert test="(: an example frame's bytes open with its arity and kind :) every $s in examples/interaction/step[@frame] satisfies (some $f in frames/frame[@id = $s/@frame] satisfies starts-with($s/@hex, '8' || $f/@arity || '0' || $f/@tag))"/>
+      <xs:assert test="(: an example frame names its requestID unless it is a notification :) every $s in examples/interaction/step[@frame] satisfies exists($s/@request) = ($s/@frame != 'notification')"/>
+      <xs:assert test="(: a built-in method travels in its own frame :) every $s in examples/interaction/step[@method] satisfies (every $m in methods/method[@wire = $s/@method] satisfies $m/@frame = $s/@frame)"/>
+      <xs:assert test="(: an example's calls and statuses are the state machine's :) every $s in examples/interaction/step satisfies (empty($s/@call) or $s/@call = states/transitions/transition/@call) and (empty($s/@status) or $s/@status = states/status/@name)"/>
+      <xs:assert test="(: an example drawn from a conformance vector shows only bytes that vector exchanges :) every $i in examples/interaction[@vector] satisfies (some $v in vectors/engine/vector[@id = $i/@vector] satisfies (every $h in $i/step/@hex satisfies $h = $v//@hex))"/>
     </xs:complexType>
   </xs:element>
 
@@ -338,6 +347,72 @@
       <xs:assert test="count(status/@name) = count(distinct-values(status/@name))"/>
     </xs:complexType>
   </xs:element>
+
+  <!-- Worked interactions, for sequence diagrams. Each step is one arrow between three
+       lifelines: the guest (the script a session runs), the engine (Tinyscript, behind the C
+       API) and the host (the embedder). A host-to-engine step is a C call (call); when the call
+       hands the engine a frame (ta_tinyscript_reply) it carries that frame. An engine-to-host
+       step is what the call before it returned (status), with the frame step.message holds, if
+       any. A guest step is the guest code that causes the next frame (guest to engine) or what
+       that code sees (engine to guest). An interaction drawn from a conformance vector (vector)
+       shows only frames that vector exchanges, byte for byte, so the harness runs every frame a
+       diagram shows; one drawn from an embedding test names it (test). -->
+  <xs:element name="examples">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="prose"/>
+        <xs:element name="interaction" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="title" type="text"/>
+              <xs:element name="summary" type="prose"/>
+              <xs:element name="script" type="plain" minOccurs="0"/>
+              <xs:element name="step" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="from" type="participant" use="required"/>
+                  <xs:attribute name="to" type="participant" use="required"/>
+                  <xs:attribute name="call" type="xs:NCName"/>
+                  <xs:attribute name="status" type="xs:NCName"/>
+                  <xs:attribute name="frame" type="xs:NCName"/>
+                  <xs:attribute name="request" type="xs:positiveInteger"/>
+                  <xs:attribute name="method" type="text"/>
+                  <xs:attribute name="payload" type="text"/>
+                  <xs:attribute name="hex" type="hex-nonempty"/>
+                  <xs:attribute name="note" type="text"/>
+                  <xs:assert test="@from != @to"/>
+                  <xs:assert test="(: a host-to-engine step is a call :) exists(@call) = (@from = 'host' and @to = 'engine')"/>
+                  <xs:assert test="(: an engine-to-host step is a returned status :) exists(@status) = (@from = 'engine' and @to = 'host')"/>
+                  <xs:assert test="(: a frame shows its payload and bytes, and only a frame has them :) exists(@frame) = exists(@payload) and exists(@frame) = exists(@hex) and (empty(@request | @method) or exists(@frame))"/>
+                  <xs:assert test="(: a guest step says what happens :) not(@from = 'guest' or @to = 'guest') or exists(@note)"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NCName" use="required"/>
+            <xs:attribute name="pattern" use="required">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="sync-request"/>
+                  <xs:enumeration value="async-pipelining"/>
+                  <xs:enumeration value="notification"/>
+                  <xs:enumeration value="thrown-reply"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="vector" type="xs:NCName"/>
+            <xs:attribute name="test" type="text"/>
+            <xs:assert test="(: drawn from exactly one executed check :) count((@vector, @test)) = 1"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:simpleType name="participant">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="guest"/>
+      <xs:enumeration value="engine"/>
+      <xs:enumeration value="host"/>
+    </xs:restriction>
+  </xs:simpleType>
 
   <xs:element name="vectors">
     <xs:complexType>

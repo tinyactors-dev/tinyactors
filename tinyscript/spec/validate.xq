@@ -293,7 +293,9 @@ let $instructions := $root/instructions/instruction
 let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
 let $builtin-methods := ($intrinsics[@member], $root/native-methods/method)
-let $methods := $root/host-protocol/method/@name
+(: The host protocol's own specification (spec/host-protocol-v2.xml) holds its methods. :)
+let $protocol := doc(string($root/host-protocol/@specification))/*:host-protocol
+let $methods := $protocol/*:methods/*:method/@wire
 let $catalog := doc(string($root/member-coverage/@catalog))/inventory
 let $paths := $catalog/area[@name = 'builtins']/item/@path
 let $claims := $root/member-coverage/member
@@ -446,7 +448,9 @@ return
   else if (exists($intrinsics[not(@extension)][preceding-sibling::intrinsic[@extension]]) or
            exists($signatures[not(@extension)][preceding-sibling::signature[@extension]]))
     then error((), 'Extension imports must follow the base imports')
-  else if (count($methods) != count(distinct-values($methods)) or exists($methods[not(matches(., '^[a-z]+[.][a-z]+$'))]))
+  else if (empty($protocol) or $root/host-protocol/@version != $protocol/@version)
+    then error((), 'host-protocol names no specification, or one of another version')
+  else if (count($methods) != count(distinct-values($methods)) or exists($methods[not(matches(., '^[a-z]+[.][A-Za-z]+$'))]))
     then error((), 'Invalid host method name')
   else if (exists($intrinsics[@method and not(@method = $methods)]))
     then error((), 'Intrinsic maps to an unknown host method')

@@ -7,6 +7,11 @@ specification in [`../spec/host-protocol-v2.xml`](../spec/host-protocol-v2.xml)
 [`../spec/host-protocol.xml`](../spec/host-protocol.xml), is kept as a record
 (`status="removed"`); the engine no longer speaks it.
 
+The specification's `<examples>` walk through five interactions call by call: a
+sync request, pipelined async requests answered out of order, `console.write`
+notifications, a `promise.rejection` report and a thrown reply. Every frame they
+show is a frame of a conformance vector or an embedding test, byte for byte.
+
 Anyone implementing **either side** — a host driving `libtinyscript` (or its
 WebAssembly / Node-API / Swift / Kotlin builds), or an independent engine
 speaking the same host protocol — can validate their implementation against the
