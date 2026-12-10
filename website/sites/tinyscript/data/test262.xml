@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 9b29c357edbd82116af5bc918272264ed835ddf1</about>
+  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 03efc1a0af06dd3b2b2f914559109ab7d45b0b3a</about>
   <row id="in-scope" label="Own active subset (no document.all or sloppy eval)" done="49697" of="49697"/>
   <row id="in-scope-language" label="Language syntax and semantics" done="22235" of="22235"/>
   <row id="in-scope-built-ins" label="Built-in objects" done="23681" of="23681"/>

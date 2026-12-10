@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="9b29c357edbd82116af5bc918272264ed835ddf1" shard-count="437" index-sha256="85acc8144c8649e0">
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="03efc1a0af06dd3b2b2f914559109ab7d45b0b3a" shard-count="437" index-sha256="f18e6cb352468ddf">
   <summary total="52338" pass="49697" fail="0" skip="2641" planned="0" stage3="0" out-of-scope="2641"/>
   <engines>
-    <engine id="tinyscript" name="tinyscript" version="9b29c357" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to register bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="tinyscript" name="tinyscript" version="03efc1a0" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to register bytecode at run time inside a dedicated Web Worker.</engine>
     <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
     <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
     <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>

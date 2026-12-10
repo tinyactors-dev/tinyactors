@@ -1,13 +1,13 @@
-checkout.wasm: 8488 bytes, 23 regions
+checkout.wasm: 8313 bytes, 23 regions
   header                           8 bytes, 2 fields
   tinyscript.abi                  25 bytes, 11 fields
   tinyscript.dispatch             27 bytes, 8 fields
-  tinyscript.coercion             42 bytes, 23 fields
+  tinyscript.coercion             40 bytes, 21 fields
   tinyscript.functions            39 bytes, 19 fields
   tinyscript.intrinsics           26 bytes, 5 fields
-  type                           395 bytes, 394 fields
-  import                        1277 bytes, 187 fields
-  function                        26 bytes, 26 fields
+  type                           390 bytes, 389 fields
+  import                        1250 bytes, 183 fields
+  function                        25 bytes, 25 fields
   table                            6 bytes, 6 fields
   memory                           5 bytes, 5 fields
   tag                              5 bytes, 5 fields
@@ -15,18 +15,18 @@ checkout.wasm: 8488 bytes, 23 regions
   export                          50 bytes, 15 fields
   start                            3 bytes, 3 fields
   element                         27 bytes, 19 fields
-  code                           220 bytes, 26 fields
+  code                           214 bytes, 25 fields
   data                           528 bytes, 7 fields
   tinyscript.positions            55 bytes, 27 fields
-  tinyscript.bc                 4664 bytes, 279 fields
+  tinyscript.bc                 4532 bytes, 267 fields
   tinyscript.bc-positions        184 bytes, 152 fields
   tinyscript.sources             758 bytes, 15 fields
-  name                            88 bytes, 52 fields
+  name                            86 bytes, 50 fields
   tinyscript.abi: total | (f64) → i64 | (number) → any value
   tinyscript.abi: main | () → i64 | () → any value
   tinyscript.functions: 6 | lines | generator | 1 | "lines"
-  tinyscript.functions: 10 | function 51 | class | 3 | "Line"
-  tinyscript.functions: 11 | function 52 | function or method | 0 | "total"
+  tinyscript.functions: 10 | function 50 | class | 3 | "Line"
+  tinyscript.functions: 11 | function 51 | function or method | 0 | "total"
 bigint.wasm: 6831 bytes, 20 regions
   header                           8 bytes, 2 fields
   tinyscript.abi                  19 bytes, 5 fields

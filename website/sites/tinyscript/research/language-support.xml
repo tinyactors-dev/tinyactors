@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run language-support from test262 tree.json, TypeScript CLI cases and Web Platform spec notes: do not edit. -->
-<language-support xmlns="https://tinyscript.tinyactors.dev/ns/language-support" tinyscript-commit="9b29c357edbd82116af5bc918272264ed835ddf1" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66">
+<language-support xmlns="https://tinyscript.tinyactors.dev/ns/language-support" tinyscript-commit="03efc1a0af06dd3b2b2f914559109ab7d45b0b3a" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66">
   <summary pass="49697" fail="0" skip="2641" intl-pass="3406" ts-cases="78"/>
   <area id="language" short="Language" title="Language &amp; syntax" pass="22493" fail="0" dir="language">
     <lead>Every strict-mode ECMAScript language area passes test262 with zero failures. Select any row to browse and run its live tests in the explorer.</lead>
