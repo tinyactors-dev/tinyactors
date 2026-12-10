@@ -3,7 +3,7 @@
 // case whose output differs, with its program and both outputs. Every case is a function of the
 // seed and its index, so a divergence is reproduced by --seed S --repro ID.
 //
-//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|grammar-js|grammar-ts|async|classes|protocols|ts|all] [--seed N]
+//   node tools/differential/run.mjs [--suite proxy|mutations|builtins|grammar|grammar-js|grammar-ts|async|classes|protocols|ts|totality|all] [--seed N]
 //        [--count N] [--full] [--build DIR] [--wasm-host] [--jobs N] [--filter REGEX]
 //        [--repro ID] [--batch N] [--json FILE] [--show N]
 
@@ -23,12 +23,13 @@ import * as asyncControl from './async-control.mjs';
 import * as classes from './classes-mop.mjs';
 import * as protocols from './protocols-mutation.mjs';
 import * as tsParity from './ts-parity.mjs';
+import * as loweringTotality from './lowering-totality.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SUITES = { proxy, mutations, builtins, grammar, async: asyncControl, classes, protocols, ts: tsParity };
+const SUITES = { proxy, mutations, builtins, grammar, async: asyncControl, classes, protocols, ts: tsParity, totality: loweringTotality };
 // Each suite's share of --count: the smoke pass (~400 cases) and --full (~6,000, every case of
-// async, protocols and ts but a share of the larger products).
-const SHARE = { proxy: 0.15, mutations: 0.1, builtins: 0.12, grammar: 0.13, async: 0.15, classes: 0.2, protocols: 0.1, ts: 0.05 };
+// async, protocols, ts, and totality but a share of the larger products).
+const SHARE = { proxy: 0.14, mutations: 0.09, builtins: 0.11, grammar: 0.12, async: 0.14, classes: 0.18, protocols: 0.09, ts: 0.05, totality: 0.08 };
 
 const { values: options } = parseArgs({
     options: {
