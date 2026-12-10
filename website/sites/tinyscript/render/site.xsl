@@ -1461,8 +1461,7 @@ node protocol/harness.mjs --side=engine \
             <xsl:call-template name="emit-exhibit-facts-json"/>
             <header class="zine-guarantees__head">
               <div class="zine-guarantees__head-copy">
-                <h2 id="guarantees-heading">Four guarantees, live</h2>
-                <p class="zine-guarantees__sub">Switch the baseline to compare every exhibit against another runtime.</p>
+                <h2 id="guarantees-heading">See how tinyscript compares</h2>
               </div>
               <div class="zine-comp-picker" role="group" aria-label="Compare tinyscript against">
                 <span class="zine-comp-picker__label">Compare vs</span>

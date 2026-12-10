@@ -4526,12 +4526,6 @@ main:has(ta-playground) #native .claim {
   line-height: 1.08;
   color: #120d09;
 }
-.zine-guarantees__sub {
-  margin: 0;
-  font-size: 0.98rem;
-  line-height: 1.45;
-  color: #4b4238;
-}
 
 /* Global competitor baseline picker synced across all 4 exhibits */
 .zine-comp-picker {
@@ -5380,7 +5374,6 @@ main:has(ta-playground) #native .claim {
 [data-theme="dark"] .zine-rail__progress-fill {
   background: #f0db4f;
 }
-[data-theme="dark"] .zine-guarantees__sub,
 [data-theme="dark"] .zine-rail__link {
   color: #cbbba2;
 }
