@@ -922,6 +922,8 @@ static JSValue h_fail_send(JSContext *context, JSValueConst this_value, int argc
     return JS_TRUE;
 }
 
+static void hib_remove(bench_system *system, uint64_t session);
+
 static JSValue h_terminate(JSContext *context, JSValueConst this_value, int argc,
                            JSValueConst *argv) {
     (void)this_value;
@@ -929,7 +931,9 @@ static JSValue h_terminate(JSContext *context, JSValueConst this_value, int argc
     uint64_t h;
     if (argc < 1 || !split_id(context, argv[0], &system, &h)) return JS_FALSE;
     system->busy = 1;
-    return JS_NewBool(context, ta_host_terminate(system->host, h) == TA_OK);
+    if (ta_host_terminate(system->host, h) != TA_OK) return JS_FALSE;
+    hib_remove(system, h);
+    return JS_TRUE;
 }
 
 /* address(id) -> "tinyactors://<system>/#_scxml_<session>" (SCXML target, every version) */
@@ -1868,6 +1872,8 @@ static void system_operation(int si, bench_operation *operation) {
         release(system, operation->payload);
         if (!serial || ta_host_terminate(system->host, serial) != TA_OK)
             communication_error_to(system, operation->actor, operation->sendid);
+        else
+            hib_remove(system, serial);
         system->busy = 1;
         return;
     }
@@ -1959,48 +1965,124 @@ static void run_operation(int si, bench_operation *operation) {
 static unsigned char *hibernation_buffer;
 static size_t hibernation_buffer_capacity;
 
-static int hib_open(bench_system *system) {
-    if (system->hibernation_fd > 0) return 1;
+static int hib_open_fd(bench_system *system) {
     char path[256];
     const char *dir = getenv("TMPDIR");
     snprintf(path, sizeof path, "%s/torture-hib-%d-%s-XXXXXX", dir && *dir ? dir : "/tmp",
              (int)getpid(), system->name);
     int fd = mkstemp(path);
-    if (fd < 0) return 0;
+    if (fd < 0) return -1;
     unlink(path); /* lives until closed */
+    return fd;
+}
+
+static int hib_open(bench_system *system) {
+    if (system->hibernation_fd > 0) return 1;
+    int fd = hib_open_fd(system);
+    if (fd < 0) return 0;
     system->hibernation_fd = fd;
     return 1;
 }
 
-/* the blob index: session -> place in the file */
+static uint32_t hib_slot(uint64_t session, uint32_t mask) {
+    return (uint32_t)((session * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+}
+
+/* the blob index: session -> place in the file (backward-shift deletion, no tombstones) */
 static bench_hibernate *hib_find(bench_system *system, uint64_t session, int add) {
     if (add && (system->hibernation_count + 1) * 2 > system->hibernation_capacity) {
         bench_hibernate *old = system->hibernations;
-        uint32_t oc = system->hibernation_capacity;
-        system->hibernation_capacity = oc ? oc * 2 : 4096;
+        uint32_t old_capacity = system->hibernation_capacity;
+        system->hibernation_capacity = old_capacity ? old_capacity * 2 : 4096;
         system->hibernations =
             (bench_hibernate *)calloc(system->hibernation_capacity, sizeof(bench_hibernate));
         system->hibernation_count = 0;
-        for (uint32_t i = 0; i < oc; i++)
-            if (old[i].session && old[i].session != UINT64_MAX)
-                *hib_find(system, old[i].session, 1) = old[i];
+        for (uint32_t i = 0; i < old_capacity; i++)
+            if (old[i].session) *hib_find(system, old[i].session, 1) = old[i];
         free(old);
     }
     if (!system->hibernation_capacity) return NULL;
-    uint32_t i =
-        (uint32_t)((session * 0x9E3779B97F4A7C15ull) >> 32) & (system->hibernation_capacity - 1);
-    bench_hibernate *tomb = NULL;
+    uint32_t mask = system->hibernation_capacity - 1;
+    uint32_t i = hib_slot(session, mask);
     for (uint32_t n = 0; n < system->hibernation_capacity && system->hibernations[i].session;
-         n++, i = (i + 1) & (system->hibernation_capacity - 1)) {
+         n++, i = (i + 1) & mask) {
         if (system->hibernations[i].session == session) return &system->hibernations[i];
-        if (system->hibernations[i].session == UINT64_MAX && !tomb) tomb = &system->hibernations[i];
     }
     if (!add) return NULL;
-    bench_hibernate *hibernation = tomb ? tomb : &system->hibernations[i];
+    bench_hibernate *hibernation = &system->hibernations[i];
     memset(hibernation, 0, sizeof *hibernation);
     hibernation->session = session;
     system->hibernation_count++;
     return hibernation;
+}
+
+static void hib_remove(bench_system *system, uint64_t session) {
+    if (!system->hibernation_capacity || !session) return;
+    uint32_t mask = system->hibernation_capacity - 1;
+    uint32_t hole = hib_slot(session, mask);
+    for (uint32_t n = 0; n < system->hibernation_capacity && system->hibernations[hole].session;
+         n++, hole = (hole + 1) & mask) {
+        if (system->hibernations[hole].session != session) continue;
+        system->hibernations_live -= system->hibernations[hole].length;
+        system->hibernation_count--;
+        uint32_t scan = (hole + 1) & mask;
+        while (system->hibernations[scan].session) {
+            uint32_t natural = hib_slot(system->hibernations[scan].session, mask);
+            if (((scan - natural) & mask) >= ((scan - hole) & mask)) {
+                system->hibernations[hole] = system->hibernations[scan];
+                hole = scan;
+            }
+            scan = (scan + 1) & mask;
+        }
+        memset(&system->hibernations[hole], 0, sizeof system->hibernations[hole]);
+        if (!system->hibernation_count && system->hibernation_fd > 0 && system->hibernation_end) {
+            if (ftruncate(system->hibernation_fd, 0) == 0) system->hibernation_end = 0;
+        }
+        return;
+    }
+}
+
+static void hib_compact(bench_system *system) {
+    enum { COMPACT_THRESHOLD = 4 * 1024 * 1024 };
+    if (system->hibernation_fd <= 0) return;
+    if (!system->hibernation_count) {
+        if (system->hibernation_end && ftruncate(system->hibernation_fd, 0) == 0)
+            system->hibernation_end = 0;
+        return;
+    }
+    if (system->hibernation_end <= COMPACT_THRESHOLD ||
+        system->hibernations_live * 4 >= system->hibernation_end)
+        return;
+    int next_fd = hib_open_fd(system);
+    if (next_fd < 0) return;
+    uint64_t next_end = 0;
+    for (uint32_t i = 0; i < system->hibernation_capacity; i++) {
+        bench_hibernate *entry = &system->hibernations[i];
+        if (!entry->session) continue;
+        if (entry->length > hibernation_buffer_capacity) {
+            hibernation_buffer_capacity = entry->length * 2u;
+            hibernation_buffer =
+                (unsigned char *)realloc(hibernation_buffer, hibernation_buffer_capacity);
+        }
+        if (pread(system->hibernation_fd, hibernation_buffer, entry->length, (off_t)entry->offset) !=
+                (ssize_t)entry->length ||
+            pwrite(next_fd, hibernation_buffer, entry->length, (off_t)next_end) !=
+                (ssize_t)entry->length) {
+            close(next_fd);
+            return;
+        }
+        next_end += entry->length;
+    }
+    uint64_t offset = 0;
+    for (uint32_t i = 0; i < system->hibernation_capacity; i++) {
+        bench_hibernate *entry = &system->hibernations[i];
+        if (!entry->session) continue;
+        entry->offset = offset;
+        offset += entry->length;
+    }
+    close(system->hibernation_fd);
+    system->hibernation_fd = next_fd;
+    system->hibernation_end = next_end;
 }
 
 /* Hibernate up to `max` cold actors found by scanning up to `scan` slots
@@ -2008,6 +2090,7 @@ static bench_hibernate *hib_find(bench_system *system, uint64_t session, int add
  * it returns fewer than asked for once the revolution is complete). */
 static uint32_t hib_sweep(bench_system *system, uint32_t max, uint32_t scan) {
     if (!hib_open(system)) return 0;
+    hib_compact(system);
     static uint64_t cold[4096];
     uint32_t done = 0;
     for (;;) {
@@ -2031,10 +2114,12 @@ static uint32_t hib_sweep(bench_system *system, uint32_t max, uint32_t scan) {
                                     : -1;
             system->hibernation_write_ns += ta_runtime_now_ns() - t;
             if (w != (ssize_t)length) { /* cannot persist: take it back at once */
+                if (hibernation) hib_remove(system, cold[k]);
                 ta_host_wake(system->host, cold[k], (ta_bytes){hibernation_buffer, length});
                 system->hibernations_failed++;
                 continue;
             }
+            system->hibernations_live -= hibernation->length;
             hibernation->offset = system->hibernation_end;
             hibernation->length = (uint32_t)length;
             system->hibernation_end += length;
@@ -2043,6 +2128,7 @@ static uint32_t hib_sweep(bench_system *system, uint32_t max, uint32_t scan) {
         }
         if (n < 4096 || done >= max) break;
     }
+    hib_compact(system);
     return done;
 }
 
@@ -2070,9 +2156,7 @@ static void hib_wake(bench_system *system, uint64_t session) {
         bench_log("error", system->name, m, strlen(m));
         return;
     }
-    system->hibernations_live -= hibernation->length;
-    hibernation->session = UINT64_MAX;
-    system->hibernation_count--;
+    hib_remove(system, session);
     system->busy = 1;
 }
 
@@ -2143,6 +2227,7 @@ static void drain_effects(int si) {
             break;
         case TA_EFFECT_DONE: {
             system->done++;
+            hib_remove(system, effect->session);
             bench_spawn spawn;
             if (spawn_take(system, effect->session, &spawn)) {
                 bench_operation *operation = operation_push(OPERATION_DONE_SPAWN, spawn.spawner);
