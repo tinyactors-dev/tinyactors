@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 #MISE description="Check the specification and the grammars' totality, build, and run the lint, the CLI cases and every test program"
 #MISE depends=["tools"]
-#MISE sources=["api/**/*", "apps/**/*", "bench/**/*", "builtins/**/*", "datamodel/**/*", "docs/cli.md", "examples/**/*", "grammar/**/*", "include/**/*", "protocol/**/*", "spec/**/*", "src/**/*", "tests/**/*", "tools/**/*", "README.md", "sgconfig.yml", "mise/**/*", "mise.toml", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../tinyparse/grammars/**/*", "../tinyactors-core/include/**/*", "../tinyactors-core/tools/lint/utils/**/*", "../mise/lib/**/*", "../mise.toml"]
+#MISE sources=["api/**/*", "apps/**/*", "bench/**/*", "builtins/**/*", "datamodel/**/*", "docs/cli.md", "examples/**/*", "grammar/**/*", "include/**/*", "protocol/**/*", "spec/**/*", "src/**/*", "tests/**/*", "tools/**/*", "PLAN.md", "README.md", "sgconfig.yml", "mise/**/*", "mise.toml", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../tinyparse/grammars/**/*", "../tinyactors-core/include/**/*", "../tinyactors-core/tools/lint/utils/**/*", "../mise/lib/**/*", "../mise.toml"]
 #MISE outputs={auto=true}
 #USAGE flag "--build <dir>" help="the build directory (default build)"
 # vim:ft=ruby

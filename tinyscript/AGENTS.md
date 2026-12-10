@@ -14,13 +14,13 @@ rules and how its plan is executed.
   repository does (d-merge-main; the `tinyscript` branch keeps its
   history up to 2026-12-05 and takes no more commits). Land on `main`
   with `mise run land`, small and often: the maintainer follows
-  progress in this README's Plan table.
+  progress in `PLAN.md`'s Plan table.
 - **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
   goals, decisions, gates, corpus, and packets. `mise run plan` prints
   where it stands, `mise run plan next` the packets that can start,
   `mise run plan show <packet>` one packet's brief. A packet is done when
   its checks pass; mark it `status="done" landed="<commit>"` in a commit
-  after the one that landed it, and update the README's table in the same
+  after the one that landed it, and update `PLAN.md`'s table in the same
   commit (`validate.xq` refuses a table that differs from the plan).
 - **The coordinator decides, and documents** (the maintainer,
   2026-12-04: "You make the decisions, just document them"). A packet
@@ -63,7 +63,7 @@ these are the rules an agent follows (d-private-workspaces).
   it, against its base; refuses editor and merge leftovers and build
   outputs, and files outside `tinyscript/` that are not named; applies
   the workspace's specification updates to origin's specification and
-  regenerates the README's Plan table; runs the build's `test-gates` (the
+  regenerates `PLAN.md`'s Plan table; runs the build's `test-gates` (the
   lint, the specification, the grammars' totality, the test programs),
   `spec.valid`, the counted suites (the CLI cases, the embedding tests, the
   W3C suite, the transcripts, ...) and, with `--san`, the test programs and
@@ -82,14 +82,14 @@ these are the rules an agent follows (d-private-workspaces).
 - **The specification changes only through `mise run spec:update
   <file.xq>`**, an XQuery Update applied with sxml to the workspace's
   `spec/tinyscript.xml`, validated against the schema and by
-  `validate.xq`, the README's table regenerated, and the file kept in
+  `validate.xq`, `PLAN.md`'s table regenerated, and the file kept in
   the workspace's `.spec-updates/`. Land applies those files, in order,
   to origin's specification, so two packets' updates never conflict as
   text; it refuses a specification edited any other way. In element
   content a literal brace is written doubled (`{{`); `mise run spec:update
   --help` shows an insert and a replace.
 - **The coordinator owns** `spec/tinyscript.xml`'s plan,
-  `spec/tinyscript.xsd`, `spec/validate.xq`, `README.md` and `mise/` (the
+  `spec/tinyscript.xsd`, `spec/validate.xq`, `PLAN.md`, `README.md` and `mise/` (the
   build is `mise/lib/tinyscript/build.rb`). An agent whose code needs a
   change of the specification to validate (a module's `needs`, an API or intrinsic entry, a feature's
   text, the README's commands) makes it with `spec:update` in the same

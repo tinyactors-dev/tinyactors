@@ -5,17 +5,17 @@ require 'tmpdir'
 
 module Tinyscript
   # The specification as text: XQuery Update files applied with sxml, the
-  # schema check, and README.md's Plan table generated from the plan.
+  # schema check, and PLAN.md's Plan table generated from the plan.
   module Spec
     # Paths in the repository.
     DOCUMENT = 'tinyscript/spec/tinyscript.xml'
     SCHEMA = 'tinyscript/spec/tinyscript.xsd'
-    README = 'tinyscript/README.md'
+    PLAN = 'tinyscript/PLAN.md'
 
     # The query that writes the table (from this checkout).
     TABLE_QUERY = File.expand_path('../../../spec/readme-table.xq', __dir__)
     TABLE_HEADER = '| Packet | Status | What |'
-    # What stands for the table while README.md is merged, so that two
+    # What stands for the table while PLAN.md is merged, so that two
     # landings that each change a packet's row never conflict.
     TABLE_PLACEHOLDER = "@@ the Plan table, generated from spec/tinyscript.xml @@\n"
 
@@ -57,7 +57,7 @@ module Tinyscript
       end
     end
 
-    # README.md's Plan table for the plan of `xml`, header included.
+    # PLAN.md's Plan table for the plan of `xml`, header included.
     def table(xml, sxml:)
       Dir.mktmpdir('tinyscript-spec') do |directory|
         file = File.join(directory, 'tinyscript.xml')
@@ -66,17 +66,17 @@ module Tinyscript
       end
     end
 
-    # `readme` with its table (the header line and the rows that follow it) replaced by `table`.
-    def with_table(readme, table)
-      lines = readme.lines
+    # `plan` with its table (the header line and the rows that follow it) replaced by `table`.
+    def with_table(plan, table)
+      lines = plan.lines
       start = lines.index { |line| line.chomp == TABLE_HEADER }
       rows = !start.nil?
-      start ||= lines.index(TABLE_PLACEHOLDER) || raise(Failed, "README.md has no Plan table (a line '#{TABLE_HEADER}')")
+      start ||= lines.index(TABLE_PLACEHOLDER) || raise(Failed, "PLAN.md has no Plan table (a line '#{TABLE_HEADER}')")
       finish = start + 1
       finish += 1 while rows && finish < lines.size && lines[finish].start_with?('|')
       (lines[0...start] + [table] + lines[finish..]).join
     end
 
-    def without_table(readme) = with_table(readme, TABLE_PLACEHOLDER)
+    def without_table(plan) = with_table(plan, TABLE_PLACEHOLDER)
   end
 end

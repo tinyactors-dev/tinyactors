@@ -2,7 +2,7 @@
 #MISE description="Apply an XQuery Update file to the workspace's spec/tinyscript.xml and keep it for mise run land"
 #USAGE long_about """
 #USAGE Applies FILE.xq, an XQuery Update query, to the workspace's spec/tinyscript.xml with sxml,
-#USAGE writes README.md's Plan table from the result, validates the document against
+#USAGE writes PLAN.md's Plan table from the result, validates the document against
 #USAGE spec/tinyscript.xsd and runs spec/validate.xq. When all pass, FILE.xq is kept, numbered,
 #USAGE in the workspace's .spec-updates/, which mise run land applies, in order, to the current
 #USAGE origin's specification (never a copy of the whole file); when one fails, nothing changes.
@@ -46,19 +46,19 @@ begin
   sxml = Tinyscript.sxml(workspace)
   workspace.check_specification
   document = workspace.directory.join(Spec::DOCUMENT)
-  readme = workspace.directory.join(Spec::README)
-  saved = [document.binread, readme.binread]
+  plan = workspace.directory.join(Spec::PLAN)
+  saved = [document.binread, plan.binread]
   text = Spec.apply(saved.first, [update], sxml: sxml)
   Spec.validate(text, workspace.directory.join(Spec::SCHEMA).to_s, sxml: sxml)
   begin
     document.binwrite(text)
-    readme.binwrite(Spec.with_table(saved.last, Spec.table(text, sxml: sxml)))
+    plan.binwrite(Spec.with_table(saved.last, Spec.table(text, sxml: sxml)))
     output, errors, status = Open3.capture3(sxml, 'xquery', '--context-item=spec/tinyscript.xml', 'spec/validate.xq',
                                             chdir: workspace.directory.join('tinyscript').to_s)
     raise Spec::Failed, "spec/validate.xq: #{errors.empty? ? output : errors}".strip unless status.success?
   rescue StandardError
     document.binwrite(saved.first)
-    readme.binwrite(saved.last)
+    plan.binwrite(saved.last)
     raise
   end
   kept = workspace.record_update(update)

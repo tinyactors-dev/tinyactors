@@ -318,7 +318,7 @@ let $native-names := (
 let $plan := $root/plan
 let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
-let $readme-rows := analyze-string(unparsed-text('README.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(.//*:group[@nr=4])), ' ')
+let $plan-table-rows := analyze-string(unparsed-text('PLAN.md'), '\| (p[0-9]-[a-z0-9-]+) \| ([a-z]+)( \(([0-9a-f]+)\))? \|')/*:match ! string-join((*:group[@nr=1], *:group[@nr=2], string(.//*:group[@nr=4])), ' ')
 let $plan-rows := $packets ! string-join((@id, @status, string(@landed)), ' ')
 let $tiers := doc('spec/tiers.xml')/tiers
 let $tier-keys := $tiers/feature/@key ! string(.)
@@ -475,8 +475,8 @@ return
   else if (count($plan/corpus/project/@href) != count(distinct-values($plan/corpus/project/@href)) or
            not(unparsed-text-available(string($plan/corpus/@census))))
     then error((), 'A corpus project is listed twice, or the census query is missing')
-  else if (not(deep-equal($readme-rows, $plan-rows)))
-    then error((), 'The progress table in README.md differs from the plan')
+  else if (not(deep-equal($plan-table-rows, $plan-rows)))
+    then error((), 'The progress table in PLAN.md differs from the plan')
   else if (exists($keys[not(. = $tier-keys)]) or exists($tier-keys[not(. = $keys)]))
     then error((), 'spec/tiers.xml is stale: run mise run census (features differ: ' || string-join(($keys[not(. = $tier-keys)], $tier-keys[not(. = $keys)]), ', ') || ')')
   else if (exists($tiers/(feature | member)[@tier != (if (xs:integer(@everyday-projects) ge xs:integer($tiers/@everyday-projects)) then 'everyday' else 'complete')]))

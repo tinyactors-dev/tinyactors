@@ -125,7 +125,7 @@ module Tinyscript
 
     def spec_valid
       once(:spec_valid) do
-        inputs = %w[spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md
+        inputs = %w[spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq PLAN.md
                     include/tinyscript.h] + sources('{src/*.[ch],tools/*.c,apps/cli/*.[ch],datamodel/*.[ch]}')
         stamp(path('spec.valid'), inputs) do
           sh!(@sxml, 'validate', '--schema=spec/tinyscript.xsd', 'spec/tinyscript.xml')

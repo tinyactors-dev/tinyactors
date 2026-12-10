@@ -7,7 +7,7 @@
 #USAGE does not ignore), or with no path every changed file under tinyscript/, or a patch
 #USAGE (--patch, git diff format, paths from the repository's root), against the commit the
 #USAGE workspace was exported from (.workspace.json). spec/tinyscript.xml changes only through
-#USAGE the XQuery Update files mise run spec:update kept in .spec-updates/; README.md's Plan
+#USAGE the XQuery Update files mise run spec:update kept in .spec-updates/; PLAN.md's Plan
 #USAGE table is generated from the result. Merge leftovers, editor backups and build outputs
 #USAGE are refused.
 #USAGE

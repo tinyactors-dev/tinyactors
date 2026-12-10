@@ -10,7 +10,7 @@ module Tinyscript
   # Lands a workspace's change on origin/main: the change (named
   # paths, every file under tinyscript/, or a patch) and the workspace's
   # specification updates are applied to the current origin/main in a
-  # private index, README.md's Plan table is generated from the result, the
+  # private index, PLAN.md's Plan table is generated from the result, the
   # tree passes the checks on a clean export (Checks), and the commit is
   # made on origin/main and pushed. When origin moves meanwhile, the
   # change is applied again on the new commit and checked again (only the
@@ -51,18 +51,18 @@ module Tinyscript
     def run
       base = @workspace.base
       change = @patch ? patch_change(base) : @workspace.change(@paths)
-      readme = change.delete(Spec::README)
+      plan = change.delete(Spec::PLAN)
       change.delete(Checks::COUNTS) # land writes it
       @workspace.refuse_junk(change)
       @workspace.check_specification
       updates = @workspace.updates
-      @out.puts "land: #{change.size} file(s)#{readme ? ' and README.md' : ''}, #{updates.size} specification update(s), on #{base[0, 12]}"
-      raise Failed, 'nothing to land: the workspace does not differ from its base' if change.empty? && readme.nil? && updates.empty?
+      @out.puts "land: #{change.size} file(s)#{plan ? ' and PLAN.md' : ''}, #{updates.size} specification update(s), on #{base[0, 12]}"
+      raise Failed, 'nothing to land: the workspace does not differ from its base' if change.empty? && plan.nil? && updates.empty?
 
       verified = {}
       measured = {}
       checked = nil
-      touched = change.keys + (readme ? [Spec::README] : []) + (updates.empty? ? [] : [Spec::DOCUMENT, Spec::README])
+      touched = change.keys + (plan ? [Spec::PLAN] : []) + (updates.empty? ? [] : [Spec::DOCUMENT, Spec::PLAN])
       commit = nil
       ATTEMPTS.times do
         target = Workspace.fetch(@git)
@@ -72,7 +72,7 @@ module Tinyscript
           raise Failed, "origin/main #{target[0, 12]} changed land's own code (#{own.first(3).join(', ')}), " \
                         'and this run uses the old one: run mise run workspace --refresh, then land again'
         end
-        tree = merge(change, readme, updates, base, target)
+        tree = merge(change, plan, updates, base, target)
         raise Failed, "nothing to land: origin/main #{target[0, 12]} already holds this change" if tree == @git.tree(target)
 
         unless verified[tree]
@@ -158,7 +158,7 @@ end
     end
 
     # The tree of `target` with the change, the updates and the Plan table.
-    def merge(change, readme, updates, base, target)
+    def merge(change, plan, updates, base, target)
       index = @workspace.scratch.join("land-#{Process.pid}.index")
       FileUtils.rm_f(index)
       git = @git.with(index: index)
@@ -176,15 +176,15 @@ end
         Spec.validate(text, File.join(directory, 'tinyscript.xsd'), sxml: sxml)
       end
       git.stage(Spec::DOCUMENT, Git::Entry.new(text, specification.mode))
-      readme_text = merged_readme(readme, base, target)
-      conflicts << Spec::README if readme_text == :conflict
+      plan_text = merged_plan(plan, base, target)
+      conflicts << Spec::PLAN if plan_text == :conflict
       unless conflicts.empty?
         raise Failed, "origin/main changed these files since the workspace's base, and the change does not merge:\n" \
                       "#{conflicts.map { |path| "  #{path}" }.join("\n")}\n" \
                       'run mise run workspace --refresh, resolve the conflicts in the workspace, and land again'
       end
-      current = @git.entry(target, Spec::README)
-      git.stage(Spec::README, Git::Entry.new(Spec.with_table(readme_text, Spec.table(text, sxml: sxml)), current.mode))
+      current = @git.entry(target, Spec::PLAN)
+      git.stage(Spec::PLAN, Git::Entry.new(Spec.with_table(plan_text, Spec.table(text, sxml: sxml)), current.mode))
       git.line('write-tree')
     ensure
       FileUtils.rm_f(index) if index
@@ -202,13 +202,13 @@ end
       conflicts.zero? ? Git::Entry.new(merged, entry.mode) : :conflict
     end
 
-    # README.md without its table: target's, with the workspace's own edit merged in.
-    def merged_readme(readme, base, target)
-      now = Spec.without_table(@git.entry(target, Spec::README).content)
-      return now unless readme
+    # PLAN.md without its table: target's, with the workspace's own edit merged in.
+    def merged_plan(plan, base, target)
+      now = Spec.without_table(@git.entry(target, Spec::PLAN).content)
+      return now unless plan
 
-      mine = Spec.without_table(readme.content)
-      before = Spec.without_table(@git.entry(base, Spec::README).content)
+      mine = Spec.without_table(plan.content)
+      before = Spec.without_table(@git.entry(base, Spec::PLAN).content)
       return now if mine == before
       return mine if now == before || mine == now
 
