@@ -20,4 +20,5 @@
   <test function="script_lexicals"/>
   <test function="stored_globals"/>
   <test function="retained_realm"/>
+  <test function="unparkable_session"/>
 </group>

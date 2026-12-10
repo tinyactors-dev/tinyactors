@@ -231,19 +231,21 @@ static bool ta_merge_body(ta_bytes body, ta_writer *output, const ta_merge_map *
 
 /* -- Reading the inputs --------------------------------------------------------------------------- */
 
-static bool ta_merge_read(ta_merge_module *module, ta_arena *arena)
+/* The module's sections and function bodies: INVALID for bytes that are no such module, LIMIT when
+ * the scratch has no room for its tables. */
+static ta_tinyscript_status ta_merge_read(ta_merge_module *module, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
     if (module->bytes.length < sizeof header || !ta_equal((ta_bytes){module->bytes.data, sizeof header}, (ta_bytes){header, sizeof header}))
-        return false;
+        return TA_TINYSCRIPT_INVALID;
     ta_input input = {module->bytes, sizeof header, false};
     while (input.position < input.bytes.length && !input.failed) {
         uint8_t kind = ta_byte(&input);
         ta_bytes section = ta_slice(&input, ta_unsigned(&input));
-        if (kind >= TA_MERGE_SECTIONS) return false;
+        if (kind >= TA_MERGE_SECTIONS) return TA_TINYSCRIPT_INVALID;
         if (kind != TA_MERGE_CUSTOM) module->sections[kind] = section;
     }
-    if (input.failed) return false;
+    if (input.failed) return TA_TINYSCRIPT_INVALID;
     ta_input types = {module->sections[TA_MERGE_TYPE], 0, false};
     module->types = module->sections[TA_MERGE_TYPE].length ? ta_unsigned(&types) : 0;
     ta_input imports = {module->sections[TA_MERGE_IMPORT], 0, false};
@@ -272,17 +274,17 @@ static bool ta_merge_read(ta_merge_module *module, ta_arena *arena)
             (void)ta_unsigned(&imports);
             ++module->tag_imports;
         } else {
-            return false;
+            return TA_TINYSCRIPT_INVALID;
         }
     }
     ta_input functions = {module->sections[TA_MERGE_FUNCTION], 0, false};
     module->functions = functions.bytes.length ? ta_unsigned(&functions) : 0;
     module->function_types = ta_allocate(arena, (module->functions + 1) * sizeof *module->function_types, _Alignof(uint32_t));
     module->bodies = ta_allocate(arena, (module->functions + 1) * sizeof *module->bodies, _Alignof(ta_bytes));
-    if (!module->function_types || !module->bodies) return false;
+    if (!module->function_types || !module->bodies) return TA_TINYSCRIPT_LIMIT;
     for (uint32_t i = 0; i < module->functions; ++i) module->function_types[i] = ta_unsigned(&functions);
     ta_input code = {module->sections[TA_MERGE_CODE], 0, false};
-    if ((code.bytes.length ? ta_unsigned(&code) : 0) != module->functions) return false;
+    if ((code.bytes.length ? ta_unsigned(&code) : 0) != module->functions) return TA_TINYSCRIPT_INVALID;
     for (uint32_t i = 0; i < module->functions && !code.failed; ++i) {
         module->bodies[i] = ta_slice(&code, ta_unsigned(&code));
         if (module->bodies[i].length > module->widest) module->widest = module->bodies[i].length;
@@ -291,7 +293,7 @@ static bool ta_merge_read(ta_merge_module *module, ta_arena *arena)
                          {module->sections[TA_MERGE_TAG], 0, false}, {module->sections[TA_MERGE_ELEMENT], 0, false}};
     uint32_t *targets[] = {&module->tables, &module->globals, &module->tags, &module->elements};
     for (unsigned i = 0; i < 4; ++i) *targets[i] = counts[i].bytes.length ? ta_unsigned(&counts[i]) : 0;
-    return !functions.failed && !code.failed && !imports.failed && !types.failed;
+    return functions.failed || code.failed || imports.failed || types.failed ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_OK;
 }
 
 /* The runtime's export of that name and kind: its index, or TA_MERGE_REMOVED. */
@@ -604,7 +606,9 @@ static ta_tinyscript_status ta_merge_pass(const ta_tinyscript_merge_request *req
     ta_arena arena = {request->scratch.data, request->scratch.capacity, 0, NULL};
     ta_merge_module runtime = {.bytes = {request->runtime.data, request->runtime.length}};
     ta_merge_module module = {.bytes = {request->module.data, request->module.length}};
-    if (!ta_merge_read(&runtime, &arena) || !ta_merge_read(&module, &arena)) return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_status read = ta_merge_read(&runtime, &arena);
+    if (read == TA_TINYSCRIPT_OK) read = ta_merge_read(&module, &arena);
+    if (read != TA_TINYSCRIPT_OK) return read;
     /* A wasm-host module: it defines no memory, data or start of its own, and imports no tables or
      * globals. */
     if (module.sections[TA_MERGE_MEMORY].length || module.sections[TA_MERGE_DATA].length || module.sections[TA_MERGE_START].length ||

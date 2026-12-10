@@ -144,7 +144,8 @@ typedef struct {
 /* Convert UTF-8 to/from little-endian UTF-16 bytes. Lengths count bytes.
  * Malformed UTF-8 is invalid. Encoding replaces each unpaired surrogate
  * with U+FFFD. Input and output must use disjoint storage. On success
- * output->length is the byte count; failure leaves the length intact. */
+ * output->length is the byte count; on LIMIT, the byte count the output needs; INVALID leaves the
+ * length intact. */
 ta_tinyscript_status ta_tinyscript_decode_utf8(ta_tinyscript_bytes text, ta_tinyscript_buffer *output);
 ta_tinyscript_status ta_tinyscript_encode_utf8(ta_tinyscript_bytes units, ta_tinyscript_buffer *output);
 
@@ -277,6 +278,8 @@ ta_tinyscript_status ta_tinyscript_program_open(const ta_tinyscript_program_requ
 /* Close a program once its sessions are closed: a block from the allocator goes back to it, a
  * workspace is the caller's again. */
 void ta_tinyscript_program_close(ta_tinyscript_program *program);
+/* The program's functions as text, one instruction a line. LIMIT: output->length is the capacity
+ * the listing needs; list again into one that large. */
 ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_program *program,
                                               ta_tinyscript_buffer *output);
 
@@ -351,7 +354,8 @@ void ta_tinyscript_compile_close(ta_tinyscript_compilation *compilation);
 /* A module compiled with TA_TINYSCRIPT_TARGET_WASM, as the runtime prepares it: with its own
  * memory, literals and exception tag in place of the ones it imports (docs/wasm-host.md). The
  * scratch holds one section at a time; image receives the result. INVALID for bytes that are not
- * such a module; LIMIT when image or scratch is too small (retry with larger ones). */
+ * such a module. LIMIT: image->length is the capacity the image needs (convert again into one that
+ * large), or 0 when the scratch is too small (retry with a larger scratch). */
 typedef struct {
     ta_tinyscript_bytes module; /* Borrowed for the call. */
     ta_tinyscript_buffer scratch;
@@ -365,7 +369,9 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
 /* One WebAssembly module from a TA_TINYSCRIPT_TARGET_WASM module and tinyscript-runtime.wasm:
  * the runtime's functions that nothing reaches are left out, the module's imports of intrinsics call
  * the runtime's functions directly, and the module's bytes go in custom section tinyscript.module
- * for the runtime to prepare. merged receives it; scratch holds the work (about the runtime's size). */
+ * for the runtime to prepare. merged receives it; scratch holds the work (about the runtime's size).
+ * LIMIT: merged->length is the capacity the module needs (merge again into one that large), or 0
+ * when the scratch is too small (retry with a larger scratch). */
 typedef struct {
     ta_tinyscript_bytes runtime; /* tinyscript-runtime.wasm, borrowed for the call. */
     ta_tinyscript_bytes module; /* Borrowed for the call. */
@@ -553,8 +559,9 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_session *sess
  * once its jobs ran) gives its value. A thrown Error reads as a map of its enumerable own properties:
  * new RangeError("boom") is the empty map, since its message is not enumerable and its name is
  * inherited; ta_tinyscript_read_exception reads those. UNSUPPORTED: a value outside the table (a
- * function, a symbol, a pending or rejected promise, a cycle). INVALID: no such value. LIMIT: output,
- * or the engine's scratch, is short; retry with a larger output without rerunning. */
+ * function, a symbol, a pending or rejected promise, a cycle). INVALID: no such value. LIMIT:
+ * output->length is the capacity the value needs (read again into one that large, without
+ * rerunning), or 0 when the engine's host scratch is too small for it. */
 ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_session *session, ta_tinyscript_buffer *output);
 /* An uncaught exception (TA_TINYSCRIPT_THROWN). name and message are the thrown object's, string
  * values found on it or its prototypes, as UTF-16LE in storage; empty for a thrown primitive or a
@@ -605,8 +612,9 @@ ta_tinyscript_status ta_tinyscript_bind_global(ta_tinyscript_session *session, u
 /* Exchange one definite-length CBOR data value between calls, through the engine's scratch.
  * Records use text keys. Arrays, UTF-8 strings, Numbers, tagged BigInts, booleans, null and
  * undefined retain their JavaScript types. A rejected import preserves both the slot and the
- * preceding call result. message and output are the caller's, disjoint from the session. A short
- * output answers LIMIT: retry with more space. */
+ * preceding call result. message and output are the caller's, disjoint from the session. LIMIT from
+ * a read: output->length is the capacity the value needs (read again into one that large), or 0 when
+ * the engine's host scratch is too small for it; from a write, the host scratch is. */
 ta_tinyscript_status ta_tinyscript_write_cbor_slot(ta_tinyscript_session *session, uint32_t slot,
                                                   ta_tinyscript_bytes message);
 ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_session *session, uint32_t slot,
@@ -624,7 +632,8 @@ ta_tinyscript_status ta_tinyscript_read_cbor_slot(ta_tinyscript_session *session
  * script's declare entry makes it again (if the guest gave the name another function, the declared
  * one comes back). Any other value outside the value table answers UNSUPPORTED, with the binding's
  * UTF-8 name in refused when it fits (its length the name's either way; refused NULL: the name is not
- * wanted). A short output answers LIMIT: retry with more space. ES module bindings, session slots,
+ * wanted). LIMIT: output->length is the capacity the map needs (read again into one that large), or
+ * 0 when the engine's host scratch is too small for it. ES module bindings, session slots,
  * closures and suspended frames are not part of it. */
 ta_tinyscript_status ta_tinyscript_read_globals(ta_tinyscript_session *session, ta_tinyscript_buffer *output,
                                                ta_tinyscript_buffer *refused);

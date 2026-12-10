@@ -702,4 +702,43 @@ static int retained_realm(regions memory)
                  "clearing the final host roots reclaims the closure, payload and cycle");
 }
 
+/* A session in a caller's workspace parks only where that workspace has room. A loop 200 calls
+ * deep, in the smallest workspace it runs in, leaves no room for its live frames, so a call on
+ * another session of the engine answers INVALID, which no larger buffer fixes, and leaves the loop's
+ * session running. */
+static int unparkable_session(regions memory)
+{
+    static const char text[] =
+        "function deep(n: number): number {\n"
+        "  if (n === 0) { let s = 0; for (let i = 0; i < 100000; i++) s += i; return s; }\n"
+        "  return deep(n - 1);\n"
+        "}\n"
+        "export function spin(): number { return deep(200); }\n"
+        "export function one(): number { return 1; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("park.ts"), ta_text(text)});
+    if (!check(program != NULL, "prepare the loop")) return 0;
+    ta_tinyscript_session *other, *loop = NULL;
+    ta_tinyscript_step out;
+    if (!check(ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program,
+                   .workspace = {memory.frames, RUN_BYTES, 0}}, &other) == TA_TINYSCRIPT_OK,
+               "open a session with room")) return 0;
+    ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
+    for (size_t capacity = 1024; capacity <= RUN_BYTES && status != TA_TINYSCRIPT_YIELD; capacity += 64) {
+        if (ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program,
+                .workspace = {memory.other_frames, capacity, 0}}, &loop) != TA_TINYSCRIPT_OK) continue;
+        status = ta_tinyscript_call(loop, &(ta_tinyscript_call_request){.name = ta_text("spin")});
+        if (status == TA_TINYSCRIPT_OK) status = ta_tinyscript_run(loop, 20000, &out);
+        if (status != TA_TINYSCRIPT_YIELD) ta_tinyscript_session_close(loop);
+    }
+    if (!check(status == TA_TINYSCRIPT_YIELD, "the loop stops mid-call in the smallest workspace it runs in")) return 0;
+    if (!check(ta_tinyscript_call(other, &(ta_tinyscript_call_request){.name = ta_text("one")}) == TA_TINYSCRIPT_INVALID,
+               "a call whose session cannot park the running one is INVALID, not LIMIT")) return 0;
+    while ((status = ta_tinyscript_run(loop, 1000000, &out)) == TA_TINYSCRIPT_YIELD) {}
+    return check(status == TA_TINYSCRIPT_DONE && out.number == 4999950000.0 &&
+                     ta_tinyscript_session_close(loop) == TA_TINYSCRIPT_OK &&
+                     run_export(other, (export_call){.name = "one"}, &out) == TA_TINYSCRIPT_DONE && out.number == 1 &&
+                     ta_tinyscript_session_close(other) == TA_TINYSCRIPT_OK,
+                 "the running session goes on, and the other runs once it is closed");
+}
+
 #include "embedding/sessions.inc"

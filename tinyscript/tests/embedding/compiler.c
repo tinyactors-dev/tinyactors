@@ -565,6 +565,33 @@ static int literal_images(regions memory)
                  ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a listing does not run");
 }
 
+/* Merge's LIMIT: a short output reports the length the merged module needs, and that length is
+ * enough; a short scratch reports 0, since no output helps. The smallest pair it merges: a runtime
+ * that exports its memory and a module that imports it, merged into one that carries the module's
+ * bytes in tinyscript.module. */
+static int merge_limits(regions memory)
+{
+    static const uint8_t runtime[] = {0, 'a', 's', 'm', 1, 0, 0, 0,
+        5, 3, 1, 0, 1,                                  /* memory: one, of one page */
+        7, 10, 1, 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0}; /* export "memory", memory 0 */
+    static const uint8_t module[] = {0, 'a', 's', 'm', 1, 0, 0, 0,
+        2, 22, 1, 10, 't', 'i', 'n', 'y', 's', 'c', 'r', 'i', 'p', 't', 6, 'm', 'e', 'm', 'o', 'r', 'y', 2, 0, 1};
+    uint8_t *scratch = memory.compilation, *merged = memory.image;
+    ta_tinyscript_merge_request request = {{runtime, sizeof runtime}, {module, sizeof module}, {scratch, 1 << 20, 0}};
+    ta_tinyscript_buffer short_output = {merged, 1, 0};
+    if (!check(ta_tinyscript_merge(&request, &short_output) == TA_TINYSCRIPT_LIMIT &&
+                   short_output.length > sizeof runtime + sizeof module,
+               "a short merge output reports the length it needs")) return 0;
+    ta_tinyscript_buffer output = {merged, short_output.length, 0};
+    if (!check(ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_OK && output.length == short_output.length &&
+                   image_pattern((ta_buffer){merged, output.length, output.length}, ta_text("tinyscript.module")) < output.length,
+               "the merged module fits in the length LIMIT reported")) return 0;
+    request.scratch.capacity = 16;
+    output = (ta_tinyscript_buffer){merged, IMAGE_BYTES, 7};
+    return check(ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_LIMIT && output.length == 0,
+                 "a short merge scratch is LIMIT with length 0");
+}
+
 static int dual_backend_targets(regions memory)
 {
     static const char code_text[] =
@@ -627,6 +654,13 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_buffer short_image = {halves, 1, 0};
     if (!check(ta_tinyscript_runtime_image(&conversion, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length > 1,
                "a short image buffer reports the length it needs")) return 0;
+    ta_tinyscript_runtime_image_request cramped = conversion;
+    cramped.scratch.capacity = 16;
+    short_image = (ta_tinyscript_buffer){halves, COMPILE_BYTES / 2, 7};
+    if (!check(ta_tinyscript_runtime_image(&cramped, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length == 0,
+               "a short conversion scratch is LIMIT with length 0")) return 0;
+    short_image = (ta_tinyscript_buffer){halves, 1, 0};
+    (void)ta_tinyscript_runtime_image(&conversion, &short_image);
     converted.capacity = short_image.length;
     if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK && converted.length == short_image.length,
                "convert the wasm module in the length LIMIT reported")) return 0;
