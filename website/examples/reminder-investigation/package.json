@@ -4,6 +4,6 @@
   "type": "module",
   "main": "main.mjs",
   "dependencies": {
-    "@tinyactors/wasm": "0.5.0"
+    "@tinyactors/wasm": "0.6.0"
   }
 }

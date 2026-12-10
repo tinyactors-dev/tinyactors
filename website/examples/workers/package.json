@@ -5,6 +5,6 @@
   "main": "main.mjs",
   "description": "Run actors in a Cloudflare Worker: worker.mjs and shop.mjs, a Durable Object that holds one host and hibernates orders into its SQLite storage (wrangler dev runs them). main.mjs runs the same object in Node.js over a stand-in for ctx.storage, through an eviction and an alarm; test/examples compares what it prints with output.txt.",
   "dependencies": {
-    "@tinyactors/wasm": "0.5.0"
+    "@tinyactors/wasm": "0.6.0"
   }
 }
