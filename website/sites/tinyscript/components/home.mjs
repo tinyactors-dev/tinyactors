@@ -800,36 +800,31 @@ function mountObeliskExhibit(el) {
   el.innerHTML = `
     <div class="zine-stage__bar zine-stage__bar--obelisk">
       <div class="zine-stage__obelisk-top">
-        <span class="zine-stage__label">Isolated instances</span>
+        <span class="zine-stage__label">Isolated realms</span>
         <div class="zine-stage__obelisk-controls">
-          <div class="zine-stage__btn-group" role="group" aria-label="Preset instance counts">
+          <div class="zine-stage__btn-group" role="group" aria-label="Preset isolated realm counts">
             ${stops.map((s) => `<button type="button" class="zine-stage__btn zine-stage__btn--xs${s.slider === state.slider ? ' is-active' : ''}" data-ob-stop="${s.slider}">${s.label}</button>`).join('')}
           </div>
           <button type="button" class="zine-stage__btn zine-stage__btn--xs" data-ob-toggle aria-pressed="${state.playing ? 'true' : 'false'}">${state.playing ? 'Pause' : 'Play'}</button>
         </div>
       </div>
       <label class="zine-stage__obelisk-slider">
-        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated JavaScript instances, from 100 to 1,000,000">
+        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated realms, from 100 to 1,000,000">
         <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
       </label>
     </div>
-    <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk">
-      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk showing log-scale total RAM and rotating concentric runtime rings comparing hot-swap switching speeds up to 1,000,000 isolated instances"></canvas>
+    <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk" data-ob-stage>
+      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk comparing total RAM and round-robin switching speed across 1,000,000 isolated realms"></canvas>
+      <div class="zine-stage__ob-tip" data-ob-tip hidden role="status" aria-live="polite"></div>
     </div>
-    <div class="zine-stage__metrics zine-stage__metrics--obelisk" data-ob-metrics>
+    <div class="zine-stage__ob-legend" role="list" aria-label="Isolated runtimes">
       ${engines.map((e) => `
-        <div class="zine-stage__metric zine-stage__metric--ob${e.id === 'tinyscript' ? ' zine-stage__metric--ts' : ''}" data-ob-card="${e.id}">
-          <div class="zine-stage__m-head">
-            <span class="zine-stage__swatch" style="background:${e.style.stroke}"></span>
-            <span class="zine-stage__m-name">${e.name}</span>
-          </div>
-          <strong class="zine-stage__m-val" data-ob-ram="${e.id}">—</strong>
-          <span class="zine-stage__m-sub" data-ob-speed="${e.id}">${fmtUs(e.usPerEvent)} · ${fmtEps(e.eventsPerSec)}</span>
-          <span class="zine-stage__m-tag" data-ob-tag="${e.id}"></span>
-        </div>
+        <button type="button" class="zine-stage__ob-chip" data-ob-chip="${e.id}" aria-label="Inspect ${e.name} isolated realm numbers">
+          <span class="zine-stage__swatch" style="background:${e.style.stroke}"></span>
+          <span class="zine-stage__ob-chip-name">${e.name}</span>
+        </button>
       `).join('')}
     </div>
-    <div class="zine-stage__evidence" data-ob-evidence></div>
   `;
 
   const slider = el.querySelector('[data-ob-slider]');
@@ -837,9 +832,68 @@ function mountObeliskExhibit(el) {
   const stopBtns = [...el.querySelectorAll('[data-ob-stop]')];
   const toggleBtn = el.querySelector('[data-ob-toggle]');
   const canvas = el.querySelector('canvas');
-  const evidenceEl = el.querySelector('[data-ob-evidence]');
+  const tipEl = el.querySelector('[data-ob-tip]');
+  const chipBtns = [...el.querySelectorAll('[data-ob-chip]')];
+
+  state.hoveredID = null;
+  state.pinnedID = null;
+  state.lastFrames = [];
+  state.lastCx = 0;
 
   const ramBytesFor = (eng, n) => eng.baseBytes + n * eng.bytesPerInstance;
+  const activeInspectID = () => state.hoveredID || state.pinnedID;
+
+  const updateTooltip = () => {
+    const id = activeInspectID();
+    chipBtns.forEach((b) => {
+      const on = b.dataset.obChip === id;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', state.pinnedID === b.dataset.obChip ? 'true' : 'false');
+    });
+    if (!id) {
+      tipEl.hidden = true;
+      return;
+    }
+    const eng = engines.find((e) => e.id === id);
+    if (!eng) {
+      tipEl.hidden = true;
+      return;
+    }
+    const n = sliderToCount(state.slider);
+    const ram = ramBytesFor(eng, n);
+    const overHost = ram > hostRamBytes;
+    const perRealm = eng.bytesPerInstance < 1024
+      ? `${Math.round(eng.bytesPerInstance)} B`
+      : eng.bytesPerInstance < 1024 * 1024
+        ? `${(eng.bytesPerInstance / 1024).toFixed(eng.bytesPerInstance >= 100 * 1024 ? 0 : 1)} KiB`
+        : `${(eng.bytesPerInstance / (1024 * 1024)).toFixed(2)} MiB`;
+    const basis = n <= eng.measuredMaxInstances
+      ? (n === 1000000 ? 'Measured live at 1M isolated realms' : 'Measured live')
+      : `Projected from ${fmtCount(eng.measuredMaxInstances)} isolated realms${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}`;
+
+    tipEl.style.setProperty('--ob-accent', eng.style.stroke);
+    const frame = state.lastFrames.find((f) => f.id === id);
+    const placeBottom = frame && frame.y < (canvas.clientHeight || 412) * 0.48;
+    tipEl.classList.toggle('is-bottom', Boolean(placeBottom));
+    const isoText = (eng.isolation || '').replace(/\bper instance\b/g, 'per realm');
+    tipEl.innerHTML = `
+      <div class="zine-stage__ob-tip-head">
+        <span class="zine-stage__swatch" style="background:${eng.style.stroke}"></span>
+        <strong style="color:${eng.style.text}">${eng.name}</strong>
+        <span class="zine-stage__ob-tip-ram${overHost ? ' is-danger' : ''}">${fmtBytesDecimal(ram)}</span>
+      </div>
+      <div class="zine-stage__ob-tip-row">
+        <span>${fmtUs(eng.usPerEvent)}</span>
+        <span>·</span>
+        <span>${fmtEps(eng.eventsPerSec)}</span>
+        <span>·</span>
+        <span>${perRealm}/realm</span>
+      </div>
+      <div class="zine-stage__ob-tip-iso">${isoText}</div>
+      <div class="zine-stage__ob-tip-basis">${basis}</div>
+    `;
+    tipEl.hidden = false;
+  };
 
   const syncReadouts = () => {
     const n = sliderToCount(state.slider);
@@ -848,34 +902,7 @@ function mountObeliskExhibit(el) {
       const active = sliderToCount(Number(b.dataset.obStop)) === n;
       b.classList.toggle('is-active', active);
     });
-    engines.forEach((eng) => {
-      const ram = ramBytesFor(eng, n);
-      const ramEl = el.querySelector(`[data-ob-ram="${eng.id}"]`);
-      const tagEl = el.querySelector(`[data-ob-tag="${eng.id}"]`);
-      const overHost = ram > hostRamBytes;
-      if (ramEl) {
-        ramEl.textContent = `${fmtBytesDecimal(ram)} RAM`;
-        ramEl.classList.toggle('is-danger', overHost);
-      }
-      if (tagEl) {
-        if (n <= eng.measuredMaxInstances) {
-          tagEl.textContent = n === 1000000 ? 'measured live at 1M' : 'measured live';
-          tagEl.classList.remove('is-projected');
-        } else {
-          tagEl.textContent = `projected from ${fmtCount(eng.measuredMaxInstances)}${overHost ? ` · >${hostRamGB} GB` : ''}`;
-          tagEl.classList.add('is-projected');
-        }
-      }
-    });
-    if (evidenceEl) {
-      const commitTag = dataset && dataset.commit ? `commit ${dataset.commit}` : 'measured locally';
-      const ts = engines[0];
-      evidenceEl.innerHTML =
-        `<span class="zine-stage__ev-badge">MEASURED</span>` +
-        `<strong>${commitTag}</strong> · identical isolated tick workload (<code>examples/round-robin/workload.js</code>). ` +
-        `tinyscript measured live up to <strong>1,000,000</strong> instances (${fmtBytesDecimal(ramBytesFor(ts, 1000000))}, ${fmtUs(ts.usPerEvent)}); ` +
-        `heavier runtimes exceeding ${hostRamGB} GB projected linearly from their largest measured N.`;
-    }
+    updateTooltip();
   };
 
   const drawCube3D = (ctx, x, y, size, topC, leftC, rightC, alpha, lit) => {
@@ -1053,17 +1080,17 @@ function mountObeliskExhibit(el) {
 
   const loop = runVisibleLoop(el, (_t, dt) => {
     const isNarrow = canvas.clientWidth > 0 && canvas.clientWidth < 460;
-    const targetH = isNarrow ? 310 : 356;
+    const targetH = isNarrow ? 340 : 412;
     const { ctx, W, H } = prepCanvas(canvas, 560, targetH);
 
     const n = sliderToCount(state.slider);
     const compact = W < 470;
-    const cx = compact ? W * 0.54 : W * 0.45;
-    const yBase = H - 38;
-    const yPeak = 24;
+    const cx = compact ? W * 0.56 : W * 0.55;
+    const yBase = H - 30;
+    const yPeak = 22;
     const shaftTop = yPeak + 22;
     const usableH = yBase - shaftTop - 10;
-    const baseR = compact ? Math.min(W * 0.29, 98) : Math.min(W * 0.23, 126);
+    const baseR = compact ? Math.min(W * 0.30, 108) : Math.min(W * 0.26, 146);
 
     const bytesToY = (bytes) => {
       const lv = Math.log10(Math.max(3.5e5, bytes));
@@ -1075,7 +1102,7 @@ function mountObeliskExhibit(el) {
     ctx.save();
     ctx.strokeStyle = 'rgba(241, 230, 210, 0.045)';
     ctx.lineWidth = 1;
-    const floorR = baseR * 1.48;
+    const floorR = baseR * 1.44;
     for (let k = 1; k <= 3; k++) {
       ctx.beginPath();
       ctx.ellipse(cx, yBase + 6, floorR * (k / 3), floorR * 0.26 * (k / 3), 0, 0, Math.PI * 2);
@@ -1084,7 +1111,7 @@ function mountObeliskExhibit(el) {
     ctx.restore();
 
     const rulerX = compact ? 10 : 14;
-    const tickLineEnd = cx - baseR * 1.18;
+    const tickLineEnd = cx - baseR * 1.16;
     for (const tk of elevationTicks) {
       const ty = bytesToY(tk.bytes);
       ctx.save();
@@ -1094,7 +1121,7 @@ function mountObeliskExhibit(el) {
         ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(rulerX, ty);
-        ctx.lineTo(compact ? W - 10 : W - 14, ty);
+        ctx.lineTo(W - 14, ty);
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -1124,6 +1151,8 @@ function mountObeliskExhibit(el) {
       }
       ctx.restore();
     }
+
+    const inspectID = activeInspectID();
 
     const ringFrames = engines.map((eng, idx) => {
       const rs = state.rings[idx];
@@ -1167,7 +1196,7 @@ function mountObeliskExhibit(el) {
           x: bx,
           y: by,
           depth: sinT,
-          size: (eng.id === 'tinyscript' ? 9.5 : 8.5) * persp,
+          size: (eng.id === 'tinyscript' ? 10 : 8.8) * persp,
           alpha: 0.42 + 0.58 * ((sinT + 1) * 0.5),
           lit: inGate,
         };
@@ -1184,23 +1213,29 @@ function mountObeliskExhibit(el) {
       backBoxes.sort((a, b) => a.depth - b.depth);
       frontBoxes.sort((a, b) => a.depth - b.depth);
 
-      return { eng, rs, ram, y: rs.curY, rx, ry, backBoxes, frontBoxes };
+      const isFocused = !inspectID || inspectID === eng.id;
+      const dim = isFocused ? 1 : 0.26;
+
+      return { eng, rs, ram, y: rs.curY, rx, ry, backBoxes, frontBoxes, isFocused, dim };
     });
+
+    state.lastFrames = ringFrames.map((rf) => ({ id: rf.eng.id, y: rf.y, rx: rf.rx, ry: rf.ry }));
+    state.lastCx = cx;
 
     // PASS 1: Back arcs & back boxes behind obelisk
     for (const rf of ringFrames) {
-      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, Math.PI, Math.PI * 2, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 1.8 : 1.2, 0.32);
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, Math.PI, Math.PI * 2, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 1.8 : 1.25, 0.34 * rf.dim);
       for (const b of rf.backBoxes) {
-        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * 0.72, false);
+        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * 0.72 * rf.dim, false);
       }
     }
 
     // PASS 2: Central 3D obelisk
     drawObelisk(
       ctx, cx, yBase, yPeak,
-      compact ? 17 : 21,
+      compact ? 18 : 22,
       compact ? 9 : 11,
-      ringFrames.map((rf) => ({ y: rf.y, color: rf.eng.style.stroke, isOurs: rf.eng.id === 'tinyscript' })),
+      ringFrames.map((rf) => ({ y: rf.y, color: rf.eng.style.stroke, isOurs: rf.eng.id === 'tinyscript' || inspectID === rf.eng.id })),
     );
 
     // Front execution axis guide
@@ -1218,20 +1253,21 @@ function mountObeliskExhibit(el) {
     // PASS 3: Front arcs, front boxes, and front active hot-swap gates
     const frontOrder = [...ringFrames].sort((a, b) => a.y - b.y);
     for (const rf of frontOrder) {
-      if (rf.eng.id === 'tinyscript') {
-        drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.ringGlow, 6.5, 0.45);
+      const isHighlighted = inspectID === rf.eng.id;
+      if (rf.eng.id === 'tinyscript' || isHighlighted) {
+        drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.ringGlow, isHighlighted ? 8.5 : 6.5, (isHighlighted ? 0.65 : 0.42) * rf.dim);
       }
-      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 2.2 : 1.45, 0.85);
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.stroke, (rf.eng.id === 'tinyscript' || isHighlighted) ? 2.4 : 1.5, 0.88 * rf.dim);
 
       for (const b of rf.frontBoxes) {
-        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha, b.lit);
+        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * rf.dim, b.lit && rf.isFocused);
       }
 
       const gx = cx;
       const gy = rf.y + rf.ry;
       const pulse = rf.rs.gateFlash;
       ctx.save();
-      if (pulse > 0.05) {
+      if (pulse > 0.05 && rf.isFocused) {
         const g = ctx.createRadialGradient(gx, gy - 3, 1, gx, gy - 3, 18 + pulse * 6);
         g.addColorStop(0, rf.eng.style.ringGlow);
         g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -1242,9 +1278,9 @@ function mountObeliskExhibit(el) {
       }
       const gw = rf.eng.id === 'tinyscript' ? 11 : 9.5;
       const gh = rf.eng.id === 'tinyscript' ? 11 : 9.5;
-      ctx.strokeStyle = pulse > 0.25 ? '#fff8cc' : rf.eng.style.gate;
+      ctx.strokeStyle = pulse > 0.25 && rf.isFocused ? '#fff8cc' : rf.eng.style.gate;
       ctx.lineWidth = rf.eng.id === 'tinyscript' ? 1.6 : 1.2;
-      ctx.globalAlpha = 0.55 + pulse * 0.45;
+      ctx.globalAlpha = (0.55 + pulse * 0.45) * rf.dim;
       ctx.beginPath();
       ctx.moveTo(gx - gw + 3, gy - gh - 1);
       ctx.lineTo(gx - gw, gy - gh - 1);
@@ -1257,75 +1293,87 @@ function mountObeliskExhibit(el) {
       ctx.stroke();
       ctx.restore();
     }
+  });
 
-    ctx.save();
-    ctx.fillStyle = '#a89986';
-    ctx.font = '600 8px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('▲ ACTIVE HOT-SWAP SLOT (SPEED = MEASURED EVENTS/S)', cx, H - 10);
-    ctx.restore();
-
-    // PASS 4: Right-side ring callouts on desktop (collision-resolved vertically)
-    if (!compact) {
-      const labels = ringFrames
-        .map((rf) => ({
-          rf,
-          rawY: rf.y,
-          y: rf.y,
-          ramStr: fmtBytesDecimal(rf.ram),
-          over: rf.ram > hostRamBytes,
-        }))
-        .sort((a, b) => a.rawY - b.rawY);
-
-      const minGap = 28;
-      for (let i = 1; i < labels.length; i++) {
-        if (labels[i].y < labels[i - 1].y + minGap) {
-          labels[i].y = labels[i - 1].y + minGap;
-        }
-      }
-      const maxLabelY = H - 32;
-      if (labels.length && labels[labels.length - 1].y > maxLabelY) {
-        labels[labels.length - 1].y = maxLabelY;
-        for (let i = labels.length - 2; i >= 0; i--) {
-          if (labels[i].y > labels[i + 1].y - minGap) {
-            labels[i].y = labels[i + 1].y - minGap;
-          }
-        }
-      }
-
-      const labelX = Math.min(W - 126, cx + baseR * 1.24 + 14);
-      for (const item of labels) {
-        const anchorX = cx + item.rf.rx;
-        const anchorY = item.rf.y;
-        ctx.save();
-        ctx.strokeStyle = item.rf.eng.style.stroke;
-        ctx.globalAlpha = 0.52;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(anchorX + 2, anchorY);
-        ctx.lineTo(labelX - 8, item.y);
-        ctx.lineTo(labelX - 3, item.y);
-        ctx.stroke();
-
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = item.rf.eng.style.text;
-        ctx.font = '700 9.5px ui-monospace, monospace';
-        ctx.textAlign = 'left';
-        ctx.fillText(item.rf.eng.name, labelX, item.y - 2);
-
-        ctx.fillStyle = item.over ? '#f58c86' : '#faf6ee';
-        ctx.font = '600 8.5px ui-monospace, monospace';
-        ctx.fillText(`${item.ramStr} · ${fmtEps(item.rf.eng.eventsPerSec)}`, labelX, item.y + 9.5);
-        ctx.restore();
+  const hitTestRing = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    let bestID = null;
+    let bestScore = Infinity;
+    for (const f of state.lastFrames) {
+      const dx = px - state.lastCx;
+      const dy = py - f.y;
+      if (Math.abs(dx) > f.rx + 28) continue;
+      const band = Math.max(f.ry + 14, 24);
+      if (Math.abs(dy) > band) continue;
+      const ellipseDist = Math.abs(Math.hypot(dx / f.rx, dy / Math.max(f.ry, 12)) - 1);
+      const score = Math.abs(dy) * 0.65 + ellipseDist * 18;
+      if (score < bestScore) {
+        bestScore = score;
+        bestID = f.id;
       }
     }
+    return bestID;
+  };
 
-    ctx.save();
-    ctx.fillStyle = '#8b7e6d';
-    ctx.font = '600 8px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('RAM (LOG SCALE)', rulerX, 14);
-    ctx.restore();
+  canvas.addEventListener('pointermove', (ev) => {
+    const hit = hitTestRing(ev.clientX, ev.clientY);
+    if (hit !== state.hoveredID) {
+      state.hoveredID = hit;
+      canvas.style.cursor = hit ? 'pointer' : '';
+      updateTooltip();
+      loop.kick();
+    }
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    if (state.hoveredID !== null) {
+      state.hoveredID = null;
+      canvas.style.cursor = '';
+      updateTooltip();
+      loop.kick();
+    }
+  });
+
+  canvas.addEventListener('click', (ev) => {
+    const hit = hitTestRing(ev.clientX, ev.clientY);
+    state.pinnedID = hit && state.pinnedID !== hit ? hit : null;
+    updateTooltip();
+    loop.kick();
+  });
+
+  chipBtns.forEach((btn) => {
+    const id = btn.dataset.obChip;
+    btn.addEventListener('mouseenter', () => {
+      state.hoveredID = id;
+      updateTooltip();
+      loop.kick();
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (state.hoveredID === id) {
+        state.hoveredID = null;
+        updateTooltip();
+        loop.kick();
+      }
+    });
+    btn.addEventListener('focus', () => {
+      state.hoveredID = id;
+      updateTooltip();
+      loop.kick();
+    });
+    btn.addEventListener('blur', () => {
+      if (state.hoveredID === id) {
+        state.hoveredID = null;
+        updateTooltip();
+        loop.kick();
+      }
+    });
+    btn.addEventListener('click', () => {
+      state.pinnedID = state.pinnedID === id ? null : id;
+      updateTooltip();
+      loop.kick();
+    });
   });
 
   slider.addEventListener('input', () => {

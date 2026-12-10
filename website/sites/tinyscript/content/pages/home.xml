@@ -10,10 +10,10 @@
       <action to="docs-install">Install &amp; CLI</action>
     </actions>
   </hero>
-  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="fuel" answers="embedder.bounds"><heading>1,000,000 isolated instances in <fact ref="round-robin.tinyscript.ram-1m"/></heading><p>Keep a million isolated JS instances live in one process and hot-swap across them at <fact ref="round-robin.tinyscript.us"/> per event. Offload idle state between calls when you want 0 B RAM.</p><code language="c">for (size_t i = 0; i &lt; n; i++) {
+  <section xmlns:s="https://www.tinyactors.dev/ns/site" id="fuel" answers="embedder.bounds"><heading>1,000,000 isolated realms in <fact ref="round-robin.tinyscript.ram-1m"/></heading><p>Each instance is an isolated realm with its own globals and heap, hot-swapped at <fact ref="round-robin.tinyscript.us"/> per event. Offload idle state between calls when you want 0 B RAM.</p><code language="c">for (size_t i = 0; i &lt; n; i++) {
   ta_tinyscript_call(s[i], &amp;tick);
   ta_tinyscript_run(s[i], fuel, &amp;st);
-}</code><actions><action to="docs-memory">Memory model</action></actions><exhibit kind="home-obelisk" title="1,000,000-instance round-robin obelisk"><p>Compare measured RAM and round-robin hot-swap speed up to 1,000,000 isolated JS instances across tinyscript, QuickJS-ng, djs, and quickjs-wasi.</p></exhibit></section>
+}</code><actions><action to="docs-memory">Memory model</action></actions><exhibit kind="home-obelisk" title="1,000,000 isolated realms round-robin obelisk"><p>Compare RAM and round-robin switching speed up to 1,000,000 isolated realms across tinyscript, QuickJS-ng, djs, and quickjs-wasi.</p></exhibit></section>
   <section id="concurrency" answers="agent-builder.no-freeze embedder.instructions">
     <heading>Never block the host event loop</heading>
     <p>Every call burns explicit fuel across bytecode and RegExp. Heavy work slices and resumes cleanly while HTTP and timers keep ticking.</p>

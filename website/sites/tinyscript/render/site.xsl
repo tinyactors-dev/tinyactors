@@ -1001,7 +1001,7 @@ node protocol/harness.mjs --side=engine \
                 </span>
                 <a class="zine-rail__link is-active" href="#fuel" data-rail-target="fuel">
                   <span class="zine-rail__num">01</span>
-                  <span class="zine-rail__label">1M instances</span>
+                  <span class="zine-rail__label">1M realms</span>
                 </a>
                 <a class="zine-rail__link" href="#concurrency" data-rail-target="concurrency">
                   <span class="zine-rail__num">02</span>
