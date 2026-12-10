@@ -98,6 +98,12 @@ bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool
 {
     if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
     ta_binary64 promise = ta_pop_slot(state);
+    /* The module body's promise, which the start function calls it for, is the start's: its rejection
+     * is the start's throw (ta_promise_settled), so HostPromiseRejectionTracker never tracks it. */
+    const ta_tinyscript_module *module = state->module;
+    if (__builtin_expect(state->track_rejections, 0) && module->start_function && state->frame_count &&
+        ta_frame_top(state)->function == &module->functions[module->start_function - 1])
+        ((ta_promise_record *)(uintptr_t)ta_promise_at(state, promise))->handled = true;
     return ta_promise_async_start(state, &(ta_async_start){generator, promise, ta_pack_value(TA_VOID, 0), false, true, truth_result});
 }
 

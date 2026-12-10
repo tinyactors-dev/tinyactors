@@ -4,6 +4,8 @@
   <test function="rejections_chunked"/>
   <test function="rejections_collected"/>
   <test function="rejections_parked_offloaded"/>
+  <test function="rejections_offloaded_mid_batch"/>
+  <test function="rejections_top_level"/>
   <test function="rejections_untracked"/>
   <test function="compile_allowed"/>
   <test function="compile_denied"/>

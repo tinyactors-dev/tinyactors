@@ -66,6 +66,15 @@ static ta_tinyscript_status call_through(ta_tinyscript_session *session, hook_ca
     return status;
 }
 
+/* A run past its yields. */
+static ta_tinyscript_status run_on(ta_tinyscript_session *session, ta_tinyscript_step *out)
+{
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(session, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
 static int rejection_engine_requests(regions memory)
 {
     ta_tinyscript_engine *engine = NULL;
@@ -278,6 +287,60 @@ static int rejections_parked_offloaded(regions memory)
     return check(reloaded, "an offloaded session reports a reported promise's later handle with its id");
 }
 
+/* A batch's notifications go on after the session is offloaded between two of them and reloaded:
+ * every entry arrives once. */
+static int rejections_offloaded_mid_batch(regions memory)
+{
+    static uint8_t packet[256], blob[1 << 17];
+    ta_tinyscript_engine *engine = NULL;
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("rejections.ts"), ta_text(rejections_source)});
+    ta_tinyscript_session *session = NULL;
+    if (!program || !check(hooked_engine(memory, (ta_tinyscript_buffer){packet, sizeof packet, 0}, &engine) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = program,
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK, "open a session to offload mid-batch")) return 0;
+    ta_tinyscript_value forty = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 40};
+    ta_tinyscript_step out;
+    bool first = ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text("many"), .argument_count = 1,
+        .values = &forty}) == TA_TINYSCRIPT_OK && run_on(session, &out) == TA_TINYSCRIPT_NOTIFY;
+    uint32_t before = first ? batch_count(out.message) : 0, after = 0;
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    bool offloaded = first && before < 40 && ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_session *back = NULL;
+    ta_tinyscript_status status = offloaded && ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program,
+        .engine = engine, .workspace = {memory.compiler, RUN_BYTES, 0}, .image = {blob, output.length}}, &back, NULL) == TA_TINYSCRIPT_OK ?
+        TA_TINYSCRIPT_NOTIFY : TA_TINYSCRIPT_INVALID;
+    while (status == TA_TINYSCRIPT_NOTIFY && (status = run_on(back, &out)) == TA_TINYSCRIPT_NOTIFY) after += batch_count(out.message);
+    if (back) ta_tinyscript_session_close(back);
+    ta_tinyscript_engine_close(engine);
+    return check(offloaded && status == TA_TINYSCRIPT_DONE && before + after == 40,
+                 "a batch offloaded between its notifications sends the rest after the reload, each entry once");
+}
+
+/* A top-level await's rejection is the module start's throw, so it is never reported too; a stray
+ * rejection the module leaves is. */
+static const char settings_source[] =
+    "Promise.reject(new TypeError('stray'));\n"
+    "const settings = await Promise.reject(new RangeError('no settings'));\n"
+    "export function main() { return 1; }\n";
+
+static int rejections_top_level(regions memory)
+{
+    static uint8_t packet[4096];
+    ta_tinyscript_engine *engine = NULL;
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("settings.ts"), ta_text(settings_source)});
+    ta_tinyscript_session *session = NULL;
+    if (!program || !check(hooked_engine(memory, (ta_tinyscript_buffer){packet, sizeof packet, 0}, &engine) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = program,
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK, "open a session of a rejecting module")) return 0;
+    static const uint8_t stray[] = {0x83, 0x01, 0x66, 'r','e','j','e','c','t', 0xa2, 0x64, 'n','a','m','e',
+        0x69, 'T','y','p','e','E','r','r','o','r', 0x67, 'm','e','s','s','a','g','e', 0x65, 's','t','r','a','y'};
+    bool passed = reports(session, &(reported_call){"main", stray, sizeof stray, 1, TA_TINYSCRIPT_THROWN});
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return check(passed, "a top-level await's rejection is the start's throw, not reported as well; a stray one is");
+}
+
 /* An engine without the hook (the suite's) sends nothing for the same program: the default. */
 static int rejections_untracked(regions memory)
 {
@@ -331,15 +394,6 @@ static ta_tinyscript_session *compiles_session(const ta_tinyscript_program *prog
     if (!program || !engine || ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = program,
             .workspace = {NULL, 8u << 20, 0}}, &session) != TA_TINYSCRIPT_OK) return NULL;
     return session;
-}
-
-/* A run past its yields. */
-static ta_tinyscript_status run_on(ta_tinyscript_session *session, ta_tinyscript_step *out)
-{
-    ta_tinyscript_status status;
-    do status = ta_tinyscript_run(session, 1000000, out);
-    while (status == TA_TINYSCRIPT_YIELD);
-    return status;
 }
 
 static ta_tinyscript_status start(ta_tinyscript_session *session, const char *name, ta_tinyscript_step *out)
