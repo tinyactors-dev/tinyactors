@@ -1290,6 +1290,9 @@ bool ta_apply_text_method(ta_tinyscript_executor *invocation, uint32_t intrinsic
 bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic);
 bool ta_string_raw(ta_tinyscript_executor *state, ta_native_arguments args);
+enum { TA_STRING_JOIN_MAX = 8 };
+bool ta_string_part(ta_tinyscript_executor *state, bool text);
+bool ta_string_join(ta_tinyscript_executor *state, uint32_t count);
 typedef struct { ta_binary64 left, right, result; } ta_bc_binary_op;
 int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op);
 bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op);

@@ -1574,6 +1574,12 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     }
     case TA_INTRINSIC_STRING_EQUAL: case TA_INTRINSIC_STRING_CONCAT: case TA_INTRINSIC_STRING_LENGTH:
         return ta_string_operation(invocation, intrinsic);
+    case TA_INTRINSIC_STRING_PART_DEFAULT: case TA_INTRINSIC_STRING_PART_TEXT:
+        return ta_string_part(invocation, intrinsic == TA_INTRINSIC_STRING_PART_TEXT);
+    case TA_INTRINSIC_STRING_JOIN_2: case TA_INTRINSIC_STRING_JOIN_3: case TA_INTRINSIC_STRING_JOIN_4:
+    case TA_INTRINSIC_STRING_JOIN_5: case TA_INTRINSIC_STRING_JOIN_6: case TA_INTRINSIC_STRING_JOIN_7:
+    case TA_INTRINSIC_STRING_JOIN_8:
+        return ta_string_join(invocation, 2u + (intrinsic - TA_INTRINSIC_STRING_JOIN_2));
     case TA_INTRINSIC_STRING_COERCE: {
         ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
         return ta_tag_kind(value.bits) == TA_SYMBOL ?

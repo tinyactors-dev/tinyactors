@@ -764,6 +764,51 @@ static bool ta_tree_operator_after_assertion(ta_tree_lowering *lowering, const t
     return true;
 }
 
+enum { TA_TREE_STRING_JOIN_MAX = 8 };
+_Static_assert(TA_INTRINSIC_STRING_JOIN_8 - TA_INTRINSIC_STRING_JOIN_2 + 2 == TA_TREE_STRING_JOIN_MAX,
+               "fixed-arity string join intrinsics must match TA_TREE_STRING_JOIN_MAX");
+
+typedef struct {
+    const uint32_t *parts;
+    const uint32_t *sites;
+    uint32_t count, site;
+    bool text;
+} ta_tree_string_join;
+
+static bool ta_tree_join_primitive(uint8_t type)
+{
+    return type == TA_STRING || type == TA_NUMBER || type == TA_BOOLEAN ||
+        type == TA_NULL || type == TA_VOID || type == TA_BIGINT || type == TA_IR_NEVER;
+}
+
+/* Lowers 2..8 operands of a flattened string '+' chain (text == false, ToPrimitive(DEFAULT)) or
+ * template literal (text == true, ToString) into one string_join_N call. Known primitives box
+ * directly so numbers format on the stack without intermediate string handles; dynamic/object
+ * operands run string_part_* inline as children so side effects and throws stay strictly left to right. */
+static uint32_t ta_tree_string_join_chunk(ta_tree_lowering *lowering, const ta_tree_string_join *join)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t arguments[TA_TREE_STRING_JOIN_MAX];
+    uint32_t part_intrinsic = join->text ? TA_INTRINSIC_STRING_PART_TEXT : TA_INTRINSIC_STRING_PART_DEFAULT;
+    for (uint32_t i = 0; i < join->count; ++i) {
+        uint32_t part = join->parts[i];
+        if (part == 0) return 0;
+        uint8_t type = ir->nodes[part].type;
+        if (!ta_tree_operand(type)) return 0;
+        uint32_t site = join->sites ? join->sites[i] : join->site;
+        uint32_t boxed = type == TA_DYNAMIC ? part : ta_ir_box(ir, part, site);
+        if (boxed == 0) return 0;
+        if (!ta_tree_join_primitive(type))
+            boxed = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = part_intrinsic,
+                .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){boxed}, 1}});
+        if (boxed == 0) return 0;
+        arguments[i] = boxed;
+    }
+    uint32_t intrinsic = TA_INTRINSIC_STRING_JOIN_2 + (join->count - 2u);
+    return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = intrinsic, .type = TA_STRING,
+        .site = join->site, .arguments = {arguments, join->count}});
+}
+
 /* A binary operator's node: its operands left to right, folded at each operator child in order (the
  * grammar keeps a chain of one precedence flat: a + b - c is one node). */
 static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -784,6 +829,51 @@ static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (symbol == TA_GRAMMAR_kw_instanceof) { /* lower-tree-class.c */
             if (next == values.count) return false;
             result = ta_tree_instanceof(lowering, &(ta_tree_operands){result, values.nodes[next++], ta_tree_site(lowering, &child)});
+            if (result == 0) return false;
+            continue;
+        }
+        if (symbol == TA_GRAMMAR_TOKEN_PLUS && lowering->ir.nodes[result].type == TA_STRING) {
+            uint32_t site = ta_tree_site(lowering, &child);
+            uint32_t parts[TA_TREE_STRING_JOIN_MAX], sites[TA_TREE_STRING_JOIN_MAX];
+            uint32_t count = 1, op_site = site;
+            bool joined = false;
+            parts[0] = result;
+            sites[0] = site;
+            tinyparse_tree_cursor_storage lookahead = child;
+            for (;;) {
+                if (next == values.count) return false;
+                uint32_t right = values.nodes[next++];
+                if (count == TA_TREE_STRING_JOIN_MAX) {
+                    result = ta_tree_string_join_chunk(lowering, &(ta_tree_string_join){parts, sites, count, site, false});
+                    if (result == 0) return false;
+                    parts[0] = result;
+                    sites[0] = op_site;
+                    count = 1;
+                    joined = true;
+                }
+                parts[count] = right;
+                sites[count++] = op_site;
+                tinyparse_tree_cursor_storage probe = lookahead;
+                bool more_plus = false;
+                while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&probe)) {
+                    if (ta_field(lowering->syntax, (const tinyparse_tree_cursor *)&probe) != TA_GRAMMAR_FIELD_operator) continue;
+                    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&probe) == TA_GRAMMAR_TOKEN_PLUS) {
+                        lookahead = probe;
+                        op_site = ta_tree_site(lowering, &lookahead);
+                        more_plus = true;
+                    }
+                    break;
+                }
+                if (!more_plus) break;
+            }
+            child = lookahead;
+            if (!joined && count == 2u && lowering->ir.nodes[parts[1]].type == TA_STRING) {
+                result = ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){
+                    .intrinsic = TA_INTRINSIC_STRING_CONCAT, .type = TA_STRING, .site = site,
+                    .arguments = {parts, 2}});
+            } else {
+                result = ta_tree_string_join_chunk(lowering, &(ta_tree_string_join){parts, sites, count, site, false});
+            }
             if (result == 0) return false;
             continue;
         }
@@ -4349,26 +4439,28 @@ static uint32_t ta_tree_template_text(ta_tree_lowering *lowering, ta_bytes text,
     return cooked;
 }
 
-/* A part of a template appended to what came before: each substitution converted with ToString as
- * it is reached, so the conversions run left to right between the substitutions' own effects. */
+/* Parts of a template literal buffered for one n-ary string_join_N call: each dynamic substitution
+ * converts with ToString as its child is evaluated, keeping conversions left to right between
+ * substitutions' own side effects. */
 typedef struct {
-    uint32_t prefix, part, site;
-} ta_tree_template_part;
+    uint32_t parts[TA_TREE_STRING_JOIN_MAX];
+    uint32_t count, site;
+    bool joined;
+} ta_tree_template_join;
 
-static uint32_t ta_tree_template_append(ta_tree_lowering *lowering, ta_tree_template_part input)
+static bool ta_tree_template_push(ta_tree_lowering *lowering, ta_tree_template_join *join, uint32_t part)
 {
-    ta_ir *ir = &lowering->ir;
-    uint32_t prefix = input.prefix, part = input.part, site = input.site;
-    if (part == 0) return 0;
-    uint8_t type = ir->nodes[part].type;
-    if (type != TA_STRING) {
-        if (!ta_tree_operand(type)) return 0;
-        part = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_COERCE, .type = TA_STRING,
-            .site = site, .arguments = {(uint32_t[]){type == TA_DYNAMIC ? part : ta_ir_box(ir, part, site)}, 1}});
+    if (part == 0) return false;
+    if (join->count == TA_TREE_STRING_JOIN_MAX) {
+        uint32_t folded = ta_tree_string_join_chunk(lowering, &(ta_tree_string_join){
+            .parts = join->parts, .count = join->count, .site = join->site, .text = true});
+        if (folded == 0) return false;
+        join->parts[0] = folded;
+        join->count = 1;
+        join->joined = true;
     }
-    if (prefix == 0) return part;
-    return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_CONCAT, .type = TA_STRING,
-        .site = site, .arguments = {(uint32_t[]){prefix, part}, 2}});
+    join->parts[join->count++] = part;
+    return true;
 }
 
 uint32_t ta_tree_native(ta_tree_lowering *lowering, const ta_tree_native_call *call)
@@ -4542,28 +4634,44 @@ static bool ta_tree_template(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_bytes whole = ta_tree_text(lowering, &frame->node);
     uint32_t base = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
-    uint32_t site = ta_tree_site(lowering, &frame->node), result = 0, next = 0, text = 1;
+    uint32_t site = ta_tree_site(lowering, &frame->node), next = 0, text = 1;
     if (whole.length < 2) return false;
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    ta_tree_template_join join = {.site = site};
     while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol != TA_GRAMMAR_template_substitution && symbol != TA_GRAMMAR_TOKEN_BACKTICK) continue;
         uint32_t start = tinyparse_tree_cursor_start_byte(cursor) - base;
         if (start > text) {
-            result = ta_tree_template_append(lowering, (ta_tree_template_part){result,
-                ta_tree_template_text(lowering, (ta_bytes){whole.data + text, start - text}, &frame->node), site});
-            if (result == 0) return false;
+            uint32_t cooked = ta_tree_template_text(lowering, (ta_bytes){whole.data + text, start - text}, &frame->node);
+            if (!ta_tree_template_push(lowering, &join, cooked)) return false;
         }
         if (symbol == TA_GRAMMAR_TOKEN_BACKTICK) break;
         if (next == values.count) return false;
-        result = ta_tree_template_append(lowering, (ta_tree_template_part){result, values.nodes[next++], site});
-        if (result == 0) return false;
+        if (!ta_tree_template_push(lowering, &join, values.nodes[next++])) return false;
         text = tinyparse_tree_cursor_end_byte(cursor) - base;
     }
     if (next != values.count) return false;
-    if (result == 0) result = ta_tree_template_text(lowering, (ta_bytes){whole.data + 1, 0}, &frame->node);
+    uint32_t result;
+    if (!join.joined && join.count == 0) {
+        result = ta_tree_template_text(lowering, (ta_bytes){whole.data + 1, 0}, &frame->node);
+    } else if (!join.joined && join.count == 1) {
+        uint32_t only = join.parts[0];
+        uint8_t type = lowering->ir.nodes[only].type;
+        if (type == TA_STRING) {
+            result = only;
+        } else {
+            if (!ta_tree_operand(type)) return false;
+            result = ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){
+                .intrinsic = TA_INTRINSIC_STRING_COERCE, .type = TA_STRING, .site = site,
+                .arguments = {(uint32_t[]){type == TA_DYNAMIC ? only : ta_ir_box(&lowering->ir, only, site)}, 1}});
+        }
+    } else {
+        result = ta_tree_string_join_chunk(lowering, &(ta_tree_string_join){
+            .parts = join.parts, .count = join.count, .site = site, .text = true});
+    }
     return result != 0 && ta_tree_push(lowering, result);
 }
 

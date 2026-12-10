@@ -117,6 +117,21 @@ bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 recei
 
 typedef struct { ta_string_view left; ta_bytes right; } ta_string_pair;
 
+static inline bool ta_store_string_ref(ta_tinyscript_executor *invocation, ta_object object, double *out)
+{
+    ta_hot_state *hot = ta_hot(invocation);
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else {
+        if (hot->object_count == TA_IMAGE_BASE - 1 || !ta_arena_lower_top(&hot->managed, sizeof(ta_object)))
+            return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        id = ++hot->object_count;
+    }
+    hot->objects[-(ptrdiff_t)id] = object;
+    *out = -(double)id;
+    return true;
+}
+
 static bool ta_string_concat_ref(ta_tinyscript_executor *invocation, ta_string_pair pair, double *out)
 {
     ta_string_view left = pair.left;
@@ -147,18 +162,8 @@ static bool ta_string_concat_ref(ta_tinyscript_executor *invocation, ta_string_p
     }
     ta_copy(storage->data + left.units.length, right.data, right.length);
     storage->length = length;
-    ta_hot_state *hot = ta_hot(invocation);
-    uint32_t id = hot->free_head;
-    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
-    else {
-        if (hot->object_count == TA_IMAGE_BASE - 1 || !ta_arena_lower_top(&hot->managed, sizeof(ta_object)))
-            return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
-        id = ++hot->object_count;
-    }
-    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_STRING,
-        .value.string = {.storage = storage, .length = (uint32_t)length, .hash = 0}};
-    *out = -(double)id;
-    return true;
+    return ta_store_string_ref(invocation, (ta_object){.kind = TA_OBJECT_STRING,
+        .value.string = {.storage = storage, .length = (uint32_t)length, .hash = 0}}, out);
 }
 
 static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view left, ta_bytes right)
@@ -568,6 +573,158 @@ int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         return 1;
     }
     return 0;
+}
+
+enum { TA_JOIN_SCRATCH_BYTES = 64 };
+
+typedef struct {
+    uint8_t *scratch;
+    ta_bytes units;
+} ta_join_part_buffer;
+
+static size_t ta_ascii_to_utf16(ta_bytes ascii, uint8_t *units)
+{
+    for (size_t i = 0; i < ascii.length; ++i) {
+        units[2 * i] = ascii.data[i];
+        units[2 * i + 1] = 0;
+    }
+    return 2 * ascii.length;
+}
+
+/* Formats one non-Symbol primitive operand of an n-ary string join into stack scratch or a
+ * borrowed string view. Returns 1 on success, 0 for BigInt (handled by ta_text_builder), -1 on
+ * an invalid handle or unexpected kind. */
+static int ta_format_join_part(ta_tinyscript_executor *state, ta_binary64 value, ta_join_part_buffer *out)
+{
+    static const uint8_t true_units[] = {'t', 0, 'r', 0, 'u', 0, 'e', 0};
+    static const uint8_t false_units[] = {'f', 0, 'a', 0, 'l', 0, 's', 0, 'e', 0};
+    static const uint8_t null_units[] = {'n', 0, 'u', 0, 'l', 0, 'l', 0};
+    static const uint8_t void_units[] = {'u', 0, 'n', 0, 'd', 0, 'e', 0, 'f', 0, 'i', 0, 'n', 0, 'e', 0, 'd', 0};
+    switch (ta_tag_kind(value.bits)) {
+        case TA_STRING: {
+            ta_string_view view;
+            if (!ta_string_view_at(state, ta_unpack_scalar(value), &view)) return -1;
+            if (view.units.data == view.single) {
+                ta_copy(out->scratch, view.single, view.units.length);
+                out->units = (ta_bytes){out->scratch, view.units.length};
+            } else {
+                out->units = view.units;
+            }
+            return 1;
+        }
+        case TA_NUMBER: {
+            double number = value.number;
+            if (number >= -2147483648.0 && number <= 2147483647.0) {
+                int32_t integer = (int32_t)number;
+                if ((double)integer == number) {
+                    out->units = (ta_bytes){out->scratch, ta_int32_utf16(integer, out->scratch)};
+                    return 1;
+                }
+            }
+            uint8_t ascii[32];
+            size_t count = ta_number_ascii(number, ascii);
+            out->units = (ta_bytes){out->scratch, ta_ascii_to_utf16((ta_bytes){ascii, count}, out->scratch)};
+            return 1;
+        }
+        case TA_BOOLEAN:
+            out->units = ta_unpack_scalar(value) != 0 ?
+                (ta_bytes){true_units, sizeof true_units} : (ta_bytes){false_units, sizeof false_units};
+            return 1;
+        case TA_NULL:
+            out->units = (ta_bytes){null_units, sizeof null_units};
+            return 1;
+        case TA_VOID:
+            out->units = (ta_bytes){void_units, sizeof void_units};
+            return 1;
+        case TA_BIGINT:
+            return 0;
+        default:
+            return -1;
+    }
+}
+
+/* Converts one dynamic operand of a flattened '+' chain (hint DEFAULT) or template literal
+ * (hint STRING) to a non-Symbol primitive without allocating an intermediate string for
+ * numbers, booleans, null, undefined or BigInts. */
+bool ta_string_part(ta_tinyscript_executor *state, bool text)
+{
+    ta_binary64 value = ta_pop_slot(state);
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_SYMBOL)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    if (ta_object_type(kind)) {
+        if (!ta_binary_primitive(state, &value, text ? TA_HINT_STRING : TA_HINT_DEFAULT)) return false;
+        if (ta_tag_kind(value.bits) == TA_SYMBOL)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+    }
+    return ta_push_slot(state, value);
+}
+
+static bool ta_string_join_bigint(ta_tinyscript_executor *state, const ta_binary64 *parts, uint32_t count)
+{
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        for (uint32_t i = 0; i < count && !builder.writer.failed; ++i) {
+            if (ta_tag_kind(parts[i].bits) == TA_BIGINT) {
+                const ta_bigint *integer = ta_bigint_at(state, ta_unpack_scalar(parts[i]));
+                if (!integer) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                if (!ta_bigint_format(integer, (ta_bigint_notation){.radix = 10, .utf16 = true}, builder.writer.output))
+                    builder.writer.failed = true;
+                continue;
+            }
+            uint8_t scratch[TA_JOIN_SCRATCH_BYTES];
+            ta_join_part_buffer part = {.scratch = scratch};
+            if (ta_format_join_part(state, parts[i], &part) != 1) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_write(&builder.writer, part.units);
+        }
+    } while (ta_text_again(state, &builder));
+    return ta_end_text(state, &builder);
+}
+
+bool ta_string_join(ta_tinyscript_executor *state, uint32_t count)
+{
+    ta_hot_state *hot = ta_hot(state);
+    if (count < 2u || count > TA_STRING_JOIN_MAX || hot->value_count < count)
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 parts[TA_STRING_JOIN_MAX];
+    const ta_binary64 *base = hot->values + hot->value_count - count;
+    for (uint32_t i = 0; i < count; ++i) parts[i] = base[i];
+    hot->value_count -= count;
+    ta_bytes views[TA_STRING_JOIN_MAX];
+    uint8_t scratch[TA_STRING_JOIN_MAX][TA_JOIN_SCRATCH_BYTES];
+    uint64_t total = 0;
+    uint32_t non_empty = 0, single_index = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_join_part_buffer part = {.scratch = scratch[i]};
+        int formatted = ta_format_join_part(state, parts[i], &part);
+        if (formatted == 0) return ta_string_join_bigint(state, parts, count);
+        if (formatted < 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        views[i] = part.units;
+        if (part.units.length != 0) {
+            total += part.units.length;
+            single_index = i;
+            ++non_empty;
+        }
+    }
+    if (total == 0) return ta_push(state, (double)INT32_MIN);
+    if (non_empty == 1u && ta_tag_kind(parts[single_index].bits) == TA_STRING)
+        return ta_push(state, ta_unpack_scalar(parts[single_index]));
+    if (total == 2u) {
+        const uint8_t *unit = views[single_index].data;
+        return ta_push(state, (double)INT32_MIN + 1u + unit[0] + ((uint32_t)unit[1] << 8));
+    }
+    if (!ta_text_within_limit(state, total)) return false;
+    uint8_t *units = ta_allocate(ta_heap_arena(state), (size_t)total, 1);
+    if (!units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    size_t position = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!views[i].length) continue;
+        ta_copy(units + position, views[i].data, views[i].length);
+        position += views[i].length;
+    }
+    double ref;
+    return ta_store_string_ref(state, ta_flat_string(units, (uint32_t)total), &ref) && ta_push(state, ref);
 }
 
 /* String patterns: split, replace, replaceAll, match and matchAll take a string pattern here. An
