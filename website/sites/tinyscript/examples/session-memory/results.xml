@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<session-memory xmlns='https://tinyscript.tinyactors.dev/ns/session-memory' commit='5cd56e18' measured-on='2026-12-09'>
+<session-memory xmlns='https://tinyscript.tinyactors.dev/ns/session-memory' commit='a6da3724' measured-on='2026-12-10'>
   <about>
-    Measured on 2026-12-09 at commit 5cd56e18 on Intel(R) Xeon(R) Processor @
+    Measured on 2026-12-10 at commit a6da3724 on Intel(R) Xeon(R) Processor @
     2.60GHz (v22.23.5): 100 idle sessions (0 orders), 100 concurrent sessions x
     340 mutable orders (~5.01 MB JSON), and 10 concurrent sessions x 3,400
     mutable orders (~4.93 MB JSON). Every session initializes orders, runs two
@@ -13,16 +13,16 @@
     numbers) mutated across two rounds per session.
   </workload>
   <engines>
-    <engine id='tinyscript' name='tinyscript' version='5cd56e18' measured='true' can-offload='true' offload-note='session-only offload (ta_tinyscript_session_offload)'>
-      <model base-kib='563.69' idle-kib='0.45' heap-multiplier='8.24' offload-fixed-kib='0.45' offload-raw-multiplier='2.49' offload-gz-fixed-kib='0.19' offload-gz-multiplier='0.47'/>
+    <engine id='tinyscript' name='tinyscript' version='a6da3724' measured='true' can-offload='true' offload-note='session-only offload (ta_tinyscript_session_offload)'>
+      <model base-kib='562.72' idle-kib='0.49' heap-multiplier='3.17' offload-fixed-kib='0.30' offload-raw-multiplier='0.66' offload-gz-fixed-kib='0.17' offload-gz-multiplier='0.17'/>
       <note>
         One shared Program and Engine (~564 KiB base) with allocator-backed
         sessions; live bytes include compacting-GC headroom and UTF-16LE
         strings; offload writes live session state only.
       </note>
-      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='577216' live-bytes='46144' offload-raw-bytes='46500' offload-gz-bytes='19718'/>
-      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='577216' live-bytes='42007632' offload-raw-bytes='12721860' offload-gz-bytes='2492615'/>
-      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='577216' live-bytes='39952072' offload-raw-bytes='12055520' offload-gz-bytes='2220932'/>
+      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='576224' live-bytes='49728' offload-raw-bytes='30900' offload-gz-bytes='17844'/>
+      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='576224' live-bytes='18631968' offload-raw-bytes='3316818' offload-gz-bytes='921438'/>
+      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='576224' live-bytes='12982584' offload-raw-bytes='3233355' offload-gz-bytes='817233'/>
     </engine>
     <engine id='quickjs-wasi' name='quickjs-wasi' version='3.7.1' measured='true' can-offload='true' offload-note='build-tied linear-memory VM snapshots'>
       <model base-kib='0.00' idle-kib='1344.00' heap-multiplier='3.80' offload-fixed-kib='1344.00' offload-raw-multiplier='3.80' offload-gz-fixed-kib='112.06' offload-gz-multiplier='0.68'/>
@@ -30,9 +30,9 @@
         One WASI WebAssembly VM per session (Node.js); live RAM is WebAssembly
         linear memory and snapshot writes full linear memory.
       </note>
-      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='0' live-bytes='137625600' offload-raw-bytes='137625600' offload-gz-bytes='11475412'/>
-      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='0' live-bytes='157286400' offload-raw-bytes='157286400' offload-gz-bytes='14986035'/>
-      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='0' live-bytes='31850496' offload-raw-bytes='31850496' offload-gz-bytes='4422569'/>
+      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='0' live-bytes='137625600' offload-raw-bytes='137625600' offload-gz-bytes='11475446'/>
+      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='0' live-bytes='157286400' offload-raw-bytes='157286400' offload-gz-bytes='14986022'/>
+      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='0' live-bytes='31850496' offload-raw-bytes='31850496' offload-gz-bytes='4422570'/>
     </engine>
     <engine id='djs' name='djs' version='0.3.1' measured='true' can-offload='true' offload-note='portable run snapshots (Run.snapshot)'>
       <model base-kib='0.00' idle-kib='576.00' heap-multiplier='4.29' offload-fixed-kib='3.77' offload-raw-multiplier='0.74' offload-gz-fixed-kib='1.88' offload-gz-multiplier='0.09'/>
@@ -40,9 +40,9 @@
         One WASM Sandbox per session paused at an async host call (Node.js);
         live RAM is WebAssembly linear memory and offload uses Run.snapshot().
       </note>
-      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='0' live-bytes='58982400' offload-raw-bytes='385736' offload-gz-bytes='192532'/>
-      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='0' live-bytes='85196800' offload-raw-bytes='4093074' offload-gz-bytes='700394'/>
-      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='0' live-bytes='22347776' offload-raw-bytes='3659315' offload-gz-bytes='430445'/>
+      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='0' live-bytes='58982400' offload-raw-bytes='385740' offload-gz-bytes='192455'/>
+      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='0' live-bytes='85196800' offload-raw-bytes='4093076' offload-gz-bytes='700437'/>
+      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='0' live-bytes='22347776' offload-raw-bytes='3659313' offload-gz-bytes='430444'/>
     </engine>
     <engine id='quickjs-ng' name='QuickJS-ng' version='v0.17.0' measured='true' can-offload='false' offload-note='no portable live session offload'>
       <model base-kib='0.00' idle-kib='181.82' heap-multiplier='3.71' offload-fixed-kib='0.00' offload-raw-multiplier='0.00' offload-gz-fixed-kib='0.00' offload-gz-multiplier='0.00'/>

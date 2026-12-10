@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-hermes" path="/compare/hermes/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="compare-hermes" path="/compare/hermes/">
   <title>tinyscript and Hermes · Compare</title>
   <description>How tinyscript compares with Hermes, Meta's ahead-of-time JavaScript engine for React Native: mobile app startup and native compilation vs dense multi-session sandboxing, fuel and strict test262.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
@@ -35,7 +34,7 @@
   <section id="differences">
     <heading>One app heap vs dense untrusted sessions</heading>
     <problem>Optimizing one trusted mobile app bundle for cold start and frame rate pulls an engine away from isolating thousands of untrusted server sessions.</problem>
-    <exhibit kind="hermes-heaps" title="4 MiB mmap segments &amp; Hades GC vs 461 B sessions">
+    <exhibit kind="hermes-heaps" title="4 MiB mmap segments &amp; Hades GC vs 497 B sessions">
       <p>Compare Hermes 4 MiB aligned memory-mapped segments and concurrent Hades GC against tinyscript's <fact ref="memory.program.baseline"/> shared image, <fact ref="memory.session.idle"/> isolated sessions and database hibernation.</p>
     </exhibit>
     <table>

@@ -1,7 +1,6 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
   <title>tinyscript · Run untrusted JS and TypeScript in your app</title>
-  <description>461 B zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
+  <description>497 B zero-JIT JavaScript and TypeScript sandboxes in C11, or standalone WebAssembly.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
     <headline>Run untrusted JS and TypeScript in your app</headline>

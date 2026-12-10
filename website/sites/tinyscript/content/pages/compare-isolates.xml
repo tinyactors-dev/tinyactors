@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="compare-isolates" path="/compare/isolates/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="compare-isolates" path="/compare/isolates/">
   <title>tinyscript and V8 isolates · Compare</title>
   <description>How tinyscript compares with V8 isolates (Cloudflare Workers, workerd, isolated-vm): JIT speed, V8 Sandbox and OS isolation, megabytes vs kilobytes per session, bounding and snapshots.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
@@ -32,7 +31,7 @@
   <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Putting untrusted tenant code inside a multi-tier JIT engine demands an OS sandbox, megabytes per tenant and timers that kill runaway work.</problem>
-    <exhibit kind="isolates-coldstart" title="V8 isolates &amp; JIT tiers vs zero-JIT 461 B sessions"/>
+    <exhibit kind="isolates-coldstart" title="V8 isolates &amp; JIT tiers vs zero-JIT 497 B sessions"/>
     <passage>The first split is the security boundary. Bare V8 has no ambient OS I/O, yet V8's security policy states untrusted code must always run inside an OS-sandboxed process. An isolate is not a process boundary, roughly half of exploited V8 bugs hit its JIT compilers, and the V8 Sandbox does not stop Spectre reads.</passage>
     <passage>Cloudflare's open-source workerd warns it is not a hardened sandbox on its own. Running multi-tenant isolates safely takes seccomp, namespaces, frozen timers, dynamic process isolation and rotating Intel MPK keys. Even so, Cloudflare's 2024–2025 audit leaked 12 bit/s across isolates before its 2025 hardening, and Deno Deploy moved from isolate pools to Linux microVMs.</passage>
     <passage>tinyscript drops the JIT compiler and RWX code pages completely: it runs in caller-owned C11 memory buffers and reaches the host only through explicit packet buffers. Any in-process C engine running hostile tenants beside secrets still faces Spectre and memory-safety risks without an outer OS sandbox, and tinyscript has no external audit yet.</passage>

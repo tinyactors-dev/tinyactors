@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
   <title>Install &amp; CLI · tinyscript</title>
   <description>Install the standalone tinyscript binary and runtime archive, build from the C11 source tarball or compile strict JavaScript and TypeScript to bytecode or WebAssembly.</description>
   <purpose kind="how-to" for="script-author embedder agent-builder platform" answers="script-author.run embedder.embed embedder.standard"/>
@@ -33,10 +32,10 @@ for f in src/*.c tinyparse/src/*.c generated/*-parser.c; do
      -c "$f" -o "$(echo "$f" | tr / -).o"
 done
 ar rcs libtinyscript.a *.o
-cc -std=c23 -O2 -Iinclude --embed-dir=generated -c tools/runtimes-embedded.c -o runtimes.o
+cc -std=c23 -O2 -Iinclude --embed-dir=generated -c apps/cli/runtimes-embedded.c -o runtimes.o
 cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \
-   tools/main.c tools/agents.c tools/clock_linux.c runtimes.o *.o -o tinyscript</code>
-      <p>On macOS, substitute <code>tools/clock_macos.c</code> for <code>tools/clock_linux.c</code>. From a repository checkout, run <code>make -C tinyscript</code>.</p>
+   apps/cli/main.c apps/cli/agents.c apps/cli/shell.c apps/cli/platform_linux.c runtimes.o *.o -o tinyscript</code>
+      <p>On macOS, substitute <code>apps/cli/platform_macos.c</code> for <code>apps/cli/platform_linux.c</code>. From a repository checkout, run <code>mise run build</code> inside <code>tinyscript/</code>.</p>
     </more>
   </section>
   <section id="run">

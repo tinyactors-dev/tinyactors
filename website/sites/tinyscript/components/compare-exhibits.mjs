@@ -560,10 +560,13 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
     return `${(kib / (1024 * 1024)).toFixed(2)} GiB`;
   };
 
-  // Crossover active JSON per session where tinyscript peak RAM equals djs peak RAM
-  const crossoverKiB = Math.round(
-    (djsMem.idleKiB - tsMem.idleKiB) / (tsMem.heapMultiplier - djsMem.heapMultiplier)
-  );
+  // Crossover active JSON per session only exists when tinyscript has a higher
+  // per-byte heap multiplier than djs; when tinyscript is lower on both idle
+  // overhead and active multiplier, tinyscript leads at every payload size.
+  const hasCrossover = tsMem.heapMultiplier > djsMem.heapMultiplier;
+  const crossoverKiB = hasCrossover
+    ? Math.round((djsMem.idleKiB - tsMem.idleKiB) / (tsMem.heapMultiplier - djsMem.heapMultiplier))
+    : null;
 
   const presets = [
     {
@@ -574,6 +577,8 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       measured: true,
       tsPeakKiB: (run5m10Ts.baseBytes + run5m10Ts.liveBytes) / 1024,
       djsPeakKiB: (run5m10Djs.baseBytes + run5m10Djs.liveBytes) / 1024,
+      tsOffloadRawKiB: run5m10Ts.offloadRawBytes / 1024,
+      djsOffloadRawKiB: run5m10Djs.offloadRawBytes / 1024,
       tsOffloadDiskKiB: run5m10Ts.offloadGzBytes / 1024,
       djsOffloadDiskKiB: run5m10Djs.offloadGzBytes / 1024,
     },
@@ -585,6 +590,8 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       measured: true,
       tsPeakKiB: (run5m100Ts.baseBytes + run5m100Ts.liveBytes) / 1024,
       djsPeakKiB: (run5m100Djs.baseBytes + run5m100Djs.liveBytes) / 1024,
+      tsOffloadRawKiB: run5m100Ts.offloadRawBytes / 1024,
+      djsOffloadRawKiB: run5m100Djs.offloadRawBytes / 1024,
       tsOffloadDiskKiB: run5m100Ts.offloadGzBytes / 1024,
       djsOffloadDiskKiB: run5m100Djs.offloadGzBytes / 1024,
     },
@@ -603,13 +610,14 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       measured: true,
       tsPeakKiB: (runIdleTs.baseBytes + runIdleTs.liveBytes) / 1024,
       djsPeakKiB: (runIdleDjs.baseBytes + runIdleDjs.liveBytes) / 1024,
+      tsOffloadRawKiB: runIdleTs.offloadRawBytes / 1024,
+      djsOffloadRawKiB: runIdleDjs.offloadRawBytes / 1024,
       tsOffloadDiskKiB: runIdleTs.offloadGzBytes / 1024,
       djsOffloadDiskKiB: runIdleDjs.offloadGzBytes / 1024,
     },
   ];
 
-  // Start on 100 x 49 KiB (5mb-100), with 10 x 481 KiB (5mb-10) first in the bar
-  // so the ~146 KiB/session crossover is one click away.
+  // Default to 100 x 49 KiB (5mb-100); 10 x 481 KiB (5mb-10) is one click away.
   const state = {
     presetID: '5mb-100',
     sessions: presets[1].sessions,
@@ -617,6 +625,9 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
   };
 
   const title = el.dataset.title || 'Active & idle memory: djs vs tinyscript';
+  const crossoverBadge = hasCrossover
+    ? `Crossover ≈ ${crossoverKiB} KiB/sess`
+    : 'tinyscript leads at every payload size';
   el.innerHTML = `
     <div class="compare-lab__bar">
       <div class="compare-lab__title"><strong>${title}</strong></div>
@@ -640,7 +651,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
         <input class="compare-lab__slider" data-ctl="data" type="range" min="0" max="512" step="1" value="${state.dataKiB}" aria-label="Serialized JSON size of each session's order-book state in KiB">
         <span class="compare-lab__count" data-val="data"></span>
       </label>
-      <span class="compare-lab__crossover-note">Crossover ≈ ${crossoverKiB} KiB/sess</span>
+      <span class="compare-lab__crossover-note">${crossoverBadge}</span>
     </div>
     <div class="compare-lab__summary-strip">
       <div class="compare-lab__stat compare-lab__stat--djs">
@@ -651,7 +662,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       <div class="compare-lab__stat compare-lab__stat--ts">
         <span class="compare-lab__stat-lbl">tinyscript peak RAM</span>
         <strong class="compare-lab__stat-val" data-out="ts-peak"></strong>
-        <span class="compare-lab__stat-sub">${tsMem.heapMultiplier.toFixed(1)}× JSON + ${Math.round(tsMem.idleKiB * 1024)} B/sess</span>
+        <span class="compare-lab__stat-sub">${tsMem.heapMultiplier.toFixed(1)}× JSON + ${Math.round(runIdleTs.liveBytes / runIdleTs.sessions)} B/sess</span>
       </div>
       <div class="compare-lab__stat compare-lab__stat--verdict">
         <span class="compare-lab__stat-lbl">Active RAM winner</span>
@@ -692,6 +703,12 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
     // Offload phase: idle sessions flush state out of RAM; tinyscript keeps only shared base
     const tsOffloadRAM = tsMem.baseKiB;
     const djsOffloadRAM = 0; // djs Run.snapshot() drops the WASM instance when offloaded
+    const tsOffloadRaw = matched
+      ? matched.tsOffloadRawKiB
+      : (n * (tsMem.offloadRawKiB + d * tsMem.offloadRawMultiplier));
+    const djsOffloadRaw = matched
+      ? matched.djsOffloadRawKiB
+      : (n * (djsMem.offloadRawKiB + d * djsMem.offloadRawMultiplier));
     const tsOffloadGz = matched
       ? matched.tsOffloadDiskKiB
       : (n * (tsMem.offloadGzKiB + d * tsMem.offloadGzMultiplier));
@@ -709,6 +726,8 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       tsPeak,
       tsOffloadRAM,
       djsOffloadRAM,
+      tsOffloadRaw,
+      djsOffloadRaw,
       tsOffloadGz,
       djsOffloadGz,
     };
@@ -739,7 +758,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       winnerEl.textContent = 'Tie (at crossover)';
       winnerEl.dataset.tone = 'tie';
     }
-    offloadSubEl.textContent = `Offload gz: ${fmtKiB(prof.djsOffloadGz)} djs · ${fmtKiB(prof.tsOffloadGz)} ts`;
+    offloadSubEl.textContent = `Offload raw: ${fmtKiB(prof.tsOffloadRaw)} ts · ${fmtKiB(prof.djsOffloadRaw)} djs`;
   };
 
   presetBtns.forEach((btn) => {

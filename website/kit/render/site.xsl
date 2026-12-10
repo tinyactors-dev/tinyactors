@@ -288,7 +288,7 @@
         <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands or .//s:api">
           <script type="module" src="/assets/components/highlight.mjs?v={$version}"/>
         </xsl:if>
-        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api or .//s:prompt">
+        <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in or parent::s:more] or .//s:live or .//s:install or .//s:api or .//s:prompt">
           <script type="module" src="/assets/components/copy.mjs?v={$version}"/>
         </xsl:if>
         <xsl:if test=".//s:figure[starts-with(@src, '../images/news/')]">
@@ -1555,7 +1555,7 @@
       </div>
     </section>
   </xsl:template>
-  <xsl:template match="s:section/s:p | s:reference/s:p">
+  <xsl:template match="s:section/s:p | s:reference/s:p | s:more/s:p">
     <p class="prose">
       <xsl:apply-templates/>
     </p>
@@ -1626,7 +1626,7 @@
       <div role="tabpanel" id="{$id}-panel-2" aria-labelledby="{$id}-tab-2" class="chart__diagram" data-src="{f:url(@src)}" hidden="hidden"/>
     </ta-tabs>
   </xsl:template>
-  <xsl:template match="s:code[parent::s:section or parent::s:example or parent::s:program]">
+  <xsl:template match="s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:more]">
     <xsl:variable name="viewable" select="@role = 'output' and @language = $output-formats"/>
     <figure class="ta-code code{if (@role = 'output') then ' code--output' else ''}">
       <figcaption class="ta-code__head">

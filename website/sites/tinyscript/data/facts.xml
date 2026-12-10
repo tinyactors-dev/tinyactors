@@ -27,12 +27,12 @@
   <fact id="test262.djs.active.of" value="39,497" raw="39497" source="data/test262-djs.xml">djs active-subset total</fact>
   <fact id="test262.djs.active.pct" value="99.9%" raw="99.9" unit="%" source="data/test262-djs.xml">djs active-subset pass rate</fact>
   <!-- Measured session memory and offloading (examples/session-memory/results.xml) -->
-  <fact id="memory.session.idle" value="461 B" raw="461" unit="B" source="examples/session-memory/results.xml">Measured idle tinyscript session RAM across 100 sessions</fact>
-  <fact id="memory.session.idle-approx" value="~0.5 KB" raw="461" unit="B" source="examples/session-memory/results.xml">Approximate idle tinyscript session RAM (461 B measured)</fact>
-  <fact id="memory.base.total" value="~564 KiB" raw="577216" unit="B" source="examples/session-memory/results.xml">Measured shared Program + Engine baseline across all sessions (577,216 B)</fact>
-  <fact id="memory.heap.multiplier" value="~8.2×" raw="8.24" unit="×" source="examples/session-memory/results.xml">Measured live JS heap ratio vs raw JSON state on 5 MB mutating orders</fact>
-  <fact id="memory.offload.raw-multiplier" value="2.5×" raw="2.49" unit="×" source="examples/session-memory/results.xml">Measured uncompressed offload blob ratio vs raw JSON state</fact>
-  <fact id="memory.offload.gz-multiplier" value="0.47×" raw="0.47" unit="×" source="examples/session-memory/results.xml">Measured gzipped offload blob ratio vs raw JSON state</fact>
+  <fact id="memory.session.idle" value="497 B" raw="497" unit="B" source="examples/session-memory/results.xml">Measured idle tinyscript session RAM across 100 sessions</fact>
+  <fact id="memory.session.idle-approx" value="~0.5 KB" raw="497" unit="B" source="examples/session-memory/results.xml">Approximate idle tinyscript session RAM (497 B measured)</fact>
+  <fact id="memory.base.total" value="~563 KiB" raw="576224" unit="B" source="examples/session-memory/results.xml">Measured shared Program + Engine baseline across all sessions (576,224 B)</fact>
+  <fact id="memory.heap.multiplier" value="~3.2×" raw="3.17" unit="×" source="examples/session-memory/results.xml">Measured live JS heap ratio vs raw JSON state on 5 MB mutating orders</fact>
+  <fact id="memory.offload.raw-multiplier" value="0.7×" raw="0.66" unit="×" source="examples/session-memory/results.xml">Measured uncompressed offload blob ratio vs raw JSON state</fact>
+  <fact id="memory.offload.gz-multiplier" value="0.17×" raw="0.17" unit="×" source="examples/session-memory/results.xml">Measured gzipped offload blob ratio vs raw JSON state</fact>
   <fact id="memory.quickjs-wasi.idle" value="1.3 MiB" raw="1376256" unit="B" source="examples/session-memory/results.xml">Measured quickjs-wasi idle linear memory per session</fact>
   <fact id="memory.djs.idle" value="576 KiB" raw="589824" unit="B" source="examples/session-memory/results.xml">Measured djs idle linear memory per session</fact>
   <fact id="memory.quickjs-ng.idle" value="182 KiB" raw="186184" unit="B" source="examples/session-memory/results.xml">Measured QuickJS-ng idle RAM per session</fact>
