@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://tinyscript.tinyactors.dev/ns/round-robin"
+           xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin"
+           elementFormDefault="qualified">
+
+  <xs:element name="round-robin">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="xs:string"/>
+        <xs:element name="workload">
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="xs:string">
+                <xs:attribute name="file" type="xs:string" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="engines">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="engine" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="model">
+                      <xs:complexType>
+                        <xs:attribute name="base-bytes" type="xs:nonNegativeInteger" use="required"/>
+                        <xs:attribute name="bytes-per-instance" type="xs:decimal" use="required"/>
+                        <xs:attribute name="us-per-event" type="xs:decimal" use="required"/>
+                        <xs:attribute name="events-per-sec" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="measured-max-instances" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="projected-at-1m" type="xs:boolean" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="note" type="xs:string"/>
+                    <xs:element name="run" minOccurs="1" maxOccurs="unbounded">
+                      <xs:complexType>
+                        <xs:attribute name="scenario" type="xs:string" use="required"/>
+                        <xs:attribute name="sessions" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="sweeps" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="events" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="checksum" type="xs:nonNegativeInteger" use="required"/>
+                        <xs:attribute name="base-bytes" type="xs:nonNegativeInteger" use="required"/>
+                        <xs:attribute name="live-bytes" type="xs:nonNegativeInteger" use="required"/>
+                        <xs:attribute name="elapsed-ns" type="xs:positiveInteger" use="required"/>
+                        <xs:attribute name="us-per-event" type="xs:decimal" use="required"/>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="id" type="xs:NCName" use="required"/>
+                  <xs:attribute name="name" type="xs:string" use="required"/>
+                  <xs:attribute name="isolation" type="xs:string" use="required"/>
+                  <xs:attribute name="version" type="xs:string" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="commit" type="xs:string" use="required"/>
+      <xs:attribute name="measured-on" type="xs:date" use="required"/>
+      <xs:attribute name="host-ram-gb" type="xs:positiveInteger" use="required"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

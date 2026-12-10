@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+#MISE description="Measure round-robin isolated instance memory and hot-swap latency into examples/round-robin/results.xml"
+# vim:ft=ruby
+
+exec RbConfig.ruby, File.expand_path('../../examples/round-robin/measure.rb', __dir__)

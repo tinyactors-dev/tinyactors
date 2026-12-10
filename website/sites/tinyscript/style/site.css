@@ -5002,6 +5002,99 @@ main:has(ta-playground) #native .claim {
   width: 100%;
   background: radial-gradient(ellipse at 30% 10%, rgba(25, 77, 61, 0.22), transparent 65%), #120d09;
 }
+.zine-stage__canvas-wrap--obelisk {
+  min-height: 356px;
+  height: 356px;
+  background: radial-gradient(ellipse at 45% 82%, rgba(25, 77, 61, 0.26), transparent 64%),
+              radial-gradient(ellipse at 45% 20%, rgba(240, 219, 79, 0.08), transparent 58%),
+              #120d09;
+}
+.zine-stage__bar--obelisk {
+  display: grid;
+  gap: 0.48rem;
+}
+.zine-stage__obelisk-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.65rem;
+}
+.zine-stage__obelisk-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.zine-stage__obelisk-slider .zine-stage__slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.zine-stage__count--wide {
+  flex: 0 0 auto;
+  min-width: 5.8rem;
+  text-align: right;
+  white-space: nowrap;
+}
+.zine-stage__obelisk-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.zine-stage__btn--xs {
+  padding: 0.24rem 0.48rem;
+  font-size: 0.68rem;
+}
+.zine-stage__metrics.zine-stage__metrics--obelisk {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.zine-stage__metrics--obelisk .zine-stage__metric:nth-child(3) {
+  border-left: 0;
+  border-top: 1px solid rgba(241, 230, 210, 0.12);
+}
+.zine-stage__metrics--obelisk .zine-stage__metric:nth-child(4) {
+  border-top: 1px solid rgba(241, 230, 210, 0.12);
+}
+.zine-stage__metric--ob {
+  gap: 0.16rem;
+  padding: 0.56rem 0.8rem;
+}
+.zine-stage__m-head {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  min-width: 0;
+}
+.zine-stage__swatch {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+.zine-stage__m-sub {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  color: #c8bca8;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.zine-stage__m-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: #79d4b2;
+  line-height: 1.25;
+}
+.zine-stage__m-tag.is-projected {
+  color: #a89986;
+}
+@media (max-width: 680px) {
+  .zine-stage__canvas-wrap--obelisk {
+    min-height: 300px;
+    height: 300px;
+  }
+}
 .zine-stage__canvas {
   display: block;
   width: 100%;

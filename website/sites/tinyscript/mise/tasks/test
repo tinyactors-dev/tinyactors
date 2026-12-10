@@ -148,6 +148,28 @@ else
   failures << "reading examples/session-memory/results.xml failed:\n#{sm_out}"
 end
 
+rr_query = <<~XQUERY
+  declare namespace rr = "https://tinyscript.tinyactors.dev/ns/round-robin";
+  let $engines := /rr:round-robin/rr:engines/rr:engine
+  let $r100 := $engines/rr:run[@scenario = 'rr-100']
+  let $ts1m := $engines[@id = 'tinyscript']/rr:run[@scenario = 'rr-1m']
+  return map {
+    'engines': count($engines),
+    'r100Count': count($r100),
+    'checksums': count(distinct-values($r100/@checksum)),
+    'ts1mSessions': if (exists($ts1m)) then xs:integer($ts1m/@sessions) else 0
+  }
+XQUERY
+rr_out, rr_ok = site.capture('sxml', 'xquery', "--context-item=#{site.round_robin_file}", '--method=json', "--expression=#{rr_query}")
+if rr_ok
+  rr = JSON.parse(rr_out)
+  ok_rr = rr['engines'] == 4 && rr['r100Count'] == 4 && rr['checksums'] == 1 && rr['ts1mSessions'] == 1_000_000
+  failures << "examples/round-robin/results.xml failed invariant check: #{rr_out}" unless ok_rr
+  puts 'tinyscript: round-robin results.xml has 4 isolated engines with matching rr-100 checksums and live 1,000,000-instance tinyscript run' if ok_rr
+else
+  failures << "reading examples/round-robin/results.xml failed:\n#{rr_out}"
+end
+
 embedding = site.examples.join('embedding')
 if embedding.join('order_host.c').file?
   emb_ts = site.build.join('embedding/ts')

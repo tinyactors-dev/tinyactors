@@ -5,6 +5,7 @@
 declare namespace b = "https://www.tinyactors.dev/ns/bars";
 declare namespace c = "https://tinyscript.tinyactors.dev/ns/compatibility";
 declare namespace sm = "https://tinyscript.tinyactors.dev/ns/session-memory";
+declare namespace rr = "https://tinyscript.tinyactors.dev/ns/round-robin";
 declare namespace p = "https://www.tinyactors.dev/ns/tinyscript/host-protocol";
 declare namespace a = "https://www.tinyactors.dev/ns/tinyscript/api";
 declare namespace output = "http://www.w3.org/2010/xslt-xquery-serialization";
@@ -15,6 +16,7 @@ declare variable $test262-qjs-uri as xs:string external;
 declare variable $test262-djs-uri as xs:string external;
 declare variable $compat-uri as xs:string external;
 declare variable $memory-uri as xs:string external;
+declare variable $round-robin-uri as xs:string external;
 declare variable $spec-uri as xs:string external;
 declare variable $api-uri as xs:string external;
 declare variable $protocol-uri as xs:string external;
@@ -25,6 +27,7 @@ let $qjs := doc($test262-qjs-uri)/b:progress
 let $djs := doc($test262-djs-uri)/b:progress
 let $compat := doc($compat-uri)/c:compatibility
 let $mem := doc($memory-uri)/sm:session-memory
+let $rr := doc($round-robin-uri)/rr:round-robin
 let $spec := doc($spec-uri)/tinyscript
 let $api := doc($api-uri)/a:api
 let $proto := doc($protocol-uri)/p:host-protocol
@@ -61,6 +64,28 @@ let $ts-offload-gz-mult := xs:double($m-ts/sm:model/@offload-gz-multiplier)
 let $qjs-wasi-idle-mib := xs:double($m-qjs-wasi/sm:model/@idle-kib) div 1024
 let $djs-idle-kib := round(xs:double($m-djs/sm:model/@idle-kib))
 let $qjs-ng-idle-kib := round(xs:double($m-qjs-ng/sm:model/@idle-kib))
+
+let $rr-ts := $rr/rr:engines/rr:engine[@id = 'tinyscript']/rr:model
+let $rr-qjs := $rr/rr:engines/rr:engine[@id = 'quickjs-ng']/rr:model
+let $rr-djs := $rr/rr:engines/rr:engine[@id = 'djs']/rr:model
+let $rr-wasi := $rr/rr:engines/rr:engine[@id = 'quickjs-wasi']/rr:model
+let $rr-ts-1m-bytes := xs:double($rr-ts/@base-bytes) + 1000000.0 * xs:double($rr-ts/@bytes-per-instance)
+let $rr-qjs-1m-bytes := xs:double($rr-qjs/@base-bytes) + 1000000.0 * xs:double($rr-qjs/@bytes-per-instance)
+let $rr-djs-1m-bytes := xs:double($rr-djs/@base-bytes) + 1000000.0 * xs:double($rr-djs/@bytes-per-instance)
+let $rr-wasi-1m-bytes := xs:double($rr-wasi/@base-bytes) + 1000000.0 * xs:double($rr-wasi/@bytes-per-instance)
+let $fmt-ram := function($bytes as xs:double) as xs:string {
+  if ($bytes ge 1000000000000.0) then format-number($bytes div 1000000000000.0, '0.00') || ' TB'
+  else if ($bytes ge 1000000000.0) then format-number(round($bytes div 1000000000.0), '#,##0') || ' GB'
+  else format-number(round($bytes div 1000000.0), '#,##0') || ' MB'
+}
+let $fmt-us := function($us as xs:double) as xs:string {
+  if ($us lt 10.0) then format-number($us, '0.00') || ' µs'
+  else format-number($us, '0.0') || ' µs'
+}
+let $fmt-eps := function($eps as xs:double) as xs:string {
+  if ($eps ge 1000000.0) then format-number($eps div 1000000.0, '0.00') || 'M/s'
+  else format-number(round($eps div 1000.0), '#,##0') || 'k/s'
+}
 
 let $spec-features := count($spec//feature)
 let $proto-statuses := count($proto/p:states/p:status)
@@ -116,6 +141,19 @@ return
   <fact id="memory.quickjs-wasi.idle" value="{format-number($qjs-wasi-idle-mib, '0.0')} MiB" raw="{xs:integer(round(xs:double($m-qjs-wasi/sm:model/@idle-kib) * 1024))}" unit="B" source="examples/session-memory/results.xml">Measured quickjs-wasi idle linear memory per session</fact>
   <fact id="memory.djs.idle" value="{xs:integer($djs-idle-kib)} KiB" raw="{xs:integer(round(xs:double($m-djs/sm:model/@idle-kib) * 1024))}" unit="B" source="examples/session-memory/results.xml">Measured djs idle linear memory per session</fact>
   <fact id="memory.quickjs-ng.idle" value="{xs:integer($qjs-ng-idle-kib)} KiB" raw="{xs:integer(round(xs:double($m-qjs-ng/sm:model/@idle-kib) * 1024))}" unit="B" source="examples/session-memory/results.xml">Measured QuickJS-ng idle RAM per session</fact>
+
+  <!-- Measured isolated round-robin scaling up to 1,000,000 instances (examples/round-robin/results.xml) -->
+  <fact id="round-robin.tinyscript.bytes" value="{xs:integer(round(xs:double($rr-ts/@bytes-per-instance)))} B" raw="{xs:integer(round(xs:double($rr-ts/@bytes-per-instance)))}" unit="B" source="examples/round-robin/results.xml">Measured tinyscript per-instance RAM across 1,000,000 live isolated sessions</fact>
+  <fact id="round-robin.tinyscript.ram-1m" value="{$fmt-ram($rr-ts-1m-bytes)}" raw="{xs:integer(round($rr-ts-1m-bytes))}" unit="B" source="examples/round-robin/results.xml">Measured tinyscript total RAM for 1,000,000 live isolated sessions</fact>
+  <fact id="round-robin.tinyscript.us" value="{$fmt-us(xs:double($rr-ts/@us-per-event))}" raw="{string($rr-ts/@us-per-event)}" unit="µs" source="examples/round-robin/results.xml">Measured tinyscript round-robin switch latency across 1,000,000 live isolated sessions</fact>
+  <fact id="round-robin.tinyscript.eps" value="{$fmt-eps(xs:double($rr-ts/@events-per-sec))}" raw="{string($rr-ts/@events-per-sec)}" unit="events/s" source="examples/round-robin/results.xml">Measured tinyscript round-robin throughput across 1,000,000 live isolated sessions</fact>
+  <fact id="round-robin.quickjs-ng.ram-1m" value="{$fmt-ram($rr-qjs-1m-bytes)}" raw="{xs:integer(round($rr-qjs-1m-bytes))}" unit="B" source="examples/round-robin/results.xml">Projected QuickJS-ng isolated RAM at 1,000,000 instances (from 1,000 measured)</fact>
+  <fact id="round-robin.quickjs-ng.us" value="{$fmt-us(xs:double($rr-qjs/@us-per-event))}" raw="{string($rr-qjs/@us-per-event)}" unit="µs" source="examples/round-robin/results.xml">Measured QuickJS-ng isolated round-robin latency at 1,000 instances</fact>
+  <fact id="round-robin.djs.ram-1m" value="{$fmt-ram($rr-djs-1m-bytes)}" raw="{xs:integer(round($rr-djs-1m-bytes))}" unit="B" source="examples/round-robin/results.xml">Projected djs isolated WASM RAM at 1,000,000 instances (from 100 measured)</fact>
+  <fact id="round-robin.djs.us" value="{$fmt-us(xs:double($rr-djs/@us-per-event))}" raw="{string($rr-djs/@us-per-event)}" unit="µs" source="examples/round-robin/results.xml">Measured djs isolated round-robin latency at 100 instances</fact>
+  <fact id="round-robin.quickjs-wasi.ram-1m" value="{$fmt-ram($rr-wasi-1m-bytes)}" raw="{xs:integer(round($rr-wasi-1m-bytes))}" unit="B" source="examples/round-robin/results.xml">Projected quickjs-wasi isolated WASI RAM at 1,000,000 instances (from 100 measured)</fact>
+  <fact id="round-robin.quickjs-wasi.us" value="{$fmt-us(xs:double($rr-wasi/@us-per-event))}" raw="{string($rr-wasi/@us-per-event)}" unit="µs" source="examples/round-robin/results.xml">Measured quickjs-wasi isolated round-robin latency at 100 instances</fact>
+  <fact id="round-robin.host-ram" value="{string($rr/@host-ram-gb)} GB" raw="{string($rr/@host-ram-gb)}" unit="GB" source="examples/round-robin/results.xml">Reference host RAM ceiling on the benchmark machine</fact>
 
   <!-- Runtime workspace sizing and binary footprints -->
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>

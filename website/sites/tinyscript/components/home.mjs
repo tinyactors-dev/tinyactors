@@ -661,623 +661,696 @@ function runVisibleLoop(el, drawFn) {
 }
 
 // ---------------------------------------------------------------------------
-// Exhibit 01: Memory Density & Offload from RAM
-// Backed directly by measured 10- and 100-session runs in examples/session-memory/results.xml.
-// Both sides multiply per-session application data by session count honestly:
-//   RAM(N, D)     = base + N * (idlePerSession + D * heapMultiplier)
-//   Offload(N, D) = N * (offloadFixed + D * offloadMultiplier)
+// Exhibit 01: 1,000,000-Instance Round-Robin Obelisk & Rings
+// Backed directly by measured isolated runs in examples/round-robin/results.xml.
+// Central 3D obelisk = log-scale total RAM; concentric perspective rings =
+// isolated JS runtimes whose elevation tracks RAM and rotation tracks measured
+// round-robin hot-swap speed through the front active execution gate.
 // ---------------------------------------------------------------------------
-function mountMemoryExhibit(el) {
-  const dataNode = el.querySelector('[data-session-memory]');
+function mountObeliskExhibit(el) {
+  const dataNode = el.querySelector('[data-round-robin]');
   const dataset = dataNode ? JSON.parse(dataNode.textContent) : null;
 
-  const fallbackModels = {
+  const palette = {
     tinyscript: {
-      id: 'tinyscript', name: 'tinyscript', measured: true, canOffload: true,
-      baseKiB: 563.69, idleKiB: 0.45, heapMultiplier: 8.24,
-      offloadFixedKiB: 0.45, offloadRawMultiplier: 2.49,
-      offloadGzFixedKiB: 0.19, offloadGzMultiplier: 0.47,
-      offloadNote: 'session-only offload',
-      runs: {},
-    },
-    'quickjs-wasi': {
-      id: 'quickjs-wasi', name: 'quickjs-wasi', measured: true, canOffload: true,
-      baseKiB: 0, idleKiB: 1344, heapMultiplier: 3.80,
-      offloadFixedKiB: 1344, offloadRawMultiplier: 3.80,
-      offloadGzFixedKiB: 112.06, offloadGzMultiplier: 0.68,
-      offloadNote: 'build-tied linear-memory VM snapshots',
-      runs: {},
-    },
-    djs: {
-      id: 'djs', name: 'djs', measured: true, canOffload: true,
-      baseKiB: 0, idleKiB: 576, heapMultiplier: 4.29,
-      offloadFixedKiB: 3.77, offloadRawMultiplier: 0.74,
-      offloadGzFixedKiB: 1.88, offloadGzMultiplier: 0.09,
-      offloadNote: 'portable run snapshots',
-      runs: {},
+      stroke: '#f0db4f',
+      ringGlow: 'rgba(240, 219, 79, 0.36)',
+      top: '#fff299',
+      left: '#e6c935',
+      right: '#9c8618',
+      gate: '#4ad695',
+      text: '#f0db4f',
+      radiusScale: 0.78,
+      boxes: 14,
     },
     'quickjs-ng': {
-      id: 'quickjs-ng', name: 'QuickJS-ng', measured: true, canOffload: false,
-      baseKiB: 0, idleKiB: 181.82, heapMultiplier: 3.71,
-      offloadFixedKiB: 0, offloadRawMultiplier: 0,
-      offloadGzFixedKiB: 0, offloadGzMultiplier: 0,
-      offloadNote: 'no portable live session offload',
-      runs: {},
+      stroke: '#f09a4a',
+      ringGlow: 'rgba(240, 154, 74, 0.28)',
+      top: '#ffc58a',
+      left: '#d47c2c',
+      right: '#844612',
+      gate: '#f09a4a',
+      text: '#f7b272',
+      radiusScale: 0.90,
+      boxes: 12,
     },
-    isolates: {
-      id: 'isolates', name: 'V8 isolates', measured: false, canOffload: false,
-      baseKiB: 0, idleKiB: 3072, heapMultiplier: 3.80,
-      offloadFixedKiB: 0, offloadRawMultiplier: 0,
-      offloadGzFixedKiB: 0, offloadGzMultiplier: 0,
-      offloadNote: 'no portable live session offload',
-      runs: {},
+    djs: {
+      stroke: '#68a8e8',
+      ringGlow: 'rgba(104, 168, 232, 0.26)',
+      top: '#a9d4ff',
+      left: '#4381bf',
+      right: '#214870',
+      gate: '#68a8e8',
+      text: '#8dc2f7',
+      radiusScale: 1.02,
+      boxes: 12,
+    },
+    'quickjs-wasi': {
+      stroke: '#eb6b64',
+      ringGlow: 'rgba(235, 107, 100, 0.28)',
+      top: '#ffa39e',
+      left: '#c24740',
+      right: '#75231f',
+      gate: '#eb6b64',
+      text: '#f58c86',
+      radiusScale: 1.14,
+      boxes: 12,
     },
   };
 
-  const getModel = (id) => (dataset && dataset.engines && dataset.engines[id]) || fallbackModels[id];
-  const counts = [10, 100, 1000, 10000, 50000];
-  const dataStopsKiB = [0, 5, 50, 500, 5120]; // 0 KB (idle), 5 KB, 50 KB, 500 KB, 5 MB per session
-  const dataLabels = ['0 KB', '5 KB', '50 KB', '500 KB', '5 MB'];
+  const fallbackEngines = [
+    {
+      id: 'tinyscript', name: 'tinyscript', isolation: 'isolated session + shared Program & Engine',
+      baseBytes: 570880, bytesPerInstance: 288, usPerEvent: 0.3083, eventsPerSec: 3243594,
+      measuredMaxInstances: 1000000, projectedAt1M: false,
+    },
+    {
+      id: 'quickjs-ng', name: 'QuickJS-ng', isolation: 'isolated JSRuntime + JSContext per instance',
+      baseBytes: 0, bytesPerInstance: 171408, usPerEvent: 0.4166, eventsPerSec: 2400384,
+      measuredMaxInstances: 1000, projectedAt1M: true,
+    },
+    {
+      id: 'djs', name: 'djs', isolation: 'isolated WASM Sandbox per instance',
+      baseBytes: 0, bytesPerInstance: 589824, usPerEvent: 27.0962, eventsPerSec: 36906,
+      measuredMaxInstances: 100, projectedAt1M: true,
+    },
+    {
+      id: 'quickjs-wasi', name: 'quickjs-wasi', isolation: 'isolated WASI WebAssembly VM per instance',
+      baseBytes: 0, bytesPerInstance: 1376256, usPerEvent: 5.7596, eventsPerSec: 173623,
+      measuredMaxInstances: 100, projectedAt1M: true,
+    },
+  ];
+
+  const engines = (dataset && Array.isArray(dataset.engines) && dataset.engines.length
+    ? dataset.engines
+    : fallbackEngines
+  ).map((eng) => ({
+    ...eng,
+    style: palette[eng.id] || palette.djs,
+  }));
+
+  const hostRamGB = (dataset && dataset.hostRamGB) || 8;
+  const hostRamBytes = hostRamGB * 1e9;
+  const maxEps = Math.max(...engines.map((e) => e.eventsPerSec));
+
+  const stops = [
+    { label: '100', slider: 200, n: 100 },
+    { label: '10k', slider: 400, n: 10000 },
+    { label: '100k', slider: 500, n: 100000 },
+    { label: '1M', slider: 600, n: 1000000 },
+  ];
 
   const state = {
-    idx: 2, // 1,000 sessions default
-    dataIdx: 2, // 50 KB per session default (50 MB total app data)
-    offloaded: false,
-    tsProg: 0,
-    compProg: 0,
-    flashTS: 0,
+    slider: 600, // 10^(600/100) = 1,000,000 live isolated instances default
+    playing: !REDUCED,
+    rings: engines.map((e, i) => ({
+      id: e.id,
+      angle: i * 0.55,
+      curY: null,
+      gateFlash: 0,
+      lastGateBox: -1,
+    })),
   };
+
+  const sliderToCount = (raw) => {
+    const v = Number(raw);
+    for (const s of stops) {
+      if (Math.abs(v - s.slider) <= 2) return s.n;
+    }
+    if (Math.abs(v - 300) <= 2) return 1000;
+    const n = Math.round(Math.pow(10, v / 100));
+    if (n >= 100000) return Math.round(n / 10000) * 10000;
+    if (n >= 10000) return Math.round(n / 1000) * 1000;
+    if (n >= 1000) return Math.round(n / 100) * 100;
+    return Math.max(100, Math.round(n / 10) * 10);
+  };
+
+  const fmtCount = (n) => n.toLocaleString('en-US');
+  const fmtBytesDecimal = (b) => {
+    if (b >= 1e12) return `${(b / 1e12).toFixed(2)} TB`;
+    if (b >= 1e11) return `${Math.round(b / 1e9)} GB`;
+    if (b >= 1e9) return `${(b / 1e9).toFixed(1)} GB`;
+    if (b >= 1e7) return `${Math.round(b / 1e6)} MB`;
+    if (b >= 1e6) return `${(b / 1e6).toFixed(1)} MB`;
+    return `${Math.round(b / 1e3)} KB`;
+  };
+  const fmtUs = (u) => (u < 10 ? `${u.toFixed(2)} µs/ev` : `${u.toFixed(1)} µs/ev`);
+  const fmtEps = (eps) => (eps >= 1e6 ? `${(eps / 1e6).toFixed(2)}M/s` : `${Math.round(eps / 1e3)}k/s`);
 
   el.innerHTML = `
-    <div class="zine-stage__bar zine-stage__bar--mem">
-      <div class="zine-stage__sliders">
-        <label class="zine-stage__slider-wrap">
-          <span class="zine-stage__label">Sessions</span>
-          <input class="zine-stage__slider" data-mem-sessions type="range" min="0" max="4" step="1" value="2" aria-label="Concurrent sessions count">
-          <strong class="zine-stage__count" data-mem-count>1,000</strong>
-        </label>
-        <label class="zine-stage__slider-wrap">
-          <span class="zine-stage__label">Data / sess</span>
-          <input class="zine-stage__slider" data-mem-data type="range" min="0" max="4" step="1" value="2" aria-label="Mutable application data per session">
-          <strong class="zine-stage__count zine-stage__count--sm" data-mem-data-label>50 KB</strong>
-        </label>
+    <div class="zine-stage__bar zine-stage__bar--obelisk">
+      <div class="zine-stage__obelisk-top">
+        <span class="zine-stage__label">Isolated instances</span>
+        <div class="zine-stage__obelisk-controls">
+          <div class="zine-stage__btn-group" role="group" aria-label="Preset instance counts">
+            ${stops.map((s) => `<button type="button" class="zine-stage__btn zine-stage__btn--xs${s.slider === state.slider ? ' is-active' : ''}" data-ob-stop="${s.slider}">${s.label}</button>`).join('')}
+          </div>
+          <button type="button" class="zine-stage__btn zine-stage__btn--xs" data-ob-toggle aria-pressed="${state.playing ? 'true' : 'false'}">${state.playing ? 'Pause' : 'Play'}</button>
+        </div>
       </div>
-      <button type="button" class="zine-stage__btn" data-mem-offload aria-pressed="false">Offload from RAM</button>
+      <label class="zine-stage__obelisk-slider">
+        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated JavaScript instances, from 100 to 1,000,000">
+        <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
+      </label>
     </div>
-    <div class="zine-stage__canvas-wrap">
-      <canvas class="zine-stage__canvas" aria-label="Measured per-session RAM and offload comparison between tinyscript and selected competitor"></canvas>
+    <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk">
+      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk showing log-scale total RAM and rotating concentric runtime rings comparing hot-swap switching speeds up to 1,000,000 isolated instances"></canvas>
     </div>
-    <div class="zine-stage__metrics">
-      <div class="zine-stage__metric zine-stage__metric--ts">
-        <span class="zine-stage__m-name">tinyscript</span>
-        <strong class="zine-stage__m-val" data-mem-ts>403 MB RAM</strong>
-      </div>
-      <div class="zine-stage__metric zine-stage__metric--comp">
-        <span class="zine-stage__m-name" data-mem-comp-name>quickjs-wasi</span>
-        <strong class="zine-stage__m-val" data-mem-comp>1.46 GB RAM</strong>
-      </div>
+    <div class="zine-stage__metrics zine-stage__metrics--obelisk" data-ob-metrics>
+      ${engines.map((e) => `
+        <div class="zine-stage__metric zine-stage__metric--ob${e.id === 'tinyscript' ? ' zine-stage__metric--ts' : ''}" data-ob-card="${e.id}">
+          <div class="zine-stage__m-head">
+            <span class="zine-stage__swatch" style="background:${e.style.stroke}"></span>
+            <span class="zine-stage__m-name">${e.name}</span>
+          </div>
+          <strong class="zine-stage__m-val" data-ob-ram="${e.id}">—</strong>
+          <span class="zine-stage__m-sub" data-ob-speed="${e.id}">${fmtUs(e.usPerEvent)} · ${fmtEps(e.eventsPerSec)}</span>
+          <span class="zine-stage__m-tag" data-ob-tag="${e.id}"></span>
+        </div>
+      `).join('')}
     </div>
-    <div class="zine-stage__evidence" data-mem-evidence></div>
+    <div class="zine-stage__evidence" data-ob-evidence></div>
   `;
 
-  const sessionSlider = el.querySelector('[data-mem-sessions]');
-  const dataSlider = el.querySelector('[data-mem-data]');
-  const countEl = el.querySelector('[data-mem-count]');
-  const dataLabelEl = el.querySelector('[data-mem-data-label]');
-  const offloadBtn = el.querySelector('[data-mem-offload]');
-  const tsValEl = el.querySelector('[data-mem-ts]');
-  const compNameEl = el.querySelector('[data-mem-comp-name]');
-  const compValEl = el.querySelector('[data-mem-comp]');
-  const evidenceEl = el.querySelector('[data-mem-evidence]');
+  const slider = el.querySelector('[data-ob-slider]');
+  const countEl = el.querySelector('[data-ob-count]');
+  const stopBtns = [...el.querySelectorAll('[data-ob-stop]')];
+  const toggleBtn = el.querySelector('[data-ob-toggle]');
   const canvas = el.querySelector('canvas');
+  const evidenceEl = el.querySelector('[data-ob-evidence]');
 
-  const computeTiming = () => {
-    const n = counts[state.idx];
-    const dataPerSessKiB = dataStopsKiB[state.dataIdx];
-    const totalDataKiB = n * dataPerSessKiB;
-    const compUI = STORE.current();
-    const ts = getModel('tinyscript');
-    const comp = getModel(compUI.id);
+  const ramBytesFor = (eng, n) => eng.baseBytes + n * eng.bytesPerInstance;
 
-    // Check if slider lands on an exact measured scenario from data/session-memory.xml
-    let exactScenario = null;
-    if (n === 100 && dataPerSessKiB === 0) exactScenario = 'idle-100';
-    else if (n === 100 && dataPerSessKiB === 50) exactScenario = '5mb-100';
-    else if (n === 10 && dataPerSessKiB === 500) exactScenario = '5mb-10';
-
-    const tsExact = exactScenario && ts.runs && ts.runs[exactScenario];
-    const compExact = exactScenario && comp.runs && comp.runs[exactScenario];
-
-    const tsFullKiB = tsExact
-      ? (tsExact.baseBytes + tsExact.liveBytes) / 1024
-      : ts.baseKiB + n * (ts.idleKiB + dataPerSessKiB * ts.heapMultiplier);
-    const compFullKiB = compExact
-      ? (compExact.baseBytes + compExact.liveBytes) / 1024
-      : comp.baseKiB + n * (comp.idleKiB + dataPerSessKiB * comp.heapMultiplier);
-
-    const tsBytesKiB = tsExact
-      ? tsExact.offloadRawBytes / 1024
-      : n * (ts.offloadFixedKiB + dataPerSessKiB * ts.offloadRawMultiplier);
-    const tsGzKiB = tsExact
-      ? tsExact.offloadGzBytes / 1024
-      : n * (ts.offloadGzFixedKiB + dataPerSessKiB * ts.offloadGzMultiplier);
-
-    const compBytesKiB = comp.canOffload
-      ? (compExact
-        ? compExact.offloadRawBytes / 1024
-        : n * (comp.offloadFixedKiB + dataPerSessKiB * comp.offloadRawMultiplier))
-      : 0;
-    const compGzKiB = comp.canOffload
-      ? (compExact
-        ? compExact.offloadGzBytes / 1024
-        : n * (comp.offloadGzFixedKiB + dataPerSessKiB * comp.offloadGzMultiplier))
-      : 0;
-
-    const maxKiB = Math.max(tsBytesKiB, compBytesKiB, 64);
-    const targetKiBps = maxKiB / 3.8;
-    const stepsMBps = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1024, 2048, 3072, 4096, 8192, 16384, 32768];
-    const targetMBps = targetKiBps / 1024;
-    let chosenMBps = stepsMBps[stepsMBps.length - 1];
-    for (const s of stepsMBps) {
-      if (s >= targetMBps * 0.85) {
-        chosenMBps = s;
-        break;
+  const syncReadouts = () => {
+    const n = sliderToCount(state.slider);
+    countEl.textContent = fmtCount(n);
+    stopBtns.forEach((b) => {
+      const active = sliderToCount(Number(b.dataset.obStop)) === n;
+      b.classList.toggle('is-active', active);
+    });
+    engines.forEach((eng) => {
+      const ram = ramBytesFor(eng, n);
+      const ramEl = el.querySelector(`[data-ob-ram="${eng.id}"]`);
+      const tagEl = el.querySelector(`[data-ob-tag="${eng.id}"]`);
+      const overHost = ram > hostRamBytes;
+      if (ramEl) {
+        ramEl.textContent = `${fmtBytesDecimal(ram)} RAM`;
+        ramEl.classList.toggle('is-danger', overHost);
       }
-    }
-    const bwKiBps = chosenMBps * 1024;
-    const bwLabel = chosenMBps >= 1024
-      ? `${(chosenMBps / 1024).toFixed(chosenMBps % 1024 === 0 ? 0 : 1)} GB/s`
-      : `${chosenMBps} MB/s`;
-    const tsSec = tsBytesKiB / bwKiBps;
-    const compSec = comp.canOffload ? (compBytesKiB / bwKiBps) : 0;
-    return {
-      n, dataPerSessKiB, totalDataKiB, ts, comp, compUI, exactScenario,
-      tsFullKiB, compFullKiB, tsBytesKiB, tsGzKiB, compBytesKiB, compGzKiB,
-      bwKiBps, bwLabel, tsSec, compSec,
-    };
-  };
-
-  const fmtDuration = (sec) => {
-    if (sec < 0.001) return '< 1 ms';
-    if (sec < 0.1) return `${(sec * 1000).toFixed(1)} ms`;
-    if (sec < 1) return `${Math.round(sec * 1000)} ms`;
-    return `${sec.toFixed(2)} s`;
-  };
-
-  const fmtKiBShort = (kib) => {
-    if (kib < 1) return `${Math.round(kib * 1024)} B`;
-    return fmtBytes(kib);
-  };
-
-  const syncMetrics = () => {
-    const {
-      n, dataPerSessKiB, totalDataKiB, ts, comp, exactScenario,
-      tsFullKiB, compFullKiB, tsBytesKiB, tsGzKiB, compBytesKiB, compGzKiB,
-      tsSec, compSec,
-    } = computeTiming();
-    const ramCeilingKiB = 16 * 1024 * 1024;
-    const tsOom = !state.offloaded && tsFullKiB > ramCeilingKiB;
-    const compOom = (!state.offloaded || !comp.canOffload) && compFullKiB > ramCeilingKiB;
-
-    countEl.textContent = n.toLocaleString('en-US');
-    dataLabelEl.textContent = dataLabels[state.dataIdx];
-    compNameEl.textContent = comp.name;
-
-    if (state.offloaded) {
-      const tsDone = state.tsProg >= 0.999;
-      const tsPct = Math.round(state.tsProg * 100);
-      tsValEl.textContent = tsDone
-        ? `0 B sess RAM · ${fmtBytes(tsBytesKiB)} raw (${fmtBytes(tsGzKiB)} gz) · ${fmtDuration(tsSec)}`
-        : `Draining ${fmtBytes(tsBytesKiB)} · ${tsPct}% (${(state.tsProg * tsSec).toFixed(1)}s / ${tsSec.toFixed(1)}s)`;
-      tsValEl.classList.toggle('is-danger', false);
-
-      if (comp.canOffload) {
-        const done = state.compProg >= 0.999;
-        const pct = Math.round(state.compProg * 100);
-        compValEl.textContent = done
-          ? `0 B RAM · ${fmtBytes(compBytesKiB)} raw (${fmtBytes(compGzKiB)} gz) · ${fmtDuration(compSec)}`
-          : `Draining ${fmtBytes(compBytesKiB)} · ${pct}% (${(state.compProg * compSec).toFixed(1)}s / ${compSec.toFixed(1)}s)`;
-        compValEl.classList.toggle('is-danger', compBytesKiB > 4 * 1024 * 1024 || !done);
-      } else {
-        compValEl.textContent = `${fmtBytes(compFullKiB)} stuck in RAM${compOom ? ' · OOM!' : ''}`;
-        compValEl.classList.toggle('is-danger', true);
+      if (tagEl) {
+        if (n <= eng.measuredMaxInstances) {
+          tagEl.textContent = n === 1000000 ? 'measured live at 1M' : 'measured live';
+          tagEl.classList.remove('is-projected');
+        } else {
+          tagEl.textContent = `projected from ${fmtCount(eng.measuredMaxInstances)}${overHost ? ` · >${hostRamGB} GB` : ''}`;
+          tagEl.classList.add('is-projected');
+        }
       }
-    } else {
-      const tsRestoring = state.tsProg > 0.001;
-      const compRestoring = comp.canOffload && state.compProg > 0.001;
-      if (tsRestoring) {
-        const pct = Math.round((1 - state.tsProg) * 100);
-        tsValEl.textContent = `Restoring ${fmtBytes(tsBytesKiB)} · ${pct}% (${((1 - state.tsProg) * tsSec).toFixed(1)}s / ${tsSec.toFixed(1)}s)`;
-        tsValEl.classList.toggle('is-danger', false);
-      } else {
-        const detail = dataPerSessKiB === 0
-          ? `${fmtKiBShort(ts.idleKiB)}/sess + ${fmtBytes(ts.baseKiB)} base`
-          : `${fmtKiBShort(ts.idleKiB)}/sess + ${ts.heapMultiplier.toFixed(1)}× data`;
-        tsValEl.textContent = `${fmtBytes(tsFullKiB)} RAM (${detail})${tsOom ? ' · OOM!' : ''}`;
-        tsValEl.classList.toggle('is-danger', tsOom);
-      }
-      if (compRestoring) {
-        const pct = Math.round((1 - state.compProg) * 100);
-        compValEl.textContent = `Restoring ${fmtBytes(compBytesKiB)} · ${pct}% (${((1 - state.compProg) * compSec).toFixed(1)}s / ${compSec.toFixed(1)}s)`;
-        compValEl.classList.add('is-danger');
-      } else {
-        const detail = dataPerSessKiB === 0
-          ? `${fmtKiBShort(comp.idleKiB)}/sess`
-          : `${fmtKiBShort(comp.idleKiB)}/sess + ${comp.heapMultiplier.toFixed(1)}× data`;
-        compValEl.textContent = `${fmtBytes(compFullKiB)} RAM (${detail})${compOom ? ' · OOM!' : ''}`;
-        compValEl.classList.toggle('is-danger', compOom);
-      }
-    }
-
-    // Transparent measured evidence strip directly from data/session-memory.xml
-    const run100 = ts.runs && ts.runs['5mb-100'];
-    const run10 = ts.runs && ts.runs['5mb-10'];
-    const c100 = comp.runs && comp.runs['5mb-100'];
-    const c10 = comp.runs && comp.runs['5mb-10'];
-    const badge = exactScenario
-      ? `<span class="zine-stage__ev-badge">Exact measured run</span> `
-      : '';
-    if (comp.measured && run100 && run10 && c100 && c10) {
-      evidenceEl.innerHTML = `${badge}<strong>Measured (~5 MB mutated order JSON):</strong> `
-        + `100 × 50 KB → tinyscript ${fmtBytes((run100.baseBytes + run100.liveBytes) / 1024)} (${fmtBytes(run100.offloadRawBytes / 1024)} offload) vs ${comp.name} ${fmtBytes(c100.liveBytes / 1024)}`
-        + ` · 10 × 500 KB → tinyscript ${fmtBytes((run10.baseBytes + run10.liveBytes) / 1024)} vs ${comp.name} ${fmtBytes(c10.liveBytes / 1024)}.`;
-    } else {
-      evidenceEl.innerHTML = `${badge}<strong>Basis:</strong> tinyscript measured at 10 &amp; 100 mutating sessions (~5 MB JSON); ${comp.name} uses published ~3 MiB/isolate baseline + 3.8× heap estimate.`;
+    });
+    if (evidenceEl) {
+      const commitTag = dataset && dataset.commit ? `commit ${dataset.commit}` : 'measured locally';
+      const ts = engines[0];
+      evidenceEl.innerHTML =
+        `<span class="zine-stage__ev-badge">MEASURED</span>` +
+        `<strong>${commitTag}</strong> · identical isolated tick workload (<code>examples/round-robin/workload.js</code>). ` +
+        `tinyscript measured live up to <strong>1,000,000</strong> instances (${fmtBytesDecimal(ramBytesFor(ts, 1000000))}, ${fmtUs(ts.usPerEvent)}); ` +
+        `heavier runtimes exceeding ${hostRamGB} GB projected linearly from their largest measured N.`;
     }
   };
 
-  const loop = runVisibleLoop(el, (t, dt) => {
-    const { ctx, W, H } = prepCanvas(canvas, 540, 266);
-    const {
-      n, dataPerSessKiB, totalDataKiB, ts, comp, compUI,
-      tsFullKiB, compFullKiB, tsBytesKiB, compBytesKiB, bwLabel, tsSec, compSec,
-    } = computeTiming();
+  const drawCube3D = (ctx, x, y, size, topC, leftC, rightC, alpha, lit) => {
+    const w = size * 0.62;
+    const d = size * 0.34;
+    const h = size * 0.72;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(x, y - h - d);
+    ctx.lineTo(x + w, y - h);
+    ctx.lineTo(x, y - h + d);
+    ctx.lineTo(x - w, y - h);
+    ctx.closePath();
+    ctx.fillStyle = lit ? '#ffffff' : topC;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - w, y - h);
+    ctx.lineTo(x, y - h + d);
+    ctx.lineTo(x, y + d);
+    ctx.lineTo(x - w, y);
+    ctx.closePath();
+    ctx.fillStyle = lit ? topC : leftC;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x + w, y - h);
+    ctx.lineTo(x, y - h + d);
+    ctx.lineTo(x, y + d);
+    ctx.lineTo(x + w, y);
+    ctx.closePath();
+    ctx.fillStyle = lit ? leftC : rightC;
+    ctx.fill();
+    if (lit) {
+      ctx.strokeStyle = 'rgba(255, 252, 224, 0.9)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x, y - h - d);
+      ctx.lineTo(x + w, y - h);
+      ctx.lineTo(x + w, y);
+      ctx.lineTo(x, y + d);
+      ctx.lineTo(x - w, y);
+      ctx.lineTo(x - w, y - h);
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
 
-    const target = state.offloaded ? 1 : 0;
-    const stepLinear = (cur, dur) => {
-      if (REDUCED || dur <= 0.004) return target;
-      const step = dt / dur;
-      if (cur < target) return Math.min(target, cur + step);
-      if (cur > target) return Math.max(target, cur - step);
-      return cur;
-    };
+  const drawRingArc = (ctx, cx, y, rx, ry, startA, endA, color, width, alpha) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.ellipse(cx, y, rx, ry, 0, startA, endA);
+    ctx.stroke();
+    ctx.restore();
+  };
 
-    const prevTS = state.tsProg;
-    const prevComp = state.compProg;
-    state.tsProg = stepLinear(state.tsProg, tsSec);
-    state.compProg = comp.canOffload ? stepLinear(state.compProg, compSec) : 0;
-    if (state.flashTS > 0) state.flashTS = Math.max(0, state.flashTS - dt * 1.4);
+  const drawObelisk = (ctx, cx, yBase, yPeak, halfBot, halfTop, ringElevations) => {
+    const capH = 22;
+    const shaftTop = yPeak + capH;
 
-    if (Math.abs(state.tsProg - prevTS) > 0.0001 || Math.abs(state.compProg - prevComp) > 0.0001) {
-      syncMetrics();
+    ctx.save();
+    const shadowG = ctx.createRadialGradient(cx, yBase + 4, 6, cx, yBase + 4, halfBot * 3.8);
+    shadowG.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    shadowG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shadowG;
+    ctx.beginPath();
+    ctx.ellipse(cx, yBase + 6, halfBot * 3.6, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawIsoBox(ctx, cx, yBase + 8, halfBot + 16, 11, 10, '#362e26', '#251f19', '#17120e', 1);
+    drawIsoBox(ctx, cx, yBase + 1, halfBot + 8, 8, 7, '#42382e', '#2d251e', '#1c1611', 1);
+
+    const leftGrad = ctx.createLinearGradient(cx - halfBot, shaftTop, cx, yBase);
+    leftGrad.addColorStop(0, '#443b31');
+    leftGrad.addColorStop(0.5, '#312922');
+    leftGrad.addColorStop(1, '#231d17');
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + 5);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx - halfBot, yBase);
+    ctx.lineTo(cx, yBase + 7);
+    ctx.closePath();
+    ctx.fillStyle = leftGrad;
+    ctx.fill();
+
+    const rightGrad = ctx.createLinearGradient(cx, shaftTop, cx + halfBot, yBase);
+    rightGrad.addColorStop(0, '#27201a');
+    rightGrad.addColorStop(0.5, '#1b1611');
+    rightGrad.addColorStop(1, '#130f0c');
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + 5);
+    ctx.lineTo(cx + halfTop, shaftTop);
+    ctx.lineTo(cx + halfBot, yBase);
+    ctx.lineTo(cx, yBase + 7);
+    ctx.closePath();
+    ctx.fillStyle = rightGrad;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.08)';
+    ctx.lineWidth = 0.8;
+    for (let i = 1; i <= 7; i++) {
+      const f = i / 8;
+      const sy = yBase - (yBase - shaftTop) * f;
+      const hw = halfBot + (halfTop - halfBot) * f;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, sy);
+      ctx.lineTo(cx, sy + 5.5);
+      ctx.lineTo(cx + hw, sy);
+      ctx.stroke();
     }
 
-    const ramCeilingKiB = 16 * 1024 * 1024;
-    const tsRAM = ts.baseKiB + Math.max(0, tsFullKiB - ts.baseKiB) * (1 - state.tsProg);
-    const compRAM = comp.canOffload ? compFullKiB * (1 - state.compProg) : compFullKiB;
+    for (const item of ringElevations) {
+      const f = Math.max(0, Math.min(1, (yBase - item.y) / (yBase - shaftTop)));
+      const hw = halfBot + (halfTop - halfBot) * f;
+      ctx.save();
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = item.isOurs ? 2.4 : 1.7;
+      ctx.globalAlpha = item.isOurs ? 0.95 : 0.72;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, item.y);
+      ctx.lineTo(cx, item.y + 5.5);
+      ctx.lineTo(cx + hw, item.y);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-    const ceilingY = H * 0.32;
-    const floorY = H * 0.78;
-    const availH = floorY - ceilingY;
-    const toH = (kib) => {
-      if (kib <= 64) return 8;
-      const ratio = kib / ramCeilingKiB;
-      if (ratio <= 1) return 10 + Math.pow(ratio, 0.42) * availH;
-      return availH + Math.min(H * 0.19, Math.log10(ratio) * 30 + 12);
-    };
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx, shaftTop + 5);
+    ctx.closePath();
+    ctx.fillStyle = '#5c4f41';
+    ctx.fill();
 
-    const tsH = toH(tsRAM);
-    const compH = toH(compRAM);
-    const tsOom = tsRAM > ramCeilingKiB;
-    const compOom = compRAM > ramCeilingKiB;
-    const anyOom = tsOom || compOom;
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx + halfTop, shaftTop);
+    ctx.lineTo(cx, shaftTop + 5);
+    ctx.closePath();
+    ctx.fillStyle = '#2d251d';
+    ctx.fill();
 
-    // Top bar: total live application data (left) + shared transfer bandwidth (right)
-    ctx.fillStyle = '#cbbba2';
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    const dataHeader = totalDataKiB === 0
-      ? `${n.toLocaleString('en-US')} IDLE SESSIONS · 0 B APP DATA`
-      : `${n.toLocaleString('en-US')} × ${dataLabels[state.dataIdx]} = ${fmtBytes(totalDataKiB)} APP DATA`;
-    ctx.fillText(dataHeader, 14, 18);
-
-    ctx.fillStyle = '#a89986';
-    ctx.textAlign = 'right';
-    ctx.fillText(`BANDWIDTH · ${bwLabel}`, W - 14, 18);
-
-    // Divider between tinyscript half and competitor half
-    const midX = W * 0.5;
-    ctx.strokeStyle = 'rgba(241, 230, 210, 0.12)';
+    ctx.strokeStyle = 'rgba(240, 219, 79, 0.28)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(midX, 24);
-    ctx.lineTo(midX, H - 12);
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx - halfBot, yBase);
     ctx.stroke();
 
-    // 16 GB RAM ceiling
-    ctx.save();
-    ctx.setLineDash([5, 5]);
-    ctx.strokeStyle = anyOom ? 'rgba(235, 92, 85, 0.75)' : 'rgba(241, 230, 210, 0.22)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.26)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(14, ceilingY);
-    ctx.lineTo(W - 14, ceilingY);
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx, yBase + 7);
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = anyOom ? '#f57c75' : '#a89986';
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('16 GB RAM CEILING', 14, ceilingY - 6);
+
     ctx.restore();
-
-    // --- LEFT HALF: tinyscript RAM + session-only STORAGE ---
-    const tsX = W * 0.15;
-    const tsStoreX = W * 0.37;
-    const storeY = floorY - 6;
-
-    const tsTopC = tsOom ? '#f06a62' : '#f0db4f';
-    const tsLeftC = tsOom ? '#b53a35' : '#257d5c';
-    const tsRightC = tsOom ? '#7d2320' : '#194d3d';
-    drawIsoBox(ctx, tsX, floorY, 32, 16, Math.max(8, tsH), tsTopC, tsLeftC, tsRightC, 1);
-
-    const tsInFlight = state.tsProg > 0.001 && state.tsProg < 0.999;
-    const tsLayers = state.tsProg > 0.05 ? Math.min(7, Math.max(1, Math.round(state.tsProg * (1 + Math.log10(Math.max(10, tsBytesKiB)))))) : 1;
-    const tsStoredKiB = tsBytesKiB * state.tsProg;
-    const tsPulse = state.flashTS > 0 ? state.flashTS : (tsInFlight ? 0.55 + 0.35 * Math.sin(t * 7) : (state.tsProg > 0.5 ? 0.25 : 0));
-    drawStorageStack(
-      ctx, tsStoreX, storeY,
-      tsLayers,
-      'STORAGE',
-      state.tsProg > 0.02 ? fmtBytes(tsStoredKiB) : '0 B',
-      '#79d4b2', '#257d5c', '#194d3d',
-      state.tsProg > 0.02, tsPulse,
-    );
-
-    const tsStepH = tsLayers > 4 ? 7.5 : 9.5;
-    const tsBadgeY = Math.max(36, storeY - (tsLayers - 1) * tsStepH - 36);
-    if (state.tsProg >= 0.999) {
-      const glow = 0.22 + state.flashTS * 0.55;
-      ctx.fillStyle = `rgba(74, 214, 149, ${glow})`;
-      ctx.strokeStyle = '#4ad695';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.roundRect(tsStoreX - 44, tsBadgeY - 9, 88, 17, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#e5fff2';
-      ctx.font = '700 8px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`DONE · ${fmtDuration(tsSec)}`, tsStoreX, tsBadgeY + 2.5);
-
-      ctx.fillStyle = '#79d4b2';
-      ctx.font = '600 8px ui-monospace, monospace';
-      ctx.fillText(`${fmtKiBShort(ts.offloadFixedKiB)}/sess hdr`, tsStoreX, storeY + 37);
-    } else if (!state.offloaded && state.tsProg <= 0.001 && comp.canOffload && state.compProg > 0.001) {
-      const glow = 0.22 + state.flashTS * 0.55;
-      ctx.fillStyle = `rgba(74, 214, 149, ${glow})`;
-      ctx.strokeStyle = '#4ad695';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.roundRect(tsStoreX - 50, tsBadgeY - 9, 100, 17, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#e5fff2';
-      ctx.font = '700 8px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`AWAKE · ${fmtDuration(tsSec)}`, tsStoreX, tsBadgeY + 2.5);
-    } else if (tsInFlight) {
-      const p0 = [tsX + 20, floorY - Math.max(10, tsH * 0.5)];
-      const p1 = [(tsX + tsStoreX) * 0.5, floorY - 58];
-      const p2 = [tsStoreX - 16, storeY - 12];
-      ctx.strokeStyle = 'rgba(240, 219, 79, 0.55)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.moveTo(p0[0], p0[1]);
-      ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
-      ctx.stroke();
-      for (let k = 0; k < 3; k++) {
-        const rawU = (t * 1.3 + k * 0.33) % 1;
-        const u = state.offloaded ? rawU : (1 - rawU);
-        const [px, py] = quadBezier(p0, p1, p2, u);
-        drawGlowDot(ctx, px, py, 2.5, '#f0db4f', 1);
-      }
-    }
-
-    if (tsOom) {
-      const alarm = 0.55 + 0.45 * Math.sin(t * 7);
-      const badgeY = Math.max(36, floorY - tsH - 16);
-      ctx.fillStyle = `rgba(235, 76, 68, ${0.24 + alarm * 0.2})`;
-      ctx.strokeStyle = `rgba(245, 124, 117, ${0.7 + alarm * 0.3})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(tsX - 48, badgeY - 11, 96, 18, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffe5e3';
-      ctx.font = '700 8.5px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`OOM · ${fmtBytes(tsRAM)}`, tsX, badgeY + 1);
-    } else if (tsRAM > 64) {
-      ctx.fillStyle = '#f0db4f';
-      ctx.font = '700 9px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(fmtBytes(tsRAM), tsX, floorY - tsH - 8);
-    }
-
-    ctx.fillStyle = tsOom ? '#f57c75' : '#f0db4f';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('TINYSCRIPT', tsX, floorY + 28);
-    ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(
-      state.tsProg > 0.99 ? '0 B sess RAM' : `${fmtKiBShort(ts.idleKiB)}/sess idle`,
-      tsX,
-      floorY + 40,
-    );
-
-    // --- RIGHT HALF: Competitor RAM + snapshot transfer ---
-    const compX = W * 0.65;
-    const compStoreX = W * 0.87;
-    const compTopC = compOom ? '#f06a62' : compUI.accent;
-    const compLeftC = compOom ? '#b53a35' : '#6c5a49';
-    const compRightC = compOom ? '#7d2320' : '#4a3d32';
-
-    drawIsoBox(ctx, compX, floorY, 34, 16, Math.max(8, compH), compTopC, compLeftC, compRightC, 1);
-
-    if (comp.canOffload) {
-      const compStoredKiB = compBytesKiB * state.compProg;
-      const inFlight = state.compProg > 0.001 && state.compProg < 0.999;
-      const stackLayers = state.compProg > 0.05 ? Math.min(8, Math.max(1, Math.round(state.compProg * (1 + Math.log10(Math.max(10, compBytesKiB)))))) : 1;
-      drawStorageStack(
-        ctx, compStoreX, storeY,
-        stackLayers,
-        'STORAGE',
-        state.compProg > 0.02 ? fmtBytes(compStoredKiB) : '0 B',
-        '#f2a65a', '#b55635', '#78321e',
-        state.compProg > 0.02, inFlight ? 0.6 + 0.4 * Math.sin(t * 7) : 0.2,
-      );
-
-      if (inFlight) {
-        const p0 = [compX + 20, floorY - Math.max(12, compH * 0.5)];
-        const p1 = [(compX + compStoreX) * 0.5, floorY - 72];
-        const p2 = [compStoreX - 16, storeY - 22];
-        ctx.strokeStyle = 'rgba(242, 166, 90, 0.48)';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(p0[0], p0[1]);
-        ctx.quadraticCurveTo(p1[0], p1[1], p2[0], p2[1]);
-        ctx.stroke();
-
-        for (let k = 0; k < 5; k++) {
-          const rawU = (t * 0.72 + k * 0.2) % 1;
-          const u = state.offloaded ? rawU : (1 - rawU);
-          const [px, py] = quadBezier(p0, p1, p2, u);
-          ctx.fillStyle = '#f2a65a';
-          ctx.fillRect(px - 5, py - 4, 10, 8);
-          ctx.strokeStyle = '#120d09';
-          ctx.lineWidth = 0.8;
-          ctx.strokeRect(px - 5, py - 4, 10, 8);
-        }
-
-        const elapsed = state.offloaded ? (state.compProg * compSec) : ((1 - state.compProg) * compSec);
-        const pct = Math.round((state.offloaded ? state.compProg : (1 - state.compProg)) * 100);
-        const badgeText = `${state.offloaded ? 'SAVING' : 'WAKING'} ${elapsed.toFixed(1)}s / ${compSec.toFixed(1)}s (${pct}%)`;
-        ctx.font = '700 8.2px ui-monospace, monospace';
-        const bw = Math.max(120, Math.ceil(ctx.measureText(badgeText).width) + 16);
-        const bx = Math.min(W - bw * 0.5 - 10, Math.max(midX + bw * 0.5 + 8, (compX + compStoreX) * 0.5));
-        const by = 46;
-        ctx.fillStyle = 'rgba(242, 166, 90, 0.22)';
-        ctx.strokeStyle = '#f2a65a';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.roundRect(bx - bw * 0.5, by - 11, bw, 19, 3);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#fff0d6';
-        ctx.textAlign = 'center';
-        ctx.fillText(badgeText, bx, by + 1);
-      } else if (state.compProg >= 0.999) {
-        const stepH = stackLayers > 4 ? 7.5 : 9.5;
-        const bx = compStoreX;
-        const by = Math.max(36, storeY - (stackLayers - 1) * stepH - 36);
-        ctx.fillStyle = 'rgba(242, 166, 90, 0.18)';
-        ctx.strokeStyle = '#f2a65a';
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.roundRect(bx - 44, by - 9, 88, 17, 3);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffe5c2';
-        ctx.font = '700 8px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`DONE · ${fmtDuration(compSec)}`, bx, by + 2.5);
-      }
-    } else {
-      ctx.fillStyle = state.offloaded ? 'rgba(235, 76, 68, 0.16)' : 'rgba(241, 230, 210, 0.05)';
-      ctx.strokeStyle = state.offloaded ? 'rgba(245, 124, 117, 0.55)' : 'rgba(241, 230, 210, 0.15)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(compStoreX - 38, storeY - 26, 76, 38, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = state.offloaded ? '#f57c75' : '#8a7d6c';
-      ctx.font = '700 8px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('NO LIVE', compStoreX, storeY - 9);
-      ctx.fillText('OFFLOAD', compStoreX, storeY + 3);
-    }
-
-    if (compOom) {
-      const alarm = 0.55 + 0.45 * Math.sin(t * 7);
-      const badgeY = Math.max(36, floorY - compH - 16);
-      ctx.fillStyle = `rgba(235, 76, 68, ${0.24 + alarm * 0.2})`;
-      ctx.strokeStyle = `rgba(245, 124, 117, ${0.7 + alarm * 0.3})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(compX - 48, badgeY - 11, 96, 18, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffe5e3';
-      ctx.font = '700 8.5px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`OOM · ${fmtBytes(compRAM)}`, compX, badgeY + 1);
-    } else if (compRAM > 64) {
-      ctx.fillStyle = '#faf6ee';
-      ctx.font = '700 9px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(fmtBytes(compRAM), compX, floorY - compH - 8);
-    }
-
-    ctx.fillStyle = compOom ? '#f57c75' : '#faf6ee';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(comp.name.toUpperCase(), compX, floorY + 28);
-    ctx.fillStyle = '#a89986';
-    ctx.font = '600 8.5px ui-monospace, monospace';
-    ctx.fillText(
-      state.compProg > 0.99 && comp.canOffload ? '0 B RAM · offloaded' : `${fmtKiBShort(comp.idleKiB)}/sess idle`,
-      compX,
-      floorY + 40,
-    );
-  });
-
-  const snapIfSettled = () => {
-    if (state.offloaded) {
-      state.tsProg = 1;
-      state.compProg = getModel(STORE.current().id).canOffload ? 1 : 0;
-    } else {
-      state.tsProg = 0;
-      state.compProg = 0;
-    }
-    syncMetrics();
-    loop.kick();
   };
 
-  sessionSlider.addEventListener('input', () => {
-    state.idx = Number(sessionSlider.value);
-    snapIfSettled();
+  const elevationTicks = [
+    { bytes: 1e6, label: '1 MB' },
+    { bytes: 1e8, label: '100 MB' },
+    { bytes: 1e9, label: '1 GB' },
+    { bytes: hostRamBytes, label: `${hostRamGB} GB HOST`, isHost: true },
+    { bytes: 1e11, label: '100 GB' },
+    { bytes: 1e12, label: '1 TB' },
+  ];
+
+  const logMin = Math.log10(3.5e5);
+  const logMax = Math.log10(2.6e12);
+
+  const loop = runVisibleLoop(el, (_t, dt) => {
+    const isNarrow = canvas.clientWidth > 0 && canvas.clientWidth < 460;
+    const targetH = isNarrow ? 310 : 356;
+    const { ctx, W, H } = prepCanvas(canvas, 560, targetH);
+
+    const n = sliderToCount(state.slider);
+    const compact = W < 470;
+    const cx = compact ? W * 0.54 : W * 0.45;
+    const yBase = H - 38;
+    const yPeak = 24;
+    const shaftTop = yPeak + 22;
+    const usableH = yBase - shaftTop - 10;
+    const baseR = compact ? Math.min(W * 0.29, 98) : Math.min(W * 0.23, 126);
+
+    const bytesToY = (bytes) => {
+      const lv = Math.log10(Math.max(3.5e5, bytes));
+      const frac = Math.max(0, Math.min(1, (lv - logMin) / (logMax - logMin)));
+      return yBase - 8 - frac * usableH;
+    };
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.045)';
+    ctx.lineWidth = 1;
+    const floorR = baseR * 1.48;
+    for (let k = 1; k <= 3; k++) {
+      ctx.beginPath();
+      ctx.ellipse(cx, yBase + 6, floorR * (k / 3), floorR * 0.26 * (k / 3), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    const rulerX = compact ? 10 : 14;
+    const tickLineEnd = cx - baseR * 1.18;
+    for (const tk of elevationTicks) {
+      const ty = bytesToY(tk.bytes);
+      ctx.save();
+      if (tk.isHost) {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(235, 107, 100, 0.52)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(rulerX, ty);
+        ctx.lineTo(compact ? W - 10 : W - 14, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(235, 107, 100, 0.16)';
+        ctx.strokeStyle = 'rgba(235, 107, 100, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.font = '700 8.5px ui-monospace, monospace';
+        const tw = ctx.measureText(tk.label).width + 10;
+        ctx.beginPath();
+        ctx.roundRect(rulerX, ty - 14, tw, 13, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffb5b0';
+        ctx.textAlign = 'left';
+        ctx.fillText(tk.label, rulerX + 5, ty - 4.5);
+      } else {
+        ctx.strokeStyle = 'rgba(241, 230, 210, 0.1)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(rulerX + 44, ty);
+        ctx.lineTo(Math.max(rulerX + 52, tickLineEnd), ty);
+        ctx.stroke();
+        ctx.fillStyle = '#8b7e6d';
+        ctx.font = '600 8.5px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(tk.label, rulerX, ty + 3);
+      }
+      ctx.restore();
+    }
+
+    const ringFrames = engines.map((eng, idx) => {
+      const rs = state.rings[idx];
+      const ram = ramBytesFor(eng, n);
+      const targetY = bytesToY(ram);
+      if (rs.curY === null || REDUCED) {
+        rs.curY = targetY;
+      } else {
+        rs.curY += (targetY - rs.curY) * Math.min(1, dt * 10);
+      }
+
+      const ratio = eng.eventsPerSec / maxEps;
+      const omega = 2.45 * Math.pow(ratio, 0.72);
+      if (state.playing) {
+        rs.angle = (rs.angle + omega * dt) % (Math.PI * 2);
+      }
+
+      const rx = baseR * eng.style.radiusScale;
+      const ry = rx * 0.28;
+      const boxCount = eng.style.boxes;
+      const backBoxes = [];
+      const frontBoxes = [];
+      let activeHit = false;
+
+      for (let k = 0; k < boxCount; k++) {
+        const theta = (rs.angle + (k / boxCount) * Math.PI * 2) % (Math.PI * 2);
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        const bx = cx + cosT * rx;
+        const by = rs.curY + sinT * ry;
+        const persp = 0.68 + 0.40 * ((sinT + 1) * 0.5);
+        const inGate = sinT > 0.92 && Math.abs(cosT) < 0.22;
+        if (inGate) {
+          activeHit = true;
+          if (rs.lastGateBox !== k) {
+            rs.lastGateBox = k;
+            rs.gateFlash = 1;
+          }
+        }
+        const entry = {
+          x: bx,
+          y: by,
+          depth: sinT,
+          size: (eng.id === 'tinyscript' ? 9.5 : 8.5) * persp,
+          alpha: 0.42 + 0.58 * ((sinT + 1) * 0.5),
+          lit: inGate,
+        };
+        if (sinT < 0) backBoxes.push(entry);
+        else frontBoxes.push(entry);
+      }
+
+      if (!activeHit && rs.gateFlash > 0) {
+        rs.gateFlash = Math.max(0, rs.gateFlash - dt * 4.5);
+      } else if (activeHit) {
+        rs.gateFlash = Math.max(rs.gateFlash, 0.65);
+      }
+
+      backBoxes.sort((a, b) => a.depth - b.depth);
+      frontBoxes.sort((a, b) => a.depth - b.depth);
+
+      return { eng, rs, ram, y: rs.curY, rx, ry, backBoxes, frontBoxes };
+    });
+
+    // PASS 1: Back arcs & back boxes behind obelisk
+    for (const rf of ringFrames) {
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, Math.PI, Math.PI * 2, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 1.8 : 1.2, 0.32);
+      for (const b of rf.backBoxes) {
+        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * 0.72, false);
+      }
+    }
+
+    // PASS 2: Central 3D obelisk
+    drawObelisk(
+      ctx, cx, yBase, yPeak,
+      compact ? 17 : 21,
+      compact ? 9 : 11,
+      ringFrames.map((rf) => ({ y: rf.y, color: rf.eng.style.stroke, isOurs: rf.eng.id === 'tinyscript' })),
+    );
+
+    // Front execution axis guide
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = 'rgba(240, 219, 79, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + 14);
+    ctx.lineTo(cx, yBase + 16);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // PASS 3: Front arcs, front boxes, and front active hot-swap gates
+    const frontOrder = [...ringFrames].sort((a, b) => a.y - b.y);
+    for (const rf of frontOrder) {
+      if (rf.eng.id === 'tinyscript') {
+        drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.ringGlow, 6.5, 0.45);
+      }
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 2.2 : 1.45, 0.85);
+
+      for (const b of rf.frontBoxes) {
+        drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha, b.lit);
+      }
+
+      const gx = cx;
+      const gy = rf.y + rf.ry;
+      const pulse = rf.rs.gateFlash;
+      ctx.save();
+      if (pulse > 0.05) {
+        const g = ctx.createRadialGradient(gx, gy - 3, 1, gx, gy - 3, 18 + pulse * 6);
+        g.addColorStop(0, rf.eng.style.ringGlow);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy - 3, 18 + pulse * 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const gw = rf.eng.id === 'tinyscript' ? 11 : 9.5;
+      const gh = rf.eng.id === 'tinyscript' ? 11 : 9.5;
+      ctx.strokeStyle = pulse > 0.25 ? '#fff8cc' : rf.eng.style.gate;
+      ctx.lineWidth = rf.eng.id === 'tinyscript' ? 1.6 : 1.2;
+      ctx.globalAlpha = 0.55 + pulse * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(gx - gw + 3, gy - gh - 1);
+      ctx.lineTo(gx - gw, gy - gh - 1);
+      ctx.lineTo(gx - gw, gy + 5);
+      ctx.lineTo(gx - gw + 3, gy + 5);
+      ctx.moveTo(gx + gw - 3, gy - gh - 1);
+      ctx.lineTo(gx + gw, gy - gh - 1);
+      ctx.lineTo(gx + gw, gy + 5);
+      ctx.lineTo(gx + gw - 3, gy + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.fillStyle = '#a89986';
+    ctx.font = '600 8px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('▲ ACTIVE HOT-SWAP SLOT (SPEED = MEASURED EVENTS/S)', cx, H - 10);
+    ctx.restore();
+
+    // PASS 4: Right-side ring callouts on desktop (collision-resolved vertically)
+    if (!compact) {
+      const labels = ringFrames
+        .map((rf) => ({
+          rf,
+          rawY: rf.y,
+          y: rf.y,
+          ramStr: fmtBytesDecimal(rf.ram),
+          over: rf.ram > hostRamBytes,
+        }))
+        .sort((a, b) => a.rawY - b.rawY);
+
+      const minGap = 28;
+      for (let i = 1; i < labels.length; i++) {
+        if (labels[i].y < labels[i - 1].y + minGap) {
+          labels[i].y = labels[i - 1].y + minGap;
+        }
+      }
+      const maxLabelY = H - 32;
+      if (labels.length && labels[labels.length - 1].y > maxLabelY) {
+        labels[labels.length - 1].y = maxLabelY;
+        for (let i = labels.length - 2; i >= 0; i--) {
+          if (labels[i].y > labels[i + 1].y - minGap) {
+            labels[i].y = labels[i + 1].y - minGap;
+          }
+        }
+      }
+
+      const labelX = Math.min(W - 126, cx + baseR * 1.24 + 14);
+      for (const item of labels) {
+        const anchorX = cx + item.rf.rx;
+        const anchorY = item.rf.y;
+        ctx.save();
+        ctx.strokeStyle = item.rf.eng.style.stroke;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(anchorX + 2, anchorY);
+        ctx.lineTo(labelX - 8, item.y);
+        ctx.lineTo(labelX - 3, item.y);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = item.rf.eng.style.text;
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(item.rf.eng.name, labelX, item.y - 2);
+
+        ctx.fillStyle = item.over ? '#f58c86' : '#faf6ee';
+        ctx.font = '600 8.5px ui-monospace, monospace';
+        ctx.fillText(`${item.ramStr} · ${fmtEps(item.rf.eng.eventsPerSec)}`, labelX, item.y + 9.5);
+        ctx.restore();
+      }
+    }
+
+    ctx.save();
+    ctx.fillStyle = '#8b7e6d';
+    ctx.font = '600 8px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('RAM (LOG SCALE)', rulerX, 14);
+    ctx.restore();
   });
 
-  dataSlider.addEventListener('input', () => {
-    state.dataIdx = Number(dataSlider.value);
-    snapIfSettled();
-  });
-
-  offloadBtn.addEventListener('click', () => {
-    state.offloaded = !state.offloaded;
-    state.flashTS = 1;
-    offloadBtn.setAttribute('aria-pressed', state.offloaded ? 'true' : 'false');
-    offloadBtn.classList.toggle('is-active', state.offloaded);
-    offloadBtn.textContent = state.offloaded ? 'Restore to RAM' : 'Offload from RAM';
-    syncMetrics();
+  slider.addEventListener('input', () => {
+    state.slider = Number(slider.value);
+    syncReadouts();
     loop.kick();
   });
 
-  STORE.subscribe(() => {
-    snapIfSettled();
+  stopBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.slider = Number(btn.dataset.obStop);
+      slider.value = String(state.slider);
+      syncReadouts();
+      loop.kick();
+    });
   });
-  syncMetrics();
+
+  toggleBtn.addEventListener('click', () => {
+    state.playing = !state.playing;
+    toggleBtn.setAttribute('aria-pressed', state.playing ? 'true' : 'false');
+    toggleBtn.textContent = state.playing ? 'Pause' : 'Play';
+    if (state.playing) loop.kick();
+  });
+
+  syncReadouts();
 }
 
 // ---------------------------------------------------------------------------
@@ -2132,7 +2205,7 @@ initHeroShader();
 initChoreography();
 
 const MOUNTERS = {
-  'home-memory': mountMemoryExhibit,
+  'home-obelisk': mountObeliskExhibit,
   'home-concurrency': mountConcurrencyExhibit,
   'home-sandbox': mountSandboxExhibit,
   'home-compiler': mountCompilerExhibit,
