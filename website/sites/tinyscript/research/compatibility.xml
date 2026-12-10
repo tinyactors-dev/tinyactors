@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="36f847c6e7c01e98f14051ba580af2b9442973d5" shard-count="437" index-sha256="c5de47018b7decbe">
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="9b29c357edbd82116af5bc918272264ed835ddf1" shard-count="437" index-sha256="e8e70011ab69a192">
   <summary total="52338" pass="49697" fail="0" skip="2641" planned="0" stage3="0" out-of-scope="2641"/>
   <engines>
-    <engine id="tinyscript" name="tinyscript" version="36f847c6" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="tinyscript" name="tinyscript" version="9b29c357" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
     <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
     <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
     <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>

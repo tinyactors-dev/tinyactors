@@ -1,5 +1,5 @@
 {
-  "commit": "36f847c6e7c01e98f14051ba580af2b9442973d5",
+  "commit": "9b29c357edbd82116af5bc918272264ed835ddf1",
   "measured": "18ad163d",
   "workloads": [
     {
@@ -10,9 +10,9 @@
       "quickjs": 83279226,
       "quickjs_ng": 155584112,
       "times": {
-        "tinyscript": 2.33,
-        "quickjs-ng": 10.263,
-        "quickjs-wasi": 21.015089
+        "tinyscript": 1.502,
+        "quickjs-ng": 8.122,
+        "quickjs-wasi": 14.645072
       }
     },
     {
@@ -23,9 +23,9 @@
       "quickjs": 6721892,
       "quickjs_ng": 11917449,
       "times": {
-        "tinyscript": 0.3,
-        "quickjs-ng": 0.667,
-        "quickjs-wasi": 3.226583
+        "tinyscript": 0.247,
+        "quickjs-ng": 0.472,
+        "quickjs-wasi": 2.099343
       }
     },
     {
@@ -36,9 +36,9 @@
       "quickjs": 156179616,
       "quickjs_ng": 236884502,
       "times": {
-        "tinyscript": 2.288,
-        "quickjs-ng": 16.717,
-        "quickjs-wasi": 39.224181
+        "tinyscript": 1.462,
+        "quickjs-ng": 12.476,
+        "quickjs-wasi": 24.324039
       }
     },
     {
@@ -49,9 +49,9 @@
       "quickjs": 328454104,
       "quickjs_ng": 576553938,
       "times": {
-        "tinyscript": 10.3,
-        "quickjs-ng": 38.217,
-        "quickjs-wasi": 82.488668
+        "tinyscript": 7.859,
+        "quickjs-ng": 29.234,
+        "quickjs-wasi": 59.297778
       }
     },
     {
@@ -62,9 +62,9 @@
       "quickjs": 95503891,
       "quickjs_ng": 155639727,
       "times": {
-        "tinyscript": 2.641,
-        "quickjs-ng": 9.529,
-        "quickjs-wasi": 22.86608
+        "tinyscript": 1.759,
+        "quickjs-ng": 6.18,
+        "quickjs-wasi": 14.405688
       }
     },
     {
@@ -75,9 +75,9 @@
       "quickjs": 2601207,
       "quickjs_ng": 3445453,
       "times": {
-        "tinyscript": 0.065,
-        "quickjs-ng": 0.235,
-        "quickjs-wasi": 0.911186
+        "tinyscript": 0.043,
+        "quickjs-ng": 0.158,
+        "quickjs-wasi": 0.662653
       }
     },
     {
@@ -88,9 +88,9 @@
       "quickjs": 35740038,
       "quickjs_ng": 93969313,
       "times": {
-        "tinyscript": 1.494,
-        "quickjs-ng": 7.444,
-        "quickjs-wasi": 15.986471
+        "tinyscript": 0.971,
+        "quickjs-ng": 5.316,
+        "quickjs-wasi": 11.045892
       }
     },
     {
@@ -101,9 +101,9 @@
       "quickjs": 13125404,
       "quickjs_ng": 39035133,
       "times": {
-        "tinyscript": 0.473,
-        "quickjs-ng": 3.339,
-        "quickjs-wasi": 8.161792
+        "tinyscript": 0.375,
+        "quickjs-ng": 2.627,
+        "quickjs-wasi": 5.374201
       }
     },
     {
@@ -114,9 +114,9 @@
       "quickjs": 8699925,
       "quickjs_ng": 15294250,
       "times": {
-        "tinyscript": 0.307,
-        "quickjs-ng": 1.01,
-        "quickjs-wasi": 4.41244
+        "tinyscript": 0.221,
+        "quickjs-ng": 0.852,
+        "quickjs-wasi": 2.745561
       }
     },
     {
@@ -127,9 +127,9 @@
       "quickjs": 8454660,
       "quickjs_ng": 11364454,
       "times": {
-        "tinyscript": 0.441,
-        "quickjs-ng": 0.757,
-        "quickjs-wasi": 2.890028
+        "tinyscript": 0.278,
+        "quickjs-ng": 0.541,
+        "quickjs-wasi": 1.887645
       }
     },
     {
@@ -140,9 +140,9 @@
       "quickjs": 7929299,
       "quickjs_ng": 13001222,
       "times": {
-        "tinyscript": 0.347,
-        "quickjs-ng": 0.793,
-        "quickjs-wasi": 3.252108
+        "tinyscript": 0.24,
+        "quickjs-ng": 0.586,
+        "quickjs-wasi": 2.139635
       }
     },
     {
@@ -153,9 +153,9 @@
       "quickjs": 9702991,
       "quickjs_ng": 14758176,
       "times": {
-        "tinyscript": 0.472,
-        "quickjs-ng": 0.963,
-        "quickjs-wasi": 3.939962
+        "tinyscript": 0.305,
+        "quickjs-ng": 0.704,
+        "quickjs-wasi": 2.741139
       }
     },
     {
@@ -166,9 +166,9 @@
       "quickjs": 10630073,
       "quickjs_ng": 15740653,
       "times": {
-        "tinyscript": 0.7,
-        "quickjs-ng": 1.1,
-        "quickjs-wasi": 4.301008
+        "tinyscript": 0.473,
+        "quickjs-ng": 0.776,
+        "quickjs-wasi": 2.820328
       }
     },
     {
@@ -179,9 +179,9 @@
       "quickjs": 4074794,
       "quickjs_ng": 4068815,
       "times": {
-        "tinyscript": 0.163,
-        "quickjs-ng": 0.282,
-        "quickjs-wasi": 1.068037
+        "tinyscript": 0.102,
+        "quickjs-ng": 0.241,
+        "quickjs-wasi": 0.641722
       }
     },
     {
@@ -192,9 +192,9 @@
       "quickjs": 31491346,
       "quickjs_ng": 44157837,
       "times": {
-        "tinyscript": 0.882,
-        "quickjs-ng": 3.474,
-        "quickjs-wasi": 7.959019
+        "tinyscript": 0.572,
+        "quickjs-ng": 2.533,
+        "quickjs-wasi": 5.895576
       }
     },
     {
@@ -205,9 +205,9 @@
       "quickjs": 2447149,
       "quickjs_ng": 2153778,
       "times": {
-        "tinyscript": 0.072,
-        "quickjs-ng": 0.214,
-        "quickjs-wasi": 0.859072
+        "tinyscript": 0.045,
+        "quickjs-ng": 0.12,
+        "quickjs-wasi": 0.55029
       }
     },
     {
@@ -218,9 +218,9 @@
       "quickjs": 105763163,
       "quickjs_ng": 196323913,
       "times": {
-        "tinyscript": 3.343,
-        "quickjs-ng": 13.005,
-        "quickjs-wasi": 27.544531
+        "tinyscript": 3.101,
+        "quickjs-ng": 9.952,
+        "quickjs-wasi": 18.821954
       }
     }
   ]
