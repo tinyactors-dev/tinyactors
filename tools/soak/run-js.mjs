@@ -571,6 +571,7 @@ async function main() {
   const finish = async () => {
     if (stopped) return;
     stopped = true;
+    clearTimeout(doneTimer);
     clearInterval(tickTimer);
     clearInterval(pingTimer);
     clearInterval(sampleTimer);
@@ -621,7 +622,7 @@ async function main() {
 
   process.on('SIGINT', () => { void finish(); });
   process.on('SIGTERM', () => { void finish(); });
-  setTimeout(() => { void finish(); }, Math.max(0, opts.duration * 1000));
+  const doneTimer = setTimeout(() => { void finish(); }, Math.max(0, opts.duration * 1000));
 }
 
 main().catch((error) => {
