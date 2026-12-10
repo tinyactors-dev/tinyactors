@@ -988,6 +988,60 @@ static void test_counted_hibernation_gives_back_the_instance(void) {
     free(bytes);
 }
 
+/* ---- host->moved trimmed when moved sessions end --------------------------------------------- */
+
+static void test_moved_sessions_trimmed_when_ended(void) {
+    images im;
+    const char *const texts[3] = {W1, ECHO, W2};
+    images_open(&im, texts);
+    ta_datamodel_ecmascript *ecmascript = ta_datamodel_ecmascript_new(NULL);
+    ta_datamodel_binding binding = ta_datamodel_ecmascript_binding(ecmascript);
+    test_memory m;
+    memset(&m, 0, sizeof m);
+    test_host_config config;
+    memset(&config, 0, sizeof config);
+    config.size = sizeof config;
+    config.system_id = (ta_string_view){"h", 1};
+    config.system.size = sizeof config.system;
+    config.system.max_actors = 128;
+    config.system.max_events = 256;
+    config.datamodels = &binding;
+    config.datamodel_count = 1;
+    config.migrate_quantum = 128;
+    config.allocator = memory_allocator(&m);
+    ta_host *host = NULL;
+    CHECK_EQUAL(test_host_new(&config, &host), TA_OK);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[0]), NULL}, NULL), TA_OK);
+    ta_host_chart_ref ref;
+    CHECK_EQUAL(ta_host_chart(host, (ta_string_view){"w", 1}, &ref), TA_OK);
+    uint64_t sessions[64];
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQUAL(ta_host_spawn(host,
+                                  &(ta_spawn){ref.segment, ref.chart, (ta_string_view){0, 0}, 0,
+                                              (ta_string_view){0, 0}},
+                                  &sessions[i]),
+                    TA_OK);
+    run_until_idle(host);
+    CHECK_EQUAL(ta_host_add_image(host, &(ta_host_image_input){ta_image_bytes(&im.image[2]), NULL}, NULL), TA_OK);
+    uint32_t migration = 0;
+    CHECK_EQUAL(
+        ta_host_migrate(host, &(ta_host_migration){(ta_string_view){"w", 1}, 0, 0, 0, 0}, &migration),
+        TA_OK);
+    run_until_idle(host);
+    CHECK_EQUAL(host->moved.count, 64);
+    CHECK(host->moved.capacity >= 256);
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQUAL(ta_host_terminate(host, sessions[i]), TA_OK);
+    run_until_idle(host);
+    CHECK_EQUAL(host->moved.count, 0);
+    CHECK_EQUAL(host->moved.capacity, 0);
+    CHECK_EQUAL(counted(host).allocated_bytes, m.live_bytes);
+    ta_host_free(host);
+    CHECK(m.live_blocks == 0 && m.live_bytes == 0 && m.bad_frees == 0);
+    ta_datamodel_ecmascript_free(ecmascript);
+    images_close(&im);
+}
+
 int main(int argc, char **argv) {
     full_mode = argc > 1 && strcmp(argv[1], "--full") == 0;
     RUN(test_accounting);
@@ -996,6 +1050,7 @@ int main(int argc, char **argv) {
     RUN(test_fixed_arena);
     RUN(test_published_effects_stay_valid);
     RUN(test_pool_is_reclaimed_with_effects_pending);
+    RUN(test_moved_sessions_trimmed_when_ended);
     RUN(test_refusals);
     TEST_MAIN_END();
 }

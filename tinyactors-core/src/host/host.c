@@ -153,21 +153,49 @@ static host_segment *segment_of(const ta_host *host, uint32_t i) {
 
 /* ---- moved sessions ------------------------------------------------------------------ */
 
+static const uint32_t moved_ending_bit = 1u << 31;
+
 /* Room for `extra` more moved sessions; 0 if refused (the map unchanged). */
 static int moved_reserve(ta_host *host, uint32_t extra) {
     return session_map_reserve(&host->moved, extra, &host->config.allocator);
 }
 
-/* value TA_NIL: remove (never allocates). Adding needs moved_reserve(h, 1)
- * first, or may fail: 0 if refused. */
+/* value TA_NIL: remove (trims when empty or sparse). Adding needs
+ * moved_reserve(h, 1) first, or may fail: 0 if refused. */
 static int moved_put(ta_host *host, uint64_t key, uint32_t value) {
     if (value != TA_NIL && !moved_reserve(host, 1)) return 0;
+    if (value == TA_NIL) {
+        uint32_t previous = session_map_get(&host->moved, key);
+        if (previous != TA_NIL && (previous & moved_ending_bit)) host->moved_ending--;
+    }
     session_map_put(&host->moved, key, value);
+    if (value == TA_NIL) session_map_trim(&host->moved, &host->config.allocator);
     return 1;
 }
 
 uint32_t host_moved_get(const ta_host *host, uint64_t key) {
-    return session_map_get(&host->moved, key);
+    uint32_t value = session_map_get(&host->moved, key);
+    return value == TA_NIL ? TA_NIL : value & ~moved_ending_bit;
+}
+
+static void moved_sweep_ending(ta_host *host) {
+    if (!host->moved_ending || !host->moved.capacity) return;
+    for (uint32_t slot = 0; slot < host->moved.capacity;) {
+        uint64_t key = host->moved.keys[slot];
+        uint32_t value = host->moved.values[slot];
+        if (key && (value & moved_ending_bit)) {
+            uint32_t si = value & ~moved_ending_bit;
+            const host_segment *segment =
+                si < host->segment_count && host->segments[si].live ? &host->segments[si] : NULL;
+            if (!segment || !ta_system_actor_by_session(segment->system, key)) {
+                session_map_remove_at(&host->moved, slot);
+                host->moved_ending--;
+                continue;
+            }
+        }
+        slot++;
+    }
+    session_map_trim(&host->moved, &host->config.allocator);
 }
 
 /* ---- segments ---------------------------------------------------------------------- */
@@ -1062,7 +1090,15 @@ ta_status ta_host_terminate(ta_host *host, uint64_t session) {
     ta_status status = host_locate(host, session, &si, &actor);
     if (status != TA_OK) return status;
     host->segments[si].busy = 1;
-    return ta_system_terminate(host->segments[si].system, actor);
+    status = ta_system_terminate(host->segments[si].system, actor);
+    if (status == TA_OK) {
+        uint32_t entry = session_map_get(&host->moved, session);
+        if (entry != TA_NIL && !(entry & moved_ending_bit)) {
+            session_map_put(&host->moved, session, entry | moved_ending_bit);
+            host->moved_ending++;
+        }
+    }
+    return status;
 }
 
 ta_status ta_host_resume(ta_host *host, const ta_resume *resume) {
@@ -2206,10 +2242,10 @@ static int retire(ta_host *host) {
         segment->system = NULL;
         segment->live = 0;
         host->retired++;
-        uint64_t key;
-        uint32_t value;
-        for (uint32_t cursor = 0; (value = session_map_next(&host->moved, &cursor, &key)) != TA_NIL;)
-            if (value == si) moved_put(host, key, TA_NIL); /* removing keeps the slots: the walk goes on */
+        session_map_remove_value(&host->moved, si);
+        if (host->moved_ending)
+            host->moved_ending -= session_map_remove_value(&host->moved, si | moved_ending_bit);
+        session_map_trim(&host->moved, &host->config.allocator);
         host_effect_new(host, TA_HOST_EFFECT_SEGMENT_FREED, si);
     }
     return all;
@@ -2323,6 +2359,7 @@ ta_run ta_host_run(ta_host *host, uint32_t budget) {
             migration_free(host, migration);
     }
     host->migration_count = kj;
+    moved_sweep_ending(host);
     if (!retire(host)) exhausted = 1;
     clocks_sync(host);
     /* yielded: segments have work, or a migration has actors left to look at. A migration
@@ -2851,7 +2888,7 @@ ta_status ta_host_snapshot(ta_host *host, ta_buffer *out) {
     uint64_t moved_key;
     uint32_t moved_segment;
     for (uint32_t cursor = 0; (moved_segment = session_map_next(&host->moved, &cursor, &moved_key)) != TA_NIL;) {
-        snapshot_moved m = {moved_key, moved_segment, 0};
+        snapshot_moved m = {moved_key, moved_segment & ~moved_ending_bit, 0};
         ta_memcpy(p, &m, sizeof m);
         p += sizeof m;
     }

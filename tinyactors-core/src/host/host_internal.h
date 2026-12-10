@@ -180,6 +180,7 @@ struct ta_host {
     uint32_t version_count, version_capacity;
     /* session -> segment, for sessions living outside their own range */
     session_map moved;
+    uint32_t moved_ending; /* moved sessions awaiting reclaim after ta_host_terminate */
     ta_time now;
     uint64_t now_wall_ns; /* the last ta_host_advance_time's wall clock, for new segments */
     /* effects of the current batch; effects and effect_strings have effect_capacity entries */
