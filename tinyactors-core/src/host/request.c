@@ -1205,7 +1205,7 @@ static void config_put_numbers(request *r, const config_number *table, uint32_t 
 }
 
 static void config_put_telemetry(request *r, const host_telemetry *telemetry) {
-    cbor_output_head(&r->out, CBOR_MAJOR_MAP, 15);
+    cbor_output_head(&r->out, CBOR_MAJOR_MAP, 16);
     config_put_numbers(r, OTLP_NUMBERS, sizeof OTLP_NUMBERS / sizeof OTLP_NUMBERS[0],
                        &telemetry->otlp);
     request_put_key(r, "flushInterval");
@@ -1216,6 +1216,8 @@ static void config_put_telemetry(request *r, const host_telemetry *telemetry) {
     request_put_bool(r, (telemetry->otlp.flags & TA_OTLP_VALUES) != 0);
     request_put_key(r, "logs");
     request_put_bool(r, (telemetry->otlp.flags & TA_OTLP_NO_LOGS) == 0);
+    request_put_key(r, "spanMetrics");
+    request_put_bool(r, (telemetry->otlp.flags & TA_OTLP_SPAN_METRICS) != 0);
     request_put_key(r, "resource");
     cbor_output_head(&r->out, CBOR_MAJOR_MAP, telemetry->resource_count);
     for (uint32_t i = 0; i < telemetry->resource_count; i++) {
@@ -1349,7 +1351,8 @@ static int config_read_telemetry(request *r, uint32_t map, ta_otlp_attribute *re
     static const char *const fields[] = {"stagingBytes",  "logBytes",     "openSpans",   "chunks",
                                          "scopes",        "valueLimit",   "renderBytes", "resourceBytes",
                                          "metricBytes",   "spanMetricCharts", "linkParents", "values",
-                                         "logs",          "flushInterval", "resource",   NULL};
+                                         "logs",          "spanMetrics",  "flushInterval", "resource",
+                                         NULL};
     ta_memset(telemetry, 0, sizeof *telemetry);
     if (map == TA_NIL) return 1; /* no encoder */
     if (!request_keys_known(r, map, "telemetry", TA_NIL, fields)) return 0;
@@ -1357,15 +1360,18 @@ static int config_read_telemetry(request *r, uint32_t map, ta_otlp_attribute *re
     if (!config_read_numbers(r, map, "telemetry", OTLP_NUMBERS,
                              sizeof OTLP_NUMBERS / sizeof OTLP_NUMBERS[0], &telemetry->otlp))
         return 0;
-    int link_parents, values, logs;
+    int link_parents, values, logs, span_metrics;
     request_path_set(r, "telemetry", TA_NIL, "linkParents");
     if (!request_read_bool(r, request_member(r, map, "linkParents"), 0, &link_parents)) return 0;
     request_path_set(r, "telemetry", TA_NIL, "values");
     if (!request_read_bool(r, request_member(r, map, "values"), 0, &values)) return 0;
     request_path_set(r, "telemetry", TA_NIL, "logs");
     if (!request_read_bool(r, request_member(r, map, "logs"), 1, &logs)) return 0;
+    request_path_set(r, "telemetry", TA_NIL, "spanMetrics");
+    if (!request_read_bool(r, request_member(r, map, "spanMetrics"), 0, &span_metrics)) return 0;
     telemetry->otlp.flags = (link_parents ? TA_OTLP_LINK_PARENTS : 0u) | (values ? TA_OTLP_VALUES : 0u) |
-                            (logs ? 0u : TA_OTLP_NO_LOGS);
+                            (logs ? 0u : TA_OTLP_NO_LOGS) |
+                            (span_metrics ? TA_OTLP_SPAN_METRICS : 0u);
     request_path_set(r, "telemetry", TA_NIL, "flushInterval");
     if (!request_read_uint(r, request_member(r, map, "flushInterval"), 0, &telemetry->flush_interval))
         return 0;

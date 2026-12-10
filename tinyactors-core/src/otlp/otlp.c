@@ -1798,8 +1798,12 @@ void ta_otlp_config_normalize(const ta_otlp_config *in, ta_otlp_config *config) 
         config->render_bytes = config->value_limit + 4u;
     if (!config->resource_bytes) config->resource_bytes = 4096;
     if (!config->metric_bytes) config->metric_bytes = 65536;
-    if (!config->span_metric_charts) config->span_metric_charts = 64;
-    if (config->span_metric_charts > 65536u) config->span_metric_charts = 65536u;
+    if (config->flags & TA_OTLP_SPAN_METRICS) {
+        if (!config->span_metric_charts) config->span_metric_charts = 64;
+        if (config->span_metric_charts > 65536u) config->span_metric_charts = 65536u;
+    } else {
+        config->span_metric_charts = 0;
+    }
     if (config->metric_bytes > TA_OTLP_STAGING_BYTES_MAX)
         config->metric_bytes = TA_OTLP_STAGING_BYTES_MAX;
 }
@@ -2351,6 +2355,7 @@ static const otlp_series OTLP_CHART_SERIES[] = {
      OTLP_FIELD(ta_chart_stats, spawned), 0, 0},
     {"tinyactors.actors.ended", "{actor}", TA_OTLP_METRIC_SUM, OTLP_FIELD(ta_chart_stats, ended), 0,
      0},
+    {"tinyactors.turns", "{turn}", TA_OTLP_METRIC_SUM, OTLP_FIELD(ta_chart_stats, turns), 0, 0},
     {"tinyactors.macrosteps", "{step}", TA_OTLP_METRIC_SUM, OTLP_FIELD(ta_chart_stats, macrosteps),
      0, 0},
     {"tinyactors.fuel", "{fuel}", TA_OTLP_METRIC_SUM, OTLP_FIELD(ta_chart_stats, fuel), 0, 0},
@@ -2405,8 +2410,17 @@ static const otlp_series OTLP_SYSTEM_SERIES[] = {
     {"tinyactors.timers.overdue", "s", TA_OTLP_METRIC_GAUGE, OTLP_OVERDUE, 0, 0, 0},
     {"tinyactors.runnable", "{actor}", TA_OTLP_METRIC_GAUGE, OTLP_FIELD(ta_system_stats, runnable),
      0, 0},
+    {"tinyactors.wakes.pending", "{actor}", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_system_stats, wakes_pending), 0, 0},
+    {"tinyactors.hibernations", "{actor}", TA_OTLP_METRIC_SUM,
+     OTLP_FIELD(ta_system_stats, hibernations), 0, 0},
+    {"tinyactors.wakes", "{actor}", TA_OTLP_METRIC_SUM, OTLP_FIELD(ta_system_stats, wakes), 0, 0},
     {"tinyactors.events.delivered", "{event}", TA_OTLP_METRIC_SUM,
      OTLP_FIELD(ta_system_stats, delivered), 0, 0},
+    {"tinyactors.errors.dropped", "{error}", TA_OTLP_METRIC_SUM,
+     OTLP_FIELD(ta_system_stats, dropped_errors), 0, 0},
+    {"tinyactors.trace.records", "{record}", TA_OTLP_METRIC_SUM,
+     OTLP_FIELD(ta_system_stats, trace_records), 0, 0},
     {"tinyactors.trace.records.lost", "{record}", TA_OTLP_METRIC_SUM,
      OTLP_FIELD(ta_system_stats, trace_records_lost), 0, 0},
     {"tinyactors.trace.contexts.dropped", "{context}", TA_OTLP_METRIC_SUM,
@@ -2418,6 +2432,10 @@ static const otlp_series OTLP_SYSTEM_SERIES[] = {
 };
 
 static const otlp_series OTLP_HOST_SERIES[] = {
+    {"tinyactors.segments", "{segment}", TA_OTLP_METRIC_GAUGE, OTLP_FIELD(ta_host_stats, segments),
+     0, 0},
+    {"tinyactors.migrations", "{migration}", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_host_stats, migrations), 0, 0},
     {"tinyactors.messages.routed", "{message}", TA_OTLP_METRIC_SUM,
      OTLP_FIELD(ta_host_stats, routed), 0, 0},
     {"tinyactors.actors.migrated", "{actor}", TA_OTLP_METRIC_SUM,
@@ -2427,6 +2445,21 @@ static const otlp_series OTLP_HOST_SERIES[] = {
      * beside the region would count the region twice in their sum */
     {"tinyactors.memory.allocated", "By", TA_OTLP_METRIC_GAUGE,
      OTLP_FIELD(ta_host_stats, allocated_bytes), 0, 0},
+};
+
+static const otlp_series OTLP_ENCODER_SERIES[] = {
+    {"tinyactors.telemetry.staging.usage", "By", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_otlp_stats, staging_bytes), "tinyactors.telemetry.signal", "traces"},
+    {"tinyactors.telemetry.staging.usage", "By", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_otlp_stats, log_bytes), "tinyactors.telemetry.signal", "logs"},
+    {"tinyactors.telemetry.staging.limit", "By", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_otlp_stats, staging_capacity), "tinyactors.telemetry.signal", "traces"},
+    {"tinyactors.telemetry.staging.limit", "By", TA_OTLP_METRIC_GAUGE,
+     OTLP_FIELD(ta_otlp_stats, log_capacity), "tinyactors.telemetry.signal", "logs"},
+    {"tinyactors.telemetry.records.skipped", "{record}", TA_OTLP_METRIC_SUM,
+     OTLP_FIELD(ta_otlp_stats, skipped), 0, 0},
+    {"tinyactors.telemetry.attributes.truncated", "{attribute}", TA_OTLP_METRIC_SUM,
+     OTLP_FIELD(ta_otlp_stats, truncated), 0, 0},
 };
 
 static int otlp_same(const char *a, const char *b) {
@@ -2461,7 +2494,10 @@ static ta_status otlp_series_put(ta_otlp *otlp, const ta_otlp_stats_input *input
             for (uint32_t i = 0; i < stats_count; i++) {
                 const void *one_stats = (const unsigned char *)stats + i * stats_size;
                 if (one->width) {
-                    sum += otlp_stats_field(one_stats, one->offset, one->width);
+                    uint32_t struct_size = 0;
+                    ta_memcpy(&struct_size, one_stats, sizeof struct_size);
+                    if (!struct_size || one->offset + one->width <= struct_size)
+                        sum += otlp_stats_field(one_stats, one->offset, one->width);
                     continue;
                 }
                 const ta_system_stats *system = (const ta_system_stats *)one_stats;
@@ -2503,6 +2539,13 @@ static ta_status otlp_stats_put(ta_otlp *otlp, const ta_otlp_stats_input *input)
         otlp_series_put(otlp, input, OTLP_SYSTEM_SERIES,
                         (uint32_t)(sizeof OTLP_SYSTEM_SERIES / sizeof OTLP_SYSTEM_SERIES[0]),
                         input->systems, input->system_count, (uint32_t)sizeof(ta_system_stats), 0);
+    if (status != TA_OK) return status;
+    ta_otlp_stats encoder;
+    encoder.size = sizeof encoder;
+    ta_otlp_stats_get(otlp, &encoder);
+    status = otlp_series_put(otlp, input, OTLP_ENCODER_SERIES,
+                             (uint32_t)(sizeof OTLP_ENCODER_SERIES / sizeof OTLP_ENCODER_SERIES[0]),
+                             &encoder, 1, (uint32_t)sizeof(ta_otlp_stats), 0);
     if (status != TA_OK || !input->host) return status;
     /* the series a caller's ta_host_stats holds (its size): an older one stops sooner */
     uint32_t series = 0;

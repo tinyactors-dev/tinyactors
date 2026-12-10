@@ -251,8 +251,8 @@ Result: a map, its keys in this order:
 - `telemetry`, only when the host has an encoder: `stagingBytes`,
   `logBytes`, `openSpans`, `chunks`, `scopes`, `valueLimit`, `renderBytes`,
   `resourceBytes`, `metricBytes`, `spanMetricCharts`, `flushInterval`
-  (unsigned integers), `linkParents`, `values`, `logs` (bools), and
-  `resource` (a map of text to text).
+  (unsigned integers), `linkParents`, `values`, `logs`, `spanMetrics`
+  (bools), and `resource` (a map of text to text).
 
 Every member is present, with the value the host runs with: a host made
 from the result answers the same result. The capacities are those of each

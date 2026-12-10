@@ -235,6 +235,8 @@ static ta_status otlp_metrics(ta_host *host, ta_bytes *out) {
                                      host->wall_ns};
         ta_status status = ta_otlp_add_stats(host->otlp, &input);
         if (bytes) host_free(host, block, bytes);
+        if (status == TA_OK && (host->otlp_config.flags & TA_OTLP_SPAN_METRICS))
+            status = ta_otlp_add_span_metrics(host->otlp, host->wall_start_ns, host->wall_ns);
         if (status != TA_OK) return status;
     }
     return otlp_put(host, 0, out);

@@ -113,11 +113,11 @@ BENCH_UNUSED static int bench_host_config_cbor(const bench_host_config *c, bench
         bench_host_number(w, "metricBytes", o->metric_bytes);
         bench_host_number(w, "spanMetricCharts", o->span_metric_charts);
         bench_host_number(w, "flushInterval", c->telemetry.flush_interval);
-        const char *flags[3] = {"linkParents", "values", "logs"};
-        int set[3] = {(o->flags & TA_OTLP_LINK_PARENTS) != 0, (o->flags & TA_OTLP_VALUES) != 0,
-                      (o->flags & TA_OTLP_NO_LOGS) == 0};
-        int fallback[3] = {0, 0, 1};
-        for (int k = 0; k < 3; k++)
+        const char *flags[4] = {"linkParents", "values", "logs", "spanMetrics"};
+        int set[4] = {(o->flags & TA_OTLP_LINK_PARENTS) != 0, (o->flags & TA_OTLP_VALUES) != 0,
+                      (o->flags & TA_OTLP_NO_LOGS) == 0, (o->flags & TA_OTLP_SPAN_METRICS) != 0};
+        int fallback[4] = {0, 0, 1, 0};
+        for (int k = 0; k < 4; k++)
             if (set[k] != fallback[k]) {
                 ta_cbor_write_text(w, ta_string(flags[k]));
                 ta_cbor_write_simple(w, set[k] ? TA_CBOR_TRUE : TA_CBOR_FALSE);

@@ -1173,6 +1173,7 @@ static void test_metrics_stats(void) {
     charts[0].name = (ta_string_view){"door", 4};
     charts[0].actors = 5;
     charts[0].hibernated = 2;
+    charts[0].turns = 31;
     charts[0].macrosteps = 70;
     charts[0].errors_communication = 3;
     charts[1].name = (ta_string_view){"lock", 4};
@@ -1180,20 +1181,34 @@ static void test_metrics_stats(void) {
     charts[1].fuel = 900;
     ta_system_stats systems[2];
     memset(systems, 0, sizeof systems);
+    systems[0].size = sizeof systems[0];
     systems[0].events = 10;
     systems[0].events_capacity = 256;
     systems[0].slab_pages = 2;
     systems[0].slab_page_bytes = 4096;
     systems[0].now = 5000;
     systems[0].next_deadline = 4000;
+    systems[0].wakes_pending = 3;
+    systems[0].hibernations = 11;
+    systems[0].wakes = 7;
+    systems[0].trace_records = 120;
     systems[0].traces_started = 9;
+    systems[0].dropped_errors = 2;
+    systems[1].size = sizeof systems[1];
     systems[1].events = 4;
     systems[1].events_capacity = 256;
     systems[1].next_deadline = UINT64_MAX;
+    systems[1].wakes_pending = 2;
+    systems[1].hibernations = 4;
+    systems[1].wakes = 5;
+    systems[1].trace_records = 30;
     systems[1].traces_started = 1;
+    systems[1].dropped_errors = 1;
     ta_host_stats host;
     memset(&host, 0, sizeof host);
     host.size = sizeof host;
+    host.segments = 2;
+    host.migrations = 1;
     host.routed = 17;
     host.allocated_bytes = 300000;
     ta_otlp_stats_input input;
@@ -1261,6 +1276,51 @@ static void test_metrics_stats(void) {
     at = 0;
     CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
     CHECK_EQUAL(point.integer, 300000);
+    /* fuel-gauge metrics: turns, hibernation, dropped errors, trace records, host & encoder */
+    CHECK(metric_named(bytes, length, "tinyactors.turns", &view));
+    at = 0;
+    found = 0;
+    while (ta_otlp_next_point(view.points, &at, &point) == 1)
+        found += !strcmp(text_attribute(point.attributes, "tinyactors.chart.name"), "door") &&
+                 point.integer == 31;
+    CHECK_EQUAL(found, 1);
+    CHECK(metric_named(bytes, length, "tinyactors.wakes.pending", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 5);
+    CHECK(metric_named(bytes, length, "tinyactors.hibernations", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 15);
+    CHECK(metric_named(bytes, length, "tinyactors.wakes", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 12);
+    CHECK(metric_named(bytes, length, "tinyactors.errors.dropped", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 3);
+    CHECK(metric_named(bytes, length, "tinyactors.trace.records", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 150);
+    CHECK(metric_named(bytes, length, "tinyactors.segments", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 2);
+    CHECK(metric_named(bytes, length, "tinyactors.migrations", &view));
+    at = 0;
+    CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
+    CHECK_EQUAL(point.integer, 1);
+    CHECK(metric_named(bytes, length, "tinyactors.telemetry.staging.limit", &view));
+    at = 0;
+    found = 0;
+    while (ta_otlp_next_point(view.points, &at, &point) == 1)
+        found += !strcmp(text_attribute(point.attributes, "tinyactors.telemetry.signal"), "traces") &&
+                 point.integer > 0;
+    CHECK_EQUAL(found, 1);
+    CHECK(metric_named(bytes, length, "tinyactors.telemetry.records.skipped", &view));
+    CHECK(metric_named(bytes, length, "tinyactors.telemetry.attributes.truncated", &view));
     free(bytes);
     /* not enough room: nothing is added */
     free(memory);
@@ -1320,6 +1380,14 @@ static void test_span_metrics(void) {
     CHECK_EQUAL(ta_otlp_next_point(view.points, &at, &point), 1);
     CHECK_EQUAL(point.count, 4);
     free(bytes);
+    /* without TA_OTLP_SPAN_METRICS, no duration table is carved */
+    ta_otlp_config plain = {sizeof plain, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    ta_otlp_config with_spans = plain;
+    with_spans.flags = TA_OTLP_SPAN_METRICS;
+    size_t plain_bytes = 0, span_bytes = 0;
+    CHECK_EQUAL(ta_otlp_layout(&plain, &plain_bytes), TA_OK);
+    CHECK_EQUAL(ta_otlp_layout(&with_spans, &span_bytes), TA_OK);
+    CHECK(span_bytes > plain_bytes + 32768u);
     world_close(&w);
 }
 

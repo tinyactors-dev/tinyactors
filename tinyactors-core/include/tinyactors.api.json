@@ -3386,11 +3386,15 @@
         {
           "name": "wall_ns",
           "type": "uint64_t"
+        },
+        {
+          "name": "dropped_errors",
+          "type": "uint64_t"
         }
       ],
       "layout": {
         "x86_64": {
-          "size": 272,
+          "size": 280,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3441,11 +3445,12 @@
             "slab_pages_high_water": 244,
             "pad2": 248,
             "ticks_per_second": 256,
-            "wall_ns": 264
+            "wall_ns": 264,
+            "dropped_errors": 272
           }
         },
         "aarch64": {
-          "size": 272,
+          "size": 280,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3496,11 +3501,12 @@
             "slab_pages_high_water": 244,
             "pad2": 248,
             "ticks_per_second": 256,
-            "wall_ns": 264
+            "wall_ns": 264,
+            "dropped_errors": 272
           }
         },
         "wasm32": {
-          "size": 272,
+          "size": 280,
           "align": 8,
           "offsets": {
             "size": 0,
@@ -3551,7 +3557,8 @@
             "slab_pages_high_water": 244,
             "pad2": 248,
             "ticks_per_second": 256,
-            "wall_ns": 264
+            "wall_ns": 264,
+            "dropped_errors": 272
           }
         }
       }

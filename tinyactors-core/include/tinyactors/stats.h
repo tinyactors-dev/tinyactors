@@ -56,6 +56,7 @@ typedef struct ta_system_stats {
     uint32_t pad2;
     uint64_t ticks_per_second; /* the rate of `now`, `next_deadline` and a delayed send's due */
     uint64_t wall_ns; /* the wall clock (Unix epoch nanoseconds) given with `now` at the last advance; 0: never */
+    uint64_t dropped_errors; /* platform errors dropped when even reserved error slots were full */
 } ta_system_stats;
 
 /* What one chart's actors did in one system (ta_system_chart_stats_get), or

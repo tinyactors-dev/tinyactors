@@ -904,9 +904,10 @@
             "linkParents": {"type": "boolean"},
             "values": {"type": "boolean"},
             "logs": {"type": "boolean"},
+            "spanMetrics": {"type": "boolean"},
             "resource": {"description": "Text to text.", "type": "object"}
           },
-          "required": ["stagingBytes", "logBytes", "openSpans", "chunks", "scopes", "valueLimit", "renderBytes", "resourceBytes", "metricBytes", "spanMetricCharts", "flushInterval", "linkParents", "values", "logs", "resource"],
+          "required": ["stagingBytes", "logBytes", "openSpans", "chunks", "scopes", "valueLimit", "renderBytes", "resourceBytes", "metricBytes", "spanMetricCharts", "flushInterval", "linkParents", "values", "logs", "spanMetrics", "resource"],
           "additionalProperties": false
         }
       },

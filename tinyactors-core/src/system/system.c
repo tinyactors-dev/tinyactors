@@ -1036,6 +1036,7 @@ void ta_system_stats_get(const ta_system *system, ta_system_stats *o) {
     z.slab_pages_high_water = system->slab.high_water_mark;
     z.ticks_per_second = system->config.ticks_per_second;
     z.wall_ns = system->wall_ns;
+    z.dropped_errors = system->core.dropped_errors;
     uint32_t n = o->size && o->size < sizeof z ? o->size : (uint32_t)sizeof z;
     ta_memcpy(o, &z, n);
     o->size = n;

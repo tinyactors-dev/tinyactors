@@ -152,7 +152,7 @@ sizes a host up front. Why the defaults are small:
   quarter of `stagingBytes`, `openSpans` 1024, `chunks` 8 × `openSpans`,
   `scopes` 64, `valueLimit` 256, `renderBytes` 16384 (at least
   `valueLimit` + 4), `resourceBytes` 4096, `metricBytes` 65536,
-  `spanMetricCharts` 64;
+  `spanMetricCharts` 0 (64 when `spanMetrics` is `true`);
 - `flushInterval` (uint, host clock): a request is ready this long after its
   first record was staged; 0 or absent: only when the staging is full. The
   host has no idea how often a backend wants data; a full staging is the
@@ -166,6 +166,9 @@ sizes a host up front. Why the defaults are small:
 - `logs` (bool, `true`): `<log>`, failed actions and definition logs
   ([architecture.md](architecture.md), 16.3) as log records. They are few
   and they are what an operator looks for first;
+- `spanMetrics` (bool, `false`): record per-chart macrostep duration
+  histograms with exemplars (`tinyactors.macrostep.duration`) and include
+  them in `ta_host_metrics`;
 - `resource`: a map of text to text, at most 32 attributes, on every
   request (`service.name`, ...). None by default: only the application
   knows its name.

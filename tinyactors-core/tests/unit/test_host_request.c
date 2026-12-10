@@ -100,7 +100,10 @@ static void world_open(world *w, int encoder, const ta_datamodel_vtable *vtable)
     config.datamodels = &w->binding;
     config.datamodel_count = 1;
     config.allocator = (ta_allocator){NULL, refusing_alloc, refusing_free};
-    if (encoder) config.telemetry.otlp.size = sizeof config.telemetry.otlp;
+    if (encoder) {
+        config.telemetry.otlp.size = sizeof config.telemetry.otlp;
+        if (encoder == 2) config.telemetry.otlp.flags = TA_OTLP_SPAN_METRICS;
+    }
     CHECK_EQUAL(test_host_new(&config, &w->host), TA_OK);
     size_t length;
     w->image_bytes = compile_pinged(&length);
@@ -298,6 +301,24 @@ static void test_spans_and_metrics(void) {
     CHECK(metrics.length > 0);
     CHECK_EQUAL(ta_host_metrics(w.host, &metrics), TA_OK);
     CHECK(metrics.length > 0);
+    world_close(&w);
+    /* with spanMetrics enabled, ta_host_metrics includes tinyactors.macrostep.duration */
+    world_open(&w, 2, NULL);
+    ta_host_advance_time(w.host, (ta_system_time){1000, 1000000000ull});
+    settle(&w);
+    ta_host_advance_time(w.host, (ta_system_time){2000, 2000000000ull});
+    settle(&w);
+    CHECK_EQUAL(ta_host_metrics(w.host, &metrics), TA_OK);
+    ta_otlp_cursor cursor;
+    memset(&cursor, 0, sizeof cursor);
+    ta_otlp_metric_view view;
+    int saw_duration = 0;
+    while (ta_otlp_next_metric(metrics, &cursor, &view) == 1)
+        if (view.name.length == 29 &&
+            memcmp(view.name.pointer, "tinyactors.macrostep.duration", 29) == 0)
+            saw_duration = 1;
+    CHECK_EQUAL(saw_duration, 1);
+    ta_host_effects_ack(w.host);
     world_close(&w);
     world_open(&w, 0, NULL);
     CHECK_EQUAL(ta_host_metrics(w.host, &metrics), TA_ERROR_STATE); /* no encoder */
