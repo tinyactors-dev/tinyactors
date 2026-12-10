@@ -1,0 +1,154 @@
+# frozen_string_literal: true
+
+require 'base64'
+require 'fileutils'
+require 'json'
+require 'net/http'
+require 'pathname'
+require 'shellwords'
+require 'tmpdir'
+require_relative 'toolchain'
+
+# Continuous soak host (ta-soak on exe.dev): builds the portable x86_64-linux
+# @tinyactors/node addon and @tinyactors/wasm module, packs tools/soak/ with
+# them, uploads over exe's HTTP API, and runs tools/soak/server.mjs under
+# systemd behind exe's private HTTPS proxy on port 8000.
+module Soak
+  REPO = Pathname.new(__dir__).join('../..').expand_path
+  TOOLS = REPO.join('tools/soak')
+  NAPI = REPO.join('tinyactors-napi')
+  CHARTS = REPO.join('tinyactors-core/tools/torture/scenarios/soak/charts')
+  VM = 'ta-soak'
+  HOME = '/home/exedev'
+  PORT = 8000
+
+  module_function
+
+  def fail!(message)
+    abort "soak: #{message}"
+  end
+
+  def secrets!
+    return if ENV['EXE_API_KEY'].to_s != ''
+    if ENV['SOAK_UNDER_FNOX'].nil? && system('sh', '-c', 'command -v fnox', out: File::NULL)
+      exec({ 'SOAK_UNDER_FNOX' => '1' }, 'fnox', 'exec', '--', $PROGRAM_NAME, *ARGV)
+    end
+    fail!('EXE_API_KEY is not set (fnox exec -- mise run ...)')
+  end
+
+  def exe(command, timeout: 300)
+    uri = URI('https://exe.dev/exec')
+    request = Net::HTTP::Post.new(uri, 'Authorization' => "Bearer #{ENV.fetch('EXE_API_KEY')}")
+    request.body = command
+    response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, read_timeout: timeout) { |http| http.request(request) }
+    fail!("exe: #{response.code} #{response.body[0, 300]}") unless response.is_a?(Net::HTTPSuccess)
+    response.body
+  end
+
+  def vm(script, timeout: 300)
+    exe("ssh #{VM} echo #{Base64.strict_encode64(script)} | base64 -d | bash", timeout: timeout)
+  end
+
+  def upload(base64, remote_path)
+    vm("rm -f #{remote_path}.b64")
+    base64.scan(/.{1,48000}/).each { |piece| exe("ssh #{VM} echo #{piece} '>>' #{remote_path}.b64") }
+    vm("base64 -d #{remote_path}.b64 > #{remote_path} && rm #{remote_path}.b64 && echo uploaded $(stat -c %s #{remote_path}) bytes")
+  end
+
+  def build_artifacts!
+    system('mise', 'run', '//tinyactors-core:amalgamate', '--', '--out', NAPI.join('build/core').to_s,
+           chdir: REPO.to_s) or fail!('amalgamate failed')
+    system('mise', 'run', '//tinyactors-napi:wasm:build', chdir: REPO.to_s) or fail!('wasm:build failed')
+    require NAPI.join('mise/pack').to_s
+    addon = NodeAPI::Pack.build('x86_64-linux')
+    wasm = NAPI.join('wasm/tinyactors.wasm')
+    fail!("missing wasm module #{wasm}") unless wasm.exist?
+    [addon, wasm]
+  end
+
+  def git_sha
+    `git -C #{REPO.to_s.shellescape} rev-parse --short HEAD`.strip
+  end
+
+  def release_name
+    dirty = `git -C #{REPO.to_s.shellescape} status --porcelain -- tools/soak tinyactors-core tinyactors-napi`.strip.empty? ? '' : '-dirty'
+    "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{git_sha}#{dirty}"
+  end
+
+  def bundle(addon, wasm)
+    Dir.mktmpdir('soak-bundle') do |dir|
+      soak_dir = File.join(dir, 'tools/soak')
+      charts_dir = File.join(soak_dir, 'charts')
+      napi_dir = File.join(dir, 'tinyactors-napi')
+      FileUtils.mkdir_p([charts_dir, File.join(napi_dir, 'build'), File.join(napi_dir, 'wasm')])
+
+      %w[run-js.mjs server.mjs dashboard.html].each do |file|
+        FileUtils.cp(TOOLS.join(file), File.join(soak_dir, file))
+      end
+      File.write(File.join(soak_dir, 'RELEASE_SHA'), "#{git_sha}\n")
+      %w[order.scxml probe.scxml].each do |file|
+        FileUtils.cp(CHARTS.join(file), File.join(charts_dir, file))
+      end
+
+      FileUtils.cp(NAPI.join('package.json'), File.join(napi_dir, 'package.json'))
+      FileUtils.cp(NAPI.join('index.mjs'), File.join(napi_dir, 'index.mjs'))
+      FileUtils.cp_r(NAPI.join('lib'), File.join(napi_dir, 'lib'))
+      FileUtils.cp(addon, File.join(napi_dir, 'build/tinyactors.node'))
+
+      FileUtils.cp(NAPI.join('wasm/index.mjs'), File.join(napi_dir, 'wasm/index.mjs'))
+      FileUtils.cp_r(NAPI.join('wasm/lib'), File.join(napi_dir, 'wasm/lib'))
+      FileUtils.cp(wasm, File.join(napi_dir, 'wasm/tinyactors.wasm'))
+
+      tar, error, status = Toolchain::Tool[:tar].capture('cf', '-', '.', chdir: dir, binary: true)
+      fail!("tar failed: #{error}") unless status.success?
+      gzipped, error, status = Toolchain::Tool[:gzip].capture('-n', stdin: tar, binary: true)
+      fail!("gzip failed: #{error}") unless status.success?
+      Base64.strict_encode64(gzipped)
+    end
+  end
+
+  def deploy_script(release, duration: 600)
+    <<~BASH
+      set -euo pipefail
+      if ! /opt/node/bin/node --version 2>/dev/null | grep -q '^v22\\.'; then
+        base=https://nodejs.org/dist/latest-v22.x
+        name=$(curl -fsSL $base/SHASUMS256.txt | awk '/linux-x64.tar.xz$/ {print $2}')
+        sum=$(curl -fsSL $base/SHASUMS256.txt | awk '/linux-x64.tar.xz$/ {print $1}')
+        curl -fsSL -o /tmp/node.tar.xz $base/$name
+        echo "$sum  /tmp/node.tar.xz" | sha256sum -c - >/dev/null
+        sudo rm -rf /opt/node && sudo mkdir -p /opt/node
+        sudo tar xJf /tmp/node.tar.xz -C /opt/node --strip-components=1 && rm /tmp/node.tar.xz
+      fi
+      dir=#{HOME}/soak/releases/#{release}
+      mkdir -p $dir #{HOME}/soak/data
+      tar xzf /tmp/soak-bundle.tar.gz -C $dir
+      rm -f /tmp/soak-bundle.tar.gz
+      ln -sfn $dir #{HOME}/soak/current
+      sudo tee /etc/systemd/system/ta-soak.service >/dev/null <<'UNIT'
+      [Unit]
+      Description=tinyactors continuous soak runner and fuel-gauge dashboard
+      After=network-online.target
+
+      [Service]
+      User=exedev
+      WorkingDirectory=#{HOME}/soak/current
+      Environment=PORT=#{PORT}
+      Environment=SOAK_DATA_DIR=#{HOME}/soak/data
+      Environment=SOAK_DURATION=#{duration}
+      Environment=SOAK_COOLDOWN=10
+      ExecStart=/opt/node/bin/node tools/soak/server.mjs
+      Restart=always
+      RestartSec=3
+
+      [Install]
+      WantedBy=multi-user.target
+      UNIT
+      sudo systemctl daemon-reload
+      sudo systemctl enable --quiet ta-soak
+      sudo systemctl restart ta-soak
+      for i in $(seq 1 20); do curl -fsS localhost:#{PORT}/health && break; sleep 0.5; done
+      echo
+      ls -1dt #{HOME}/soak/releases/* | tail -n +6 | xargs -r rm -rf
+    BASH
+  end
+end

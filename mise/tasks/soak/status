@@ -1,0 +1,22 @@
+#!/usr/bin/env ruby
+#MISE description="Show live status and recent completed runs from the ta-soak VM"
+# vim:ft=ruby
+
+require_relative '../../lib/soak'
+
+Soak.secrets!
+raw = Soak.vm("curl -fsS localhost:#{Soak::PORT}/api/status")
+data = JSON.parse(raw)
+puts "ta-soak (sha=#{data['sha']}, paused=#{data['paused']}, pass=#{data.dig('totals', 'passed')}, fail=#{data.dig('totals', 'failed')})"
+if (active = data['active'])
+  latest = active['latest'] || {}
+  puts "  active: #{active['profile']} (#{latest['t'] || 0}s / #{active['targetDuration']}s, " \
+       "#{latest['lifetimes'] || 0}x pop, rss=#{((latest['rssBytes'] || 0) / 1048576.0).round(1)} MB)"
+end
+data['runs'].first(10).each do |r|
+  status = r['ok'] ? 'PASS' : 'FAIL'
+  puts format('  %-4s %-24s sha=%-9s %4ss  %5.1fx  region=%4.2fMB  js=%4.2fMB  rss=%5.1fMB  spawn=%4.1f->%4.1fus  miss=%3.1f->%3.1fus',
+              status, r['profile'], r['sha'], r['duration'], r['lifetimes'].to_f,
+              r['regionMB'].to_f, r['jsHeapMB'].to_f, r['rssMB'].to_f,
+              r['earlySpawnUs'].to_f, r['lateSpawnUs'].to_f, r['earlyMissUs'].to_f, r['lateMissUs'].to_f)
+end

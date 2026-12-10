@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tinyactors Soak · Fuel Gauges</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --surface-2: #f1f3f6;
+      --border: #e3e6eb;
+      --text: #14171c;
+      --text-2: #5b6472;
+      --text-3: #8a93a1;
+      --accent: #3b5bdb;
+      --accent-soft: #eef1fd;
+      --ok: #2f9e44;
+      --ok-soft: #ebfbee;
+      --danger: #e03131;
+      --danger-soft: #fff5f5;
+      --warn: #e8590c;
+      --s1: #4c6ef5;
+      --s2: #0ca678;
+      --s3: #f59f00;
+      --s4: #d6336c;
+      --s5: #7950f2;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1116;
+        --surface: #161a21;
+        --surface-2: #1d222b;
+        --border: #272d38;
+        --text: #e8ebf0;
+        --text-2: #9aa4b2;
+        --text-3: #6b7483;
+        --accent: #7c94ff;
+        --accent-soft: #1e2547;
+        --ok: #51cf66;
+        --ok-soft: #142a1b;
+        --danger: #ff6b6b;
+        --danger-soft: #2e1518;
+        --warn: #ffa94d;
+        --s1: #748ffc;
+        --s2: #38d9a9;
+        --s3: #ffd43b;
+        --s4: #f783ac;
+        --s5: #b197fc;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-2);
+    }
+    .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+    .pill.fail { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+    .pill.live { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    select, button {
+      font: inherit;
+      font-size: 13px;
+      padding: 6px 11px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 500;
+    }
+    button:hover { opacity: 0.92; }
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+      display: grid;
+      gap: 20px;
+    }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .kpi-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+    .charts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 14px;
+    }
+    .chart-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .chart-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .legend {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-2);
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+    svg.plot {
+      width: 100%;
+      height: 170px;
+      display: block;
+      background: var(--surface-2);
+      border-radius: 6px;
+    }
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 12px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-3);
+      font-weight: 600;
+    }
+    td.mono { font-family: var(--font-mono); font-size: 12px; }
+    tr.clickable { cursor: pointer; }
+    tr.clickable:hover { background: var(--surface-2); }
+    tr.selected { background: var(--accent-soft); }
+    .checks {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .check {
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .check.ok { border-left: 3px solid var(--ok); }
+    .check.fail { border-left: 3px solid var(--danger); }
+    pre.logs {
+      margin: 0;
+      padding: 12px;
+      background: var(--surface-2);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+      overflow-x: auto;
+      max-height: 210px;
+      color: var(--text-2);
+    }
+    .table-wrap { overflow-x: auto; }
+    .progress-bar {
+      height: 4px;
+      background: var(--surface-2);
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 300ms ease;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Tinyactors Soak</h1>
+      <span id="sha-pill" class="pill">sha …</span>
+      <span id="status-pill" class="pill live"><span class="dot"></span>connecting</span>
+      <span id="totals-pill" class="pill">0 pass · 0 fail</span>
+    </div>
+    <div class="controls">
+      <select id="profile-select" aria-label="Profile"></select>
+      <select id="duration-select" aria-label="Duration">
+        <option value="30">30s</option>
+        <option value="120">2m</option>
+        <option value="600" selected>10m</option>
+        <option value="1800">30m</option>
+        <option value="3600">60m</option>
+      </select>
+      <button id="trigger-btn" class="primary">Run now</button>
+      <button id="pause-btn">Pause</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="banner">
+      <div class="section-head" style="margin-bottom:4px">
+        <h2 id="view-title">Live run</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="host-meta" class="pill">…</span>
+          <button id="live-btn" style="display:none">Back to live</button>
+        </div>
+      </div>
+      <div id="view-sub" class="kpi-sub">Waiting for first sample…</div>
+      <div class="progress-bar"><div id="progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <div id="checks-box" class="checks" style="display:none"></div>
+    </section>
+
+    <section class="kpis">
+      <div class="card">
+        <div class="kpi-label">Live Actors</div>
+        <div class="kpi-value" id="k-actors">—</div>
+        <div class="kpi-sub" id="k-actors-sub">hibernated —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Turnover</div>
+        <div class="kpi-value" id="k-lifetimes">—</div>
+        <div class="kpi-sub" id="k-spawned">— spawned</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Region / Host Alloc</div>
+        <div class="kpi-value" id="k-region">—</div>
+        <div class="kpi-sub" id="k-host">host —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">QuickJS / V8 / RSS</div>
+        <div class="kpi-value" id="k-rss">—</div>
+        <div class="kpi-sub" id="k-heaps">js — · v8 —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Spawn Latency</div>
+        <div class="kpi-value" id="k-spawn">—</div>
+        <div class="kpi-sub" id="k-miss">miss lookup —</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Throughput / Faults</div>
+        <div class="kpi-value" id="k-rate">—</div>
+        <div class="kpi-sub" id="k-faults">faults — · errors —</div>
+      </div>
+    </section>
+
+    <section class="charts">
+      <div class="card">
+        <div class="chart-head">
+          <div class="chart-title">Memory Fuel Gauges (MB)</div>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--s1)"></i>RSS</span>
+            <span><i class="swatch" style="background:var(--s2)"></i>Host</span>
+            <span><i class="swatch" style="background:var(--s3)"></i>Region</span>
+            <span><i class="swatch" style="background:var(--s4)"></i>QuickJS</span>
+            <span><i class="swatch" style="background:var(--s5)"></i>V8</span>
+          </div>
+        </div>
+        <svg id="plot-memory" class="plot" viewBox="0 0 560 170" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <div class="chart-title">Lookup &amp; Spawn Latency (µs)</div>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--s1)"></i>Spawn µs</span>
+            <span><i class="swatch" style="background:var(--s4)"></i>Miss lookup µs</span>
+          </div>
+        </div>
+        <svg id="plot-latency" class="plot" viewBox="0 0 560 170" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <div class="chart-title">Activity &amp; Store</div>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--s2)"></i>Events/s</span>
+            <span><i class="swatch" style="background:var(--s3)"></i>Live actors</span>
+            <span><i class="swatch" style="background:var(--s5)"></i>Hibernated</span>
+          </div>
+        </div>
+        <svg id="plot-activity" class="plot" viewBox="0 0 560 170" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Recent Runs</h2>
+        <span class="kpi-sub">Click a row to inspect its series and checks</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Profile</th>
+              <th>SHA</th>
+              <th>Duration</th>
+              <th>Turnover</th>
+              <th>Region</th>
+              <th>JS Heap</th>
+              <th>RSS</th>
+              <th>Spawn µs</th>
+              <th>Miss µs</th>
+              <th>Finished</th>
+            </tr>
+          </thead>
+          <tbody id="runs-body">
+            <tr><td colspan="11" class="kpi-sub">No completed runs yet — first run is in progress.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Live Output</h2>
+      </div>
+      <pre id="logs" class="logs">Waiting for samples…</pre>
+    </section>
+  </main>
+
+  <script>
+    const MB = (b) => (b || 0) / 1048576;
+    const fmt = (n) => Math.round(n || 0).toLocaleString();
+    let selectedRunID = null;
+    let selectedPayload = null;
+    let lastStatus = null;
+    let profilesLoaded = false;
+
+    function renderPlot(svgID, samples, series) {
+      const svg = document.getElementById(svgID);
+      if (!samples || samples.length < 2) {
+        svg.innerHTML = '<text x="280" y="90" text-anchor="middle" fill="var(--text-3)" font-size="12" font-family="var(--font-mono)">Collecting samples…</text>';
+        return;
+      }
+      const W = 560, H = 170, padL = 44, padR = 10, padT = 12, padB = 22;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      let maxY = 1;
+      for (const s of samples) {
+        for (const def of series) {
+          const v = def.get(s);
+          if (Number.isFinite(v) && v > maxY) maxY = v;
+        }
+      }
+      maxY *= 1.1;
+      const minT = samples[0].t;
+      const maxT = Math.max(samples[samples.length - 1].t, minT + 1);
+      const xOf = (t) => padL + ((t - minT) / (maxT - minT)) * plotW;
+      const yOf = (v) => padT + plotH - (Math.max(0, v) / maxY) * plotH;
+
+      const grid = [];
+      for (let i = 0; i <= 3; i++) {
+        const val = (maxY * i) / 3;
+        const y = yOf(val);
+        grid.push(`<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`);
+        const lbl = maxY >= 100 ? Math.round(val) : val.toFixed(1);
+        grid.push(`<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--text-3)" font-size="10" font-family="var(--font-mono)">${lbl}</text>`);
+      }
+      grid.push(`<text x="${padL}" y="${H - 5}" fill="var(--text-3)" font-size="10" font-family="var(--font-mono)">${Math.round(minT)}s</text>`);
+      grid.push(`<text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="var(--text-3)" font-size="10" font-family="var(--font-mono)">${Math.round(maxT)}s</text>`);
+
+      const paths = series.map((def) => {
+        const pts = samples.map((s) => `${xOf(s.t).toFixed(1)},${yOf(def.get(s)).toFixed(1)}`).join(' ');
+        return `<polyline fill="none" stroke="${def.color}" stroke-width="1.8" points="${pts}"/>`;
+      });
+      svg.innerHTML = grid.join('') + paths.join('');
+    }
+
+    function renderKPIs(sample) {
+      if (!sample) return;
+      document.getElementById('k-actors').textContent = `${fmt(sample.actors)} / ${fmt(sample.actorsCap)}`;
+      document.getElementById('k-actors-sub').textContent = `hibernated ${fmt(sample.hibernated)} · store ${fmt(sample.storeEntries)}`;
+      document.getElementById('k-lifetimes').textContent = `${Number(sample.lifetimes || 0).toFixed(1)}x pop`;
+      document.getElementById('k-spawned').textContent = `${fmt(sample.spawned)} spawned (+${fmt(sample.spawnRate)}/s)`;
+      document.getElementById('k-region').textContent = `${MB(sample.regionBytes).toFixed(2)} MB`;
+      document.getElementById('k-host').textContent = `host ${MB(sample.allocatedBytes).toFixed(2)} MB (peak ${MB(sample.allocatedPeak).toFixed(2)})`;
+      document.getElementById('k-rss').textContent = `${MB(sample.rssBytes).toFixed(1)} MB`;
+      document.getElementById('k-heaps').textContent = `js ${MB(sample.jsHeapBytes).toFixed(2)} MB · v8 ${MB(sample.v8HeapBytes).toFixed(1)} MB`;
+      document.getElementById('k-spawn').textContent = `${Number(sample.spawnUs || 0).toFixed(1)} µs`;
+      document.getElementById('k-miss').textContent = `miss ${Number(sample.missUs || 0).toFixed(1)} µs · probe ${Number(sample.probeMs || 0).toFixed(1)} ms`;
+      document.getElementById('k-rate').textContent = `${fmt(sample.deliveredRate)} ev/s`;
+      document.getElementById('k-faults').textContent = `faults ${fmt(sample.faults)} · errors ${fmt(sample.errors)}`;
+    }
+
+    function renderCharts(samples) {
+      renderPlot('plot-memory', samples, [
+        { color: 'var(--s1)', get: (s) => MB(s.rssBytes) },
+        { color: 'var(--s2)', get: (s) => MB(s.allocatedBytes) },
+        { color: 'var(--s3)', get: (s) => MB(s.regionBytes) },
+        { color: 'var(--s4)', get: (s) => MB(s.jsHeapBytes) },
+        { color: 'var(--s5)', get: (s) => MB(s.v8HeapBytes) },
+      ]);
+      renderPlot('plot-latency', samples, [
+        { color: 'var(--s1)', get: (s) => s.spawnUs || 0 },
+        { color: 'var(--s4)', get: (s) => s.missUs || 0 },
+      ]);
+      renderPlot('plot-activity', samples, [
+        { color: 'var(--s2)', get: (s) => s.deliveredRate || 0 },
+        { color: 'var(--s3)', get: (s) => s.actors || 0 },
+        { color: 'var(--s5)', get: (s) => s.hibernated || 0 },
+      ]);
+    }
+
+    function renderChecks(checks) {
+      const box = document.getElementById('checks-box');
+      if (!checks || !checks.length) {
+        box.style.display = 'none';
+        return;
+      }
+      box.style.display = 'grid';
+      box.innerHTML = checks.map((c) => `
+        <div class="check ${c.ok ? 'ok' : 'fail'}">
+          <span>${c.name}</span>
+          <span class="mono">${c.detail}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderView() {
+      if (!lastStatus) return;
+      const d = lastStatus;
+      document.getElementById('sha-pill').textContent = `sha ${d.sha}`;
+      document.getElementById('totals-pill').textContent = `${d.totals.passed} pass · ${d.totals.failed} fail`;
+      document.getElementById('host-meta').textContent = `${d.host.hostname} · ${d.host.cpus} CPU · ${d.host.freeMemMB}/${d.host.totalMemMB} MB free · ${d.host.node}`;
+      document.getElementById('pause-btn').textContent = d.paused ? 'Resume' : 'Pause';
+
+      const pill = document.getElementById('status-pill');
+      if (d.paused) {
+        pill.className = 'pill';
+        pill.innerHTML = '<span class="dot"></span>paused';
+      } else if (d.active) {
+        pill.className = 'pill live';
+        pill.innerHTML = `<span class="dot"></span>running ${d.active.profile}`;
+      } else {
+        pill.className = 'pill';
+        pill.innerHTML = '<span class="dot"></span>cooldown';
+      }
+
+      if (!profilesLoaded && d.profiles) {
+        profilesLoaded = true;
+        const sel = document.getElementById('profile-select');
+        sel.innerHTML = d.profiles.map((p) => `<option value="${p.id}">${p.label}</option>`).join('');
+      }
+
+      const liveBtn = document.getElementById('live-btn');
+      if (selectedRunID && selectedPayload) {
+        const r = selectedPayload.run;
+        liveBtn.style.display = 'inline-block';
+        document.getElementById('view-title').textContent = `Saved run · ${r.label || r.profile} (${r.ok ? 'PASS' : 'FAIL'})`;
+        document.getElementById('view-sub').textContent = `id ${r.id} · sha ${r.sha} · ${r.duration}s · ${fmt(r.spawned)} spawned (${r.lifetimes}x pop)`;
+        document.getElementById('progress-fill').style.width = '100%';
+        const samples = selectedPayload.samples || [];
+        renderKPIs(samples[samples.length - 1]);
+        renderCharts(samples);
+        renderChecks(r.checks);
+        document.getElementById('logs').textContent = (selectedPayload.logs || []).join('\n') || 'No logs stored.';
+      } else {
+        liveBtn.style.display = 'none';
+        renderChecks(null);
+        if (d.active) {
+          const a = d.active;
+          const elapsed = a.latest ? a.latest.t : 0;
+          const pct = Math.min(100, (elapsed / Math.max(1, a.targetDuration)) * 100);
+          document.getElementById('view-title').textContent = `Live · ${a.label}`;
+          document.getElementById('view-sub').textContent = `${Math.round(elapsed)}s / ${a.targetDuration}s · pop ${fmt(a.population)} · started ${a.startedAt}`;
+          document.getElementById('progress-fill').style.width = `${pct.toFixed(1)}%`;
+          renderKPIs(a.latest);
+          renderCharts(a.samples);
+          document.getElementById('logs').textContent = (a.logs || []).join('\n') || 'Starting…';
+        } else {
+          document.getElementById('view-title').textContent = d.paused ? 'Paused' : 'Between runs (cooldown)';
+          document.getElementById('view-sub').textContent = `Next profile starts in ${d.cooldownSec}s`;
+          document.getElementById('progress-fill').style.width = '0%';
+        }
+      }
+
+      const tbody = document.getElementById('runs-body');
+      if (!d.runs.length) {
+        tbody.innerHTML = '<tr><td colspan="11" class="kpi-sub">No completed runs yet — first run is in progress.</td></tr>';
+      } else {
+        tbody.innerHTML = d.runs.map((r) => `
+          <tr class="clickable ${selectedRunID === r.id ? 'selected' : ''}" data-id="${r.id}">
+            <td><span class="pill ${r.ok ? 'ok' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'}</span></td>
+            <td>${r.profile}</td>
+            <td class="mono">${r.sha}</td>
+            <td class="mono">${r.duration}s</td>
+            <td class="mono">${r.lifetimes}x (${fmt(r.spawned)})</td>
+            <td class="mono">${r.regionMB} MB</td>
+            <td class="mono">${r.jsHeapMB} MB</td>
+            <td class="mono">${r.rssMB} MB</td>
+            <td class="mono">${r.earlySpawnUs} → ${r.lateSpawnUs}</td>
+            <td class="mono">${r.earlyMissUs} → ${r.lateMissUs}</td>
+            <td class="mono">${new Date(r.finishedAt).toLocaleTimeString()}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/status');
+        lastStatus = await res.json();
+        renderView();
+      } catch {
+        // retry on next tick
+      }
+    }
+
+    document.getElementById('runs-body').addEventListener('click', async (ev) => {
+      const tr = ev.target.closest('tr[data-id]');
+      if (!tr) return;
+      const id = tr.dataset.id;
+      const res = await fetch(`/api/runs/${encodeURIComponent(id)}`);
+      if (res.ok) {
+        selectedRunID = id;
+        selectedPayload = await res.json();
+        renderView();
+      }
+    });
+
+    document.getElementById('live-btn').addEventListener('click', () => {
+      selectedRunID = null;
+      selectedPayload = null;
+      renderView();
+    });
+
+    document.getElementById('pause-btn').addEventListener('click', async () => {
+      const path = lastStatus && lastStatus.paused ? '/api/resume' : '/api/pause';
+      await fetch(path, { method: 'POST' });
+      await refresh();
+    });
+
+    document.getElementById('trigger-btn').addEventListener('click', async () => {
+      const profile = document.getElementById('profile-select').value;
+      const duration = Number(document.getElementById('duration-select').value);
+      selectedRunID = null;
+      selectedPayload = null;
+      await fetch('/api/trigger', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ profile, duration }),
+      });
+      await refresh();
+    });
+
+    refresh();
+    setInterval(refresh, 1500);
+  </script>
+</body>
+</html>

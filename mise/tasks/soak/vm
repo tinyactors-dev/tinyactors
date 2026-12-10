@@ -1,0 +1,20 @@
+#!/usr/bin/env ruby
+#MISE description="Create the exe VM ta-soak (tag tinyactors), private HTTPS proxy on port 8000"
+# vim:ft=ruby
+
+require_relative '../../lib/soak'
+
+Soak.secrets!
+find = -> { JSON.parse(Soak.exe('ls --json')).fetch('vms', []).find { |vm| vm['vm_name'] == Soak::VM } }
+vm = find.call
+if vm
+  puts "soak: #{Soak::VM} is there already"
+else
+  puts Soak.exe("new --name=#{Soak::VM} --tag=tinyactors --no-email --json " \
+                "--comment='tinyactors: continuous soak runner and fuel-gauge dashboard (WASM + Node-API)'",
+                timeout: 600)
+  vm = find.call
+end
+puts Soak.exe("share port #{Soak::VM} #{Soak::PORT}") unless vm['proxy_port'] == Soak::PORT
+puts Soak.exe("share set-private #{Soak::VM}") if vm.dig('sharing', 'public_proxy')
+puts "soak: #{Soak::VM}: #{vm['https_url']} (proxy #{vm['proxy_share']} on port #{vm['proxy_port']}, #{vm['region']})"

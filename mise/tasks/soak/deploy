@@ -1,0 +1,18 @@
+#!/usr/bin/env ruby
+#MISE description="Build portable @tinyactors/node + @tinyactors/wasm and deploy the continuous soak runner to ta-soak"
+#USAGE flag "--duration <seconds>" help="Default duration per soak profile on the VM (default 600)"
+# vim:ft=ruby
+
+require_relative '../../lib/soak'
+
+Soak.secrets!
+duration = ENV['usage_duration'].to_i
+duration = 600 if duration <= 0
+addon, wasm = Soak.build_artifacts!
+release = Soak.release_name
+puts "soak: deploying #{release} to #{Soak::VM} (duration #{duration}s/profile)"
+puts Soak.upload(Soak.bundle(addon, wasm), '/tmp/soak-bundle.tar.gz')
+out = Soak.vm(Soak.deploy_script(release, duration: duration), timeout: 600)
+puts out
+Soak.fail!('the soak server did not answer its health check') unless out.include?('"ok":true')
+puts "soak: #{Soak::VM} runs #{release} -> https://#{Soak::VM}.exe.xyz"
