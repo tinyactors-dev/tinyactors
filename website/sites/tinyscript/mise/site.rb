@@ -1542,6 +1542,14 @@ module Tinyscript
       end
       install_script = Kit::REPO.join('tinyscript/install.sh')
       FileUtils.cp(install_script, out.join('install.sh')) if install_script.file?
+      %w[session-memory/workload.js round-robin/workload.js].each do |rel|
+        src = examples.join(rel)
+        next unless src.file?
+
+        target = out.join('examples', rel)
+        FileUtils.mkdir_p(target.dirname)
+        FileUtils.cp(src, target)
+      end
     end
 
     private

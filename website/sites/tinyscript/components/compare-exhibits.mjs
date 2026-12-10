@@ -627,7 +627,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       </div>
     </div>
     <p class="compare-lab__explain">
-      What is being measured: each isolated session holds a shopping order book (arrays of 7-field JS objects), updates it twice, collects garbage, then saves to disk (<a href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/examples/session-memory/workload.js" target="_blank" rel="noopener">workload.js</a>). The slider sets how much data each session holds.
+      What is being measured: each isolated session holds a shopping order book (arrays of 7-field JS objects), updates it twice, collects garbage, then saves to disk (<a href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/examples/session-memory/workload.js" class="source-trigger" data-source-popover data-src="/examples/session-memory/workload.js" data-source-file="workload.js" data-source-note="Session memory benchmark" target="_blank" rel="noopener">workload.js</a>). The slider sets how much data each session holds.
     </p>
     <div class="compare-lab__controls-row">
       <label class="compare-lab__slider-wrap">

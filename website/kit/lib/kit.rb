@@ -495,6 +495,16 @@ module Kit
         FileUtils.mkdir_p(target.dirname)
         FileUtils.cp(file, target)
       end
+      # Any example file linked as an inline source popover (<link source="...">)
+      # is served beside its example so the popover can fetch it and links! checks it.
+      documents.flat_map { |document| document.read.scan(/\bsource="[^"]*examples\/([^"]+)"/).flatten }.uniq.each do |rel|
+        file = examples.join(rel)
+        next unless file.file?
+
+        target = out.join('examples', rel)
+        FileUtils.mkdir_p(target.dirname)
+        FileUtils.cp(file, target)
+      end
     end
 
     # What the live examples need in the browser: the components, each

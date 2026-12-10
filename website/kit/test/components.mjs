@@ -7,6 +7,7 @@ globalThis.customElements = { define() {}, get() {} };
 const { buildTree, flatten, formatTime, ticks } = await import('../components/trace-view.mjs');
 const { ago } = await import('../components/when.mjs');
 const { inferLanguage, normalizeFiles, splitHighlightedLines } = await import('../components/source.mjs');
+const { parseSourcePopoverTrigger } = await import('../components/source-popover.mjs');
 
 const span = (id, parent, start, end = start + 1) => ({ span: id, parent, start, end, name: id, attributes: {}, events: [], status: 0 });
 
@@ -71,4 +72,39 @@ assert.deepEqual(
   ],
 );
 
-console.log('the trace view builds, folds and labels its tree; a date reads as a person says it; <ta-source> splits highlighted lines cleanly');
+// source-popover parses single-file, multi-file JSON, and template triggers
+// while preserving GitHub href fallbacks and inferring filenames.
+const singlePopover = parseSourcePopoverTrigger({
+  src: '/examples/session-memory/workload.js',
+  href: 'https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/examples/session-memory/workload.js',
+  note: 'Session memory benchmark',
+});
+assert.equal(singlePopover.lines, true);
+assert.equal(singlePopover.files.length, 1);
+assert.equal(singlePopover.files[0].name, 'workload.js');
+assert.equal(singlePopover.files[0].src, '/examples/session-memory/workload.js');
+assert.equal(singlePopover.files[0].hrefLabel, 'GitHub ↗');
+assert.equal(singlePopover.files[0].note, 'Session memory benchmark');
+
+const multiPopover = parseSourcePopoverTrigger({
+  filesJSON: JSON.stringify([
+    { name: 'workload.js', src: '/examples/round-robin/workload.js' },
+    { name: 'native.c', src: '/examples/round-robin/native.c', note: 'C11 host' },
+  ]),
+  href: 'https://github.com/tinyactors-dev/tinyactors',
+  lines: false,
+});
+assert.equal(multiPopover.lines, false);
+assert.equal(multiPopover.files.length, 2);
+assert.equal(multiPopover.files[0].href, 'https://github.com/tinyactors-dev/tinyactors');
+assert.equal(multiPopover.files[1].href, '');
+assert.equal(multiPopover.files[1].note, 'C11 host');
+
+const inlinePopover = parseSourcePopoverTrigger(
+  { template: '#inline-script', file: 'snippet.ts' },
+  (sel) => (sel === '#inline-script' ? { textContent: '\nexport const x: number = 1;\n' } : null),
+);
+assert.equal(inlinePopover.files[0].name, 'snippet.ts');
+assert.equal(inlinePopover.files[0].code, 'export const x: number = 1;\n');
+
+console.log('the trace view builds, folds and labels its tree; a date reads as a person says it; <ta-source> and source-popover parse and split highlighted lines cleanly');

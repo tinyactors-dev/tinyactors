@@ -191,6 +191,98 @@ ta-source[data-copied] .ta-source__copy { color: var(--accent-fg); border-color:
   .ta-source__copy { transition: none; }
 }
 
+/* Inline source-code popover trigger & anchored dialog (kit/components/source-popover.mjs) */
+.source-trigger,
+[data-source-popover] {
+  cursor: pointer;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 0.24em;
+  text-decoration-thickness: 1.25px;
+  transition: color var(--dur-fast), text-decoration-color var(--dur-fast);
+}
+.source-trigger:hover,
+.source-trigger[aria-expanded="true"],
+[data-source-popover]:hover,
+[data-source-popover][aria-expanded="true"] {
+  color: var(--accent-fg);
+  text-decoration-color: var(--accent-fg);
+  text-decoration-style: solid;
+}
+.source-trigger:focus-visible,
+[data-source-popover]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.source-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  width: min(46rem, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  background: var(--surface-code);
+  color: var(--code-fg);
+  border: 1px solid var(--border-2);
+  border-top: 2.5px solid var(--accent-fg);
+  border-radius: var(--radius-2);
+  box-shadow: var(--shadow-pop, 0 18px 46px rgba(18, 13, 9, 0.32));
+}
+.source-popover::backdrop { background: transparent; }
+.source-popover > ta-source {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.source-popover > ta-source .ta-source__head {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--code-border);
+}
+.source-popover > ta-source .ta-source__link {
+  padding: 0 2px;
+}
+.source-popover__close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--code-muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur-fast), background var(--dur-fast), border-color var(--dur-fast);
+}
+.source-popover__close:hover {
+  color: var(--code-fg);
+  background: var(--surface-code);
+  border-color: var(--code-border);
+}
+.source-popover__close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 640px) {
+  .source-popover {
+    width: calc(100vw - 16px);
+  }
+  .source-popover > ta-source .ta-source__head {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-trigger,
+  [data-source-popover],
+  .source-popover__close { transition: none; }
+}
+
 /* tables transcluded from the guides: numbers read across a row */
 /* A demo: the video, and beside it (below on a phone) its steps, each a time that seeks it. */
 .demo { margin: 0; display: grid; gap: var(--space-2); }

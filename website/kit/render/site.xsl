@@ -267,6 +267,7 @@
         <xsl:apply-templates select="." mode="head-before-styles"/>
         <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
         <script type="module" src="/assets/components/search.mjs?v={$version}"/>
+        <script type="module" src="/assets/components/source-popover.mjs?v={$version}"/>
         <xsl:if test="exists($pages[.//s:glossary])">
           <script type="module" src="/assets/components/glossary.mjs?v={$version}" data-glossary="{$pages[.//s:glossary][1]/@path}"/>
         </xsl:if>
@@ -2436,6 +2437,15 @@
       <xsl:if test="exists($glossary-target)">
         <xsl:attribute name="class" select="'glossary-trigger'"/>
         <xsl:attribute name="data-glossary-term" select="@section"/>
+      </xsl:if>
+      <xsl:if test="@source">
+        <xsl:attribute name="class" select="'source-trigger'"/>
+        <xsl:attribute name="data-source-popover" select="''"/>
+        <xsl:attribute name="data-src" select="f:url(@source)"/>
+        <xsl:attribute name="data-source-file" select="tokenize(@source, '/')[last()]"/>
+        <xsl:if test="@note">
+          <xsl:attribute name="data-source-note" select="@note"/>
+        </xsl:if>
       </xsl:if>
       <xsl:apply-templates select="." mode="text"/>
     </a>

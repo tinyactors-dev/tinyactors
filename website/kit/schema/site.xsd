@@ -2091,9 +2091,13 @@
     <xs:attribute name="to" type="xs:NCName"/>
     <xs:attribute name="section" type="xs:NCName"/>
     <xs:attribute name="href" type="external"/>
+    <xs:attribute name="source" type="xs:anyURI"/>
+    <xs:attribute name="note" type="xs:string"/>
     <xs:assert test="count((@to, @href)) = 1"/>
     <xs:assert test="not(@section) or @to"/>
     <xs:assert test="@to or normalize-space(.) != ''"/>
+    <xs:assert test="not(@source and @to)"/>
+    <xs:assert test="not(@note) or @source"/>
   </xs:complexType>
   <xs:complexType name="source" mixed="true">
     <xs:annotation>
