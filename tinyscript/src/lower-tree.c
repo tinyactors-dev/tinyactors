@@ -549,8 +549,11 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
         for (uint32_t i = 0; i < lowering->local_count; ++i) {
             ta_tree_local earlier = lowering->locals[i];
             if (earlier.binding != other || *slot != UINT32_MAX) continue;
-            /* A typed parameter keeps its type: a var of the same name is refused (not widened yet). */
-            if (!earlier.cell && earlier.type != TA_DYNAMIC) return false;
+            /* A typed parameter redeclared by var or function widens to a tagged local on retry. */
+            if (!earlier.cell && earlier.type != TA_DYNAMIC) {
+                (void)ta_tree_widen(lowering, other);
+                return false;
+            }
             if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = earlier.slot, .type = earlier.type, .cell = earlier.cell})) return false;
             *slot = earlier.slot;
         }
@@ -1126,8 +1129,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     }
     ir->result = function->result_type;
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
-    ta_ir_attach(ir, root, prologue);
     if (copied != 0) ta_ir_attach(ir, root, copied);
+    ta_ir_attach(ir, root, prologue);
     if (lowering->completes)
         ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
             .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}));
@@ -1362,6 +1365,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     ta_tree_lowering lowering;
     const ta_place entered = *reader;
     uint32_t self_tries = 0;
+    bool tried_dynamic = false;
     for (bool widened_all = false;;) {
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
@@ -1416,6 +1420,22 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         /* A refusal under an assumed result of the function's own calls is tried without it. */
         if (widening.self_result != 0) {
             widening.self_result = 0;
+            continue;
+        }
+        /* Last-resort fallback: lower once completely dynamically (all bindings and result tagged,
+         * generic Math, no optimistic self-recursion). Runs only after specialization failed. */
+        if (!tried_dynamic) {
+            tried_dynamic = true;
+            widening.all = true;
+            widening.result = true;
+            widening.generic_math = true;
+            widening.self_result = 0;
+            generic.all = true;
+            generic.result = true;
+            generic.generic_math = true;
+            for (uint32_t j = 0; j < function->parameter_count; ++j)
+                if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
+            function->result_type = TA_DYNAMIC;
             continue;
         }
         break;

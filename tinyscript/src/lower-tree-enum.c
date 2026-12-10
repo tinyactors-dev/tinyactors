@@ -15,7 +15,7 @@
 #include "lower-tree.h"
 #include "number.h"
 
-enum { TA_ENUM_DEPTH = 64 };
+enum { TA_ENUM_INITIAL_FRAMES = 64 };
 
 /* A value an initializer gives: a number, a string literal as written, or not a constant. */
 typedef struct {
@@ -30,7 +30,7 @@ typedef struct {
     ta_bytes text;
     ta_tree_enums *table;
     uint32_t current; /* The declaration being scanned. */
-    uint32_t depth;
+    bool exhausted;   /* The compilation workspace ran out while evaluating an initializer. */
 } ta_enum_scan;
 
 static ta_grammar_symbol ta_enum_symbol(const ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node)
@@ -156,8 +156,6 @@ static int32_t ta_enum_int32(double value)
     return (int32_t)whole;
 }
 
-static bool ta_enum_evaluate(ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out);
-
 /* A binary operator on two numbers: left operator right. */
 typedef struct { ta_bytes operator; double left, right; } ta_enum_operation;
 
@@ -184,104 +182,181 @@ static bool ta_enum_operate(ta_enum_operation operation, double *out)
     return true;
 }
 
-/* A chain of one precedence (left, operator, right, operator, right ...), folded left to right. */
-static bool ta_enum_chain(ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out)
-{
-    tinyparse_tree_cursor_storage child = *node;
-    if (!ta_enum_first(scan, &child) || !ta_enum_evaluate(scan, &child, out)) return false;
-    while (ta_enum_next(scan, &child)) {
-        ta_bytes operator = ta_enum_text(scan, &child);
-        ta_enum_result right;
-        if (!ta_enum_next(scan, &child) || !ta_enum_evaluate(scan, &child, &right)) return false;
-        if (out->kind == TA_ENUM_RUNTIME || right.kind == TA_ENUM_RUNTIME) { out->kind = TA_ENUM_RUNTIME; continue; }
-        /* A string's + is a concatenation, which is not built at compile time yet. */
-        if (out->kind != TA_ENUM_NUMBER || right.kind != TA_ENUM_NUMBER ||
-            !ta_enum_operate((ta_enum_operation){operator, out->number, right.number}, &out->number)) out->kind = TA_ENUM_RUNTIME;
-    }
-    return true;
-}
-
 /* A member read: Enum.Name or Enum["Name"], of this enum or another, declared before. */
-static bool ta_enum_member_read(ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out)
+static void ta_enum_member_read(const ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out)
 {
     *out = (ta_enum_result){.kind = TA_ENUM_RUNTIME};
     tinyparse_tree_cursor_storage head = *node, tail = *node;
-    if (!ta_enum_first(scan, &head) || ta_enum_symbol(scan, &head) != TA_GRAMMAR_identifier) return true;
+    if (!ta_enum_first(scan, &head) || ta_enum_symbol(scan, &head) != TA_GRAMMAR_identifier) return;
     tail = head;
-    if (!ta_enum_next(scan, &tail) || ta_enum_symbol(scan, &tail) != TA_GRAMMAR_call_tail) return true;
+    if (!ta_enum_next(scan, &tail) || ta_enum_symbol(scan, &tail) != TA_GRAMMAR_call_tail) return;
     tinyparse_tree_cursor_storage after = tail;
-    if (ta_enum_next(scan, &after)) return true; /* A longer chain. */
+    if (ta_enum_next(scan, &after)) return; /* A longer chain. */
     tinyparse_tree_cursor_storage part = tail;
-    if (!ta_enum_first(scan, &part)) return true;
+    if (!ta_enum_first(scan, &part)) return;
     ta_bytes key = {0};
     if (ta_enum_symbol(scan, &part) == TA_GRAMMAR_TOKEN_DOT) {
-        if (!ta_enum_next(scan, &part) || ta_enum_symbol(scan, &part) != TA_GRAMMAR_identifier_name) return true;
+        if (!ta_enum_next(scan, &part) || ta_enum_symbol(scan, &part) != TA_GRAMMAR_identifier_name) return;
         key = ta_enum_text(scan, &part);
     } else if (ta_enum_symbol(scan, &part) == TA_GRAMMAR_TOKEN_LEFT_BRACKET) {
-        if (!ta_enum_next(scan, &part) || ta_enum_symbol(scan, &part) != TA_GRAMMAR_string) return true;
+        if (!ta_enum_next(scan, &part) || ta_enum_symbol(scan, &part) != TA_GRAMMAR_string) return;
         key = ta_enum_plain_string(ta_enum_text(scan, &part));
-        if (key.length == 0) return true;
-    } else return true;
+        if (key.length == 0) return;
+    } else return;
     uint32_t group = ta_enum_named(scan, &head);
     /* The enum's own name inside its initializers is its object (tsc's parameter of that name). */
     const ta_tree_enum *current = &scan->table->enums[scan->current];
     if (group == UINT32_MAX && ta_equal(ta_enum_text(scan, &head), current->name)) group = current->merged;
-    if (group == UINT32_MAX) return true;
+    if (group == UINT32_MAX) return;
     const ta_tree_enum_member *member = ta_enum_member_named(scan, group, key);
     if (member != NULL) *out = (ta_enum_result){member->kind, member->number, member->text};
+}
+
+typedef enum { TA_ENUM_FRAME_UNARY = 1, TA_ENUM_FRAME_CHAIN = 2 } ta_enum_frame_kind;
+
+typedef struct {
+    uint8_t kind;
+    bool has_left;
+    ta_grammar_symbol unary_op;
+    tinyparse_tree_cursor_storage cursor;
+    ta_bytes operator;
+    ta_enum_result acc;
+} ta_enum_frame;
+
+typedef struct {
+    ta_arena *arena;
+    ta_enum_frame *frames;
+    uint32_t depth;
+    uint32_t capacity;
+} ta_enum_stack;
+
+static bool ta_enum_push_frame(ta_enum_stack *stack, ta_enum_frame frame)
+{
+    if (stack->depth == stack->capacity) {
+        uint32_t next = stack->capacity ? stack->capacity * 2u : TA_ENUM_INITIAL_FRAMES;
+        if (next < stack->capacity || (size_t)next > SIZE_MAX / sizeof *stack->frames) return false;
+        ta_enum_frame *grown = ta_allocate(stack->arena, (size_t)next * sizeof *grown, _Alignof(ta_enum_frame));
+        if (grown == NULL) return false;
+        if (stack->depth) ta_copy(grown, stack->frames, (size_t)stack->depth * sizeof *grown);
+        stack->frames = grown;
+        stack->capacity = next;
+    }
+    stack->frames[stack->depth++] = frame;
     return true;
 }
 
-/* The value of an initializer's node: a constant, or TA_ENUM_RUNTIME. False when the workspace or
- * the nesting runs out (the member then runs its initializer, as a member that is not a constant). */
+static bool ta_enum_is_chain(ta_grammar_symbol symbol)
+{
+    return symbol == TA_GRAMMAR_bitwise_or_expression || symbol == TA_GRAMMAR_bitwise_xor_expression ||
+           symbol == TA_GRAMMAR_bitwise_and_expression || symbol == TA_GRAMMAR_shift_expression ||
+           symbol == TA_GRAMMAR_additive_expression || symbol == TA_GRAMMAR_multiplicative_expression ||
+           symbol == TA_GRAMMAR_exponent_expression;
+}
+
+/* The value of an initializer's node: a constant, or TA_ENUM_RUNTIME. Evaluated iteratively with an
+ * arena-backed stack (no fixed nesting limit); false only when the compilation workspace runs out. */
 static bool ta_enum_evaluate(ta_enum_scan *scan, const tinyparse_tree_cursor_storage *node, ta_enum_result *out)
 {
+    ta_arena *arena = &scan->request->compilation->arena;
+    size_t mark = arena->used;
+    ta_enum_stack stack = {.arena = arena};
+    tinyparse_tree_cursor_storage current = *node;
     *out = (ta_enum_result){.kind = TA_ENUM_RUNTIME};
-    if (scan->depth == TA_ENUM_DEPTH) return false;
-    ++scan->depth;
-    bool good = true;
-    ta_grammar_symbol symbol = ta_enum_symbol(scan, node);
-    tinyparse_tree_cursor_storage child = *node;
-    if (symbol == TA_GRAMMAR_number) {
-        ta_bytes text = ta_enum_text(scan, node);
-        double value;
-        bool bigint = text.length && text.data[text.length - 1] == 'n';
-        if (!bigint && ta_parse_number(text, TA_NUMBER_SOURCE, &value)) *out = (ta_enum_result){.kind = TA_ENUM_NUMBER, .number = value};
-    } else if (symbol == TA_GRAMMAR_string) {
-        *out = (ta_enum_result){.kind = TA_ENUM_STRING, .text = {ta_enum_text(scan, node), TA_LITERAL_STRING}};
-    } else if (symbol == TA_GRAMMAR_parenthesized_expression) {
-        /* ( expression ): one expression, no comma. */
-        if (ta_enum_first(scan, &child) && ta_enum_next(scan, &child)) {
-            tinyparse_tree_cursor_storage close = child;
-            if (ta_enum_next(scan, &close) && ta_enum_symbol(scan, &close) == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS)
-                good = ta_enum_evaluate(scan, &child, out);
+    for (;;) {
+        ta_enum_result value = {.kind = TA_ENUM_RUNTIME};
+        for (;;) {
+            ta_grammar_symbol symbol = ta_enum_symbol(scan, &current);
+            if (symbol == TA_GRAMMAR_parenthesized_expression) {
+                tinyparse_tree_cursor_storage child = current;
+                if (ta_enum_first(scan, &child) && ta_enum_next(scan, &child)) {
+                    tinyparse_tree_cursor_storage close = child;
+                    if (ta_enum_next(scan, &close) && ta_enum_symbol(scan, &close) == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) {
+                        current = child;
+                        continue;
+                    }
+                }
+                break;
+            }
+            if (symbol == TA_GRAMMAR_prefixed_unary_expression) {
+                tinyparse_tree_cursor_storage child = current, operand;
+                if (ta_enum_first(scan, &child) && (operand = child, ta_enum_next(scan, &operand))) {
+                    if (!ta_enum_push_frame(&stack, (ta_enum_frame){.kind = TA_ENUM_FRAME_UNARY,
+                        .unary_op = ta_enum_symbol(scan, &child)})) {
+                        arena->used = mark;
+                        scan->exhausted = true;
+                        return false;
+                    }
+                    current = operand;
+                    continue;
+                }
+                break;
+            }
+            if (ta_enum_is_chain(symbol)) {
+                tinyparse_tree_cursor_storage child = current;
+                if (ta_enum_first(scan, &child)) {
+                    if (!ta_enum_push_frame(&stack, (ta_enum_frame){.kind = TA_ENUM_FRAME_CHAIN, .cursor = child})) {
+                        arena->used = mark;
+                        scan->exhausted = true;
+                        return false;
+                    }
+                    current = child;
+                    continue;
+                }
+                break;
+            }
+            if (symbol == TA_GRAMMAR_number) {
+                ta_bytes text = ta_enum_text(scan, &current);
+                double number;
+                bool bigint = text.length && text.data[text.length - 1] == 'n';
+                if (!bigint && ta_parse_number(text, TA_NUMBER_SOURCE, &number))
+                    value = (ta_enum_result){.kind = TA_ENUM_NUMBER, .number = number};
+            } else if (symbol == TA_GRAMMAR_string) {
+                value = (ta_enum_result){.kind = TA_ENUM_STRING, .text = {ta_enum_text(scan, &current), TA_LITERAL_STRING}};
+            } else if (symbol == TA_GRAMMAR_identifier) {
+                const ta_tree_enum *declaration = &scan->table->enums[scan->current];
+                const ta_tree_enum_member *member = ta_enum_member_named(scan, declaration->merged, ta_enum_text(scan, &current));
+                if (member != NULL) value = (ta_enum_result){member->kind, member->number, member->text};
+            } else if (symbol == TA_GRAMMAR_member_or_call) {
+                ta_enum_member_read(scan, &current, &value);
+            }
+            break;
         }
-    } else if (symbol == TA_GRAMMAR_prefixed_unary_expression) {
-        tinyparse_tree_cursor_storage operand;
-        if (ta_enum_first(scan, &child) && (operand = child, ta_enum_next(scan, &operand))) {
-            ta_grammar_symbol operator = ta_enum_symbol(scan, &child);
-            good = ta_enum_evaluate(scan, &operand, out);
-            if (good && out->kind == TA_ENUM_NUMBER) {
-                if (operator == TA_GRAMMAR_unary_minus) out->number = -out->number;
-                else if (operator == TA_GRAMMAR_TOKEN_TILDE) out->number = (double)~ta_enum_int32(out->number);
-                else if (operator != TA_GRAMMAR_unary_plus) out->kind = TA_ENUM_RUNTIME;
-            } else out->kind = TA_ENUM_RUNTIME;
+        bool descend = false;
+        while (stack.depth > 0) {
+            ta_enum_frame *frame = &stack.frames[stack.depth - 1];
+            if (frame->kind == TA_ENUM_FRAME_UNARY) {
+                if (value.kind == TA_ENUM_NUMBER) {
+                    if (frame->unary_op == TA_GRAMMAR_unary_minus) value.number = -value.number;
+                    else if (frame->unary_op == TA_GRAMMAR_TOKEN_TILDE) value.number = (double)~ta_enum_int32(value.number);
+                    else if (frame->unary_op != TA_GRAMMAR_unary_plus) value.kind = TA_ENUM_RUNTIME;
+                } else value.kind = TA_ENUM_RUNTIME;
+                --stack.depth;
+                continue;
+            }
+            if (!frame->has_left) {
+                frame->acc = value;
+                frame->has_left = true;
+            } else if (frame->acc.kind == TA_ENUM_RUNTIME || value.kind == TA_ENUM_RUNTIME ||
+                       frame->acc.kind != TA_ENUM_NUMBER || value.kind != TA_ENUM_NUMBER ||
+                       !ta_enum_operate((ta_enum_operation){frame->operator, frame->acc.number, value.number}, &frame->acc.number)) {
+                frame->acc.kind = TA_ENUM_RUNTIME;
+            }
+            if (ta_enum_next(scan, &frame->cursor)) {
+                frame->operator = ta_enum_text(scan, &frame->cursor);
+                if (ta_enum_next(scan, &frame->cursor)) {
+                    current = frame->cursor;
+                    descend = true;
+                    break;
+                }
+            }
+            value = frame->acc;
+            --stack.depth;
         }
-    } else if (symbol == TA_GRAMMAR_bitwise_or_expression || symbol == TA_GRAMMAR_bitwise_xor_expression ||
-               symbol == TA_GRAMMAR_bitwise_and_expression || symbol == TA_GRAMMAR_shift_expression ||
-               symbol == TA_GRAMMAR_additive_expression || symbol == TA_GRAMMAR_multiplicative_expression ||
-               symbol == TA_GRAMMAR_exponent_expression) {
-        good = ta_enum_chain(scan, node, out);
-    } else if (symbol == TA_GRAMMAR_identifier) {
-        /* An earlier member of its own enum, by its name alone. */
-        const ta_tree_enum *current = &scan->table->enums[scan->current];
-        const ta_tree_enum_member *member = ta_enum_member_named(scan, current->merged, ta_enum_text(scan, node));
-        if (member != NULL) *out = (ta_enum_result){member->kind, member->number, member->text};
-    } else if (symbol == TA_GRAMMAR_member_or_call) {
-        good = ta_enum_member_read(scan, node, out);
+        if (descend) continue;
+        *out = value;
+        arena->used = mark;
+        return true;
     }
-    --scan->depth;
-    return good;
 }
 
 /* A member's name: an identifier, a string, or a computed name that is a string or a template
@@ -346,7 +421,7 @@ static bool ta_enum_member(ta_enum_scan *scan, const tinyparse_tree_cursor_stora
         while (ta_enum_trivia(ta_enum_symbol(scan, &value)))
             if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&value)) break;
         ta_enum_result result;
-        if (!ta_enum_evaluate(scan, &value, &result)) result.kind = TA_ENUM_RUNTIME;
+        if (!ta_enum_evaluate(scan, &value, &result)) return false;
         member.kind = result.kind;
         member.number = result.number;
         member.text = result.text;
@@ -561,7 +636,11 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         ta_enum_stability(&scan);
         return true;
     }
-    ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){"not lowered yet: an enum declaration", request->source, 0, {0}});
+    if (scan.exhausted) {
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum evaluation exceeds workspace", request->source, 0, {0}});
+        return false;
+    }
+    ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){"internal lowering error: malformed enum declaration", request->source, 0, {0}});
     return false;
 }
 

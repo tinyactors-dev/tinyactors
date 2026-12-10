@@ -37,4 +37,26 @@ export function main(args: string[]) {
   console.log(args.length);
 }
     </file><command args="run mixed.ts -- hello world"><stdout>hello world
-2</stdout></command></case><case id="main-args-fast-paths-preserved"><description>examples/cli and examples/order-id keep their zero-allocation fast paths.</description><command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command><command args="inspect examples/order-id/index.ts"><contains absent="true">regexp</contains></command></case></cases>
+2</stdout></command></case><case id="main-args-fast-paths-preserved"><description>examples/cli and examples/order-id keep their zero-allocation fast paths.</description><command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command><command args="inspect examples/order-id/index.ts"><contains absent="true">regexp</contains></command></case><case id="typed-param-redeclared-var"><description>A typed parameter redeclared by var (with or without initializer, or in a block) widens and runs like JS.</description><file name="redecl-var.ts">
+function a(x: number) { var x = 2; return x; }
+function b(x: string) { var x; return x; }
+function c(x: number) { { var x = 9; } return x; }
+function d(x: boolean) { var x: any = "yes"; return x; }
+console.log(a(10), b("ok"), c(1), d(true));
+    </file><command args="run redecl-var.ts"><stdout>2 ok 9 yes</stdout></command></case><case id="typed-param-redeclared-function"><description>A typed parameter redeclared by a hoisted function widens and binds the function after parameter setup.</description><file name="redecl-fn.ts">
+function f(x: number) {
+  function x() { return 42; }
+  return x();
+}
+console.log(f(1));
+    </file><command args="run redecl-fn.ts"><stdout>42</stdout></command></case><case id="enum-deep-initializer-auto-number"><description>Enum initializers deeper than 64 evaluate iteratively without fixed depth caps, so the following auto-numbered member compiles like tsc.</description><file name="deep-enum.ts">
+enum E {
+  A = <repeat count="120">(</repeat>5<repeat count="120">)</repeat>,
+  B,
+  C = <repeat count="120">- </repeat>7,
+  D,
+  F = <repeat count="100">(1 + </repeat>0<repeat count="100">)</repeat>,
+  G
+}
+console.log(E.A, E.B, E.C, E.D, E.F, E.G);
+    </file><command args="run deep-enum.ts"><stdout>5 6 7 8 100 101</stdout></command></case></cases>
