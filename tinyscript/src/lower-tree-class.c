@@ -1387,12 +1387,14 @@ static uint32_t ta_class_constructor(ta_tree_lowering *lowering, const tinyparse
  * constructor, tagged) left in a local, and what runs once its name is bound: the static fields
  * and blocks. The name of a named class expression is its own binding, a cell its methods
  * capture, initialized once every method is installed. false refuses. */
-enum { TA_CLASS_STATEMENTS = 12 };
+enum { TA_CLASS_INITIAL_STATEMENTS = 16 };
 
 typedef struct {
+    ta_tree_lowering *lowering;
     const tinyparse_tree_cursor_storage *node;
-    uint32_t statements[TA_CLASS_STATEMENTS]; /* The self cell, the field lists, the value kept. */
-    uint32_t count;
+    uint32_t *statements; /* The self cell, the field lists, the value kept. */
+    uint32_t count, capacity;
+    uint32_t inline_statements[TA_CLASS_INITIAL_STATEMENTS];
     uint32_t kept; /* The local the value is in. */
     /* The local the class's bindings and its value take: kept, or a decorated class's result of
      * its class decorators (decoratorsFinish), whose static fields are still the original's. */
@@ -1403,7 +1405,13 @@ typedef struct {
 
 static bool ta_class_add(ta_class_site *site, uint32_t statement)
 {
-    if (statement == 0 || site->count == TA_CLASS_STATEMENTS) return false;
+    if (statement == 0) return false;
+    if (site->count == site->capacity) {
+        uint32_t *grown = ta_tree_grow_table(site->lowering,
+            (ta_tree_growth){site->statements, site->count, &site->capacity, sizeof *grown});
+        if (grown == NULL) return false;
+        site->statements = grown;
+    }
     site->statements[site->count++] = statement;
     return true;
 }
@@ -1969,7 +1977,8 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
     uint32_t binding = ta_tree_declared(lowering, &name);
     if (binding == TA_RESOLVE_NONE) return false;
-    ta_class_site site = {.node = &frame->node};
+    ta_class_site site = {.lowering = lowering, .node = &frame->node,
+        .statements = site.inline_statements, .capacity = TA_CLASS_INITIAL_STATEMENTS};
     /* A module's class is a module binding (lower-tree-module.c), a global its declaration
      * initializes; a captured name elsewhere gets its cell first: the methods capture it,
      * uninitialized until here. */
@@ -1977,7 +1986,7 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
     if (!module && lowering->resolved->bindings[binding].captured) {
         uint32_t statement = 0;
         if (!ta_tree_cell_declare(lowering, binding, &statement)) return false;
-        if (statement != 0) ta_class_add(&site, statement);
+        if (statement != 0 && !ta_class_add(&site, statement)) return false;
     }
     /* The name inside the class (resolve binds it a byte into the name): what the methods,
      * fields and static blocks see, whatever the outer binding is later assigned. A cell when
@@ -1996,7 +2005,7 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
     if (captured) {
         uint32_t statement = 0;
         if (!ta_tree_cell_declare(lowering, inner, &statement)) return false;
-        if (statement != 0) ta_class_add(&site, statement);
+        if (statement != 0 && !ta_class_add(&site, statement)) return false;
     }
     if (!ta_class_value(lowering, &site)) return false;
     uint32_t kept = ta_class_kept(lowering, &site);
@@ -2014,7 +2023,8 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
 static bool ta_class_expression(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    ta_class_site site = {.node = &frame->node};
+    ta_class_site site = {.lowering = lowering, .node = &frame->node,
+        .statements = site.inline_statements, .capacity = TA_CLASS_INITIAL_STATEMENTS};
     if (!ta_class_value(lowering, &site)) return false;
     tinyparse_tree_cursor_storage name = frame->node;
     bool named = ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name);

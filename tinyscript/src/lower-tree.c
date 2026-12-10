@@ -279,9 +279,7 @@ void ta_tree_tables(ta_tree_lowering *lowering, uint8_t *bytes)
 
 /* A table of the walk doubled at the arena's top, its entries copied, as the value stack grows
  * (ta_tree_grow_values); NULL when the workspace has no room. */
-typedef struct { const void *entries; uint32_t count, *capacity; size_t size; } ta_tree_table;
-
-static void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_table table)
+void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_growth table)
 {
     ta_arena *arena = lowering->program->scratch;
     uint32_t capacity = *table.capacity ? *table.capacity * 2 : TA_TREE_FIRST_ENTRIES;
@@ -306,7 +304,7 @@ bool ta_tree_frame_room(ta_tree_lowering *lowering)
     if (lowering->frame_count < lowering->frame_capacity) return true;
     uint32_t chunks = lowering->frame_capacity / TA_TREE_FRAME_CHUNK;
     if (chunks == lowering->frame_chunk_capacity) {
-        ta_tree_frame **table = ta_tree_grow_table(lowering, (ta_tree_table){lowering->frame_chunks, chunks,
+        ta_tree_frame **table = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->frame_chunks, chunks,
             &lowering->frame_chunk_capacity, sizeof *table});
         if (table == NULL) return false;
         lowering->frame_chunks = table;
@@ -324,7 +322,7 @@ bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry)
 {
     if (lowering->local_count >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering), false;
     if (lowering->local_count == lowering->local_capacity) {
-        ta_tree_local *grown = ta_tree_grow_table(lowering, (ta_tree_table){lowering->locals, lowering->local_count,
+        ta_tree_local *grown = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->locals, lowering->local_count,
             &lowering->local_capacity, sizeof *grown});
         if (grown == NULL) return false;
         lowering->locals = grown;
@@ -336,7 +334,7 @@ bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry)
 bool ta_tree_keep_slot(ta_tree_lowering *lowering, ta_tree_slots *slots, uint32_t slot)
 {
     if (slots->count == slots->capacity) {
-        uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_table){slots->slots, slots->count, &slots->capacity, sizeof *grown});
+        uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_growth){slots->slots, slots->count, &slots->capacity, sizeof *grown});
         if (grown == NULL) return false;
         slots->slots = grown;
     }
@@ -365,7 +363,7 @@ uint32_t ta_tree_slot(ta_tree_lowering *lowering, uint8_t type)
 static void ta_tree_take_entry(ta_tree_lowering *lowering, uint32_t slot)
 {
     if (lowering->taken_count == lowering->taken_capacity) {
-        uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_table){lowering->taken, lowering->taken_count,
+        uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->taken, lowering->taken_count,
             &lowering->taken_capacity, sizeof *grown});
         if (grown == NULL) return;
         lowering->taken = grown;
@@ -377,7 +375,7 @@ static void ta_tree_take_entry(ta_tree_lowering *lowering, uint32_t slot)
  * attempt gives the top back, so a view of the values taken before still reads them. */
 static bool ta_tree_grow_values(ta_tree_lowering *lowering)
 {
-    uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_table){lowering->values, lowering->value_count,
+    uint32_t *grown = ta_tree_grow_table(lowering, (ta_tree_growth){lowering->values, lowering->value_count,
         &lowering->value_capacity, sizeof *grown});
     if (grown == NULL) return false;
     lowering->values = grown;

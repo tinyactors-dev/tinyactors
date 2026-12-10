@@ -321,6 +321,13 @@ bool ta_ir_emit_code(ta_ir *ir, ta_body *body, uint32_t root)
         ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
         return !body->writer.failed;
     }
+    if (registers) {
+        if (body->place && body->place->compilation->status == TA_TINYSCRIPT_OK)
+            ta_fail(body->place->compilation, TA_TINYSCRIPT_LIMIT,
+                (ta_tinyscript_diagnostic){"function exceeds the register bytecode frame limit",
+                    body->place->source_index, body->place->offset, {0}});
+        return false;
+    }
     if (!ta_ir_emit(ir, body, root)) return false;
     if (!registers) (void)ta_ir_emit_bc(ir, body, root);
     return !body->writer.failed;

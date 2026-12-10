@@ -320,6 +320,9 @@ bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering);
 enum { TA_TREE_FIRST_ENTRIES = 32, TA_TREE_TABLE_BYTES = TA_TREE_FIRST_ENTRIES * (sizeof(ta_tree_local) + sizeof(uint32_t)) };
 /* Points the lowering's locals and taken at the tables at bytes. */
 void ta_tree_tables(ta_tree_lowering *lowering, uint8_t *bytes);
+/* A table of the walk doubled at the arena's top, its entries copied; NULL when the workspace has no room. */
+typedef struct { const void *entries; uint32_t count, *capacity; size_t size; } ta_tree_growth;
+void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_growth table);
 /* Adds a binding's local entry; false past TA_MAX_LOCALS (the frame's LIMIT) or the workspace. */
 bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry);
 /* A lowering whose IR ran out of the compilation's arena: LIMIT at the node it stopped at (a larger

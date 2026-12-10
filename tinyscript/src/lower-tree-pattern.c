@@ -10,7 +10,7 @@
  * a target throws (IteratorClose, 7.4.11: the throw wins over whatever the close does). */
 #include "lower-tree.h"
 
-enum { TA_PATTERN_DEPTH = 32, TA_PATTERN_KEYS = 64 };
+enum { TA_PATTERN_INITIAL_DEPTH = 32, TA_PATTERN_INITIAL_KEYS = 64 };
 
 typedef struct {
     tinyparse_tree_cursor_storage child; /* The next of the pattern's children. */
@@ -29,9 +29,11 @@ typedef struct {
     ta_ir *ir;
     uint8_t kind; /* ta_tree_binding_kind */
     uint32_t site;
-    ta_pattern_frame frames[TA_PATTERN_DEPTH];
-    uint32_t keys[TA_PATTERN_KEYS];
-    uint32_t depth, key_count;
+    ta_pattern_frame *frames;
+    uint32_t *keys;
+    uint32_t depth, frame_capacity, key_count, key_capacity;
+    ta_pattern_frame inline_frames[TA_PATTERN_INITIAL_DEPTH];
+    uint32_t inline_keys[TA_PATTERN_INITIAL_KEYS];
     ta_tree_slots taken; /* The temporaries it took, given back when it is done. */
     bool shared;          /* A collection's construction: its locals are the function's collection slots. */
     uint32_t shared_used; /* Those it took, by index. */
@@ -728,7 +730,12 @@ static uint32_t ta_pattern_drain(ta_pattern_walk *walk, const ta_pattern_frame *
 
 static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_storage *node, uint32_t source)
 {
-    if (walk->depth == TA_PATTERN_DEPTH) return false;
+    if (walk->depth == walk->frame_capacity) {
+        ta_pattern_frame *grown = ta_tree_grow_table(walk->lowering,
+            (ta_tree_growth){walk->frames, walk->depth, &walk->frame_capacity, sizeof *grown});
+        if (grown == NULL) return false;
+        walk->frames = grown;
+    }
     ta_ir *ir = walk->ir;
     ta_grammar_symbol symbol = ta_pattern_symbol(walk, node);
     ta_pattern_frame *frame = &walk->frames[walk->depth++];
@@ -921,7 +928,12 @@ static uint32_t ta_pattern_key(ta_pattern_walk *walk, ta_pattern_frame *frame, c
         value = ta_pattern_get(walk, slot, TA_DYNAMIC);
     } else return 0;
     if (value == 0 || !frame->rest_keys) return value;
-    if (walk->key_count == TA_PATTERN_KEYS) return 0;
+    if (walk->key_count == walk->key_capacity) {
+        uint32_t *grown = ta_tree_grow_table(walk->lowering,
+            (ta_tree_growth){walk->keys, walk->key_count, &walk->key_capacity, sizeof *grown});
+        if (grown == NULL) return 0;
+        walk->keys = grown;
+    }
     uint32_t slot = ta_pattern_local(walk, TA_DYNAMIC);
     if (slot == UINT32_MAX) return 0;
     ta_ir_attach(ir, frame->list, ta_pattern_set(walk, (ta_pattern_store){slot, TA_DYNAMIC, value}));
@@ -1089,6 +1101,10 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     walk.ir = &lowering->ir;
     walk.kind = binding->kind;
     walk.site = ta_tree_site(lowering, &binding->target);
+    walk.frames = walk.inline_frames;
+    walk.frame_capacity = TA_PATTERN_INITIAL_DEPTH;
+    walk.keys = walk.inline_keys;
+    walk.key_capacity = TA_PATTERN_INITIAL_KEYS;
     walk.depth = walk.key_count = walk.shared_used = 0;
     walk.taken = (ta_tree_slots){0};
     walk.shared = false;

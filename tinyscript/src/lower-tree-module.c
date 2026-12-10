@@ -981,7 +981,15 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
         written = written && ta_ir_emit(&lowering->ir, body, root);
     }
     written = ta_body_written(body) && written && lowering->compilation->status == TA_TINYSCRIPT_OK;
-    if (written && !script && body->bc_series) (void)ta_ir_emit_bc(&lowering->ir, body, root);
+    bool registers = lowering->program->target == TA_TINYSCRIPT_TARGET_DEFAULT ||
+        lowering->program->target == TA_TINYSCRIPT_TARGET_BYTECODE;
+    if (written && !script && body->bc_series && !ta_ir_emit_bc(&lowering->ir, body, root) && registers) {
+        if (lowering->compilation->status == TA_TINYSCRIPT_OK)
+            ta_fail(lowering->compilation, TA_TINYSCRIPT_LIMIT,
+                (ta_tinyscript_diagnostic){"function exceeds the register bytecode frame limit",
+                    lowering->place->source_index, lowering->place->offset, {0}});
+        written = false;
+    }
     written = written && lowering->compilation->status == TA_TINYSCRIPT_OK; /* A workspace too small for its register code. */
     body->place = saved;
     ta_ir_end(&lowering->ir);

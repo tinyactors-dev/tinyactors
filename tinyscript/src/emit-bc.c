@@ -2247,23 +2247,32 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     emitter.temp_top = TA_BC_TEMP_BASE;
     if (!series) ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1);
     ta_bc_emitter fresh = emitter;
+    uint32_t min_locals = series ? series->emitter.local_count : function->parameter_count;
+    if (min_locals < function->parameter_count) min_locals = function->parameter_count;
     size_t mark = program->scratch->used;
     uint16_t value = ta_bc_walk(&emitter, root);
-    /* A function whose temporaries outgrew what its constants left them is walked again, its
-     * constants leaving room for the temporaries it took; the constants that no longer fit are
-     * pooled, each into a temporary of its own, so it may take a few walks. */
-    for (uint32_t walk = 0; !series && !emitter.declined && walk < 4u; ++walk) {
+    /* A function whose temporaries outgrew what its locals and constants left them is walked again,
+     * spilling excess locals past min_locals into wide slots and pooling constants that no longer
+     * fit; each pass can add a few temporaries for wide-slot accesses or pooled constants. */
+    for (uint32_t walk = 0; !emitter.declined && walk < 4u; ++walk) {
         uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
-        if (emitter.local_count + temporaries + emitter.constant_count <= TA_BC_MAX_FRAME ||
-            emitter.local_count + temporaries >= TA_BC_MAX_FRAME) break;
+        if (emitter.local_count + temporaries + emitter.constant_count <= TA_BC_MAX_FRAME) break;
+        if (min_locals + temporaries + fresh.constant_count >= TA_BC_MAX_FRAME) break;
         program->scratch->used = mark;
-        fresh.temp_reserve = temporaries + 8u * (walk + 1u);
+        uint32_t needed = temporaries + 8u * (walk + 1u);
+        if (needed > fresh.temp_reserve) fresh.temp_reserve = needed;
+        uint32_t reserve = fresh.temp_reserve + fresh.constant_count;
+        uint32_t max_locals = TA_BC_MAX_FRAME > reserve ? TA_BC_MAX_FRAME - reserve : 0;
+        if (max_locals < min_locals) max_locals = min_locals;
+        if (fresh.local_count > max_locals) fresh.local_count = max_locals;
         emitter = fresh;
         ta_bc_pool_index(&emitter, emitter.pool_slots, emitter.pool_mask + 1); /* The walk before filled it. */
         value = ta_bc_walk(&emitter, root);
     }
     bool emitted;
     if (series) {
+        uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
+        if (emitter.local_count + temporaries + emitter.constant_count > TA_BC_MAX_FRAME) emitter.declined = true;
         series->emitter = emitter;
         series->result = (ta_bc_result){value, ir->result};
         emitted = !emitter.declined;

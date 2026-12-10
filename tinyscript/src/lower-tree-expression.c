@@ -3458,12 +3458,18 @@ static bool ta_tree_first_call(const ta_tree_lowering *lowering, const ta_tree_f
  * code's function is an arrow of its caller for them); 'u' a
  * binding the call cannot reach: an enclosing function's the function does not capture, or a module's
  * the code cannot read) and its slot: a cell's local, or a module binding's operand. */
-enum { TA_TREE_EVAL_NAMES = 512 };
+enum { TA_TREE_EVAL_INITIAL_NAMES = 64 };
 typedef struct {
-    ta_bytes names[TA_TREE_EVAL_NAMES];
-    uint8_t kinds[TA_TREE_EVAL_NAMES];
-    uint32_t slots[TA_TREE_EVAL_NAMES];
-    uint32_t count;
+    ta_bytes name;
+    uint32_t slot;
+    uint8_t kind;
+} ta_tree_eval_slot;
+
+typedef struct {
+    ta_tree_lowering *lowering;
+    ta_tree_eval_slot *entries;
+    uint32_t count, capacity;
+    ta_tree_eval_slot inline_entries[TA_TREE_EVAL_INITIAL_NAMES];
 } ta_tree_eval_scope;
 
 /* One of the environment's names: its kind and its slot. A later local shadows an earlier one; an
@@ -3475,14 +3481,17 @@ static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c' 
 static bool ta_tree_eval_name(ta_tree_eval_scope *scope, const ta_tree_eval_entry *entry)
 {
     for (uint32_t i = 0; i < scope->count; ++i)
-        if (ta_equal(scope->names[i], entry->name)) {
-            if (!entry->outer && entry->kind != 'u') scope->kinds[i] = entry->kind, scope->slots[i] = entry->slot;
+        if (ta_equal(scope->entries[i].name, entry->name)) {
+            if (!entry->outer && entry->kind != 'u') scope->entries[i].kind = entry->kind, scope->entries[i].slot = entry->slot;
             return true;
         }
-    if (scope->count == TA_TREE_EVAL_NAMES) return false;
-    scope->names[scope->count] = entry->name;
-    scope->kinds[scope->count] = entry->kind;
-    scope->slots[scope->count++] = entry->slot;
+    if (scope->count == scope->capacity) {
+        ta_tree_eval_slot *grown = ta_tree_grow_table(scope->lowering,
+            (ta_tree_growth){scope->entries, scope->count, &scope->capacity, sizeof *grown});
+        if (grown == NULL) return false;
+        scope->entries = grown;
+    }
+    scope->entries[scope->count++] = (ta_tree_eval_slot){.name = entry->name, .slot = entry->slot, .kind = entry->kind};
     return true;
 }
 
@@ -3577,9 +3586,9 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
         !ta_address_definition(program, lowering->body->owner)) return 0;
     /* The environment: the frame's locals in scope (captures and the function's own, all cells), then
      * the names of the scopes around the call that none of them is ('u'). */
-    ta_tree_eval_scope *scope = ta_allocate(program->scratch, sizeof *scope, _Alignof(ta_tree_eval_scope));
-    if (scope == NULL) return 0;
-    scope->count = 0;
+    ta_tree_eval_scope scope_storage = {.lowering = lowering, .entries = scope_storage.inline_entries,
+        .capacity = TA_TREE_EVAL_INITIAL_NAMES};
+    ta_tree_eval_scope *scope = &scope_storage;
     uint32_t offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         const ta_tree_local *local = &lowering->locals[i];
@@ -3630,18 +3639,21 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     /* The records: one line per name, its kind, for a module binding its operand in decimal and a
      * comma, then the name. */
     size_t bytes = 1;
-    for (uint32_t i = 0; i < scope->count; ++i) bytes += scope->names[i].length + 2 + 11;
+    for (uint32_t i = 0; i < scope->count; ++i) bytes += scope->entries[i].name.length + 2 + 11;
     uint8_t *text = ta_allocate(program->scratch, bytes, 1);
-    if (text == NULL) return 0;
+    if (text == NULL) {
+        lowering->ir.failed = lowering->ir.exhausted = true;
+        return 0;
+    }
     size_t length = 0;
     for (uint32_t i = 0; i < scope->count; ++i) {
-        text[length++] = scope->kinds[i];
-        if (scope->kinds[i] == 'm' || scope->kinds[i] == 'n') {
-            length += ta_tree_eval_decimal(text + length, scope->slots[i]);
+        text[length++] = scope->entries[i].kind;
+        if (scope->entries[i].kind == 'm' || scope->entries[i].kind == 'n') {
+            length += ta_tree_eval_decimal(text + length, scope->entries[i].slot);
             text[length++] = ',';
         }
-        ta_copy(text + length, scope->names[i].data, scope->names[i].length);
-        length += scope->names[i].length;
+        ta_copy(text + length, scope->entries[i].name.data, scope->entries[i].name.length);
+        length += scope->entries[i].name.length;
         text[length++] = '\n';
     }
     uint32_t records;
@@ -3702,7 +3714,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
      * records and the source, then the bindings' in the records' order. It is the call's one argument,
      * which every program's calls are wide enough for. */
     uint32_t cells = 2;
-    for (uint32_t i = 0; i < scope->count; ++i) cells += ta_tree_eval_cell(scope->kinds[i]);
+    for (uint32_t i = 0; i < scope->count; ++i) cells += ta_tree_eval_cell(scope->entries[i].kind);
     uint32_t environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW,
         .type = TA_FUNCTION, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)(TA_FIRST_GUEST_SLOT + lowering->body->owner)),
         ta_tree_word(ir, (int32_t)cells)}, 2}});
@@ -3720,12 +3732,12 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
             .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
     }
     for (uint32_t i = 0; i < scope->count; ++i) {
-        if (!ta_tree_eval_cell(scope->kinds[i])) continue;
-        uint32_t importer = scope->slots[i] == importer_slot && scope->kinds[i] == 'c' ? ta_tree_eval_importer(lowering, site) : 0;
-        uint32_t cell = scope->kinds[i] == 'f' ? frame_cells[scope->slots[i]] :
+        if (!ta_tree_eval_cell(scope->entries[i].kind)) continue;
+        uint32_t importer = scope->entries[i].slot == importer_slot && scope->entries[i].kind == 'c' ? ta_tree_eval_importer(lowering, site) : 0;
+        uint32_t cell = scope->entries[i].kind == 'f' ? frame_cells[scope->entries[i].slot] :
             importer != 0 ? ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
                 .type = TA_BOOLEAN, .arguments = {&importer, 1}}) :
-            scope->slots[i] == importer_slot ? 0 : ta_tree_local_cell(lowering, scope->slots[i]);
+            scope->entries[i].slot == importer_slot ? 0 : ta_tree_local_cell(lowering, scope->entries[i].slot);
         if (cell == 0) return 0;
         environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
