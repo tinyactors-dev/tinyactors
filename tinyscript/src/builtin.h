@@ -848,7 +848,11 @@ typedef struct {
 } ta_promise_outcome;
 
 bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_call *call);
-bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result);
+/* An async function's start: its generator, whether the call wants a truth result, and whether its
+ * promise is the host's (a module body's, which the start function settles on), never tracked by
+ * HostPromiseRejectionTracker. */
+typedef struct { ta_binary64 generator; bool truth_result, host_owned; } ta_async_call;
+bool ta_promise_async(ta_tinyscript_executor *state, const ta_async_call *call);
 bool ta_promise_is(const ta_tinyscript_executor *state, ta_binary64 value);
 /* A promise's state (0 pending, 1 fulfilled, 2 rejected) and its value or reason; false when value is
  * no promise. */

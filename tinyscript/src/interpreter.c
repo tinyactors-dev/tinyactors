@@ -408,7 +408,12 @@ static bool ta_async_start(ta_tinyscript_executor *state)
     ta_generator_frame_owner(state, handle, callee); /* As generator_start's. */
     const ta_frame *frame = ta_pop_frame(state);
     state->hot.value_count = frame->value_base;
-    return ta_promise_async(state, ta_pack_value(TA_RECORD, handle), frame->truth_result);
+    /* The module body is the one async function started without a callee by the start function;
+     * a guest's async function the module's top level calls has its own function as callee. */
+    const ta_tinyscript_module *module = state->module;
+    bool body = __builtin_expect(state->track_rejections, 0) && ta_tag_kind(callee.bits) == TA_VOID && module->start_function &&
+        state->frame_count && ta_frame_top(state)->function == &module->functions[module->start_function - 1];
+    return ta_promise_async(state, &(ta_async_call){ta_pack_value(TA_RECORD, handle), frame->truth_result, body});
 }
 
 /* The generator whose body runs in the top frame, from its handle operand. */

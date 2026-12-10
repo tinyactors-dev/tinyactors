@@ -94,17 +94,14 @@ bool ta_promise_native(ta_tinyscript_executor *state, const ta_promise_native_ca
 
 /* An async function's call (27.7.5.1): its body, now the generator's, runs in the driver's async
  * mode, whose result, the promise, is the call's. */
-bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool truth_result)
+bool ta_promise_async(ta_tinyscript_executor *state, const ta_async_call *call)
 {
     if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
     ta_binary64 promise = ta_pop_slot(state);
-    /* The module body's promise, which the start function calls it for, is the start's: its rejection
-     * is the start's throw (ta_promise_settled), so HostPromiseRejectionTracker never tracks it. */
-    const ta_tinyscript_module *module = state->module;
-    if (__builtin_expect(state->track_rejections, 0) && module->start_function && state->frame_count &&
-        ta_frame_top(state)->function == &module->functions[module->start_function - 1])
-        ((ta_promise_record *)(uintptr_t)ta_promise_at(state, promise))->handled = true;
-    return ta_promise_async_start(state, &(ta_async_start){generator, promise, ta_pack_value(TA_VOID, 0), false, true, truth_result});
+    /* A module body's rejection is the start's throw (ta_promise_settled), never tracked as well. */
+    if (__builtin_expect(call->host_owned, 0)) ((ta_promise_record *)(uintptr_t)ta_promise_at(state, promise))->handled = true;
+    return ta_promise_async_start(state, &(ta_async_start){call->generator, promise, ta_pack_value(TA_VOID, 0), false, true,
+        call->truth_result});
 }
 
 /* A new pending promise over prototype, %Promise.prototype% when it is not an object, pushed. */

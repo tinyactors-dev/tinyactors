@@ -341,6 +341,30 @@ static int rejections_top_level(regions memory)
     return check(passed, "a top-level await's rejection is the start's throw, not reported as well; a stray one is");
 }
 
+/* An async function a module without top-level await calls from its top level is the guest's, not
+ * the module body: its unhandled rejection is reported. */
+static const char fired_source[] =
+    "async function boom() { throw new Error('top'); }\n"
+    "boom();\n"
+    "export function main() { return 1; }\n";
+
+static int rejections_top_level_call(regions memory)
+{
+    static uint8_t packet[4096];
+    ta_tinyscript_engine *engine = NULL;
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("fired.ts"), ta_text(fired_source)});
+    ta_tinyscript_session *session = NULL;
+    if (!program || !check(hooked_engine(memory, (ta_tinyscript_buffer){packet, sizeof packet, 0}, &engine) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = program,
+                .workspace = {memory.frames, RUN_BYTES, 0}}, &session) == TA_TINYSCRIPT_OK, "open a session of a firing module")) return 0;
+    static const uint8_t top[] = {0x83, 0x01, 0x66, 'r','e','j','e','c','t', 0xa2, 0x64, 'n','a','m','e',
+        0x65, 'E','r','r','o','r', 0x67, 'm','e','s','s','a','g','e', 0x63, 't','o','p'};
+    bool passed = reports(session, &(reported_call){"main", top, sizeof top, 1, TA_TINYSCRIPT_DONE});
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return check(passed, "an async function the module's top level calls and leaves rejected is reported");
+}
+
 /* An engine without the hook (the suite's) sends nothing for the same program: the default. */
 static int rejections_untracked(regions memory)
 {
