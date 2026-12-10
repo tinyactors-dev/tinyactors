@@ -1233,14 +1233,9 @@ node protocol/harness.mjs --side=engine \
                       <xsl:variable name="maxv" select="max(($ts, $other))"/>
                       <xsl:variable name="ratio" select="$other div $ts"/>
                       <li class="proof-row">
-                        <div class="proof-row__top">
-                          <span class="proof-row__label">
-                            <xsl:value-of select="normalize-space($row/@label)"/>
-                          </span>
-                          <span class="proof-row__verdict">
+                        <div class="proof-row__top"><span class="proof-row__head"><span class="proof-row__label"><xsl:value-of select="normalize-space($row/@label)"/></span><xsl:if test="normalize-space($row/@source) != ''"><a class="proof-row__code" href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/{$row/@source}" data-source-popover="" data-source-src="/{$row/@source}" data-source-file="{tokenize($row/@source, '/')[last()]}" data-source-note="{normalize-space($row/@label)} benchmark" aria-label="View {normalize-space($row/@label)} benchmark code" title="View benchmark code"><svg class="code-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5.5 4.5 2 8 5.5 11.5"/><polyline points="10.5 4.5 14 8 10.5 11.5"/><line x1="9" y1="3.5" x2="7" y2="12.5"/></svg></a></xsl:if></span><span class="proof-row__verdict">
                             <xsl:value-of select="if ($ratio ge 1.05) then concat(format-number($ratio, '0.0'), '× faster') else 'matches V8'"/>
-                          </span>
-                        </div>
+                          </span></div>
                         <div class="proof-row__bars">
                           <div class="proof-bar-line">
                             <span class="proof-bar-track">
@@ -1287,14 +1282,9 @@ node protocol/harness.mjs --side=engine \
                       <xsl:variable name="other" select="xs:double($row/b:value[3])"/>
                       <xsl:variable name="maxv" select="max(($ts, $other))"/>
                       <li class="proof-row">
-                        <div class="proof-row__top">
-                          <span class="proof-row__label">
-                            <xsl:value-of select="normalize-space($row/@label)"/>
-                          </span>
-                          <span class="proof-row__verdict">
-                            <xsl:value-of select="if ($other gt $ts) then concat(format-number($other div $ts, '0.0#'), '× faster') else concat(format-number($ts div $other, '0.0#'), '× slower')"/>
-                          </span>
-                        </div>
+                        <div class="proof-row__top"><span class="proof-row__head"><span class="proof-row__label"><xsl:value-of select="normalize-space($row/@label)"/></span><xsl:if test="normalize-space($row/@source) != ''"><a class="proof-row__code" href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/{$row/@source}" data-source-popover="" data-source-src="/{$row/@source}" data-source-file="{tokenize($row/@source, '/')[last()]}" data-source-note="{normalize-space($row/@label)} benchmark" aria-label="View {normalize-space($row/@label)} benchmark code" title="View benchmark code"><svg class="code-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5.5 4.5 2 8 5.5 11.5"/><polyline points="10.5 4.5 14 8 10.5 11.5"/><line x1="9" y1="3.5" x2="7" y2="12.5"/></svg></a></xsl:if></span><span class="proof-row__verdict">
+                            <xsl:value-of select="if ($other gt $ts) then concat(format-number($other div $ts, '0.0'), '× faster') else concat(format-number($ts div $other, '0.0'), '× slower')"/>
+                          </span></div>
                         <div class="proof-row__bars">
                           <div class="proof-bar-line">
                             <span class="proof-bar-track">
@@ -1670,7 +1660,7 @@ node protocol/harness.mjs --side=engine \
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-  <xsl:template match="s:comparison[ancestor::s:page[@id = 'home']]" exclude-result-prefixes="b">
+  <xsl:template match="s:comparison[ancestor::s:page[@id = ('home', 'why', 'playground')]]" exclude-result-prefixes="b">
     <xsl:variable name="data" select="f:bar-data(.)"/>
     <xsl:variable name="names" select="$data/b:competitor ! string()"/>
     <xsl:variable name="lower" select="$data/@better = 'lower'"/>
@@ -1692,14 +1682,9 @@ node protocol/harness.mjs --side=engine \
           <xsl:variable name="times" select="$values[2] div $values[1]"/>
           <xsl:variable name="verdict" select="if ($is-time) then (if ($times ge 1.04) then concat(format-number($times, '0.0'), '× faster') else if ($times le 0.96) then concat(format-number(1 div $times, '0.0'), '× slower') else 'matched') else if ($lower) then concat(f:percent(abs($change)), if ($change ge 0) then ' fewer' else ' more') else concat(f:percent(abs($change)), if ($change le 0) then ' higher' else ' lower')"/>
           <li class="comparison__row zine-comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
-            <div class="zine-comparison__head">
-              <span class="comparison__label">
-                <xsl:value-of select="@label"/>
-              </span>
-              <span class="comparison__verdict">
+            <div class="zine-comparison__head"><span class="zine-comparison__title"><span class="comparison__label"><xsl:value-of select="@label"/></span><xsl:if test="normalize-space(@source) != ''"><a class="comparison__code" href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/{@source}" data-source-popover="" data-source-src="/{@source}" data-source-file="{tokenize(@source, '/')[last()]}" data-source-note="{@label} benchmark" aria-label="View {@label} benchmark code" title="View benchmark code"><svg class="code-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5.5 4.5 2 8 5.5 11.5"/><polyline points="10.5 4.5 14 8 10.5 11.5"/><line x1="9" y1="3.5" x2="7" y2="12.5"/></svg></a></xsl:if></span><span class="comparison__verdict">
                 <xsl:value-of select="if ($verdict = 'matched') then concat('matches ', $names[2]) else concat($verdict, ' vs ', $names[2])"/>
-              </span>
-            </div>
+              </span></div>
             <div class="comparison__bars zine-comparison__bars">
               <xsl:for-each select="$values">
                 <xsl:variable name="i" select="position()"/>
@@ -2125,54 +2110,13 @@ sreq.workspace = (ta_tinyscript_buffer){
       </div>
     </section>
   </xsl:template>
-  <xsl:template match="s:section[@id = 'others' and parent::s:page[@id = 'why']]" priority="5">
-    <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
-      <div class="wrap">
-        <header class="section__head">
-          <h2 id="{@id}-heading">
-            <a class="section__anchor" href="#{@id}">
-              <xsl:apply-templates select="s:heading/node()"/>
-            </a>
-          </h2>
-        </header>
-        <div class="section__body">
-          <xsl:apply-templates select="s:problem | s:table"/>
-          <xsl:apply-templates select="s:passage | s:p"/>
-          <figure class="doc-figure-band" aria-label="Shared image vs per-VM heap density">
-            <div class="doc-diagram doc-diagram--band">
-              <div class="doc-diagram__title">Shared image vs per-VM heaps</div>
-              <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one {f:fact-by-id('memory.program.baseline')} prepared image across {f:fact-by-id('memory.session.idle')} sessions whereas per-VM engines replicate {f:fact-by-id('memory.quickjs-wasi.idle')} heaps per tenant.">
-                <rect x="14" y="14" width="136" height="154" rx="6" class="dd-box dd-box--ink"/>
-                <text x="82" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
-                <rect x="26" y="46" width="112" height="24" rx="4" class="dd-pill dd-pill--pine"/>
-                <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">{f:fact-by-id('memory.program.baseline')} shared image</text>
-                <g class="dd-dots">
-                  <rect x="26" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="55" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="84" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="113" y="80" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="26" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="55" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                  <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
-                </g>
-                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">{f:fact-by-id('memory.session.idle')} per session</text>
-                <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
-                <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
-                <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
-                <rect x="184" y="46" width="108" height="32" rx="4" class="dd-pill"/>
-                <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text>
-                <rect x="184" y="86" width="108" height="32" rx="4" class="dd-pill"/>
-                <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text>
-                <text x="238" y="138" text-anchor="middle" class="dd-cap">Full heap copied</text>
-                <text x="238" y="154" text-anchor="middle" class="dd-cap">for every tenant</text>
-              </svg>
-            </div>
-          </figure>
-        </div>
-      </div>
-    </section>
-  </xsl:template>
+  <xsl:template match="s:hero[parent::s:page[@id = 'why']]" priority="5"><xsl:param name="docs-base" as="xs:string" select="''" tunnel="yes"/><section class="why-hero" aria-labelledby="title"><div class="wrap why-hero__grid"><div class="why-hero__copy"><h1 id="title" class="why-hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1><p class="why-hero__lede"><xsl:apply-templates select="s:lede/node()"/></p><div class="why-hero__actions"><xsl:apply-templates select="s:actions"/></div></div><xsl:if test="exists(s:stats)"><aside class="why-hero__ledger" aria-label="Key measured constraints"><div class="why-ledger__head"><span class="why-ledger__title">Four constraints, measured on v0.1.0</span><span class="why-ledger__sha">@ {substring($commit, 1, 8)}</span></div><dl class="why-ledger__grid"><xsl:for-each select="s:stats/s:stat"><a class="why-ledger__cell" href="{f:href(., $docs-base)}"><dt class="why-ledger__val"><xsl:apply-templates select="s:value/node()"/></dt><dd class="why-ledger__label">{normalize-space(s:label)}</dd></a></xsl:for-each></dl></aside></xsl:if></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'fits' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--sand" aria-labelledby="{@id}-heading"><div class="wrap"><header class="why-head"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><div class="why-head__prose"><xsl:apply-templates select="s:problem | s:passage | s:p"/></div></header><ol class="why-walls" role="list"><xsl:for-each select="s:list/s:item"><li class="why-wall"><span class="why-wall__num" aria-hidden="true">{format-number(position(), '00')}</span><h3 class="why-wall__term"><xsl:apply-templates select="s:term/node()"/></h3><p class="why-wall__text"><xsl:apply-templates select="s:text/node()"/></p></li></xsl:for-each></ol></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'others' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--vellum" aria-labelledby="{@id}-heading"><div class="wrap"><header class="why-head"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><div class="why-head__prose"><xsl:apply-templates select="s:problem | s:passage[1]"/></div></header><div class="why-others__grid"><div class="why-others__cards"><xsl:for-each select="s:table/s:row"><article class="why-alt-card"><h3 class="why-alt-card__title"><xsl:apply-templates select="s:cell[1]/node()"/></h3><dl class="why-alt-card__facts"><div class="why-alt-card__row"><dt>What it does well</dt><dd><xsl:apply-templates select="s:cell[2]/node()"/></dd></div><div class="why-alt-card__row why-alt-card__row--wall"><dt>The wall it hits</dt><dd><xsl:apply-templates select="s:cell[3]/node()"/></dd></div></dl></article></xsl:for-each><div class="why-others__foot"><xsl:apply-templates select="s:passage[position() gt 1]"/></div></div><figure class="why-memory-plate" aria-label="Shared program image versus per-VM engine heaps"><div class="why-memory-plate__head"><span class="why-memory-plate__title">Shared image vs per-VM heaps</span><span class="why-memory-plate__sub">1 process · N isolated tenants</span></div><svg class="why-memory-plate__svg" viewBox="0 0 420 278" role="img" aria-label="tinyscript shares one {f:fact-by-id('memory.program.baseline')} prepared image across {f:fact-by-id('memory.session.idle')} realms while per-VM engines replicate {f:fact-by-id('memory.quickjs-wasi.idle')} heaps for every tenant."><rect x="8" y="10" width="194" height="258" rx="4" fill="#1a140f" stroke="#f0db4f" stroke-opacity="0.55" stroke-width="1.2"/><text x="105" y="34" text-anchor="middle" fill="#f0db4f" font-family="IBM Plex Mono, monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">TINYSCRIPT</text><rect x="22" y="48" width="166" height="36" rx="3" fill="#194d3d" stroke="#3ea882" stroke-width="1"/><text x="105" y="70" text-anchor="middle" fill="#faf6ee" font-family="IBM Plex Mono, monospace" font-size="11.5" font-weight="600">1 shared image · {f:fact-by-id('memory.program.baseline')}</text><g fill="#f0db4f" fill-opacity="0.92"><rect x="22" y="98" width="36" height="22" rx="2"/><rect x="65" y="98" width="36" height="22" rx="2"/><rect x="108" y="98" width="36" height="22" rx="2"/><rect x="151" y="98" width="37" height="22" rx="2"/><rect x="22" y="127" width="36" height="22" rx="2"/><rect x="65" y="127" width="36" height="22" rx="2"/><rect x="108" y="127" width="36" height="22" rx="2"/><rect x="151" y="127" width="37" height="22" rx="2"/><rect x="22" y="156" width="36" height="22" rx="2" fill-opacity="0.78"/><rect x="65" y="156" width="36" height="22" rx="2" fill-opacity="0.78"/><rect x="108" y="156" width="36" height="22" rx="2" fill-opacity="0.78"/><rect x="151" y="156" width="37" height="22" rx="2" fill-opacity="0.78"/></g><text x="40" y="113" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S1</text><text x="83" y="113" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S2</text><text x="126" y="113" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S3</text><text x="169" y="113" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S4</text><text x="40" y="142" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S5</text><text x="83" y="142" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S6</text><text x="126" y="142" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S7</text><text x="169" y="142" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S8</text><text x="40" y="171" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">S9</text><text x="83" y="171" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">…</text><text x="126" y="171" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9.5" font-weight="700">…</text><text x="169" y="171" text-anchor="middle" fill="#120d09" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="700">1M</text><text x="105" y="206" text-anchor="middle" fill="#faf6ee" font-family="IBM Plex Sans, sans-serif" font-size="12.5" font-weight="600">{f:fact-by-id('memory.session.idle')} per empty realm</text><text x="105" y="226" text-anchor="middle" fill="#cbbba2" font-family="IBM Plex Mono, monospace" font-size="11">0 B RAM once offloaded</text><text x="105" y="248" text-anchor="middle" fill="#89d3b4" font-family="IBM Plex Mono, monospace" font-size="11">1M realms = {f:fact-by-id('memory.tinyscript.idle-1m')}</text><rect x="218" y="10" width="194" height="258" rx="4" fill="#1a140f" stroke="#cbbba2" stroke-opacity="0.28" stroke-width="1"/><text x="315" y="34" text-anchor="middle" fill="#cbbba2" font-family="IBM Plex Mono, monospace" font-size="11.5" font-weight="700" letter-spacing="1.2">PER-VM ENGINES</text><rect x="234" y="48" width="162" height="50" rx="3" fill="#2c2520" stroke="#7d7268" stroke-width="1"/><text x="315" y="70" text-anchor="middle" fill="#faf6ee" font-family="IBM Plex Mono, monospace" font-size="11.5" font-weight="600">VM 1 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text><text x="315" y="88" text-anchor="middle" fill="#a89d90" font-family="IBM Plex Sans, sans-serif" font-size="10.5">runtime + parser + heap</text><rect x="234" y="108" width="162" height="50" rx="3" fill="#2c2520" stroke="#7d7268" stroke-width="1"/><text x="315" y="130" text-anchor="middle" fill="#faf6ee" font-family="IBM Plex Mono, monospace" font-size="11.5" font-weight="600">VM 2 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text><text x="315" y="148" text-anchor="middle" fill="#a89d90" font-family="IBM Plex Sans, sans-serif" font-size="10.5">runtime + parser + heap</text><text x="315" y="182" text-anchor="middle" fill="#8b8177" font-family="IBM Plex Mono, monospace" font-size="13">⋮</text><text x="315" y="206" text-anchor="middle" fill="#e5d9c6" font-family="IBM Plex Sans, sans-serif" font-size="12.5" font-weight="600">Full VM copied per tenant</text><text x="315" y="226" text-anchor="middle" fill="#a89d90" font-family="IBM Plex Mono, monospace" font-size="11">quickjs-wasi: {f:fact-by-id('memory.quickjs-wasi.idle')}</text><text x="315" y="248" text-anchor="middle" fill="#e09a63" font-family="IBM Plex Mono, monospace" font-size="11">djs: {f:fact-by-id('memory.djs.idle')} per realm</text></svg></figure></div></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'hard-to-beat' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--ink" aria-labelledby="{@id}-heading"><div class="wrap"><header class="why-head why-head--ink"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><div class="why-head__prose"><xsl:apply-templates select="s:problem | s:passage | s:p"/></div></header><div class="why-bench-stage"><xsl:apply-templates select="s:comparison"/></div></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'safe' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--vellum" aria-labelledby="{@id}-heading"><div class="wrap why-split"><div class="why-split__prose"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><xsl:apply-templates select="s:problem | s:passage | s:p"/></div><div class="why-split__proof"><xsl:apply-templates select="s:code"/></div></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'density' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--sand" aria-labelledby="{@id}-heading"><div class="wrap why-split"><div class="why-split__prose"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><xsl:apply-templates select="s:problem | s:passage | s:p"/></div><aside class="why-density-card" aria-label="Measured session and switching costs"><div class="why-density-card__head">Measured session budget</div><dl class="why-density-card__rows"><div class="why-density-card__row"><dt>Empty isolated realm</dt><dd>{f:fact-by-id('memory.session.idle')}</dd></div><div class="why-density-card__row"><dt>1,000,000 empty realms</dt><dd>{f:fact-by-id('memory.tinyscript.idle-1m')}</dd></div><div class="why-density-card__row"><dt>Round-robin switch across 1M realms</dt><dd>{f:fact-by-id('round-robin.tinyscript.us')}</dd></div><div class="why-density-card__row"><dt>Offloaded session in RAM</dt><dd>0 B</dd></div><div class="why-density-card__row"><dt>Shared prepared program</dt><dd>{f:fact-by-id('memory.program.baseline')}</dd></div></dl></aside></div></section></xsl:template>
+  <xsl:template match="s:section[@id = 'early-days' and parent::s:page[@id = 'why']]" priority="5"><section id="{@id}" class="section why-band why-band--ink why-band--closing" aria-labelledby="{@id}-heading"><div class="wrap"><header class="why-head why-head--ink"><h2 id="{@id}-heading" class="why-head__title"><a class="section__anchor" href="#{@id}"><xsl:apply-templates select="s:heading/node()"/></a></h2><div class="why-head__prose"><xsl:apply-templates select="s:problem | s:passage | s:p"/></div></header><div class="why-t262-stage"><xsl:apply-templates select="s:progress"/></div><div class="why-closing-actions"><xsl:apply-templates select="s:actions"/></div></div></section></xsl:template>
   <!-- Full-width standalone tool layout for /compatibility/ (no 3-column docs shell or right TOC). -->
   <xsl:template match="s:page[@id = 'compatibility']" mode="main-content">
     <xsl:variable name="t262-all" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress/b:row[@id = 'all'][1]"/>

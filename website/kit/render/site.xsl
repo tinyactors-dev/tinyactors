@@ -1310,7 +1310,7 @@
           <xsl:variable name="times" select="$values[2] div $values[1]"/>
           <xsl:variable name="verdict" select="if ($data/@measure = 'time') then (if ($times ge 1) then format-number($times, '0.0') || '× faster'                                                                                  else format-number(1 div $times, '0.0') || '× slower')                                                else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')                                                else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
           <li class="comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
-            <span class="comparison__label">{@label}</span>
+            <span class="comparison__label"><span class="comparison__name">{@label}</span></span>
             <span class="comparison__verdict">{$verdict} than {$names[2]}</span>
             <span class="comparison__bars">
               <xsl:for-each select="$values">

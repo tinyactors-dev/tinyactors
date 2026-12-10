@@ -1557,6 +1557,14 @@ module Tinyscript
         FileUtils.mkdir_p(target.dirname)
         FileUtils.cp(src, target)
       end
+      real_libs_dir = examples.join('real-libraries')
+      if real_libs_dir.directory?
+        real_libs_out = out.join('examples/real-libraries')
+        FileUtils.mkdir_p(real_libs_out)
+        real_libs_dir.children.select(&:file?).each do |src|
+          FileUtils.cp(src, real_libs_out.join(src.basename))
+        end
+      end
     end
 
     private

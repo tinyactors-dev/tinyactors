@@ -1,16 +1,9 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   The data a page's <progress> and <comparison> draw (website/kit/schema/site.xsd):
   a site's data/*.xml, which its tasks write from their sources, so no
   number on a page is typed by hand. mise run validate checks every
   data/*.xml of a site against this schema.
--->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns="https://www.tinyactors.dev/ns/bars"
-           targetNamespace="https://www.tinyactors.dev/ns/bars"
-           elementFormDefault="qualified"
-           xpathDefaultNamespace="##targetNamespace"
-           version="1.1">
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/bars" targetNamespace="https://www.tinyactors.dev/ns/bars" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
 
   <xs:element name="progress">
     <xs:annotation><xs:documentation>
@@ -57,7 +50,8 @@
             </xs:sequence>
             <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
             <xs:attribute name="label" type="text" use="required"/>
-          </xs:complexType>
+          
+            <xs:attribute name="source" type="text"/></xs:complexType>
         </xs:element>
       </xs:sequence>
       <xs:attribute name="better" use="required">

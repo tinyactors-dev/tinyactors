@@ -38,7 +38,30 @@
 .comparison__key::before { content: ""; width: 14px; height: 10px; box-sizing: border-box; border: 1px solid var(--fg-1); background: var(--bar-color); }
 .comparison__rows { display: grid; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
 .comparison__row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); align-items: baseline; }
-.comparison__label { font: var(--type-body-sm); color: var(--fg-1); min-width: 0; }
+.comparison__label { display: inline-flex; align-items: center; gap: 0.35rem; font: var(--type-body-sm); color: var(--fg-1); min-width: 0; }
+.comparison__name { min-width: 0; }
+.comparison__code {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -3px 0;
+  border-radius: var(--radius-1);
+  color: var(--fg-3);
+  text-decoration: none;
+  opacity: 0.72;
+  transition: color var(--dur-fast), background var(--dur-fast), opacity var(--dur-fast);
+}
+.comparison__code:hover,
+.comparison__code[aria-expanded="true"],
+.comparison__code:focus-visible {
+  color: var(--accent-fg);
+  background: var(--surface-2);
+  opacity: 1;
+  text-decoration: none;
+}
+.comparison__code .code-icon { display: block; }
 .comparison__verdict { font: var(--type-label); letter-spacing: var(--tracking-label); color: var(--state-running); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .comparison__row--lost .comparison__verdict { color: var(--state-error); }
 .comparison__bars { display: grid; gap: 3px; padding: 3px 0; }
