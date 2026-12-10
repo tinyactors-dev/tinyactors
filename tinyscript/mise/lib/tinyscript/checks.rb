@@ -16,7 +16,7 @@ module Tinyscript
 # t262 runs it) and g-real-code's programs (mise run real-code --programs) are counted, and Land refuses a commit that makes a count worse than
 # tests/counts.txt on origin, and writes the file into the commit when a
 # count changes. With sanitizers, the embedding and regexp tests, the
-# datamodel test, the fixtures and the W3C suite under ASan and UBSan: the
+# datamodel test, the fixtures, the W3C suite and every command-line case under ASan and UBSan: the
 # build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
 # touching the change's files): the transcripts, test262 and the real-code programs are not counted again.
 class Checks
@@ -239,6 +239,9 @@ end
     # the plain build: a suite that fails is run to its end here, and only
     # what the sanitizers report decides (--ignore-errors runs every line of
     # scxml-test's recipe: the datamodel test, the fixtures and the W3C suite).
+    # The command-line cases run the sanitized tool (apps/AGENTS.md): a case
+    # may expect a failure, so a report is found by the file the sanitizer
+    # writes (log_path), not by the case's result.
     def sanitizer_checks
       environment = { 'ASAN_OPTIONS' => 'detect_leaks=0' }
       flags = ["CFLAGS=#{SANITIZERS}"]
@@ -246,7 +249,7 @@ end
       started = Time.now
       passed = with_environment(environment) do
         make(log, 'build/san/embedding-test', 'build/san/regexp-engine-test', 'build/san/scxml-test',
-             'build/san/datamodel-test', build: 'build/san', flags: flags)
+             'build/san/datamodel-test', 'build/san/tinyscript', build: 'build/san', flags: flags)
       end
       return false unless report('san-build', passed, log, started)
 
@@ -263,7 +266,27 @@ end
         end
       end
       errors = log.read.scan(/AddressSanitizer|runtime error/).size
-      report('san-tests', errors.zero?, log, started, "#{errors} sanitizer reports")
+      report('san-tests', errors.zero?, log, started, "#{errors} sanitizer reports") && sanitized_cases
+    end
+
+    # Every command-line case with the sanitized tool; each process that
+    # makes a report writes a file under san-reports/.
+    def sanitized_cases
+      reports = @directory.join('san-reports')
+      FileUtils.rm_rf(reports)
+      FileUtils.mkdir_p(reports)
+      log = @directory.join('san-cases.log')
+      started = Time.now
+      environment = { 'ASAN_OPTIONS' => "detect_leaks=0:log_path=#{reports.join('asan')}",
+                      'UBSAN_OPTIONS' => "print_stacktrace=1:log_path=#{reports.join('ubsan')}",
+                      'SXML' => Tinyscript.sxml(@workspace) }
+      run_logged(log, environment, 'timeout', '3600', 'ruby', 'mise/tasks/cases', '--build', 'build/san',
+                 chdir: @directory.join('tinyscript'))
+      cases = log.read[/^cases: (\d+) run/, 1]
+      files = reports.children
+      File.open(log, 'a') { |file| files.each { |path| file.write("#{path.basename}:\n#{path.read}") } }
+      detail = "#{cases || 'no'} cases, #{files.size} sanitizer reports"
+      report('san-cases', cases && files.empty?, log, started, detail)
     end
 
     def with_environment(environment)

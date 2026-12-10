@@ -833,9 +833,10 @@ static ta_tinyscript_status ta_invalid_request(ta_tinyscript_compile_result *res
 /* The LIMIT a host meets with a larger image buffer, not a larger workspace. */
 static const char ta_image_full[] = "the image exceeds its output buffer";
 
+static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, ta_program **made, ta_compilation *compilation);
+
 static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta_program **made, ta_tree_trees *trees)
 {
-    ta_tinyscript_compiler *compiler = compile->compiler;
     const ta_tinyscript_compile_request *request = compile->request;
     ta_tinyscript_compile_result *result = compile->result;
     if (request == NULL || result == NULL || request->source_count == 0 ||
@@ -865,11 +866,33 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
         .wrapped = compile->wrapped, .lookup = compile->lookup,
     };
-    ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
+    ta_tinyscript_status status = ta_compile_lowered(compile, made, &compilation);
+    ta_program *program = *made;
+    /* An early error in a module only an import() reaches rejects that import() when it runs, which is
+     * not built: the program is refused, not reported invalid. Asked here, while the arena the
+     * program's scratch names, a local of this call, is alive. */
+    ta_tinyscript_diagnostic *diagnostic = &result->diagnostic;
+    if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
+        !ta_statically_reached(program, request, diagnostic->source)) {
+        diagnostic->message = "an import()ed module with an early error rejects its import(), which is not supported";
+        status = TA_TINYSCRIPT_UNSUPPORTED;
+    }
+    if (program) program->scratch = NULL;
+    return status;
+}
+
+/* The compile of a valid request into `compilation`, whose arena the program takes its scratch
+ * from: the program is the caller's in *made even when the compile fails. */
+static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, ta_program **made, ta_compilation *compilation)
+{
+    ta_tinyscript_compiler *compiler = compile->compiler;
+    const ta_tinyscript_compile_request *request = compile->request;
+    ta_tinyscript_compile_result *result = compile->result;
+    ta_program *program = ta_allocate(&compilation->arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
     ta_zero(program, sizeof *program);
     *made = program;
-    program->scratch = &compilation.arena;
+    program->scratch = &compilation->arena;
     program->literal_base = compile->literal_base;
     program->linked = compile->linked;
     program->builtins = compile->builtins;
@@ -877,35 +900,35 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     program->target = request->target;
     /* The host module, namespace modules and resolved imports join the
      * request's sources as the table grows. */
-    if (!ta_reserve_sources(&compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_reserve_sources(compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
     for (uint32_t index = 0; index < request->source_count; ++index) {
         ta_tinyscript_source source = request->sources[index];
         if (source.name.length == 0 || source.name.data == NULL || source.name.length > UINT32_MAX ||
             (source.text.length != 0 && source.text.data == NULL) || source.text.length > UINT32_MAX)
             return ta_invalid_request(result, "a source of the request without a name, or with text it does not point to");
-        compilation.sources[index] = source;
+        compilation->sources[index] = source;
     }
     for (uint32_t index = 0; index < request->source_count; ++index)
-        if (!ta_commonjs_supplied(&compilation, program, index))
-            return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+        if (!ta_commonjs_supplied(compilation, program, index))
+            return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
     /* The compile's own scanner takes what its parses need from the workspace while the scan runs
      * (nothing gives the workspace back below it then), and nothing more once lowering, which gives
      * back what it took, starts. */
     bool own_scanner = compiler == NULL;
-    if (own_scanner) compiler = ta_scanner_open(&compilation.arena, 0);
+    if (own_scanner) compiler = ta_scanner_open(&compilation->arena, 0);
     if (!compiler)
-        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", request->entry_source, 0, {0}});
-    if (!compiler || !ta_inventory(&compilation, program, compiler))
-        return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"parser workspace exhausted", request->entry_source, 0, {0}});
+    if (!compiler || !ta_inventory(compilation, program, compiler))
+        return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
     if (own_scanner) ta_scanner_stop_growing(compiler);
-    size_t available = compilation.arena.capacity - compilation.arena.used;
+    size_t available = compilation->arena.capacity - compilation->arena.used;
     size_t capacity = available / 4;
     if (capacity > result->image.capacity) capacity = result->image.capacity;
     if (capacity > INT32_MAX) capacity = INT32_MAX;
-    program->code = (ta_buffer){ta_allocate(&compilation.arena, capacity, 1), capacity, 0};
-    program->data = (ta_buffer){ta_allocate(&compilation.arena, capacity, 1), capacity, 0};
-    program->arity = compilation.supplied_arguments < TA_SOURCE_PARAMETERS ?
-        compilation.supplied_arguments : TA_SOURCE_PARAMETERS;
+    program->code = (ta_buffer){ta_allocate(&compilation->arena, capacity, 1), capacity, 0};
+    program->data = (ta_buffer){ta_allocate(&compilation->arena, capacity, 1), capacity, 0};
+    program->arity = compilation->supplied_arguments < TA_SOURCE_PARAMETERS ?
+        compilation->supplied_arguments : TA_SOURCE_PARAMETERS;
     if (!program->arity) program->arity = 1;
     if (program->arity < program->scan_arity) program->arity = program->scan_arity;
     if (program->calls_number && program->names_conversion) program->dynamic_visitors = true;
@@ -916,36 +939,36 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
     if (program->arity < compile->arity) program->arity = compile->arity;
     if (!program->data.data) return TA_TINYSCRIPT_LIMIT;
-    for (uint32_t i = 0; i < compilation.source_count; ++i) { /* A Script's this can be the global object. */
+    for (uint32_t i = 0; i < compilation->source_count; ++i) { /* A Script's this can be the global object. */
         const ta_source_facts *source = program->sources[i];
         program->families |= source->families;
         if (source->this_value && (program->script_entries || ta_script_source(program, i))) program->families = TA_FAMILY_ALL;
     }
     bool names_proxy = false;
-    for (uint32_t i = 0; i < compilation.source_count; ++i) names_proxy = names_proxy || program->sources[i]->names_proxy;
+    for (uint32_t i = 0; i < compilation->source_count; ++i) names_proxy = names_proxy || program->sources[i]->names_proxy;
     if (names_proxy && program->arity < 4) program->arity = 4; /* A trap's frame takes up to four arguments. */
     if ((program->dynamic_visitors || program->extended_visitors) && program->arity < 4) program->arity = 4;
-    if (!ta_collect_regexes(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    if (!ta_collect_namespaces(&compilation, program)) return compilation.status ? compilation.status : TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_regexes(compilation, program)) return compilation->status ? compilation->status : TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_namespaces(compilation, program)) return compilation->status ? compilation->status : TA_TINYSCRIPT_LIMIT;
     for (ta_module_binding *b = program->bindings; b; b = b->next) {
         if (program->evaluate_modules || b->literal.kind != TA_LITERAL_STRING) continue;
-        ta_place at = {&compilation, program->sources[b->source], b->source, 0};
+        ta_place at = {compilation, program->sources[b->source], b->source, 0};
         ta_body literals = {.program = program};
         uint32_t offset;
-        if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = b->literal}, &offset)) return compilation.status;
+        if (!ta_intern_string((ta_emitter){&at, &literals}, (ta_string_request){.literal = b->literal}, &offset)) return compilation->status;
         b->bits |= offset;
     }
-    const ta_tree_unit unit = {&compilation, compiler};
-    bool lowered = ta_inventory_closures(&compilation, program) && ta_size_definitions(program) &&
-        ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
-        ta_build_dispatch(&compilation, &unit, program);
+    const ta_tree_unit unit = {compilation, compiler};
+    bool lowered = ta_inventory_closures(compilation, program) && ta_size_definitions(program) &&
+        ta_compile_functions(compilation, program, &unit) && ta_compile_initializers(compilation, program, &unit) &&
+        ta_build_dispatch(compilation, &unit, program);
     if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||
-            !ta_build_iterable_driver(program) || !ta_build_coercion_driver(&compilation, program))))
-        return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+            !ta_build_iterable_driver(program) || !ta_build_coercion_driver(compilation, program))))
+        return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {
-        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
             "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_LIMIT;
     }
@@ -964,18 +987,18 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         call->operand[1] = (uint8_t)(target >> 7);
     }
     if (!ta_bc_link(program)) {
-        ta_fail(&compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
+        ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
             "a function's register code calls what the image does not define", request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
-    if (!ta_collect_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
-    if (!ta_collect_bc_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
+    if (!ta_collect_bc_positions(compilation, program)) return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
         .flag_count = program->flag_count, .start_function = program->start_function, .module_body = program->module_body,
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
-        .sources = compilation.sources, .source_count = compilation.source_count, .read = program->wanted,
+        .sources = compilation->sources, .source_count = compilation->source_count, .read = program->wanted,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
         .own_value_driver = program->own_value_driver ? program->own_value_driver + program->intrinsic_count : 0,
         .iterable_driver = program->iterable_driver ? program->iterable_driver + program->intrinsic_count : 0,
@@ -993,22 +1016,19 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     /* A matcher compiled to loads (a regular expression's table) reads fixed addresses of its own
      * memory, which a module sharing the runtime's memory does not own. */
     if (image.input_memory && image.target == TA_TINYSCRIPT_TARGET_WASM) {
-        ta_fail(&compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
+        ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
             "a regular expression matched by a table needs the image's own memory, which a --target wasm module does not have",
             request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_UNSUPPORTED;
     }
-    ta_emit_outcome emitted = ta_emit(&image, &result->image, &compilation.arena);
+    ta_emit_outcome emitted = ta_emit(&image, &result->image, &compilation->arena);
     if (emitted == TA_EMITTED) return TA_TINYSCRIPT_OK;
     result->image.length = 0;
     if (emitted == TA_EMIT_IMAGE_FULL)
-        ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){ta_image_full, request->entry_source, 0, {0}});
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){ta_image_full, request->entry_source, 0, {0}});
     return TA_TINYSCRIPT_LIMIT;
 }
 
-
-/* An early error in a module only an import() reaches rejects that import() when it runs, which is
- * not built: the program is refused, not reported invalid. */
 /* A compile, with the trees its scans and its lowering keep parsed (lower-tree.h) freed once it ends. */
 static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, ta_program **made)
 {
@@ -1029,11 +1049,6 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         bool image = program != NULL && program->output_full && program->code.capacity == compile->result->image.capacity;
         *diagnostic = (ta_tinyscript_diagnostic){image ? ta_image_full : "compilation workspace exhausted",
             compile->request->entry_source, 0, {0}};
-    }
-    if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
-        !ta_statically_reached(program, compile->request, diagnostic->source)) {
-        diagnostic->message = "an import()ed module with an early error rejects its import(), which is not supported";
-        status = TA_TINYSCRIPT_UNSUPPORTED;
     }
     return status;
 }
