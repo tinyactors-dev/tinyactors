@@ -36,9 +36,9 @@
   <section id="fits">
     <heading>Where this started: actors in tinyactors</heading>
     <problem><link href="https://www.tinyactors.dev/">tinyactors</link> runs statecharts as lightweight actors inside one host process. An application can hold hundreds of thousands of them at once, most sitting idle between messages while a few run user- or model-written JavaScript.</problem>
-    <passage>Wrapping QuickJS works fine for a handful of scripts. Once tinyactors needs isolated per-actor realms that hibernate to disk, replay deterministically and stop runaway loops without freezing the host, every requirement fights the engine's defaults.</passage>
+    <passage>Wrapping QuickJS works fine for a handful of scripts. Once tinyactors needs isolated per-actor realms that evict from RAM, replay deterministically and stop runaway loops without freezing the host, every requirement fights the engine's defaults.</passage>
     <passage>That led to a concrete bet: what if JavaScript wasn't interpreted inside a per-tenant VM at all? Compile it ahead of time into a small, zero-JIT register bytecode (or standalone WebAssembly) built around caller-owned memory, explicit fuel and binary host frames.</passage>
-    <passage>Sharing one prepared program across threads brings an empty isolated realm down to <fact ref="memory.session.idle"/>. Putting every clock read, random draw, timer and host call on one binary frame makes deterministic replay and disk offload fall out of the same design instead of being bolted on later.</passage>
+    <passage>Sharing one prepared program across threads brings an empty isolated realm down to <fact ref="memory.session.idle"/>. Putting every clock read, random draw, timer and host call on one binary frame makes deterministic replay and session offload fall out of the same design instead of being bolted on later.</passage>
   </section>
   <section id="others">
     <heading>Why not QuickJS, V8 isolates or scriptc?</heading>
@@ -62,7 +62,7 @@
           <link to="compare-isolates">V8 isolates</link>
         </cell>
         <cell>Fast peak execution on long-running JavaScript and full modern language support.</cell>
-        <cell>Megabytes of overhead per isolate, a JIT you can't ship on iOS and no way to offload a running heap to disk.</cell>
+        <cell>Megabytes of overhead per isolate, a JIT you can't ship on iOS and no way to offload a running heap out of RAM.</cell>
       </row>
       <row>
         <cell>
@@ -86,20 +86,19 @@
     <heading>No ambient I/O by construction</heading>
     <problem>Most JavaScript sandboxes start with a general-purpose engine and try to strip out dangerous globals after startup. Miss one hook and guest code talks to the clock or the OS behind your back.</problem>
     <passage>tinyscript starts from the other end: the engine has no files, sockets, clocks or entropy linked in at all. Guest code runs inside memory your host owns and pauses on a binary frame whenever it needs outside data.</passage>
-    <passage>Once nothing hides in OS state, snapshotting, hibernation, moving a session to another machine and deterministic replay all become the same offload-and-reload call:</passage>
-    <code language="javascript">const snap = session.offload();
-await writeFile("session.bin", snap);
+    <passage>Once nothing hides in OS state, evicting a session from RAM and replaying a run with fixed inputs use the same host loop. Offload bytes are ephemeral and bound to the current program and runtime build (they free RAM rather than serving as durable storage):</passage>
+    <code language="javascript">const blob = session.offload();
 session.close();
 
-// Later, on another machine or in a replay test:
-const next = engine.reload(program, snap);
+// Reload on the same program and runtime build, with a fixed clock:
+const next = engine.reload(program, blob);
 const reply = await next.drive({ clock: () =&gt; 1733856000000 });</code>
   </section>
   <section id="density" answers="embedder.density embedder.bounds agent-builder.no-freeze">
     <heading>Idle sessions shouldn't cost CPU</heading>
     <problem>If you host scripts from customers or agents on a shared thread, one runaway loop or slow regex shouldn't stall everyone else.</problem>
     <passage>Every call into a session takes an explicit fuel count. When fuel runs out, the engine hands control back with the guest stack intact, so you can continue on the next slice or cancel the session.</passage>
-    <passage>One compiled program serves every session across threads. Between calls, a paused realm holds no live stack frames, and offloading it to disk drops its RAM footprint to 0 B.</passage>
+    <passage>One compiled program serves every session across threads. Between calls, a paused realm holds no live stack frames, and offloading it drops its RAM footprint to 0 B.</passage>
   </section>
   <section id="early-days" answers="embedder.maturity embedder.subset">
     <heading>Where v0.1.0 stands right now</heading>
