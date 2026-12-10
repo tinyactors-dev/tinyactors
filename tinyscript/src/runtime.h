@@ -483,6 +483,9 @@ struct ta_tinyscript_engine {
     /* A rejection left unhandled, or a reported one handled, since the last turn's end: the promise
      * driver's end reports them (promise.c) before the call ends. */
     bool rejections_queued;
+    /* The rejection tracker's array (promise.c) once the session looked it up or made it; 0 before,
+     * and after a reload, which finds it again in the registry. */
+    uint32_t rejection_tracker;
     /* A compile of a string the host is asked to allow (compiler.allow, linked.c): TA_VET_ASKED
      * while its request is parked, then TA_VET_ONCE or TA_VET_CACHE until the paused compile
      * resumes. compile_vet_failed: a ShadowRealm evaluate's failed array, marked if it is denied. */
