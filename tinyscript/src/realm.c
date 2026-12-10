@@ -888,6 +888,17 @@ static void ta_release_host_buffers(ta_tinyscript_executor *engine)
     engine->host_packet = engine->host_scratch = (ta_buffer){0};
 }
 
+ta_tinyscript_version_number ta_tinyscript_version(void)
+{
+    return (ta_tinyscript_version_number){TA_TINYSCRIPT_VERSION_MAJOR, TA_TINYSCRIPT_VERSION_MINOR, TA_TINYSCRIPT_VERSION_PATCH};
+}
+
+uint32_t ta_tinyscript_host_protocol_version(void)
+{
+    enum { host_protocol_version = 2 }; /* spec/host-protocol-v2.xml's version. */
+    return host_protocol_version;
+}
+
 ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_request *request,
                                                ta_tinyscript_engine **engine)
 {

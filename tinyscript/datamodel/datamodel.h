@@ -9,6 +9,10 @@
 #include <tinyactors/allocator.h>
 #include <tinyactors/datamodel.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct ta_tinyscript_datamodel ta_tinyscript_datamodel;
 struct ta_tinyscript_session;
 
@@ -47,5 +51,9 @@ struct ta_tinyscript_session *ta_tinyscript_datamodel_session(const ta_tinyscrip
 ta_status ta_tinyscript_datamodel_snapshot(ta_tinyscript_datamodel *datamodel, ta_buffer *out);
 /* That state back, into a new datamodel whose charts ta_host_restore attached. */
 ta_status ta_tinyscript_datamodel_restore(ta_tinyscript_datamodel *datamodel, ta_bytes state);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

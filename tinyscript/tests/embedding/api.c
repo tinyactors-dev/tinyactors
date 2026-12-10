@@ -109,4 +109,14 @@ static int scenarios(regions memory)
     return passed;
 }
 
+/* The library linked is the one this header declares, and it speaks host protocol v2. */
+static int versions(regions memory)
+{
+    (void)memory;
+    ta_tinyscript_version_number linked = ta_tinyscript_version();
+    return check(linked.major == TA_TINYSCRIPT_VERSION_MAJOR && linked.minor == TA_TINYSCRIPT_VERSION_MINOR &&
+                     linked.patch == TA_TINYSCRIPT_VERSION_PATCH && ta_tinyscript_host_protocol_version() == 2,
+                 "the linked library's version matches its header's, and its host protocol is version 2");
+}
+
 #include "embedding/api.inc"

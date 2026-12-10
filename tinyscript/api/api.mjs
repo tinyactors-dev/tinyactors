@@ -48,6 +48,11 @@ export const api = {
       "TA_TINYSCRIPT_RETURN": 1,
       "TA_TINYSCRIPT_THROW": 2
     },
+    "ta_tinyscript_header_version": {
+      "TA_TINYSCRIPT_VERSION_MAJOR": 0,
+      "TA_TINYSCRIPT_VERSION_MINOR": 1,
+      "TA_TINYSCRIPT_VERSION_PATCH": 0
+    },
     "ta_tinyscript_status": {
       "TA_TINYSCRIPT_OK": 0,
       "TA_TINYSCRIPT_INVALID": 1,
@@ -817,6 +822,12 @@ export const api = {
       ]
     },
     {
+      "name": "ta_tinyscript_host_protocol_version",
+      "tier": "core",
+      "returns": "uint32_t",
+      "params": []
+    },
+    {
       "name": "ta_tinyscript_merge",
       "tier": "c-low-level",
       "returns": "ta_tinyscript_status",
@@ -1230,6 +1241,12 @@ export const api = {
           "lifetime": "for-call"
         }
       ]
+    },
+    {
+      "name": "ta_tinyscript_version",
+      "tier": "core",
+      "returns": "ta_tinyscript_version_number",
+      "params": []
     },
     {
       "name": "ta_tinyscript_write_cbor_slot",

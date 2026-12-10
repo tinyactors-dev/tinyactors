@@ -4,6 +4,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The library's version, as this header gives it; ta_tinyscript_version answers the one linked. */
+typedef enum {
+    TA_TINYSCRIPT_VERSION_MAJOR = 0, TA_TINYSCRIPT_VERSION_MINOR = 1, TA_TINYSCRIPT_VERSION_PATCH = 0
+} ta_tinyscript_header_version;
+typedef struct { uint32_t major, minor, patch; } ta_tinyscript_version_number;
+ta_tinyscript_version_number ta_tinyscript_version(void);
+/* The host protocol the engine speaks, the version of spec/host-protocol-v2.xml: 2. */
+uint32_t ta_tinyscript_host_protocol_version(void);
+
 typedef struct { const uint8_t *data; size_t length; } ta_tinyscript_bytes;
 typedef struct { uint8_t *data; size_t capacity; size_t length; } ta_tinyscript_buffer;
 
@@ -732,5 +745,9 @@ ta_tinyscript_status ta_tinyscript_cbor_read_frame(ta_tinyscript_bytes message, 
 /* A frame's head: its array, kind, id and method (arguments and value are not read). The writer then
  * takes the frame's last item: a request's arguments array, a reply's value, a thrown reply's error. */
 void ta_tinyscript_cbor_write_frame(ta_tinyscript_cbor_writer *writer, const ta_tinyscript_cbor_frame *frame);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
