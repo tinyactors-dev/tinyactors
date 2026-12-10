@@ -1352,6 +1352,125 @@ static void test_engine_lazy(void) {
     ta_datamodel_ecmascript_free(ecmascript);
 }
 
+static void test_stats(void) {
+    static const char chart_xml[] =
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='ecmascript' initial='idle'>"
+        "<datamodel><data id='x' expr='0'/></datamodel>"
+        "<state id='idle'>"
+        "<transition event='set'><assign location='x' expr='_event.data'/></transition>"
+        "<transition event='done' target='end'/>"
+        "</state><final id='end'/></scxml>";
+    ta_datamodel_ecmascript *ecmascript = ta_datamodel_ecmascript_new(NULL);
+    ta_datamodel_ecmascript_stats stats;
+    stats.size = sizeof stats;
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.instances, 0);
+    CHECK_EQUAL(stats.payloads, 0);
+    CHECK_EQUAL(stats.iterations, 0);
+    CHECK_EQUAL(stats.charts, 0);
+    CHECK_EQUAL(stats.heap_bytes, 0);
+    CHECK_EQUAL(stats.table_bytes, 0);
+
+    /* Payloads: live count rises and falls to 0 while capacity holds high water. */
+    ta_payload p1 = ta_datamodel_ecmascript_payload_eval(ecmascript, 0, ta_string("({a: 1})"));
+    ta_payload p2 = ta_datamodel_ecmascript_payload_eval(ecmascript, 0, ta_string("42"));
+    CHECK(p1 != 0 && p2 != 0);
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.payloads, 2);
+    CHECK(stats.payloads_capacity >= 2);
+    CHECK(stats.heap_bytes == ta_datamodel_ecmascript_heap_bytes(ecmascript));
+    CHECK(stats.heap_blocks == ta_datamodel_ecmascript_heap_blocks(ecmascript));
+    CHECK(stats.table_bytes > 0);
+    ta_datamodel_ecmascript_vtable()->release(ecmascript, p1);
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.payloads, 1);
+    ta_datamodel_ecmascript_vtable()->release(ecmascript, p2);
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.payloads, 0);
+
+    /* Instances: live count tracks spawns, finishes, and snapshot/restore. */
+    size_t image_length = 0;
+    void *image_bytes = compile_chart("stats.scxml", chart_xml, NULL, &image_length, 0);
+    CHECK(image_bytes != NULL);
+    ta_image image;
+    CHECK_EQUAL(ta_image_open((ta_bytes){image_bytes, image_length}, &image), TA_OK);
+    ta_system_config config;
+    memset(&config, 0, sizeof config);
+    config.size = sizeof config;
+    config.max_actors = 16;
+    config.max_events = 32;
+    size_t region_size = 0;
+    CHECK_EQUAL(ta_system_layout(&image, &config, &region_size), TA_OK);
+    void *region = calloc(1, region_size);
+    ta_datamodel_binding binding = ta_datamodel_ecmascript_binding(ecmascript);
+    ta_system *system = NULL;
+    CHECK_EQUAL(ta_system_init(&(ta_system_setup){{region, region_size}, &image, &config, &binding,
+                                                  1, 0, NULL},
+                               &system),
+                TA_OK);
+    uint32_t actors[4] = {0};
+    for (uint32_t i = 0; i < 4; i++)
+        CHECK_EQUAL(ta_system_spawn(system, &(ta_spawn){0, 0, {0, 0}, 0, {0, 0}}, &actors[i]),
+                    TA_OK);
+    ta_system_run(system, 10000);
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.instances, 4);
+    CHECK_EQUAL(stats.charts, 1);
+    CHECK_EQUAL(stats.idle_charts, 0);
+
+    /* Snapshot + restore preserves exact live instance and payload counts. */
+    ta_payload held = ta_datamodel_ecmascript_payload_eval(ecmascript, 0, ta_string("[1, 2, 3]"));
+    CHECK(held != 0);
+    ta_buffer snap = {NULL, 0, 0};
+    CHECK_EQUAL(ta_datamodel_ecmascript_snapshot(ecmascript, &snap), TA_ERROR_NO_MEMORY);
+    void *snap_bytes = malloc(snap.length);
+    snap = (ta_buffer){snap_bytes, snap.length, 0};
+    CHECK_EQUAL(ta_datamodel_ecmascript_snapshot(ecmascript, &snap), TA_OK);
+
+    ta_datamodel_ecmascript *restored = ta_datamodel_ecmascript_new(NULL);
+    ta_datamodel_binding restored_binding = ta_datamodel_ecmascript_binding(restored);
+    void *region2 = calloc(1, region_size);
+    ta_system *system2 = NULL;
+    CHECK_EQUAL(ta_system_init(&(ta_system_setup){{region2, region_size}, &image, &config,
+                                                  &restored_binding, 1, 0, NULL},
+                               &system2),
+                TA_OK);
+    CHECK_EQUAL(ta_datamodel_ecmascript_restore(restored, (ta_bytes){snap_bytes, snap.length}),
+                TA_OK);
+    ta_datamodel_ecmascript_stats rstats;
+    rstats.size = sizeof rstats;
+    ta_datamodel_ecmascript_stats_get(restored, &rstats);
+    CHECK_EQUAL(rstats.instances, 4);
+    CHECK_EQUAL(rstats.payloads, 1);
+    ta_datamodel_ecmascript_vtable()->release(restored, held);
+    ta_datamodel_ecmascript_stats_get(restored, &rstats);
+    CHECK_EQUAL(rstats.payloads, 0);
+    ta_system_deinit(system2);
+    free(region2);
+    ta_datamodel_ecmascript_free(restored);
+    free(snap_bytes);
+
+    /* Ending all actors brings live instances back to 0 and chart becomes idle. */
+    ta_datamodel_ecmascript_vtable()->release(ecmascript, held);
+    ta_system_deinit(system);
+    free(region);
+    ta_datamodel_ecmascript_stats_get(ecmascript, &stats);
+    CHECK_EQUAL(stats.instances, 0);
+    CHECK_EQUAL(stats.payloads, 0);
+    CHECK_EQUAL(stats.idle_charts, 1);
+
+    /* Size-prefix truncation writes only requested prefix. */
+    ta_datamodel_ecmascript_stats small;
+    memset(&small, 0xAA, sizeof small);
+    small.size = 16;
+    ta_datamodel_ecmascript_stats_get(ecmascript, &small);
+    CHECK_EQUAL(small.size, 16);
+    CHECK_EQUAL(small.instances, 0);
+
+    ta_datamodel_ecmascript_free(ecmascript);
+    free(image_bytes);
+}
+
 int main(void) {
 
     RUN(test_expressions_and_script);
@@ -1380,5 +1499,6 @@ int main(void) {
     RUN(test_seeded_random);
     RUN(test_host_clock);
     RUN(test_seeded_random_snapshot);
+    RUN(test_stats);
     TEST_MAIN_END();
 }

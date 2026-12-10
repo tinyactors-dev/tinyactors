@@ -107,15 +107,15 @@ struct ta_datamodel_ecmascript {
     JSContext *auxiliary; /* context for host-side payload operations */
     uint32_t max_ops, operations;
     ecmascript_instance **instances;
-    uint32_t instance_count, instance_capacity, free_slot; /* slots are reused (spawn churn) */
+    uint32_t instance_count, instance_capacity, instance_live, free_slot; /* slots reused (churn) */
     JSContext *shared;            /* the shared realm, created on first use */
     ecmascript_instance *current; /* session being evaluated (In(), shared) */
     uint32_t realm;               /* TA_DATAMODEL_ECMASCRIPT_REALM_* */
     JSValue *payloads;
     uint32_t *payload_refs, *payload_next;
-    uint32_t payload_count, payload_capacity, payload_free;
+    uint32_t payload_count, payload_capacity, payload_live, payload_free;
     ecmascript_iterator *iterations;
-    uint32_t iteration_count, iteration_capacity, iteration_free;
+    uint32_t iteration_count, iteration_capacity, iteration_live, iteration_free;
     ecmascript_chart **charts;
     uint32_t chart_count, chart_capacity;
     uint32_t idle_count; /* charts nobody uses, kept for their compiled expressions */
@@ -655,6 +655,7 @@ static ta_payload payload_new(ta_datamodel_ecmascript *ecmascript, JSValue v) {
     }
     ecmascript->payloads[i] = v;
     ecmascript->payload_refs[i] = 1;
+    ecmascript->payload_live++;
     return (ta_payload)i + 1;
 }
 
@@ -680,6 +681,7 @@ static void ecmascript_release(void *datamodel, ta_payload payload) {
     ecmascript->payloads[i] = JS_UNDEFINED;
     ecmascript->payload_next[i] = ecmascript->payload_free;
     ecmascript->payload_free = i;
+    ecmascript->payload_live--;
 }
 
 /* ---- In() -------------------------------------------------------------------------- */
@@ -1638,6 +1640,7 @@ static ta_status ecmascript_create(void *datamodel, const ta_datamodel_start *st
     instance->init = JS_DupValue(context, payload_get(ecmascript, init));
     ecmascript_release(ecmascript, init); /* the init payload reference is passed to us */
     instance->live = 1;
+    ecmascript->instance_live++;
     *out = (uint64_t)slot + 1;
     return TA_OK;
 nomem:
@@ -1662,6 +1665,7 @@ static void instance_free(ta_datamodel_ecmascript *ecmascript, ecmascript_instan
     instance->code = NULL;
     instance->context = NULL;
     instance->live = 0;
+    ecmascript->instance_live--;
     if (ecmascript->current == instance) ecmascript->current = NULL;
     instance->chart_context->instance_count--;
     chart_unused(ecmascript, instance->chart_context);
@@ -1872,6 +1876,7 @@ static ta_status ecmascript_foreach_begin_(void *datamodel, uint64_t handle,
     for (uint32_t i = 0; i < iterator->count; i++) /* shallow copy */
         iterator->items[i] = JS_GetPropertyUint32(instance->context, a, i);
     JS_FreeValue(instance->context, a);
+    ecmascript->iteration_live++;
     *iter = (uint64_t)slot + 1;
     *n = iterator->count;
     return TA_OK;
@@ -1907,12 +1912,15 @@ static void ecmascript_foreach_end(const ta_datamodel_call *call, const ta_datam
     ta_datamodel_ecmascript *ecmascript = (ta_datamodel_ecmascript *)datamodel;
     if (!iter || iter > ecmascript->iteration_count) return;
     ecmascript_iterator *iterator = &ecmascript->iterations[iter - 1];
+    if (!iterator->context) return;
     for (uint32_t i = 0; i < iterator->count; i++)
         JS_FreeValue(iterator->context, iterator->items[i]);
     free(iterator->items);
     iterator->items = NULL;
+    iterator->context = NULL;
     iterator->count = ecmascript->iteration_free;
     ecmascript->iteration_free = (uint32_t)(iter - 1);
+    ecmascript->iteration_live--;
 }
 
 static ta_status ecmascript_capture_(void *datamodel, uint64_t handle,
@@ -3330,6 +3338,39 @@ const char *ta_datamodel_ecmascript_last_error(const ta_datamodel_ecmascript *ec
     return ecmascript ? ecmascript->error : "";
 }
 
+void ta_datamodel_ecmascript_stats_get(const ta_datamodel_ecmascript *ecmascript,
+                                       ta_datamodel_ecmascript_stats *out) {
+    ta_datamodel_ecmascript_stats z;
+    memset(&z, 0, sizeof z);
+    z.size = sizeof z;
+    if (ecmascript) {
+        z.instances = ecmascript->instance_live;
+        z.instances_capacity = ecmascript->instance_capacity;
+        z.payloads = ecmascript->payload_live;
+        z.payloads_capacity = ecmascript->payload_capacity;
+        z.iterations = ecmascript->iteration_live;
+        z.iterations_capacity = ecmascript->iteration_capacity;
+        z.charts = ecmascript->chart_count;
+        z.idle_charts = ecmascript->idle_count;
+        z.modules = ecmascript->module_count;
+        z.heap_bytes = (uint64_t)ecmascript->heap;
+        z.heap_blocks = (uint64_t)ecmascript->blocks;
+        z.output_bytes = (uint64_t)ecmascript->output_capacity;
+        z.table_bytes =
+            (uint64_t)ecmascript->instance_capacity * sizeof(ecmascript_instance *) +
+            (uint64_t)ecmascript->instance_count * sizeof(ecmascript_instance) +
+            (uint64_t)ecmascript->payload_capacity * (sizeof(JSValue) + 2u * sizeof(uint32_t)) +
+            (uint64_t)ecmascript->iteration_capacity * sizeof(ecmascript_iterator) +
+            (uint64_t)ecmascript->chart_capacity * sizeof(ecmascript_chart *) +
+            (uint64_t)ecmascript->chart_count * sizeof(ecmascript_chart) +
+            (uint64_t)ecmascript->module_capacity * sizeof(ecmascript_module) +
+            (uint64_t)ecmascript->output_capacity;
+    }
+    uint32_t n = out->size && out->size < sizeof z ? out->size : (uint32_t)sizeof z;
+    memcpy(out, &z, n);
+    out->size = n;
+}
+
 /* ---- snapshot / restore of the whole datamodel ------------------------------------------ */
 
 /* { v: 3, i: [[handle, hash, chart, state, segment]], p: [[handle, refs, value]],
@@ -3533,10 +3574,13 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
         JS_FreeValue(context, e);
     }
     ecmascript->free_slot = NONE; /* rebuild the free list from the tombstones */
+    ecmascript->instance_live = 0;
     for (uint32_t i = ecmascript->instance_count; i-- > 0;)
         if (!ecmascript->instances[i]->live) {
             ecmascript->instances[i]->next_free = ecmascript->free_slot;
             ecmascript->free_slot = i;
+        } else {
+            ecmascript->instance_live++;
         }
     /* payloads, at their handles */
     JS_GetLength(context, pays, &n);
@@ -3573,10 +3617,13 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
         JS_FreeValue(context, e);
     }
     ecmascript->payload_free = NONE;
+    ecmascript->payload_live = 0;
     for (uint32_t i = ecmascript->payload_count; i-- > 0;)
         if (!ecmascript->payload_refs[i]) {
             ecmascript->payload_next[i] = ecmascript->payload_free;
             ecmascript->payload_free = i;
+        } else {
+            ecmascript->payload_live++;
         }
     /* <foreach> items in progress */
     JS_GetLength(context, iters, &n);
@@ -3610,10 +3657,13 @@ ta_status ta_datamodel_ecmascript_restore(ta_datamodel_ecmascript *ecmascript, t
         JS_FreeValue(context, e);
     }
     ecmascript->iteration_free = NONE;
+    ecmascript->iteration_live = 0;
     for (uint32_t i = ecmascript->iteration_count; i-- > 0;)
         if (!ecmascript->iterations[i].items) {
             ecmascript->iterations[i].count = ecmascript->iteration_free;
             ecmascript->iteration_free = i;
+        } else {
+            ecmascript->iteration_live++;
         }
     /* the seeded generator's state: a datamodel seeded too goes on from it */
     JSValue random = JS_GetPropertyStr(context, o, "r");

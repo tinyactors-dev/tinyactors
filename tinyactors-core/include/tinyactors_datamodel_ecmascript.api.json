@@ -132,6 +132,136 @@
         "TA_DATAMODEL_ECMASCRIPT_REALM_SHARED",
         "TA_DATAMODEL_ECMASCRIPT_REALM_ISOLATED"
       ]
+    },
+    "ta_datamodel_ecmascript_stats": {
+      "kind": "struct",
+      "fields": [
+        {
+          "name": "size",
+          "type": "uint32_t"
+        },
+        {
+          "name": "instances",
+          "type": "uint32_t"
+        },
+        {
+          "name": "instances_capacity",
+          "type": "uint32_t"
+        },
+        {
+          "name": "payloads",
+          "type": "uint32_t"
+        },
+        {
+          "name": "payloads_capacity",
+          "type": "uint32_t"
+        },
+        {
+          "name": "iterations",
+          "type": "uint32_t"
+        },
+        {
+          "name": "iterations_capacity",
+          "type": "uint32_t"
+        },
+        {
+          "name": "charts",
+          "type": "uint32_t"
+        },
+        {
+          "name": "idle_charts",
+          "type": "uint32_t"
+        },
+        {
+          "name": "modules",
+          "type": "uint32_t"
+        },
+        {
+          "name": "pad",
+          "type": "uint32_t"
+        },
+        {
+          "name": "heap_bytes",
+          "type": "uint64_t"
+        },
+        {
+          "name": "heap_blocks",
+          "type": "uint64_t"
+        },
+        {
+          "name": "table_bytes",
+          "type": "uint64_t"
+        },
+        {
+          "name": "output_bytes",
+          "type": "uint64_t"
+        }
+      ],
+      "layout": {
+        "x86_64": {
+          "size": 80,
+          "align": 8,
+          "offsets": {
+            "size": 0,
+            "instances": 4,
+            "instances_capacity": 8,
+            "payloads": 12,
+            "payloads_capacity": 16,
+            "iterations": 20,
+            "iterations_capacity": 24,
+            "charts": 28,
+            "idle_charts": 32,
+            "modules": 36,
+            "pad": 40,
+            "heap_bytes": 48,
+            "heap_blocks": 56,
+            "table_bytes": 64,
+            "output_bytes": 72
+          }
+        },
+        "aarch64": {
+          "size": 80,
+          "align": 8,
+          "offsets": {
+            "size": 0,
+            "instances": 4,
+            "instances_capacity": 8,
+            "payloads": 12,
+            "payloads_capacity": 16,
+            "iterations": 20,
+            "iterations_capacity": 24,
+            "charts": 28,
+            "idle_charts": 32,
+            "modules": 36,
+            "pad": 40,
+            "heap_bytes": 48,
+            "heap_blocks": 56,
+            "table_bytes": 64,
+            "output_bytes": 72
+          }
+        },
+        "wasm32": {
+          "size": 80,
+          "align": 8,
+          "offsets": {
+            "size": 0,
+            "instances": 4,
+            "instances_capacity": 8,
+            "payloads": 12,
+            "payloads_capacity": 16,
+            "iterations": 20,
+            "iterations_capacity": 24,
+            "charts": 28,
+            "idle_charts": 32,
+            "modules": 36,
+            "pad": 40,
+            "heap_bytes": 48,
+            "heap_blocks": 56,
+            "table_bytes": 64,
+            "output_bytes": 72
+          }
+        }
+      }
     }
   },
   "functions": [
@@ -334,6 +464,23 @@
         {
           "name": "out",
           "type": "ta_buffer *"
+        }
+      ],
+      "public": true,
+      "static_inline": false,
+      "implemented": true
+    },
+    {
+      "name": "ta_datamodel_ecmascript_stats_get",
+      "returns": "void",
+      "params": [
+        {
+          "name": "ecmascript",
+          "type": "const ta_datamodel_ecmascript *"
+        },
+        {
+          "name": "out",
+          "type": "ta_datamodel_ecmascript_stats *"
         }
       ],
       "public": true,

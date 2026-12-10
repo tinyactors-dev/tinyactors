@@ -203,6 +203,20 @@ TA_API size_t ta_datamodel_ecmascript_heap_bytes(const ta_datamodel_ecmascript *
  * on wasm32), which the heap's bytes leave out: the engine holds
  * heap_bytes + blocks * 2 * sizeof(size_t) of the C library's allocator. */
 TA_API size_t ta_datamodel_ecmascript_heap_blocks(const ta_datamodel_ecmascript *ecmascript);
+/* Live table occupancy and memory counters of the datamodel, O(1).
+ * Size-prefixed: set `size` before calling. */
+typedef struct ta_datamodel_ecmascript_stats {
+    uint32_t size;
+    uint32_t instances, instances_capacity;
+    uint32_t payloads, payloads_capacity;
+    uint32_t iterations, iterations_capacity;
+    uint32_t charts, idle_charts, modules, pad;
+    uint64_t heap_bytes, heap_blocks;
+    uint64_t table_bytes;  /* C tables: instances, payloads, iterations, charts, modules, output */
+    uint64_t output_bytes; /* high-water serialization scratch buffer */
+} ta_datamodel_ecmascript_stats;
+TA_API void ta_datamodel_ecmascript_stats_get(const ta_datamodel_ecmascript *ecmascript,
+                                              ta_datamodel_ecmascript_stats *out);
 /* Change the engine's memory limit (bytes; 0 = the default, SIZE_MAX: none),
  * as memory_limit in the config: allocations beyond it fail the evaluation
  * (error.execution). */
