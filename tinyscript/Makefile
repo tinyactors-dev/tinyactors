@@ -239,7 +239,7 @@ aot-server-test: $(BUILD)/aot-server $(BUILD)/order-total.tsb
 PLATFORMS ?= $(subst darwin,macos,$(shell uname -s | tr A-Z a-z)) hosted
 RUNTIMES ?= none
 CLI := apps/cli
-TOOL_SRC := $(CLI)/main.c $(CLI)/agents.c $(foreach platform,$(PLATFORMS),$(wildcard $(CLI)/*_$(platform).c))
+TOOL_SRC := $(CLI)/main.c $(CLI)/agents.c $(CLI)/shell.c $(foreach platform,$(PLATFORMS),$(wildcard $(CLI)/*_$(platform).c))
 TOOL_RUNTIMES_none :=
 TOOL_RUNTIMES_embedded := $(BUILD)/tinyscript-runtime.wasm $(BUILD)/tinyscript-runtime-core.wasm
 
@@ -250,8 +250,17 @@ $(BUILD)/runtimes.o: $(CLI)/runtimes-$(RUNTIMES).c $(CLI)/runtimes.h $(TOOL_RUNT
 $(BUILD)/runtimes.choice: FORCE | $(BUILD)
 	@echo $(RUNTIMES) | cmp -s - $@ || echo $(RUNTIMES) > $@
 
-$(BUILD)/tinyscript: $(TOOL_SRC) $(CLI)/agents.h $(CLI)/platform.h $(BUILD)/runtimes.o $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
+$(BUILD)/tinyscript: $(TOOL_SRC) $(CLI)/agents.h $(CLI)/platform.h $(CLI)/shell.h $(BUILD)/runtimes.o $(BUILD)/libtinyscript.a $(BUILD)/cli.inc $(BUILD)/cli-app.inc | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -pthread $(filter-out %.inc %.h,$^) -o $@
+
+# The tool's TypeScript layer (apps/AGENTS.md): compile-app compiles apps/cli/cli.ts with the library
+# into a bytecode image, written as the byte array apps/cli/shell.c opens.
+$(BUILD)/compile-app: tools/compile-app.c $(BUILD)/libtinyscript.a | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
+$(BUILD)/cli-app.inc: $(BUILD)/compile-app $(CLI)/cli.ts
+	./$(BUILD)/compile-app $(CLI)/cli.ts cli_app_image $@.tmp
+	mv $@.tmp $@
 
 # The tool's command line (spec/cli.xml): its option and command tables and help texts, and the
 # inventory of callers still using the commands and flags it hides (spec/cli-callers.xml).

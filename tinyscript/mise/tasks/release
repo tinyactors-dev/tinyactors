@@ -85,7 +85,7 @@ SOURCES = lambda do |tree|
   [*Dir[tree.join('src/*.c').to_s].sort.map { |file| [file, own + freestanding] },
    *Dir[tree.join('tinyparse/src/*.c').to_s].sort.map { |file| [file, parse + freestanding] },
    *%w[javascript-parser.c typescript-parser.c].map { |name| [tree.join('generated', name).to_s, parse + freestanding] },
-   *%w[main.c agents.c platform_linux.c platform_macos.c].map { |name| [tree.join('apps/cli', name).to_s, own] },
+   *%w[main.c agents.c shell.c platform_linux.c platform_macos.c].map { |name| [tree.join('apps/cli', name).to_s, own] },
    [tree.join('apps/cli/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
@@ -123,9 +123,9 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('tools/wasm-runtime'))
   FileUtils.cp(ROOT.join('tools/wasm-runtime/no-compiler.c'), dir.join('tools/wasm-runtime'))
   FileUtils.mkdir_p(dir.join('apps/cli'))
-  Dir[ROOT.join('apps/cli/*.{c,h}').to_s].each { |file| FileUtils.cp(file, dir.join('apps/cli')) }
+  Dir[ROOT.join('apps/cli/*.{c,h,ts}').to_s].each { |file| FileUtils.cp(file, dir.join('apps/cli')) }
   [*%w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
-       builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
+       builtins-bc.h builtins-bc.inc cli.inc cli-app.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
     .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
   FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))
@@ -148,8 +148,11 @@ stage_sources = lambda do |dir|
     done
     cc -std=c23 -O2 -Iinclude --embed-dir=generated -c apps/cli/runtimes-embedded.c -o runtimes.o
     cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \\
-       apps/cli/main.c apps/cli/agents.c apps/cli/platform_linux.c runtimes.o *.o -o tinyscript
+       apps/cli/main.c apps/cli/agents.c apps/cli/shell.c apps/cli/platform_linux.c runtimes.o *.o -o tinyscript
     ```
+
+    `generated/cli-app.inc` is the tool's TypeScript layer, `apps/cli/cli.ts`,
+    compiled to a bytecode image, which `apps/cli/shell.c` runs.
 
     On macOS, `apps/cli/platform_macos.c` takes the place of
     `apps/cli/platform_linux.c`.

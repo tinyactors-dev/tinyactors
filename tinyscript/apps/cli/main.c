@@ -6,6 +6,7 @@
 #include "json.h"
 #include "agents.h"
 #include "runtimes.h"
+#include "shell.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -2001,12 +2002,48 @@ static const cli_command_spec *find_command(const char *name)
     return NULL;
 }
 
-static suggestion closest_command(const char *word)
+/* spec/cli.xml's tables as the TypeScript layer's cli.table request takes them (apps/cli/cli.ts,
+ * Table): {help, version, commands: [{name, hidden, help}], completions: [{shell, lines}]}. */
+static void write_cli_table(ta_tinyscript_cbor_writer *writer)
 {
-    suggestion found = {NULL, SIZE_MAX};
-    for (size_t index = 0; index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
-        if (!cli_commands[index].hidden) consider(&found, word, cli_commands[index].name);
-    return found;
+    const uint32_t commands = sizeof cli_commands / sizeof cli_commands[0];
+    const uint32_t completions = sizeof cli_completions / sizeof cli_completions[0];
+    ta_tinyscript_cbor_write_map(writer, 4);
+    ta_tinyscript_cbor_write_text(writer, text("help"));
+    ta_tinyscript_cbor_write_text(writer, text(cli_help));
+    ta_tinyscript_cbor_write_text(writer, text("version"));
+    ta_tinyscript_cbor_write_text(writer, text(cli_version));
+    ta_tinyscript_cbor_write_text(writer, text("commands"));
+    ta_tinyscript_cbor_write_array(writer, commands);
+    for (uint32_t index = 0; index < commands; ++index) {
+        ta_tinyscript_cbor_write_map(writer, 3);
+        ta_tinyscript_cbor_write_text(writer, text("name"));
+        ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].name));
+        ta_tinyscript_cbor_write_text(writer, text("hidden"));
+        ta_tinyscript_cbor_write_simple(writer, cli_commands[index].hidden ? TA_TINYSCRIPT_CBOR_TRUE : TA_TINYSCRIPT_CBOR_FALSE);
+        ta_tinyscript_cbor_write_text(writer, text("help"));
+        ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].help));
+    }
+    ta_tinyscript_cbor_write_text(writer, text("completions"));
+    ta_tinyscript_cbor_write_array(writer, completions);
+    for (uint32_t index = 0; index < completions; ++index) {
+        uint32_t lines = 0;
+        while (cli_completions[index].lines[lines] != NULL) ++lines;
+        ta_tinyscript_cbor_write_map(writer, 2);
+        ta_tinyscript_cbor_write_text(writer, text("shell"));
+        ta_tinyscript_cbor_write_text(writer, text(cli_completions[index].shell));
+        ta_tinyscript_cbor_write_text(writer, text("lines"));
+        ta_tinyscript_cbor_write_array(writer, lines);
+        for (uint32_t line = 0; line < lines; ++line) ta_tinyscript_cbor_write_text(writer, text(cli_completions[index].lines[line]));
+    }
+}
+
+/* An action of the TypeScript layer (apps/cli/cli.ts), with its operand when it takes one: its exit
+ * status. */
+static int typescript_action(const char *action, const char *operand)
+{
+    const char *const arguments[] = {action, operand};
+    return shell_run(&(shell_run_request){arguments, operand != NULL ? 2 : 1, write_cli_table});
 }
 
 /* --max-memory's bytes: a number, and a unit in any case: B, K, KB or KiB, M, MB or MiB, G, GB or
@@ -2438,40 +2475,13 @@ static int inspect_action(command *options)
     return code;
 }
 
-static int help_action(const command *options)
-{
-    if (options->operand_count == 0) return fputs(cli_help, stdout) < 0;
-    const cli_command_spec *spec = find_command(options->operands[0]);
-    if (spec != NULL) return fputs(spec->help, stdout) < 0;
-    suggestion found = closest_command(options->operands[0]);
-    fprintf(stderr, "tinyscript: no command %s%s%s%s\n", options->operands[0], found.best ? " (did you mean " : "",
-            found.best ? found.best : "", found.best ? "?)" : "");
-    return 1;
-}
-
-/* The tab completion script for the shell the operand names. */
-static int completions_action(const command *options)
-{
-    for (size_t index = 0; index < sizeof cli_completions / sizeof cli_completions[0]; ++index) {
-        if (strcmp(cli_completions[index].shell, options->operands[0]) != 0) continue;
-        for (const char *const *line = cli_completions[index].lines; *line != NULL; ++line)
-            if (fputs(*line, stdout) < 0) return 1;
-        return 0;
-    }
-    fprintf(stderr, "tinyscript: completions takes bash, zsh or fish, not %s\n", options->operands[0]);
-    return 1;
-}
-
 /* A first argument that is neither a command nor a file, when it looks like a misspelt command: a
- * word without a dot or slash that names nothing on disk. */
-static int unknown_command(const char *word)
+ * word without a dot or slash that names nothing on disk. The TypeScript layer says so, with the
+ * nearest command. */
+static bool unknown_command(const char *word)
 {
     struct stat status;
-    if (word[0] == '-' || strchr(word, '.') != NULL || strchr(word, '/') != NULL || stat(word, &status) == 0) return 0;
-    suggestion found = closest_command(word);
-    fprintf(stderr, "tinyscript: no command or file %s%s%s%s\n", word, found.best ? " (did you mean " : "",
-            found.best ? found.best : "", found.best ? "?)" : "");
-    return 1;
+    return word[0] != '-' && strchr(word, '.') == NULL && strchr(word, '/') == NULL && stat(word, &status) != 0;
 }
 
 int main(int count, char **arguments)
@@ -2480,18 +2490,23 @@ int main(int count, char **arguments)
     options.spec = count > 1 ? find_command(arguments[1]) : NULL;
     options.named = options.spec != NULL;
     if (!options.named) options.spec = &cli_commands[CLI_DEFAULT_COMMAND];
-    /* Nothing to do and nothing piped in: the help. */
-    if (count < 2 && isatty(STDIN_FILENO)) return fputs(cli_help, stdout) < 0;
-    if (!options.named && count > 1 && unknown_command(arguments[1])) return 1;
+    /* Nothing to do and nothing piped in: the help. What the tool says of itself is the TypeScript
+     * layer's (apps/cli/cli.ts). */
+    if (count < 2 && isatty(STDIN_FILENO)) return typescript_action("help", NULL);
+    if (!options.named && count > 1 && unknown_command(arguments[1])) return typescript_action("unknown", arguments[1]);
     int skip = options.named ? 2 : 1;
     int code;
     if (!parse_arguments(&options, (argument_list){count - skip, arguments + skip})) {
         fprintf(stderr, "tinyscript: see tinyscript help%s%s\n", options.named ? " " : "", options.named ? options.spec->name : "");
         code = 1;
     } else if (options.flags.help) {
-        code = fputs(options.named ? options.spec->help : cli_help, stdout) < 0;
+        code = typescript_action("help", options.named ? options.spec->name : NULL);
     } else if (options.flags.version) {
-        code = fputs(cli_version, stdout) < 0;
+        code = typescript_action("version", NULL);
+    } else if (options.spec->action == CLI_ACTION_HELP) {
+        code = typescript_action("help", options.operand_count != 0 ? options.operands[0] : NULL);
+    } else if (options.spec->action == CLI_ACTION_COMPLETIONS) {
+        code = typescript_action("completions", options.operands[0]);
     } else {
         switch (options.spec->action) {
         case CLI_ACTION_RUN: code = run_action(&options); break;
@@ -2499,8 +2514,6 @@ int main(int count, char **arguments)
         case CLI_ACTION_COMPILE: code = build_action(&options); break;
         case CLI_ACTION_CHECK: code = check_action(&options); break;
         case CLI_ACTION_INSPECT: code = inspect_action(&options); break;
-        case CLI_ACTION_HELP: code = help_action(&options); break;
-        case CLI_ACTION_COMPLETIONS: code = completions_action(&options); break;
         default: code = 1; break;
         }
     }

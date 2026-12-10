@@ -58,18 +58,72 @@ they can:
 
 ## Where the CLI's logic goes: TypeScript, over the host protocol
 
-The CLI's direction is a thin C host shell (process, files, clock,
-threads, the engine) and the application's logic in TypeScript, run in a
+The CLI is a thin C host shell (the process, files, the clock, threads,
+the engine) and the application's logic in TypeScript, run in a
 Tinyscript session and talking to the shell only through the host
 protocol: requests for what the platform knows, notifications for what
-it does. The C that is here today (argument parsing, compiling, running,
-printing results) moves into TypeScript a slice at a time.
+it does. Part of the logic is in TypeScript today; the rest of the C
+moves there a slice at a time.
+
+### How apps/cli/cli.ts runs
+
+1. **Build.** `tools/compile-app.c`, linked with the library, compiles
+   `apps/cli/cli.ts` to register bytecode and writes it as a static
+   const byte array, `build/cli-app.inc` (the Makefile's `cli-app.inc`
+   rule; the release ships it in `generated/` with `cli.ts` beside it).
+   `cli.ts` imports nothing but `tinyscript:host`, so the compile reads
+   no file but it.
+2. **Run.** `apps/cli/shell.c` opens the image with
+   `ta_tinyscript_program_open`, on an engine and a session of its own,
+   and calls `main(args)` with the action and its operands as one CBOR
+   array of strings. It uses only `include/tinyscript.h`.
+3. **Talk.** The layer asks and tells the shell over host protocol v2,
+   and the shell answers nothing else:
+
+   | Frame | The shell |
+   |---|---|
+   | `[0, id, "cli.table", []]` | replies with `spec/cli.xml`'s tables (help, version, commands, completion lines), written by `main.c`'s `write_cli_table` |
+   | `[4, "stdout.write", [text]]` | writes the text to standard output |
+   | `[4, "stderr.write", [text]]` | writes the text to standard error |
+
+4. **Exit.** `main` returns the exit status, a number; a write that
+   failed makes it 1.
+
+`main.c` calls the layer (`typescript_action`) for what the tool says
+about itself: `help [COMMAND]`, `--help`, `--version`, `completions
+SHELL`, and a first word that names no command or file, which `main.c`
+decides with `stat` (the platform's part) and `cli.ts` reports with the
+nearest command. Opening the program and its session costs such an
+invocation about a millisecond (`--version`: 3.0 ms against 1.8 ms when
+C printed it, on a 2026-12 orb); running a program does not open one.
+
+### Moving a command into TypeScript
+
+- Take a slice whose behaviour the cases in `tests/cases/` already pin,
+  and keep every case passing unchanged: the move changes where the
+  logic runs, not what the user sees. Compare the old and new tool's
+  output byte for byte over the slice's inputs before landing.
+- Give the layer what it needs as data or as a capability, never as C
+  logic behind a request: a table the shell writes (`cli.table`), or a
+  platform operation (a file read, a stat, the clock) as a request with
+  a name of its own (`file.read`, `file.stat`), its reply in the host
+  protocol's value table. Add the method to the table above and to
+  `shell.c`'s `answer`, and nothing else to the shell.
+- Then delete the C the slice replaces, in the same change.
+- Next in line, roughly by how little platform they need: the
+  command-line parser and its "did you mean" for flags (`parse_flag`,
+  `check_arguments`; it takes C's edit distance with it), the result
+  printer (`write_result`, d-cli-results, which also retires `main.c`'s
+  use of `src/` headers), then `build`, `check` and `inspect` over
+  `file.read`, `file.write` and a compile request.
 
 ## The CLI's files
 
 | File | What it is |
 |---|---|
-| `cli/main.c` | the shell: the command line (`spec/cli.xml`'s tables, `build/cli.inc`), compiling, running a program and answering its host requests, printing results |
+| `cli/main.c` | the shell's command line (`spec/cli.xml`'s tables, `build/cli.inc`), compiling, running a program and answering its host requests, printing results |
+| `cli/shell.c`, `shell.h` | runs `cli.ts`'s image and answers it over the host protocol |
+| `cli/cli.ts` | the TypeScript layer: help, version, completions, the nearest command |
 | `cli/agents.c`, `agents.h` | SharedArrayBuffer's blocks, Atomics' waiters and test262's agents, on threads |
 | `cli/platform.h`, `platform_<os>.c` | what differs between operating systems |
 | `cli/runtimes.h`, `runtimes-embedded.c`, `runtimes-none.c` | the two wasm runtimes `build --target wasm` links with, built in or not |
