@@ -365,10 +365,3 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
     return program->linked || ta_regexp_section(program);
 }
 
-bool ta_emit_string(ta_emitter at, ta_literal literal)
-{
-    uint32_t offset;
-    if (!ta_intern_string(at, (ta_string_request){.literal = literal}, &offset)) return false;
-    ta_integer(&at.body->writer, offset);
-    return true;
-}

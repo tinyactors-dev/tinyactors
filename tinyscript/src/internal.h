@@ -361,10 +361,6 @@ typedef struct {
     uint32_t closure_first, closure_last; /* The program's closures its scan made. */
 } ta_source_facts;
 
-/* Private initial value in the final capture of a method with [[HomeObject]].
- * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
-#define TA_UNBOUND_HOME (ta_tag_prefix(0) | UINT64_C(1))
-
 enum { TA_JS_CALLABLE = 1, TA_JS_GENERATOR, TA_JS_ASYNC, TA_JS_ASYNC_GENERATOR, TA_JS_CONSTRUCTOR, TA_JS_CLASS, TA_JS_DERIVED };
 
 /* A formal parameter beyond a plain name: one past the start bytes of its pattern and of its
@@ -779,6 +775,13 @@ static inline double ta_binary64_infinity(void) { return (ta_binary64){.bits = U
 static inline uint64_t ta_tag_prefix(uint8_t kind)
 {
     return UINT64_C(0xfff9000000000000) | ((uint64_t)kind << 32);
+}
+
+/* Private initial value in the final capture of a method with [[HomeObject]].
+ * The ordinary lexical TDZ sentinel is ta_tag_prefix(0). */
+static inline uint64_t ta_unbound_home(void)
+{
+    return ta_tag_prefix(0) | UINT64_C(1);
 }
 
 static inline uint8_t ta_tag_kind(uint64_t bits)

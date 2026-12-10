@@ -886,8 +886,6 @@ bool ta_promise_next(ta_tinyscript_executor *state, bool room);
 typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descriptor_input;
 /* ToPropertyDescriptor (6.2.6.5) of an object whose fields read without guest code. */
 bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out);
-/* FromPropertyDescriptor (6.2.6.4): a new object holding the fields present, pushed. */
-bool ta_descriptor_object(ta_tinyscript_executor *state, const ta_descriptor_input *input);
 
 typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_members;
 
@@ -1766,9 +1764,7 @@ bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 /* Intl.ListFormat.prototype.format / formatToParts over a guest iterable: iterCollect in bytecode. */
-typedef struct { ta_binary64 formatter, list; bool parts; } ta_intl_list_result;
 bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 iterable);
-bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result);
 /* The locale-sensitive methods of other built-ins that ta_intl_method answers when the image
  * builds Intl: localeCompare, Number's, BigInt's and Date's toLocaleString methods, and the
  * Temporal types' toLocaleString. */
@@ -1793,10 +1789,10 @@ bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *reques
 /* A code point's canonical combining class (UCD), which TransformCase's conditions read. */
 uint32_t ta_unicode_combining_class(uint32_t point);
 /* A locale's data from the host (intl-host.c): asks with intl.localeData, parking the call (false,
- * EFFECT), or true at once when the session's protocol has no requests (version 1, or no host
- * packet). The reply comes back through ta_intl_reply: ta_intl_resume caches the data and pushes the
- * parked call (an array: method, receiver, whether it constructs, the tag, whether it was a replay
- * driver's retry, then its arguments), which ta_intl_reply makes again as a native call, so that a
+ * EFFECT), or true at once when the engine has no host packet to write the request in. The reply
+ * comes back through ta_intl_reply: ta_intl_resume caches the data and pushes the parked call (an
+ * array: method, receiver, whether it constructs, the tag, whether it was a replay driver's retry,
+ * then its arguments), which ta_intl_reply makes again as a native call, so that a
  * conversion of the program's replays (d-native-coercion-replay). ta_intl_replaying says whether
  * the call running is a replay driver's retry. */
 bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag);
@@ -1948,8 +1944,7 @@ bool ta_typed_create(ta_tinyscript_executor *state, const ta_typed_shape *shape)
 bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species);
 /* Whether new TA(source) iterates source (23.2.5.1.4): an object that is no typed array and no
  * ArrayBuffer, with an @@iterator on its chain, other than an Array (whose values the array-like path
- * reads as its iterator would). ta_typed_from_list: a new typed array of the type and prototype (the
- * type's own when it is no object) holding the values of an array, pushed. */
+ * reads as its iterator would). */
 /* slice's start and count (23.2.3.27, steps 1 to 13), the receiver validated; and whether a typed
  * array's TypedArraySpeciesCreate is its intrinsic constructor by plain reads: its constructor and
  * that constructor's @@species, %TypedArray%'s getter (the native's case). */
@@ -1959,14 +1954,10 @@ typedef struct { double start, count; } ta_typed_range;
 bool ta_replay_slice(ta_tinyscript_executor *state, ta_typed_range range);
 bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range);
 bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar);
-/* rest: set (requested) when an element is an object, whose conversion the caller's driver awaits
- * as taFill in bytecode (ta_replay_fill); the new typed array is pushed either way. */
-typedef struct { ta_binary64 values, prototype; uint8_t type; ta_typed_fill *rest; } ta_typed_list;
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
 /* visit-fast.c: whether iterating source with method reads its elements in order as the array-like
  * path does (a dense array or a typed array with the intrinsic @@iterator and next). */
 bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);
-bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list);
 /* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */
@@ -2766,14 +2757,10 @@ static inline bool ta_key_filter_may_hold(const ta_key_filter *filter, const ta_
     return (filter->words[mix >> 61] >> (mix >> 55 & 63) & 1) && (filter->words[mix >> 52 & 7] >> (mix >> 46 & 63) & 1);
 }
 
-/* Whether the session made a read-only field. The image's are on its records (the global object,
- * Math, the constructors and their prototypes), which ta_readonly_property checks through the
- * module's filter, and none is an array index, so an index write needs only the session's. */
-static inline bool ta_has_read_only_fields(const ta_tinyscript_executor *state)
-{
-    return ta_hot_view(state)->has_read_only_fields;
-}
-
+/* Whether the session made a read-only array index. The image's read-only fields are on its
+ * records (the global object, Math, the constructors and their prototypes), which
+ * ta_readonly_property checks through the module's filter, and none is an array index, so an index
+ * write needs only the session's. */
 static inline bool ta_has_read_only_index(const ta_tinyscript_executor *state)
 {
     return ta_hot_view(state)->has_read_only_index;

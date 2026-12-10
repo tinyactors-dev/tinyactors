@@ -91,14 +91,6 @@ bool ta_node_next(ta_syntax_node *node)
     return true;
 }
 
-bool ta_node_has(const ta_source_tree *tree, const ta_syntax_node *node, const char *spelling)
-{
-    ta_syntax_node child = *node;
-    for (bool more = ta_node_first(&child); more; more = ta_node_next(&child))
-        if (ta_equal(ta_node_text(tree, &child), ta_text(spelling))) return true;
-    return false;
-}
-
 bool ta_node_at(const ta_syntax *syntax, ta_node_sought sought, ta_syntax_node *node)
 {
     uint32_t offset = sought.offset;

@@ -455,8 +455,6 @@ ta_bytes ta_node_text(const ta_source_tree *tree, const ta_syntax_node *node);
 bool ta_node_field(ta_syntax_node *node, ta_grammar_field field);
 bool ta_node_first(ta_syntax_node *node);
 bool ta_node_next(ta_syntax_node *node);
-/* Whether the node has a direct child token or keyword spelled so. */
-bool ta_node_has(const ta_source_tree *tree, const ta_syntax_node *node, const char *spelling);
 bool ta_trivia_symbol(ta_grammar_symbol symbol);
 /* A node sought in a tree: where it starts and its symbol, and a node near it to search from (NULL:
  * the root). */
@@ -555,10 +553,6 @@ bool ta_hoist_module_vars(const ta_module_reader *reader, const ta_syntax_node *
 /* binding.c */
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner);
-static inline bool ta_private_identifier(ta_bytes text)
-{
-    return text.length > 1 && text.data[0] == '#';
-}
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
 /* Where a closure is made: the start byte of its node (a method's parameters) in a source, and its
  * owner (UINT32_MAX: any). */
@@ -593,11 +587,9 @@ bool ta_mark_token(ta_body *body, uint32_t offset);
 /* Whether the body's code is all written. Only a write that found the code full fails its writer;
  * the program remembers it (output_full). */
 bool ta_body_written(ta_body *body);
-void ta_load(ta_writer *writer, uint8_t opcode);
 void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
-void ta_number_constant(ta_writer *writer, double value);
 
 
 /* literal.c */
@@ -606,8 +598,6 @@ bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
-bool ta_emit_string(ta_emitter at, ta_literal literal);
-void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);

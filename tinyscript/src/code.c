@@ -84,13 +84,6 @@ void ta_call_definition(ta_body *body, uint32_t function)
     (void)ta_definition_call(body, function);
 }
 
-void ta_load(ta_writer *writer, uint8_t opcode)
-{
-    ta_write_byte(writer, opcode);
-    ta_write_byte(writer, 0); /* alignment hint */
-    ta_write_byte(writer, 0); /* static offset */
-}
-
 void ta_box_value(ta_body *body, uint8_t type)
 {
     if (type == TA_DYNAMIC) return;
@@ -152,12 +145,6 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
         program->layouts = retired->previous;
     }
     program->scratch->used = mark->arena_used;
-}
-
-void ta_number_constant(ta_writer *writer, double value)
-{
-    ta_write_byte(writer, TA_OP_F64_CONST);
-    ta_write_double(writer, value);
 }
 
 
@@ -254,12 +241,6 @@ void ta_close_label(ta_body *body)
     --body->labels;
 }
 
-
-void ta_dynamic_constant(ta_writer *writer, uint8_t kind)
-{
-    ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, ta_tag_prefix(kind));
-}
 
 /* Whether every parameter is a plain name, so a call may pass them directly. */
 bool ta_plain_parameters(const ta_function *function)

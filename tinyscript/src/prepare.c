@@ -44,8 +44,6 @@ static bool ta_bind_abi_records(ta_tinyscript_module *module)
     return !records.failed && records.position == records.bytes.length;
 }
 
-/* Earlier Tinyscript images used a fixed import list and had no ABI
- * section. Only that layout implies the legacy boolean and input conventions. */
 static bool ta_bind_callables(ta_tinyscript_module *module)
 {
     ta_input entries = {module->callable_records, 0, false};
@@ -53,8 +51,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         uint32_t slot = ta_unsigned(&entries);
         uint8_t kind = ta_byte(&entries);
         uint32_t arity = ta_unsigned(&entries), offset = ta_unsigned(&entries);
-        /* Version 1 has no argument reach: every argument is read, so a wide spread call refuses. */
-        uint8_t reach = module->callable_version >= 2 ? ta_byte(&entries) : 0;
+        uint8_t reach = ta_byte(&entries);
         if (entries.failed || reach > TA_SOURCE_PARAMETERS + 1 || !module->table_count || slot < TA_FIRST_GUEST_SLOT ||
             slot >= module->tables[0].length || (kind < TA_JS_CALLABLE || kind > TA_JS_DERIVED) ||
             arity > TA_SOURCE_PARAMETERS || offset > module->data.length || module->data.length - offset < 4)
@@ -250,14 +247,6 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         return !module->input_memory || (module->memory_exported && module->pages == 2 &&
                                          module->data.length <= TA_INPUT_ADDRESS);
     }
-    enum { legacy_base = 6, legacy_bigint = 13 };
-    if (module->import_count != legacy_base && module->import_count != legacy_bigint) return true;
-    for (uint32_t index = 0; index < module->import_count; ++index)
-        if (module->imports[index] != index) return true;
-    module->scalar_abi = true;
-    if (module->memory_exported && module->import_count == legacy_base &&
-        (module->pages != 2 || module->data.length > TA_INPUT_ADDRESS)) return false;
-    module->input_memory = module->memory_exported && module->pages == 2 && module->data.length <= TA_INPUT_ADDRESS;
     return true;
 }
 

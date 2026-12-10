@@ -97,6 +97,5 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination);
  * live_bytes then counts those others only. False when the scratch has no room for the ranges a
  * linear plan leaves out, with nothing changed. */
 bool ta_heap_keep_pinned(ta_heap_trace *trace);
-bool ta_heap_compact(ta_heap_trace *trace);
 
 #endif

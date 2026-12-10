@@ -413,7 +413,7 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
     /* A method that reads super has one cell more, last: its home object, which installing the
      * method fills (ta_install_home). */
     if (closure != 0 && fn->home) {
-        uint32_t unbound = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = TA_UNBOUND_HOME, .type = TA_DYNAMIC});
+        uint32_t unbound = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_unbound_home(), .type = TA_DYNAMIC});
         uint32_t cell[2] = {closure, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
             .type = TA_BOOLEAN, .arguments = {&unbound, 1}})};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,

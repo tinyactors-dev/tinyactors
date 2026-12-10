@@ -297,14 +297,6 @@ bool ta_iso_regulate_date(ta_iso_date *date, ta_overflow overflow)
     return true;
 }
 
-bool ta_iso_regulate_time(ta_iso_time *time, ta_overflow overflow)
-{
-    if (overflow == TA_OVERFLOW_REJECT) return ta_iso_valid_time(*time);
-    *time = (ta_iso_time){ta_clamp(time->hour, 0, 23), ta_clamp(time->minute, 0, 59), ta_clamp(time->second, 0, 59),
-                          ta_clamp(time->millisecond, 0, 999), ta_clamp(time->microsecond, 0, 999), ta_clamp(time->nanosecond, 0, 999)};
-    return true;
-}
-
 ta_iso_date ta_iso_balance_year_month(int64_t year, int64_t month)
 {
     int64_t index = month - 1, years = index >= 0 ? index / 12 : -((11 - index) / 12);

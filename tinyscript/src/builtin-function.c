@@ -469,7 +469,7 @@ bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binar
     if (!closure || !closure->count) return true;
     ta_object *last = ta_cell_at(state, closure->cells[closure->count - 1]);
     if (!last) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (last->value.cell == TA_UNBOUND_HOME) last->value.cell = home.bits;
+    if (last->value.cell == ta_unbound_home()) last->value.cell = home.bits;
     return true;
 }
 

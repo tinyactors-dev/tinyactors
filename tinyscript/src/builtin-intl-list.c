@@ -171,20 +171,6 @@ bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, 
         (ta_tag_kind(iterable.bits) == TA_RECORD || ta_native_iterator_guest(state, iterable));
 }
 
-bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result)
-{
-    const uint64_t *slots = ta_intl_slots(state, result->formatter, TA_INTL_KIND_LISTFORMAT);
-    if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_array *list = ta_array_at(state, ta_unpack_scalar(result->list));
-    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_lf_strings strings = {0};
-    for (double i = 0; i < list->length; ++i) {
-        ta_binary64 item = {.bits = ta_array_element(state, list, i)};
-        if (!ta_lf_append(state, item, &strings)) return false;
-    }
-    return ta_lf_format(state, slots, &(ta_lf_format_input){&strings, result->parts});
-}
-
 bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
     uint32_t id = (uint32_t)invocation->method.bits;

@@ -77,18 +77,6 @@ void ta_driver_await(ta_frame *driver, uint32_t step)
     driver->position = TA_DRIVER_RETURNED;
 }
 
-ta_driver_kind ta_driver_kind_of(const ta_frame *driver)
-{
-    return (ta_driver_kind)((unsigned)driver->locals[0].number % TA_DRIVER_STEP);
-}
-
-bool ta_driver_step_of(const ta_frame *frame, uint32_t *step)
-{
-    if (frame->function != &ta_driver_function) return false;
-    *step = (uint32_t)(frame->locals[0].number / (double)TA_DRIVER_STEP);
-    return true;
-}
-
 void ta_driver_continue(ta_frame *driver, uint32_t step)
 {
     unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;

@@ -1252,12 +1252,6 @@ bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
         !ta_buffer_at(state, source) && ta_tag_kind(ta_iterator_method(state, source)) != TA_VOID);
 }
 
-bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list)
-{
-    ta_byte_fill fill = {.source = list->values, .prototype = list->prototype, .type = list->type, .rest = list->rest};
-    return ta_fill_from_array_like(state, &fill);
-}
-
 /* BYTES_PER_ELEMENT (23.2.6.1, 23.2.7.1) of the constructor's type, read-only and permanent. */
 bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint32_t native)
 {

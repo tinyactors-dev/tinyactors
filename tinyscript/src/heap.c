@@ -1044,7 +1044,3 @@ bool ta_heap_keep_pinned(ta_heap_trace *trace)
     return true;
 }
 
-bool ta_heap_compact(ta_heap_trace *trace)
-{
-    return ta_heap_plan(trace) && ta_heap_apply(trace, NULL);
-}

@@ -824,14 +824,6 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
 {
     ta_bytes name = ta_read_name(section);
     if (section->failed) return false;
-    if (ta_equal(name, ta_text("tinyscript.promise"))) {
-        /* Legacy custom section from images predating native Promise drivers: validate shape and ignore. */
-        uint8_t version = ta_byte(section);
-        if (version != 1 && version != 2) return false;
-        if (ta_unsigned(section) == UINT32_MAX) return false;
-        if (version == 2 && ta_unsigned(section) == UINT32_MAX) return false;
-        return !section->failed && section->position == section->bytes.length;
-    }
     if (ta_equal(name, ta_text("tinyscript.modules"))) {
         if (module->module_texts.data || ta_byte(section) != 1) return false;
         module->module_texts = ta_slice(section, section->bytes.length - section->position);
@@ -872,7 +864,8 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     }
     if (ta_equal(name, ta_text("tinyscript.functions"))) {
         module->callable_version = ta_byte(section);
-        if (module->callable_records.data || module->callable_version < 1 || module->callable_version > 2) return false;
+        /* 2: each callable's argument reach follows its name, as the compiler writes it. */
+        if (module->callable_records.data || module->callable_version != 2) return false;
         module->callable_records = ta_slice(section, section->bytes.length - section->position);
         return !section->failed && module->callable_records.length != 0;
     }

@@ -179,7 +179,7 @@ struct ta_tinyscript_program {
     bool memory_writable;
     uint32_t import_count;
     uint16_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
-    uint8_t callable_version; /* tinyscript.functions: 1 without argument reaches, 2 with them. */
+    uint8_t callable_version; /* tinyscript.functions' version: 2, each callable with its argument reach. */
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
     ta_bytes module_texts; /* tinyscript.modules after its version: the count, then each name and text. */
     ta_bytes regexp_records; /* tinyscript.regexp after its version: each program, checked at prepare. */
@@ -1094,10 +1094,6 @@ bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op);
 void ta_driver_await(ta_frame *driver, uint32_t step);
 /* A step's end with no request: the run loop's next step runs step (a bounded scan's next part). */
 void ta_driver_continue(ta_frame *driver, uint32_t step);
-/* The kind a driver was started with, which its steps keep. */
-ta_driver_kind ta_driver_kind_of(const ta_frame *driver);
-/* A frame's driver step, the one it resumes at; false when the frame is no driver's. */
-bool ta_driver_step_of(const ta_frame *frame, uint32_t *step);
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 bool ta_driver_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 /* A step's end: the driver's value, as a frame's return (ta_leave_frame), or its throw. */
