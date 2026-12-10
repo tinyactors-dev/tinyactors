@@ -211,6 +211,7 @@
       <token name="radius-1" value="1px"/>
       <token name="radius-2" value="2px"/>
       <token name="radius-3" value="2px"/>
+      <token name="radius-panel" value="6px"/>
       <token name="radius-pill" value="999px"/>
       <token name="border-width" value="1px"/>
       <token name="control-h-sm" value="26px"/>
@@ -258,6 +259,13 @@
       <token name="defocus-blur" value="1.6px" kind="other"/>
       <token name="defocus-opacity" value=".42" kind="other"/>
       <token name="bg-grid" value="linear-gradient(var(--grid-major) 1px,transparent 1px) -1px -1px/40px 40px,linear-gradient(90deg,var(--grid-major) 1px,transparent 1px) -1px -1px/40px 40px,linear-gradient(var(--grid-minor) 1px,transparent 1px) -1px -1px/8px 8px,linear-gradient(90deg,var(--grid-minor) 1px,transparent 1px) -1px -1px/8px 8px" kind="other"/>
+      <token name="bg-dots" value="radial-gradient(circle,color-mix(in srgb,var(--fg-2) 28%,transparent) 1px,transparent 1px) 0 0/15px 15px" kind="other"/>
+      <token name="hatch-gap" value="repeating-linear-gradient(135deg,transparent 0 3px,var(--border-2) 3px 4px)" kind="other"/>
+      <token name="stage-dark" value="var(--umber-1000)"/>
+      <token name="stage-glow-pine" value="radial-gradient(ellipse at 54% 82%,rgba(25,77,61,.28),transparent 64%)" kind="other"/>
+      <token name="stage-glow-signal" value="radial-gradient(ellipse at 54% 20%,rgba(240,219,79,.08),transparent 58%)" kind="other"/>
+      <token name="spotlight-wash" value="radial-gradient(320px circle at var(--mx,50%) var(--my,50%),rgba(240,219,79,.15),transparent 65%)" kind="other"/>
+      <token name="mood-paper" value="color-mix(in srgb,var(--bg-app) 72%,transparent)"/>
     </theme>
     <theme name="dark">
       <token name="shadow-pop" value="0 0 0 1px var(--border-2),0 8px 24px rgba(0,0,0,.5)"/>

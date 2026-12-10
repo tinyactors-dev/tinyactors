@@ -1,0 +1,34 @@
+/* TinyScript brand register (tinyscript.tinyactors.dev press-proof & dark lab).
+   Load after styles.css and set data-profile="tinyscript" on <html> or a section. */
+:root{
+--signal-yellow:#F0DB4F;
+--signal-ink:#120D09;
+--signal-sand:#EFE7D8;
+--signal-mint:#7BE3B0;
+--signal-peach:#F2B891;
+--signal-grid:linear-gradient(to right,rgba(18,13,9,.065) 1px,transparent 1px) 0 0/40px 40px,linear-gradient(to bottom,rgba(18,13,9,.065) 1px,transparent 1px) 0 0/40px 40px;
+--status-implemented:#1F6F50;
+--status-partial:#D9822B;
+--status-planned:#64748B;
+--status-excluded:#CBD5E1;
+}
+[data-profile="tinyscript"]:not([data-theme="dark"]){
+--bg-app:#F7F2E7;
+--bg-sunken:var(--signal-sand);
+--surface-1:#FDFBF6;
+--accent:var(--pine-600);
+--accent-fg:var(--pine-600);
+}
+[data-profile="tinyscript"][data-theme="dark"]{
+--bg-app:var(--signal-ink);
+--bg-sunken:#0C0805;
+--surface-1:var(--umber-950);
+--surface-2:var(--umber-900);
+--surface-3:var(--umber-850);
+--accent:var(--signal-yellow);
+--accent-hover:#F7E77A;
+--accent-press:#DEC638;
+--accent-fg:var(--signal-yellow);
+--accent-subtle:rgba(240,219,79,.14);
+--fg-on-accent:var(--signal-ink);
+}

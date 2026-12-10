@@ -203,3 +203,29 @@
 .ta-schematic-node { fill: var(--instrument-paper); stroke: var(--instrument-ink); stroke-width: 1.25; }
 .ta-schematic-glyph { fill: none; stroke: var(--instrument-ink); stroke-width: 1.25; stroke-linecap: square; stroke-linejoin: miter; }
 .ta-schematic-pad { fill: var(--instrument-ink); }
+
+/* Dark instrument stage: deep umber lab plate with restrained radial washes for live 3D/canvas exhibits. */
+.ta-stage--dark {
+  background: var(--stage-glow-pine), var(--stage-glow-signal), var(--stage-dark);
+  color: var(--parchment-100);
+  border: 1.5px solid var(--stage-dark);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+  box-shadow: var(--shadow-dialog);
+}
+.ta-stage--dark__bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: linear-gradient(90deg, var(--umber-950) 0%, #16221C 100%);
+  border-bottom: 1px solid rgba(241, 230, 210, .14);
+}
+.ta-stage--dark__tip {
+  background: rgba(18, 14, 11, .92);
+  border: 1px solid rgba(241, 230, 210, .18);
+  border-left: 2.5px solid var(--accent);
+  border-radius: var(--radius-2);
+  backdrop-filter: blur(8px);
+  color: var(--parchment-100);
+  font: var(--type-code);
+}
+

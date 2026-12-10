@@ -1,0 +1,63 @@
+/* Field Guide brand register (tinyactors.dev pitch & editorial bands).
+   Load after styles.css and set data-profile="field-guide" on <html> or a section. */
+:root{
+--field-paper:#FAF6EA;
+--field-soft:#EFE7D5;
+--field-ink:#242D23;
+--field-muted:#505B4B;
+--field-rule:#CFC8B3;
+--field-pine:#194733;
+--field-pine-deep:#182F23;
+--field-pine-mid:#294536;
+--field-leaf:#C5D294;
+--field-plate:#E5E8CE;
+--field-inverse:#F7F7E8;
+--field-inverse-muted:#D3DDC2;
+--field-inverse-rule:#6B886D;
+/* 3-face isometric block shading ramps (top / left / right) */
+--iso-pine-top:#D3E2CC;--iso-pine-left:#A4BF9E;--iso-pine-right:#779E80;
+--iso-ochre-top:#EDDFBC;--iso-ochre-left:#DABE87;--iso-ochre-right:#B79964;
+--iso-slate-top:#DAE0E1;--iso-slate-left:#ACB8BB;--iso-slate-right:#8B9B9E;
+--field-hero-glow:radial-gradient(ellipse at 56% 50%,color-mix(in srgb,var(--ochre-400) 18%,var(--field-soft)),var(--field-soft) 67%);
+--field-hero-scrim:linear-gradient(90deg,var(--field-soft) 21%,color-mix(in srgb,var(--field-soft) 94%,transparent) 38%,transparent 58%),linear-gradient(0deg,var(--field-soft),transparent 16%,transparent 86%,var(--field-soft));
+--field-hero-scrim-mobile:linear-gradient(180deg,var(--field-soft),color-mix(in srgb,var(--field-soft) 94%,transparent) 44%,transparent 73%,var(--field-soft));
+--field-scent-halo:radial-gradient(circle,rgba(216,166,78,.16) 0%,rgba(216,166,78,0) 70%);
+}
+[data-profile="field-guide"]:not([data-theme="dark"]){
+--bg-app:var(--field-paper);
+--bg-sunken:var(--field-soft);
+--surface-1:#FDFBF4;
+--surface-2:var(--field-soft);
+--surface-3:var(--field-plate);
+--fg-1:var(--field-ink);
+--fg-2:var(--field-muted);
+--fg-3:var(--field-muted);
+--border-1:var(--field-rule);
+--border-2:var(--field-rule);
+--rule:var(--field-ink);
+--accent:var(--field-pine);
+--accent-hover:#296046;
+--accent-press:#103424;
+--accent-fg:var(--field-pine);
+--accent-subtle:var(--field-plate);
+--fg-on-accent:#FFFAF0;
+}
+[data-profile="field-guide"][data-theme="dark"]{
+--bg-app:#18231B;
+--bg-sunken:#121B14;
+--surface-1:#202E23;
+--surface-2:#283A2C;
+--surface-3:#314636;
+--fg-1:var(--field-inverse);
+--fg-2:var(--field-inverse-muted);
+--fg-3:var(--field-inverse-muted);
+--border-1:#3B5140;
+--border-2:#506B56;
+--rule:var(--field-inverse-rule);
+--accent:var(--field-leaf);
+--accent-hover:#D2E0A5;
+--accent-press:#B7C881;
+--accent-fg:var(--field-leaf);
+--accent-subtle:#284031;
+--fg-on-accent:#172F22;
+}

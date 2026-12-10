@@ -17,3 +17,9 @@ services:
     portal:
       title: tinyscript.tinyactors.dev
       description: A local build of website/sites/tinyscript/, served as Cloudflare serves it.
+  design-showcase:
+    command: mise run design:showcase --port "$PORT"
+    health: /api/catalog.json
+    portal:
+      title: Design System
+      description: Live Storybook showcase of tinyactors-design tokens, depth/3D plates, site-kit widgets, and guidelines.
