@@ -533,7 +533,7 @@ function mountIsolates(el, { reduced, facts }) {
 // Shows Spawn -> Mutate heap -> Peak active RAM -> Offload idle across real
 // measured workloads from examples/session-memory/results.xml, including the
 // honest crossover where djs uses less RAM on few large-heap sessions.
-function mountDjsDensity(el, { reduced, facts }) {
+function mountDjsActiveMemory(el, { reduced, facts }) {
   const tsMem = facts.mem('tinyscript');
   const djsMem = facts.mem('djs');
   const run5m10Ts = tsMem.runs && tsMem.runs['5mb-10'];
@@ -948,6 +948,74 @@ function mountDjsDensity(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
+// 2c. DJS: Idle session density & hibernation offload exhibit (XML-driven from data-exhibit-facts)
+function mountDjsDensity(el, { reduced, facts }) {
+  const tsBase = facts.fact('memory.base.total');
+  const tsIdle = facts.fact('memory.session.idle');
+  const djsIdle = facts.fact('memory.djs.idle');
+  const tsMem = facts.mem('tinyscript');
+  const djsMem = facts.mem('djs');
+  const ui = buildShell(el, {
+    title: el.dataset.title || `${djsIdle} per djs sandbox vs ${tsIdle} idle sessions`,
+    leftName: 'djs',
+    leftCaption: `Both engines meter fuel and pause cleanly; djs allocates one ${djsIdle} WASM sandbox per session.`,
+    rightCaption: `One ${tsBase} shared base serves every session at ${tsIdle} idle, hibernating idle state to your database.`,
+    controlsHTML: `
+      <label class="compare-lab__slider-wrap">
+        <span>Sessions</span>
+        <input class="compare-lab__slider" type="range" min="0" max="100" value="67" aria-label="Number of isolated sessions">
+        <span class="compare-lab__count">479</span>
+      </label>
+      <button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate idle</button>
+    `,
+  });
+  const slider = el.querySelector('.compare-lab__slider');
+  const countEl = el.querySelector('.compare-lab__count');
+  const hibBtn = el.querySelector('.compare-lab__toggle');
+  const state = { n: 479, hibernated: false, transitionStart: -10000, storePulse: 0 };
+
+  const sync = () => {
+    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
+    countEl.textContent = state.n.toLocaleString();
+    ui.mL.textContent = fmtBytes(state.n * djsMem.idleKiB);
+    ui.mR.textContent = state.hibernated ? `${tsBase} (+ 0 B idle)` : fmtBytes(tsMem.baseKiB + state.n * tsMem.idleKiB);
+  };
+  slider.addEventListener('input', sync);
+  hibBtn.addEventListener('click', () => {
+    state.hibernated = !state.hibernated;
+    state.transitionStart = performance.now();
+    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
+    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate idle';
+    sync();
+  });
+  sync();
+
+  const frame = (time) => {
+    const { ctx, W, H } = prepCanvas(ui.cL);
+    drawGrid(ctx, W, H);
+    const shown = Math.min(12, Math.max(2, Math.round(Math.pow(state.n, 0.28))));
+    const cols = 4;
+    for (let i = 0; i < shown; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const bx = W * 0.18 + col * (W * 0.21);
+      const by = H * 0.34 + row * 46;
+      const pulse = reduced ? 0 : Math.sin(time * 0.0025 + i * 0.7) * 1.6;
+      drawIsoBox(ctx, bx, by + pulse, 22, 13, 18, '#e89d6b', '#cf6e38', '#99481d');
+    }
+    ctx.fillStyle = '#f2b891';
+    ctx.font = '700 9.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${djsIdle.toUpperCase()} WASM SANDBOX / SESSION (RESUMABLE FUEL)`, 14, 16);
+
+    const r = prepCanvas(ui.cR);
+    drawGrid(r.ctx, r.W, r.H);
+    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced, tsBase);
+    if (!reduced) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
 // 3. QUICKJS-WASI: Per-instance WASI module & ambient syscalls vs single message boundary
 function mountWASIBoundary(el, { reduced, facts }) {
   const wasiIdle = facts.fact('memory.quickjs-wasi.idle');
@@ -1136,6 +1204,7 @@ export function mountExhibit(el, opts) {
   const kind = el.dataset.exhibit;
   if (kind === 'hermes-heaps') return mountHermes(el, fullOpts);
   if (kind === 'isolates-coldstart') return mountIsolates(el, fullOpts);
+  if (kind === 'djs-active-memory') return mountDjsActiveMemory(el, fullOpts);
   if (kind === 'djs-fuel' || kind === 'djs-density') return mountDjsDensity(el, fullOpts);
   if (kind === 'wasi-boundary') return mountWASIBoundary(el, fullOpts);
   return mountFuelOrSurface(el, kind, fullOpts);

@@ -39,7 +39,8 @@
   <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Optimizing for throwaway scripts in WebAssembly and optimizing for millions of long-lived sessions in one process pull every architectural choice in opposite directions.</problem>
-    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-density" title="Active &amp; idle memory: djs vs tinyscript"/>
+    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-active-memory" title="Active &amp; idle memory: djs vs tinyscript"/>
+    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-density" title="Idle session density &amp; hibernation: djs vs tinyscript"/>
     <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Memory crosses over around 146 KB of live JSON per session. For ten large-heap sessions (500 KB each), djs uses less RAM (22.3 MB at 4.3x JSON vs 40.0 MB at 8.2x JSON) because its compact heap avoids UTF-16 and compacting-GC headroom. At hundreds to millions of stateful sessions, tinyscript's shared base (<s:fact ref="memory.session.idle"/> idle, <s:fact ref="round-robin.tinyscript.bytes"/> active stateful) beats djs's <s:fact ref="memory.djs.idle"/> per-sandbox floor.</s:passage>
     <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">djs compiles in one pass with no syntax tree (goal G3), erasing TypeScript and keeping full ES modules in its Rust host. tinyscript lowers to a typed IR, optimizes once and emits either register bytecode for C11 or standalone WebAssembly.</s:passage>
     <table>

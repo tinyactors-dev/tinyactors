@@ -1869,7 +1869,8 @@ node protocol/harness.mjs --side=engine \
     </section>
   </xsl:template>
   <xsl:template match="s:exhibit">
-    <div class="compare-lab compare-reveal" id="lab" data-exhibit="{@kind}" data-title="{@title}">
+    <div class="compare-lab compare-reveal" data-exhibit="{@kind}" data-title="{@title}">
+      <xsl:attribute name="id" select="if (not(preceding-sibling::s:exhibit)) then 'lab' else concat('lab-', @kind)"/>
       <xsl:call-template name="emit-exhibit-facts-json"/>
       <xsl:if test="s:p">
         <p class="compare-lab__caption" style="padding: 1rem 1.25rem;">
