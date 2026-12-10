@@ -7,8 +7,8 @@
   <test function="small_image_literal"/>
   <test function="lowering_workspace"/>
   <test function="request_files"/>
-  <test function="request_sources_moved"/>
   <test function="resumable_compile"/>
+  <test function="computed_import_rounds"/>
   <test function="literal_images"/>
   <test function="dual_backend_targets"/>
   <test function="export_parameter_widening"/>

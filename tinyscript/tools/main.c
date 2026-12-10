@@ -29,10 +29,14 @@ enum {
 static const size_t COMPILE_CACHE_BYTES = (size_t)32 << 20;
 
 typedef struct {
-    ta_tinyscript_source *sources; /* Grown as the compiler asks for more. */
+    ta_tinyscript_source *sources; /* The compile request's. */
     char *root;
     uint32_t count, capacity;
-    char *unreadable; /* An import the resolver could not read, for its own diagnostic. */
+    /* The files a compile asked for by name (source.read), kept until the CLI exits: a compile run
+     * again asks for them again. Apart from sources, which a compilation borrows while it grows. */
+    ta_tinyscript_source *files;
+    uint32_t file_count, file_capacity;
+    char *unreadable; /* The last file asked for that could not be read, for its own diagnostic. */
 } source_set;
 
 #include "cli.inc"
@@ -130,67 +134,84 @@ static ta_tinyscript_bytes read_file(const char *path)
     return (ta_tinyscript_bytes){bytes, length};
 }
 
-/* Room for one more source in the set: 0 when it cannot grow. */
-static int reserve_source(source_set *set)
+/* Room for one more source in a list of them: 0 when it cannot grow. */
+static int reserve_source(ta_tinyscript_source **sources, uint32_t count, uint32_t *capacity)
 {
-    if (set->count < set->capacity) return 1;
-    uint32_t capacity = set->capacity ? set->capacity * 2 : 64;
-    ta_tinyscript_source *grown = capacity > set->capacity ? realloc(set->sources, capacity * sizeof *grown) : NULL;
+    if (count < *capacity) return 1;
+    uint32_t grown_capacity = *capacity ? *capacity * 2 : 64;
+    ta_tinyscript_source *grown = grown_capacity > *capacity ? realloc(*sources, grown_capacity * sizeof *grown) : NULL;
     if (grown == NULL) return 0;
-    set->sources = grown;
-    set->capacity = capacity;
+    *sources = grown;
+    *capacity = grown_capacity;
     return 1;
 }
 
-static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
-                                        ta_tinyscript_bytes *source)
+/* The file of that name below the sources' root, its name copied: any file, a module, a JSON source,
+ * or what an import with { type: "text" } reads. INVALID when it cannot be read, its name then
+ * kept as the set's unreadable one. */
+static ta_tinyscript_status read_source(source_set *set, ta_tinyscript_bytes name, ta_tinyscript_source *source)
 {
-    source_set *set = context;
-    if (!reserve_source(set)) return TA_TINYSCRIPT_LIMIT;
     char *copy = strndup((const char *)name.data, name.length);
     if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
-    /* Any file: a module, a JSON source, or what an import with { type: "text" } reads. */
     char *path = join_path(set->root, copy, "/");
     if (path == NULL) {
         free(copy);
         return TA_TINYSCRIPT_LIMIT;
     }
     struct stat status;
-    *source = stat(path, &status) == 0 && S_ISREG(status.st_mode) ?
-        read_file(path) : (ta_tinyscript_bytes){0};
+    ta_tinyscript_bytes bytes = stat(path, &status) == 0 && S_ISREG(status.st_mode) ? read_file(path) : (ta_tinyscript_bytes){0};
     free(path);
-    if (source->data == NULL) {
+    if (bytes.data == NULL) {
         /* The latest: the import that failed the compilation is the last name asked (a package.json
          * looked for in vain before it is not). */
         free(set->unreadable);
         set->unreadable = copy;
         return TA_TINYSCRIPT_INVALID;
     }
-    set->sources[set->count++] = (ta_tinyscript_source){text(copy), *source};
+    *source = (ta_tinyscript_source){text(copy), bytes};
     return TA_TINYSCRIPT_OK;
 }
 
-/* The sources read after the first keep, given back: a compile run again reads its imports again. */
-static void free_reads(source_set *set, uint32_t keep)
+/* One more of the compile request's sources, read by name. */
+static ta_tinyscript_status load_source(source_set *set, ta_tinyscript_bytes name)
 {
-    for (uint32_t index = keep; index < set->count; ++index) {
-        free((void *)set->sources[index].name.data);
-        free((void *)set->sources[index].text.data);
+    if (!reserve_source(&set->sources, set->count, &set->capacity)) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_status status = read_source(set, name, &set->sources[set->count]);
+    if (status == TA_TINYSCRIPT_OK) ++set->count;
+    return status;
+}
+
+/* The file a compile asked for: the one read before, or read now and kept. INVALID: missing. */
+static ta_tinyscript_status asked_file(source_set *set, ta_tinyscript_bytes name, ta_tinyscript_bytes *text_out)
+{
+    for (uint32_t index = 0; index < set->file_count; ++index) {
+        const ta_tinyscript_source *file = &set->files[index];
+        if (file->name.length == name.length && memcmp(file->name.data, name.data, name.length) == 0) {
+            *text_out = file->text;
+            return TA_TINYSCRIPT_OK;
+        }
     }
-    set->count = keep;
-    free(set->unreadable);
-    set->unreadable = NULL;
+    if (!reserve_source(&set->files, set->file_count, &set->file_capacity)) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_status status = read_source(set, name, &set->files[set->file_count]);
+    if (status == TA_TINYSCRIPT_OK) *text_out = set->files[set->file_count++].text;
+    return status;
+}
+
+static void free_source_list(ta_tinyscript_source *sources, uint32_t count)
+{
+    for (uint32_t index = 0; index < count; ++index) {
+        free((void *)sources[index].name.data);
+        free((void *)sources[index].text.data);
+    }
+    free(sources);
 }
 
 static void free_sources(source_set *set)
 {
-    for (uint32_t index = 0; index < set->count; ++index) {
-        free((void *)set->sources[index].name.data);
-        free((void *)set->sources[index].text.data);
-    }
+    free_source_list(set->sources, set->count);
+    free_source_list(set->files, set->file_count);
     free(set->unreadable);
     free(set->root);
-    free(set->sources);
 }
 
 /* The sources' root for an entry file: the folder of the nearest package.json at or above the entry's
@@ -260,8 +281,7 @@ static ta_tinyscript_status global_source(source_set *set, ta_tinyscript_bytes f
                 set->root = moved;
                 entry = moved = NULL;
             }
-            ta_tinyscript_bytes loaded;
-            status = load_source(set, text(full + folder + 1), &loaded);
+            status = load_source(set, text(full + folder + 1));
         }
         free(entry);
         free(moved);
@@ -279,7 +299,7 @@ static int source_input(const command *options, source_set *set, const char **en
         *entry = options->source_name;
         char *name = strdup(options->source_name);
         uint8_t *bytes = malloc(options->source.length + 1);
-        if (set->root == NULL || name == NULL || bytes == NULL || !reserve_source(set)) {
+        if (set->root == NULL || name == NULL || bytes == NULL || !reserve_source(&set->sources, set->count, &set->capacity)) {
             free(name);
             free(bytes);
             return 0;
@@ -303,8 +323,7 @@ static int source_input(const command *options, source_set *set, const char **en
         if (options->flags.entrypoint != NULL) return 0;
         set->root = source_root(options->path, entry);
     }
-    ta_tinyscript_bytes source;
-    return set->root != NULL && load_source(set, text(*entry), &source) == TA_TINYSCRIPT_OK;
+    return set->root != NULL && load_source(set, text(*entry)) == TA_TINYSCRIPT_OK;
 }
 
 /* --import-candidates DIR: DIR's .js, .mjs and .ts files join the request's sources, named below the
@@ -327,8 +346,7 @@ static int import_candidates(const char *directory, source_set *set)
         bool known = false;
         for (uint32_t index = 0; name != NULL && index < set->count; ++index)
             known |= set->sources[index].name.length == strlen(name) && memcmp(set->sources[index].name.data, name, strlen(name)) == 0;
-        ta_tinyscript_bytes loaded;
-        read = name != NULL && (known || load_source(set, text(name), &loaded) == TA_TINYSCRIPT_OK);
+        read = name != NULL && (known || load_source(set, text(name)) == TA_TINYSCRIPT_OK);
         free(name);
     }
     if (listing != NULL) closedir(listing);
@@ -347,25 +365,129 @@ static size_t machine_memory(void)
     return (size_t)1 << 32;
 }
 
-/* A compile's two buffers: the workspace and the image's; held is the workspace of the last
- * compile, kept until its diagnostic is reported (a message may be written in it). */
+/* A compile's buffers: the workspace (and as large a one for discovering its files) and the image's;
+ * held are the workspaces of the last compile, kept until its diagnostic is reported (a message may
+ * be written in them). */
 typedef struct {
     size_t workspace, image;
-    void *held;
+    void *held, *held_discovery;
 } compile_sizes;
 
-/* One compile with the buffers sizes gives; the status, the image in output (its owner the caller).
- * The previous compile's workspace is given back first. */
-static ta_tinyscript_status compile_once(const ta_tinyscript_compile_request *base, compile_sizes *sizes,
-                                         ta_tinyscript_compile_result *result)
+/* One compile: the request, the buffers' sizes, and the set whose root answers its files. */
+typedef struct {
+    const ta_tinyscript_compile_request *request;
+    compile_sizes *sizes;
+    source_set *set;
+} compile_job;
+
+/* The reply to source.read request id: [2, id, bytes] with the file's bytes, or [3, id, {"name":
+ * "NotFoundError"}] without a file. Its owner is the caller; no data when there is no memory. */
+static ta_tinyscript_bytes source_reply(uint64_t id, const ta_tinyscript_bytes *file)
 {
-    ta_tinyscript_compile_request request = *base;
+    ta_tinyscript_buffer output = {NULL, 0, 0};
+    for (;;) {
+        ta_tinyscript_cbor_writer writer;
+        ta_tinyscript_cbor_writer_init(&writer, &output);
+        ta_tinyscript_cbor_write_frame(&writer, &(ta_tinyscript_cbor_frame){
+            .kind = file != NULL ? TA_TINYSCRIPT_FRAME_REPLY : TA_TINYSCRIPT_FRAME_THROWN, .id = id});
+        if (file != NULL) ta_tinyscript_cbor_write_bytes(&writer, *file);
+        else {
+            ta_tinyscript_cbor_write_map(&writer, 1);
+            ta_tinyscript_cbor_write_text(&writer, text("name"));
+            ta_tinyscript_cbor_write_text(&writer, text("NotFoundError"));
+        }
+        /* LIMIT says how large the reply is: it is written again into that much. */
+        ta_tinyscript_status status = ta_tinyscript_cbor_writer_end(&writer);
+        if (status == TA_TINYSCRIPT_OK) return (ta_tinyscript_bytes){output.data, output.length};
+        if (status != TA_TINYSCRIPT_LIMIT || output.data != NULL || (output.data = malloc(output.length)) == NULL) break;
+        output.capacity = output.length;
+    }
+    free(output.data);
+    return (ta_tinyscript_bytes){0};
+}
+
+/* The replies of a compilation, given back once it closes: it reads their bytes in place. */
+typedef struct {
+    ta_tinyscript_bytes *frames;
+    uint32_t count, capacity;
+} reply_list;
+
+/* The reply to the request a compile handed out, kept in replies: 0 without memory. */
+static int answer_request(source_set *set, ta_tinyscript_bytes message, reply_list *replies)
+{
+    ta_tinyscript_cbor_frame frame;
+    if (ta_tinyscript_cbor_read_frame(message, &frame) != TA_TINYSCRIPT_OK) return 0;
+    /* The arguments: [name]. */
+    ta_tinyscript_cbor_item items[2];
+    ta_tinyscript_cbor_document document = {frame.arguments, items, 2, 0};
+    if (ta_tinyscript_cbor_decode(&document) != TA_TINYSCRIPT_OK || document.count != 2 ||
+        items[1].kind != TA_TINYSCRIPT_CBOR_TEXT) return 0;
+    if (replies->count == replies->capacity) {
+        uint32_t capacity = replies->capacity ? replies->capacity * 2 : 64;
+        ta_tinyscript_bytes *grown = realloc(replies->frames, capacity * sizeof *grown);
+        if (grown == NULL) return 0;
+        replies->frames = grown;
+        replies->capacity = capacity;
+    }
+    ta_tinyscript_bytes file;
+    ta_tinyscript_status read = asked_file(set, items[1].bytes, &file);
+    if (read == TA_TINYSCRIPT_LIMIT) return 0;
+    ta_tinyscript_bytes reply = source_reply(frame.id, read == TA_TINYSCRIPT_OK ? &file : NULL);
+    if (reply.data == NULL) return 0;
+    replies->frames[replies->count++] = reply;
+    return 1;
+}
+
+/* A resumable compile (d-compile-rounds) driven to its end: each round's source.read requests
+ * answered from the sources' root once the round waits, then the image. */
+static ta_tinyscript_status compile_rounds(const ta_tinyscript_compile_start *start, source_set *set,
+                                           ta_tinyscript_compile_result *result)
+{
+    ta_tinyscript_compilation *compilation;
+    ta_tinyscript_status status = ta_tinyscript_compile_begin(start, &compilation);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    reply_list replies = {NULL, 0, 0};
+    uint32_t round = 0; /* The first reply of the round. */
+    ta_tinyscript_step step;
+    for (;;) {
+        status = ta_tinyscript_compile_run(compilation, result, &step);
+        if (status == TA_TINYSCRIPT_NOTIFY) {
+            if (!answer_request(set, step.message, &replies)) break;
+            continue;
+        }
+        if (status != TA_TINYSCRIPT_WAITING) break;
+        for (; round < replies.count; ++round)
+            if (ta_tinyscript_compile_reply(compilation, replies.frames[round]) != TA_TINYSCRIPT_OK) break;
+        if (round < replies.count) break;
+    }
+    ta_tinyscript_compile_close(compilation);
+    for (uint32_t index = 0; index < replies.count; ++index) free((void *)replies.frames[index].data);
+    free(replies.frames);
+    if (status == TA_TINYSCRIPT_DONE) return TA_TINYSCRIPT_OK;
+    /* A request the CLI could not answer: out of memory, or a frame it does not know. */
+    if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_WAITING) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"could not answer the compiler's source.read request", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    return status;
+}
+
+/* One compile with the buffers sizes gives; the status, the image in output (its owner the caller).
+ * The previous compile's workspaces are given back first. */
+static ta_tinyscript_status compile_once(const compile_job *job, ta_tinyscript_compile_result *result)
+{
+    compile_sizes *sizes = job->sizes;
+    ta_tinyscript_compile_request request = *job->request;
     free(sizes->held);
+    free(sizes->held_discovery);
     void *workspace = sizes->held = malloc(sizes->workspace);
+    void *discovery = sizes->held_discovery = malloc(sizes->workspace);
     void *output = malloc(sizes->image);
     request.workspace = (ta_tinyscript_buffer){workspace, sizes->workspace, 0};
     *result = (ta_tinyscript_compile_result){.image = {output, sizes->image, 0}};
-    ta_tinyscript_status status = workspace == NULL || output == NULL ? TA_TINYSCRIPT_LIMIT : ta_tinyscript_compile(&request, result);
+    const ta_tinyscript_compile_start start = {&request, {discovery, sizes->workspace, 0}};
+    ta_tinyscript_status status = workspace == NULL || discovery == NULL || output == NULL ? TA_TINYSCRIPT_LIMIT :
+        compile_rounds(&start, job->set, result);
     if (status != TA_TINYSCRIPT_OK) {
         free(output);
         result->image.data = NULL;
@@ -407,20 +529,18 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     const ta_tinyscript_script script = {.source = script_source, .export_name = text("main")};
     ta_tinyscript_compile_request request = {
         .sources = set.sources, .source_count = set.count, .debug = options->flags.debug,
-        .resolve = load_source, .resolve_context = &set,
         .scripts = options->flags.script ? &script : NULL, .script_count = options->flags.script ? 1 : 0,
         .target = options->flags.target,
     };
     /* A limit compiles again with the buffer that ran out doubled, until both together would pass
      * the cap: the machine's memory, or --max-memory (d-no-arbitrary-limits). */
     size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
-    compile_sizes sizes = {COMPILE_BYTES, ARTIFACT_BYTES, NULL};
+    compile_sizes sizes = {COMPILE_BYTES, ARTIFACT_BYTES, NULL, NULL};
+    const compile_job job = {&request, &sizes, &set};
     ta_tinyscript_compile_result result;
     ta_tinyscript_status status;
     for (;;) {
-        /* The sources read last time are given back below, and reading may move the table. */
-        request.sources = set.sources;
-        status = compile_once(&request, &sizes, &result);
+        status = compile_once(&job, &result);
         /* Only a buffer that ran out is grown; a limit of the image format or of a function's frame
          * (a LIMIT that names something else) stands. */
         const char *named = result.diagnostic.message;
@@ -430,7 +550,6 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         if (image) next.image *= 2;
         else next.workspace *= 2;
         if (next.workspace + next.image > cap || next.workspace < sizes.workspace || next.image < sizes.image) break;
-        free_reads(&set, request.source_count);
         sizes.workspace = next.workspace;
         sizes.image = next.image;
     }
@@ -439,10 +558,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         const ta_tinyscript_diagnostic diagnostic = result.diagnostic;
         /* The source by its name: the index also counts sources the compiler added itself. */
         const ta_tinyscript_source *found = NULL;
-        for (uint32_t index = 0; diagnostic.message != NULL && diagnostic.name.data != NULL && index < set.count; ++index)
-            if (set.sources[index].name.length == diagnostic.name.length &&
-                memcmp(set.sources[index].name.data, diagnostic.name.data, diagnostic.name.length) == 0)
-                found = &set.sources[index];
+        for (uint32_t index = 0; diagnostic.message != NULL && diagnostic.name.data != NULL && index < set.count + set.file_count; ++index) {
+            const ta_tinyscript_source *candidate = index < set.count ? &set.sources[index] : &set.files[index - set.count];
+            if (candidate->name.length == diagnostic.name.length &&
+                memcmp(candidate->name.data, diagnostic.name.data, diagnostic.name.length) == 0)
+                found = candidate;
+        }
         if (found != NULL) {
             ta_tinyscript_source source = *found;
             size_t line = 1;
@@ -482,6 +603,7 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         output = NULL;
     }
     free(sizes.held);
+    free(sizes.held_discovery);
     free_sources(&set);
     return (ta_tinyscript_bytes){output, result.image.length};
 }

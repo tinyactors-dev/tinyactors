@@ -43,11 +43,6 @@ typedef struct {
 
 typedef struct { ta_tinyscript_bytes name; ta_tinyscript_bytes text; } ta_tinyscript_source;
 
-/* Name is a canonical relative path, borrowed for this call. On success,
- * the returned source bytes must stay valid until compilation returns. */
-typedef ta_tinyscript_status (*ta_tinyscript_resolve_source)(void *context,
-    ta_tinyscript_bytes name, ta_tinyscript_bytes *source);
-
 /* Compile a script source as a named () -> void entry point. Evaluating the
  * export instantiates its declarations in the receiving realm. The export
  * name is private to the embedder and introduces no guest binding. A
@@ -105,11 +100,9 @@ typedef struct {
     uint32_t entry_source;
     uint32_t debug;
     ta_tinyscript_buffer workspace; /* Scratch. Contents discarded on return. */
-    ta_tinyscript_resolve_source resolve; /* Optional. Called for missing named imports. */
-    void *resolve_context;
     /* Files an import may read by name that are not program sources until one is imported: modules,
-     * package.json files. Borrowed for compile. Without resolve, a name neither here nor among the
-     * sources is a missing file (a closed world). */
+     * package.json files. Borrowed for compile. A name neither here nor among the sources is a
+     * missing file (a closed world); ta_tinyscript_compile_begin asks the host for it instead. */
     const ta_tinyscript_source *files;
     uint32_t file_count;
     const ta_tinyscript_script *scripts;
@@ -314,7 +307,7 @@ ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *
  * protocol version 2: it discovers them round by round, each round's requests
  * [1, id, "source.read", [name]] answered by [2, id, bytes] or [3, id, {"name": "NotFoundError"}],
  * then compiles the request as ta_tinyscript_compile does over the request's files and the answers.
- * The request (without resolve) and the workspace, discovery's own (the answers' table, each
+ * The request and the workspace, discovery's own (the answers' table, each
  * file's imports, its parser when the request names no compiler), are borrowed until compile_close;
  * so is every reply frame, whose bytes the compile reads in place. */
 typedef struct ta_tinyscript_compilation ta_tinyscript_compilation;

@@ -778,7 +778,7 @@ void ta_write_text(ta_writer *writer, const char *text);
 void ta_write_decimal(ta_writer *writer, uint32_t value);
 /* The bytes a wrapper put before a source's original text; 0 for a source as given. */
 uint32_t ta_source_shift_of(const ta_compilation *compilation, uint32_t source);
-/* A file by name, as the request's resolver, its files or the lookup table answer: OK with its text,
+/* A file by name, as the request's files or the lookup table answer: OK with its text,
  * INVALID for a missing file (or one asked of the host, the table blocked), LIMIT when the table
  * has no room. */
 ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text);

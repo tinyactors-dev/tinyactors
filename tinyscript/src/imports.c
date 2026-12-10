@@ -753,7 +753,7 @@ static bool ta_subpath_entry(ta_bytes text, size_t imports, ta_subpath_match *ma
 
 /* ---- Packages: # specifiers through package.json's "imports" (d-subpath-imports), and bare
  * specifiers through node_modules and package.json's "exports" (d-bare-specifiers), as Node's ES
- * module resolution reads them. Every package.json is asked of the resolver; conditions match as
+ * module resolution reads them. Every package.json is read by name (ta_read_file); conditions match as
  * "import", then "default". */
 
 /* A package.json's top-level member's value, or SIZE_MAX. */
@@ -776,7 +776,7 @@ static ta_bytes ta_json_string_at(ta_bytes text, size_t at)
     return (ta_bytes){text.data + at + 1, end - at - 2};
 }
 
-/* folder + below + "package.json", asked of the resolver: a package.json that is JSON, or {0}. */
+/* folder + below + "package.json", read by name: a package.json that is JSON, or {0}. */
 typedef struct { ta_bytes folder, below; } ta_package_path;
 
 static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path path)
@@ -897,7 +897,7 @@ static bool ta_node_builtin(ta_bytes name)
     return false;
 }
 
-/* A node: specifier the embedder provides: a source, a request's file or a resolver's answer named
+/* A node: specifier the embedder provides: a source, a request's file or a host's answer named
  * exactly as written ("node:fs"), which is the module. TA_SOURCE_MISSING when it provides none, as
  * in a closed world, and for any other scheme. */
 static uint32_t ta_node_specifier(const ta_module_reader *reader, ta_bytes specifier)
@@ -933,7 +933,7 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
     ta_bytes specifier = bare->specifier;
     uint32_t provided = ta_node_specifier(reader, specifier);
     if (provided != TA_SOURCE_MISSING) return provided;
-    if (!ta_can_lookup(compilation)) return ta_error(&place, "a package import needs the request's resolver"), UINT32_MAX;
+    if (!ta_can_lookup(compilation)) return ta_error(&place, "a package import needs the request's files or a resumable compile"), UINT32_MAX;
     for (size_t i = 0; i < specifier.length; ++i) {
         /* An import() of one rejects when it runs, as in a host without Node's modules; code that tries
          * node:crypto and falls back keeps working. */
@@ -1024,7 +1024,7 @@ static uint32_t ta_subpath_import(const ta_module_reader *reader, ta_specifier s
     ta_place place = ta_reader_place(reader, offset);
     for (size_t i = 0; i < match.specifier.length; ++i)
         if (match.specifier.data[i] == '\\') return ta_error(&place, "an escaped # specifier is not supported"), UINT32_MAX;
-    if (!ta_can_lookup(compilation)) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
+    if (!ta_can_lookup(compilation)) return ta_error(&place, "a # specifier needs the request's files or a resumable compile"), UINT32_MAX;
     ta_bytes caller = compilation->sources[reader->tree->source].name;
     size_t folder = caller.length;
     while (folder != 0 && caller.data[folder - 1] != '/') --folder;
@@ -2809,13 +2809,13 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
     return NULL;
 }
 
-/* ---- Files by name (d-compile-rounds): the request's resolver or files, and a resumable compile's
+/* ---- Files by name (d-compile-rounds): the request's files, and a resumable compile's
  * answers, which discovery fills round by round through the host protocol ---- */
 
 bool ta_can_lookup(const ta_compilation *compilation)
 {
     const ta_tinyscript_compile_request *request = compilation->request;
-    return request->resolve != NULL || request->file_count != 0 || compilation->lookup != NULL;
+    return request->file_count != 0 || compilation->lookup != NULL;
 }
 
 /* The table's entry for the name, or NULL. */
@@ -2847,7 +2847,6 @@ static ta_tinyscript_status ta_lookup_ask(ta_lookup_table *table, ta_bytes name)
 ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text)
 {
     const ta_tinyscript_compile_request *request = compilation->request;
-    if (request->resolve != NULL) return request->resolve(request->resolve_context, name, text);
     for (uint32_t i = 0; i < request->file_count; ++i) {
         if (!ta_equal(request->files[i].name, name)) continue;
         *text = request->files[i].text;

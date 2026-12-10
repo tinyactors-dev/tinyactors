@@ -167,7 +167,7 @@ ta_tinyscript_status ta_tinyscript_compile_begin(const ta_tinyscript_compile_sta
     *compilation = NULL;
     if (start == NULL || start->request == NULL || start->workspace.data == NULL) return TA_TINYSCRIPT_INVALID;
     const ta_tinyscript_compile_request *request = start->request;
-    if (request->resolve != NULL || request->source_count == 0 || request->sources == NULL ||
+    if (request->source_count == 0 || request->sources == NULL ||
         request->entry_source >= request->source_count) return TA_TINYSCRIPT_INVALID;
     ta_arena arena = {start->workspace.data, start->workspace.capacity, 0, NULL};
     ta_tinyscript_compilation *c = ta_allocate(&arena, sizeof *c, _Alignof(ta_tinyscript_compilation));

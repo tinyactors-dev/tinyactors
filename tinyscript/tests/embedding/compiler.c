@@ -1,10 +1,5 @@
 /* The compiler: runtime compilation, library images, small workspaces, resumable compilation and image targets. */
 #include "support.h"
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#include <sanitizer/asan_interface.h>
-#endif
-#endif
 
 /* A compile costs more fuel than a run of 1000 has: the first run pauses before the compile takes
  * its operands, taking no workspace, and ends spent; the next compiles anyway and ends spent too;
@@ -269,7 +264,7 @@ static int lowering_workspace(regions memory)
     return check(compiled_once, "the lowering sweep's largest workspace compiles");
 }
 
-/* A compile request's files (d-compile-rounds): without a resolver, an import reads them by name
+/* A compile request's files (d-compile-rounds): an import reads them by name
  * and a name they do not hold is missing (a closed world). Here an extensionless TypeScript import
  * finds tax.js after tax.ts is missing, a package resolves through node_modules/ and its
  * package.json, a node: specifier is the file the request names so, and an import() of a module the
@@ -322,66 +317,6 @@ static int request_files(regions memory)
                    ta_tinyscript_encode_utf8(settled.value.bytes, &utf8) == TA_TINYSCRIPT_OK &&
                    ta_equal((ta_bytes){utf8.data, utf8.length}, ta_text("25.00 EUR rejected till-3")),
                    "imports read the request's files, and a name they lack is missing");
-    ta_tinyscript_session_close(realm);
-    return ok;
-}
-
-/* A resolve callback may move the request's sources while the compile runs, as the CLI's grows its
- * array of them for each file it loads: the compile reads its own copy, never the request's array
- * after it starts. The callback leaves the old array naming no module (#json names), and poisoned
- * under AddressSanitizer, so a read of it shows; an import() by a computed name then finds the
- * request's tax.js, which nothing imports by name, among the modules it may load. */
-static ta_tinyscript_source moving_sources[2];
-
-static ta_tinyscript_status move_sources(void *context, ta_tinyscript_bytes name, ta_tinyscript_bytes *source)
-{
-    (void)context;
-    (void)name;
-    moving_sources[0].name = moving_sources[1].name = ta_text("moved#json");
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-    ASAN_POISON_MEMORY_REGION(moving_sources, sizeof moving_sources);
-#endif
-#endif
-    *source = ta_text("export const rate = 7;");
-    return TA_TINYSCRIPT_OK;
-}
-
-static int request_sources_moved(regions memory)
-{
-    moving_sources[0] = (ta_tinyscript_source){ta_text("index.js"), ta_text(
-        "import { rate } from './rate.js';\n"
-        "const name = ['./tax', 'js'].join('.');\n"
-        "export async function main() { const loaded = await import(name); return loaded.tax * rate; }\n")};
-    moving_sources[1] = (ta_tinyscript_source){ta_text("tax.js"), ta_text("export const tax = 2;")};
-    ta_tinyscript_compile_request request = {
-        .sources = moving_sources, .source_count = 2, .workspace = {memory.compilation, COMPILE_BYTES, 0},
-        .resolve = move_sources,
-    };
-    enum { MOVED_IMAGE_BYTES = 1 << 20, MOVED_MODULE_BYTES = 4 << 20 };
-    static uint8_t image[MOVED_IMAGE_BYTES], module[MOVED_MODULE_BYTES];
-    ta_tinyscript_compile_result compiled = {.image = {image, sizeof image, 0}};
-    ta_tinyscript_status status = ta_tinyscript_compile(&request, &compiled);
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-    ASAN_UNPOISON_MEMORY_REGION(moving_sources, sizeof moving_sources);
-#endif
-#endif
-    if (!check(status == TA_TINYSCRIPT_OK, "compile while the resolver moves the request's sources")) return 0;
-    ta_tinyscript_program_request prepare = {.image = {image, compiled.image.length}, .workspace = {module, sizeof module, 0}};
-    ta_tinyscript_prepare_result prepared;
-    ta_tinyscript_session *realm;
-    ta_tinyscript_step out;
-    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
-                   .program = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
-               run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE, "run the program")) return 0;
-    uint8_t storage[256];
-    ta_tinyscript_buffer buffer = {storage, sizeof storage, 0};
-    ta_tinyscript_settled settled;
-    int ok = check(ta_tinyscript_read_settled(realm, &buffer, &settled) == TA_TINYSCRIPT_OK &&
-                   settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED && settled.value.kind == TA_TINYSCRIPT_NUMBER_VALUE &&
-                   settled.value.number == 14, "an import() by a computed name loads a source the request names");
     ta_tinyscript_session_close(realm);
     return ok;
 }
@@ -513,6 +448,70 @@ static int resumable_compile(regions memory)
     ok = ok && check(status == TA_TINYSCRIPT_INVALID && result.diagnostic.message != NULL &&
                      strcmp(result.diagnostic.message, "disk offline") == 0, "a host error ends the compile with its message");
     ta_tinyscript_compile_close(compilation);
+    return ok;
+}
+
+/* An import() by a computed name loads a source the compile request names but nothing imports by
+ * name, while the file a static import names comes from the host in a round: the request's sources
+ * are modules a computed import() may load, whichever way the other files arrive. */
+static int computed_import_rounds(regions memory)
+{
+    const ta_tinyscript_source sources[] = {
+        {ta_text("index.js"), ta_text(
+            "import { rate } from './rate.js';\n"
+            "const name = ['./tax', 'js'].join('.');\n"
+            "export async function main() { const loaded = await import(name); return loaded.tax * rate; }\n")},
+        {ta_text("tax.js"), ta_text("export const tax = 2;")},
+    };
+    const ta_tinyscript_source files[] = {{ta_text("rate.js"), ta_text("export const rate = 7;")}};
+    const file_table table = {files, 1};
+    enum { ROUND_IMAGE_BYTES = 1 << 20, ROUND_MODULE_BYTES = 4 << 20, DISCOVERY_BYTES = 8 << 20, FRAME_BYTES = 128, MOST_REQUESTS = 8 };
+    static uint8_t image[ROUND_IMAGE_BYTES], module[ROUND_MODULE_BYTES], discovery[DISCOVERY_BYTES];
+    static uint8_t replies[MOST_REQUESTS][FRAME_BYTES];
+    size_t lengths[MOST_REQUESTS];
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 2, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+    };
+    ta_tinyscript_compilation *compilation;
+    ta_tinyscript_compile_start start = {&request, {discovery, sizeof discovery, 0}};
+    if (!check(ta_tinyscript_compile_begin(&start, &compilation) == TA_TINYSCRIPT_OK, "begin a compile with a computed import()"))
+        return 0;
+    ta_tinyscript_compile_result compiled = {.image = {image, sizeof image, 0}};
+    ta_tinyscript_step step;
+    ta_tinyscript_status status;
+    uint32_t requests = 0, answered = 0;
+    int ok = 1;
+    while (ok && ((status = ta_tinyscript_compile_run(compilation, &compiled, &step)) == TA_TINYSCRIPT_NOTIFY ||
+                  status == TA_TINYSCRIPT_WAITING)) {
+        if (status == TA_TINYSCRIPT_WAITING) {
+            for (; ok && answered < requests; ++answered)
+                ok = check(ta_tinyscript_compile_reply(compilation, (ta_bytes){replies[answered], lengths[answered]}) == TA_TINYSCRIPT_OK,
+                           "the compile takes its answer");
+            continue;
+        }
+        ta_wire_frame frame;
+        ta_buffer reply = {replies[requests], FRAME_BYTES, 0};
+        ok = check(requests < MOST_REQUESTS && ta_wire_read_frame(step.message, &frame) &&
+                   (lengths[requests] = source_reply(table, &frame, &reply)) != 0, "a source.read request is answered");
+        ++requests;
+    }
+    ta_tinyscript_compile_close(compilation);
+    if (!ok || !check(status == TA_TINYSCRIPT_DONE && requests >= 1, "the compile asks for the imported file and ends")) return 0;
+    ta_tinyscript_program_request prepare = {.image = {image, compiled.image.length}, .workspace = {module, sizeof module, 0}};
+    ta_tinyscript_prepare_result prepared;
+    ta_tinyscript_session *realm;
+    ta_tinyscript_step out;
+    if (!check(ta_tinyscript_program_open(&prepare, &prepared.module, &prepared.diagnostic) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(),
+                   .program = prepared.module, .workspace = {memory.frames, RUN_BYTES, 0}}, &realm) == TA_TINYSCRIPT_OK &&
+               run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE, "run the program")) return 0;
+    uint8_t storage[256];
+    ta_tinyscript_buffer buffer = {storage, sizeof storage, 0};
+    ta_tinyscript_settled settled;
+    ok = check(ta_tinyscript_read_settled(realm, &buffer, &settled) == TA_TINYSCRIPT_OK &&
+               settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED && settled.value.kind == TA_TINYSCRIPT_NUMBER_VALUE &&
+               settled.value.number == 14, "an import() by a computed name loads a source the request names");
+    ta_tinyscript_session_close(realm);
     return ok;
 }
 
