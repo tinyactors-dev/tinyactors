@@ -568,7 +568,7 @@ module CRelease
   # ({name => text}), on this machine and in a container of each Linux
   # target; each must exit 0. It is packed as
   # <asset>-<version>-<target>.tar.gz, one directory holding bin/<name>,
-  # LICENSE and the README, which is what `mise install` of the release
+  # LICENSE, its notices and the README, which is what `mise install` of the release
   # repository's github: backend takes: an asset named after the
   # repository wins its choice among the release's archives. A source is a
   # path, or a path and the flags it compiles with besides the program's
@@ -579,9 +579,11 @@ module CRelease
   # sources given as the program's are (reusing the program's objects for
   # the same entries), that may leave undefined only `undefined` and the
   # platform's runtime; the tarball holds it as lib/<name> and its headers
-  # in include/.
-  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files, :library) do
-    def initialize(library: nil, **fields) = super(library: library, **fields)
+  # in include/. `notices` are the licenses of the code it bundles, by file
+  # name (`LICENSE.fdlibm`), in every tarball beside the repository's
+  # LICENSE, as a Library's are.
+  Program = Data.define(:name, :asset, :sources, :includes, :smoke, :files, :library, :notices) do
+    def initialize(library: nil, notices: {}, **fields) = super(library: library, notices: notices, **fields)
   end
 
   def build_program(program, target_name, out)
@@ -662,6 +664,7 @@ module CRelease
         program.library[:headers].each { |header| FileUtils.cp(header, staged.join('include')) }
       end
       FileUtils.cp(Release::REPO.join('LICENSE'), staged)
+      program.notices.each { |name, file| FileUtils.cp(file, staged.join(name)) }
       FileUtils.cp(readme, staged.join('README.md'))
       packed << tarball(staging, staged.basename, assets.join("#{staged.basename}.tar.gz"), epoch)
       targets[build[:target].name] = { 'triple' => build[:target].triple, 'files' => sha256_tree(staged) }

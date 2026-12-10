@@ -37,6 +37,9 @@
 #   tinyscript-<version>.json              the CLI's manifest
 #   SHA256SUMS
 #
+# Every tarball holds LICENSE and the notices of what it bundles (NOTICES:
+# LICENSE.fdlibm and UNICODE-LICENSE.txt).
+#
 # The release builds the source tarball here with the pinned clang and runs
 # the CLI's smoke commands with what it built, so what it ships compiles.
 # The amalgamation and the package of the imports for WebAssembly engines
@@ -47,8 +50,14 @@ require 'fileutils'
 require 'release'
 require_relative '../lib/tinyscript'
 require_relative '../lib/tinyscript/build'
+require_relative '../lib/tinyscript/checks'
 
 ROOT = Tinyscript::ROOT
+# The licenses of what the tool and the library bundle, beside the repository's LICENSE in every
+# tarball: fdlibm's, which exponentiation and Math's transcendental functions are adapted from,
+# and the Unicode License v3 of the Unicode and CLDR tables (generated/unicode.inc, src/intl-*.inc).
+NOTICES = { 'LICENSE.fdlibm' => ROOT.join('LICENSE.fdlibm'),
+            'UNICODE-LICENSE.txt' => ROOT.join('grammar/UNICODE-LICENSE.txt') }.freeze
 PREFIX = 'tinyscript/'
 TITLE = ->(version) { "tinyscript #{version}" }
 
@@ -131,7 +140,7 @@ stage_sources = lambda do |dir|
   Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }
                                                     .each { |file| FileUtils.cp(file, dir.join('tinyparse/src')) }
   FileUtils.cp(Release::REPO.join('LICENSE'), dir)
-  FileUtils.cp(ROOT.join('LICENSE.fdlibm'), dir)
+  NOTICES.each { |name, file| FileUtils.cp(file, dir.join(name)) }
   FileUtils.cp(ROOT.join('README.md'), dir)
   dir.join('BUILD.md').write(<<~TEXT)
     # Building tinyscript #{version} from source
@@ -169,6 +178,9 @@ stage_sources = lambda do |dir|
     tinyparse's sources and the generated parsers include tinyparse's
     `internal.h`, so `-Itinyparse/src` comes before `-Isrc` for them, as
     above.
+    `LICENSE` is the project's license; `LICENSE.fdlibm` and
+    `UNICODE-LICENSE.txt` are those of the code and tables it adapts, and
+    go with any build of it.
     `include/tinyscript.h` is the library's API; the objects other than
     `apps/`'s and `tools/`'s are the library. The release's own build compiles
     each file with the flags of tinyscript/mise/tasks/release.
@@ -193,13 +205,13 @@ SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm') }.fre
 # The runtimes the release builds and the CLI embeds.
 RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 
-# The gates every landed commit passed (mise/lib/tinyscript/checks.rb):
-# the acronym rule over tinyscript/, the build's test-gates (the lint, the
-# build, the grammars' totality, the IR, regexp, ESTree and operator tests,
-# the SCXML and datamodel tests' build, against core's release build) and
-# spec.valid. The counted suites are a
-# ratchet land holds, not a gate: their counts (tests/counts.txt) go into
-# the output as they are.
+# The gates: the acronym rule over tinyscript/; the build's test (the lint, the specification and
+# the grammars' totality, the CLI cases, the embedding, intl-host, regexp, IR and ESTree tests, both
+# sides of the host protocol's vectors, the AOT server) and test-gates (the SCXML and datamodel
+# tests' build, against core's release build); and the same test under ASan and UBSan, where any
+# sanitizer report, written under build/release-san/reports by log_path, fails the release. The
+# counted suites are a ratchet land holds, not a gate: their counts (tests/counts.txt) go into the
+# output as they are.
 gates = lambda do
   require 'acronym_case'
   paths = Dir.glob('tinyscript/**/*', File::FNM_DOTMATCH, base: Release::REPO.to_s)
@@ -208,8 +220,17 @@ gates = lambda do
   findings = AcronymCase.check(paths, root: Release::REPO.to_s)
   fail!("the acronym rule:\n  #{findings.join("\n  ")}") unless findings.empty?
   Release.run('mise', 'run', 'build', '--release', chdir: Release::REPO.join('tinyactors-core'))
-  Tinyscript.run('test-gates', 'spec.valid', build: 'build/release-gates')
-  puts "release: gates passed; the counted suites stand at #{ROOT.join('tests/counts.txt').readlines.reject { |line| line.start_with?('#') }.map(&:split).map { |name, value| "#{name} #{value}" }.join(', ')}"
+  Tinyscript.run('test', 'test-gates', build: 'build/release-gates')
+  reports = ROOT.join('build/release-san/reports')
+  FileUtils.rm_rf(reports)
+  FileUtils.mkdir_p(reports)
+  sanitizers = { 'ASAN_OPTIONS' => "detect_leaks=0:log_path=#{reports.join('asan')}",
+                 'UBSAN_OPTIONS' => "print_stacktrace=1:log_path=#{reports.join('ubsan')}" }
+  sanitizers.each { |name, value| ENV[name] = value }
+  Tinyscript.run('test', build: 'build/release-san', cflags: Tinyscript::Checks::SANITIZERS.split)
+  sanitizers.each_key { |name| ENV.delete(name) }
+  fail!("#{reports.children.size} sanitizer reports in #{reports}") unless reports.children.empty?
+  puts "release: gates passed, under ASan and UBSan too; the counted suites stand at #{ROOT.join('tests/counts.txt').readlines.reject { |line| line.start_with?('#') }.map(&:split).map { |name, value| "#{name} #{value}" }.join(', ')}"
 end
 
 if containers && !system('sh', '-c', 'docker info', out: File::NULL, err: File::NULL)
@@ -244,8 +265,9 @@ begin
 
       A development build of tinyscript/ at #{head} in
       #{Release::MONOREPO}: not a release, and no section of CHANGELOG.md.
-      The compiler is being rebuilt: programs outside what it lowers
-      today are refused with "not lowered yet".
+      It compiles strict JavaScript and erasable TypeScript to register
+      bytecode and to standard WebAssembly; what is outside that (sloppy-mode
+      code, JSX) is refused by name, never run differently.
       The CLI's smoke test runs `help` and `inspect` on a committed image,
       and runs, builds and inspects examples/cli, as bytecode and as a
       standalone WebAssembly module with each runtime it embeds, on this machine#{containers ? ' and in Linux containers of both architectures' : ' only (no Docker: the Linux container smoke tests did not run)'};
@@ -283,9 +305,10 @@ begin
   # 4. The CLI per native target.
   programs = [
     CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript', sources: SOURCES.call(tree), includes: [],
-                          smoke: SMOKE, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree)),
+                          smoke: SMOKE, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree), notices: NOTICES),
     CRelease::Program.new(name: 'tinyscript', asset: 'tinyscript-no-wasm', sources: SOURCES_NO_WASM.call(tree),
-                          includes: [], smoke: SMOKE_NO_WASM, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree))
+                          includes: [], smoke: SMOKE_NO_WASM, files: SMOKE_FILES, library: RUNTIME_LIBRARY.call(tree),
+                          notices: NOTICES)
   ]
   programs.each do |program|
     packed += CRelease.release_program(program, version: version, out: out, containers: containers,
