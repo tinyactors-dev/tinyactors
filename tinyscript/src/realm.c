@@ -2711,11 +2711,13 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         bool found = trace->heap.pinned.data == spill->main;
         for (const ta_overflow *block = state->overflow.blocks; block && !found; block = block->next)
             if ((found = block->start == trace->heap.pinned.data)) held = block->bytes;
-        size_t dead = held - trace->pinned_live;
         size_t bound = live / 8 > TA_HEAP_PINNED_DEAD_MINIMUM ? live / 8 : TA_HEAP_PINNED_DEAD_MINIMUM;
-        /* Once the plan keeps the pinned payloads, a young collection that fails leaves the heap
+        /* pinned_live is an estimate (an object counted whole, aligned, where its payload starts).
+         * When it exceeds the block's bytes, payloads counted there reach past the block: the block
+         * cannot be kept as it is, and the collection moves everything, as for one that decayed.
+         * Once the plan keeps the pinned payloads, a young collection that fails leaves the heap
          * unsettled, in its blocks, as any collection that fails does. */
-        if (dead <= bound && found) return ta_collect_young(state, trace);
+        if (found && trace->pinned_live <= held && held - trace->pinned_live <= bound) return ta_collect_young(state, trace);
     }
     spill->tail = NULL; /* What follows moves every payload: none stays pinned. */
     spill->pinned_used = 0;
