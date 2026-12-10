@@ -20,4 +20,6 @@
   <test function="shared_blocks"/>
   <test function="atomics_requests"/>
   <test function="shared_threads"/>
+  <test function="parked_headroom_cap"/>
 </group>
+

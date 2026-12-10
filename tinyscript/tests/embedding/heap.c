@@ -931,4 +931,57 @@ static int shared_threads(regions memory)
     return passed;
 }
 
+/* A large active session (>= 2 KiB) caps its parked gap at 64 KiB instead of 1x live, and stays
+ * parked without reallocating when swapped in and out across small calls. */
+static int parked_headroom_cap(regions memory)
+{
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("parked-cap.js"), ta_text(
+        "let rows = [];\n"
+        "export function fill(n) {\n"
+        "  rows = [];\n"
+        "  for (let i = 0; i < n; ++i) rows.push({ id: 'ord-' + i, note: 'payload-' + i + '-value' });\n"
+        "  return rows.length;\n"
+        "}\n"
+        "export function touch(i) { rows[i % rows.length].note = 'u-' + i; return rows.length; }\n"
+        "export function noop() { return rows.length; }\n")});
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_engine *executor = NULL;
+    ta_tinyscript_session *big = NULL, *other = NULL;
+    if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
+            .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &big) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
+            .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &other) == TA_TINYSCRIPT_OK,
+        "open two sessions for parked headroom cap")) return 0;
+    ta_tinyscript_step out;
+    const ta_tinyscript_value n = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 2000};
+    bool ok = ta_tinyscript_write_slot(big, 0, &n) == TA_TINYSCRIPT_OK &&
+        run_to_end(big, (slot_call){.name = "fill", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 2000;
+    /* Swap to other so big parks with its capped headroom, then back to big and other so both are settled. */
+    const ta_tinyscript_value one = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1};
+    ok = ok && ta_tinyscript_write_slot(other, 0, &one) == TA_TINYSCRIPT_OK &&
+        run_to_end(other, (slot_call){.name = "fill", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
+        run_whole(big, "noop", &out) == TA_TINYSCRIPT_DONE &&
+        run_whole(other, "noop", &out) == TA_TINYSCRIPT_DONE;
+    size_t parked_bytes = count.bytes;
+    /* Live data for 2,000 rows is ~600 KiB; with a 64 KiB cap (not 1x live), parked total stays well below 900 KiB. */
+    ok = ok && parked_bytes < 900u * 1024u;
+    /* Swapping in for a tiny update and parking again does not thrash allocations. */
+    size_t allocs_before = count.allocations;
+    for (int i = 0; ok && i < 4; ++i) {
+        const ta_tinyscript_value arg = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = i};
+        ok = ta_tinyscript_write_slot(big, 0, &arg) == TA_TINYSCRIPT_OK &&
+            run_to_end(big, (slot_call){.name = "touch", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
+            run_whole(other, "noop", &out) == TA_TINYSCRIPT_DONE;
+    }
+    size_t moves = count.allocations - allocs_before;
+    ta_tinyscript_session_close(big);
+    ta_tinyscript_session_close(other);
+    ta_tinyscript_engine_close(executor);
+    return check(ok && moves == 0 && count.blocks == 0 && count.bytes == 0,
+                 "a large parked session caps its gap at 64 KiB and does not thrash on small updates");
+}
+
 #include "embedding/heap.inc"
