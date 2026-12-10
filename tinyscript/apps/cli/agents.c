@@ -13,7 +13,7 @@
  *
  * One lock guards it all, and one condition says that something changed, its timed waits on the
  * clock deadlines read (platform.h). */
-#define _XOPEN_SOURCE 700
+#define _XOPEN_SOURCE 700 /* A feature-test macro: POSIX 2008 threads and clocks. */
 #include "agents.h"
 #include "platform.h"
 

@@ -1286,16 +1286,57 @@ static int json_file_cbor(const char *path, ta_writer *writer)
     return good && !writer->failed;
 }
 
+/* The parts of a file's path, joined in order: a directory a flag names, then what a request names. */
+typedef struct {
+    const ta_bytes *items;
+    size_t count;
+} path_parts;
+
+/* A file's path from its parts, as long as they are: never cut to a buffer's size. A part holding a
+ * NUL names no file. 1 with *path from malloc (the caller frees it), -1 for a name no file has, 0
+ * without memory. */
+static int file_path(const path_parts *parts, char **path)
+{
+    text_buffer joined = {0};
+    for (size_t index = 0; index < parts->count; ++index) {
+        ta_bytes part = parts->items[index];
+        if (part.length != 0 && memchr(part.data, 0, part.length) != NULL) {
+            free(joined.data);
+            return -1;
+        }
+        put(&joined, (const char *)part.data, part.length);
+    }
+    put(&joined, "", 1); /* The NUL that ends it. */
+    if (joined.failed) {
+        free(joined.data);
+        return 0;
+    }
+    *path = joined.data;
+    return 1;
+}
+
+/* A JSON file under a directory as CBOR into writer, by the path its parts make: 1, 0 when it is
+ * unreadable as JSON or there is no memory for its path, -1 when it is missing or no file has such
+ * a name. */
+static int json_part_file_cbor(const path_parts *parts, ta_writer *writer)
+{
+    char *path = NULL;
+    int named = file_path(parts, &path);
+    if (named <= 0) return named == 0 ? 0 : -1;
+    int found = json_file_cbor(path, writer);
+    free(path);
+    return found;
+}
+
 /* intl.localeData's answer: DIR/<tag>.json as CBOR, the tag shortened a subtag at a time until a
  * file is found; null when none is, or without --locale-data. */
 static int locale_data(ta_bytes tag, ta_buffer *output)
 {
     ta_writer writer = {output, false};
-    char path[4096];
     size_t length = tag.length;
     while (locale_directory && length) {
-        snprintf(path, sizeof path, "%s/%.*s.json", locale_directory, (int)length, (const char *)tag.data);
-        int found = json_file_cbor(path, &writer);
+        const ta_bytes parts[] = {text(locale_directory), text("/"), {tag.data, length}, text(".json")};
+        int found = json_part_file_cbor(&(path_parts){parts, sizeof parts / sizeof parts[0]}, &writer);
         if (found >= 0) return found;
         while (length && tag.data[length - 1] != '-') --length;
         if (length) --length;
@@ -1312,9 +1353,12 @@ static int calendar_data(ta_bytes name, ta_buffer *output)
     bool plain = name.length > 0;
     for (size_t i = 0; i < name.length; ++i) plain &= (name.data[i] >= 'a' && name.data[i] <= 'z') || name.data[i] == '-';
     if (locale_directory && plain) {
-        char path[4096];
-        snprintf(path, sizeof path, "%s/calendars/%.*s.cbor", locale_directory, (int)name.length, (const char *)name.data);
-        ta_tinyscript_bytes file = read_file(path);
+        const ta_bytes parts[] = {text(locale_directory), text("/calendars/"), name, text(".cbor")};
+        char *path = NULL;
+        int named = file_path(&(path_parts){parts, sizeof parts / sizeof parts[0]}, &path);
+        if (named == 0) return 0;
+        ta_tinyscript_bytes file = named > 0 ? read_file(path) : (ta_tinyscript_bytes){0};
+        free(path);
         if (file.data) {
             ta_write(&writer, (ta_bytes){file.data, file.length});
             free((void *)file.data);
@@ -1331,7 +1375,8 @@ static const char *time_zone_directory;
 
 /* The path of a zone's file under the directory, whose names match the zone's ignoring case
  * (IANA names are case-insensitive): path holds DIR/<name>.json, its parts from the name's
- * start on replaced by the entries found; false when one is not found. */
+ * start on replaced by the entries found, each as long as the part it replaces; false when one is
+ * not found. */
 static bool time_zone_path(char *path, size_t start)
 {
     while (path[start]) {
@@ -1360,14 +1405,17 @@ static bool time_zone_path(char *path, size_t start)
 static int time_zone_data(ta_bytes name, ta_buffer *output)
 {
     ta_writer writer = {output, false};
-    char path[4096];
     int dots = 0;
     for (size_t i = 0; i + 1 < name.length; ++i) dots |= name.data[i] == '.' && name.data[i + 1] == '.';
     if (time_zone_directory && name.length && !dots) {
-        int start = snprintf(path, sizeof path, "%s/", time_zone_directory);
-        snprintf(path + start, sizeof path - (size_t)start, "%.*s.json", (int)name.length, (const char *)name.data);
-        int found = json_file_cbor(path, &writer);
-        if (found < 0 && time_zone_path(path, (size_t)start)) found = json_file_cbor(path, &writer);
+        const ta_bytes parts[] = {text(time_zone_directory), text("/"), name, text(".json")};
+        char *path = NULL;
+        int named = file_path(&(path_parts){parts, sizeof parts / sizeof parts[0]}, &path);
+        if (named == 0) return 0;
+        int found = named > 0 ? json_file_cbor(path, &writer) : -1;
+        /* The name starts after the directory and its slash. */
+        if (named > 0 && found < 0 && time_zone_path(path, parts[0].length + 1)) found = json_file_cbor(path, &writer);
+        free(path);
         if (found >= 0) return found;
     }
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
@@ -1396,10 +1444,8 @@ static int host_reply_data(const host_reply_request *request, ta_buffer *output)
     ta_bytes arguments = request->arguments, name = {0};
     if (request->count >= 1 && ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name) && host_reply_part(request->method) &&
         host_reply_part(name)) {
-        char path[4096];
-        snprintf(path, sizeof path, "%s/%.*s/%.*s.json", host_replies_directory, (int)request->method.length,
-                 (const char *)request->method.data, (int)name.length, (const char *)name.data);
-        int found = json_file_cbor(path, &writer);
+        const ta_bytes parts[] = {text(host_replies_directory), text("/"), request->method, text("/"), name, text(".json")};
+        int found = json_part_file_cbor(&(path_parts){parts, sizeof parts / sizeof parts[0]}, &writer);
         if (found >= 0) return found;
     }
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
