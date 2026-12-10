@@ -35,9 +35,9 @@ module Kit
   # order they cascade: the responsive rules after the layout they adapt.
   STYLES = %w[layout search hero sections code playground live bars memory board docs responsive news outputs api pitch].freeze
   # The schema of a site's data/*.xml, by the namespace of its root: what
-  # a page's <progress> and <comparison> draw, and what its <layout> does.
+  # a page's <progress>, <comparison>, <layout>, <board>, and <fact> draw from.
   DATA_SCHEMAS = { 'https://www.tinyactors.dev/ns/bars' => 'bars.xsd', 'https://www.tinyactors.dev/ns/layout' => 'layout.xsd',
-                   'https://www.tinyactors.dev/ns/board' => 'board.xsd' }.freeze
+                   'https://www.tinyactors.dev/ns/board' => 'board.xsd', 'https://www.tinyactors.dev/ns/facts' => 'facts.xsd' }.freeze
   # The copywriter (copywriter/, an application of its own).
   COPYWRITER = REPO.join('copywriter')
 
@@ -166,12 +166,23 @@ module Kit
     end
 
     # Validates every source document against its schema (mise run
-    # validate, which build and test depend on).
+    # validate, which build and test depend on), then checks that every
+    # <fact ref="..."/> resolves against site.xml's <facts src="..."/>.
     def validate!
       sources.each do |against, files|
         run('sxml', 'validate', "--schema=#{against}", *files)
         puts "#{label}: #{files.size} documents valid against #{against.relative_path_from(root)}"
       end
+      validate_facts!
+    end
+
+    def validate_facts!
+      report, error = Kit.xquery(ROOT.join('render/facts.xq'), site_xml)
+      fail!("kit/render/facts.xq failed:\n#{error}") if error
+      return if report['unresolved'].empty?
+
+      lines = report['unresolved'].map { |item| "  #{item['file']}: #{item['reason']} \"#{item['ref']}\"" }
+      fail!("unresolved <fact> references:\n#{lines.join("\n")}")
     end
 
     def page_id(file) = file.read[/<page\b[^>]*\bid="([^"]+)"/, 1]

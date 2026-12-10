@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
   <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and ahead-of-time compilation.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
@@ -24,7 +23,7 @@
     <list>
       <item>
         <term>Many sessions in one process</term>
-        <text>Hundreds of thousands of sessions at 461 B idle, with zero work spent on paused ones.</text>
+        <text xmlns:s="https://www.tinyactors.dev/ns/site">Hundreds of thousands of sessions at <fact ref="memory.session.idle"/> idle, with zero work spent on paused ones.</text>
       </item>
       <item>
         <term>Deterministic host control</term>
@@ -51,7 +50,7 @@
         <cell>
           <link to="compare-quickjs-wasi">QuickJS in WebAssembly</link>
         </cell>
-        <cell>A second VM around the first, plus 1.3 MiB of linear memory per session.</cell>
+        <cell xmlns:s="https://www.tinyactors.dev/ns/site">A second VM around the first, plus <fact ref="memory.quickjs-wasi.idle"/> of linear memory per session.</cell>
       </row>
       <row>
         <cell>

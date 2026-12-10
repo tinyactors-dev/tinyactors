@@ -1,4 +1,4 @@
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   Site search index (kit/schema/search.xsd), generated in the same XSLT 4.0
   transform that writes the HTML pages, Markdown, and sitemap.xml.
   Zero Ruby/Node indexing code: /search.xml is produced straight from the
@@ -51,6 +51,8 @@
       <xsl:value-of select="concat(' ', normalize-space(.), ' ')"/>
     </xsl:if>
   </xsl:template>
+  <xsl:template match="s:fact" mode="search-text"><xsl:value-of select="concat(' ', f:fact(.), ' ')"/></xsl:template>
+  <xsl:template match="s:metric" mode="search-text"><xsl:value-of select="concat(' ', f:metric(.), ' ')"/></xsl:template>
   <xsl:template match="text()" mode="search-text">
     <xsl:value-of select="."/>
   </xsl:template>
@@ -79,7 +81,7 @@
         </xsl:for-each>
         <xsl:for-each select="$public">
           <xsl:variable name="page" select="."/>
-          <xsl:variable name="summary" select="f:search-clip(normalize-space((s:hero/s:lede, s:description)[normalize-space()][1]), 320)"/>
+          <xsl:variable name="summary" select="f:search-clip((if (s:hero/s:lede) then f:search-text(s:hero/s:lede) else '', normalize-space(s:description))[. != ''][1], 320)"/>
           <page path="{@path}" scope="{f:search-scope-id(.)}" title="{f:search-title(.)}">
             <xsl:if test="s:purpose/@kind">
               <xsl:attribute name="kind" select="s:purpose/@kind"/>

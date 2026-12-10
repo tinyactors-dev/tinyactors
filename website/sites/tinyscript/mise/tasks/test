@@ -48,10 +48,62 @@ failures << stale_report if stale_report
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
 { site.instructions_file => [site.instructions_xml, 'workloads'], site.speed_file => [site.speed_xml, 'workloads'], site.profiles_file => [site.speed_xml('profile'), 'workloads'], site.anatomy_file => [site.anatomy_xml, 'anatomy'], site.test262_file => [site.test262_xml, 'progress'],
-  site.real_code_file => [site.real_code_xml, 'progress'], site.wasm_host_file => [site.wasm_host_xml, 'progress'], site.parity_file => [site.parity_xml, 'progress'], site.compatibility_file => [site.compatibility_xml, 'test262-index'] }.each do |file, (xml, task)|
+  site.real_code_file => [site.real_code_xml, 'progress'], site.wasm_host_file => [site.wasm_host_xml, 'progress'], site.parity_file => [site.parity_xml, 'progress'], site.compatibility_file => [site.compatibility_xml, 'test262-index'], site.facts_file => [site.facts_xml, 'facts'] }.each do |file, (xml, task)|
   failures << "#{file.relative_path_from(site.root)} is stale: mise run #{task}" unless file.file? && file.read == xml
 end
-puts 'tinyscript: the progress and comparison data are those of the pinned commit'
+puts 'tinyscript: the progress, comparison and central facts data are those of the pinned commit'
+
+# Negative test: an unresolved <fact ref="..."/> must fail BOTH validate (facts.xq)
+# and the XSLT build (xsl:message terminate="yes").
+neg_dir = site.build.join('fact-neg-test')
+FileUtils.rm_rf(neg_dir)
+FileUtils.mkdir_p(neg_dir.join('pages'))
+FileUtils.mkdir_p(neg_dir.join('out'))
+neg_dir.join('facts.xml').write(<<~XML)
+  <?xml version="1.0" encoding="UTF-8"?>
+  <facts xmlns="https://www.tinyactors.dev/ns/facts">
+    <about>Minimal test facts.</about>
+    <fact id="known.value" value="42" source="test">Known fact</fact>
+  </facts>
+XML
+neg_dir.join('pages/home.xml').write(<<~XML)
+  <?xml version="1.0" encoding="UTF-8"?>
+  <page xmlns="https://www.tinyactors.dev/ns/site" id="home" path="/">
+    <title>Bad fact test</title>
+    <description>Tests unresolved fact failure.</description>
+    <purpose kind="reference" for="reader" answers="reader.q"/>
+    <hero>
+      <headline>Unresolved fact</headline>
+      <lede>Missing <fact ref="no.such.fact"/>.</lede>
+    </hero>
+  </page>
+XML
+neg_dir.join('site.xml').write(<<~XML)
+  <?xml version="1.0" encoding="UTF-8"?>
+  <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://example.com" source="https://github.com/tinyactors-dev/tinyscript">
+    <name>test</name>
+    <tagline>Test site.</tagline>
+    <audiences><audience id="reader"><name>Reader</name><description>Test reader.</description><knows>Nothing.</knows><want id="q">A number.</want></audience></audiences>
+    <voices/>
+    <nav><link to="home">Home</link></nav>
+    <pages><page src="pages/home.xml"/></pages>
+    <facts src="facts.xml"/>
+    <footer><links><link href="https://example.com">Example</link></links></footer>
+  </site>
+XML
+neg_dates = neg_dir.join('dates.xml')
+neg_dates.write("<dates site=\"2026-12-10\"><page path=\"/\" date=\"2026-12-10\"/></dates>\n")
+neg_report, neg_err = Kit.xquery(Kit::ROOT.join('render/facts.xq'), neg_dir.join('site.xml'))
+if neg_err || !neg_report['unresolved'].any? { |u| u['ref'] == 'no.such.fact' }
+  failures << "facts.xq failed to flag unresolved ref 'no.such.fact': err=#{neg_err} report=#{neg_report}"
+end
+neg_out, neg_ok = site.capture('sxml', 'transform', "--result-directory=#{neg_dir.join('out')}", '--param=version=test',
+                               "--param=dates=#{neg_dates}", Kit::ROOT.join('render/site.xsl'), neg_dir.join('site.xml'))
+if neg_ok || !neg_out.include?('unresolved fact ref "no.such.fact"')
+  failures << "site.xsl did not terminate on unresolved fact ref (ok=#{neg_ok}):\n#{neg_out}"
+end
+FileUtils.rm_rf(neg_dir)
+puts 'tinyscript: unresolved <fact ref="..."/> is refused by both validation and XSLT build'
 playground = site.examples.join('playground')
 site.run('npm', 'ci', '--no-audit', '--no-fund', chdir: playground) unless playground.join('node_modules/.package-lock.json').file?
 out, ok = site.capture('node', 'main.mjs', chdir: playground)

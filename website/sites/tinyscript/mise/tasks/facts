@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Generate data/facts.xml from measured XML datasets and tinyscript specs"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.facts!

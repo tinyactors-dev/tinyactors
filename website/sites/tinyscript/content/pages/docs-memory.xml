@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-memory" path="/docs/memory/">
   <title>Memory, allocators &amp; hibernation · tinyscript</title>
   <description>Control tinyscript RAM with fixed buffers, custom ta_tinyscript_allocator pools, shared ceilings, fuel budgets and session offloading.</description>
   <purpose kind="how-to" for="embedder agent-builder platform" answers="embedder.bounds embedder.embed"/>
@@ -94,14 +93,14 @@ static void budget_release(void *ctx, void *ptr, size_t size) {
           <code>program.workspace</code>
         </cell>
         <cell>Yes</cell>
-        <cell>~37 KiB shared intrinsics plus decoded bytecode; pass <code>{0}</code> with allocator</cell>
+        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.program.baseline"/> shared intrinsics plus decoded bytecode; pass <code>{0}</code> with allocator</cell>
       </row>
       <row>
         <cell>
           <code>engine.workspace</code>
         </cell>
         <cell>No (fixed)</cell>
-        <cell>~148 KiB minimum (<code>151,240 B</code>); <code>256 KiB</code> recommended for deep stacks</cell>
+        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.engine.min-kib"/> minimum (<fact ref="memory.engine.min-bytes"/>); <fact ref="memory.engine.recommended"/> recommended for deep stacks</cell>
       </row>
       <row>
         <cell><code>host_packet</code> &amp; <code>host_scratch</code></cell>
@@ -113,7 +112,7 @@ static void budget_release(void *ctx, void *ptr, size_t size) {
           <code>session.workspace</code>
         </cell>
         <cell>Yes</cell>
-        <cell>Opens at 1 KiB (461 B idle); grows up to <code>capacity</code> or allocator ceiling</cell>
+        <cell xmlns:s="https://www.tinyactors.dev/ns/site">Opens at 1 KiB (<fact ref="memory.session.idle"/> idle); grows up to <code>capacity</code> or allocator ceiling</cell>
       </row>
       <row>
         <cell>
@@ -139,7 +138,7 @@ static void budget_release(void *ctx, void *ptr, size_t size) {
   <section id="hibernation">
     <heading>Offloading, resizing and measured ratios</heading>
     <p>Open one <code>Engine</code> per host thread and multiplex sessions across it. Running another session parks the previous session's frames in its own heap automatically.</p>
-    <p>Call <code>ta_tinyscript_session_offload</code> to serialize an idle or paused session to storage (around 350 B for a counter; pass a 32-byte <code>scope_key</code> for HMAC-SHA-256). To change a session's cap, offload, close and reload with the new cap.</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Call <code>ta_tinyscript_session_offload</code> to serialize an idle or paused session to storage (around <fact ref="memory.offload.counter"/> for a counter; pass a 32-byte <code>scope_key</code> for HMAC-SHA-256). To change a session's cap, offload, close and reload with the new cap.</p>
     <p>Call <code>ta_tinyscript_collect(session, &amp;stats)</code> between calls to pack an idle heap down immediately. Copy <code>step.message</code> first because collection ends active step views.</p>
     <actions>
       <action to="docs-api">C API reference</action>

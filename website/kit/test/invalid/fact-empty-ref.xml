@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- expect: fact ref must be a dotted identifier -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="bad" path="/bad/">
+  <title>Bad</title>
+  <description>A fact element with an invalid ref attribute.</description>
+  <purpose kind="reference" for="reader" answers="reader.q"/>
+  <hero>
+    <headline>Bad fact</headline>
+    <lede>This cites <fact ref="INVALID REF"/>.</lede>
+  </hero>
+  <section id="s">
+    <heading>Section</heading>
+    <p>See <fact ref="INVALID REF"/>.</p>
+  </section>
+</page>

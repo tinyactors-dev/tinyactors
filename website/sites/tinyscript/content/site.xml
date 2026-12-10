@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -200,6 +199,7 @@
     <page src="pages/404.xml"/>
     <posts src="news/"/>
   </pages>
+  <facts xmlns:s="https://www.tinyactors.dev/ns/site" src="../data/facts.xml"/>
   <footer>
     <note>tinyscript is part of <link href="https://tinyactors.dev">tinyactors</link>, MIT licensed and maintained by <link href="https://x.com/_dhamidi">_dhamidi</link> at <link href="https://ampcode.com">Amp</link>.</note>
     <links>

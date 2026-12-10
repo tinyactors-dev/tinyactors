@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-install" path="/docs/install/">
   <title>Install &amp; CLI · tinyscript</title>
   <description>Install the standalone tinyscript binary and runtime archive, build from the C11 source tarball or compile strict JavaScript and TypeScript to bytecode or WebAssembly.</description>
   <purpose kind="how-to" for="script-author embedder agent-builder platform" answers="script-author.run embedder.embed embedder.standard"/>
@@ -18,7 +17,7 @@
     <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
 tinyscript -p '6 * 7'</code>
     <p>Tarballs ship for macOS and Linux on <code>aarch64</code> and <code>x86_64</code>. Installing adds <code>bin/tinyscript</code>, prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code>.</p>
-    <p>Pass <code>--no-wasm</code> for a smaller binary without embedded WebAssembly runtimes (3.8 MB vs 6.4 MB on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to customize the install.</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Pass <code>--no-wasm</code> for a smaller binary without embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux). Pass <code>--prefix DIR</code> or <code>--version VER</code> to customize the install.</p>
   </section>
   <section id="source">
     <heading>Build from source or link C11</heading>

@@ -451,6 +451,7 @@
   <xsl:template match="s:metric" mode="md-inline" as="xs:string">
     <xsl:sequence select="f:metric(.)"/>
   </xsl:template>
+  <xsl:template match="s:fact" mode="md-inline" as="xs:string"><xsl:sequence select="f:fact(.)"/></xsl:template>
   <xsl:template match="*" mode="md-inline">
     <xsl:message terminate="yes">site: {f:where(.)}: no Markdown for an inline &lt;{local-name()}&gt; (render/markdown.xsl, mode "md-inline")</xsl:message>
   </xsl:template>

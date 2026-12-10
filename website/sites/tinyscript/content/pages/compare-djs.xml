@@ -19,7 +19,7 @@
     <claims>
       <claim>
         <statement>Nearly all of its test262 group</statement>
-        <p>djs passes 39,325 of 39,365 active test262 tests (99.9%), of 53,597 in all; the rest are skipped by design.</p>
+        <p xmlns:s="https://www.tinyactors.dev/ns/site">djs passes <fact ref="test262.djs.active.done"/> of <fact ref="test262.djs.active.of"/> active test262 tests (<fact ref="test262.djs.active.pct"/>), or <fact ref="test262.djs.all.pct"/> of the <fact ref="test262.tinyscript.all.of"/>-test strict-mode suite; the rest are skipped by design.</p>
         <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</source>
       </claim>
       <claim>
@@ -57,8 +57,8 @@
       </row>
       <row>
         <cell>Test262 today</cell>
-        <s:cell>99.9% of active (39,325/39,365; excludes Intl, Temporal, Annex B, eval)</s:cell>
-        <s:cell><s:metric src="../../data/test262.xml" row="in-scope" as="percent"/> in-scope (<s:metric src="../../data/test262.xml" row="in-scope" as="fraction"/>; <s:metric src="../../data/test262.xml" row="all" as="percent"/> incl. 77 browser/sloppy skips)</s:cell>
+        <cell><fact ref="test262.djs.active.pct"/> of active (<fact ref="test262.djs.active.done"/>/<fact ref="test262.djs.active.of"/>; excludes Intl, Temporal, Annex B, eval)</cell>
+        <cell><fact ref="test262.tinyscript.in-scope.pct"/> in-scope (<fact ref="test262.tinyscript.in-scope.done"/>/<fact ref="test262.tinyscript.in-scope.of"/>; <fact ref="test262.tinyscript.all.pct"/> incl. <fact ref="test262.tinyscript.skipped"/> browser/sloppy skips)</cell>
       </row>
       <row>
         <cell>ES modules</cell>
@@ -110,9 +110,9 @@
         <source href="https://github.com/tinyactors-dev/tinyactors/commit/4c0a364ad4dd968607783439efcb18c5feeb134e">tinyscript, leaf inlining commit 4c0a364a</source>
       </claim>
     </claims>
-    <s:passage>Compare test262 denominators carefully before reading the percentages. djs passes 39,325 of 39,365 tests (99.9%) in its active subset, after skipping roughly 14,232 tests by design (Intl, Temporal, Annex B, direct eval, SharedArrayBuffer, Atomics and Stage-3 proposals). tinyscript passes <s:metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<s:metric src="../../data/test262.xml" row="in-scope" as="percent"/>) of its wider in-scope suite, including Temporal, ECMA-402 Intl, Annex B and eval. That is over 10,000 more passing tests in absolute count, and <s:metric src="../../data/test262.xml" row="all" as="percent"/> across all 49,767 strict-mode tests (77 skipped: 35 document.all browser hooks and 42 sloppy-mode tests; zero Stage-3 skips).</s:passage>
+    <passage>Compare test262 denominators carefully before reading the percentages. djs passes <fact ref="test262.djs.active.done"/> of <fact ref="test262.djs.active.of"/> tests (<fact ref="test262.djs.active.pct"/>) in its active subset, after skipping Intl, Temporal, Annex B, direct eval, SharedArrayBuffer, Atomics and Stage-3 proposals. tinyscript passes <fact ref="test262.tinyscript.in-scope.done"/>/<fact ref="test262.tinyscript.in-scope.of"/> (<fact ref="test262.tinyscript.in-scope.pct"/>) of its wider in-scope suite, including Temporal, ECMA-402 Intl, Annex B and eval. That is over 10,000 more passing tests in absolute count, and <fact ref="test262.tinyscript.all.pct"/> across all <fact ref="test262.tinyscript.all.of"/> strict-mode tests (<fact ref="test262.tinyscript.skipped"/> skipped: <fact ref="test262.tinyscript.skipped.document-all"/> document.all browser hooks and <fact ref="test262.tinyscript.skipped.sloppy"/> sloppy-mode tests; zero Stage-3 skips).</passage>
     <s:progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
-      <s:caption>tinyscript's strict-mode test262 coverage (in-scope pass rates plus the unfiltered strict-mode total including the 77 skipped browser-hook and sloppy-mode tests; zero Stage-3 skips), derived from <s:link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">its own run</s:link> and <s:link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><s:code>skips.xml</s:code></s:link>.</s:caption>
+      <caption>tinyscript's strict-mode test262 coverage (in-scope pass rates plus the unfiltered strict-mode total including the <fact ref="test262.tinyscript.skipped"/> skipped browser-hook and sloppy-mode tests; zero Stage-3 skips), derived from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">its own run</link> and <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>.</caption>
     </s:progress>
   </section>
   <section xmlns:s="https://www.tinyactors.dev/ns/site" id="choose">

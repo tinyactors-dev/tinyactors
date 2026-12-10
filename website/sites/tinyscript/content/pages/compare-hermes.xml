@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<s:page xmlns:s="https://www.tinyactors.dev/ns/site" id="compare-hermes" path="/compare/hermes/">
+<?xml version="1.0" encoding="UTF-8"?><s:page xmlns:s="https://www.tinyactors.dev/ns/site" id="compare-hermes" path="/compare/hermes/">
   <s:title>tinyscript and Hermes · Compare</s:title>
   <s:description>How tinyscript compares with Hermes, Meta's ahead-of-time JavaScript engine for React Native: mobile app startup and native compilation vs dense multi-session sandboxing, fuel and strict test262.</s:description>
   <s:purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
@@ -36,7 +35,7 @@
     <s:heading>One app heap vs dense untrusted sessions</s:heading>
     <s:problem>Optimizing one trusted mobile app bundle for cold start and frame rate pulls an engine away from isolating thousands of untrusted server sessions.</s:problem>
     <exhibit kind="hermes-heaps" title="4 MiB mmap segments &amp; Hades GC vs ~1 KiB sessions">
-      <p>Compare Hermes 4 MiB aligned memory-mapped segments and concurrent Hades GC against tinyscript's 37 KiB shared image, ~1 KiB isolated sessions and database hibernation.</p>
+      <p>Compare Hermes 4 MiB aligned memory-mapped segments and concurrent Hades GC against tinyscript's <fact ref="memory.program.baseline"/> shared image, <fact ref="memory.session.idle"/> isolated sessions and database hibernation.</p>
     </exhibit>
     <s:table>
       <s:head>
@@ -113,7 +112,7 @@
         <p>Omits a runtime ES module loader, <code>Temporal</code>, <code>Symbol.species</code>, <code>using</code> and default <code>Intl</code> (<code>HERMES_ENABLE_INTL</code> is <code>OFF</code>) to keep AOT bytecode small. TDZ checks and per-iteration <code>let</code> block scoping also stay off unless compiler flags are passed.</p>
       </side>
       <side of="tinyscript" label="tinyscript">
-        <p>Passes 100.0% of in-scope strict test262 (49,690 of 49,690 tests) with ES modules and <code>Temporal</code> enabled by default. Host-pluggable <code>Intl</code> needs zero bundled ICU or tzdata, and <code>using</code>, TDZ and block scoping stay on.</p>
+        <p>Passes <fact ref="test262.tinyscript.in-scope.pct"/> of in-scope strict test262 (<fact ref="test262.tinyscript.in-scope.done"/> of <fact ref="test262.tinyscript.in-scope.of"/> tests) with ES modules and <code>Temporal</code> enabled by default. Host-pluggable <code>Intl</code> needs zero bundled ICU or tzdata, and <code>using</code>, TDZ and block scoping stay on.</p>
       </side>
       <source href="https://github.com/facebook/hermes/blob/static_h/doc/Features.md">doc/Features.md (static_h)</source>
       <source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript test262</source>

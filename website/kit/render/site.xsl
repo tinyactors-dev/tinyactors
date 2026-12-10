@@ -16,7 +16,7 @@
 
   Everything about how a page looks is here and in style/; nothing about it
   is in the content.
---><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
+--><xsl:stylesheet xmlns:fa="https://www.tinyactors.dev/ns/facts" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f map b l bd fa">
   <xsl:include href="markdown.xsl"/>
   <xsl:include href="search.xsl"/>
   <xsl:output method="html" html-version="5" indent="no"/>
@@ -187,6 +187,7 @@
         <xsl:message terminate="yes">site: {f:where(.)}: a link to the section "{@section}", which the page "{@to}" does not have</xsl:message>
       </xsl:if>
     </xsl:for-each>
+    <xsl:for-each select="($site, $pages)//s:fact"><xsl:variable name="resolved" select="f:fact-resolved(.)"/></xsl:for-each>
     <xsl:variable name="news" select="$pages[.//s:news]"/>
     <xsl:if test="count($news) gt 1 or count($pages//s:news) gt 1">
       <xsl:message terminate="yes">site: two blocks list the news (&lt;news&gt;); one page, the news, does</xsl:message>
@@ -1261,6 +1262,11 @@
     <xsl:variable name="m" select="f:metric-resolved(.)"/>
     <data class="metric" value="{$m?raw}" title="{$m?about}">{$m?text}</data>
   </xsl:template>
+  <xsl:variable name="facts-doc" as="element(fa:facts)?" select="if ($site/s:facts/@src) then doc(resolve-uri($site/s:facts/@src, base-uri($site)))/fa:facts else ()"/>
+  <xsl:function name="f:fact-resolved" as="map(xs:string, xs:string)"><xsl:param name="fact" as="element(s:fact)"/><xsl:variable name="ref" select="string($fact/@ref)"/><xsl:variable name="entry" select="$facts-doc/fa:fact[@id = $ref][1]"/><xsl:if test="empty($facts-doc)"><xsl:message terminate="yes">site: <xsl:value-of select="f:where($fact)"/>: &lt;fact ref="<xsl:value-of select="$ref"/>"/&gt; used, but site.xml declares no &lt;facts src="..."/&gt;</xsl:message></xsl:if><xsl:if test="empty($entry)"><xsl:message terminate="yes">site: <xsl:value-of select="f:where($fact)"/>: unresolved fact ref "<xsl:value-of select="$ref"/>"</xsl:message></xsl:if><xsl:sequence select="map { 'text': string($entry/@value), 'raw': string(($entry/@raw, $entry/@value)[1]), 'title': if (normalize-space($entry) != '') then normalize-space($entry) || ' (' || string($entry/@source) || ')' else 'Source: ' || string($entry/@source) }"/></xsl:function>
+  <xsl:function name="f:fact" as="xs:string"><xsl:param name="fact" as="element(s:fact)"/><xsl:sequence select="f:fact-resolved($fact)?text"/></xsl:function>
+  <xsl:function name="f:fact-by-id" as="xs:string"><xsl:param name="ref" as="xs:string"/><xsl:variable name="entry" select="$facts-doc/fa:fact[@id = $ref][1]"/><xsl:if test="empty($facts-doc)"><xsl:message terminate="yes">site: f:fact-by-id("<xsl:value-of select="$ref"/>") used, but site.xml declares no &lt;facts src="..."/&gt;</xsl:message></xsl:if><xsl:if test="empty($entry)"><xsl:message terminate="yes">site: unresolved fact ref "<xsl:value-of select="$ref"/>"</xsl:message></xsl:if><xsl:sequence select="string($entry/@value)"/></xsl:function>
+  <xsl:template match="s:fact"><xsl:variable name="f" select="f:fact-resolved(.)"/><data class="fact" data-fact="{@ref}" value="{$f?raw}" title="{$f?title}"><xsl:value-of select="$f?text"/></data></xsl:template>
   <!-- Progress: the first row large, the rest below it, each a bar on a
        ruled track and its percentage, with the counts it is made of. -->
   <xsl:template match="s:progress">
@@ -2442,6 +2448,7 @@
       <xsl:otherwise>{normalize-space($pages[@id = current()/@to]/s:title)}</xsl:otherwise>
     </xsl:choose>
   </xsl:template>
+  <xsl:template match="s:fact" mode="text"><xsl:value-of select="f:fact(.)"/></xsl:template>
   <!-- ===================================================== functions -->
   <!-- Where a page is written: "/" and "/x/" as index.html in their
        directory, "/x" as x.html. -->

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/facts"
+           targetNamespace="https://www.tinyactors.dev/ns/facts"
+           elementFormDefault="qualified">
+
+  <xs:annotation>
+    <xs:documentation>
+      Central facts and measured figures for a site (data/facts.xml).
+      Pages cite entries inline with &lt;fact ref="..."/&gt;; the build
+      terminates if any ref cannot be resolved against this document.
+    </xs:documentation>
+  </xs:annotation>
+
+  <xs:simpleType name="fact-id">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[a-z0-9][a-z0-9._-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="nonempty-attr">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="facts">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="xs:string"/>
+        <xs:element name="fact" maxOccurs="unbounded">
+          <xs:complexType mixed="true">
+            <xs:attribute name="id" type="fact-id" use="required"/>
+            <xs:attribute name="value" type="nonempty-attr" use="required"/>
+            <xs:attribute name="raw" type="xs:token"/>
+            <xs:attribute name="unit" type="nonempty-attr"/>
+            <xs:attribute name="source" type="nonempty-attr" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="fact-ids">
+      <xs:selector xpath="fact"/>
+      <xs:field xpath="@id"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

@@ -77,6 +77,15 @@
         </xs:element>
         <xs:element ref="packages" minOccurs="0"/>
         <xs:element ref="namespaces" minOccurs="0"/>
+        <xs:element name="facts" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation>Central facts document (kit/schema/facts.xsd), resolved by &lt;fact ref="..."/&gt;.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="src" type="path" use="required"/>
+            <xs:assert test="(: facts file is XML :) ends-with(@src, '.xml')"/>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="footer">
           <xs:complexType>
             <xs:sequence>
@@ -1256,12 +1265,25 @@
       <xs:element ref="more"/>
     </xs:choice>
   </xs:group>
-  <xs:element name="more"><xs:annotation><xs:documentation>
+  <xs:element name="more">
+    <xs:annotation>
+      <xs:documentation>
           Progressive disclosure for secondary detail (full C programs,
           edge-case notes, long explanations): renders as a native HTML
           &lt;details&gt; collapsed by default (unless open="true") and
           expands in full in agent-facing Markdown.
-        </xs:documentation></xs:annotation><xs:complexType><xs:sequence><xs:group ref="blocks" maxOccurs="unbounded"/></xs:sequence><xs:attribute name="summary" type="xs:token" use="required"/><xs:attribute name="open" type="xs:boolean"/><xs:assert test="(: a disclosure summary has words :) normalize-space(@summary) != ''"/><xs:assert test="(: a disclosure does not nest inside another disclosure :) empty(.//more)"/></xs:complexType></xs:element>
+        </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:group ref="blocks" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="summary" type="xs:token" use="required"/>
+      <xs:attribute name="open" type="xs:boolean"/>
+      <xs:assert test="(: a disclosure summary has words :) normalize-space(@summary) != ''"/>
+      <xs:assert test="(: a disclosure does not nest inside another disclosure :) empty(.//more)"/>
+    </xs:complexType>
+  </xs:element>
   <xs:element name="prompt">
     <xs:annotation>
       <xs:documentation>
@@ -1444,6 +1466,7 @@
       <xs:element name="code" type="nonempty"/>
       <xs:element name="link" type="link"/>
       <xs:element name="metric" type="metric"/>
+      <xs:element name="fact" type="fact"/>
     </xs:choice>
   </xs:complexType>
   <xs:element name="live">
@@ -1907,14 +1930,26 @@
     <xs:assert test="(: data file is XML :) ends-with(@src, '.xml')"/>
     <xs:assert test="(: wins counts the whole comparison; every other format names a row :) if (@as = 'wins') then not(@row) else exists(@row)"/>
   </xs:complexType>
+  <xs:complexType name="fact">
+    <xs:annotation>
+      <xs:documentation>
+          A published number, count, or factual figure resolved at build time
+          from the site's central facts XML (site.xml &lt;facts src="..."/&gt;).
+          The build fails if ref cannot be resolved.
+        </xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="ref" type="xs:string" use="required"/>
+    <xs:assert test="(: fact ref must be a dotted identifier :) matches(@ref, '^[a-z0-9][a-z0-9._-]*$')"/>
+  </xs:complexType>
   <xs:complexType name="stat-value" mixed="true">
     <xs:annotation>
       <xs:documentation>A hero stat's short figure: plain text or an inline `&lt;metric&gt;`.</xs:documentation>
     </xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="metric" type="metric"/>
+      <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
+    <xs:assert test="normalize-space(.) != '' or exists(metric) or exists(fact)"/>
   </xs:complexType>
   <xs:complexType name="inline" mixed="true">
     <xs:annotation>
@@ -1929,8 +1964,9 @@
       <xs:element name="code" type="nonempty"/>
       <xs:element name="link" type="link"/>
       <xs:element name="metric" type="metric"/>
+      <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(.//metric)"/>
+    <xs:assert test="normalize-space(.) != '' or exists(.//metric) or exists(.//fact)"/>
   </xs:complexType>
   <xs:complexType name="paragraph" mixed="true">
     <xs:annotation>
@@ -2035,8 +2071,9 @@
       <xs:element name="em" type="plain"/>
       <xs:element name="code" type="nonempty"/>
       <xs:element name="metric" type="metric"/>
+      <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
+    <xs:assert test="normalize-space(.) != '' or exists(metric) or exists(fact)"/>
   </xs:complexType>
   <xs:complexType name="link" mixed="true">
     <xs:annotation>

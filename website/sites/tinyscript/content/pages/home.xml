@@ -4,14 +4,14 @@
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
   <hero>
     <headline>Run untrusted JS and TypeScript in your app</headline>
-    <lede>461 B zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
+    <lede xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.session.idle"/> zero-JIT sandboxes in C11, or standalone WebAssembly with zero WASI.</lede>
     <actions>
       <action to="playground">Try in Playground</action>
       <action to="docs-install">Install &amp; CLI</action>
     </actions>
   </hero>
   <section id="fuel" answers="embedder.bounds">
-    <heading>~0.5 KB idle sessions, 0 B offloaded</heading>
+    <heading xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="memory.session.idle-approx"/> idle sessions, 0 B offloaded</heading>
     <p>Keep tens of thousands of idle sessions in one process, or offload each session's live state between calls for 0 B session RAM.</p>
     <code language="c">ta_tinyscript_session_offload(
   session, NULL, &amp;output);
@@ -74,7 +74,7 @@ tinyscript app.wasm  # Wasmtime</code>
     <p>Use tinyscript when</p>
     <list>
       <item>
-        <text><strong>100k+ idle sessions</strong> share one process at 461 B each or 0 B offloaded between calls.</text>
+        <text xmlns:s="https://www.tinyactors.dev/ns/site"><strong>100k+ idle sessions</strong> share one process at <fact ref="memory.session.idle"/> each or 0 B offloaded between calls.</text>
       </item>
       <item>
         <text><strong>Untrusted code</strong> needs zero OS access plus hard fuel limits on loops and ReDoS.</text>
@@ -106,16 +106,16 @@ tinyscript app.wasm  # Wasmtime</code>
     </actions>
   </section>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
-    <heading>49,690 of 49,767 strict-mode tests pass</heading>
-    <p>Every test tinyscript runs passes with zero failures, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%). The other 77 are skipped by policy: 35 require browser <code>document.all</code> and 42 assert sloppy-mode <code>eval</code> or <code>Function</code>.</p>
+    <heading xmlns:s="https://www.tinyactors.dev/ns/site"><fact ref="test262.tinyscript.all.done"/> of <fact ref="test262.tinyscript.all.of"/> strict-mode tests pass</heading>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Every test tinyscript runs passes with zero failures, ahead of <code>quickjs-wasi</code> (<fact ref="test262.quickjs-wasi.all.pct"/>) and <code>djs</code> (<fact ref="test262.djs.all.pct"/>). The other <fact ref="test262.tinyscript.skipped"/> are skipped by policy: <fact ref="test262.tinyscript.skipped.document-all"/> require browser <code>document.all</code> and <fact ref="test262.tinyscript.skipped.sloppy"/> assert sloppy-mode <code>eval</code> or <code>Function</code>.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
-      <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). Zero failures; 77 skipped by policy (35 <code>document.all</code>, 42 sloppy-mode).</caption>
+      <caption xmlns:s="https://www.tinyactors.dev/ns/site">tinyscript · strict-mode test262 @ <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>). Zero failures; <fact ref="test262.tinyscript.skipped"/> skipped by policy (<fact ref="test262.tinyscript.skipped.document-all"/><code>document.all</code>, <fact ref="test262.tinyscript.skipped.sloppy"/> sloppy-mode).</caption>
     </progress>
     <progress src="../../data/test262-quickjs-wasi.xml" rows="all language built-ins annexB intl402 active">
-      <caption>quickjs-wasi (QuickJS-ng v0.18.0) · 49,767-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>
+      <caption xmlns:s="https://www.tinyactors.dev/ns/site">quickjs-wasi (QuickJS-ng v0.18.0) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262.conf"><code>test262.conf</code></link>.</caption>
     </progress>
     <progress src="../../data/test262-djs.xml" rows="all language built-ins annexB intl402 active">
-      <caption>djs (0.3.1) · 49,767-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link>.</caption>
+      <caption xmlns:s="https://www.tinyactors.dev/ns/site">djs (0.3.1) · <fact ref="test262.tinyscript.all.of"/>-test suite via <link href="https://github.com/earendil-works/djs/blob/main/tests/test262.toml"><code>test262.toml</code></link>.</caption>
     </progress>
     <actions>
       <action to="compatibility">Browse all test262 tests</action>
@@ -131,7 +131,7 @@ tinyscript app.wasm  # Wasmtime</code>
       </item>
       <item>
         <term>Does standalone WASM keep <code>eval</code>?</term>
-        <text>Yes. Default <code>--target wasm</code> (1.05 MB gz) keeps <code>eval</code> and <code>ShadowRealm</code>. Pass <code>--runtime core</code> (576 KB gz) to drop the compiler.</text>
+        <text xmlns:s="https://www.tinyactors.dev/ns/site">Yes. Default <code>--target wasm</code> (<fact ref="wasm.runtime.full.gz"/>) keeps <code>eval</code> and <code>ShadowRealm</code>. Pass <code>--runtime core</code> (<fact ref="wasm.runtime.core.gz"/>) to drop the compiler.</text>
       </item>
       <item>
         <term>How do <code>Intl</code> and <code>Temporal</code> avoid ICU bloat?</term>
@@ -153,7 +153,7 @@ tinyscript app.wasm  # Wasmtime</code>
   </section>
   <section id="start" layout="closing">
     <heading>Try tinyscript now</heading>
-    <p>Benchmark live in your browser or embed a 461 B session in C11.</p>
+    <p xmlns:s="https://www.tinyactors.dev/ns/site">Benchmark live in your browser or embed a <fact ref="memory.session.idle"/> session in C11.</p>
     <actions>
       <action to="docs-install">Install &amp; CLI</action>
       <action to="playground">Open Playground</action>
