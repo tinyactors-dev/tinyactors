@@ -1,0 +1,64 @@
+<!-- Long-running soak entity: an order that arms a payment timeout, invokes a
+     payment child, cancels the timeout, reports fulfillment to the host, and
+     ends either naturally (delivered / cancelled) or via host termination. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="order" initial="pending">
+  <datamodel>
+    <data id="orderID" expr="''"/>
+    <data id="amount" expr="0"/>
+    <data id="items" expr="[]"/>
+    <data id="attempts" expr="0"/>
+    <data id="settled" expr="false"/>
+  </datamodel>
+  <state id="pending">
+    <onentry>
+      <send event="payment.timeout" id="pay_timeout" delay="30s"/>
+    </onentry>
+    <transition event="pay" target="authorizing">
+      <assign location="attempts" expr="attempts + 1"/>
+    </transition>
+    <transition event="cancel" target="cancelled">
+      <cancel sendid="pay_timeout"/>
+    </transition>
+  </state>
+  <state id="authorizing">
+    <invoke id="payment">
+      <content>
+        <scxml version="1.0" datamodel="ecmascript" name="payment" initial="charging">
+          <datamodel>
+            <data id="orderID" expr="''"/>
+            <data id="amount" expr="0"/>
+          </datamodel>
+          <state id="charging">
+            <onentry>
+              <send event="authorized" delay="15ms"/>
+            </onentry>
+            <transition event="authorized" target="paid"/>
+          </state>
+          <final id="paid"/>
+        </scxml>
+      </content>
+      <param name="orderID" expr="orderID"/>
+      <param name="amount" expr="amount"/>
+    </invoke>
+    <transition event="done.invoke.payment" target="fulfilling">
+      <cancel sendid="pay_timeout"/>
+      <assign location="settled" expr="true"/>
+    </transition>
+    <transition event="payment.timeout" target="cancelled"/>
+    <transition event="cancel" target="cancelled">
+      <cancel sendid="pay_timeout"/>
+    </transition>
+  </state>
+  <state id="fulfilling">
+    <onentry>
+      <send type="bench" event="order.shipped">
+        <param name="orderID" expr="orderID"/>
+        <param name="amount" expr="amount"/>
+      </send>
+    </onentry>
+    <transition event="deliver" target="delivered"/>
+    <transition event="cancel" target="cancelled"/>
+  </state>
+  <final id="delivered"/>
+  <final id="cancelled"/>
+</scxml>

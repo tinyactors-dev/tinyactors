@@ -1,0 +1,9 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="probe" initial="ready">
+  <state id="ready">
+    <transition event="ping">
+      <send type="bench" event="pong">
+        <param name="t" expr="_event.data.t"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

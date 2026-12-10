@@ -102,6 +102,12 @@ programs and the builds (`dev`: ASan/UBSan at -O1; `release`; `wasi`).
   them. The public `ta_actor_hibernate` / `ta_actor_export` pass no
   allocator: they fill the caller's `ta_buffer` or report the length it
   needs.
+- **No tombstones in fixed-capacity hash tables.** A region's indexes
+  (`sessions`, `names`, `invocations`) never rehash under steady-state
+  churn, so a tombstone would permanently consume an empty slot until
+  misses scan the whole table. Every fixed-capacity open-addressed table
+  deletes by backward shifting, and its unit test asserts zero residue
+  after churning past its capacity.
 - Public ABI (`include/tinyactors/`): fixed-width ints, `uint32_t` instead of enums
   in structs, `uint32_t size` first in extensible structs, no callbacks except
   the datamodel vtable. Update `tests/unit/test_headers.c` ABI checks when

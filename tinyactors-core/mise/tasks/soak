@@ -1,0 +1,36 @@
+#!/usr/bin/env ruby
+#MISE description="Steady-state soak test: turns over named ECMAScript orders on a fixed region and checks that memory and spawn/lookup latency stay flat"
+#USAGE flag "--duration <seconds>" help="Run duration in seconds (default 30)"
+#USAGE flag "--population <n>" help="Steady live order population (default 4000)"
+#USAGE flag "--churn-rate <n>" help="Target order lifecycle steps per second"
+#USAGE flag "--interval <ms>" help="JSONL sample interval in ms (default 1000)"
+#USAGE flag "--out <file>" help="Write 1s JSONL sample stream to FILE for charting"
+#USAGE flag "--tracing <mode>" help="Tracing mode: disabled, records, or otlp (default disabled)"
+#USAGE flag "--dashboard" help="Open the live torture dashboard instead of running headless"
+# vim:ft=ruby
+
+require_relative '../core'
+
+program = Core::TOOLS.find { |tool| tool.name == 'torture-bench' }
+Core.build_layers('release', Core.link_order(program.uses))
+Core.build_program('release', program)
+bench = Core.program_path('release', 'torture-bench').to_s
+scenario = Core::ROOT.join('tools/torture/scenarios/soak').to_s
+
+duration = ENV['usage_duration'].to_s
+duration = '30' if duration.empty?
+population = ENV['usage_population'].to_s
+churn_rate = ENV['usage_churn_rate'].to_s
+interval = ENV['usage_interval'].to_s
+interval = '1000' if interval.empty?
+out = ENV['usage_out'].to_s
+tracing = ENV['usage_tracing'].to_s
+dashboard = ENV['usage_dashboard'] == 'true'
+
+arguments = [scenario, '--duration', duration, '--interval', interval]
+arguments << '--headless' unless dashboard
+arguments.push('--out', out) unless out.empty?
+arguments.push('--param', "population=#{population}") unless population.empty?
+arguments.push('--param', "churnRate=#{churn_rate}") unless churn_rate.empty?
+arguments.push('--param', "tracing=#{tracing}") unless tracing.empty?
+exec(bench, *arguments)

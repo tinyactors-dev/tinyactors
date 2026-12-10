@@ -1,0 +1,20 @@
+{
+  "name": "soak",
+  "title": "Soak — steady-state order turnover on a fixed region",
+  "summary": "Named ECMAScript orders cycle through payment invokes, delayed timeouts, cancellations, hibernation and completion on a fixed-size region, checking that memory and lookup/spawn latency stay flat across many population lifetimes.",
+  "description": "Models an order-fulfillment service running indefinitely at a steady live population. Each order holds ECMAScript data, arms and cancels a payment timeout, invokes a payment child, emits fulfillment effects, occasionally hibernates and wakes, and ends naturally or by termination before a fresh named order takes its slot. Meanwhile the harness probes dead session IDs (miss lookups) and a health probe actor, asserting that region bytes stay fixed, QuickJS heap stays bounded, and spawn/lookup latencies do not degrade over multiple full lifetimes of actor turnover. Tune with --param population, churnRate, hibernateShare, cancelShare.",
+  "duration": 60,
+  "scripts": ["scripts/soak.js"],
+  "mutations": {
+    "churn-burst": {
+      "title": "Churn burst",
+      "description": "Complete or terminate 25% of live orders and spawn replacements immediately",
+      "script": "mutations/churn-burst.js"
+    },
+    "cancel-wave": {
+      "title": "Cancel wave",
+      "description": "Cancel 20% of in-flight orders mid-payment to stress timer and invoke cleanup",
+      "script": "mutations/cancel-wave.js"
+    }
+  }
+}
