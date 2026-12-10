@@ -9240,6 +9240,7 @@ data.fact {
    ========================================================================== */
 
 .why-col {
+  max-width: calc(48rem + 2 * var(--space-6));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
@@ -9632,7 +9633,14 @@ a.why-strip__cell:focus-visible {
   background: #1a140f;
   border: 1px solid rgba(241, 230, 210, 0.14);
   border-radius: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.25rem 1.75rem;
+}
+
+@media (max-width: 560px) {
+  .why-t262-stage .progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .why-t262-stage .progress__row--lead {

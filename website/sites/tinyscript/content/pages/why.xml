@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
   <hero>
     <headline>Why another JavaScript engine</headline>
-    <lede>QuickJS already exists and it's a genuinely good engine. I didn't set out to build a JavaScript engine. I was building tinyactors, needed actors to run JavaScript, and ran into a workload existing engines weren't shaped for.</lede>
+    <lede>QuickJS already exists and it's a genuinely good engine. tinyscript started because tinyactors needed actors to run JavaScript inside a workload existing engines weren't shaped for.</lede>
     <stats>
       <stat to="why" section="density">
         <value>
@@ -32,18 +32,17 @@
         <label>in-scope strict test262 pass rate</label>
       </stat>
     </stats>
-    <author src="../images/dhamidi.jpg" href="https://github.com/dhamidi">Dario Hamidi</author>
   </hero>
   <section id="fits">
     <heading>Where this started: actors in tinyactors</heading>
     <problem>tinyactors runs statecharts as lightweight actors inside one host process. An application can hold hundreds of thousands of them at once, most sitting idle between messages while a few run user- or model-written JavaScript.</problem>
-    <passage>At first I planned to embed QuickJS and move on to the rest of tinyactors. For a handful of scripts that works well. Once you need isolated per-actor realms that hibernate to disk, replay deterministically and stop runaway loops without freezing the host, you end up fighting the engine's defaults.</passage>
+    <passage>Wrapping QuickJS works fine for a handful of scripts. Once tinyactors needs isolated per-actor realms that hibernate to disk, replay deterministically and stop runaway loops without freezing the host, every requirement fights the engine's defaults.</passage>
     <passage>That led to a concrete bet: what if JavaScript wasn't interpreted inside a per-tenant VM at all? Compile it ahead of time into a small, zero-JIT register bytecode (or standalone WebAssembly) built around caller-owned memory, explicit fuel and binary host frames.</passage>
     <passage>Sharing one prepared program across threads brings an empty isolated realm down to <fact ref="memory.session.idle"/>. Putting every clock read, random draw, timer and host call on one binary frame makes deterministic replay and disk offload fall out of the same design instead of being bolted on later.</passage>
   </section>
   <section id="others">
     <heading>Why not QuickJS, V8 isolates or scriptc?</heading>
-    <problem>Writing a JavaScript engine from scratch is not something you do on a whim. Before going down that road, I looked closely at the three options people usually reach for.</problem>
+    <problem>Writing a JavaScript engine from scratch is a large bet, so tinyactors evaluated the three obvious options for isolation or ahead-of-time speed first.</problem>
     <passage>Each one is solid at the job it was designed for. If your workload fits one of them, use it instead.</passage>
     <table>
       <head>
@@ -77,7 +76,7 @@
   </section>
   <section id="hard-to-beat">
     <heading>QuickJS is still hard to beat</heading>
-    <problem>Microbenchmarks are easy to win by accident and tell you very little about real code. QuickJS is fast on actual JavaScript, so the bar I care about is unmodified npm packages.</problem>
+    <problem>Microbenchmarks are easy to win by accident and tell you very little about real code. QuickJS is fast on actual JavaScript, so tinyscript benchmarks unmodified npm packages on every release.</problem>
     <passage>Every row below bundles a real package as-is, runs the same workload across all four engines and checks that the outputs match. Click the code icon next to any package to read the exact script that ran, or see the full breakdowns on <link to="compare-quickjs-wasi">quickjs-wasi</link> and <link to="compare-djs">djs</link>.</passage>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/real-libraries">examples/real-libraries</link>.</caption>
