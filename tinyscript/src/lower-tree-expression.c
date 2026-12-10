@@ -5024,6 +5024,11 @@ static bool ta_tree_arguments_enter(ta_tree_lowering *lowering, ta_tree_frame *f
     return true;
 }
 
+static bool ta_tree_jsx_unsupported(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    return ta_tree_unsupported(lowering, &frame->node, "JSX syntax is not supported");
+}
+
 static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_new_expression, TA_TREE_WALKED, ta_tree_new_enter, ta_tree_new_leave},
     {TA_GRAMMAR_kw_new, TA_TREE_WALKED, NULL, NULL},
@@ -5132,6 +5137,9 @@ static const ta_tree_case ta_tree_expression_rows[] = {
     {TA_GRAMMAR_object, TA_TREE_WALKED, ta_tree_object_enter, ta_tree_object_leave},
     {TA_GRAMMAR_object_member, TA_TREE_WALKED, ta_tree_object_member_enter, ta_tree_object_member},
     {TA_GRAMMAR_pair, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_jsx_element, TA_TREE_OPAQUE, ta_tree_jsx_unsupported, NULL},
+    {TA_GRAMMAR_jsx_paired_element, TA_TREE_OPAQUE, ta_tree_jsx_unsupported, NULL},
+    {TA_GRAMMAR_jsx_self_closing_element, TA_TREE_OPAQUE, ta_tree_jsx_unsupported, NULL},
 };
 const ta_tree_cases ta_tree_expression_cases = {ta_tree_expression_rows,
                                                 sizeof ta_tree_expression_rows / sizeof ta_tree_expression_rows[0]};

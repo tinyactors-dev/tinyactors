@@ -1,6 +1,6 @@
 /* Lowering from the syntax tree through the IR (d-tree-input, d-typed-ir): the frame the lowering
- * families share. A function whose every grammar symbol has a case is lowered from its tree; any
- * other is the compile error "not lowered yet: SYMBOL", at the first node without a case.
+ * families share. Every grammar symbol of the language is accounted for: lowered by a case,
+ * consumed by its parent, erased, or explicitly refused with a named diagnostic.
  *
  * A case is a grammar symbol and what to do on entering and on leaving its node. Each family keeps
  * its cases in an array of its own file (lower-tree-expression.c, -statement.c, -pattern.c,
@@ -13,10 +13,9 @@
  * statement one or none, a token none. A node whose case has no leave passes its children's values
  * up as they are (a parenthesized expression, an expression statement, a declaration's list); a
  * node with a leave reads its children's values, ta_tree_values, and pushes its own, ta_tree_push.
- * A case may refuse what it cannot lower (return false): the function is then the compile error
- * "not lowered yet: <construct>", naming the node whose case refused. A case that refuses only
- * because a binding needs a wider type asks for it with ta_tree_widen, and the function is lowered
- * again with the binding dynamic. */
+ * A failing lowering classifies its outcome explicitly (ta_tree_outcome): WIDEN retries with wider
+ * types, LIMIT reports an exhausted workspace or frame limit, EARLY reports a SyntaxError,
+ * UNSUPPORTED reports a named profile refusal, and BUG reports an internal lowering error. */
 #ifndef TA_TINYSCRIPT_LOWER_TREE_H
 #define TA_TINYSCRIPT_LOWER_TREE_H
 
@@ -137,6 +136,17 @@ enum { TA_TREE_DEFINITE = 32 };
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 
+/* The typed outcome of a lowering attempt: distinguishes expected retries and named diagnostics
+ * from an internal lowering bug. */
+typedef enum {
+    TA_TREE_OUTCOME_OK = 0,
+    TA_TREE_OUTCOME_WIDEN,
+    TA_TREE_OUTCOME_LIMIT,
+    TA_TREE_OUTCOME_EARLY,
+    TA_TREE_OUTCOME_UNSUPPORTED,
+    TA_TREE_OUTCOME_BUG
+} ta_tree_outcome;
+
 struct ta_tree_lowering {
     ta_compilation *compilation;
     ta_program *program;
@@ -175,6 +185,7 @@ struct ta_tree_lowering {
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
     tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */
     bool has_refused;
+    ta_tree_outcome outcome;
     const char *early; /* A message a case refused with (ta_tree_early_error, ta_tree_unsupported), reported at refused, */
     ta_tinyscript_status early_status; /* with this status. */
     /* A member target whose tails before its last include a call (f().p = v, o.m()[k]++): the chain at
@@ -252,8 +263,7 @@ static inline ta_tree_frame *ta_tree_frame_at(const ta_tree_lowering *lowering, 
 enum { TA_TREE_FRAME_BYTES = TA_TREE_FRAME_CHUNK * sizeof(ta_tree_frame) + TA_TREE_FIRST_FRAME_CHUNKS * sizeof(ta_tree_frame *) };
 /* Points the lowering's frames at their first chunk and table at bytes. */
 void ta_tree_frames(ta_tree_lowering *lowering, uint8_t *bytes);
-/* Room for one more frame, a chunk more when they are full; false when the workspace has none (a
- * LIMIT, never "not lowered yet"). */
+/* Room for one more frame, a chunk more when they are full; false when the workspace has none (LIMIT). */
 bool ta_tree_frame_room(ta_tree_lowering *lowering);
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
@@ -298,11 +308,13 @@ bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name);
  * lowered again with a dynamic result, so the value comes back as JavaScript gives it. */
 bool ta_tree_widen_result(ta_tree_lowering *lowering);
 /* Refuses with an early error (a SyntaxError, ECMA-262's early errors) at node: returns false, and
- * the compilation fails with message there instead of "not lowered yet". message is static text. */
+ * the compilation fails with message there. message is static text. */
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
-/* Refuses with a reason (TA_TINYSCRIPT_UNSUPPORTED) at node, in place of "not lowered yet": for a
- * construct the compiler declines on purpose, whatever the types. message is static text. */
+/* Refuses with a named reason (TA_TINYSCRIPT_UNSUPPORTED) at node for a construct outside the
+ * supported profile, whatever the types. message is static text. */
 bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
+/* Classifies a failed lowering attempt into its typed outcome. */
+ta_tree_outcome ta_tree_classify_failure(const ta_tree_lowering *lowering);
 /* Whether the function being lowered is eval code's (ta_wrapped_function.eval); through_arrows: or an
  * arrow inside it, which has eval code's new.target. */
 bool ta_tree_eval_code(const ta_tree_lowering *lowering, bool through_arrows);
@@ -326,7 +338,7 @@ void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_growth table);
 /* Adds a binding's local entry; false past TA_MAX_LOCALS (the frame's LIMIT) or the workspace. */
 bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry);
 /* A lowering whose IR ran out of the compilation's arena: LIMIT at the node it stopped at (a larger
- * workspace compiles it), never "not lowered yet". */
+ * workspace compiles it). */
 bool ta_tree_exhausted(ta_place *reader, const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *whole);
 
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
@@ -534,7 +546,7 @@ bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
 uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* Binds the value to the target, destructuring it: leaves one statement (ta_tree_push); false
- * refuses ("not lowered yet"). A single name that a let or const declares
+ * fails lowering. A single name that a let or const declares
  * gets a local of the value's type; every other name a dynamic one. A var's name is written to the
  * local its binding has when one was declared before (the function's entry declares them). */
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding);
@@ -722,8 +734,8 @@ tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinysc
                                 ta_tree_parsed *parsed);
 
 /* Compiles the function from its tree: true when its code is written. On false the compilation has
- * failed: "not lowered yet: <construct>" at the construct, or the status a step set. held keeps the
- * source's tree. */
+ * failed with a typed diagnostic (early error, limit, unsupported profile construct, or internal
+ * lowering error). held keeps the source's tree. */
 /* The trees a compile keeps parsed: each scan's, then the ones lowering parses, so a source is parsed
  * once and lowering that moves between sources (a program's functions, their generic entries, the
  * library's) finds its tree: a cache, not a limit. Past TA_TREE_KEPT sources the least recently used
@@ -750,18 +762,18 @@ void ta_tree_retain(ta_tree_trees *trees, ta_tree_source tree);
 bool ta_tree_hold(const ta_tree_unit *unit, uint32_t source);
 ta_tree_source *ta_tree_held(const ta_tree_unit *unit);
 
-/* The compile error for code not lowered: "not lowered yet: " and what, or the node's kind, at the
- * node. */
 /* The refusal of a function whose frame is full. */
 static const char TA_TREE_FRAME_FULL[] = "a function needs more than 4096 locals (its bindings and temporaries)";
 
+/* An internal lowering error: reported only when lowering failed without a named early error,
+ * limit, or profile refusal. */
 typedef struct {
     ta_place *place;
     const ta_syntax *syntax;
     const char *what;
     const ta_function *function; /* Whose frame filled (frame_full): the refusal is a LIMIT that says so. */
-} ta_tree_unlowered;
-bool ta_tree_unlowered_at(const ta_tree_unlowered *error, const tinyparse_tree_cursor_storage *node);
+} ta_tree_bug;
+bool ta_tree_bug_at(const ta_tree_bug *error, const tinyparse_tree_cursor_storage *node);
 
 /* lower-tree-module.c: a module's top level, its statements and its bindings' initializers in
  * order, lowered from its tree into the module steps' function (the start, or the async body a

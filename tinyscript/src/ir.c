@@ -20,7 +20,7 @@ void ta_ir_end(ta_ir *ir)
 {
     /* Every block the array took lies between the top it left and the top before it began. */
     if (ir->arena != NULL && ir->arena->capacity == ir->top) ir->arena->capacity = ir->saved;
-    *ir = (ta_ir){.exhausted = ir->exhausted}; /* Kept for the refusal's report (ta_tree_unlowered_at). */
+    *ir = (ta_ir){.exhausted = ir->exhausted}; /* Kept for the refusal's report (ta_tree_bug_at). */
 }
 
 static bool ta_ir_grow(ta_ir *ir)

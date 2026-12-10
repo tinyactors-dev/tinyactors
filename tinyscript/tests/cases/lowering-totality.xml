@@ -698,4 +698,17 @@ function makeOrder() {
   return () =&gt; new Order().getSelf();
 }
 console.log(makeOrder()());
-    </file><command args="run decorated-class.ts"><stdout>32</stdout></command></case></cases>
+    </file><command args="run decorated-class.ts"><stdout>32</stdout></command></case><case id="jsx-named-unsupported-function"><description>JSX inside a function fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-fn.js">
+export function main() {
+  return &lt;div /&gt;;
+}
+    </file><command args="run jsx-fn.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="jsx-named-unsupported-top-level"><description>JSX at module top level fails with a named unsupported-profile diagnostic instead of an internal lowering error.</description><file name="jsx-top.js">
+const el = &lt;div&gt;hello&lt;/div&gt;;
+console.log(el);
+    </file><command args="run jsx-top.js"><exit>failure</exit><contains stream="output">outside the supported profile: JSX syntax is not supported</contains></command></case><case id="register-frame-limit-compile-time"><description>A function that exceeds the 255-slot register window even after spilling locals fails cleanly at compile time with a limit diagnostic instead of trapping at runtime.</description><file name="deep-limit.ts">
+export function main() {
+  let v: any = 42;
+  const <repeat count="260">[</repeat>x<repeat count="260">]</repeat> = v;
+  console.log(x);
+}
+    </file><command args="check deep-limit.ts"><exit>failure</exit><contains stream="output">function exceeds the register bytecode frame limit</contains></command></case></cases>
