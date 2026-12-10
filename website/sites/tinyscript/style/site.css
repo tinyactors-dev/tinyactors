@@ -7901,6 +7901,83 @@ table.api-field-table {
 .proto-table th:first-child {
   white-space: nowrap;
 }
+.proto-kv-table {
+  table-layout: fixed;
+}
+.proto-kv-table th:first-child,
+.proto-kv-table td:first-child {
+  width: 34%;
+  white-space: normal;
+}
+.proto-kv-key {
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.proto-kv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.35rem;
+  line-height: 1.35;
+  min-width: 0;
+  max-width: 100%;
+}
+.proto-kv-head strong {
+  font-weight: 600;
+  color: var(--fg-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+.proto-kv-key .proto-method-name {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.proto-kv-key .proto-pill {
+  display: inline-flex;
+  white-space: nowrap;
+}
+.proto-kv-val {
+  width: 66%;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.proto-kv-sig {
+  margin: 0 0 0.3rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+.proto-kv-sig code {
+  font-size: 0.77rem;
+  overflow-wrap: anywhere;
+}
+.proto-kv-arrow {
+  color: var(--fg-3);
+}
+.proto-kv-ret {
+  color: var(--fg-1);
+  overflow-wrap: anywhere;
+}
+.proto-kv-desc {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.proto-kv-desc code {
+  overflow-wrap: anywhere;
+}
+.proto-kv-val .ref-note-more {
+  margin-top: 0.35rem;
+}
 .proto-states-table th:first-child,
 .proto-states-table td:first-child,
 .proto-states-table .proto-state-name,
@@ -7944,25 +8021,34 @@ table.api-field-table {
   .proto-states-table,
   .proto-states-table tbody,
   .proto-states-table tr,
-  .proto-states-table td {
+  .proto-states-table td,
+  .proto-kv-table,
+  .proto-kv-table tbody,
+  .proto-kv-table tr,
+  .proto-kv-table td {
     display: block;
     width: 100%;
   }
-  .proto-states-table thead {
+  .proto-states-table thead,
+  .proto-kv-table thead {
     display: none;
   }
-  .proto-states-table tr {
+  .proto-states-table tr,
+  .proto-kv-table tr {
     padding: 0.75rem 0.85rem;
     border-bottom: 1px solid var(--border-1);
   }
-  .proto-states-table tbody tr:last-child {
+  .proto-states-table tbody tr:last-child,
+  .proto-kv-table tbody tr:last-child {
     border-bottom: 0;
   }
-  .proto-states-table td {
+  .proto-states-table td,
+  .proto-kv-table td {
     padding: 0;
     border: 0;
   }
-  .proto-state-cell {
+  .proto-state-cell,
+  .proto-kv-key {
     display: flex !important;
     flex-wrap: wrap;
     align-items: center;
@@ -7970,7 +8056,8 @@ table.api-field-table {
     gap: 0.35rem 0.6rem;
     margin-bottom: 0.45rem;
   }
-  .proto-state-name {
+  .proto-state-name,
+  .proto-kv-head {
     margin-bottom: 0;
   }
 }
