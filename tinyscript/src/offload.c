@@ -67,12 +67,34 @@ void ta_runtime_abi_hash(const ta_tinyscript_module *program, ta_digest *digest)
  * (a key's text from its value, a record's layout from its identity, a view from its store). */
 enum {
     TA_OFFLOAD_MAGIC = 0x464f5354, /* "TSOF" */
-    TA_OFFLOAD_VERSION = 3, /* 3: a promise's rejection_state and the run's rejections_queued (host hooks). */
+    TA_OFFLOAD_VERSION = 4, /* 4: compact encoding (omit free handles, Latin-1 strings, ULEB128, tagged values). */
     TA_OFFLOAD_KEYED = 1,
     TA_OFFLOAD_KEY_CHECK = 16,
     TA_OFFLOAD_HEADER = 12 + 2 * TA_DIGEST_BYTES + TA_OFFLOAD_KEY_CHECK,
     TA_OFFLOAD_SCOPE_KEY = 32,
     TA_OFFLOAD_UNSET = 0xff, /* A handle's kind until the reload reads it. */
+};
+/* Handle header byte: low 5 bits hold kind (TA_OBJECT_*), high 3 bits hold flags. */
+enum {
+    TA_OH_KIND_MASK = 0x1fu,
+    TA_OH_NONEXTENSIBLE = 0x20u,
+    TA_OH_KEPT = 0x40u,
+    TA_OH_COMPACT = 0x80u, /* STRING: Latin-1 (1 B/char); RECORD: plain shaped with default prototype. */
+};
+_Static_assert(TA_OBJECT_SHARED <= TA_OH_KIND_MASK, "object kind fits in 5 header bits");
+/* Compact value tags: 0x80..0xff encode non-negative integers 0..127 inline in one byte. */
+enum {
+    TA_OV_UNDEFINED = 0,
+    TA_OV_NULL = 1,
+    TA_OV_FALSE = 2,
+    TA_OV_TRUE = 3,
+    TA_OV_DOUBLE = 4,
+    TA_OV_INT = 5,
+    TA_OV_STRING_HEAP = 6,
+    TA_OV_STRING_LITERAL = 7,
+    TA_OV_RECORD = 8,
+    TA_OV_TAGGED = 9,
+    TA_OV_TINY_INT = 0x80u,
 };
 /* Where a record's layout is: a layout handle of the session, the image heap's (TA_IMAGE_BASE + k),
  * or the program's literal layouts, by index. */
@@ -88,6 +110,7 @@ static const char ta_offload_scope_label[] = "tinyscript offload scope";
 typedef struct {
     ta_buffer *output;
     ta_tinyscript_executor *state;
+    uint64_t default_prototype;
     ta_tinyscript_status status;
 } ta_offload;
 
@@ -110,6 +133,32 @@ static void ta_put_u8(ta_offload *offload, uint64_t value) { ta_put_word(offload
 static void ta_put_u32(ta_offload *offload, uint64_t value) { ta_put_word(offload, value, 4); }
 static void ta_put_u64(ta_offload *offload, uint64_t value) { ta_put_word(offload, value, 8); }
 
+static void ta_put_vu64(ta_offload *offload, uint64_t value)
+{
+    uint8_t bytes[10];
+    unsigned count = 0;
+    do {
+        uint8_t byte = (uint8_t)(value & 0x7fu);
+        value >>= 7;
+        if (value) byte |= 0x80u;
+        bytes[count++] = byte;
+    } while (value);
+    ta_put(offload, (ta_bytes){bytes, count});
+}
+
+static void ta_put_vu32(ta_offload *offload, uint32_t value) { ta_put_vu64(offload, value); }
+
+static uint32_t ta_zigzag_encode32(int32_t value)
+{
+    uint32_t bits = (uint32_t)value;
+    return (bits << 1) ^ (value < 0 ? ~UINT32_C(0) : UINT32_C(0));
+}
+
+static int32_t ta_zigzag_decode32(uint32_t value)
+{
+    return (int32_t)((value >> 1) ^ (UINT32_C(0) - (value & 1u)));
+}
+
 /* A structural invariant an offload or a reload relies on: a debug build stops at the first broken
  * one, so an encoder and a decoder that drift apart fail at once. */
 static inline void ta_invariant(bool holds)
@@ -121,12 +170,61 @@ static inline void ta_invariant(bool holds)
 #endif
 }
 
-/* A value word, as the session holds it; a Number that is NaN as the quiet one, whatever bits the
- * hardware gave it. A tagged word, also in NaN space, is written as it is. */
+/* A value word, compactly tagged: NaN canonicalized, -0.0 preserved verbatim, small integers and
+ * common tagged values (undefined, null, booleans, strings, records) encoded in 1-3 bytes. */
 static void ta_put_value(ta_offload *offload, uint64_t word)
 {
+    if ((word >> 40) == UINT64_C(0xfff900)) {
+        uint8_t raw_kind = (uint8_t)(word >> 32);
+        uint32_t payload = (uint32_t)word;
+        if (raw_kind == TA_VOID && payload == 0) { ta_put_u8(offload, TA_OV_UNDEFINED); return; }
+        if (raw_kind == TA_NULL && payload == 0) { ta_put_u8(offload, TA_OV_NULL); return; }
+        if (raw_kind == TA_BOOLEAN && payload <= 1u) {
+            ta_put_u8(offload, payload ? TA_OV_TRUE : TA_OV_FALSE);
+            return;
+        }
+        if (raw_kind == TA_STRING) {
+            int32_t signed_payload = (int32_t)payload;
+            if (signed_payload < 0) {
+                ta_put_u8(offload, TA_OV_STRING_HEAP);
+                ta_put_vu32(offload, UINT32_C(0) - payload);
+            } else {
+                ta_put_u8(offload, TA_OV_STRING_LITERAL);
+                ta_put_vu32(offload, payload);
+            }
+            return;
+        }
+        if (raw_kind == TA_RECORD && (int32_t)payload >= 0) {
+            ta_put_u8(offload, TA_OV_RECORD);
+            ta_put_vu32(offload, payload);
+            return;
+        }
+        ta_put_u8(offload, TA_OV_TAGGED);
+        ta_put_u8(offload, raw_kind);
+        ta_put_vu32(offload, ta_zigzag_encode32((int32_t)payload));
+        return;
+    }
     ta_binary64 value = {.bits = word};
-    ta_put_u64(offload, ta_tag_kind(word) == TA_NUMBER && value.number != value.number ? UINT64_C(0x7ff8000000000000) : word);
+    if (value.number != value.number) {
+        ta_put_u8(offload, TA_OV_DOUBLE);
+        ta_put_u64(offload, UINT64_C(0x7ff8000000000000));
+        return;
+    }
+    if (word != UINT64_C(0x8000000000000000) &&
+        value.number >= (double)INT32_MIN && value.number <= (double)INT32_MAX) {
+        int32_t integer = (int32_t)value.number;
+        if ((double)integer == value.number) {
+            if (integer >= 0 && integer < 128) {
+                ta_put_u8(offload, (uint64_t)(TA_OV_TINY_INT | (uint8_t)integer));
+            } else {
+                ta_put_u8(offload, TA_OV_INT);
+                ta_put_vu32(offload, ta_zigzag_encode32(integer));
+            }
+            return;
+        }
+    }
+    ta_put_u8(offload, TA_OV_DOUBLE);
+    ta_put_u64(offload, word);
 }
 
 /* A double as its bits, every NaN as the quiet one. */
@@ -182,11 +280,11 @@ static void ta_put_table(ta_offload *offload, const ta_ordered_table *table)
 {
     ta_put_u8(offload, (uint64_t)table->mapped | (uint64_t)table->weak << 1 | (uint64_t)table->dense << 2 |
         (uint64_t)(table->ordinals != NULL) << 3);
-    ta_put_u32(offload, table->properties);
-    ta_put_u32(offload, table->capacity);
-    ta_put_u32(offload, table->used);
-    ta_put_u32(offload, table->size);
-    ta_put_u64(offload, table->last_ordinal);
+    ta_put_vu32(offload, table->properties);
+    ta_put_vu32(offload, table->capacity);
+    ta_put_vu32(offload, table->used);
+    ta_put_vu32(offload, table->size);
+    ta_put_vu64(offload, table->last_ordinal);
     if (table->dense) {
         for (uint32_t i = 0; table->mapped && i < table->size; ++i) ta_put_value(offload, table->values[i]);
         return;
@@ -194,7 +292,7 @@ static void ta_put_table(ta_offload *offload, const ta_ordered_table *table)
     for (uint32_t i = 0; i < table->used; ++i) {
         ta_put_key(offload, &table->entries[i].key);
         if (table->mapped) ta_put_value(offload, table->values[i]);
-        if (table->ordinals) ta_put_u64(offload, table->ordinals[i]);
+        if (table->ordinals) ta_put_vu64(offload, table->ordinals[i]);
     }
 }
 
@@ -338,38 +436,58 @@ static void ta_put_shape(ta_offload *offload, const ta_record_shape *shape)
     const ta_object *slot = NULL;
     if (identity & UINT32_C(0x80000000)) {
         if (literal < program->layout_count && program->literal_layouts[literal] == shape) {
-            ta_put_u8(offload, TA_SHAPE_LITERAL);
-            ta_put_u32(offload, literal);
+            ta_put_vu64(offload, ((uint64_t)literal << 2) | TA_SHAPE_LITERAL);
             return;
         }
     } else if (identity >= 1 && identity <= state->hot.object_count) {
         slot = ta_handle_slot(state, identity);
         if (slot->kind == TA_OBJECT_LAYOUT && slot->value.shape == shape) {
-            ta_put_u8(offload, TA_SHAPE_SESSION);
-            ta_put_u32(offload, identity);
+            ta_put_vu64(offload, ((uint64_t)identity << 2) | TA_SHAPE_SESSION);
             return;
         }
     } else if (identity > TA_IMAGE_BASE && identity - TA_IMAGE_BASE <= program->image.count) {
         slot = program->image.top - (identity - TA_IMAGE_BASE);
         if (slot->kind == TA_OBJECT_LAYOUT && slot->value.shape == shape) {
-            ta_put_u8(offload, TA_SHAPE_IMAGE);
-            ta_put_u32(offload, identity - TA_IMAGE_BASE);
+            ta_put_vu64(offload, ((uint64_t)(identity - TA_IMAGE_BASE) << 2) | TA_SHAPE_IMAGE);
             return;
         }
     }
     offload->status = TA_TINYSCRIPT_UNSUPPORTED; /* A layout of code compiled at run time. */
 }
 
+static bool ta_string_is_latin1(ta_bytes units)
+{
+    if (!units.length || (units.length & 1u) != 0) return false;
+    for (size_t i = 1; i < units.length; i += 2)
+        if (units.data[i] != 0) return false;
+    return true;
+}
+
+static bool ta_record_is_compact(const ta_offload *offload, const ta_object *object, uint32_t id)
+{
+    const ta_record *record = object->value.ordinary.record;
+    return offload->default_prototype != 0 &&
+        object->value.ordinary.regexp == 0 &&
+        !object->value.ordinary.error && !object->value.ordinary.boxed && !object->value.ordinary.raw_json &&
+        object->value.ordinary.brand == 0 &&
+        record->indices == 0 &&
+        record->prototype.bits == offload->default_prototype &&
+        record->identity == id &&
+        !record->nonextensible && !record->has_own_accessors &&
+        !record->builtin_namespace && !record->is_prototype &&
+        record->field_count == TA_RECORD_SHAPED;
+}
+
 static void ta_put_record(ta_offload *offload, const ta_object *object)
 {
     const ta_record *record = object->value.ordinary.record;
-    ta_put_u32(offload, object->value.ordinary.regexp);
+    ta_put_vu32(offload, object->value.ordinary.regexp);
     ta_put_u8(offload, (uint64_t)object->value.ordinary.error | (uint64_t)object->value.ordinary.boxed << 1 |
         (uint64_t)object->value.ordinary.raw_json << 2);
     ta_put_u8(offload, object->value.ordinary.brand);
     ta_put_u8(offload, record->indices);
     ta_put_value(offload, record->prototype.bits);
-    ta_put_u32(offload, record->identity);
+    ta_put_vu32(offload, record->identity);
     ta_put_u8(offload, (uint64_t)record->nonextensible | (uint64_t)record->has_own_accessors << 1 |
         (uint64_t)record->builtin_namespace << 2 | (uint64_t)record->is_prototype << 3);
     ta_put_u8(offload, record->field_count);
@@ -383,39 +501,58 @@ static void ta_put_record(ta_offload *offload, const ta_object *object)
 
 static void ta_put_module(ta_offload *offload, const ta_tinyscript_module *module);
 
-static void ta_put_object(ta_offload *offload, uint32_t id)
+static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
 {
     const ta_object *object = ta_handle_slot(offload->state, id);
-    ta_put_u32(offload, id);
-    ta_put_u8(offload, object->kind);
-    ta_put_u8(offload, object->nonextensible);
-    ta_put_u32(offload, object->kept_next);
+    bool compact = false;
+    if (object->kind == TA_OBJECT_STRING)
+        compact = ta_string_is_latin1((ta_bytes){object->value.string.storage->data, object->value.string.length});
+    else if (object->kind == TA_OBJECT_RECORD)
+        compact = ta_record_is_compact(offload, object, id);
+    uint8_t header = (uint8_t)(object->kind |
+        (object->nonextensible ? TA_OH_NONEXTENSIBLE : 0u) |
+        (object->kept_next ? TA_OH_KEPT : 0u) |
+        (compact ? TA_OH_COMPACT : 0u));
+    ta_put_vu32(offload, delta);
+    ta_put_u8(offload, header);
+    if (object->kept_next) ta_put_vu32(offload, object->kept_next);
     switch (object->kind) {
-        case TA_OBJECT_FREE: ta_put_u32(offload, object->value.next_free); break;
         case TA_OBJECT_BIGINT: {
             const ta_bigint *integer = object->value.bigint;
             ta_put_u8(offload, integer->negative);
-            ta_put_u32(offload, integer->count);
+            ta_put_vu32(offload, integer->count);
             for (uint32_t i = 0; i < integer->count; ++i) ta_put_u32(offload, integer->limbs[i]);
             break;
         }
         case TA_OBJECT_STRING:
-            ta_put_u32(offload, object->value.string.length);
-            ta_put(offload, (ta_bytes){object->value.string.storage->data, object->value.string.length});
+            if (compact) {
+                uint32_t chars = object->value.string.length / 2u;
+                const uint8_t *units = object->value.string.storage->data;
+                ta_put_vu32(offload, chars);
+                uint8_t chunk[64];
+                for (uint32_t at = 0; at < chars; at += (uint32_t)sizeof chunk) {
+                    uint32_t count = chars - at < sizeof chunk ? chars - at : (uint32_t)sizeof chunk;
+                    for (uint32_t i = 0; i < count; ++i) chunk[i] = units[2u * (at + i)];
+                    ta_put(offload, (ta_bytes){chunk, count});
+                }
+            } else {
+                ta_put_vu32(offload, object->value.string.length);
+                ta_put(offload, (ta_bytes){object->value.string.storage->data, object->value.string.length});
+            }
             break;
         case TA_OBJECT_SYMBOL:
             ta_put_value(offload, object->value.symbol.description);
             ta_put_u8(offload, object->value.symbol.registered);
             ta_put_u8(offload, object->value.symbol.private_kind);
-            ta_put_u32(offload, object->value.symbol.brand);
+            ta_put_vu32(offload, object->value.symbol.brand);
             break;
         case TA_OBJECT_LAYOUT: {
             const ta_record_shape *shape = object->value.shape;
-            ta_put_u32(offload, shape->identity);
-            ta_put_u32(offload, shape->parent);
-            ta_put_u32(offload, shape->count);
-            ta_put_u32(offload, shape->bucket_next);
-            ta_put_u32(offload, shape->list_next);
+            ta_put_vu32(offload, shape->identity);
+            ta_put_vu32(offload, shape->parent);
+            ta_put_vu32(offload, shape->count);
+            ta_put_vu32(offload, shape->bucket_next);
+            ta_put_vu32(offload, shape->list_next);
             for (uint32_t i = 0; i < shape->count; ++i) ta_put_key(offload, &shape->keys[i]);
             break;
         }
@@ -423,36 +560,42 @@ static void ta_put_object(ta_offload *offload, uint32_t id)
         case TA_OBJECT_ARRAY: {
             const ta_array *array = object->value.array;
             ta_put_value(offload, array->prototype.bits);
-            ta_put_u32(offload, array->length);
+            ta_put_vu32(offload, array->length);
             ta_put_u8(offload, (uint64_t)array->nonextensible | (uint64_t)array->length_read_only << 1 |
                 (uint64_t)array->has_own_accessors << 2 | (uint64_t)array->descriptor_log << 3);
-            ta_put_u32(offload, array->concat_high);
+            ta_put_vu32(offload, array->concat_high);
             ta_put_table(offload, &array->elements);
             break;
         }
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *iterator = object->value.iterator;
-            ta_put_u64(offload, iterator->table.after);
-            ta_put_u32(offload, iterator->table.hint);
+            ta_put_vu64(offload, iterator->table.after);
+            ta_put_vu32(offload, iterator->table.hint);
             ta_put_value(offload, iterator->current);
             ta_put_scalar(offload, iterator->source == TA_REGEXPSTRING ? TA_STRING : iterator->source, iterator->receiver);
             ta_put_value(offload, iterator->index);
             ta_put_u8(offload, iterator->source);
             ta_put_u8(offload, iterator->mode);
             ta_put_u8(offload, (uint64_t)iterator->done | (uint64_t)iterator->array_like << 1);
-            ta_put_u32(offload, iterator->properties);
+            ta_put_vu32(offload, iterator->properties);
             break;
         }
-        case TA_OBJECT_RECORD: ta_put_record(offload, object); break;
+        case TA_OBJECT_RECORD:
+            if (compact) {
+                const ta_record *record = object->value.ordinary.record;
+                ta_put_shape(offload, record->compact.shape);
+                for (uint32_t i = 0; i < record->compact.shape->count; ++i) ta_put_value(offload, ta_field_value(record, i));
+            } else ta_put_record(offload, object);
+            break;
         case TA_OBJECT_CELL: ta_put_value(offload, object->value.cell); break;
         case TA_OBJECT_CLOSURE: {
             const ta_closure *closure = object->value.closure;
             bool linked = (closure->function & TA_LINKED_FLAG) && closure->capacity >= 2;
             ta_put_u32(offload, closure->function);
-            ta_put_u32(offload, closure->capacity);
-            ta_put_u32(offload, closure->count);
-            ta_put_u32(offload, closure->properties);
-            for (uint32_t i = 0; i < closure->capacity - (linked ? 2u : 0u); ++i) ta_put_u32(offload, closure->cells[i]);
+            ta_put_vu32(offload, closure->capacity);
+            ta_put_vu32(offload, closure->count);
+            ta_put_vu32(offload, closure->properties);
+            for (uint32_t i = 0; i < closure->capacity - (linked ? 2u : 0u); ++i) ta_put_vu32(offload, closure->cells[i]);
             /* A linked closure's last two cells point at its instance: its bundle instead. */
             if (linked) {
                 uint64_t bits = closure->cells[closure->capacity - 2] | (uint64_t)closure->cells[closure->capacity - 1] << 32;
@@ -462,14 +605,14 @@ static void ta_put_object(ta_offload *offload, uint32_t id)
         }
         case TA_OBJECT_WEAK_REF:
             ta_put_value(offload, object->value.weak_ref.target);
-            ta_put_u32(offload, object->value.weak_ref.properties);
+            ta_put_vu32(offload, object->value.weak_ref.properties);
             break;
         case TA_OBJECT_BOUND_FUNCTION: {
             const ta_bound_function *bound = object->value.bound;
             ta_put_value(offload, bound->target.bits);
             ta_put_value(offload, bound->receiver.bits);
-            ta_put_u32(offload, bound->properties);
-            ta_put_u32(offload, bound->count);
+            ta_put_vu32(offload, bound->properties);
+            ta_put_vu32(offload, bound->count);
             for (uint32_t i = 0; i < bound->count; ++i) ta_put_value(offload, bound->arguments[i].bits);
             break;
         }
@@ -477,7 +620,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id)
             ta_put_value(offload, object->value.accessor.get.bits);
             ta_put_value(offload, object->value.accessor.set.bits);
             break;
-        case TA_OBJECT_NAMESPACE: ta_put_u32(offload, object->value.namespace_index); break;
+        case TA_OBJECT_NAMESPACE: ta_put_vu32(offload, object->value.namespace_index); break;
         case TA_OBJECT_PROXY:
             ta_put_value(offload, object->value.proxy.target.bits);
             ta_put_value(offload, object->value.proxy.handler.bits);
@@ -491,7 +634,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id)
 static unsigned ta_object_rank(uint8_t kind)
 {
     if (kind == TA_OBJECT_LAYOUT) return 1;
-    return kind == TA_OBJECT_FREE || kind == TA_OBJECT_STRING || kind == TA_OBJECT_BIGINT || kind == TA_OBJECT_SYMBOL ? 0 : 2;
+    return kind == TA_OBJECT_STRING || kind == TA_OBJECT_BIGINT || kind == TA_OBJECT_SYMBOL ? 0 : 2;
 }
 
 static const ta_tinyscript_module *ta_linked_module(const ta_offload *offload, uint32_t index)
@@ -649,7 +792,6 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
     ta_put_u32(offload, state->overrides);
     ta_put_u32(offload, state->layout_head);
     ta_put_u32(offload, state->kept_head);
-    ta_put_u32(offload, hot->free_head);
     ta_put_word(offload, guest_realm, 2);
     /* Object.prototype: the image's (0), or the session's copy of it, by its handle. */
     uint32_t root = 0;
@@ -658,16 +800,17 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
         if (object->kind == TA_OBJECT_RECORD && object->value.ordinary.record == hot->root) root = id;
     }
     if (hot->root != program->image.root && !root) offload->status = TA_TINYSCRIPT_UNSUPPORTED;
-    ta_put_u32(offload, root);
+    offload->default_prototype = hot->root && (!root || hot->root->identity == root) ? ta_record_ref(hot->root).bits : 0;
+    ta_put_vu32(offload, root);
     const ta_image_heap *image = &program->image;
-    ta_put_u32(offload, image->session_well_known_count);
-    for (uint32_t i = 0; i < image->session_well_known_count; ++i) ta_put_u32(offload, hot->well_known[image->session_well_known[i]]);
+    ta_put_vu32(offload, image->session_well_known_count);
+    for (uint32_t i = 0; i < image->session_well_known_count; ++i) ta_put_vu32(offload, hot->well_known[image->session_well_known[i]]);
     for (uint32_t i = 0; i < state->slot_count; ++i) ta_put_value(offload, state->slots[i].bits);
-    ta_put_u32(offload, program->mutable_globals);
+    ta_put_vu32(offload, program->mutable_globals);
     for (uint32_t i = 0; i < program->mutable_globals; ++i) ta_put_value(offload, state->globals[i].bits);
     /* Linear memory, page by page in address order; a page of zeros as one byte. */
     uint32_t pages = program->memory_writable ? state->pages : 0;
-    ta_put_u32(offload, pages);
+    ta_put_vu32(offload, pages);
     for (uint32_t page = 0; page < pages; ++page) {
         const uint8_t *bytes = state->workspace_end - (size_t)(page + 1) * TA_PAGE_BYTES;
         size_t at = 0;
@@ -675,10 +818,23 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
         ta_put_u8(offload, at < TA_PAGE_BYTES);
         if (at < TA_PAGE_BYTES) ta_put(offload, (ta_bytes){bytes, TA_PAGE_BYTES});
     }
-    ta_put_u32(offload, hot->object_count);
-    for (unsigned rank = 0; rank < 3; ++rank)
-        for (uint32_t id = 1; id <= hot->object_count; ++id)
-            if (ta_object_rank(ta_handle_slot(state, id)->kind) == rank) ta_put_object(offload, id);
+    ta_put_vu32(offload, hot->object_count);
+    for (unsigned rank = 0; rank < 3; ++rank) {
+        uint32_t rank_count = 0;
+        for (uint32_t id = 1; id <= hot->object_count; ++id) {
+            uint8_t kind = ta_handle_slot(state, id)->kind;
+            if (kind != TA_OBJECT_FREE && ta_object_rank(kind) == rank) ++rank_count;
+        }
+        ta_put_vu32(offload, rank_count);
+        uint32_t previous = 0;
+        for (uint32_t id = 1; id <= hot->object_count; ++id) {
+            uint8_t kind = ta_handle_slot(state, id)->kind;
+            if (kind != TA_OBJECT_FREE && ta_object_rank(kind) == rank) {
+                ta_put_object(offload, id, id - previous);
+                previous = id;
+            }
+        }
+    }
     ta_put_u8(offload, state->symbols != NULL);
     if (state->symbols) ta_put_table(offload, state->symbols);
     ta_put_run(offload);
@@ -745,7 +901,7 @@ ta_tinyscript_status ta_tinyscript_session_offload(ta_tinyscript_session *sessio
     /* A session in another guest realm is written from the program's, as a park keeps it. */
     uint16_t guest_realm = state->guest_realm;
     if (guest_realm && !ta_guest_realm_switch(state, 0)) return TA_TINYSCRIPT_INVALID;
-    ta_offload offload = {output, state, TA_TINYSCRIPT_OK};
+    ta_offload offload = {output, state, 0, TA_TINYSCRIPT_OK};
     ta_digest abi;
     ta_runtime_abi_hash(state->program, &abi);
     uint8_t check[TA_OFFLOAD_KEY_CHECK];
@@ -788,6 +944,7 @@ typedef struct {
     /* A lane of no known type held a number among the literals of a bundle that moved: it may be a
      * literal reference or a Number, and the reload cannot tell which. */
     bool ambiguous;
+    uint64_t default_prototype;
 } ta_reload;
 
 static ta_bytes ta_get(ta_reload *reload, size_t bytes)
@@ -813,6 +970,35 @@ static uint8_t ta_get_u8(ta_reload *reload) { return (uint8_t)ta_get_word(reload
 static uint32_t ta_get_u32(ta_reload *reload) { return (uint32_t)ta_get_word(reload, 4); }
 static uint64_t ta_get_u64(ta_reload *reload) { return ta_get_word(reload, 8); }
 
+static uint64_t ta_get_vu64(ta_reload *reload)
+{
+    uint64_t value = 0;
+    unsigned shift = 0;
+    for (unsigned i = 0; i < 10; ++i) {
+        uint8_t byte = ta_get_u8(reload);
+        if (reload->failed) return 0;
+        if (i == 9 && byte > 1u) {
+            reload->failed = true;
+            return 0;
+        }
+        value |= (uint64_t)(byte & 0x7fu) << shift;
+        if (!(byte & 0x80u)) return value;
+        shift += 7;
+    }
+    reload->failed = true;
+    return 0;
+}
+
+static uint32_t ta_get_vu32(ta_reload *reload)
+{
+    uint64_t value = ta_get_vu64(reload);
+    if (value > UINT32_MAX) {
+        reload->failed = true;
+        return 0;
+    }
+    return (uint32_t)value;
+}
+
 static double ta_get_double(ta_reload *reload)
 {
     union { uint64_t bits; double value; } pun = {ta_get_u64(reload)};
@@ -835,7 +1021,46 @@ static double ta_moved(const ta_reload *reload, double reference)
 /* A value word: a string reference into a bundled image's literals moved with them. */
 static uint64_t ta_get_value(ta_reload *reload)
 {
-    uint64_t word = ta_get_u64(reload);
+    uint8_t tag = ta_get_u8(reload);
+    if (reload->failed) return 0;
+    uint64_t word = 0;
+    if (tag >= TA_OV_TINY_INT) {
+        word = (ta_binary64){.number = (double)(tag & 0x7fu)}.bits;
+    } else {
+        switch (tag) {
+            case TA_OV_UNDEFINED: word = ta_tag_prefix(TA_VOID); break;
+            case TA_OV_NULL: word = ta_tag_prefix(TA_NULL); break;
+            case TA_OV_FALSE: word = ta_tag_prefix(TA_BOOLEAN); break;
+            case TA_OV_TRUE: word = ta_tag_prefix(TA_BOOLEAN) | UINT64_C(1); break;
+            case TA_OV_DOUBLE: word = ta_get_u64(reload); break;
+            case TA_OV_INT: word = (ta_binary64){.number = (double)ta_zigzag_decode32(ta_get_vu32(reload))}.bits; break;
+            case TA_OV_STRING_HEAP: {
+                uint32_t handle = ta_get_vu32(reload);
+                if (!handle || handle > UINT32_C(0x80000000)) { reload->failed = true; return 0; }
+                word = ta_tag_prefix(TA_STRING) | (UINT32_C(0) - handle);
+                break;
+            }
+            case TA_OV_STRING_LITERAL: {
+                uint32_t offset = ta_get_vu32(reload);
+                if (offset > (uint32_t)INT32_MAX) { reload->failed = true; return 0; }
+                word = ta_tag_prefix(TA_STRING) | offset;
+                break;
+            }
+            case TA_OV_RECORD: {
+                uint32_t handle = ta_get_vu32(reload);
+                if (handle > (uint32_t)INT32_MAX) { reload->failed = true; return 0; }
+                word = ta_tag_prefix(TA_RECORD) | handle;
+                break;
+            }
+            case TA_OV_TAGGED: {
+                uint8_t raw_kind = ta_get_u8(reload);
+                uint32_t payload = (uint32_t)ta_zigzag_decode32(ta_get_vu32(reload));
+                word = ta_tag_prefix(raw_kind) | payload;
+                break;
+            }
+            default: reload->failed = true; return 0;
+        }
+    }
     if (!reload->bundle_count || ta_tag_kind(word) != TA_STRING) return word;
     return ta_pack_value(TA_STRING, ta_moved(reload, ta_unpack_scalar((ta_binary64){.bits = word}))).bits;
 }
@@ -954,11 +1179,11 @@ static void ta_get_table(ta_reload *reload, ta_ordered_table *table)
     uint8_t flags = ta_get_u8(reload);
     *table = (ta_ordered_table){.mapped = flags & 1, .weak = flags >> 1 & 1, .dense = flags >> 2 & 1};
     bool ordinals = flags >> 3 & 1;
-    table->properties = ta_get_u32(reload);
-    uint32_t capacity = ta_get_u32(reload);
-    table->used = ta_get_u32(reload);
-    table->size = ta_get_u32(reload);
-    table->last_ordinal = ta_get_u64(reload);
+    table->properties = ta_get_vu32(reload);
+    uint32_t capacity = ta_get_vu32(reload);
+    table->used = ta_get_vu32(reload);
+    table->size = ta_get_vu32(reload);
+    table->last_ordinal = ta_get_vu64(reload);
     if (table->dense) {
         table->used = table->size;
         if (!table->mapped) return;
@@ -967,7 +1192,8 @@ static void ta_get_table(ta_reload *reload, ta_ordered_table *table)
         for (uint32_t i = 0; i < table->size && !reload->failed; ++i) table->values[i] = ta_get_value(reload);
         return;
     }
-    if (capacity & (capacity - 1) || table->used > capacity || table->size > table->used) {
+    if (capacity & (capacity - 1) || table->used > capacity || table->size > table->used ||
+        (size_t)capacity > SIZE_MAX / sizeof *table->entries) {
         reload->failed = true;
         return;
     }
@@ -980,7 +1206,7 @@ static void ta_get_table(ta_reload *reload, ta_ordered_table *table)
     for (uint32_t i = 0; i < table->used && !reload->failed; ++i) {
         ta_key key = ta_get_key(reload);
         if (table->mapped) table->values[i] = ta_get_value(reload);
-        if (ordinals) table->ordinals[i] = ta_get_u64(reload);
+        if (ordinals) table->ordinals[i] = ta_get_vu64(reload);
         if (reload->failed || !key.type) continue;
         /* Each slot back in its bucket: lookups find it, and iteration keeps the slots' order. */
         uint32_t bucket = key.hash & (capacity - 1);
@@ -1147,10 +1373,15 @@ static const ta_record_shape *ta_get_shape(ta_reload *reload)
 {
     const ta_tinyscript_executor *state = reload->state;
     const ta_tinyscript_module *program = state->program;
-    uint8_t domain = ta_get_u8(reload);
-    uint32_t index = ta_get_u32(reload);
+    uint64_t code = ta_get_vu64(reload);
+    uint8_t domain = (uint8_t)(code & 3u);
+    uint64_t raw_index = code >> 2;
     const ta_object *slot = NULL;
-    if (reload->failed) return NULL;
+    if (reload->failed || raw_index > UINT32_MAX) {
+        reload->failed = true;
+        return NULL;
+    }
+    uint32_t index = (uint32_t)raw_index;
     if (domain == TA_SHAPE_LITERAL && index < program->layout_count) return program->literal_layouts[index];
     if (domain == TA_SHAPE_SESSION && index >= 1 && index <= state->hot.object_count) slot = ta_handle_slot(state, index);
     if (domain == TA_SHAPE_IMAGE && index >= 1 && index <= program->image.count) slot = program->image.top - index;
@@ -1159,9 +1390,29 @@ static const ta_record_shape *ta_get_shape(ta_reload *reload)
     return NULL;
 }
 
+static void ta_get_compact_record(ta_reload *reload, ta_object *object, uint32_t id)
+{
+    if (!reload->default_prototype) {
+        reload->failed = true;
+        return;
+    }
+    ta_record *record = ta_get_room(reload, (ta_room_span){sizeof *record, _Alignof(ta_record)});
+    object->value.ordinary.record = record;
+    if (!record) return;
+    record->prototype.bits = reload->default_prototype;
+    record->identity = id;
+    record->field_count = TA_RECORD_SHAPED;
+    const ta_record_shape *shape = ta_get_shape(reload);
+    if (!shape) return;
+    record->compact.shape = shape;
+    if (shape->count > TA_SHAPE_INLINE)
+        record->compact.overflow = ta_get_array(reload, ta_overflow_capacity(shape->count), sizeof(uint64_t));
+    for (uint32_t i = 0; i < shape->count && !reload->failed; ++i) *ta_field_address(record, i) = ta_get_value(reload);
+}
+
 static void ta_get_record(ta_reload *reload, ta_object *object)
 {
-    object->value.ordinary.regexp = ta_get_u32(reload);
+    object->value.ordinary.regexp = ta_get_vu32(reload);
     uint8_t flags = ta_get_u8(reload);
     object->value.ordinary.error = flags & 1;
     object->value.ordinary.boxed = flags >> 1 & 1;
@@ -1178,7 +1429,7 @@ static void ta_get_record(ta_reload *reload, ta_object *object)
     if (!record) return;
     record->indices = probe.indices;
     record->prototype.bits = ta_get_value(reload);
-    record->identity = ta_get_u32(reload);
+    record->identity = ta_get_vu32(reload);
     flags = ta_get_u8(reload);
     record->nonextensible = flags & 1;
     record->has_own_accessors = flags >> 1 & 1;
@@ -1208,22 +1459,34 @@ static void ta_get_record(ta_reload *reload, ta_object *object)
 }
 
 /* A handle and its payload, into its slot, which the reload reserved. */
-static void ta_get_object(ta_reload *reload)
+static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
 {
     ta_tinyscript_executor *state = reload->state;
-    uint32_t id = ta_get_u32(reload);
-    if (reload->failed || id < 1 || id > state->hot.object_count || ta_handle_slot(state, id)->kind != TA_OFFLOAD_UNSET) {
+    uint32_t delta = ta_get_vu32(reload);
+    if (reload->failed || !delta || delta > state->hot.object_count - *previous) {
         reload->failed = true;
         return;
     }
-    ta_object object = {.kind = ta_get_u8(reload)};
-    object.nonextensible = ta_get_u8(reload);
-    object.kept_next = ta_get_u32(reload);
+    uint32_t id = *previous + delta;
+    *previous = id;
+    if (ta_handle_slot(state, id)->kind != TA_OFFLOAD_UNSET) {
+        reload->failed = true;
+        return;
+    }
+    uint8_t header = ta_get_u8(reload);
+    uint8_t kind = header & TA_OH_KIND_MASK;
+    bool compact = (header & TA_OH_COMPACT) != 0;
+    if (reload->failed || kind == TA_OBJECT_FREE || kind >= TA_OBJECT_SHARED || ta_object_rank(kind) != rank ||
+        (compact && kind != TA_OBJECT_STRING && kind != TA_OBJECT_RECORD)) {
+        reload->failed = true;
+        return;
+    }
+    ta_object object = {.kind = kind, .nonextensible = (header & TA_OH_NONEXTENSIBLE) != 0};
+    if (header & TA_OH_KEPT) object.kept_next = ta_get_vu32(reload);
     switch (object.kind) {
-        case TA_OBJECT_FREE: object.value.next_free = ta_get_u32(reload); break;
         case TA_OBJECT_BIGINT: {
             bool negative = ta_get_u8(reload);
-            uint32_t count = ta_get_u32(reload);
+            uint32_t count = ta_get_vu32(reload);
             ta_bigint *integer = count <= TA_BIGINT_LIMBS ? ta_get_room(reload, (ta_room_span){sizeof *integer + (size_t)count * 4, _Alignof(ta_bigint)}) : NULL;
             if (!integer) {
                 reload->failed = true;
@@ -1236,25 +1499,44 @@ static void ta_get_object(ta_reload *reload)
             break;
         }
         case TA_OBJECT_STRING: {
-            uint32_t length = ta_get_u32(reload);
-            ta_bytes units = ta_get(reload, length);
-            ta_buffer *storage = ta_get_room(reload, (ta_room_span){sizeof *storage, _Alignof(ta_buffer)});
-            uint8_t *data = ta_get_room(reload, (ta_room_span){length, 1});
-            if (!storage || (length && !data)) break;
-            if (length) ta_copy(data, units.data, length);
-            *storage = (ta_buffer){data, length, length};
-            object.value.string = (ta_string_prefix){storage, length, 0};
+            if (compact) {
+                uint32_t chars = ta_get_vu32(reload);
+                if (reload->failed || chars > UINT32_MAX / 2u) {
+                    reload->failed = true;
+                    break;
+                }
+                ta_bytes latin1 = ta_get(reload, chars);
+                uint32_t length = chars * 2u;
+                ta_buffer *storage = ta_get_room(reload, (ta_room_span){sizeof *storage, _Alignof(ta_buffer)});
+                uint8_t *data = ta_get_room(reload, (ta_room_span){length, 1});
+                if (!storage || (length && !data)) break;
+                for (uint32_t i = 0; i < chars; ++i) {
+                    data[2u * i] = latin1.data[i];
+                    data[2u * i + 1u] = 0;
+                }
+                *storage = (ta_buffer){data, length, length};
+                object.value.string = (ta_string_prefix){storage, length, 0};
+            } else {
+                uint32_t length = ta_get_vu32(reload);
+                ta_bytes units = ta_get(reload, length);
+                ta_buffer *storage = ta_get_room(reload, (ta_room_span){sizeof *storage, _Alignof(ta_buffer)});
+                uint8_t *data = ta_get_room(reload, (ta_room_span){length, 1});
+                if (!storage || (length && !data)) break;
+                if (length) ta_copy(data, units.data, length);
+                *storage = (ta_buffer){data, length, length};
+                object.value.string = (ta_string_prefix){storage, length, 0};
+            }
             break;
         }
         case TA_OBJECT_SYMBOL:
             object.value.symbol.description = ta_get_value(reload);
             object.value.symbol.registered = ta_get_u8(reload);
             object.value.symbol.private_kind = ta_get_u8(reload);
-            object.value.symbol.brand = ta_get_u32(reload);
+            object.value.symbol.brand = ta_get_vu32(reload);
             break;
         case TA_OBJECT_LAYOUT: {
-            uint32_t identity = ta_get_u32(reload), parent = ta_get_u32(reload), count = ta_get_u32(reload);
-            uint32_t bucket_next = ta_get_u32(reload), list_next = ta_get_u32(reload);
+            uint32_t identity = ta_get_vu32(reload), parent = ta_get_vu32(reload), count = ta_get_vu32(reload);
+            uint32_t bucket_next = ta_get_vu32(reload), list_next = ta_get_vu32(reload);
             ta_record_shape *shape = count && count <= TA_SHAPE_FIELDS ?
                 ta_get_room(reload, (ta_room_span){sizeof *shape + (size_t)count * sizeof(ta_key), _Alignof(ta_record_shape)}) : NULL;
             if (!shape) {
@@ -1274,13 +1556,13 @@ static void ta_get_object(ta_reload *reload)
             ta_array *array = ta_get_room(reload, (ta_room_span){sizeof *array, _Alignof(ta_array)});
             if (!array) break;
             array->prototype.bits = ta_get_value(reload);
-            array->length = ta_get_u32(reload);
+            array->length = ta_get_vu32(reload);
             uint8_t flags = ta_get_u8(reload);
             array->nonextensible = flags & 1;
             array->length_read_only = flags >> 1 & 1;
             array->has_own_accessors = flags >> 2 & 1;
             array->descriptor_log = flags >> 3 & 1;
-            array->concat_high = ta_get_u32(reload);
+            array->concat_high = ta_get_vu32(reload);
             ta_get_table(reload, &array->elements);
             object.value.array = array;
             break;
@@ -1288,8 +1570,8 @@ static void ta_get_object(ta_reload *reload)
         case TA_OBJECT_ITERATOR: {
             ta_iterator *iterator = ta_get_room(reload, (ta_room_span){sizeof *iterator, _Alignof(ta_iterator)});
             if (!iterator) break;
-            iterator->table.after = ta_get_u64(reload);
-            iterator->table.hint = ta_get_u32(reload);
+            iterator->table.after = ta_get_vu64(reload);
+            iterator->table.hint = ta_get_vu32(reload);
             iterator->current = ta_get_value(reload);
             iterator->receiver = ta_get_double(reload);
             iterator->index = ta_get_value(reload);
@@ -1299,15 +1581,18 @@ static void ta_get_object(ta_reload *reload)
             uint8_t flags = ta_get_u8(reload);
             iterator->done = flags & 1;
             iterator->array_like = flags >> 1 & 1;
-            iterator->properties = ta_get_u32(reload);
+            iterator->properties = ta_get_vu32(reload);
             object.value.iterator = iterator;
             break;
         }
-        case TA_OBJECT_RECORD: ta_get_record(reload, &object); break;
+        case TA_OBJECT_RECORD:
+            if (compact) ta_get_compact_record(reload, &object, id);
+            else ta_get_record(reload, &object);
+            break;
         case TA_OBJECT_CELL: object.value.cell = ta_get_value(reload); break;
         case TA_OBJECT_CLOSURE: {
-            uint32_t function = ta_get_u32(reload), capacity = ta_get_u32(reload), count = ta_get_u32(reload);
-            uint32_t properties = ta_get_u32(reload);
+            uint32_t function = ta_get_u32(reload), capacity = ta_get_vu32(reload), count = ta_get_vu32(reload);
+            uint32_t properties = ta_get_vu32(reload);
             if (count > capacity || capacity > reload->input.length - reload->at) {
                 reload->failed = true;
                 break;
@@ -1320,7 +1605,7 @@ static void ta_get_object(ta_reload *reload)
             }
             *closure = (ta_closure){function, capacity, count, properties};
             bool linked = (function & TA_LINKED_FLAG) && capacity >= 2;
-            for (uint32_t i = 0; i < capacity - (linked ? 2u : 0u); ++i) closure->cells[i] = ta_get_u32(reload);
+            for (uint32_t i = 0; i < capacity - (linked ? 2u : 0u); ++i) closure->cells[i] = ta_get_vu32(reload);
             if (linked) {
                 uint64_t bits = (uint64_t)(uintptr_t)ta_get_module(reload);
                 closure->cells[capacity - 2] = (uint32_t)bits;
@@ -1331,11 +1616,11 @@ static void ta_get_object(ta_reload *reload)
         }
         case TA_OBJECT_WEAK_REF:
             object.value.weak_ref.target = ta_get_value(reload);
-            object.value.weak_ref.properties = ta_get_u32(reload);
+            object.value.weak_ref.properties = ta_get_vu32(reload);
             break;
         case TA_OBJECT_BOUND_FUNCTION: {
             uint64_t target = ta_get_value(reload), receiver = ta_get_value(reload);
-            uint32_t properties = ta_get_u32(reload), count = ta_get_u32(reload);
+            uint32_t properties = ta_get_vu32(reload), count = ta_get_vu32(reload);
             ta_bound_function *bound = count <= reload->input.length ?
                 ta_get_room(reload, (ta_room_span){sizeof *bound + (size_t)count * sizeof(ta_binary64), _Alignof(ta_bound_function)}) : NULL;
             if (!bound) {
@@ -1351,7 +1636,7 @@ static void ta_get_object(ta_reload *reload)
             object.value.accessor.get.bits = ta_get_value(reload);
             object.value.accessor.set.bits = ta_get_value(reload);
             break;
-        case TA_OBJECT_NAMESPACE: object.value.namespace_index = ta_get_u32(reload); break;
+        case TA_OBJECT_NAMESPACE: object.value.namespace_index = ta_get_vu32(reload); break;
         case TA_OBJECT_PROXY:
             object.value.proxy.target.bits = ta_get_value(reload);
             object.value.proxy.handler.bits = ta_get_value(reload);
@@ -1544,17 +1829,18 @@ static void ta_get_state(ta_reload *reload)
     state->overrides = ta_get_u32(reload);
     state->layout_head = ta_get_u32(reload);
     state->kept_head = ta_get_u32(reload);
-    uint32_t free_head = ta_get_u32(reload);
     uint16_t guest_realm = (uint16_t)ta_get_word(reload, 2);
-    uint32_t root = ta_get_u32(reload);
+    uint32_t root = ta_get_vu32(reload);
     const ta_image_heap *image = &program->image;
-    if (ta_get_u32(reload) != image->session_well_known_count) reload->failed = true;
+    reload->default_prototype = root ? ta_pack_value(TA_RECORD, root).bits :
+        image->root ? ta_record_ref(image->root).bits : 0;
+    if (ta_get_vu32(reload) != image->session_well_known_count) reload->failed = true;
     for (uint32_t i = 0; i < image->session_well_known_count && !reload->failed; ++i)
-        hot->well_known[image->session_well_known[i]] = ta_get_u32(reload);
+        hot->well_known[image->session_well_known[i]] = ta_get_vu32(reload);
     for (uint32_t i = 0; i < state->slot_count && !reload->failed; ++i) state->slots[i].bits = ta_get_value(reload);
-    if (ta_get_u32(reload) != program->mutable_globals) reload->failed = true;
+    if (ta_get_vu32(reload) != program->mutable_globals) reload->failed = true;
     for (uint32_t i = 0; i < program->mutable_globals && !reload->failed; ++i) state->globals[i].bits = ta_get_value(reload);
-    uint32_t pages = ta_get_u32(reload);
+    uint32_t pages = ta_get_vu32(reload);
     if (reload->failed || (pages && !program->memory_writable) || (program->memory_writable && pages < state->pages)) {
         reload->failed = true;
         return;
@@ -1571,9 +1857,9 @@ static void ta_get_state(ta_reload *reload)
         } else ta_zero(bytes, TA_PAGE_BYTES);
     }
     /* Every handle's slot, reserved at once, then filled: strings, BigInts and symbols, then layouts,
-     * then the rest, so keys and layouts resolve as they are read. */
-    uint32_t count = ta_get_u32(reload);
-    if (reload->failed || count >= TA_IMAGE_BASE || count > (reload->input.length - reload->at) / 10) {
+     * then the rest, so keys and layouts resolve as they are read. Free slots are omitted and rebuilt. */
+    uint32_t count = ta_get_vu32(reload);
+    if (reload->failed || count >= TA_IMAGE_BASE || (size_t)count > SIZE_MAX / sizeof(ta_object)) {
         reload->failed = true;
         return;
     }
@@ -1583,13 +1869,30 @@ static void ta_get_state(ta_reload *reload)
     }
     hot->object_count = count;
     for (uint32_t id = 1; id <= count; ++id) *ta_handle_slot(state, id) = (ta_object){.kind = TA_OFFLOAD_UNSET};
-    for (uint32_t i = 0; i < count && !reload->failed; ++i) ta_get_object(reload);
+    for (unsigned rank = 0; rank < 3 && !reload->failed; ++rank) {
+        uint32_t rank_count = ta_get_vu32(reload);
+        if (reload->failed || rank_count > count || rank_count > (reload->input.length - reload->at) / 2u) {
+            reload->failed = true;
+            return;
+        }
+        uint32_t previous = 0;
+        for (uint32_t i = 0; i < rank_count && !reload->failed; ++i) ta_get_object(reload, &previous, rank);
+    }
+    if (reload->failed) return;
+    /* Rebuild the free list high-to-low from untouched slots, matching ta_heap_apply. */
+    hot->free_head = 0;
+    for (uint32_t id = count; id > 0; --id) {
+        ta_object *slot = ta_handle_slot(state, id);
+        if (slot->kind == TA_OFFLOAD_UNSET) {
+            *slot = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = hot->free_head};
+            hot->free_head = id;
+        }
+    }
     if (ta_get_u8(reload)) {
         state->symbols = ta_get_room(reload, (ta_room_span){sizeof *state->symbols, _Alignof(ta_ordered_table)});
         if (state->symbols) ta_get_table(reload, state->symbols);
     }
     if (reload->failed) return;
-    hot->free_head = free_head;
     if (!root) hot->root = image->root;
     else if (root <= count && ta_handle_slot(state, root)->kind == TA_OBJECT_RECORD) hot->root = ta_handle_slot(state, root)->value.ordinary.record;
     else reload->failed = true;

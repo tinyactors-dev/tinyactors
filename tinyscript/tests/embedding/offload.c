@@ -275,7 +275,9 @@ static int offload_refusals(regions memory)
     request.scope_key = scope;
     stale += ta_tinyscript_session_reload(&request, &session, &diagnostic) == TA_TINYSCRIPT_STALE && strstr(diagnostic.message, "scope");
     request.scope_key = NULL;
+    int expected_invalid = 3;
     for (size_t at = 0; at < length; at += length / 7) {
+        ++expected_invalid;
         memcpy(changed, blob, length);
         changed[at] ^= 0x10;
         invalid += ta_tinyscript_session_reload(&request, &session, NULL) == TA_TINYSCRIPT_INVALID && !session;
@@ -303,7 +305,7 @@ static int offload_refusals(regions memory)
     stale += request.program && ta_tinyscript_session_reload(&request, &session, &diagnostic) == TA_TINYSCRIPT_STALE && !session &&
         strstr(diagnostic.message, "program") != NULL;
     ta_tinyscript_engine_close(engine);
-    return check(stale == 4 && invalid == 11 && reloads && untouched && count.blocks == 0,
+    return check(stale == 4 && invalid == expected_invalid && reloads && untouched && count.blocks == 0,
                  "a reload refuses another program, build or key as STALE and damage as INVALID, changing nothing");
 }
 
@@ -1258,6 +1260,111 @@ static int offload_thrown_and_trapped(regions memory)
     ta_tinyscript_session_close(session);
     ta_tinyscript_engine_close(engine);
     return check(thrown && trapped && count.blocks == 0, "a thrown result reads the same, a trapped session does not offload");
+}
+
+static const char compact_edges_source[] =
+    "let bag = null;\n"
+    "export function setup() {\n"
+    "  let last = '';\n"
+    "  for (let i = 0; i < 400; ++i) last = 'scratch-' + i + '-' + (i * 7);\n"
+    "  const odd = new Uint8Array([1, 2, 3, 4, 5]);\n"
+    "  const even_hi = new Uint8Array([1, 2, 3, 4]);\n"
+    "  const even_lo = new Uint8Array([65, 0, 66, 0]);\n"
+    "  const null_proto = Object.create(null);\n"
+    "  null_proto.k = 42;\n"
+    "  bag = {\n"
+    "    last, odd, even_hi, even_lo, null_proto,\n"
+    "    neg_zero: -0,\n"
+    "    pos_zero: 0,\n"
+    "    nan_val: NaN,\n"
+    "    inf: Infinity,\n"
+    "    neg_inf: -Infinity,\n"
+    "    tiny_max: 127,\n"
+    "    above_tiny: 128,\n"
+    "    neg_one: -1,\n"
+    "    i32_min: -2147483648,\n"
+    "    i32_max: 2147483647,\n"
+    "    big_num: 2147483648,\n"
+    "    frac: 3.14159,\n"
+    "    u: undefined,\n"
+    "    n: null,\n"
+    "    t: true,\n"
+    "    f: false,\n"
+    "    empty: '',\n"
+    "    latin1: 'order-1000-\\u00ff',\n"
+    "    bmp: '\\u0100\\u2603',\n"
+    "    astral: '\\uD83D\\uDE00',\n"
+    "  };\n"
+    "  return 1;\n"
+    "}\n"
+    "export function verify() {\n"
+    "  if (!Object.is(bag.neg_zero, -0)) return 101;\n"
+    "  if (!Object.is(bag.pos_zero, 0)) return 102;\n"
+    "  if (!Number.isNaN(bag.nan_val)) return 103;\n"
+    "  if (bag.inf !== Infinity || bag.neg_inf !== -Infinity) return 104;\n"
+    "  if (bag.tiny_max !== 127 || bag.above_tiny !== 128 || bag.neg_one !== -1) return 105;\n"
+    "  if (bag.i32_min !== -2147483648 || bag.i32_max !== 2147483647 || bag.big_num !== 2147483648) return 106;\n"
+    "  if (bag.frac !== 3.14159 || bag.u !== undefined || bag.n !== null || bag.t !== true || bag.f !== false) return 107;\n"
+    "  if (bag.empty !== '' || bag.latin1 !== 'order-1000-\\u00ff') return 108;\n"
+    "  if (bag.bmp !== '\\u0100\\u2603' || bag.astral !== '\\uD83D\\uDE00') return 109;\n"
+    "  if (bag.odd.length !== 5 || bag.odd[0] !== 1 || bag.odd[4] !== 5) return 110;\n"
+    "  if (bag.even_hi.length !== 4 || bag.even_hi[1] !== 2 || bag.even_hi[3] !== 4) return 111;\n"
+    "  if (bag.even_lo.length !== 4 || bag.even_lo[0] !== 65 || bag.even_lo[2] !== 66) return 112;\n"
+    "  if (Object.getPrototypeOf(bag.null_proto) !== null || bag.null_proto.k !== 42) return 113;\n"
+    "  if (bag.last !== 'scratch-399-2793') return 114;\n"
+    "  let fresh = [];\n"
+    "  for (let i = 0; i < 50; ++i) fresh.push('reuse-' + i);\n"
+    "  return fresh[49] === 'reuse-49' ? 1 : 115;\n"
+    "}\n";
+
+/* TSOF v4 compact encoding edges: sparse heaps (free slots omitted and rebuilt), odd/even Uint8Array
+ * stores, Latin-1 vs non-Latin-1 strings, -0.0 and int32/double boundaries, and re-signed truncated
+ * or malformed bodies refused as INVALID without leaks or UB. */
+static int offload_v4_compact_edges(regions memory)
+{
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("edges.js"), ta_text(compact_edges_source)});
+    heap_count count = {0};
+    ta_tinyscript_engine *engine = program ? counted_engine(memory.other_frames, &count) : NULL;
+    ta_tinyscript_session *session = NULL;
+    if (!check(engine && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = engine,
+            .workspace = {NULL, 1u << 20, 0}}, &session) == TA_TINYSCRIPT_OK, "open compact edges session")) return 0;
+    ta_tinyscript_step step;
+    static uint8_t blob[1 << 16], damaged[1 << 16];
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    bool ok = call_export(session, (export_number){"setup", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE && step.number == 1 &&
+        ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_OK;
+    /* Sparse heap: 400 dead strings created, so object_count > 400 while the compact offload stays small. */
+    ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_session *again = ok ? reloaded(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+        .workspace = {NULL, 1u << 20, 0}, .image = {blob, output.length}}, &status) : NULL;
+    ok = again != NULL && status == TA_TINYSCRIPT_OK &&
+        call_export(again, (export_number){"verify", 0.0 / 0.0}, &step) == TA_TINYSCRIPT_DONE && step.number == 1;
+    if (again) ta_tinyscript_session_close(again);
+    ta_tinyscript_session_close(session);
+    /* Every truncated body (re-signed so it reaches the decoder) is refused cleanly as INVALID. */
+    size_t body = output.length - TA_DIGEST_BYTES;
+    bool refusals = ok && body > 92;
+    for (size_t cut = 92; cut < body && refusals; cut += 17) {
+        size_t truncated = cut + TA_DIGEST_BYTES;
+        memcpy(damaged, blob, cut);
+        sign(damaged, truncated);
+        ta_tinyscript_session *bad = NULL;
+        refusals = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+            .workspace = {NULL, 1u << 20, 0}, .image = {damaged, truncated}}, &bad, NULL) == TA_TINYSCRIPT_INVALID && !bad;
+    }
+    /* A 10-byte overflowing varint inside a re-signed body is refused cleanly as INVALID. */
+    if (refusals && body > 110) {
+        memcpy(damaged, blob, output.length);
+        for (size_t at = body - 16; at < body; ++at) damaged[at] = 0xff;
+        sign(damaged, output.length);
+        ta_tinyscript_session *bad = NULL;
+        ta_tinyscript_status s = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+            .workspace = {NULL, 1u << 20, 0}, .image = {damaged, output.length}}, &bad, NULL);
+        refusals = (s == TA_TINYSCRIPT_INVALID || s == TA_TINYSCRIPT_LIMIT) && !bad;
+    }
+    ta_tinyscript_engine_close(engine);
+    return check(ok && refusals && count.blocks == 0,
+                 "TSOF v4 preserves sparse heaps, odd stores, Unicode, -0.0, and refuses truncated or malformed re-signed blobs");
 }
 
 #include "embedding/offload.inc"

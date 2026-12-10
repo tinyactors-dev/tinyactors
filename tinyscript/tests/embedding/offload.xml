@@ -17,4 +17,6 @@
   <test function="offload_shared_memory"/>
   <test function="offload_fixed_workspace"/>
   <test function="offload_cache_rollback"/>
+  <test function="offload_v4_compact_edges"/>
 </group>
+
