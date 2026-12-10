@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
+<?xml version="1.0" encoding="UTF-8"?><!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -7,8 +6,7 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
--->
-<xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
+--><xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -1131,7 +1129,7 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="real-data" select="doc(resolve-uri('../data/real-libraries.xml', base-uri($site)))/b:comparison"/>
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="parity-data" select="doc(resolve-uri('../data/parity.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="hero-libs" select="('zod', 'valibot', 'preact', 'diff')"/>
+    <xsl:variable name="hero-libs" select="('zod', 'react', 'xstate', 'diff')"/>
     <xsl:variable name="sha" select="substring($commit, 1, 8)"/>
     <xsl:variable name="headline-text" select="normalize-space(string(s:headline))"/>
     <section class="hero hero--split zine-hero" aria-labelledby="title">
@@ -1323,7 +1321,7 @@ node protocol/harness.mjs --side=engine \
                       <xsl:value-of select="$sha"/>
                     </a>
                   </span>
-                  <a class="proof-card__link" href="#wasm-aot">See all 7 libraries ↓</a>
+                  <a class="proof-card__link" href="/why/#hard-to-beat">See all {count($real-data/b:row)} libraries →</a>
                 </div>
               </div>
               <div class="proof-panel" id="zine-panel-memory" role="tabpanel" aria-labelledby="zine-tab-memory" hidden="hidden">

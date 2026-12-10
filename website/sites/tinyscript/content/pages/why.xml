@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
   <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code and ahead-of-time compilation.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
@@ -14,7 +13,7 @@
   <section id="hard-to-beat">
     <heading>QuickJS is hard to beat</heading>
     <passage>QuickJS is small, complete and fast to start, and <code>quickjs-wasi</code> wraps it cleanly in WebAssembly. Beating it on real JavaScript is hard.</passage>
-    <passage>That's why we benchmark unmodified npm packages (Zod, Valibot, Preact, marked and jsdiff) against <code>quickjs-wasi</code> and <code>djs</code> on every release.</passage>
+    <passage>That's why we benchmark unmodified npm packages (Zod, React, XState, jsdiff, Valibot, Preact, Marked, Semver and YAML) against <code>quickjs-wasi</code> and <code>djs</code> on every release.</passage>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/tinyscript/bench">tinyscript's benchmark suite</link>.</caption>
     </comparison>
