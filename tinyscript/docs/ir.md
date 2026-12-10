@@ -200,9 +200,6 @@ Each `<rewrite name="...">` declares:
   constraints on `opcode`, `intrinsic`, `type`, `value`, `pure="true"`, and
   ordered `<child>` sub-patterns binding metavariables (`bind="x"`, `bind="c"`,
   etc.).
-- **`<guard>`** *(optional)*: a named C predicate helper (such as
-  `ta_ir_same_bits`, `ta_ir_nonzero_i32`, `ta_ir_f64_is_const`) when a side
-  condition cannot be written as a static attribute.
 - **`<replace>`**: either a replacement node/tree built from bound variables
   and C fold helpers (`ta_ir_fold_box_number`, `ta_ir_fold_pack_word`,
   `ta_ir_fold_i32_binary`, `ta_ir_fold_f64_binary`), or `<use bind="x"/>` to
@@ -289,8 +286,10 @@ encoding, decoding, and stack re-lifting.
    - Control flow (`block`, `loop`, `if`/`then`/`else`, `br`, `br_if`,
      `br_table`, `return`) emits `TA_BC_JMP`, `TA_BC_JMP_FALSE`,
      `TA_BC_JMP_TRUE`, fused compare-and-branch (`TA_BC_JMP_F64_CMP`,
-     `TA_BC_JMP_I32_CMP`, `TA_BC_JMP_I64_CMP`), and `TA_BC_BR_TABLE` with
-     forward jump patching via label target lists.
+     `TA_BC_JMP_I32_CMP`, `TA_BC_JMP_I64_CMP`) and, for a `br_table`, a
+     comparison per case up to `TA_BC_COMPARED_CASES` (32) cases and a
+     `TA_BC_JMP_TABLE` past them, with forward jump patching via label
+     target lists.
    - Calls (`call_intrinsic`, `call_definition`, plain dispatch) emit
      `TA_BC_CALL_INTRINSIC`, `TA_BC_CALL_GUEST`, `TA_BC_DISPATCH_CALL`, or
      specialized fused ops (`TA_BC_SHAPE_READ`, `TA_BC_PROPERTY_READ`,

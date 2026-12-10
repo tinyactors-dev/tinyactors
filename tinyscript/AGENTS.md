@@ -163,8 +163,8 @@ these are the rules an agent follows (d-private-workspaces).
   file, its XML, and a line there.
 - Helpers more than one group calls live in `support.c` and `support.h`;
   the rest stay static in their group.
-- `./build/DIR/embedding-test heap compiler` runs only those groups, under
-  both host protocols; with no names it runs every group, as land does.
+- `./build/DIR/embedding-test heap compiler` runs only those groups; with
+  no names it runs every group, as land does.
 
 ## C rules
 

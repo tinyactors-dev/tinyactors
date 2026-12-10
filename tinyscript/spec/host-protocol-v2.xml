@@ -14,7 +14,7 @@
   the sequence diagrams of examples included.
 --><host-protocol xmlns="https://www.tinyactors.dev/ns/tinyscript/host-protocol" version="2" status="current" encoding="CBOR">
   <overview>
-    <summary>Positional CBOR host protocol: one-way notifications, pipelined async requests, binary Uint8Array payloads and branded DOMException errors. Every session speaks version 2 directly.</summary>
+    <summary>Positional CBOR host protocol: one-way notifications, pipelined async requests, binary Uint8Array payloads and branded DOMException errors. Every session speaks it; no frame carries a version.</summary>
     <p>Every frame starts with a pure frame-kind tag: 0 sync request, 1 async request, 2 value reply, 3 thrown reply, or 4 notification. No frame carries a version.</p>
     <p>JSON-RPC 2.0 over CBOR maps was rejected because tinyscript's host boundary is a hot per-effect path. Positional arrays validate kind and id in 3 bytes before heap allocation and avoid map key-order ambiguity. Wire frames stay 2.6x to 3.6x smaller, JS and WebIDL errors map directly, and non-JSON CBOR types stay honest.</p>
   </overview>
@@ -99,13 +99,13 @@
       <item case="Leading 0x00 byte in tag 2/3 bignum magnitude or unsupported CBOR tag" status="INVALID">Rejected as non-canonical or invalid tag.</item>
       <item case="Malformed UTF-8 in text string" status="INVALID">Rejected by <h:code xmlns:h="http://www.w3.org/1999/xhtml">ta_tinyscript_decode_utf8</h:code>.</item>
       <item case="Cyclic object, function, Symbol, Promise or private field on export" status="UNSUPPORTED (guest TypeError on request)">Refused before emitting a frame; slots and globals return UNSUPPORTED.</item>
-      <item case="Unknown frame kind or wrong arity (including legacy v1 [1, id, result] replies)" status="INVALID">Rejected before touching the GC heap; pending requests stay intact.</item>
+      <item case="Unknown frame kind or wrong arity (including a reply of kind 1, [1, id, result])" status="INVALID">Rejected before touching the GC heap; pending requests stay intact.</item>
       <item case="Reply delivered while parked on TA_TINYSCRIPT_NOTIFY or for an unknown/already-settled requestID" status="INVALID">Notifications never accept replies; stale or duplicate replies are rejected without side effects.</item>
     </rejected>
   </wire>
 
   <frames>
-    <summary>Five positional CBOR array frames share one slot-0 frame-kind tag space (0..4). No frame carries a version: every session speaks version 2.</summary>
+    <summary>Five positional CBOR array frames share one slot-0 frame-kind tag space (0..4). No frame carries a version.</summary>
 
     <frame id="request" direction="engine-to-host" tag="0" arity="4" example="840001646563686f8101">
       <name>Sync request frame</name>
@@ -154,7 +154,7 @@
       <field index="2" name="arguments" type="array" cbor="array">Definite CBOR array of positional arguments.</field>
     </frame>
 
-    <versioning newest="2">Every session speaks this version, its built-in effects included; no request field or call selects one. Version 1 (host-protocol.xml) is removed: a reply in its form, <h:code xmlns:h="http://www.w3.org/1999/xhtml">[1, id, value]</h:code>, is INVALID, as any frame whose kind is not a host-to-engine kind is.</versioning>
+    <versioning newest="2">Every session speaks this protocol, its built-in effects included; no request field or call selects a version. A reply of the form <h:code xmlns:h="http://www.w3.org/1999/xhtml">[1, id, value]</h:code> is INVALID, as any frame whose kind is not a host-to-engine kind is.</versioning>
 
     <error-mapping>
       <summary>When a thrown/rejected reply carries a CBOR map, the engine reconstructs either the named ECMAScript Error subclass, a branded WebIDL DOMException (for DOMException and WebIDL exception names such as AbortError and TimeoutError), or an ordinary Error. Non-map values are thrown or rejected verbatim.</summary>
@@ -308,7 +308,7 @@
       <name>Session workspace (or allocator ceiling)</name>
       <api>ta_tinyscript_session_open(&amp;request, &amp;session)</api>
       <owner>Either an exclusive caller-owned fixed buffer, or a heap from the engine's allocator capped at workspace.capacity.</owner>
-      <lifetime>Outlives every call until <h:code xmlns:h="http://www.w3.org/1999/xhtml">ta_tinyscript_session_close</h:code>. Allocator-backed sessions pack to live bytes when parked at rest (~652 B idle).</lifetime>
+      <lifetime>Outlives every call until <h:code xmlns:h="http://www.w3.org/1999/xhtml">ta_tinyscript_session_close</h:code>. Allocator-backed sessions pack to live bytes when parked at rest (an idle session measures about 461 B).</lifetime>
       <disjoint-from>Disjoint from the engine workspace and the engine's host packet and scratch: <h:code xmlns:h="http://www.w3.org/1999/xhtml">ta_tinyscript_session_open</h:code> refuses an overlap with <h:code xmlns:h="http://www.w3.org/1999/xhtml">TA_TINYSCRIPT_INVALID</h:code>.</disjoint-from>
       <sizing>Fixed sessions size to workload; allocator-backed sessions open at 1 KiB and grow/shrink dynamically up to capacity.</sizing>
       <on-limit>Returns <h:code xmlns:h="http://www.w3.org/1999/xhtml">TA_TINYSCRIPT_LIMIT</h:code>; the session remains intact and can be collected or closed.</on-limit>
@@ -590,11 +590,11 @@ export function main(): string {
 
     <engine>
       <vector id="v2-builtin-clock" category="builtin">
-        <description>Date.now() emits sync request [0, 1, "clock.now", []] with step.request === 1; engine rejects legacy v1 [1, ...], fractional, out-of-range, stale and thrown [3, ...] replies, then accepts [2, 1, 1700000000000].</description>
+        <description>Date.now() emits sync request [0, 1, "clock.now", []] with step.request === 1; engine rejects [1, ...] (kind 1 is no reply), fractional, out-of-range, stale and thrown [3, ...] replies, then accepts [2, 1, 1700000000000].</description>
         <script>export function main(): number { return Date.now(); }</script>
         <step>
           <expect-request hex="84000169636c6f636b2e6e6f7780" request-id="1"/>
-          <reject-reply hex="8301011b0000018bcfe56800" reason="legacy v1 reply tag 1 rejected"/>
+          <reject-reply hex="8301011b0000018bcfe56800" reason="kind 1 is no reply kind"/>
           <reject-reply hex="830201fb3ff8000000000000" reason="fractional timestamp rejected"/>
           <reject-reply hex="8302011b001eb208c2dc0001" reason="timestamp past ECMAScript Date range"/>
           <reject-reply hex="8302021b0000018bcfe56800" reason="stale requestID 2 instead of 1"/>
@@ -665,7 +665,7 @@ export function main(): string {
 }</script>
         <step>
           <expect-request hex="840001646563686f8144deadbeef" request-id="1"/>
-          <reject-reply hex="83010144deadbeef" reason="legacy v1 reply tag 1 rejected"/>
+          <reject-reply hex="83010144deadbeef" reason="kind 1 is no reply kind"/>
           <send-reply hex="83020144deadbeef"/>
         </step>
         <expect-outcome status="DONE" result="true:4:222:239"/>

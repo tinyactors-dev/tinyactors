@@ -345,11 +345,6 @@ start byte, and every table is in document order: `ta_resolve_find` finds
 an entry by binary search. The tables stay for the whole compilation; the
 walk's own stack of frames is given back when the pass returns.
 
-`mise run resolve-check` builds the compiler with `TA_RESOLVE_CHECK` and
-compares the pass's facts with the scan's on every source the gates
-compile, test262 included. The kinds of difference it knows are listed,
-with the reason for each, in `mise/lib/tinyscript/resolve_check.rb`.
-
 ## Object shapes
 
 A *shape* is the order of an object's fields, as far as the compiler can
@@ -934,7 +929,6 @@ work.
   the CLI's tests and benchmarks, the SCXML charts) and groups them by
   their first refusal or run-time failure, most frequent first, with the
   programs each refusal blocks alone and examples with positions.
-- `mise run resolve-check` checks the resolve pass ("Resolving names").
 - `mise run estree` compares the ESTree form of every test262 test with
   acorn's; `tests/estree-known.txt` lists the known differences, each a
   place where the grammar reads the source differently.
@@ -981,59 +975,32 @@ parser's tree for free, and must run fewer instructions than QuickJS-ng.
 The IR is also where constant folding, removing dead branches and
 inlining go.
 
-## Pushing performance far past `quickjs-wasi`
+## Where performance goes next
 
-`quickjs-wasi` runs a dynamic bytecode interpreter compiled to WebAssembly:
-every JavaScript operation pays WebAssembly-hosted interpreter dispatch,
-dynamic value tagging, and runtime property lookup. Tinyscript already
-beats QuickJS-ng natively on numeric workloads by compiling to unboxed
-scalars and prepare-time register blocks, but the [compiler
-audit](audits/compiler-d1169c6c.xml) identifies five concrete paths to turn
-that modest edge into a large, consistent performance lead over
-`quickjs-wasi` (and native QuickJS-ng) on real-world JavaScript and
-TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
+The [compiler audit](audits/compiler-d1169c6c.xml)'s five paths have
+partly landed. Register bytecode is the only execution engine
+(`p2-bytecode-backend`): the stack WebAssembly interpreter is retired, and an
+image without register code is refused. The front end reads one tree: the
+token array is gone, and the built-ins' visitors are precompiled bytecode
+(d-bc-builtins). Backend B runs on external WebAssembly hosts, merged with
+the runtime into one standalone module (`p4-wasm-host`, `p4-wasm-host-perf`,
+`p4-wasm-merge`).
 
-1. **Register bytecode as the blessed internal VM ISA (`p2-bytecode-backend`, `p4-compiler-refactor`).**
-   Backend A (`src/emit-bc.c`) emits compact 8-byte register bytecode
-   (`ta_bc_op`) directly from optimized `ta_ir` for `ta_run_bc`, for every
-   IR construct; native drivers and linked bridges resume in the same loop,
-   and the stack machine runs only images without register code. Richer
-   `ta_ir` passes (SCCP, GVN,
-   LICM, box/unbox cancellation, small-leaf inlining, and register allocation)
-   widen the native interpreter's speed lead without adding any JIT.
-2. **Typehint-driven specialization with guarded unboxing.** Today object
-   shapes predict only slot ordinals (dropping primitive field types),
-   shapes stop at call/return/index boundaries, and local
-   primitive annotations are erased. Extending shapes to carry predicted
-   field value types (`number`, `boolean`, `string`, nested shape),
-   propagating shapes and scalar hints through function summaries, return
-   types, locals, and typed arrays (`number[]`), and emitting guarded
-   unboxed loads inside register loops lets typed TypeScript run at near
-   native unboxed speed while preserving 100% erasable-TS soundness via
-   deopt fallback.
-3. **Specialized calling conventions for closures, methods, and recursion.**
-   Every closure, class method, callback, and indirect call currently goes
-   through `ta_generic_entry`, boxing all arguments into `TA_DYNAMIC` and
-   padding every call to a module-wide `program->arity` (inflated to 16 if
-   any source mentions `.apply` or `.bind`). Replacing global padding with
-   per-arity or operand-stack-slice varargs, giving class methods and
-   closures typed fast entries with monomorphic inline caches, and settling
-   direct self- and mutual-recursion summaries via fixpoint brings unboxed
-   speed to object-oriented and functional TypeScript (such as `xstate` and
-   `zod`).
-4. **Single-tree front end and compile-time hygiene.** Retiring the legacy
-   `ta_token[]` array completely eliminates double-parsing of every source
-   file and cross-module `ta_tree_hold` thrashing; precompiling embedded
-   `Array.prototype.ts` visitors removes runtime visitor parsing; resolving
-   binding types before emission eliminates whole-function retry-by-relowering;
-   and reusing temporary locals prevents real-world functions from hitting
-   `TA_MAX_LOCALS` or starving `prepare.c`'s register-block constant pool.
-5. **External WebAssembly host execution (`p4-wasm-host`).** In environments
-   that already ship a JIT-compiling WebAssembly engine—browsers, Node.js,
-   Workers, Wasmtime—Backend B (`src/emit.c`) exports clean standard `.wasm`
-   modules from the same optimized `ta_ir`, linked against the freestanding
-   C11 runtime compiled to `tinyscript-runtime.wasm` under an explicit
-   external-host ABI (shadow GC roots and suspension policy).
+What is left is phase p7 of the plan, each step measured with Callgrind
+against QuickJS-ng (d-compiler-opt, which replaced `p4-compiler-refactor`'s
+single rewrite):
+
+1. **Temporary locals and IR passes (`p7-temp-locals-and-opt`).** Reuse
+   temporaries so large functions stay under `TA_MAX_LOCALS`, then SCCP,
+   GVN, LICM, box and unbox cancellation, small-function inlining, fixpoint
+   recursion summaries and liveness-driven register allocation over `ta_ir`.
+2. **Calling conventions (`p7-calling-convention`).** Exact-arity calls in
+   place of padding every call to `program->arity`, and monomorphic call,
+   method and property inline caches for the closures and class methods
+   that go through `ta_generic_entry` today.
+3. **Typed shapes (`p7-typed-shapes`).** Shapes that carry their fields'
+   value types, propagated through summaries, returns and typed arrays, with
+   guarded unboxed field and array loads and a dynamic fallback.
 
 ## Audits
 
@@ -1044,8 +1011,9 @@ references) alongside design proposals—each proposal requires at least two
 alternatives with goal-linked pros and cons and an explicit recommendation.
 
 - [`docs/audits/compiler-d1169c6c.xml`](audits/compiler-d1169c6c.xml) —
-  compiler architecture audit at `d1169c6c` (2026-12-05), feeding work packet
-  `p4-compiler-refactor` in `spec/tinyscript.xml`.
+  compiler architecture audit at `d1169c6c` (2026-12-05), which fed
+  `p4-compiler-refactor` and, through d-compiler-opt, the p7 packets in
+  `spec/tinyscript.xml`.
 
 Common audit commands (powered by `sxml`, run from `tinyscript/`):
 
