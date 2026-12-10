@@ -617,6 +617,35 @@
           </xsl:for-each>
         </s:list>
       </s:section>
+      <xsl:if test="exists($proto-v2/p:examples/p:interaction)">
+        <s:section id="examples">
+          <s:heading>Worked interactions</s:heading>
+          <xsl:apply-templates select="$proto-v2/p:examples/p:summary/node()" mode="h-to-s"/>
+          <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+            <s:p><s:strong>{p:title}</s:strong> (<s:code>{@pattern}</s:code>)</s:p>
+            <xsl:apply-templates select="p:summary/node()" mode="h-to-s"/>
+            <s:table>
+              <s:caption>{p:title} sequence steps.</s:caption>
+              <s:head>
+                <s:cell>#</s:cell>
+                <s:cell>Arrow</s:cell>
+                <s:cell>Action / status</s:cell>
+                <s:cell>CBOR payload</s:cell>
+              </s:head>
+              <xsl:for-each select="p:step">
+                <s:row>
+                  <s:cell>{position()}</s:cell>
+                  <s:cell>
+                    <s:code>{@from} → {@to}</s:code>
+                  </s:cell>
+                  <s:cell>{string-join((if (@call) then string(@call) else (), if (@status) then string(@status) else (), if (@method) then string(@method) else (), if (@note) then f:clean-spec-text(string(@note)) else ()), ' · ')}</s:cell>
+                  <s:cell>{if (@payload) then string(@payload) else '—'}</s:cell>
+                </s:row>
+              </xsl:for-each>
+            </s:table>
+          </xsl:for-each>
+        </s:section>
+      </xsl:if>
       <s:section id="wire">
         <s:heading>Wire encoding and values</s:heading>
         <s:p>{normalize-space($proto-v2/p:wire/p:summary)}</s:p>
@@ -1305,49 +1334,49 @@ node protocol/harness.mjs --side=engine \
                   <li class="proof-row">
                     <div class="proof-row__top">
                       <span class="proof-row__label">tinyscript idle session (caller buffer)</span>
-                      <span class="proof-row__verdict">461 B</span>
+                      <span class="proof-row__verdict">{f:fact-by-id('memory.session.idle')}</span>
                     </div>
                     <div class="proof-bar-line">
                       <span class="proof-bar-track">
                         <span class="proof-bar proof-bar--ts" style="width: 3%"/>
                       </span>
-                      <span class="proof-bar-val proof-bar-val--ts">650–1,800 B</span>
+                      <span class="proof-bar-val proof-bar-val--ts">{f:fact-by-id('memory.session.idle')}</span>
                     </div>
                   </li>
                   <li class="proof-row">
                     <div class="proof-row__top">
                       <span class="proof-row__label">Shared prepared image (read-only)</span>
-                      <span class="proof-row__verdict">37 KB</span>
+                      <span class="proof-row__verdict">{f:fact-by-id('memory.program.baseline')}</span>
                     </div>
                     <div class="proof-bar-line">
                       <span class="proof-bar-track">
                         <span class="proof-bar proof-bar--ts" style="width: 7%"/>
                       </span>
-                      <span class="proof-bar-val proof-bar-val--ts">37 KB</span>
+                      <span class="proof-bar-val proof-bar-val--ts">{f:fact-by-id('memory.program.baseline')}</span>
                     </div>
                   </li>
                   <li class="proof-row">
                     <div class="proof-row__top">
                       <span class="proof-row__label">djs WebAssembly sandbox</span>
-                      <span class="proof-row__verdict">512 KB</span>
+                      <span class="proof-row__verdict">{f:fact-by-id('memory.djs.idle')}</span>
                     </div>
                     <div class="proof-bar-line">
                       <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--other" style="width: 50%"/>
+                        <span class="proof-bar proof-bar--other" style="width: 54%"/>
                       </span>
-                      <span class="proof-bar-val">512 KB</span>
+                      <span class="proof-bar-val">{f:fact-by-id('memory.djs.idle')}</span>
                     </div>
                   </li>
                   <li class="proof-row">
                     <div class="proof-row__top">
                       <span class="proof-row__label">Full WASM runtime (with eval, gzipped)</span>
-                      <span class="proof-row__verdict">1.05 MB</span>
+                      <span class="proof-row__verdict">{f:fact-by-id('wasm.runtime.full.gz')}</span>
                     </div>
                     <div class="proof-bar-line">
                       <span class="proof-bar-track">
                         <span class="proof-bar proof-bar--other" style="width: 100%"/>
                       </span>
-                      <span class="proof-bar-val">1.05 MB</span>
+                      <span class="proof-bar-val">{f:fact-by-id('wasm.runtime.full.gz')}</span>
                     </div>
                   </li>
                 </ul>
@@ -1429,6 +1458,7 @@ node protocol/harness.mjs --side=engine \
         <xsl:variable name="cards" select="../s:section[@id = ('fuel', 'concurrency', 'effects', 'wasm-aot')]"/>
         <section id="guarantees" class="section zine-band zine-band--vellum zine-guarantees" aria-labelledby="guarantees-heading">
           <div class="wrap">
+            <xsl:call-template name="emit-exhibit-facts-json"/>
             <header class="zine-guarantees__head">
               <div class="zine-guarantees__head-copy">
                 <h2 id="guarantees-heading">Four guarantees, live</h2>
@@ -1810,6 +1840,7 @@ node protocol/harness.mjs --side=engine \
   </xsl:template>
   <xsl:template match="s:exhibit">
     <div class="compare-lab compare-reveal" id="lab" data-exhibit="{@kind}" data-title="{@title}">
+      <xsl:call-template name="emit-exhibit-facts-json"/>
       <xsl:if test="s:p">
         <p class="compare-lab__caption" style="padding: 1rem 1.25rem;">
           <xsl:apply-templates select="s:p/node()"/>
@@ -1984,7 +2015,7 @@ node protocol/harness.mjs --side=engine \
         <polygon points="244,90 248,97 252,90" class="dd-head"/>
         <rect x="16" y="100" width="90" height="58" rx="6" class="dd-box dd-box--ink"/>
         <text x="61" y="121" text-anchor="middle" class="dd-lbl dd-lbl--gold">IDLE</text>
-        <text x="61" y="137" text-anchor="middle" class="dd-sub dd-sub--inv">461 B/sess</text>
+        <text x="61" y="137" text-anchor="middle" class="dd-sub dd-sub--inv">{f:fact-by-id('memory.session.idle')}/sess</text>
         <text x="61" y="150" text-anchor="middle" class="dd-sub dd-sub--inv">packed</text>
         <rect x="115" y="100" width="90" height="58" rx="6" class="dd-box dd-box--ink"/>
         <text x="160" y="121" text-anchor="middle" class="dd-lbl dd-lbl--gold">ACTIVE</text>
@@ -2106,7 +2137,7 @@ sreq.workspace = (ta_tinyscript_buffer){
                 <rect x="14" y="138" width="132" height="58" rx="6" class="dd-box dd-box--pine"/>
                 <text x="80" y="158" text-anchor="middle" class="dd-lbl dd-lbl--inv" style="font-size: 9px; letter-spacing: 0.02em">TINYSCRIPT BYTECODE</text>
                 <text x="80" y="174" text-anchor="middle" class="dd-sub dd-sub--inv">8-byte C11 · no JIT</text>
-                <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">461 B / idle session</text>
+                <text x="80" y="187" text-anchor="middle" class="dd-sub dd-sub--inv">{f:fact-by-id('memory.session.idle')} / idle session</text>
                 <rect x="174" y="138" width="132" height="58" rx="6" class="dd-box"/>
                 <text x="240" y="158" text-anchor="middle" class="dd-lbl">WASM</text>
                 <text x="240" y="174" text-anchor="middle" class="dd-cap">--target wasm</text>
@@ -2135,11 +2166,11 @@ sreq.workspace = (ta_tinyscript_buffer){
           <figure class="doc-figure-band" aria-label="Shared image vs per-VM heap density">
             <div class="doc-diagram doc-diagram--band">
               <div class="doc-diagram__title">Shared image vs per-VM heaps</div>
-              <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one 37 KB prepared image across 1 KB sessions whereas per-VM engines replicate megabyte heaps per tenant.">
+              <svg class="doc-diagram__svg" viewBox="0 0 320 184" role="img" aria-label="tinyscript shares one {f:fact-by-id('memory.program.baseline')} prepared image across {f:fact-by-id('memory.session.idle')} sessions whereas per-VM engines replicate {f:fact-by-id('memory.quickjs-wasi.idle')} heaps per tenant.">
                 <rect x="14" y="14" width="136" height="154" rx="6" class="dd-box dd-box--ink"/>
                 <text x="82" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">TINYSCRIPT</text>
                 <rect x="26" y="46" width="112" height="24" rx="4" class="dd-pill dd-pill--pine"/>
-                <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">37 KB shared image</text>
+                <text x="82" y="62" text-anchor="middle" class="dd-pill-t dd-pill-t--inv">{f:fact-by-id('memory.program.baseline')} shared image</text>
                 <g class="dd-dots">
                   <rect x="26" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
                   <rect x="55" y="80" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
@@ -2150,14 +2181,14 @@ sreq.workspace = (ta_tinyscript_buffer){
                   <rect x="84" y="100" width="24" height="14" rx="2" class="dd-pill dd-pill--gold"/>
                   <rect x="113" y="100" width="25" height="14" rx="2" class="dd-pill dd-pill--gold"/>
                 </g>
-                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">461 B per session</text>
+                <text x="82" y="136" text-anchor="middle" class="dd-sub dd-sub--inv">{f:fact-by-id('memory.session.idle')} per session</text>
                 <text x="82" y="153" text-anchor="middle" class="dd-sub dd-sub--inv">0 B when offloaded</text>
                 <rect x="170" y="14" width="136" height="154" rx="6" class="dd-box"/>
                 <text x="238" y="34" text-anchor="middle" class="dd-lbl">PER-VM ENGINES</text>
                 <rect x="184" y="46" width="108" height="32" rx="4" class="dd-pill"/>
-                <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · 1.3 MB</text>
+                <text x="238" y="66" text-anchor="middle" class="dd-pill-t">VM 1 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text>
                 <rect x="184" y="86" width="108" height="32" rx="4" class="dd-pill"/>
-                <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · 1.3 MB</text>
+                <text x="238" y="106" text-anchor="middle" class="dd-pill-t">VM 2 · {f:fact-by-id('memory.quickjs-wasi.idle')}</text>
                 <text x="238" y="138" text-anchor="middle" class="dd-cap">Full heap copied</text>
                 <text x="238" y="154" text-anchor="middle" class="dd-cap">for every tenant</text>
               </svg>
@@ -3069,7 +3100,9 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <a class="section__anchor" href="#methods">Built-in and custom service methods</a>
           </h2>
         </header>
-        <p class="proto-lead">All {count($proto-v2/p:methods/p:method)} built-in and custom methods share one typed CBOR lane without overloading frame tags.</p>
+        <div class="proto-lead proto-prose">
+          <xsl:apply-templates select="$proto-v2/p:methods/p:summary/node()" mode="h-to-html"/>
+        </div>
         <div class="table-wrap">
           <table class="table proto-table proto-kv-table proto-methods-table">
             <thead>
@@ -3729,7 +3762,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         </div>
         <figure class="api-diagram mem-map" aria-label="Memory ownership across Program, Engine, Session and Step">
           <figcaption class="api-diagram__cap">Four explicit lifetimes: share one Program across threads, run one Engine per thread, multiplex Sessions, and copy transient Step views before the next call.</figcaption>
-          <svg class="api-diagram__svg" viewBox="0 0 740 218" role="img" aria-label="Program (~37 KiB shared) and Engine (~148 KiB per thread plus CBOR packet and scratch buffers) outlive many Sessions (461 B idle, growable heap), while Step borrows host_packet until the next engine call.">
+          <svg class="api-diagram__svg" viewBox="0 0 740 218" role="img" aria-label="Program ({f:fact-by-id('memory.program.baseline')} shared) and Engine ({f:fact-by-id('memory.engine.min-kib')} per thread plus CBOR packet and scratch buffers) outlive many Sessions ({f:fact-by-id('memory.session.idle')} idle, growable heap), while Step borrows host_packet until the next engine call.">
             <rect x="10" y="12" width="218" height="84" rx="8" class="ad-node ad-node--pine"/>
             <text x="24" y="34" class="ad-title">Program</text>
             <rect x="160" y="21" width="56" height="18" rx="9" class="ad-badge ad-badge--pine"/>
@@ -4259,10 +4292,10 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
   </xsl:template>
   <xsl:function name="f:clean-spec-text" as="xs:string">
     <xsl:param name="raw" as="xs:string"/>
-    <xsl:variable name="s0" select="replace($raw, 'about 90 KB', '~148 KiB minimum (256 KiB recommended)')"/>
-    <xsl:variable name="s1" select="replace($s0, '~652 B idle', '461 B idle')"/>
+    <xsl:variable name="s0" select="replace($raw, 'about 90 KB', f:fact-by-id('memory.engine.min-kib') || ' minimum (' || f:fact-by-id('memory.engine.recommended') || ' recommended)')"/>
+    <xsl:variable name="s1" select="replace($s0, '~652 B idle', f:fact-by-id('memory.session.idle') || ' idle')"/>
     <xsl:variable name="s2" select="replace($s1, 'not the chart''s', 'not the script''s')"/>
-    <xsl:variable name="s3" select="replace($s2, 'Tinyscript''s', 'tinyscript''s')"/>
+    <xsl:variable name="s3" select="replace($s2, 'Tinyscript', 'tinyscript')"/>
     <xsl:variable name="s4" select="replace($s3, ', only under protocol version 2', '')"/>
     <xsl:variable name="s5" select="replace($s4, ' only under protocol version 2', '')"/>
     <xsl:variable name="s6" select="replace($s5, 'Host Protocol v2|host protocol v2|host protocol version 2|protocol version 2', 'host protocol')"/>
@@ -4279,8 +4312,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
     <xsl:variable name="s17" select="replace($s16, 'tools/intl-locale-data\.mjs writes a locale''s data in this form from CLDR''s JSON; ', '')"/>
     <xsl:variable name="s18" select="replace($s17, 'mise run protocol -- --v2', 'mise run protocol')"/>
     <xsl:variable name="s19" select="replace($s18, 'via host protocol ', 'via the host protocol ')"/>
-    <xsl:variable name="s20" select="replace($s19, 'as host protocol CBOR', 'as host protocol CBOR')"/>
-    <xsl:sequence select="$s20"/>
+    <xsl:sequence select="$s19"/>
   </xsl:function>
   <xsl:template match="text()" mode="h-to-s">
     <xsl:value-of select="f:clean-spec-text(.)"/>
@@ -4382,5 +4414,271 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
   </xsl:template>
   <xsl:template match="s:page[@id = 'docs-api']" mode="body-end">
     <script xsl:expand-text="no">(()=&gt;{const openTarget=()=&gt;{const id=location.hash.slice(1);if(!id)return;const el=document.getElementById(id);if(!el)return;let cur=el;while(cur){if(cur.tagName==='DETAILS')cur.open=true;cur=cur.parentElement;}el.scrollIntoView({block:'start'});};window.addEventListener('hashchange',openTarget);openTarget();})();</script>
+  </xsl:template>
+  <xsl:template name="emit-exhibit-facts-json">
+    <xsl:variable name="wasm-host-doc" select="doc(resolve-uri('../data/wasm-host.xml', base-uri($site)))/b:comparison"/>
+    <xsl:variable name="fact-keys" as="xs:string*" select="(           'memory.session.idle',           'memory.base.total',           'memory.program.baseline',           'memory.engine.min-kib',           'memory.engine.recommended',           'memory.djs.idle',           'memory.quickjs-wasi.idle',           'memory.quickjs-ng.idle',           'test262.tinyscript.in-scope.done',           'test262.tinyscript.in-scope.of',           'test262.tinyscript.in-scope.pct',           'test262.djs.all.pct',           'test262.djs.active.pct'         )"/>
+    <xsl:variable name="facts-map" as="map(xs:string, xs:string)" select="map:merge(for $k in $fact-keys return map:entry($k, f:fact-by-id($k)))"/>
+    <xsl:variable name="sm-map" as="map(xs:string, map(*))" select="map:merge(           for $e in $session-memory-doc/sm:engines/sm:engine           return map:entry(string($e/@id), map {             'name': string($e/@name),             'baseKiB': xs:double($e/sm:model/@base-kib),             'idleKiB': xs:double($e/sm:model/@idle-kib),             'canOffload': $e/@can-offload = 'true',             'offloadRawKiB': xs:double($e/sm:model/@offload-fixed-kib),             'offloadGzKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),             'offloadNote': string($e/@offload-note)           })         )"/>
+    <xsl:variable name="wh-map" as="map(xs:string, map(*))" select="map:merge(           for $id in ('calls', 'deadline')           let $row := $wasm-host-doc/b:row[@id = $id][1]           return map:entry($id, map {             'file': $id || '.ts',             'label': string($row/@label),             'wasmMs': xs:double($row/b:value[1]),             'wasiMs': xs:double($row/b:value[2]),             'nativeMs': xs:double($row/b:value[3]),             'qjsMs': xs:double($row/b:value[4])           })         )"/>
+    <script type="application/json" data-exhibit-facts="true">
+      <xsl:value-of disable-output-escaping="no" select="serialize(map {             'facts': $facts-map,             'sessionMemory': $sm-map,             'wasmHost': $wh-map           }, map { 'method': 'json' })"/>
+    </script>
+  </xsl:template>
+  <xsl:template match="h:p" mode="h-to-s">
+    <s:p>
+      <xsl:apply-templates mode="h-to-s"/>
+    </s:p>
+  </xsl:template>
+  <xsl:template match="h:ul | h:ol" mode="h-to-s">
+    <s:list>
+      <xsl:apply-templates mode="h-to-s"/>
+    </s:list>
+  </xsl:template>
+  <xsl:template match="h:li" mode="h-to-s">
+    <s:item>
+      <s:text>
+        <xsl:apply-templates mode="h-to-s"/>
+      </s:text>
+    </s:item>
+  </xsl:template>
+  <xsl:function name="f:wrap-svg-lines" as="xs:string+">
+    <xsl:param name="text" as="xs:string"/>
+    <xsl:param name="max-len" as="xs:integer"/>
+    <xsl:variable name="t" select="normalize-space($text)"/>
+    <xsl:choose>
+      <xsl:when test="string-length($t) le $max-len">
+        <xsl:sequence select="$t"/>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:variable name="head" select="substring($t, 1, $max-len)"/>
+        <xsl:variable name="cut-space" select="if (contains($head, ' ')) then string-length($head) - string-length(tokenize($head, ' ')[last()]) else 0"/>
+        <xsl:variable name="cut-comma" select="if ($cut-space gt ($max-len idiv 2)) then $cut-space else if (contains($head, ',')) then string-length($head) - string-length(tokenize($head, ',')[last()]) else $max-len"/>
+        <xsl:variable name="cut" select="if ($cut-comma gt 8) then $cut-comma else $max-len"/>
+        <xsl:sequence select="(normalize-space(substring($t, 1, $cut)), normalize-space(substring($t, $cut + 1)))"/>
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:function>
+  <xsl:template match="s:section[@id = 'examples' and parent::s:page[@id = 'docs-protocol']]" priority="3">
+    <section id="examples" class="section proto-section" aria-labelledby="examples-heading">
+      <div class="wrap">
+        <header class="section__head">
+          <h2 id="examples-heading">
+            <a class="section__anchor" href="#examples">Worked interactions</a>
+          </h2>
+        </header>
+        <div class="proto-lead proto-prose">
+          <xsl:apply-templates select="$proto-v2/p:examples/p:summary/node()" mode="h-to-html"/>
+        </div>
+        <ta-tabs data-local="true" class="proto-examples-tabs">
+          <div role="tablist" class="ta-tabs ta-tabs--segmented proto-examples-tablist" aria-label="Worked protocol interactions">
+            <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+              <xsl:variable name="short" select="                     if (@id = 'sync-request') then '1. Sync request'                     else if (@id = 'async-pipelining') then '2. Async pipelining'                     else if (@id = 'console-notification') then '3. Notifications'                     else if (@id = 'promise-rejection') then '4. Rejections'                     else if (@id = 'thrown-reply') then '5. Thrown reply'                     else string(p:title)"/>
+              <button type="button" role="tab" id="tab-example-{@id}" aria-controls="panel-example-{@id}" aria-selected="{if (position() eq 1) then 'true' else 'false'}" tabindex="{if (position() eq 1) then '0' else '-1'}">
+                <xsl:value-of select="$short"/>
+              </button>
+            </xsl:for-each>
+          </div>
+          <xsl:for-each select="$proto-v2/p:examples/p:interaction">
+            <xsl:variable name="steps" select="p:step"/>
+            <xsl:variable name="x-guest" as="xs:integer" select="118"/>
+            <xsl:variable name="x-engine" as="xs:integer" select="334"/>
+            <xsl:variable name="x-host" as="xs:integer" select="706"/>
+            <xsl:variable name="row-heights" as="xs:integer*" select="                   for $st in $steps return (                     let $has-payload := exists($st/@payload),                         $long-payload := $has-payload and string-length(string($st/@payload)) gt 56,                         $guest-step := $st/@from = 'guest' or $st/@to = 'guest',                         $long-note := $guest-step and exists($st/@note) and string-length(string($st/@note)) gt 34                     return if ($long-payload) then 66                            else if ($has-payload) then 54                            else if ($long-note) then 46                            else 34                   )"/>
+            <xsl:variable name="top-y" as="xs:integer" select="62"/>
+            <xsl:variable name="body-h" as="xs:integer" select="sum($row-heights)"/>
+            <xsl:variable name="svg-h" as="xs:integer" select="$top-y + $body-h + 52"/>
+            <article id="panel-example-{@id}" role="tabpanel" aria-labelledby="tab-example-{@id}" class="proto-example" data-example-id="{@id}">
+              <xsl:if test="position() gt 1">
+                <xsl:attribute name="hidden">hidden</xsl:attribute>
+              </xsl:if>
+              <header class="proto-example__head">
+                <h3 class="proto-example__title" id="example-{@id}">
+                  <xsl:value-of select="normalize-space(p:title)"/>
+                </h3>
+                <div class="proto-example__badges">
+                  <span class="proto-pill proto-pill--pattern">
+                    <xsl:value-of select="@pattern"/>
+                  </span>
+                  <xsl:if test="@vector">
+                    <code class="proto-status-chip">
+                      <xsl:value-of select="@vector"/>
+                    </code>
+                  </xsl:if>
+                  <xsl:if test="@test">
+                    <code class="proto-status-chip">
+                      <xsl:value-of select="@test"/>
+                    </code>
+                  </xsl:if>
+                </div>
+              </header>
+              <div class="proto-example__summary proto-prose">
+                <xsl:apply-templates select="p:summary/node()" mode="h-to-html"/>
+              </div>
+              <xsl:if test="normalize-space(p:script) != ''">
+                <figure class="ta-code code proto-example__code">
+                  <figcaption class="ta-code__head">
+                    <span>guest script · typescript</span>
+                  </figcaption>
+                  <pre tabindex="0">
+                    <code data-language="typescript">
+                      <xsl:value-of select="replace(replace(string(p:script), '^\s*\n', ''), '\n\s*$', '')"/>
+                    </code>
+                  </pre>
+                </figure>
+              </xsl:if>
+              <figure class="api-diagram proto-seq-diagram" aria-label="{normalize-space(p:title)} sequence diagram">
+                <figcaption class="api-diagram__cap">Lifelines: <strong>guest</strong> (script), <strong>engine</strong> (tinyscript C11) and <strong>host</strong> (embedder) · {count($steps)} steps.</figcaption>
+                <svg class="api-diagram__svg proto-seq__svg" viewBox="0 0 760 {$svg-h}" role="img" aria-label="{normalize-space(p:title)} sequence diagram across guest, engine and host lifelines.">
+                  <g class="seq-lifeline-head">
+                    <rect x="{$x-guest - 52}" y="8" width="104" height="36" rx="7" class="ad-node ad-node--neutral"/>
+                    <text x="{$x-guest}" y="24" text-anchor="middle" class="ad-title seq-actor-title">GUEST</text>
+                    <text x="{$x-guest}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">JS / TS script</text>
+                    <rect x="{$x-engine - 56}" y="8" width="112" height="36" rx="7" class="ad-node ad-node--amber"/>
+                    <text x="{$x-engine}" y="24" text-anchor="middle" class="ad-title seq-actor-title">ENGINE</text>
+                    <text x="{$x-engine}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">tinyscript C11</text>
+                    <rect x="{$x-host - 46}" y="8" width="92" height="36" rx="7" class="ad-node ad-node--pine"/>
+                    <text x="{$x-host}" y="24" text-anchor="middle" class="ad-title seq-actor-title">HOST</text>
+                    <text x="{$x-host}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">Your embedder</text>
+                  </g>
+                  <line x1="{$x-guest}" y1="44" x2="{$x-guest}" y2="{$svg-h - 38}" class="seq-rail"/>
+                  <line x1="{$x-engine}" y1="44" x2="{$x-engine}" y2="{$svg-h - 38}" class="seq-rail seq-rail--engine"/>
+                  <line x1="{$x-host}" y1="44" x2="{$x-host}" y2="{$svg-h - 38}" class="seq-rail seq-rail--host"/>
+                  <xsl:for-each select="$steps">
+                    <xsl:variable name="idx" select="position()"/>
+                    <xsl:variable name="y-start" as="xs:integer" select="$top-y + sum($row-heights[position() lt $idx])"/>
+                    <xsl:variable name="rh" as="xs:integer" select="$row-heights[$idx]"/>
+                    <xsl:variable name="x1" as="xs:integer" select="if (@from = 'guest') then $x-guest else if (@from = 'engine') then $x-engine else $x-host"/>
+                    <xsl:variable name="x2" as="xs:integer" select="if (@to = 'guest') then $x-guest else if (@to = 'engine') then $x-engine else $x-host"/>
+                    <xsl:variable name="dir" as="xs:integer" select="if ($x2 gt $x1) then 1 else -1"/>
+                    <xsl:variable name="mid-x" as="xs:double" select="($x1 + $x2) div 2"/>
+                    <xsl:variable name="is-guest" select="@from = 'guest' or @to = 'guest'"/>
+                    <xsl:variable name="is-err" select="@status = ('INVALID', 'THROWN', 'TRAP', 'LIMIT', 'UNSUPPORTED')"/>
+                    <xsl:variable name="is-park" select="@status = ('EFFECT', 'NOTIFY', 'WAITING', 'YIELD', 'SUSPENDED')"/>
+                    <xsl:variable name="is-call" select="exists(@call)"/>
+                    <xsl:variable name="tone" select="                           if ($is-err) then 'rust'                           else if ($is-park) then 'amber'                           else if ($is-call) then 'pine'                           else if ($is-guest) then 'guest'                           else 'muted'"/>
+                    <xsl:variable name="line-y" as="xs:integer" select="$y-start + (if ($is-guest and exists(@note) and string-length(string(@note)) gt 34) then 28 else 18)"/>
+                    <xsl:variable name="primary" select="                           if (@call and @note) then string(@call) || ' · ' || f:clean-spec-text(string(@note))                           else if (@call) then string(@call)                           else if (@status and @method and @request) then string(@status) || ' · ' || string(@method) || ' (#' || string(@request) || ')'                           else if (@status and @method) then string(@status) || ' · ' || string(@method)                           else if (@status and @note) then string(@status) || ' · ' || f:clean-spec-text(string(@note))                           else if (@status) then string(@status)                           else if (@note) then f:clean-spec-text(string(@note))                           else ''"/>
+                    <xsl:variable name="label-lines" as="xs:string+" select="f:wrap-svg-lines($primary, if ($is-guest) then 34 else 58)"/>
+                    <g class="seq-step seq-step--{$tone}">
+                      <xsl:if test="exists(@payload) or $is-err">
+                        <rect x="34" y="{$y-start - 2}" width="714" height="{$rh - 4}" rx="5" class="seq-row-bg seq-row-bg--{$tone}"/>
+                      </xsl:if>
+                      <text x="24" y="{$line-y + 3}" text-anchor="end" class="seq-step-num">
+                        <xsl:value-of select="$idx"/>
+                      </text>
+                      <xsl:choose>
+                        <xsl:when test="count($label-lines) gt 1">
+                          <text x="{$mid-x}" y="{$line-y - 16}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
+                            <xsl:value-of select="$label-lines[1]"/>
+                          </text>
+                          <text x="{$mid-x}" y="{$line-y - 5}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
+                            <xsl:value-of select="$label-lines[2]"/>
+                          </text>
+                        </xsl:when>
+                        <xsl:otherwise>
+                          <text x="{$mid-x}" y="{$line-y - 6}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
+                            <xsl:value-of select="$label-lines[1]"/>
+                          </text>
+                        </xsl:otherwise>
+                      </xsl:choose>
+                      <line x1="{$x1}" y1="{$line-y}" x2="{$x2 - ($dir * 7)}" y2="{$line-y}" class="seq-arrow seq-arrow--{$tone}"/>
+                      <polygon points="{$x2 - ($dir * 8)},{$line-y - 4} {$x2},{$line-y} {$x2 - ($dir * 8)},{$line-y + 4}" class="seq-head seq-head--{$tone}"/>
+                      <xsl:if test="exists(@payload)">
+                        <xsl:variable name="pl-lines" as="xs:string+" select="f:wrap-svg-lines(string(@payload), 56)"/>
+                        <xsl:variable name="box-h" as="xs:integer" select="if (count($pl-lines) gt 1) then 30 else 18"/>
+                        <xsl:variable name="box-w" as="xs:integer" select="min((356, max((140, max($pl-lines ! string-length(.)) * 6 + 18))))"/>
+                        <rect x="{$mid-x - ($box-w div 2)}" y="{$line-y + 5}" width="{$box-w}" height="{$box-h}" rx="4" class="seq-payload-box seq-payload-box--{$tone}"/>
+                        <xsl:choose>
+                          <xsl:when test="count($pl-lines) gt 1">
+                            <text x="{$mid-x}" y="{$line-y + 17}" text-anchor="middle" class="seq-payload-txt">
+                              <xsl:value-of select="$pl-lines[1]"/>
+                            </text>
+                            <text x="{$mid-x}" y="{$line-y + 29}" text-anchor="middle" class="seq-payload-txt">
+                              <xsl:value-of select="$pl-lines[2]"/>
+                            </text>
+                          </xsl:when>
+                          <xsl:otherwise>
+                            <text x="{$mid-x}" y="{$line-y + 17}" text-anchor="middle" class="seq-payload-txt">
+                              <xsl:value-of select="$pl-lines[1]"/>
+                            </text>
+                          </xsl:otherwise>
+                        </xsl:choose>
+                      </xsl:if>
+                    </g>
+                  </xsl:for-each>
+                  <g class="seq-lifeline-foot">
+                    <rect x="{$x-guest - 38}" y="{$svg-h - 32}" width="76" height="22" rx="5" class="ad-node ad-node--neutral"/>
+                    <text x="{$x-guest}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">GUEST</text>
+                    <rect x="{$x-engine - 42}" y="{$svg-h - 32}" width="84" height="22" rx="5" class="ad-node ad-node--amber"/>
+                    <text x="{$x-engine}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">ENGINE</text>
+                    <rect x="{$x-host - 36}" y="{$svg-h - 32}" width="72" height="22" rx="5" class="ad-node ad-node--pine"/>
+                    <text x="{$x-host}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">HOST</text>
+                  </g>
+                </svg>
+              </figure>
+              <xsl:variable name="hex-steps" select="$steps[exists(@hex)]"/>
+              <xsl:if test="exists($hex-steps)">
+                <details class="proto-disclosure proto-example__hex">
+                  <summary class="proto-disclosure__summary">
+                    <span>Wire bytes (CBOR hex)</span>
+                    <span class="proto-disclosure__count">{count($hex-steps)} {if (count($hex-steps) eq 1) then 'frame' else 'frames'}</span>
+                  </summary>
+                  <div class="proto-disclosure__body">
+                    <div class="table-wrap">
+                      <table class="table proto-table proto-hex-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Step</th>
+                            <th scope="col">Direction</th>
+                            <th scope="col">Frame</th>
+                            <th scope="col">Diagnostic CBOR &amp; hex</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <xsl:for-each select="$steps">
+                            <xsl:if test="exists(@hex)">
+                              <tr>
+                                <td>
+                                  <code>#<xsl:value-of select="position()"/></code>
+                                </td>
+                                <td>
+                                  <code><xsl:value-of select="@from"/> → <xsl:value-of select="@to"/></code>
+                                </td>
+                                <td>
+                                  <span class="proto-pill">
+                                    <xsl:value-of select="@frame"/>
+                                  </span>
+                                </td>
+                                <td class="proto-hex-cell">
+                                  <xsl:if test="exists(@payload)">
+                                    <div class="proto-hex-diag">
+                                      <code>
+                                        <xsl:value-of select="@payload"/>
+                                      </code>
+                                    </div>
+                                  </xsl:if>
+                                  <code class="proto-hex-bytes">
+                                    <xsl:value-of select="@hex"/>
+                                  </code>
+                                </td>
+                              </tr>
+                            </xsl:if>
+                          </xsl:for-each>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </details>
+              </xsl:if>
+            </article>
+          </xsl:for-each>
+        </ta-tabs>
+      </div>
+    </section>
+  </xsl:template>
+  <xsl:template match="s:page[@id = 'docs-protocol']" mode="body-end">
+    <script type="module" src="/assets/components/tabs.mjs?v={$version}"/>
+    <script xsl:expand-text="no">(()=&gt;{const syncHash=()=&gt;{const h=location.hash;if(!h.startsWith('#example-'))return;const id=h.slice('#example-'.length);const tab=document.getElementById('tab-example-'+id);if(tab){tab.click();tab.scrollIntoView({block:'start'});}};window.addEventListener('hashchange',syncHash);syncHash();})();</script>
   </xsl:template>
 </xsl:stylesheet>

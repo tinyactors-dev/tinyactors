@@ -8413,6 +8413,318 @@ data.fact {
   color: var(--fg-3);
 }
 
+/* /docs/protocol/#examples — worked interaction tabs + SVG sequence diagrams */
+.proto-prose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+.proto-prose .api-op__p {
+  margin: 0;
+}
+.proto-prose .api-op__list {
+  margin: 0.1rem 0 0.2rem;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.3rem;
+}
+.proto-examples-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1.25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.proto-examples-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding: 0.3rem;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-1);
+  border-radius: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.proto-examples-tablist [role="tab"] {
+  flex: 0 1 auto;
+  padding: 0.38rem 0.62rem;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-2);
+  font: 500 0.79rem/1.25 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.proto-examples-tablist [role="tab"]:hover {
+  color: var(--fg-1);
+  background: var(--surface-1);
+}
+.proto-examples-tablist [role="tab"][aria-selected="true"] {
+  background: var(--surface-1);
+  color: var(--fg-1);
+  border-color: var(--border-2);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.proto-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.proto-example[hidden] {
+  display: none;
+}
+.proto-example__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.45rem 0.85rem;
+  min-width: 0;
+}
+.proto-example__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--fg-1);
+  scroll-margin-top: calc(var(--header-row, 60px) + 1.5rem);
+}
+.proto-example__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.proto-pill--pattern {
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  border-color: var(--border-1);
+}
+.proto-example__summary {
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+  min-width: 0;
+}
+.proto-example__code {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.proto-seq-diagram {
+  margin: 0;
+  padding: 12px 12px 14px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
+}
+.proto-seq__svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.seq-actor-title {
+  font: 700 11px/1 var(--font-mono);
+  letter-spacing: 0.07em;
+  fill: var(--fg-1);
+}
+.seq-actor-sub {
+  font: 400 9.5px/1 var(--font-sans);
+  fill: var(--fg-3);
+}
+.seq-rail {
+  stroke: var(--border-2);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+.seq-rail--engine {
+  stroke: var(--state-waiting);
+  stroke-opacity: 0.48;
+}
+.seq-rail--host {
+  stroke: var(--state-running);
+  stroke-opacity: 0.48;
+}
+.seq-step-num {
+  font: 600 9.5px/1 var(--font-mono);
+  fill: var(--fg-3);
+}
+.seq-row-bg {
+  fill: var(--surface-1);
+  fill-opacity: 0.55;
+}
+.seq-row-bg--amber {
+  fill: var(--state-waiting-bg);
+  fill-opacity: 0.42;
+}
+.seq-row-bg--pine {
+  fill: var(--state-running-bg);
+  fill-opacity: 0.36;
+}
+.seq-row-bg--rust {
+  fill: var(--state-error-bg);
+  fill-opacity: 0.48;
+}
+.seq-row-bg--guest {
+  fill: var(--surface-1);
+  fill-opacity: 0.65;
+}
+.seq-lbl {
+  font: 600 10.5px/1.25 var(--font-mono);
+  fill: var(--fg-1);
+}
+.seq-lbl--pine {
+  fill: var(--state-running);
+}
+.seq-lbl--amber {
+  fill: var(--state-waiting);
+}
+.seq-lbl--rust {
+  fill: var(--state-error);
+}
+.seq-lbl--guest {
+  fill: var(--fg-1);
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+.seq-lbl--muted {
+  fill: var(--fg-2);
+}
+.seq-arrow {
+  stroke: var(--fg-3);
+  stroke-width: 1.6;
+}
+.seq-arrow--pine {
+  stroke: var(--state-running);
+}
+.seq-arrow--amber {
+  stroke: var(--state-waiting);
+}
+.seq-arrow--rust {
+  stroke: var(--state-error);
+}
+.seq-arrow--guest {
+  stroke: var(--fg-2);
+  stroke-dasharray: 4 3;
+}
+.seq-arrow--muted {
+  stroke: var(--fg-3);
+  stroke-dasharray: 3 3;
+}
+.seq-head {
+  fill: var(--fg-3);
+}
+.seq-head--pine {
+  fill: var(--state-running);
+}
+.seq-head--amber {
+  fill: var(--state-waiting);
+}
+.seq-head--rust {
+  fill: var(--state-error);
+}
+.seq-head--guest {
+  fill: var(--fg-2);
+}
+.seq-head--muted {
+  fill: var(--fg-3);
+}
+.seq-payload-box {
+  fill: var(--surface-1);
+  stroke: var(--border-2);
+  stroke-width: 1;
+}
+.seq-payload-box--amber {
+  fill: var(--surface-0);
+  stroke: var(--state-waiting);
+  stroke-opacity: 0.65;
+}
+.seq-payload-box--pine {
+  fill: var(--surface-0);
+  stroke: var(--state-running);
+  stroke-opacity: 0.65;
+}
+.seq-payload-box--rust {
+  fill: var(--surface-0);
+  stroke: var(--state-error);
+  stroke-opacity: 0.7;
+}
+.seq-payload-txt {
+  font: 500 9.8px/1 var(--font-mono);
+  fill: var(--fg-1);
+}
+.seq-foot-lbl {
+  font: 600 9.5px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  fill: var(--fg-3);
+}
+.proto-example__hex {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.proto-example__hex .table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.proto-hex-table {
+  font-size: 0.78rem;
+}
+.proto-hex-table th,
+.proto-hex-table td {
+  padding: 0.45rem 0.5rem;
+}
+.proto-hex-table td:first-child,
+.proto-hex-table td:nth-child(2),
+.proto-hex-table td:nth-child(3),
+.proto-hex-table .proto-pill {
+  white-space: nowrap;
+}
+.proto-hex-cell {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 160px;
+}
+.proto-hex-diag code {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--fg-1);
+  overflow-wrap: anywhere;
+}
+.proto-hex-bytes {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+@media (max-width: 680px) {
+  .proto-example {
+    padding: 0.85rem 0.85rem;
+  }
+  .proto-seq__svg {
+    min-width: 480px;
+  }
+}
+
+
 
 
 

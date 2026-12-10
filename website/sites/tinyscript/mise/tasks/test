@@ -200,5 +200,67 @@ if embedding.join('order_host.c').file?
   end
 end
 
+# Verify exhibit JS modules carry no hardcoded benchmark/memory numbers or fallbacks,
+# and every build-time JSON island in build/site parses with required keys.
+exhibit_forbidden = [
+  'fallbackEngines', '461 B', '564 KiB', '576 KiB', '49,697', '79.3%',
+  'kibPerSession: 1344', 'kibPerSession: 576', 'kibPerSession: 3072', 'kibPerSession: 182',
+  'wasmMs: 0.22', 'wasiMs: 20.2', 'nativeMs: 2.27', 'qjsMs: 15.1',
+].freeze
+%w[components/home.mjs components/compare-exhibits.mjs].each do |rel|
+  src = site.root.join(rel).read
+  exhibit_forbidden.each do |tok|
+    failures << "#{rel} contains hardcoded measurement or fallback #{tok.inspect}" if src.include?(tok)
+  end
+end
+
+island_pages = [site.out.join('index.html')] + Dir.glob(site.out.join('compare/*/index.html').to_s).sort.map { |p| Pathname(p) }
+island_count = 0
+island_pages.each do |page|
+  html = page.read
+  rel = page.relative_path_from(site.out)
+  m = html.match(%r{<script type="application/json" data-exhibit-facts="true">(.*?)</script>}m)
+  if m
+    island_count += 1
+    begin
+      parsed = JSON.parse(m[1])
+      %w[facts sessionMemory wasmHost].each do |k|
+        failures << "#{rel}: data-exhibit-facts JSON missing #{k.inspect}" unless parsed[k].is_a?(Hash) && !parsed[k].empty?
+      end
+      %w[tinyscript quickjs-wasi djs quickjs-ng isolates].each do |eng|
+        failures << "#{rel}: data-exhibit-facts sessionMemory missing #{eng.inspect}" unless parsed.dig('sessionMemory', eng).is_a?(Hash)
+      end
+      %w[calls deadline].each do |bench|
+        failures << "#{rel}: data-exhibit-facts wasmHost missing #{bench.inspect}" unless parsed.dig('wasmHost', bench).is_a?(Hash)
+      end
+    rescue JSON::ParserError => e
+      failures << "#{rel}: invalid data-exhibit-facts JSON: #{e.message}"
+    end
+  else
+    failures << "#{rel}: missing <script type=\"application/json\" data-exhibit-facts=\"true\"> island"
+  end
+end
+rr_match = site.out.join('index.html').read.match(%r{<script type="application/json" data-round-robin="true">(.*?)</script>}m)
+if rr_match
+  rr_parsed = JSON.parse(rr_match[1])
+  unless rr_parsed['engines'].is_a?(Array) && rr_parsed['engines'].size == 4 && rr_parsed['hostRamGB'].is_a?(Numeric)
+    failures << 'index.html: data-round-robin JSON missing 4 engines or numeric hostRamGB'
+  end
+else
+  failures << 'index.html: missing <script type="application/json" data-round-robin="true"> island'
+end
+puts "tinyscript: verified #{island_count} XML-generated data-exhibit-facts JSON islands and zero JS fallbacks"
+
+proto_html = site.out.join('docs/protocol/index.html').read
+expected_examples = %w[sync-request async-pipelining console-notification promise-rejection thrown-reply]
+expected_examples.each do |ex_id|
+  failures << "docs/protocol/index.html missing worked example panel #{ex_id}" unless proto_html.include?("id=\"panel-example-#{ex_id}\"")
+end
+svg_count = proto_html.scan('class="api-diagram__svg proto-seq__svg"').size
+hex_count = proto_html.scan('class="table proto-table proto-hex-table"').size
+failures << "docs/protocol/index.html expected 5 SVG sequence diagrams, found #{svg_count}" unless svg_count == 5
+failures << "docs/protocol/index.html expected 5 wire-bytes hex tables, found #{hex_count}" unless hex_count == 5
+puts "tinyscript: /docs/protocol/ renders all #{svg_count} worked interaction SVG sequence diagrams and CBOR wire-byte tables"
+
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

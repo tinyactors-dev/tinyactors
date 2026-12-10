@@ -10,18 +10,73 @@ import { makeAnt, advance, BODY, CENTER } from './ant.mjs';
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------------------------------------------------------------------------
-// Empirically verified competitor profiles (quickjs-wasi@3.7.1 measured live)
+// Build-time XML-generated facts island (data/facts.xml, data/wasm-host.xml,
+// examples/session-memory/results.xml). Missing keys throw loudly; no fallbacks.
+// ---------------------------------------------------------------------------
+function loadExhibitFacts() {
+  const node = document.querySelector('script[type="application/json"][data-exhibit-facts]');
+  if (!node || !node.textContent.trim()) {
+    throw new Error('Missing build-time <script type="application/json" data-exhibit-facts> island');
+  }
+  const data = JSON.parse(node.textContent);
+  if (!data || !data.facts || !data.sessionMemory || !data.wasmHost) {
+    throw new Error('Malformed data-exhibit-facts JSON: expected facts, sessionMemory, and wasmHost');
+  }
+  return data;
+}
+
+const EXHIBIT_DATA = loadExhibitFacts();
+
+function requireFact(key) {
+  const val = EXHIBIT_DATA.facts[key];
+  if (typeof val !== 'string' || !val.length) {
+    throw new Error(`Missing build-time fact: ${key}`);
+  }
+  return val;
+}
+
+function requireSessionMemory(id) {
+  const row = EXHIBIT_DATA.sessionMemory[id];
+  if (!row || typeof row.idleKiB !== 'number' || typeof row.baseKiB !== 'number') {
+    throw new Error(`Missing build-time sessionMemory entry: ${id}`);
+  }
+  return row;
+}
+
+function requireWASMHost(id) {
+  const row = EXHIBIT_DATA.wasmHost[id];
+  if (
+    !row
+    || typeof row.wasmMs !== 'number'
+    || typeof row.wasiMs !== 'number'
+    || typeof row.nativeMs !== 'number'
+    || typeof row.qjsMs !== 'number'
+  ) {
+    throw new Error(`Missing build-time wasmHost entry: ${id}`);
+  }
+  return row;
+}
+
+function competitorMemory(id) {
+  const m = requireSessionMemory(id);
+  return {
+    kibPerSession: m.idleKiB,
+    canOffload: Boolean(m.canOffload),
+    offloadRawKiB: m.offloadRawKiB,
+    offloadGzKiB: m.offloadGzKiB,
+    offloadNote: m.offloadNote,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Competitor profiles (all measurements populated from XML-generated JSON)
 // ---------------------------------------------------------------------------
 const COMPETITORS = {
   'quickjs-wasi': {
     id: 'quickjs-wasi',
     name: 'quickjs-wasi',
     accent: '#e09f52',
-    kibPerSession: 1344, // 1,376,256 B (~1.31 MiB) linear memory per VM
-    canOffload: true,
-    offloadRawKiB: 1344, // 1,376,284 B (~1.31 MiB raw snapshot)
-    offloadGzKiB: 107.3, // 109,831 B (~107 KiB gzipped snapshot, build-tied)
-    offloadNote: 'build-tied VM snapshots',
+    ...competitorMemory('quickjs-wasi'),
     schedMode: 'sync-block',
     heavyGapMs: 255,
     loopStallMs: 37,
@@ -38,18 +93,14 @@ const COMPETITORS = {
     id: 'djs',
     name: 'djs',
     accent: '#d97a4b',
-    kibPerSession: 576, // 576 KiB per WASM sandbox instance (examples/session-memory/results.xml)
-    canOffload: true,
-    offloadRawKiB: 576,
-    offloadGzKiB: 96,
-    offloadNote: 'WASM arena snapshots',
+    ...competitorMemory('djs'),
     schedMode: 'resumable-fuel',
     heavyGapMs: 2,
     loopStallMs: 2,
     redosStallMs: 2,
     surfaceLabel: 'WASM sandbox · skips Intl & Temporal',
     surfacePorts: ['wasm_mem', 'host_fn', 'no_intl', 'no_temporal'],
-    surfaceWarning: '79.3% test262 · WASM-only, no native C11',
+    surfaceWarning: `${requireFact('test262.djs.all.pct')} test262 · WASM-only, no native C11`,
     laneTag: 'no standalone .wasm lane',
     laneSteps: ['JS', 'Bytecode', 'Rust interpreter'],
     laneSpeed: 0.36,
@@ -59,11 +110,7 @@ const COMPETITORS = {
     id: 'isolates',
     name: 'V8 isolates',
     accent: '#7aa2f7',
-    kibPerSession: 3072, // ~3 MB+ floor per isolate before JIT cache
-    canOffload: false,
-    offloadRawKiB: 0,
-    offloadGzKiB: 0,
-    offloadNote: 'no portable live session offload',
+    ...competitorMemory('isolates'),
     schedMode: 'os-thread',
     heavyGapMs: 1,
     loopStallMs: 5,
@@ -80,11 +127,7 @@ const COMPETITORS = {
     id: 'quickjs-ng',
     name: 'QuickJS-ng',
     accent: '#b48ead',
-    kibPerSession: 182, // ~182 KiB per JSRuntime + JSContext (examples/session-memory/results.xml)
-    canOffload: false,
-    offloadRawKiB: 0,
-    offloadGzKiB: 0,
-    offloadNote: 'no portable live session offload',
+    ...competitorMemory('quickjs-ng'),
     schedMode: 'sync-block',
     heavyGapMs: 250,
     loopStallMs: 25,
@@ -669,7 +712,13 @@ function runVisibleLoop(el, drawFn) {
 // ---------------------------------------------------------------------------
 function mountObeliskExhibit(el) {
   const dataNode = el.querySelector('[data-round-robin]');
-  const dataset = dataNode ? JSON.parse(dataNode.textContent) : null;
+  if (!dataNode || !dataNode.textContent.trim()) {
+    throw new Error('Missing build-time <script type="application/json" data-round-robin> island');
+  }
+  const dataset = JSON.parse(dataNode.textContent);
+  if (!dataset || !Array.isArray(dataset.engines) || !dataset.engines.length || typeof dataset.hostRamGB !== 'number') {
+    throw new Error('Malformed data-round-robin JSON: expected engines[] and hostRamGB');
+  }
 
   const palette = {
     tinyscript: {
@@ -718,38 +767,12 @@ function mountObeliskExhibit(el) {
     },
   };
 
-  const fallbackEngines = [
-    {
-      id: 'tinyscript', name: 'tinyscript', isolation: 'isolated session + shared Program & Engine',
-      baseBytes: 770176, bytesPerInstance: 2367.92, usPerEvent: 3.3822, eventsPerSec: 295666,
-      measuredMaxInstances: 1000000, projectedAt1M: false,
-    },
-    {
-      id: 'quickjs-ng', name: 'QuickJS-ng', isolation: 'isolated JSRuntime + JSContext per realm',
-      baseBytes: 0, bytesPerInstance: 185078, usPerEvent: 1.5393, eventsPerSec: 649646,
-      measuredMaxInstances: 1000, projectedAt1M: true,
-    },
-    {
-      id: 'djs', name: 'djs', isolation: 'isolated WASM Sandbox per realm',
-      baseBytes: 0, bytesPerInstance: 589824, usPerEvent: 27.9593, eventsPerSec: 35766,
-      measuredMaxInstances: 100, projectedAt1M: true,
-    },
-    {
-      id: 'quickjs-wasi', name: 'quickjs-wasi', isolation: 'isolated WASI WebAssembly VM per realm',
-      baseBytes: 0, bytesPerInstance: 1376256, usPerEvent: 8.0436, eventsPerSec: 124322,
-      measuredMaxInstances: 100, projectedAt1M: true,
-    },
-  ];
-
-  const engines = (dataset && Array.isArray(dataset.engines) && dataset.engines.length
-    ? dataset.engines
-    : fallbackEngines
-  ).map((eng) => ({
+  const engines = dataset.engines.map((eng) => ({
     ...eng,
     style: palette[eng.id] || palette.djs,
   }));
 
-  const hostRamGB = (dataset && dataset.hostRamGB) || 8;
+  const hostRamGB = dataset.hostRamGB;
   const hostRamBytes = hostRamGB * 1e9;
   const maxEps = Math.max(...engines.map((e) => e.eventsPerSec));
 
@@ -1954,22 +1977,10 @@ function mountCompilerExhibit(el) {
     p3: 0.3,
   };
 
-  // Measured warm medians from data/wasm-host.xml (Intel Xeon 2.60 GHz, Node 26.13.1)
+  // Measured warm medians from data/wasm-host.xml (via XML-generated JSON island)
   const benchRows = {
-    calls: {
-      file: 'calls.ts',
-      wasmMs: 0.22,
-      nativeMs: 2.27,
-      wasiMs: 20.2,
-      qjsMs: 15.1,
-    },
-    deadline: {
-      file: 'deadline.ts',
-      wasmMs: 0.16,
-      nativeMs: 2.21,
-      wasiMs: 10.4,
-      qjsMs: 7.50,
-    },
+    calls: requireWASMHost('calls'),
+    deadline: requireWASMHost('deadline'),
   };
   state.bench = 'calls';
 
@@ -1979,7 +1990,7 @@ function mountCompilerExhibit(el) {
         <button type="button" class="zine-stage__btn is-active" data-cmp-bench="calls" aria-pressed="true">Numeric loop (calls)</button>
         <button type="button" class="zine-stage__btn" data-cmp-bench="deadline" aria-pressed="false">Retry clamp (deadline)</button>
       </div>
-      <span class="zine-stage__badge is-boosted" data-cmp-badge>calls.ts · 0.22 ms (.wasm) · 2.27 ms (VM)</span>
+      <span class="zine-stage__badge is-boosted" data-cmp-badge></span>
     </div>
     <div class="zine-stage__canvas-wrap">
       <canvas class="zine-stage__canvas" aria-label="Three execution lanes: tinyscript direct WASM, tinyscript bytecode VM, and selected competitor"></canvas>
@@ -1987,11 +1998,11 @@ function mountCompilerExhibit(el) {
     <div class="zine-stage__metrics">
       <div class="zine-stage__metric zine-stage__metric--ts">
         <span class="zine-stage__m-name" data-cmp-ts-name>tinyscript · 2 lanes</span>
-        <strong class="zine-stage__m-val" data-cmp-ts>0.22 ms .wasm · 2.27 ms C11 VM</strong>
+        <strong class="zine-stage__m-val" data-cmp-ts></strong>
       </div>
       <div class="zine-stage__metric zine-stage__metric--comp">
-        <span class="zine-stage__m-name" data-cmp-comp-name>quickjs-wasi · 1 lane only</span>
-        <strong class="zine-stage__m-val" data-cmp-comp>20.2 ms · 92× slower than .wasm</strong>
+        <span class="zine-stage__m-name" data-cmp-comp-name></span>
+        <strong class="zine-stage__m-val" data-cmp-comp></strong>
       </div>
     </div>
   `;
