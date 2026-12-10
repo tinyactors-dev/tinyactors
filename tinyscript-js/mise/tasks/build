@@ -1,0 +1,146 @@
+#!/usr/bin/env ruby
+#MISE description="Build tinyscript.wasm (full compiler + runtime) and tinyscript-runtime.wasm (runtime-only for precompiled .tsb images) with zero WebAssembly imports"
+#MISE sources=["src/**/*", "mise/**/*", "../tinyscript/include/**/*", "../tinyscript/src/**/*", "../tinyscript/builtins/**/*", "../tinyscript/grammar/**/*", "../tinyscript/spec/tinyscript.xml", "../tinyscript/tools/wasm-runtime/typescript-vm.c", "../tinyscript/tools/wasm-runtime/no-compiler.c", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../tinyparse/grammars/std/javascript/**/*", "../tinyparse/grammars/std/typescript/**/*"]
+#MISE outputs=["tinyscript.wasm", "tinyscript-runtime.wasm"]
+# vim:ft=ruby
+
+# Compiles tinyscript + tinyparse + src/js.c for wasm32-freestanding using
+# Toolchain::Target.release('wasm32-freestanding'). Produces:
+#   - tinyscript.wasm: full compiler (JS + TS via typescript-vm.c) + runtime
+#   - tinyscript-runtime.wasm: runtime-only (links no-compiler.c + src/no-compile.c)
+# Both modules are verified with CRelease.wasm_interface to import nothing.
+
+require_relative '../tinyscript_js'
+require 'c_release'
+require 'fileutils'
+require 'open3'
+
+ts = TinyscriptJSPackage::TINYSCRIPT
+tp = TinyscriptJSPackage::TINYPARSE
+gen = ts.join('build')
+work = TinyscriptJSPackage::BUILD.join('wasm')
+FileUtils.mkdir_p(work)
+
+# Ensure tinyscript's generated headers, builtins-bc.inc, javascript-parser.c,
+# and generate-parser are up to date.
+TinyscriptJSPackage.run('mise', 'run', 'build', 'library', chdir: ts)
+
+# Emit the TypeScript scheme table for wasm32 (tools/wasm-runtime/typescript-vm.c).
+ts_schemes = work.join('typescript-grammar.c')
+grammar_inputs = [
+  gen.join('generate-parser'),
+  tp.join('grammars/std/javascript/grammar.scm'),
+  tp.join('grammars/std/typescript/grammar.scm'),
+  ts.join('grammar/typescript.scm')
+]
+if !ts_schemes.file? || grammar_inputs.any? { |f| f.mtime > ts_schemes.mtime }
+  schemes_out, status = Open3.capture2e(
+    gen.join('generate-parser').to_s, '--schemes',
+    tp.join('grammars/std/javascript/grammar.scm').to_s,
+    tp.join('grammars/std/typescript/grammar.scm').to_s,
+    ts.join('grammar/typescript.scm').to_s
+  )
+  abort "build: generate-parser --schemes failed:\n#{schemes_out}" unless status.success?
+  ts_schemes.write(schemes_out)
+end
+
+target = Toolchain::Target.release('wasm32-freestanding')
+own_includes = [ts.join('include'), ts.join('src'), gen, tp.join('include')]
+parse_includes = [tp.join('src'), *own_includes]
+js_includes = [TinyscriptJSPackage::ROOT.join('src'), ts.join('include')]
+
+base_flags = %w[-std=c11 -g0 -ffreestanding -fno-builtin -mbulk-memory -ffunction-sections -fdata-sections]
+strict_flags = [*base_flags, '-Wall', '-Wextra', '-Werror', '-Wconversion', '-Wshadow', '-Wpedantic']
+parser_flags = ['-isystem', ts.join('tools/wasm-runtime/include').to_s, *base_flags]
+
+js_headers = Dir[TinyscriptJSPackage::ROOT.join('src/*.h').to_s]
+ts_headers = Dir[ts.join('include/*.h').to_s, ts.join('src/*.h').to_s, gen.join('*.h').to_s, gen.join('*.inc').to_s]
+tp_headers = Dir[tp.join('include/*.h').to_s, tp.join('src/*.h').to_s]
+
+ts_sources = Dir[ts.join('src/*.c').to_s].sort
+tp_sources = Dir[tp.join('src/*.c').to_s].sort.reject { |f| File.basename(f) == 'cli.c' }
+
+units = [
+  *ts_sources.map { |f| [f, work.join("ts-#{File.basename(f, '.c')}.o"), own_includes, base_flags, ts_headers] },
+  *tp_sources.map { |f| [f, work.join("tp-#{File.basename(f, '.c')}.o"), parse_includes, base_flags, tp_headers] },
+  [gen.join('javascript-parser.c').to_s, work.join('gen-javascript-parser.o'), parse_includes, parser_flags, tp_headers],
+  [ts_schemes.to_s, work.join('gen-typescript-grammar.o'), own_includes, base_flags, []],
+  [ts.join('tools/wasm-runtime/typescript-vm.c').to_s, work.join('gen-typescript-vm.o'), own_includes, strict_flags, tp_headers],
+  [ts.join('tools/wasm-runtime/no-compiler.c').to_s, work.join('rt-no-compiler.o'), own_includes, strict_flags, ts_headers],
+  [TinyscriptJSPackage::ROOT.join('src/js.c').to_s, work.join('pkg-js.o'), js_includes, strict_flags, js_headers + [ts.join('include/tinyscript.h').to_s]],
+  [TinyscriptJSPackage::ROOT.join('src/compile.c').to_s, work.join('pkg-compile.o'), js_includes, strict_flags, js_headers + [ts.join('include/tinyscript.h').to_s]],
+  [TinyscriptJSPackage::ROOT.join('src/no-compile.c').to_s, work.join('pkg-no-compile.o'), js_includes, strict_flags, js_headers + [ts.join('include/tinyscript.h').to_s]]
+]
+
+stale = units.select do |source, object, _includes, _flags, headers|
+  next true unless object.file?
+
+  stamp = object.mtime
+  File.mtime(source) > stamp || headers.any? { |h| File.exist?(h) && File.mtime(h) > stamp }
+end
+
+unless stale.empty?
+  queue = Queue.new
+  stale.each { |u| queue << u }
+  queue.close
+  failures = Queue.new
+  Array.new([TinyscriptJSPackage.jobs, stale.size].min) do
+    Thread.new do
+      while (unit = queue.pop)
+        source, object, includes, flags, = unit
+        begin
+          target.compile(source, into: object, includes: includes, flags: flags)
+        rescue StandardError => e
+          failures << "#{source}: #{e.message}"
+        end
+      end
+    end
+  end.each(&:join)
+  abort "build: compilation failed:\n#{failures.pop}" unless failures.empty?
+end
+
+# Export every TS_JS function defined in src/js.c and src/compile.c.
+exports = %w[src/js.c src/compile.c].flat_map do |rel|
+  TinyscriptJSPackage::ROOT.join(rel).read.scan(/^TS_JS\s[^{;]*?\b(ts_js_\w+)\s*\(/).flatten
+end.uniq.sort
+
+link_flags = %w[-Wl,--gc-sections -Wl,--strip-all -Wl,-z,stack-size=1048576]
+
+full_ts_objects = ts_sources.map { |f| work.join("ts-#{File.basename(f, '.c')}.o") }
+tp_objects = tp_sources.map { |f| work.join("tp-#{File.basename(f, '.c')}.o") }
+full_objects = [
+  *full_ts_objects,
+  *tp_objects,
+  work.join('gen-javascript-parser.o'),
+  work.join('gen-typescript-grammar.o'),
+  work.join('gen-typescript-vm.o'),
+  work.join('pkg-js.o'),
+  work.join('pkg-compile.o')
+]
+
+runtime_ts_objects = ts_sources.reject do |f|
+  base = File.basename(f, '.c')
+  TinyscriptJSPackage::COMPILE_NAMES.include?(base) || base.start_with?('lower-tree')
+end.map { |f| work.join("ts-#{File.basename(f, '.c')}.o") }
+
+runtime_objects = [
+  *runtime_ts_objects,
+  work.join('rt-no-compiler.o'),
+  work.join('pkg-js.o'),
+  work.join('pkg-no-compile.o')
+]
+
+[
+  [TinyscriptJSPackage::WASM, full_objects],
+  [TinyscriptJSPackage::RUNTIME_WASM, runtime_objects]
+].each do |wasm_path, objects|
+  target.wasm_module(objects, into: wasm_path, exports: exports, flags: link_flags)
+  imports, exported = CRelease.wasm_interface(wasm_path)
+  unless imports.empty?
+    abort "build: #{wasm_path.basename} imports #{imports.map { |i| i.first(2).join('.') }.join(', ')} (must import nothing)"
+  end
+  puts format('build: %s (%.1f KiB, %d exports, zero imports)',
+              wasm_path.relative_path_from(TinyscriptJSPackage::ROOT),
+              wasm_path.size / 1024.0,
+              exported.size)
+end

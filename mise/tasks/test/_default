@@ -22,7 +22,7 @@ unless flag.call('force') && flag.call('full')
       tinyactors-core                          mise run test in tinyactors-core (then in tinyactors-napi, tinyactors-cpython)
       tinyactors-test                          mise run test in tinyactors-test (then core, napi, cpython)
       tinyactors-napi, tinyactors-cpython,     mise run test in that directory
-      tinyxml, tinyparse, tinyscript, staticjs, staticjs-js
+      tinyxml, tinyparse, tinyscript, tinyscript-js, staticjs, staticjs-js
       root mise/lib, mise.toml, build scripts  mise run check-portability and mise run toolchain-test here
       code anywhere                            mise run check-acronyms here (it is quick)
 
@@ -72,6 +72,9 @@ steps = [
   # The lint, the specification and the grammars' totality, the build, the CLI cases and every
   # test program, over tinyparse's engine and core's headers.
   ['tinyscript', ['mise', 'run', *flags.call], root.join('tinyscript')],
+  # @tinyactors/tinyscript: tinyscript.wasm + tinyscript-runtime.wasm, Node and Chromium tests,
+  # and the packed npm tarball installed and imported by name.
+  ['tinyscript-js', ['mise', 'run', *flags.call], root.join('tinyscript-js')],
   # --full: every spec case with each of its allocations failing.
   ['staticjs', ['mise', 'run', *flags.call(*(full ? ['--full'] : []))], root.join('staticjs')],
   # @tinyactors/staticjs (docs/adr/0013): its module from staticjs's

@@ -1,0 +1,56 @@
+{
+  "name": "@tinyactors/tinyscript",
+  "version": "0.1.0",
+  "description": "Tinyscript, a freestanding JavaScript and TypeScript compiler and isolated runtime with fuel preemption, host protocol v1, and session offloading, as WebAssembly for Node and browsers",
+  "keywords": [
+    "javascript",
+    "typescript",
+    "interpreter",
+    "compiler",
+    "sandbox",
+    "webassembly",
+    "wasm",
+    "isolates",
+    "cbor",
+    "offload"
+  ],
+  "homepage": "https://tinyscript.tinyactors.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tinyactors-dev/tinyactors.git",
+    "directory": "tinyscript-js"
+  },
+  "bugs": {
+    "url": "https://github.com/tinyactors-dev/tinyactors/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    },
+    "./tinyscript.wasm": "./tinyscript.wasm",
+    "./tinyscript-runtime.wasm": "./tinyscript-runtime.wasm"
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "tinyscript.wasm",
+    "tinyscript-runtime.wasm",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "LICENSE.fdlibm",
+    "UNICODE-LICENSE.txt"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

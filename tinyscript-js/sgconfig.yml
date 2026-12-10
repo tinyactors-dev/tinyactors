@@ -1,0 +1,6 @@
+# ast-grep configuration for @tinyactors/tinyscript's C layer (src/*.c, src/*.h).
+# Reuses tinyactors-core's four-or-more-parameters utility rule.
+ruleDirs:
+  - tools/lint/rules
+utilDirs:
+  - ../tinyactors-core/tools/lint/utils
