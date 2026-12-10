@@ -63,6 +63,6 @@
   <fact id="protocol.statuses.count" value="12" raw="12" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 invocation statuses</fact>
   <fact id="protocol.transitions.count" value="105" raw="105" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 state transitions</fact>
   <fact id="protocol.methods.count" value="16" raw="16" source="tinyscript/spec/host-protocol-v2.xml">Host Protocol v2 service methods</fact>
-  <fact id="api.operations.count" value="66" raw="66" source="tinyscript/spec/api.xml">Public C11 API operations in spec/api.xml</fact>
+  <fact id="api.operations.count" value="68" raw="68" source="tinyscript/spec/api.xml">Public C11 API operations in spec/api.xml</fact>
   <fact id="cli.commands.count" value="8" raw="8" source="tinyscript/spec/cli.xml">CLI subcommands defined in spec/cli.xml</fact>
 </facts>

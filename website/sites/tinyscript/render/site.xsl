@@ -580,7 +580,7 @@
       <s:purpose kind="reference" for="embedder agent-builder platform" answers="embedder.embed embedder.no-io embedder.bounds embedder.snapshot agent-builder.sandbox"/>
       <s:hero>
         <s:headline>Host protocol</s:headline>
-        <s:lede>One compact binary protocol (CBOR) carries every call between guest code and your host: sync requests, pipelined async requests, one-way notifications, raw Uint8Array bytes and Error / DOMException replies.</s:lede>
+        <s:lede>One CBOR protocol carries every call between guest code and your host: sync requests, async requests, notifications, raw bytes and errors.</s:lede>
         <s:actions>
           <s:action to="docs-protocol" section="buffers">Read buffer rules</s:action>
           <s:action to="docs-protocol" section="conformance">Run conformance tests</s:action>
@@ -588,7 +588,7 @@
       </s:hero>
       <s:section id="frames">
         <s:heading>Request and reply frames</s:heading>
-        <s:p>Every message is a definite-length CBOR array whose first element (0 to 4) identifies the frame kind.</s:p>
+        <s:p>Definite-length CBOR arrays with frame kind 0 to 4 in slot 0.</s:p>
         <s:table>
           <s:caption>Host protocol frames ({$proto-v2/@encoding}).</s:caption>
           <s:head>
@@ -2058,58 +2058,6 @@ sreq.workspace = (ta_tinyscript_buffer){
       </nav>
     </xsl:if>
   </xsl:template>
-  <xsl:template match="s:page[@id = 'docs-protocol']" mode="docs-rail">
-    <div class="doc-diagram">
-      <div class="doc-diagram__title">Single message boundary</div>
-      <svg class="doc-diagram__svg" viewBox="0 0 320 218" role="img" aria-label="Guest code has no ambient filesystem, sockets, or clock; every effect crosses one caller-owned request and reply packet lane.">
-        <rect x="14" y="14" width="118" height="120" rx="6" class="dd-box dd-box--ink"/>
-        <text x="73" y="34" text-anchor="middle" class="dd-lbl dd-lbl--gold">GUEST CODE</text>
-        <text x="73" y="56" text-anchor="middle" class="dd-strike">no filesystem</text>
-        <text x="73" y="76" text-anchor="middle" class="dd-strike">no sockets</text>
-        <text x="73" y="96" text-anchor="middle" class="dd-strike">no ambient clock</text>
-        <text x="73" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">caller-owned RAM</text>
-        <rect x="188" y="14" width="118" height="120" rx="6" class="dd-box dd-box--pine"/>
-        <text x="247" y="34" text-anchor="middle" class="dd-lbl dd-lbl--inv">YOUR HOST</text>
-        <text x="247" y="58" text-anchor="middle" class="dd-sub dd-sub--inv">validates policy</text>
-        <text x="247" y="78" text-anchor="middle" class="dd-sub dd-sub--inv">owns I/O &amp; clock</text>
-        <text x="247" y="98" text-anchor="middle" class="dd-sub dd-sub--inv">supplies buffers</text>
-        <text x="247" y="118" text-anchor="middle" class="dd-sub dd-sub--inv">returns value/err</text>
-        <path d="M132 56 H184" class="dd-arrow dd-arrow--flow"/>
-        <polygon points="184,52 190,56 184,60" class="dd-head"/>
-        <text x="160" y="48" text-anchor="middle" class="dd-mono">request</text>
-        <path d="M188 94 H136" class="dd-arrow dd-arrow--ret"/>
-        <polygon points="136,90 130,94 136,98" class="dd-head dd-head--pine"/>
-        <text x="160" y="110" text-anchor="middle" class="dd-mono">reply</text>
-        <rect x="14" y="150" width="292" height="52" rx="6" class="dd-box"/>
-        <text x="160" y="170" text-anchor="middle" class="dd-mono">Zero heap allocation on the wire</text>
-        <text x="160" y="189" text-anchor="middle" class="dd-cap">Host owns host_packet and host_scratch buffers</text>
-      </svg>
-    </div>
-    <div class="doc-rail-card">
-      <div class="doc-rail-card__head">
-        <span>WIRE FRAMES · SLOT 0 TAG</span>
-      </div>
-      <pre class="doc-rail-card__code">
-        <code data-language="javascript">
-          <xsl:text expand-text="no">[0, reqID, method, args]  // sync request
-[1, reqID, method, args]  // async pipelined
-[2, reqID, value]         // reply: fulfill
-[3, reqID, errorObj]      // reply: throw
-[4, method, args]         // one-way notify</xsl:text>
-        </code>
-      </pre>
-      <div class="doc-rail-card__foot">9 ECMAScript Errors · WebIDL DOMException · custom Error</div>
-    </div>
-    <xsl:variable name="rail-toc" select="f:page-toc(.)"/>
-    <xsl:if test="exists($rail-toc)">
-      <nav class="doc-rail-toc" aria-label="On this page">
-        <p class="doc-rail-toc__title">On this page</p>
-        <xsl:call-template name="docs-toc-list">
-          <xsl:with-param name="items" select="$rail-toc"/>
-        </xsl:call-template>
-      </nav>
-    </xsl:if>
-  </xsl:template>
   <xsl:template match="s:section[@id = 'path' and parent::s:page[@id = 'architecture']]" priority="5">
     <section id="{@id}" class="section" aria-labelledby="{@id}-heading">
       <div class="wrap">
@@ -2948,7 +2896,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <a class="section__anchor" href="#frames">Request and reply frames</a>
           </h2>
         </header>
-        <p class="proto-lead">Every message is a definite-length CBOR array whose first element (0 to 4) identifies the frame kind.</p>
+        <p class="proto-lead">Definite-length CBOR arrays with frame kind 0 to 4 in slot 0.</p>
         <div class="table-wrap">
           <table class="table proto-table proto-kv-table proto-frames-table">
             <thead>
@@ -3017,7 +2965,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           <xsl:apply-templates select="$proto-v2/p:wire/p:summary/node()" mode="h-to-html"/>
         </p>
         <div class="table-wrap">
-          <table class="table proto-table">
+          <table class="table proto-table proto-wire-table">
             <thead>
               <tr>
                 <th scope="col">Value</th>
@@ -3032,7 +2980,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                     <strong>{p:name}</strong>
                   </td>
                   <td>
-                    <span class="proto-pill">{f:clean-spec-text(string(p:cbor))}</span>
+                    <div class="proto-cbor-cell">{f:clean-spec-text(string(p:cbor))}</div>
                   </td>
                   <td>
                     <xsl:apply-templates select="p:encode/node()" mode="h-to-html"/>
@@ -3165,7 +3113,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
           <xsl:apply-templates select="$proto-v2/p:globals-exchange/p:summary/node()" mode="h-to-html"/>
         </p>
         <div class="table-wrap">
-          <table class="table proto-table">
+          <table class="table proto-table proto-globals-table">
             <thead>
               <tr>
                 <th scope="col">Key</th>
@@ -3180,7 +3128,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                     <code>"{@key}"</code>
                   </td>
                   <td>
-                    <span class="proto-pill">{@shape}</span>
+                    <code class="proto-shape-code">{@shape}</code>
                   </td>
                   <td>
                     <xsl:apply-templates select="node()" mode="h-to-html"/>
@@ -4453,9 +4401,11 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
       <xsl:otherwise>
         <xsl:variable name="head" select="substring($t, 1, $max-len)"/>
         <xsl:variable name="cut-space" select="if (contains($head, ' ')) then string-length($head) - string-length(tokenize($head, ' ')[last()]) else 0"/>
-        <xsl:variable name="cut-comma" select="if ($cut-space gt ($max-len idiv 2)) then $cut-space else if (contains($head, ',')) then string-length($head) - string-length(tokenize($head, ',')[last()]) else $max-len"/>
-        <xsl:variable name="cut" select="if ($cut-comma gt 8) then $cut-comma else $max-len"/>
-        <xsl:sequence select="(normalize-space(substring($t, 1, $cut)), normalize-space(substring($t, $cut + 1)))"/>
+        <xsl:variable name="cut-delim" select="             if ($cut-space gt ($max-len idiv 2)) then $cut-space             else if (contains($head, ',')) then string-length($head) - string-length(tokenize($head, ',')[last()])             else if (contains($head, '(')) then string-length($head) - string-length(tokenize($head, '\(')[last()])             else $max-len"/>
+        <xsl:variable name="cut" select="if ($cut-delim gt 6) then $cut-delim else $max-len"/>
+        <xsl:variable name="first" select="normalize-space(substring($t, 1, $cut))"/>
+        <xsl:variable name="rest" select="normalize-space(substring($t, $cut + 1))"/>
+        <xsl:sequence select="if ($rest != '') then ($first, f:wrap-svg-lines($rest, $max-len)) else $first"/>
       </xsl:otherwise>
     </xsl:choose>
   </xsl:function>
@@ -4467,25 +4417,24 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <a class="section__anchor" href="#examples">Worked interactions</a>
           </h2>
         </header>
-        <div class="proto-lead proto-prose">
-          <xsl:apply-templates select="$proto-v2/p:examples/p:summary/node()" mode="h-to-html"/>
-        </div>
+        <p class="proto-lead">Each interaction traces a conformance vector across guest, engine and host.</p>
         <ta-tabs data-local="true" class="proto-examples-tabs">
-          <div role="tablist" class="ta-tabs ta-tabs--segmented proto-examples-tablist" aria-label="Worked protocol interactions">
+          <div role="tablist" class="ta-tabs ta-tabs--segmented ta-seg" aria-label="Worked protocol interactions">
             <xsl:for-each select="$proto-v2/p:examples/p:interaction">
-              <xsl:variable name="short" select="                     if (@id = 'sync-request') then '1. Sync request'                     else if (@id = 'async-pipelining') then '2. Async pipelining'                     else if (@id = 'console-notification') then '3. Notifications'                     else if (@id = 'promise-rejection') then '4. Rejections'                     else if (@id = 'thrown-reply') then '5. Thrown reply'                     else string(p:title)"/>
-              <button type="button" role="tab" id="tab-example-{@id}" aria-controls="panel-example-{@id}" aria-selected="{if (position() eq 1) then 'true' else 'false'}" tabindex="{if (position() eq 1) then '0' else '-1'}">
+              <xsl:variable name="short" select="                   if (@id = 'sync-request') then 'Sync request'                   else if (@id = 'async-pipelining') then 'Async pipelining'                   else if (@id = 'console-notification') then 'Notifications'                   else if (@id = 'promise-rejection') then 'Rejections'                   else if (@id = 'thrown-reply') then 'Thrown reply'                   else string(p:title)"/>
+              <button type="button" role="tab" class="ta-tab" id="tab-example-{@id}" aria-controls="panel-example-{@id}" aria-selected="{if (position() eq 1) then 'true' else 'false'}" tabindex="{if (position() eq 1) then '0' else '-1'}">
                 <xsl:value-of select="$short"/>
               </button>
             </xsl:for-each>
           </div>
           <xsl:for-each select="$proto-v2/p:examples/p:interaction">
             <xsl:variable name="steps" select="p:step"/>
-            <xsl:variable name="x-guest" as="xs:integer" select="118"/>
-            <xsl:variable name="x-engine" as="xs:integer" select="334"/>
-            <xsl:variable name="x-host" as="xs:integer" select="706"/>
-            <xsl:variable name="row-heights" as="xs:integer*" select="                   for $st in $steps return (                     let $has-payload := exists($st/@payload),                         $long-payload := $has-payload and string-length(string($st/@payload)) gt 56,                         $guest-step := $st/@from = 'guest' or $st/@to = 'guest',                         $long-note := $guest-step and exists($st/@note) and string-length(string($st/@note)) gt 34                     return if ($long-payload) then 66                            else if ($has-payload) then 54                            else if ($long-note) then 46                            else 34                   )"/>
-            <xsl:variable name="top-y" as="xs:integer" select="62"/>
+            <xsl:variable name="x-guest" as="xs:integer" select="148"/>
+            <xsl:variable name="x-engine" as="xs:integer" select="432"/>
+            <xsl:variable name="x-host" as="xs:integer" select="804"/>
+            <xsl:variable name="step-meta" as="map(xs:string, item()*)*" select="                 for $st in $steps return (                   let $is-guest := $st/@from = 'guest' or $st/@to = 'guest',                       $primary :=                         if ($st/@call and $st/@note) then string($st/@call) || ' · ' || f:clean-spec-text(string($st/@note))                         else if ($st/@call) then string($st/@call)                         else if ($st/@status and $st/@method and $st/@request) then string($st/@status) || ' · ' || string($st/@method) || ' (#' || string($st/@request) || ')'                         else if ($st/@status and $st/@method) then string($st/@status) || ' · ' || string($st/@method)                         else if ($st/@status and $st/@note) then string($st/@status) || ' · ' || f:clean-spec-text(string($st/@note))                         else if ($st/@status) then string($st/@status)                         else if ($st/@note) then f:clean-spec-text(string($st/@note))                         else '',                       $lbl-lines := f:wrap-svg-lines($primary, if ($is-guest) then 34 else 50),                       $pl-lines := if (exists($st/@payload)) then f:wrap-svg-lines(string($st/@payload), 50) else (),                       $above := 10 + count($lbl-lines) * 14,                       $below := if (exists($pl-lines)) then (16 + count($pl-lines) * 14 + 10) else 12                   return map {                     'lbl': $lbl-lines,                     'pl': $pl-lines,                     'above': $above,                     'h': $above + $below                   }                 )"/>
+            <xsl:variable name="row-heights" as="xs:integer*" select="$step-meta ! xs:integer(.('h'))"/>
+            <xsl:variable name="top-y" as="xs:integer" select="66"/>
             <xsl:variable name="body-h" as="xs:integer" select="sum($row-heights)"/>
             <xsl:variable name="svg-h" as="xs:integer" select="$top-y + $body-h + 52"/>
             <article id="panel-example-{@id}" role="tabpanel" aria-labelledby="tab-example-{@id}" class="proto-example" data-example-id="{@id}">
@@ -4496,30 +4445,12 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                 <h3 class="proto-example__title" id="example-{@id}">
                   <xsl:value-of select="normalize-space(p:title)"/>
                 </h3>
-                <div class="proto-example__badges">
-                  <span class="proto-pill proto-pill--pattern">
-                    <xsl:value-of select="@pattern"/>
-                  </span>
-                  <xsl:if test="@vector">
-                    <code class="proto-status-chip">
-                      <xsl:value-of select="@vector"/>
-                    </code>
-                  </xsl:if>
-                  <xsl:if test="@test">
-                    <code class="proto-status-chip">
-                      <xsl:value-of select="@test"/>
-                    </code>
-                  </xsl:if>
-                </div>
               </header>
               <div class="proto-example__summary proto-prose">
                 <xsl:apply-templates select="p:summary/node()" mode="h-to-html"/>
               </div>
               <xsl:if test="normalize-space(p:script) != ''">
                 <figure class="ta-code code proto-example__code">
-                  <figcaption class="ta-code__head">
-                    <span>guest script · typescript</span>
-                  </figcaption>
                   <pre tabindex="0">
                     <code data-language="typescript">
                       <xsl:value-of select="replace(replace(string(p:script), '^\s*\n', ''), '\n\s*$', '')"/>
@@ -4528,26 +4459,27 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                 </figure>
               </xsl:if>
               <figure class="api-diagram proto-seq-diagram" aria-label="{normalize-space(p:title)} sequence diagram">
-                <figcaption class="api-diagram__cap">Lifelines: <strong>guest</strong> (script), <strong>engine</strong> (tinyscript C11) and <strong>host</strong> (embedder) · {count($steps)} steps.</figcaption>
-                <svg class="api-diagram__svg proto-seq__svg" viewBox="0 0 760 {$svg-h}" role="img" aria-label="{normalize-space(p:title)} sequence diagram across guest, engine and host lifelines.">
+                <svg class="api-diagram__svg proto-seq__svg" viewBox="0 0 860 {$svg-h}" role="img" aria-label="{normalize-space(p:title)} sequence diagram across guest, engine and host lifelines.">
                   <g class="seq-lifeline-head">
-                    <rect x="{$x-guest - 52}" y="8" width="104" height="36" rx="7" class="ad-node ad-node--neutral"/>
-                    <text x="{$x-guest}" y="24" text-anchor="middle" class="ad-title seq-actor-title">GUEST</text>
-                    <text x="{$x-guest}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">JS / TS script</text>
-                    <rect x="{$x-engine - 56}" y="8" width="112" height="36" rx="7" class="ad-node ad-node--amber"/>
-                    <text x="{$x-engine}" y="24" text-anchor="middle" class="ad-title seq-actor-title">ENGINE</text>
-                    <text x="{$x-engine}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">tinyscript C11</text>
-                    <rect x="{$x-host - 46}" y="8" width="92" height="36" rx="7" class="ad-node ad-node--pine"/>
-                    <text x="{$x-host}" y="24" text-anchor="middle" class="ad-title seq-actor-title">HOST</text>
-                    <text x="{$x-host}" y="37" text-anchor="middle" class="ad-sub seq-actor-sub">Your embedder</text>
+                    <rect x="{$x-guest - 56}" y="8" width="112" height="38" rx="7" class="ad-node ad-node--neutral"/>
+                    <text x="{$x-guest}" y="25" text-anchor="middle" class="ad-title seq-actor-title">GUEST</text>
+                    <text x="{$x-guest}" y="39" text-anchor="middle" class="ad-sub seq-actor-sub">JS / TS script</text>
+                    <rect x="{$x-engine - 60}" y="8" width="120" height="38" rx="7" class="ad-node ad-node--amber"/>
+                    <text x="{$x-engine}" y="25" text-anchor="middle" class="ad-title seq-actor-title">ENGINE</text>
+                    <text x="{$x-engine}" y="39" text-anchor="middle" class="ad-sub seq-actor-sub">tinyscript C11</text>
+                    <rect x="{$x-host - 50}" y="8" width="100" height="38" rx="7" class="ad-node ad-node--pine"/>
+                    <text x="{$x-host}" y="25" text-anchor="middle" class="ad-title seq-actor-title">HOST</text>
+                    <text x="{$x-host}" y="39" text-anchor="middle" class="ad-sub seq-actor-sub">Your embedder</text>
                   </g>
-                  <line x1="{$x-guest}" y1="44" x2="{$x-guest}" y2="{$svg-h - 38}" class="seq-rail"/>
-                  <line x1="{$x-engine}" y1="44" x2="{$x-engine}" y2="{$svg-h - 38}" class="seq-rail seq-rail--engine"/>
-                  <line x1="{$x-host}" y1="44" x2="{$x-host}" y2="{$svg-h - 38}" class="seq-rail seq-rail--host"/>
+                  <line x1="{$x-guest}" y1="46" x2="{$x-guest}" y2="{$svg-h - 38}" class="seq-rail"/>
+                  <line x1="{$x-engine}" y1="46" x2="{$x-engine}" y2="{$svg-h - 38}" class="seq-rail seq-rail--engine"/>
+                  <line x1="{$x-host}" y1="46" x2="{$x-host}" y2="{$svg-h - 38}" class="seq-rail seq-rail--host"/>
                   <xsl:for-each select="$steps">
                     <xsl:variable name="idx" select="position()"/>
+                    <xsl:variable name="meta" select="$step-meta[$idx]"/>
                     <xsl:variable name="y-start" as="xs:integer" select="$top-y + sum($row-heights[position() lt $idx])"/>
-                    <xsl:variable name="rh" as="xs:integer" select="$row-heights[$idx]"/>
+                    <xsl:variable name="rh" as="xs:integer" select="xs:integer($meta('h'))"/>
+                    <xsl:variable name="above" as="xs:integer" select="xs:integer($meta('above'))"/>
                     <xsl:variable name="x1" as="xs:integer" select="if (@from = 'guest') then $x-guest else if (@from = 'engine') then $x-engine else $x-host"/>
                     <xsl:variable name="x2" as="xs:integer" select="if (@to = 'guest') then $x-guest else if (@to = 'engine') then $x-engine else $x-host"/>
                     <xsl:variable name="dir" as="xs:integer" select="if ($x2 gt $x1) then 1 else -1"/>
@@ -4556,63 +4488,45 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                     <xsl:variable name="is-err" select="@status = ('INVALID', 'THROWN', 'TRAP', 'LIMIT', 'UNSUPPORTED')"/>
                     <xsl:variable name="is-park" select="@status = ('EFFECT', 'NOTIFY', 'WAITING', 'YIELD', 'SUSPENDED')"/>
                     <xsl:variable name="is-call" select="exists(@call)"/>
-                    <xsl:variable name="tone" select="                           if ($is-err) then 'rust'                           else if ($is-park) then 'amber'                           else if ($is-call) then 'pine'                           else if ($is-guest) then 'guest'                           else 'muted'"/>
-                    <xsl:variable name="line-y" as="xs:integer" select="$y-start + (if ($is-guest and exists(@note) and string-length(string(@note)) gt 34) then 28 else 18)"/>
-                    <xsl:variable name="primary" select="                           if (@call and @note) then string(@call) || ' · ' || f:clean-spec-text(string(@note))                           else if (@call) then string(@call)                           else if (@status and @method and @request) then string(@status) || ' · ' || string(@method) || ' (#' || string(@request) || ')'                           else if (@status and @method) then string(@status) || ' · ' || string(@method)                           else if (@status and @note) then string(@status) || ' · ' || f:clean-spec-text(string(@note))                           else if (@status) then string(@status)                           else if (@note) then f:clean-spec-text(string(@note))                           else ''"/>
-                    <xsl:variable name="label-lines" as="xs:string+" select="f:wrap-svg-lines($primary, if ($is-guest) then 34 else 58)"/>
+                    <xsl:variable name="tone" select="                         if ($is-err) then 'rust'                         else if ($is-park) then 'amber'                         else if ($is-call) then 'pine'                         else if ($is-guest) then 'guest'                         else 'muted'"/>
+                    <xsl:variable name="line-y" as="xs:integer" select="$y-start + $above"/>
+                    <xsl:variable name="label-lines" as="xs:string*" select="$meta('lbl')"/>
+                    <xsl:variable name="pl-lines" as="xs:string*" select="$meta('pl')"/>
                     <g class="seq-step seq-step--{$tone}">
-                      <xsl:if test="exists(@payload) or $is-err">
-                        <rect x="34" y="{$y-start - 2}" width="714" height="{$rh - 4}" rx="5" class="seq-row-bg seq-row-bg--{$tone}"/>
+                      <xsl:if test="exists($pl-lines) or $is-err">
+                        <rect x="34" y="{$y-start - 2}" width="814" height="{$rh - 2}" rx="6" class="seq-row-bg seq-row-bg--{$tone}"/>
                       </xsl:if>
-                      <text x="24" y="{$line-y + 3}" text-anchor="end" class="seq-step-num">
+                      <text x="24" y="{$line-y + 4}" text-anchor="end" class="seq-step-num">
                         <xsl:value-of select="$idx"/>
                       </text>
-                      <xsl:choose>
-                        <xsl:when test="count($label-lines) gt 1">
-                          <text x="{$mid-x}" y="{$line-y - 16}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
-                            <xsl:value-of select="$label-lines[1]"/>
+                      <xsl:for-each select="$label-lines">
+                        <xsl:variable name="li" select="position()"/>
+                        <xsl:variable name="ln" select="count($label-lines)"/>
+                        <text x="{$mid-x}" y="{$line-y - 7 - (($ln - $li) * 14)}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
+                          <xsl:value-of select="."/>
+                        </text>
+                      </xsl:for-each>
+                      <line x1="{$x1}" y1="{$line-y}" x2="{$x2 - ($dir * 8)}" y2="{$line-y}" class="seq-arrow seq-arrow--{$tone}"/>
+                      <polygon points="{$x2 - ($dir * 9)},{$line-y - 4.5} {$x2},{$line-y} {$x2 - ($dir * 9)},{$line-y + 4.5}" class="seq-head seq-head--{$tone}"/>
+                      <xsl:if test="exists($pl-lines)">
+                        <xsl:variable name="pn" select="count($pl-lines)"/>
+                        <xsl:variable name="box-h" as="xs:integer" select="8 + $pn * 14"/>
+                        <xsl:variable name="box-w" as="xs:integer" select="min((348, max((148, max($pl-lines ! string-length(.)) * 6 + 22))))"/>
+                        <rect x="{$mid-x - ($box-w div 2)}" y="{$line-y + 6}" width="{$box-w}" height="{$box-h}" rx="4" class="seq-payload-box seq-payload-box--{$tone}"/>
+                        <xsl:for-each select="$pl-lines">
+                          <text x="{$mid-x}" y="{$line-y + 6 + position() * 14 - 2}" text-anchor="middle" class="seq-payload-txt">
+                            <xsl:value-of select="."/>
                           </text>
-                          <text x="{$mid-x}" y="{$line-y - 5}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
-                            <xsl:value-of select="$label-lines[2]"/>
-                          </text>
-                        </xsl:when>
-                        <xsl:otherwise>
-                          <text x="{$mid-x}" y="{$line-y - 6}" text-anchor="middle" class="seq-lbl seq-lbl--{$tone}">
-                            <xsl:value-of select="$label-lines[1]"/>
-                          </text>
-                        </xsl:otherwise>
-                      </xsl:choose>
-                      <line x1="{$x1}" y1="{$line-y}" x2="{$x2 - ($dir * 7)}" y2="{$line-y}" class="seq-arrow seq-arrow--{$tone}"/>
-                      <polygon points="{$x2 - ($dir * 8)},{$line-y - 4} {$x2},{$line-y} {$x2 - ($dir * 8)},{$line-y + 4}" class="seq-head seq-head--{$tone}"/>
-                      <xsl:if test="exists(@payload)">
-                        <xsl:variable name="pl-lines" as="xs:string+" select="f:wrap-svg-lines(string(@payload), 56)"/>
-                        <xsl:variable name="box-h" as="xs:integer" select="if (count($pl-lines) gt 1) then 30 else 18"/>
-                        <xsl:variable name="box-w" as="xs:integer" select="min((356, max((140, max($pl-lines ! string-length(.)) * 6 + 18))))"/>
-                        <rect x="{$mid-x - ($box-w div 2)}" y="{$line-y + 5}" width="{$box-w}" height="{$box-h}" rx="4" class="seq-payload-box seq-payload-box--{$tone}"/>
-                        <xsl:choose>
-                          <xsl:when test="count($pl-lines) gt 1">
-                            <text x="{$mid-x}" y="{$line-y + 17}" text-anchor="middle" class="seq-payload-txt">
-                              <xsl:value-of select="$pl-lines[1]"/>
-                            </text>
-                            <text x="{$mid-x}" y="{$line-y + 29}" text-anchor="middle" class="seq-payload-txt">
-                              <xsl:value-of select="$pl-lines[2]"/>
-                            </text>
-                          </xsl:when>
-                          <xsl:otherwise>
-                            <text x="{$mid-x}" y="{$line-y + 17}" text-anchor="middle" class="seq-payload-txt">
-                              <xsl:value-of select="$pl-lines[1]"/>
-                            </text>
-                          </xsl:otherwise>
-                        </xsl:choose>
+                        </xsl:for-each>
                       </xsl:if>
                     </g>
                   </xsl:for-each>
                   <g class="seq-lifeline-foot">
-                    <rect x="{$x-guest - 38}" y="{$svg-h - 32}" width="76" height="22" rx="5" class="ad-node ad-node--neutral"/>
+                    <rect x="{$x-guest - 40}" y="{$svg-h - 32}" width="80" height="22" rx="5" class="ad-node ad-node--neutral"/>
                     <text x="{$x-guest}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">GUEST</text>
-                    <rect x="{$x-engine - 42}" y="{$svg-h - 32}" width="84" height="22" rx="5" class="ad-node ad-node--amber"/>
+                    <rect x="{$x-engine - 44}" y="{$svg-h - 32}" width="88" height="22" rx="5" class="ad-node ad-node--amber"/>
                     <text x="{$x-engine}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">ENGINE</text>
-                    <rect x="{$x-host - 36}" y="{$svg-h - 32}" width="72" height="22" rx="5" class="ad-node ad-node--pine"/>
+                    <rect x="{$x-host - 38}" y="{$svg-h - 32}" width="76" height="22" rx="5" class="ad-node ad-node--pine"/>
                     <text x="{$x-host}" y="{$svg-h - 17}" text-anchor="middle" class="seq-foot-lbl">HOST</text>
                   </g>
                 </svg>
@@ -4622,7 +4536,9 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
                 <details class="proto-disclosure proto-example__hex">
                   <summary class="proto-disclosure__summary">
                     <span>Wire bytes (CBOR hex)</span>
-                    <span class="proto-disclosure__count">{count($hex-steps)} {if (count($hex-steps) eq 1) then 'frame' else 'frames'}</span>
+                    <span class="proto-disclosure__count">
+                      <xsl:value-of select="concat(count($hex-steps), if (count($hex-steps) eq 1) then ' frame' else ' frames')"/>
+                    </span>
                   </summary>
                   <div class="proto-disclosure__body">
                     <div class="table-wrap">
