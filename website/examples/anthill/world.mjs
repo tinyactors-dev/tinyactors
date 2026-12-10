@@ -61,7 +61,7 @@ export async function createColony(tinyactors, { charts, population, colony, see
   const phase = new Float32Array(CAP);
   const carrying = new Uint8Array(CAP), pending = new Uint8Array(CAP), target = new Int16Array(CAP);
   const sessionOf = new Float64Array(CAP); // 0: the slot is free
-  let slotOf = new Int32Array(1024).fill(-1); // session → slot (sessions are never reused)
+  const slotOf = new Map(); // live session → slot (bounded by CAP; sessions are never reused)
   const free = new Int32Array(CAP);
   let freeTop = 0;
   for (let slot = CAP - 1; slot >= 0; slot--) free[freeTop++] = slot;
@@ -192,12 +192,7 @@ export async function createColony(tinyactors, { charts, population, colony, see
     const actor = host.spawn('ant', { params: { colony, stage: kind === BROOD ? 'egg' : 'worker' } });
     const session = Number(actor.id);
     const slot = free[--freeTop];
-    if (session >= slotOf.length) {
-      const grown = new Int32Array(Math.max(session + 1, slotOf.length * 2)).fill(-1);
-      grown.set(slotOf);
-      slotOf = grown;
-    }
-    slotOf[session] = slot;
+    slotOf.set(session, slot);
     sessionOf[slot] = session;
     stage[slot] = BROOD; carrying[slot] = 0;
     phase[slot] = ((slot * .61803398875) % 1) * 2;
@@ -216,7 +211,7 @@ export async function createColony(tinyactors, { charts, population, colony, see
         if (session === queen) lay(send.data.eggs);
         return;
       }
-      const slot = slotOf[session];
+      const slot = slotOf.get(session) ?? -1;
       if (slot < 0 || sessionOf[slot] !== session) return;
       if (send.event === 'forage') forage(slot);
       else if (send.event === 'home') home(slot);
@@ -235,11 +230,11 @@ export async function createColony(tinyactors, { charts, population, colony, see
     ioProcessors: { 'urn:world': world },
     onDone: (actor) => {
       const session = Number(actor.id);
-      const slot = slotOf[session];
+      const slot = slotOf.get(session) ?? -1;
       if (slot < 0 || sessionOf[slot] !== session) return;
       if (stage[slot] === BROOD) counts.brood--; else counts.workers--;
       counts.deaths++;
-      sessionOf[slot] = 0; slotOf[session] = -1; go(slot, 0);
+      sessionOf[slot] = 0; slotOf.delete(session); go(slot, 0);
       free[freeTop++] = slot;
       touch(slot);
     },
