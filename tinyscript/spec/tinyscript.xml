@@ -1,4 +1,4 @@
-<tinyscript version="0.2">
+<tinyscript version="0.1.0">
   <design>
     <section title="Audience">Embedders load prepared chart helpers and standalone tools on native or WebAssembly hosts. Authors and agents can compile familiar source and inspect the artifact.</section>
     <section title="Execution">Compiled programs target two independent backends from one typed, optimized IR (d-dual-backends): compact 8-byte register bytecode (tinyscript.bc, ta_bc_op) as the primary zero-JIT ISA for Tinyscript's freestanding C11 interpreter (ta_run_bc), paired with resumable C native drivers (src/driver.c); and standard WebAssembly (--target wasm) for external JIT-compiling WebAssembly hosts, standard inspection tools, and optional build-time AOT. The CLI supplies arguments and drains effect requests.</section>
