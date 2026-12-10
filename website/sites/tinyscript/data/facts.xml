@@ -29,6 +29,7 @@
   <!-- Measured session memory and offloading (examples/session-memory/results.xml) -->
   <fact id="memory.session.idle" value="497 B" raw="497" unit="B" source="examples/session-memory/results.xml">Measured idle tinyscript session RAM across 100 sessions</fact>
   <fact id="memory.session.idle-approx" value="~0.5 KB" raw="497" unit="B" source="examples/session-memory/results.xml">Approximate idle tinyscript session RAM (497 B measured)</fact>
+  <fact id="memory.tinyscript.idle-1m" value="498 MB" raw="497856224" unit="B" source="examples/session-memory/results.xml">Projected tinyscript RAM for 1,000,000 empty isolated realms (shared base plus 1M × idle-100 per-realm bytes)</fact>
   <fact id="memory.base.total" value="~563 KiB" raw="576224" unit="B" source="examples/session-memory/results.xml">Measured shared Program + Engine baseline across all sessions (576,224 B)</fact>
   <fact id="memory.heap.multiplier" value="~3.2×" raw="3.17" unit="×" source="examples/session-memory/results.xml">Measured live JS heap ratio vs raw JSON state on 5 MB mutating orders</fact>
   <fact id="memory.offload.raw-multiplier" value="0.7×" raw="0.66" unit="×" source="examples/session-memory/results.xml">Measured uncompressed offload blob ratio vs raw JSON state</fact>

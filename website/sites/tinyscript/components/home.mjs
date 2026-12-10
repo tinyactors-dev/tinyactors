@@ -731,17 +731,7 @@ function mountObeliskExhibit(el) {
       text: '#f0db4f',
       radiusScale: 0.78,
       boxes: 14,
-    },
-    'quickjs-ng': {
-      stroke: '#f09a4a',
-      ringGlow: 'rgba(240, 154, 74, 0.28)',
-      top: '#ffc58a',
-      left: '#d47c2c',
-      right: '#844612',
-      gate: '#f09a4a',
-      text: '#f7b272',
-      radiusScale: 0.90,
-      boxes: 12,
+      dashed: false,
     },
     djs: {
       stroke: '#68a8e8',
@@ -751,8 +741,9 @@ function mountObeliskExhibit(el) {
       right: '#214870',
       gate: '#68a8e8',
       text: '#8dc2f7',
-      radiusScale: 1.02,
+      radiusScale: 0.94,
       boxes: 12,
+      dashed: false,
     },
     'quickjs-wasi': {
       stroke: '#eb6b64',
@@ -762,19 +753,34 @@ function mountObeliskExhibit(el) {
       right: '#75231f',
       gate: '#eb6b64',
       text: '#f58c86',
-      radiusScale: 1.14,
+      radiusScale: 1.08,
       boxes: 12,
+      dashed: false,
+    },
+    isolates: {
+      stroke: '#b68cf0',
+      ringGlow: 'rgba(182, 140, 240, 0.28)',
+      top: '#dec4ff',
+      left: '#9368d4',
+      right: '#543387',
+      gate: '#b68cf0',
+      text: '#cfb2fa',
+      radiusScale: 1.22,
+      boxes: 10,
+      dashed: true,
     },
   };
 
   const engines = dataset.engines.map((eng) => ({
     ...eng,
+    measured: eng.measured !== false && typeof eng.usPerEvent === 'number' && typeof eng.eventsPerSec === 'number',
     style: palette[eng.id] || palette.djs,
   }));
 
   const hostRamGB = dataset.hostRamGB;
   const hostRamBytes = hostRamGB * 1e9;
-  const maxEps = Math.max(...engines.map((e) => e.eventsPerSec));
+  const measuredEps = engines.map((e) => e.eventsPerSec).filter((v) => typeof v === 'number' && v > 0);
+  const maxEps = Math.max(1, ...measuredEps);
 
   const stops = [
     { label: '100', slider: 200, n: 100 },
@@ -823,27 +829,27 @@ function mountObeliskExhibit(el) {
   el.innerHTML = `
     <div class="zine-stage__bar zine-stage__bar--obelisk">
       <div class="zine-stage__obelisk-top">
-        <span class="zine-stage__label">Isolated sessions</span>
+        <span class="zine-stage__label">Empty isolated realms</span>
         <div class="zine-stage__obelisk-controls">
-          <div class="zine-stage__btn-group" role="group" aria-label="Preset isolated session counts">
+          <div class="zine-stage__btn-group" role="group" aria-label="Preset empty isolated realm counts">
             ${stops.map((s) => `<button type="button" class="zine-stage__btn zine-stage__btn--xs${s.slider === state.slider ? ' is-active' : ''}" data-ob-stop="${s.slider}">${s.label}</button>`).join('')}
           </div>
           <button type="button" class="zine-stage__btn zine-stage__btn--xs" data-ob-toggle aria-pressed="${state.playing ? 'true' : 'false'}">${state.playing ? 'Pause' : 'Play'}</button>
         </div>
       </div>
       <label class="zine-stage__obelisk-slider">
-        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of live isolated sessions, from 100 to 1,000,000">
+        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of empty isolated realms, from 100 to 1,000,000">
         <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
       </label>
     </div>
     <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk" data-ob-stage>
-      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk comparing total RAM and round-robin switching speed across 1,000,000 isolated sessions"></canvas>
+      <canvas class="zine-stage__canvas" aria-label="3D perspective obelisk comparing empty isolated realm RAM and round-robin switching speed up to 1,000,000 realms"></canvas>
       <div class="zine-stage__ob-tip" data-ob-tip hidden role="status" aria-live="polite"></div>
     </div>
     <div class="zine-stage__ob-legend" role="list" aria-label="Isolated runtimes">
       ${engines.map((e) => `
-        <button type="button" class="zine-stage__ob-chip" data-ob-chip="${e.id}" aria-label="Inspect ${e.name} isolated session numbers">
-          <span class="zine-stage__swatch" style="background:${e.style.stroke}"></span>
+        <button type="button" class="zine-stage__ob-chip" data-ob-chip="${e.id}" aria-label="Inspect ${e.name} empty isolated realm numbers">
+          <span class="zine-stage__swatch${e.measured ? '' : ' zine-stage__swatch--dashed'}" style="${e.measured ? `background:${e.style.stroke}` : `border-color:${e.style.stroke}`}"></span>
           <span class="zine-stage__ob-chip-name">${e.name}</span>
         </button>
       `).join('')}
@@ -889,16 +895,37 @@ function mountObeliskExhibit(el) {
       ? `${Math.round(eng.bytesPerInstance)} B`
       : eng.bytesPerInstance < 1024 * 1024
         ? `${(eng.bytesPerInstance / 1024).toFixed(eng.bytesPerInstance >= 100 * 1024 ? 0 : 1)} KiB`
-        : `${(eng.bytesPerInstance / (1024 * 1024)).toFixed(2)} MiB`;
-    const basis = n <= eng.measuredMaxInstances
-      ? (n === 1000000 ? 'Measured live at 1M isolated sessions' : 'Measured live')
-      : `Projected from ${fmtCount(eng.measuredMaxInstances)} isolated sessions${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}`;
+        : `${(eng.bytesPerInstance / (1024 * 1024)).toFixed(eng.bytesPerInstance % (1024 * 1024) === 0 ? 0 : 2)} MiB`;
 
     tipEl.style.setProperty('--ob-accent', eng.style.stroke);
     const frame = state.lastFrames.find((f) => f.id === id);
     const placeBottom = frame && frame.y < (canvas.clientHeight || 412) * 0.48;
     tipEl.classList.toggle('is-bottom', Boolean(placeBottom));
-    const isoText = (eng.isolation || '').replace(/\bper (instance|realm)\b/g, 'per session');
+
+    if (!eng.measured) {
+      tipEl.innerHTML = `
+        <div class="zine-stage__ob-tip-head">
+          <span class="zine-stage__swatch zine-stage__swatch--dashed" style="border-color:${eng.style.stroke}"></span>
+          <strong style="color:${eng.style.text}">${eng.name}</strong>
+          <span class="zine-stage__ob-tip-ram${overHost ? ' is-danger' : ''}">${fmtBytesDecimal(ram)}</span>
+        </div>
+        <div class="zine-stage__ob-tip-row">
+          <span>~${perRealm}/realm</span>
+          <span>·</span>
+          <span>switching speed not measured in harness</span>
+        </div>
+        <div class="zine-stage__ob-tip-iso">Cloudflare published empty-isolate baseline</div>
+        <div class="zine-stage__ob-tip-basis">Reference RAM elevation only${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}</div>
+      `;
+      tipEl.hidden = false;
+      return;
+    }
+
+    const ramSessions = eng.ramMeasuredSessions || 100;
+    const basis = eng.id === 'tinyscript'
+      ? `Empty realm RAM from ${fmtCount(ramSessions)} measured realms · switch speed measured live at 1M sessions`
+      : `Empty realm RAM & switch speed projected from ${fmtCount(ramSessions)} isolated realms${overHost ? ` · exceeds ${hostRamGB} GB host` : ''}`;
+    const isoText = (eng.isolation || '').replace(/\bper instance\b/g, 'per isolated realm');
     tipEl.innerHTML = `
       <div class="zine-stage__ob-tip-head">
         <span class="zine-stage__swatch" style="background:${eng.style.stroke}"></span>
@@ -910,7 +937,7 @@ function mountObeliskExhibit(el) {
         <span>·</span>
         <span>${fmtEps(eng.eventsPerSec)}</span>
         <span>·</span>
-        <span>${perRealm}/session</span>
+        <span>${perRealm}/realm</span>
       </div>
       <div class="zine-stage__ob-tip-iso">${isoText}</div>
       <div class="zine-stage__ob-tip-basis">${basis}</div>
@@ -974,11 +1001,12 @@ function mountObeliskExhibit(el) {
     ctx.restore();
   };
 
-  const drawRingArc = (ctx, cx, y, rx, ry, startA, endA, color, width, alpha) => {
+  const drawRingArc = (ctx, cx, y, rx, ry, startA, endA, color, width, alpha, dashed = false) => {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
+    if (dashed) ctx.setLineDash([5, 4]);
     ctx.beginPath();
     ctx.ellipse(cx, y, rx, ry, 0, startA, endA);
     ctx.stroke();
@@ -1099,7 +1127,7 @@ function mountObeliskExhibit(el) {
   ];
 
   const logMin = Math.log10(3.5e5);
-  const logMax = Math.log10(2.6e12);
+  const logMax = Math.log10(1.2e13);
 
   const loop = runVisibleLoop(el, (_t, dt) => {
     const isNarrow = canvas.clientWidth > 0 && canvas.clientWidth < 460;
@@ -1187,8 +1215,9 @@ function mountObeliskExhibit(el) {
         rs.curY += (targetY - rs.curY) * Math.min(1, dt * 10);
       }
 
-      const ratio = eng.eventsPerSec / maxEps;
-      const omega = 2.45 * Math.pow(ratio, 0.72);
+      const omega = eng.measured
+        ? 2.45 * Math.pow(eng.eventsPerSec / maxEps, 0.72)
+        : 0.22;
       if (state.playing) {
         rs.angle = (rs.angle + omega * dt) % (Math.PI * 2);
       }
@@ -1207,7 +1236,7 @@ function mountObeliskExhibit(el) {
         const bx = cx + cosT * rx;
         const by = rs.curY + sinT * ry;
         const persp = 0.68 + 0.40 * ((sinT + 1) * 0.5);
-        const inGate = sinT > 0.92 && Math.abs(cosT) < 0.22;
+        const inGate = eng.measured && sinT > 0.92 && Math.abs(cosT) < 0.22;
         if (inGate) {
           activeHit = true;
           if (rs.lastGateBox !== k) {
@@ -1219,8 +1248,8 @@ function mountObeliskExhibit(el) {
           x: bx,
           y: by,
           depth: sinT,
-          size: (eng.id === 'tinyscript' ? 10 : 8.8) * persp,
-          alpha: 0.42 + 0.58 * ((sinT + 1) * 0.5),
+          size: (eng.id === 'tinyscript' ? 10 : eng.measured ? 8.8 : 7.8) * persp,
+          alpha: (eng.measured ? 1 : 0.76) * (0.42 + 0.58 * ((sinT + 1) * 0.5)),
           lit: inGate,
         };
         if (sinT < 0) backBoxes.push(entry);
@@ -1247,7 +1276,7 @@ function mountObeliskExhibit(el) {
 
     // PASS 1: Back arcs & back boxes behind obelisk
     for (const rf of ringFrames) {
-      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, Math.PI, Math.PI * 2, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 1.8 : 1.25, 0.34 * rf.dim);
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, Math.PI, Math.PI * 2, rf.eng.style.stroke, rf.eng.id === 'tinyscript' ? 1.8 : 1.25, 0.34 * rf.dim, Boolean(rf.eng.style.dashed));
       for (const b of rf.backBoxes) {
         drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * 0.72 * rf.dim, false);
       }
@@ -1277,14 +1306,17 @@ function mountObeliskExhibit(el) {
     const frontOrder = [...ringFrames].sort((a, b) => a.y - b.y);
     for (const rf of frontOrder) {
       const isHighlighted = inspectID === rf.eng.id;
+      const isDashed = Boolean(rf.eng.style.dashed);
       if (rf.eng.id === 'tinyscript' || isHighlighted) {
-        drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.ringGlow, isHighlighted ? 8.5 : 6.5, (isHighlighted ? 0.65 : 0.42) * rf.dim);
+        drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.ringGlow, isHighlighted ? 8.5 : 6.5, (isHighlighted ? 0.65 : 0.42) * rf.dim, false);
       }
-      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.stroke, (rf.eng.id === 'tinyscript' || isHighlighted) ? 2.4 : 1.5, 0.88 * rf.dim);
+      drawRingArc(ctx, cx, rf.y, rf.rx, rf.ry, 0, Math.PI, rf.eng.style.stroke, (rf.eng.id === 'tinyscript' || isHighlighted) ? 2.4 : 1.5, 0.88 * rf.dim, isDashed);
 
       for (const b of rf.frontBoxes) {
         drawCube3D(ctx, b.x, b.y, b.size, rf.eng.style.top, rf.eng.style.left, rf.eng.style.right, b.alpha * rf.dim, b.lit && rf.isFocused);
       }
+
+      if (!rf.eng.measured) continue;
 
       const gx = cx;
       const gy = rf.y + rf.ry;

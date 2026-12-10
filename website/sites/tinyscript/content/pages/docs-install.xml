@@ -11,14 +11,9 @@
       <action to="docs-embedding">Embedding guide</action>
     </actions>
   </hero>
-  <section id="binary">
-    <heading>Install the binary</heading>
-    <p>Fetch <link href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">tinyscript v0.1.0</link> (or the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>) into <code>~/.local</code>. The script verifies the archive against <code>SHA256SUMS</code>.</p>
-    <code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
-tinyscript -p '6 * 7'</code>
-    <p>Tarballs ship for macOS and Linux on <code>aarch64</code> and <code>x86_64</code>. Installing adds <code>bin/tinyscript</code>, prebuilt <code>lib/libtinyscript-runtime.a</code> and <code>include/tinyscript.h</code>.</p>
-    <p>Pass flags through <code>sh -s --</code>. Pass <code>--no-wasm</code> to drop embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux), <code>--prefix DIR</code> for the destination or <code>--version VER</code> for a release.</p>
-  </section>
+  <section id="binary"><heading>Install the binary</heading><p>Fetch <link href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">tinyscript v0.1.0</link> (or the latest release from <link href="https://github.com/tinyactors-dev/tinyscript/releases">GitHub Releases</link>). Both installers verify the archive against <code>SHA256SUMS</code>.</p><code language="shell">curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh
+# or with mise:
+mise use -g github:tinyactors-dev/tinyscript</code><p>With <code>curl</code>, pass flags through <code>sh -s --</code>: <code>--no-wasm</code> drops embedded WebAssembly runtimes (<fact ref="binary.cli.linux-x64.no-wasm"/> vs <fact ref="binary.cli.linux-x64"/> on x86-64 Linux), <code>--prefix DIR</code> picks the destination and <code>--version VER</code> picks a release.</p></section>
   <section id="source">
     <heading>Build from source or link C11</heading>
     <p>Every release tarball ships prebuilt <code>lib/libtinyscript-runtime.a</code> for running ahead-of-time <code>.tsb</code> images. For runtime compilation too, build <code>libtinyscript.a</code> or the CLI from <code>tinyscript-&lt;version&gt;-src.tar.gz</code>.</p>

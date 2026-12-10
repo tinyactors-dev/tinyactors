@@ -55,8 +55,10 @@ let $m-djs := $mem/sm:engines/sm:engine[@id = 'djs']
 let $m-qjs-ng := $mem/sm:engines/sm:engine[@id = 'quickjs-ng']
 
 let $ts-idle-run := $m-ts/sm:run[@scenario = 'idle-100']
-let $ts-idle-bytes := round(xs:double($ts-idle-run/@live-bytes) div xs:double($ts-idle-run/@sessions))
+let $ts-idle-per-realm := xs:double($ts-idle-run/@live-bytes) div xs:double($ts-idle-run/@sessions)
+let $ts-idle-bytes := round($ts-idle-per-realm)
 let $ts-base-bytes := xs:integer($ts-idle-run/@base-bytes)
+let $ts-idle-1m-bytes := xs:double($ts-base-bytes) + 1000000.0 * $ts-idle-per-realm
 let $ts-base-kib := round(xs:double($ts-base-bytes) div 1024)
 let $ts-heap-mult := xs:double($m-ts/sm:model/@heap-multiplier)
 let $ts-offload-raw-mult := xs:double($m-ts/sm:model/@offload-raw-multiplier)
@@ -135,6 +137,7 @@ return
   <!-- Measured session memory and offloading (examples/session-memory/results.xml) -->
   <fact id="memory.session.idle" value="{xs:integer($ts-idle-bytes)} B" raw="{xs:integer($ts-idle-bytes)}" unit="B" source="examples/session-memory/results.xml">Measured idle tinyscript session RAM across 100 sessions</fact>
   <fact id="memory.session.idle-approx" value="~0.5 KB" raw="{xs:integer($ts-idle-bytes)}" unit="B" source="examples/session-memory/results.xml">Approximate idle tinyscript session RAM ({xs:integer($ts-idle-bytes)} B measured)</fact>
+  <fact id="memory.tinyscript.idle-1m" value="{$fmt-ram($ts-idle-1m-bytes)}" raw="{xs:integer(round($ts-idle-1m-bytes))}" unit="B" source="examples/session-memory/results.xml">Projected tinyscript RAM for 1,000,000 empty isolated realms (shared base plus 1M × idle-100 per-realm bytes)</fact>
   <fact id="memory.base.total" value="~{xs:integer($ts-base-kib)} KiB" raw="{$ts-base-bytes}" unit="B" source="examples/session-memory/results.xml">Measured shared Program + Engine baseline across all sessions ({$int($ts-base-bytes)} B)</fact>
   <fact id="memory.heap.multiplier" value="~{format-number($ts-heap-mult, '0.0')}×" raw="{format-number($ts-heap-mult, '0.00')}" unit="×" source="examples/session-memory/results.xml">Measured live JS heap ratio vs raw JSON state on 5 MB mutating orders</fact>
   <fact id="memory.offload.raw-multiplier" value="{format-number($ts-offload-raw-mult, '0.0')}×" raw="{format-number($ts-offload-raw-mult, '0.00')}" unit="×" source="examples/session-memory/results.xml">Measured uncompressed offload blob ratio vs raw JSON state</fact>

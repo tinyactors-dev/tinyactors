@@ -10,20 +10,10 @@
       <action to="why">Why tinyscript</action>
     </actions>
   </hero>
-  <section id="fuel" answers="embedder.bounds">
-    <heading>1,000,000 isolated sessions in <fact ref="round-robin.tinyscript.ram-1m"/></heading>
-    <p>Each session keeps its own live objects, arrays and strings, switching at <fact ref="round-robin.tinyscript.us"/> per event. Hibernate idle sessions to your store when you want 0 B in RAM.</p>
-    <code language="c">for (size_t i = 0; i &lt; n; i++) {
-  ta_tinyscript_call(s[i], &amp;tick);
-  ta_tinyscript_run(s[i], fuel, &amp;st);
-}</code>
-    <actions>
-      <action to="docs-memory">Memory model</action>
-    </actions>
-    <exhibit kind="home-obelisk" title="1,000,000 isolated sessions round-robin obelisk">
-      <p>Compare RAM and round-robin switching speed up to 1,000,000 isolated sessions across tinyscript, QuickJS-ng, djs and quickjs-wasi.</p>
-    </exhibit>
-  </section>
+  <section id="fuel" answers="embedder.bounds"><heading>1,000,000 empty isolated realms in <fact ref="memory.tinyscript.idle-1m"/></heading><p>Each session runs in its own isolated realm (<fact ref="memory.session.idle"/> empty, <fact ref="round-robin.tinyscript.us"/> per switch). Offload any running session to disk when you want 0 B in RAM.</p><code language="c">ta_tinyscript_buffer snap = { buf, sizeof(buf), 0 };
+ta_tinyscript_session_offload(session, NULL, &amp;snap);
+fwrite(snap.data, 1, snap.length, fp);
+ta_tinyscript_session_close(session);</code><actions><action to="docs-memory">Memory model</action></actions><exhibit kind="home-obelisk" title="1,000,000 empty isolated realms obelisk"><p>Compare empty isolated realm RAM and round-robin switching speed up to 1,000,000 realms across tinyscript, djs, quickjs-wasi and V8 isolates.</p></exhibit></section>
   <section id="concurrency" answers="agent-builder.no-freeze embedder.instructions">
     <heading>Never block the host event loop</heading>
     <p>Every call burns explicit fuel across bytecode and RegExp. Heavy work slices and resumes cleanly while HTTP and timers keep ticking.</p>
@@ -92,9 +82,7 @@ tinyscript app.wasm  # Wasmtime</code>
       <item>
         <text><link to="compare-isolates">V8 isolates</link> for peak 4-tier JIT throughput on trusted code.</text>
       </item>
-      <item>
-        <text><strong>QuickJS-ng</strong> for small synchronous C scripts without fuel parking or Temporal.</text>
-      </item>
+      
       <item>
         <text><link to="compare-quickjs-wasi">quickjs-wasi</link> if you already run a WASI wrapper and skip Intl/Temporal.</text>
       </item>

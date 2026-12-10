@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><!--
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
   made from tinyscript's specification at the commit site.xml's <spec>
@@ -6,7 +7,8 @@
   specification (mise/site.rb reads it from git):
 
     sxml transform -\-result-directory=build/site -\-param=spec=file:///.../tinyscript.xml render/site.xsl content/site.xml
---><xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
+-->
+<xsl:stylesheet xmlns:h="http://www.w3.org/1999/xhtml" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:r="https://www.tinyactors.dev/ns/research" xmlns:ps="https://tinyscript.tinyactors.dev/ns/psychoscript-support" xmlns:p="https://www.tinyactors.dev/ns/tinyscript/host-protocol" xmlns:c="https://tinyscript.tinyactors.dev/ns/compatibility" xmlns:a="https://www.tinyactors.dev/ns/tinyscript/api" xmlns:sm="https://tinyscript.tinyactors.dev/ns/session-memory" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:ls="https://tinyscript.tinyactors.dev/ns/language-support" xmlns:rr="https://tinyscript.tinyactors.dev/ns/round-robin" xmlns:b="https://www.tinyactors.dev/ns/bars" version="4.0" expand-text="yes" exclude-result-prefixes="xs s f r ps p c a sm map h ls rr b">
   <xsl:import href="../../../kit/render/site.xsl"/>
   <xsl:variable name="docs-preview-base" as="xs:string" select="'/preview/docs'"/>
   <!-- The specification, valid against its own schema (mise run validate). -->
@@ -1436,9 +1438,9 @@ node protocol/harness.mjs --side=engine \
   </xsl:template>
   <xsl:template match="s:exhibit[ancestor::s:page[@id = 'home']]">
     <div class="zine-stage" data-exhibit="{@kind}" data-title="{@title}">
-      <xsl:if test="@kind = 'home-obelisk' and exists($round-robin-doc)">
+      <xsl:if test="@kind = 'home-obelisk' and exists($round-robin-doc) and exists($session-memory-doc)">
         <script type="application/json" data-round-robin="true">
-          <xsl:value-of disable-output-escaping="no" select="serialize(map {                 'commit': string($round-robin-doc/@commit),                 'measuredOn': string($round-robin-doc/@measured-on),                 'hostRamGB': xs:integer($round-robin-doc/@host-ram-gb),                 'about': normalize-space($round-robin-doc/rr:about),                 'workload': normalize-space($round-robin-doc/rr:workload),                 'workloadFile': string($round-robin-doc/rr:workload/@file),                 'engines': array {                   for $e in $round-robin-doc/rr:engines/rr:engine                   return map {                     'id': string($e/@id),                     'name': string($e/@name),                     'isolation': string($e/@isolation),                     'version': string($e/@version),                     'note': normalize-space($e/rr:note),                     'baseBytes': xs:integer($e/rr:model/@base-bytes),                     'bytesPerInstance': xs:double($e/rr:model/@bytes-per-instance),                     'usPerEvent': xs:double($e/rr:model/@us-per-event),                     'eventsPerSec': xs:integer($e/rr:model/@events-per-sec),                     'measuredMaxInstances': xs:integer($e/rr:model/@measured-max-instances),                     'projectedAt1M': $e/rr:model/@projected-at-1m = 'true'                   }                 }               }, map { 'method': 'json' })"/>
+          <xsl:value-of disable-output-escaping="no" select="serialize(map {           'commit': string($round-robin-doc/@commit),           'measuredOn': string($session-memory-doc/@measured-on),           'hostRamGB': xs:integer($round-robin-doc/@host-ram-gb),           'about': normalize-space($session-memory-doc/sm:about),           'workload': normalize-space($round-robin-doc/rr:workload),           'workloadFile': string($round-robin-doc/rr:workload/@file),           'engines': array {             for $id in ('tinyscript', 'djs', 'quickjs-wasi', 'isolates')             let $sm := $session-memory-doc/sm:engines/sm:engine[@id = $id]             let $idle := $sm/sm:run[@scenario = 'idle-100'][1]             let $rr := $round-robin-doc/rr:engines/rr:engine[@id = $id][1]             let $base := if (exists($idle)) then xs:integer($idle/@base-bytes) else xs:integer(round(xs:double($sm/sm:model/@base-kib) * 1024))             let $per := if (exists($idle)) then xs:double($idle/@live-bytes) div xs:double($idle/@sessions) else xs:double($sm/sm:model/@idle-kib) * 1024.0             let $measured := exists($rr) and ($sm/@measured = 'true')             return map {               'id': $id,               'name': string($sm/@name),               'isolation': if (exists($rr)) then string($rr/@isolation) else 'isolated V8 isolate (~3 MiB Cloudflare empty-isolate baseline)',               'version': string($sm/@version),               'note': normalize-space($sm/sm:note),               'measured': $measured,               'baseBytes': $base,               'bytesPerInstance': $per,               'ramMeasuredSessions': if (exists($idle)) then xs:integer($idle/@sessions) else 0,               'usPerEvent': if (exists($rr)) then xs:double($rr/rr:model/@us-per-event) else (),               'eventsPerSec': if (exists($rr)) then xs:integer($rr/rr:model/@events-per-sec) else (),               'measuredMaxInstances': if (exists($rr)) then xs:integer($rr/rr:model/@measured-max-instances) else 0,               'projectedAt1M': if (exists($rr)) then ($rr/rr:model/@projected-at-1m = 'true') else true()             }           }         }, map { 'method': 'json' })"/>
         </script>
       </xsl:if>
       <noscript>
@@ -1468,7 +1470,6 @@ node protocol/harness.mjs --side=engine \
                   <button type="button" class="zine-comp-pill is-active" data-competitor-choice="quickjs-wasi" aria-pressed="true">quickjs-wasi</button>
                   <button type="button" class="zine-comp-pill" data-competitor-choice="djs" aria-pressed="false">djs</button>
                   <button type="button" class="zine-comp-pill" data-competitor-choice="isolates" aria-pressed="false">V8 isolates</button>
-                  <button type="button" class="zine-comp-pill" data-competitor-choice="quickjs-ng" aria-pressed="false">QuickJS-ng</button>
                 </div>
               </div>
             </header>
@@ -1479,7 +1480,7 @@ node protocol/harness.mjs --side=engine \
                 </span>
                 <a class="zine-rail__link is-active" href="#fuel" data-rail-target="fuel">
                   <span class="zine-rail__num">01</span>
-                  <span class="zine-rail__label">1M sessions</span>
+                  <span class="zine-rail__label">1M realms</span>
                 </a>
                 <a class="zine-rail__link" href="#concurrency" data-rail-target="concurrency">
                   <span class="zine-rail__num">02</span>
@@ -3598,6 +3599,40 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
     </div>
   </xsl:template>
   <!-- Packet 7: Generated CLI tables, built-in capability grid, memory visuals, architecture pipeline, and glossary A-Z jump bar. -->
+  <xsl:template match="s:page[@id = 'docs-install']" mode="head-after-styles">
+    <script type="module" src="/assets/components/tabs.mjs?v={$version}"/>
+  </xsl:template>
+  <xsl:template match="s:code[parent::s:section[@id = 'binary' and parent::s:page[@id = 'docs-install']]]" priority="4">
+    <ta-tabs data-local="true" class="hero-cmd zine-cmd docs-install-cmd">
+      <div class="hero-cmd__stage">
+        <div class="hero-cmd__panel" id="docs-install-curl" role="tabpanel" aria-labelledby="docs-install-tab-curl">
+          <ta-copy class="hero-cmd__copy">
+            <pre>
+              <code data-copy-text=""><span class="hero-cmd__prompt" aria-hidden="true">$ </span>curl -fsSL https://tinyscript.tinyactors.dev/install.sh | sh</code>
+            </pre>
+            <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+            <span class="copy__status" role="status"/>
+          </ta-copy>
+        </div>
+        <div class="hero-cmd__panel" id="docs-install-mise" role="tabpanel" aria-labelledby="docs-install-tab-mise" hidden="hidden">
+          <ta-copy class="hero-cmd__copy">
+            <pre>
+              <code data-copy-text=""><span class="hero-cmd__prompt" aria-hidden="true">$ </span>mise use -g github:tinyactors-dev/tinyscript</code>
+            </pre>
+            <button class="hero-cmd__btn" type="button" data-copy-label="Copy" data-done="Copied" hidden="hidden">Copy</button>
+            <span class="copy__status" role="status"/>
+          </ta-copy>
+        </div>
+      </div>
+      <div class="hero-cmd__foot">
+        <div class="hero-cmd__tabs" role="tablist" aria-label="Install method">
+          <button class="hero-cmd__tab" type="button" role="tab" id="docs-install-tab-curl" aria-controls="docs-install-curl" aria-selected="true" tabindex="0">curl</button>
+          <button class="hero-cmd__tab" type="button" role="tab" id="docs-install-tab-mise" aria-controls="docs-install-mise" aria-selected="false" tabindex="-1">mise</button>
+        </div>
+        <a class="hero-cmd__source" href="https://github.com/tinyactors-dev/tinyscript/releases/tag/v0.1.0">GitHub Releases →</a>
+      </div>
+    </ta-tabs>
+  </xsl:template>
   <xsl:template match="s:section[@id = 'commands' and parent::s:page[@id = 'docs-install']]" priority="3">
     <section id="commands" class="section" aria-labelledby="commands-heading">
       <div class="wrap">
@@ -4401,7 +4436,7 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
   </xsl:template>
   <xsl:template name="emit-exhibit-facts-json">
     <xsl:variable name="wasm-host-doc" select="doc(resolve-uri('../data/wasm-host.xml', base-uri($site)))/b:comparison"/>
-    <xsl:variable name="fact-keys" as="xs:string*" select="(         'memory.session.idle',         'memory.base.total',         'memory.program.baseline',         'memory.engine.min-kib',         'memory.engine.recommended',         'memory.djs.idle',         'memory.quickjs-wasi.idle',         'memory.quickjs-ng.idle',         'round-robin.tinyscript.bytes',         'round-robin.tinyscript.ram-1m',         'round-robin.djs.ram-1m',         'test262.tinyscript.in-scope.done',         'test262.tinyscript.in-scope.of',         'test262.tinyscript.in-scope.pct',         'test262.djs.all.pct',         'test262.djs.active.pct'       )"/>
+    <xsl:variable name="fact-keys" as="xs:string*" select="(         'memory.session.idle', 'memory.tinyscript.idle-1m',         'memory.base.total',         'memory.program.baseline',         'memory.engine.min-kib',         'memory.engine.recommended',         'memory.djs.idle',         'memory.quickjs-wasi.idle',         'memory.quickjs-ng.idle',         'round-robin.tinyscript.bytes',         'round-robin.tinyscript.ram-1m',         'round-robin.djs.ram-1m',         'test262.tinyscript.in-scope.done',         'test262.tinyscript.in-scope.of',         'test262.tinyscript.in-scope.pct',         'test262.djs.all.pct',         'test262.djs.active.pct'       )"/>
     <xsl:variable name="facts-map" as="map(xs:string, xs:string)" select="map:merge(for $k in $fact-keys return map:entry($k, f:fact-by-id($k)))"/>
     <xsl:variable name="sm-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $session-memory-doc/sm:engines/sm:engine         let $runs-map := map:merge(           for $r in $e/sm:run           return map:entry(string($r/@scenario), map {             'sessions': xs:integer($r/@sessions),             'records': xs:integer($r/@records),             'logicalBytes': xs:integer($r/@logical-bytes),             'baseBytes': xs:integer($r/@base-bytes),             'liveBytes': xs:integer($r/@live-bytes),             'offloadRawBytes': xs:integer($r/@offload-raw-bytes),             'offloadGzBytes': xs:integer($r/@offload-gz-bytes)           })         )         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseKiB': xs:double($e/sm:model/@base-kib),           'idleKiB': xs:double($e/sm:model/@idle-kib),           'heapMultiplier': xs:double($e/sm:model/@heap-multiplier),           'canOffload': $e/@can-offload = 'true',           'offloadRawKiB': xs:double($e/sm:model/@offload-fixed-kib),           'offloadRawMultiplier': xs:double($e/sm:model/@offload-raw-multiplier),           'offloadGzKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),           'offloadGzMultiplier': xs:double($e/sm:model/@offload-gz-multiplier),           'offloadNote': string($e/@offload-note),           'runs': $runs-map         })       )"/>
     <xsl:variable name="rr-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $round-robin-doc/rr:engines/rr:engine         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseBytes': xs:double($e/rr:model/@base-bytes),           'bytesPerInstance': xs:double($e/rr:model/@bytes-per-instance),           'eventsPerSec': xs:double($e/rr:model/@events-per-sec)         })       )"/>

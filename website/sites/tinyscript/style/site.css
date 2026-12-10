@@ -3692,6 +3692,26 @@ main:has(ta-playground) #native .claim {
 .zine-cmd .hero-cmd__source:hover {
   color: #f0db4f;
 }
+.docs-install-cmd {
+  max-width: 100%;
+  margin-block: var(--space-3);
+}
+.docs-install-cmd .hero-cmd__copy {
+  padding: 0.9rem 1rem;
+}
+.docs-install-cmd .hero-cmd__copy pre,
+.docs-install-cmd .hero-cmd__copy code {
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.docs-install-cmd .hero-cmd__btn {
+  padding: 6px 13px;
+  font-size: 0.78rem;
+}
+.docs-install-cmd .hero-cmd__tab {
+  padding: 5px 12px;
+  font-size: 0.78rem;
+}
 
 /* Hero & closing CTA buttons on Signal Yellow */
 .zine-hero__actions .actions,
@@ -4631,7 +4651,7 @@ main:has(ta-playground) #native .claim {
 .zine-card {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   border: 1.5px solid rgba(18, 13, 9, 0.16);
   border-radius: 5px;
   background: #fdfbf6;
@@ -4724,11 +4744,11 @@ main:has(ta-playground) #native .claim {
 .zine-card__code .ta-code pre,
 .zine-card__code pre {
   margin: 0;
-  padding: 0.68rem 0.75rem;
+  padding: 0.64rem 0.58rem;
   background: #1e1a17;
   color: #faf6ee;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   line-height: 1.5;
   white-space: pre;
   overflow-x: auto;
@@ -4739,6 +4759,7 @@ main:has(ta-playground) #native .claim {
   border: none;
   color: #faf6ee;
   padding: 0;
+  font: inherit;
   white-space: inherit;
 }
 .zine-card__code .hljs-comment,
@@ -5058,6 +5079,14 @@ main:has(ta-playground) #native .claim {
   height: 7px;
   border-radius: 2px;
   flex: 0 0 auto;
+}
+.zine-stage__swatch--dashed {
+  width: 9px;
+  height: 9px;
+  background: transparent;
+  border: 1.5px dashed currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
 }
 .zine-stage__ob-tip {
   position: absolute;
