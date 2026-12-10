@@ -5,8 +5,8 @@
 # A function whose signature a typedef fixes (QuickJS's JSCFunction) is
 # exempt by that signature (tools/lint/utils/fixed-signature.yml).
 # The rule covers all of Tinyscript's C: the library, the datamodel, the
-# tests, the benchmarks and the tools, with no exceptions but the fixed
-# signatures.
+# tests, the benchmarks, the applications and the tools, with no exceptions
+# but the fixed signatures.
 id: at-most-three-parameters
 language: c
 severity: error
@@ -20,6 +20,8 @@ files:
   - tests/**/*.h
   - bench/**/*.c
   - bench/**/*.h
+  - apps/**/*.c
+  - apps/**/*.h
   - tools/**/*.c
   - tools/**/*.h
 rule:

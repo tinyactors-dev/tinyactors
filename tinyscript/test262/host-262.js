@@ -7,7 +7,7 @@
 // AbstractModuleSource, a stage-3 feature it skips. createRealm makes a guest realm in the
 // same session (p4-realms), whose global gets a $262 of its own; IsHTMLDDA is out of scope.
 // agent is the multi-agent API of SharedArrayBuffer's and Atomics' tests, over the CLI's host
-// requests (agent.*, tools/agents.c): start runs a Script on a thread of its own, whose $262 is
+// requests (agent.*, apps/cli/agents.c): start runs a Script on a thread of its own, whose $262 is
 // agent262's; broadcast hands each agent a SharedArrayBuffer and a value, and returns once each
 // took them.
 import { evaluateScript, createRealm } from "tinyscript:compiler";

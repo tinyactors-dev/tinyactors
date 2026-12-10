@@ -102,7 +102,7 @@ $(BUILD)/api-fresh: spec/api.xml spec/api-generate.xq spec/host-protocol-v2.xml 
 $(BUILD)/api-scenarios.inc: spec/api.xml spec/api-generate.xq | $(BUILD)/api.valid
 	$(SXML) xquery --context-item=spec/api.xml --param=target=c spec/api-generate.xq --output=$@ --force
 
-$(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
+$(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c apps/cli/*.[ch] datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
 	$(SXML) xquery --context-item=$< spec/validate.xq
 	touch $@
@@ -230,25 +230,27 @@ aot-server-test: $(BUILD)/aot-server $(BUILD)/order-total.tsb
 	! $(AR) t $(BUILD)/libtinyscript-runtime.a | grep -qx compiler.o
 	test "$$(printf '3 1999 10\n1 250 0\n' | ./$(BUILD)/aot-server $(BUILD)/order-total.tsb | tr '\n' ' ')" = '5397 250 '
 
-# The tool alone uses threads (test262's agents, tools/agents.c); the library calls none. Its
-# platform files are the ones PLATFORMS names (tools/clock_linux.c, as mise/lib/platform_files.rb
-# chooses them; the mise tasks pass the host's, and make alone names the OS uname does), and its runtimes, for build --target wasm, are
-# tools/runtimes-$(RUNTIMES).c: none, or embedded, which needs the two runtimes built (mise run
+# The tool is the application in apps/cli (apps/AGENTS.md). It alone uses threads (test262's agents,
+# apps/cli/agents.c); the library calls none. Its platform files are the ones PLATFORMS names
+# (apps/cli/platform_linux.c, as mise/lib/platform_files.rb chooses them; the mise tasks pass the
+# host's, and make alone names the OS uname does), and its runtimes, for build --target wasm, are
+# apps/cli/runtimes-$(RUNTIMES).c: none, or embedded, which needs the two runtimes built (mise run
 # wasm-host:build passes it).
 PLATFORMS ?= $(subst darwin,macos,$(shell uname -s | tr A-Z a-z)) hosted
 RUNTIMES ?= none
-TOOL_SRC := tools/main.c tools/agents.c $(foreach platform,$(PLATFORMS),$(wildcard tools/*_$(platform).c))
+CLI := apps/cli
+TOOL_SRC := $(CLI)/main.c $(CLI)/agents.c $(foreach platform,$(PLATFORMS),$(wildcard $(CLI)/*_$(platform).c))
 TOOL_RUNTIMES_none :=
 TOOL_RUNTIMES_embedded := $(BUILD)/tinyscript-runtime.wasm $(BUILD)/tinyscript-runtime-core.wasm
 
-$(BUILD)/runtimes.o: tools/runtimes-$(RUNTIMES).c tools/runtimes.h $(TOOL_RUNTIMES_$(RUNTIMES)) $(BUILD)/runtimes.choice | $(BUILD)
+$(BUILD)/runtimes.o: $(CLI)/runtimes-$(RUNTIMES).c $(CLI)/runtimes.h $(TOOL_RUNTIMES_$(RUNTIMES)) $(BUILD)/runtimes.choice | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -std=c23 --embed-dir=$(BUILD) -c $< -o $@
 
 # Which runtimes file the last build linked: a change of RUNTIMES compiles runtimes.o again.
 $(BUILD)/runtimes.choice: FORCE | $(BUILD)
 	@echo $(RUNTIMES) | cmp -s - $@ || echo $(RUNTIMES) > $@
 
-$(BUILD)/tinyscript: $(TOOL_SRC) tools/agents.h tools/clock.h $(BUILD)/runtimes.o $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
+$(BUILD)/tinyscript: $(TOOL_SRC) $(CLI)/agents.h $(CLI)/platform.h $(BUILD)/runtimes.o $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -pthread $(filter-out %.inc %.h,$^) -o $@
 
 # The tool's command line (spec/cli.xml): its option and command tables and help texts, and the

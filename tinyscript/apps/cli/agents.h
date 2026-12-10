@@ -1,4 +1,4 @@
-/* The tinyscript tool's agents and the memory they share (tools/agents.c): SharedArrayBuffer's
+/* The tinyscript tool's agents and the memory they share (apps/cli/agents.c): SharedArrayBuffer's
  * blocks, Atomics' waiter list, and test262's $262.agent, each agent a Script on a thread of its own. */
 #ifndef TINYSCRIPT_AGENTS_H
 #define TINYSCRIPT_AGENTS_H
@@ -22,7 +22,7 @@ int agents_next(ta_tinyscript_session *invocation, double deadline);
 
 double agents_now(void);
 
-/* tools/main.c: runs an agent's source as a Script whose $262 the --global's module makes. */
+/* apps/cli/main.c: runs an agent's source as a Script whose $262 the --global's module makes. */
 int agents_run(ta_tinyscript_bytes source);
 
 #endif

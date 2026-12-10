@@ -415,7 +415,7 @@ setter entered
   <command args="run tests/atomics.js"><stdout>0</stdout></command>
   </case>
   <case id="test262-agents">
-    <description>test262's $262.agent (test262/host-262.js, tools/agents.c): an agent runs on a thread of its own, receives the broadcast block and value, parks in Atomics.wait until the main agent's notify wakes it, and reports; a payment ledger's counter both agents add to keeps every addition.</description>
+    <description>test262's $262.agent (test262/host-262.js, apps/cli/agents.c): an agent runs on a thread of its own, receives the broadcast block and value, parks in Atomics.wait until the main agent's notify wakes it, and reports; a payment ledger's counter both agents add to keeps every addition.</description>
     <file name="host-262.js" from="test262/host-262.js"/>
     <file name="agents.js">
 const ledger = new Int32Array(new SharedArrayBuffer(12));

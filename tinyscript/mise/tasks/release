@@ -21,12 +21,12 @@
 #                                          (CRelease::Program), with the two
 #                                          runtimes build --target wasm
 #                                          links with built in (--runtime full
-#                                          and core: tools/runtimes-embedded.c),
+#                                          and core: apps/cli/runtimes-embedded.c),
 #                                          and lib/libtinyscript-runtime.a with
 #                                          include/tinyscript.h
 #   tinyscript-no-wasm-<version>-<target>.tar.gz
 #                                          the same without the runtimes
-#                                          (tools/runtimes-none.c)
+#                                          (apps/cli/runtimes-none.c)
 #   tinyscript-<version>-src.tar.gz        the library's and the CLI's C
 #                                          sources, with the files the build
 #                                          generates from the grammars and the
@@ -85,8 +85,8 @@ SOURCES = lambda do |tree|
   [*Dir[tree.join('src/*.c').to_s].sort.map { |file| [file, own + freestanding] },
    *Dir[tree.join('tinyparse/src/*.c').to_s].sort.map { |file| [file, parse + freestanding] },
    *%w[javascript-parser.c typescript-parser.c].map { |name| [tree.join('generated', name).to_s, parse + freestanding] },
-   *%w[main.c agents.c clock_linux.c clock_macos.c].map { |name| [tree.join('tools', name).to_s, own] },
-   [tree.join('tools/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
+   *%w[main.c agents.c platform_linux.c platform_macos.c].map { |name| [tree.join('apps/cli', name).to_s, own] },
+   [tree.join('apps/cli/runtimes-embedded.c').to_s, [*own, '-std=c23', "--embed-dir=#{tree.join('generated')}"]]]
 end
 
 # The CLI without the runtimes (asset tinyscript-no-wasm): build --target wasm links only with
@@ -94,7 +94,7 @@ end
 SOURCES_NO_WASM = lambda do |tree|
   own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
   [*SOURCES.call(tree).reject { |source, _| source.end_with?('runtimes-embedded.c') },
-   [tree.join('tools/runtimes-none.c').to_s, own]]
+   [tree.join('apps/cli/runtimes-none.c').to_s, own]]
 end
 
 # libtinyscript-runtime.a, in each CLI tarball as lib/ and include/: the library's objects but the
@@ -120,10 +120,10 @@ stage_sources = lambda do |dir|
   FileUtils.cp_r(ROOT.join('include'), dir)
   FileUtils.mkdir_p(dir.join('src'))
   Dir[ROOT.join('src/*.{c,h,inc}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
-  FileUtils.mkdir_p(dir.join('tools'))
-  %w[main.c agents.c agents.h clock.h clock_linux.c clock_macos.c runtimes.h runtimes-embedded.c runtimes-none.c
-     wasm-runtime/no-compiler.c]
-    .each { |name| FileUtils.mkdir_p(dir.join('tools', File.dirname(name))); FileUtils.cp(ROOT.join('tools', name), dir.join('tools', name)) }
+  FileUtils.mkdir_p(dir.join('tools/wasm-runtime'))
+  FileUtils.cp(ROOT.join('tools/wasm-runtime/no-compiler.c'), dir.join('tools/wasm-runtime'))
+  FileUtils.mkdir_p(dir.join('apps/cli'))
+  Dir[ROOT.join('apps/cli/*.{c,h}').to_s].each { |file| FileUtils.cp(file, dir.join('apps/cli')) }
   [*%w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
        builtins-bc.h builtins-bc.inc cli.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
     .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
@@ -146,14 +146,15 @@ stage_sources = lambda do |dir|
       cc -std=c11 -O2 -ffreestanding -fno-builtin $first -Iinclude -Isrc -Igenerated -Itinyparse/include \\
          -c "$f" -o "$(echo "$f" | tr / -).o"
     done
-    cc -std=c23 -O2 -Iinclude --embed-dir=generated -c tools/runtimes-embedded.c -o runtimes.o
+    cc -std=c23 -O2 -Iinclude --embed-dir=generated -c apps/cli/runtimes-embedded.c -o runtimes.o
     cc -std=c11 -O2 -pthread -Iinclude -Isrc -Igenerated -Itinyparse/include \\
-       tools/main.c tools/agents.c tools/clock_linux.c runtimes.o *.o -o tinyscript
+       apps/cli/main.c apps/cli/agents.c apps/cli/platform_linux.c runtimes.o *.o -o tinyscript
     ```
 
-    On macOS, `tools/clock_macos.c` takes the place of `tools/clock_linux.c`.
-    `tools/runtimes-embedded.c` builds the two runtimes in `generated/` into
-    the tool, for `build --target wasm`; `tools/runtimes-none.c` in its
+    On macOS, `apps/cli/platform_macos.c` takes the place of
+    `apps/cli/platform_linux.c`.
+    `apps/cli/runtimes-embedded.c` builds the two runtimes in `generated/` into
+    the tool, for `build --target wasm`; `apps/cli/runtimes-none.c` in its
     place (no `-std=c23`) leaves them out, and that target then needs
     `--runtime PATH`.
 
@@ -167,7 +168,7 @@ stage_sources = lambda do |dir|
     `internal.h`, so `-Itinyparse/src` comes before `-Isrc` for them, as
     above.
     `include/tinyscript.h` is the library's API; the objects other than
-    `tools/`'s are the library. The release's own build compiles
+    `apps/`'s and `tools/`'s are the library. The release's own build compiles
     each file with the flags of tinyscript/mise/tasks/release.
   TEXT
   dir

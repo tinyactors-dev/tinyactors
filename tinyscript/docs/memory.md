@@ -886,7 +886,7 @@ ones come in chunks of 128 from the allocator too (a9c12fdd0).
 | session record / parked rest | 176 B / 336 B | 176 B / 336 B |
 
 An idle session is unchanged: it holds no frames. The executor
-workspaces of the CLI (`tools/main.c`, 384 KiB), the SCXML datamodel
+workspaces of the CLI (`apps/cli/main.c`, 384 KiB), the SCXML datamodel
 (`datamodel/datamodel.c`, 384 KiB) and the protocol adapter
 (`protocol/engine-adapter.c`, 512 KiB) were sized for the old executor
 and are unchanged.

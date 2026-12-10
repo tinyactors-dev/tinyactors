@@ -1505,7 +1505,7 @@ static int service_frame(ta_tinyscript_session *invocation, ta_bytes message)
         return collected == TA_TINYSCRIPT_OK && !writer.failed &&
             ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
     }
-    /* Atomics' waits and notifies, and test262's agents (tools/agents.c). */
+    /* Atomics' waits and notifies, and test262's agents (apps/cli/agents.c). */
     if ((frame.method.length > 8 && ta_equal((ta_bytes){frame.method.data, 8}, text("atomics."))) ||
         (frame.method.length > 6 && ta_equal((ta_bytes){frame.method.data, 6}, text("agent."))))
         return agents_frame(invocation, &frame);
@@ -2236,7 +2236,7 @@ static ta_tinyscript_bytes program_image(const command *options)
 static const command *main_command;
 static const char agent_name[] = "[agent].js";
 
-/* An agent of test262's $262.agent (tools/agents.c): its source runs as a Script, its $262 from the
+/* An agent of test262's $262.agent (apps/cli/agents.c): its source runs as a Script, its $262 from the
  * main program's --global module, whose agent262 export makes an agent's. */
 int agents_run(ta_tinyscript_bytes source)
 {

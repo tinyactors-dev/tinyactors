@@ -12,10 +12,10 @@
  *   ended; reports queue in the order they came.
  *
  * One lock guards it all, and one condition says that something changed, its timed waits on the
- * clock deadlines read (tools/clock.h). */
+ * clock deadlines read (platform.h). */
 #define _XOPEN_SOURCE 700
 #include "agents.h"
-#include "clock.h"
+#include "platform.h"
 
 #include <errno.h>
 #include <math.h> /* INFINITY */
@@ -91,7 +91,7 @@ static _Thread_local struct { int pending; uint64_t id; } receiving;
 
 static void world_start(void)
 {
-    clock_condition_init(&world.changed);
+    platform_condition_init(&world.changed);
 }
 
 static void world_lock(void)
@@ -108,7 +108,7 @@ static void world_unlock(void)
 double agents_now(void)
 {
     struct timespec time;
-    clock_now(&time);
+    platform_clock_now(&time);
     return (double)time.tv_sec * 1000 + (double)time.tv_nsec / 1e6;
 }
 

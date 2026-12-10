@@ -1,7 +1,7 @@
 <cli program="tinyscript" default="run">
   <!--
   The tinyscript tool's command line: its commands, their flags, operands, help and examples.
-  spec/cli.xsl writes build/cli.inc from it (the option and command tables tools/main.c parses
+  spec/cli.xsl writes build/cli.inc from it (the option and command tables apps/cli/main.c parses
   with, and every help text); spec/cli.xsd validates it. A flag or command is added here, never
   in main.c alone.
 
