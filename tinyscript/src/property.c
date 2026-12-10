@@ -33,7 +33,7 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
         ta_object *object = state->hot.objects - id;
         if (object->kind != TA_OBJECT_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         cached = &object->value.string;
-        text.units = (ta_bytes){cached->storage->data, cached->length};
+        text.units = (ta_bytes){ta_string_bytes(object), cached->length};
     } else if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (text.units.length) {
         unsigned first = text.units.data[0];

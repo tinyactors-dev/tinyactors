@@ -984,4 +984,59 @@ static int parked_headroom_cap(regions memory)
                  "a large parked session caps its gap at 64 KiB and does not thrash on small updates");
 }
 
+/* Flattened strings survive full linear GC, range-planned young GC, shared prefix slices, boxed
+ * String objects, Map/record keys, and TypedArray/ArrayBuffer views without sharing data spans. */
+static int flat_strings_gc(regions memory)
+{
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("flat-strings.js"), ta_text(
+        "let full = '', p1 = '', p2 = '', boxed = null, table = null, view = null;\n"
+        "export function setup() {\n"
+        "  full = 'order-' + 'alpha-' + 'beta-' + 'gamma';\n"
+        "  p1 = full.slice(0, 6);\n"
+        "  p2 = full.slice(0, 12);\n"
+        "  boxed = new String(p2);\n"
+        "  table = new Map([[p1, 10], [p2, 20], [full, 30]]);\n"
+        "  view = new Uint8Array([3, 7, 11, 15, 19]);\n"
+        "  return table.size + view.length;\n"
+        "}\n"
+        "export function append() {\n"
+        "  full += '-delta';\n"
+        "  return full.length;\n"
+        "}\n"
+        "export function check() {\n"
+        "  const bufLen = view.buffer.byteLength;\n"
+        "  const sum = table.get(p1) + table.get(p2) + table.get('order-alpha-beta-gamma');\n"
+        "  return (p1 === 'order-' && p2 === 'order-alpha-' && boxed.valueOf() === 'order-alpha-' && "
+        "          full === 'order-alpha-beta-gamma-delta' && bufLen === 5 && view[4] === 19 && sum === 60) ? 1 : 0;\n"
+        "}\n"
+        "export function noop() { return 0; }\n")});
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_engine *executor = NULL;
+    ta_tinyscript_session *s0 = NULL, *s1 = NULL;
+    if (!check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}}, &executor) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
+            .workspace = {NULL, 1u << 20, 0}, .slot_count = 0}, &s0) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor, .program = module,
+            .workspace = {NULL, 1u << 20, 0}, .slot_count = 0}, &s1) == TA_TINYSCRIPT_OK,
+        "open sessions for flat string GC")) return 0;
+    ta_tinyscript_step out;
+    ta_tinyscript_collection gc;
+    /* Setup creates shared prefix slices + buffered concat; park pin-packs via linear GC (flattening
+     * all strings into unshared bytes); append allocates a young string; next park runs young range-
+     * planned GC over both pinned flat strings and young strings; explicit collect runs full GC again. */
+    bool ok = run_whole(s0, "setup", &out) == TA_TINYSCRIPT_DONE && out.number == 8 &&
+        run_whole(s1, "noop", &out) == TA_TINYSCRIPT_DONE &&
+        run_whole(s0, "append", &out) == TA_TINYSCRIPT_DONE && out.number == 28 &&
+        run_whole(s1, "noop", &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_collect(s0, &gc) == TA_TINYSCRIPT_OK &&
+        run_whole(s0, "check", &out) == TA_TINYSCRIPT_DONE && out.number == 1;
+    ta_tinyscript_session_close(s0);
+    ta_tinyscript_session_close(s1);
+    ta_tinyscript_engine_close(executor);
+    return check(ok && count.blocks == 0 && count.bytes == 0,
+                 "flattened strings, shared prefixes, boxed strings, keys and TypedArray views survive linear and young GC");
+}
+
 #include "embedding/heap.inc"

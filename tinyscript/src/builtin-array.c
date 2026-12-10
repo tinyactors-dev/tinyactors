@@ -1701,11 +1701,10 @@ bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op)
     }
     if (total > UINT32_MAX) return false;
     ta_hot_state *hot = ta_hot(state);
-    size_t needed = sizeof(ta_buffer) + total + sizeof(ta_object) + 128u;
+    size_t needed = total + sizeof(ta_object) + 128u;
     if (hot->managed.capacity - hot->managed.used < needed) return false;
-    ta_buffer *storage = ta_allocate(&hot->managed, sizeof *storage, _Alignof(ta_buffer));
     uint8_t *units = ta_allocate(&hot->managed, total, 1);
-    if (!storage || !units) return false;
+    if (!units) return false;
     size_t cursor = 0;
     for (uint32_t i = 0; i < count; ++i) {
         if (i > 0u && separator.length > 0u) {
@@ -1721,11 +1720,10 @@ bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op)
             }
         }
     }
-    *storage = (ta_buffer){units, total, total};
     uint32_t id = hot->free_head;
     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
     else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
-    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)total, 0}};
+    hot->objects[-(ptrdiff_t)id] = ta_flat_string(units, (uint32_t)total);
     op->result = ta_pack_value(TA_STRING, -(double)id);
     return true;
 }

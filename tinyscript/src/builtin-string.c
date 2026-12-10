@@ -13,11 +13,9 @@ bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     ta_arena *arena = ta_heap_arena(state);
     builder->before = arena->used;
-    builder->storage = ta_allocate(arena, sizeof *builder->storage, _Alignof(ta_buffer));
-    if (!builder->storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     builder->room = arena->capacity - arena->used;
-    *builder->storage = (ta_buffer){arena->data + arena->used, builder->room, 0};
-    builder->writer = (ta_writer){builder->storage, false};
+    builder->storage = (ta_buffer){arena->data + arena->used, builder->room, 0};
+    builder->writer = (ta_writer){&builder->storage, false};
     return true;
 }
 
@@ -26,9 +24,9 @@ bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     if (!builder->writer.failed) return false;
-    *builder->storage = (ta_buffer){builder->storage->data, builder->room, 0};
-    if (!ta_heap_room_grow(ta_heap_arena(state), builder->storage)) return false;
-    builder->room = builder->storage->capacity;
+    builder->storage = (ta_buffer){builder->storage.data, builder->room, 0};
+    if (!ta_heap_room_grow(ta_heap_arena(state), &builder->storage)) return false;
+    builder->room = builder->storage.capacity;
     builder->writer.failed = false;
     return true;
 }
@@ -42,7 +40,7 @@ bool ta_text_within_limit(ta_tinyscript_executor *state, uint64_t bytes)
 bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder)
 {
     if (builder->writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return ta_finish_string(state, builder->storage, builder->before);
+    return ta_finish_string(state, &builder->storage, builder->before);
 }
 
 /* Conversions have finished before copying. The native operand stack holds
@@ -117,8 +115,12 @@ bool ta_string_concat_arguments(ta_tinyscript_executor *state, ta_binary64 recei
     return ta_join_text_parts(state, first);
 }
 
-static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view left, ta_bytes right)
+typedef struct { ta_string_view left; ta_bytes right; } ta_string_pair;
+
+static bool ta_string_concat_ref(ta_tinyscript_executor *invocation, ta_string_pair pair, double *out)
 {
+    ta_string_view left = pair.left;
+    ta_bytes right = pair.right;
     if (right.length > SIZE_MAX - left.units.length) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     size_t length = left.units.length + right.length;
     if (length / 2 > INT32_MAX) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
@@ -145,7 +147,24 @@ static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view 
     }
     ta_copy(storage->data + left.units.length, right.data, right.length);
     storage->length = length;
-    return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}});
+    ta_hot_state *hot = ta_hot(invocation);
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else {
+        if (hot->object_count == TA_IMAGE_BASE - 1 || !ta_arena_lower_top(&hot->managed, sizeof(ta_object)))
+            return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+        id = ++hot->object_count;
+    }
+    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_STRING,
+        .value.string = {.storage = storage, .length = (uint32_t)length, .hash = 0}};
+    *out = -(double)id;
+    return true;
+}
+
+static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view left, ta_bytes right)
+{
+    double ref;
+    return ta_string_concat_ref(invocation, (ta_string_pair){left, right}, &ref) && ta_push(invocation, ref);
 }
 
 static uint32_t ta_text_unit(ta_bytes text, size_t index)
@@ -183,7 +202,7 @@ static bool ta_text_range(ta_tinyscript_executor *state, const ta_text_span *sli
     if (last <= first) return ta_push(state, INT32_MIN);
     if (!first && last == view->units.length / 2) return ta_push(state, ref);
     if (!first && view->storage)
-        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {view->storage, (uint32_t)(last * 2), 0}});
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {.storage = view->storage, .length = (uint32_t)(last * 2), .hash = 0}});
     ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_STRING_VALUE,
         .bytes = {view->units.data + first * 2, (last - first) * 2}};
     ta_tinyscript_status status = ta_import_concrete_value(state, TA_STRING, &value);
@@ -297,7 +316,7 @@ static bool ta_string_well_formed(ta_tinyscript_executor *state, bool repair)
     double ref = ta_pop(state);
     ta_string_view view;
     if (!ta_string_view_at(state, ref, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_buffer *copy = NULL;
+    uint8_t *copy = NULL;
     size_t pos = 0;
     while (pos < view.units.length) {
         size_t begin = pos;
@@ -306,17 +325,15 @@ static bool ta_string_well_formed(ta_tinyscript_executor *state, bool repair)
         if (!repair) return ta_push(state, 0);
         if (!copy) {
             if (view.units.length == 2) return ta_push(state, (double)INT32_MIN + 1 + 0xfffd);
-            copy = ta_allocate(ta_heap_arena(state), sizeof *copy, _Alignof(ta_buffer));
-            uint8_t *units = ta_allocate(ta_heap_arena(state), view.units.length, 1);
-            if (!units || !copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            ta_copy(units, view.units.data, view.units.length);
-            *copy = (ta_buffer){units, view.units.length, view.units.length};
+            copy = ta_allocate(ta_heap_arena(state), view.units.length, 1);
+            if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_copy(copy, view.units.data, view.units.length);
         }
-        copy->data[begin] = 0xfd;
-        copy->data[begin + 1] = 0xff;
+        copy[begin] = 0xfd;
+        copy[begin + 1] = 0xff;
     }
     if (!copy) return ta_push(state, repair ? ref : 1);
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {copy, (uint32_t)copy->length, 0}});
+    return ta_store_object(state, ta_flat_string(copy, (uint32_t)view.units.length));
 }
 
 typedef struct {
@@ -330,9 +347,8 @@ typedef struct {
 static bool ta_filled_string(ta_tinyscript_executor *state, ta_bytes fixed, ta_text_fill fill)
 {
     size_t length = fixed.length + fill.bytes;
-    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     uint8_t *output = ta_allocate(ta_heap_arena(state), length, 1);
-    if (!storage || !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_copy(output + (fill.before ? fill.bytes : 0), fixed.data, fixed.length);
     uint8_t *start = output + (fill.before ? 0 : fixed.length);
     size_t copied = fill.pattern.length < fill.bytes ? fill.pattern.length : fill.bytes;
@@ -343,8 +359,7 @@ static bool ta_filled_string(ta_tinyscript_executor *state, ta_bytes fixed, ta_t
         ta_copy(start + copied, start, chunk);
         copied += chunk;
     }
-    *storage = (ta_buffer){output, length, length};
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}});
+    return ta_store_object(state, ta_flat_string(output, (uint32_t)length));
 }
 
 static bool ta_string_repeat(ta_tinyscript_executor *state)
@@ -516,8 +531,9 @@ int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         if (right.units.length == 0) { op->result = op->left; return 1; }
         if (left.units.length == 0) { op->result = op->right; return 1; }
         if (left.units.length + right.units.length + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
-        if (!ta_string_concat(state, left, right.units)) return -1;
-        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        double ref;
+        if (!ta_string_concat_ref(state, (ta_string_pair){left, right.units}, &ref)) return -1;
+        op->result = ta_pack_value(TA_STRING, ref);
         return 1;
     }
     if (left_kind == TA_STRING && right_kind == TA_NUMBER) {
@@ -530,8 +546,9 @@ int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         uint8_t units[24];
         size_t bytes = ta_int32_utf16(iv, units);
         if (left.units.length + bytes + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
-        if (!ta_string_concat(state, left, (ta_bytes){units, bytes})) return -1;
-        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        double ref;
+        if (!ta_string_concat_ref(state, (ta_string_pair){left, {units, bytes}}, &ref)) return -1;
+        op->result = ta_pack_value(TA_STRING, ref);
         return 1;
     }
     if (left_kind == TA_NUMBER && right_kind == TA_STRING) {
@@ -545,8 +562,9 @@ int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         size_t bytes = ta_int32_utf16(iv, units);
         if (bytes + right.units.length + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
         ta_string_view left = {.units = {units, bytes}, .storage = NULL};
-        if (!ta_string_concat(state, left, right.units)) return -1;
-        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        double ref;
+        if (!ta_string_concat_ref(state, (ta_string_pair){left, right.units}, &ref)) return -1;
+        op->result = ta_pack_value(TA_STRING, ref);
         return 1;
     }
     return 0;

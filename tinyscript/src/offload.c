@@ -506,7 +506,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
     const ta_object *object = ta_handle_slot(offload->state, id);
     bool compact = false;
     if (object->kind == TA_OBJECT_STRING)
-        compact = ta_string_is_latin1((ta_bytes){object->value.string.storage->data, object->value.string.length});
+        compact = ta_string_is_latin1((ta_bytes){ta_string_bytes(object), object->value.string.length});
     else if (object->kind == TA_OBJECT_RECORD)
         compact = ta_record_is_compact(offload, object, id);
     uint8_t header = (uint8_t)(object->kind |
@@ -527,7 +527,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
         case TA_OBJECT_STRING:
             if (compact) {
                 uint32_t chars = object->value.string.length / 2u;
-                const uint8_t *units = object->value.string.storage->data;
+                const uint8_t *units = ta_string_bytes(object);
                 ta_put_vu32(offload, chars);
                 uint8_t chunk[64];
                 for (uint32_t at = 0; at < chars; at += (uint32_t)sizeof chunk) {
@@ -537,7 +537,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
                 }
             } else {
                 ta_put_vu32(offload, object->value.string.length);
-                ta_put(offload, (ta_bytes){object->value.string.storage->data, object->value.string.length});
+                ta_put(offload, (ta_bytes){ta_string_bytes(object), object->value.string.length});
             }
             break;
         case TA_OBJECT_SYMBOL:
@@ -1507,24 +1507,22 @@ static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
                 }
                 ta_bytes latin1 = ta_get(reload, chars);
                 uint32_t length = chars * 2u;
-                ta_buffer *storage = ta_get_room(reload, (ta_room_span){sizeof *storage, _Alignof(ta_buffer)});
                 uint8_t *data = ta_get_room(reload, (ta_room_span){length, 1});
-                if (!storage || (length && !data)) break;
+                if (!data) break;
                 for (uint32_t i = 0; i < chars; ++i) {
                     data[2u * i] = latin1.data[i];
                     data[2u * i + 1u] = 0;
                 }
-                *storage = (ta_buffer){data, length, length};
-                object.value.string = (ta_string_prefix){storage, length, 0};
+                object.flags = TA_OBJECT_FLAT;
+                object.value.string = (ta_string_prefix){.data = data, .length = length, .hash = 0};
             } else {
                 uint32_t length = ta_get_vu32(reload);
                 ta_bytes units = ta_get(reload, length);
-                ta_buffer *storage = ta_get_room(reload, (ta_room_span){sizeof *storage, _Alignof(ta_buffer)});
                 uint8_t *data = ta_get_room(reload, (ta_room_span){length, 1});
-                if (!storage || (length && !data)) break;
+                if (!data) break;
                 if (length) ta_copy(data, units.data, length);
-                *storage = (ta_buffer){data, length, length};
-                object.value.string = (ta_string_prefix){storage, length, 0};
+                object.flags = TA_OBJECT_FLAT;
+                object.value.string = (ta_string_prefix){.data = data, .length = length, .hash = 0};
             }
             break;
         }

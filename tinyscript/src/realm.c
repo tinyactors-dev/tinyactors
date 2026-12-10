@@ -1336,13 +1336,10 @@ ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uin
                 if (bytes.length == 2) scalar += 1u + bytes.data[0] + ((uint32_t)bytes.data[1] << 8);
                 break;
             }
-            ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
             uint8_t *copy = ta_allocate(&state->hot.managed, bytes.length, 1);
-            if (storage == NULL || copy == NULL) return TA_TINYSCRIPT_LIMIT;
+            if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
             ta_copy(copy, bytes.data, bytes.length);
-            *storage = (ta_buffer){copy, bytes.length, bytes.length};
-            ta_object obj = {.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)bytes.length, 0}};
-            return ta_store_object(state, obj) ? TA_TINYSCRIPT_OK : (ta_tinyscript_status)state->hot.status;
+            return ta_store_object(state, ta_flat_string(copy, (uint32_t)bytes.length)) ? TA_TINYSCRIPT_OK : (ta_tinyscript_status)state->hot.status;
         }
         default: return TA_TINYSCRIPT_INVALID;
     }
@@ -1720,11 +1717,7 @@ static ta_tinyscript_status ta_utf8_string_value(ta_tinyscript_executor *state, 
         return TA_TINYSCRIPT_OK;
     }
     ta_arena_trim(&state->hot.managed, units.data + units.capacity, units.capacity - units.length);
-    units.capacity = units.length;
-    ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return TA_TINYSCRIPT_LIMIT;
-    *storage = units;
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)units.length, 0}}))
+    if (!ta_store_object(state, ta_flat_string(units.data, (uint32_t)units.length)))
         return state->hot.status;
     *value = ta_pack_value(TA_STRING, ta_pop(state));
     return TA_TINYSCRIPT_OK;

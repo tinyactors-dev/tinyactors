@@ -303,11 +303,12 @@ static bool ta_regexp_escaped(ta_tinyscript_executor *state, double pattern)
 static bool ta_regexp_build(ta_tinyscript_executor *state, const ta_regexp_source *source)
 {
     ta_text_builder builder;
-    if (!ta_begin_text(state, &builder)) return false;
+    /* Align the opening room to 8 bytes so program and scratch buffers hold aligned compiler records. */
+    if (!ta_allocate(ta_heap_arena(state), 0, 8) || !ta_begin_text(state, &builder)) return false;
     for (;;) {
         size_t half = builder.room / 2 & ~(size_t)7;
-        ta_buffer program = {builder.storage->data, half, 0};
-        ta_buffer scratch = {builder.storage->data + half, builder.room - half, 0};
+        ta_buffer program = {builder.storage.data, half, 0};
+        ta_buffer scratch = {builder.storage.data + half, builder.room - half, 0};
         ta_regexp_output output = {&program, &scratch, NULL};
         ta_regexp_status status = ta_regexp_compile(source, &output);
         if (status == TA_REGEXP_OK && program.length % 2) { /* A string holds whole units. */
@@ -315,7 +316,7 @@ static bool ta_regexp_build(ta_tinyscript_executor *state, const ta_regexp_sourc
             else status = TA_REGEXP_SHORT;
         }
         if (status == TA_REGEXP_OK) {
-            builder.storage->length = program.length;
+            builder.storage.length = program.length;
             return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
         }
         if (status != TA_REGEXP_SHORT) {
@@ -1104,12 +1105,10 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_re
             array->elements.values[group] = op->right.bits;
         } else {
             size_t bytes = 2u * (size_t)(to - from);
-            ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
             uint8_t *data = ta_allocate(arena, bytes, 1);
-            if (!storage || !data) return false;
+            if (!data) return false;
             ta_copy(data, view.units.data + 2u * (size_t)from, bytes);
-            *storage = (ta_buffer){data, bytes, bytes};
-            if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)bytes, 0}}))
+            if (!ta_store_object(state, ta_flat_string(data, (uint32_t)bytes)))
                 return false;
             array->elements.values[group] = ta_pack_value(TA_STRING, ta_pop(state)).bits;
         }
@@ -2167,10 +2166,7 @@ static bool ta_regexp_compose(ta_tinyscript_executor *state, ta_binary64 text, t
         if (out.text.length) ta_copy(units, out.text.data, out.text.length);
         return ta_push_slot(state, ta_pack_value(TA_STRING, out.text.length ? (double)INT32_MIN + 1 + units[0] + ((uint32_t)units[1] << 8) : INT32_MIN));
     }
-    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = out.text;
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
+    if (!ta_store_object(state, ta_flat_string(out.text.data, (uint32_t)out.text.length))) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 

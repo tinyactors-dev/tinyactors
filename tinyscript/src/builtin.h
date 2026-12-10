@@ -64,8 +64,14 @@ enum { TA_VALUE_DEPTH = 4096 };
 
 enum { TA_OBJECT_TAG_TEXT = 13, TA_ERROR_TEXT = 18, TA_BOXED_PRIMITIVE_TEXT = 19 };
 
+/* Per-handle flags held in ta_object's padding bytes (keeps sizeof(ta_object) == 24). */
+enum { TA_OBJECT_FLAT = 1u };
+
 typedef struct {
-    ta_buffer *storage;
+    union {
+        ta_buffer *storage;
+        uint8_t *data;
+    };
     uint32_t length;
     uint32_t hash; /* Lazy nonzero key hash (0 when uncomputed). */
 } ta_string_prefix;
@@ -511,6 +517,7 @@ typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_AR
 typedef struct {
     uint8_t kind;
     bool nonextensible;
+    uint8_t flags; /* TA_OBJECT_FLAT for strings that point straight at their bytes without ta_buffer. */
     uint32_t kept_next; /* Zero when absent from the job keep-alive list, UINT32_MAX at its tail. */
     union {
         const ta_bigint *bigint;
@@ -542,6 +549,23 @@ typedef struct {
 
 /* The arguments mark fits the ordinary struct's padding: no object grows for it. */
 _Static_assert(sizeof ((ta_object *)0)->value.ordinary <= sizeof(ta_accessor_descriptor), "ordinary objects outgrow the union");
+_Static_assert(sizeof(ta_object) == 24, "ta_object stays 24 bytes");
+
+static inline uint8_t *ta_string_bytes(const ta_object *object)
+{
+    return (object->flags & TA_OBJECT_FLAT) ? object->value.string.data : object->value.string.storage->data;
+}
+
+static inline ta_buffer *ta_string_storage(const ta_object *object)
+{
+    return (object->flags & TA_OBJECT_FLAT) ? NULL : object->value.string.storage;
+}
+
+static inline ta_object ta_flat_string(uint8_t *data, uint32_t length)
+{
+    return (ta_object){.kind = TA_OBJECT_STRING, .flags = TA_OBJECT_FLAT,
+        .value.string = {.data = data, .length = length, .hash = 0}};
+}
 /* A private name's kind and brand fill a symbol's padding: no object grows for them. */
 _Static_assert(sizeof(ta_symbol) <= sizeof(ta_accessor_descriptor), "symbols outgrow the union");
 
@@ -1251,7 +1275,7 @@ bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp
 /* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
  * a larger block from the overflow path, where the text is written again. Write a pass after
  * ta_begin_text while ta_text_again asks for another; ta_end_text pushes the string's reference. */
-typedef struct { ta_buffer *storage; size_t before, room; ta_writer writer; } ta_text_builder;
+typedef struct { ta_buffer storage; size_t before, room; ta_writer writer; } ta_text_builder;
 bool ta_begin_text(ta_tinyscript_executor *state, ta_text_builder *builder);
 bool ta_text_again(ta_tinyscript_executor *state, ta_text_builder *builder);
 bool ta_end_text(ta_tinyscript_executor *state, ta_text_builder *builder);
@@ -2404,8 +2428,14 @@ static inline bool ta_string_view_at(const ta_tinyscript_executor *invocation, d
     if (__builtin_expect(reference < 0 && reference > -(double)(UINT32_C(1) << 30), 1)) {
         const ta_object *object = ta_object_at(invocation, -reference, TA_OBJECT_STRING);
         if (!object) return false;
-        ta_string_prefix prefix = object->value.string;
-        *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
+        if (object->flags & TA_OBJECT_FLAT) {
+            view->units = (ta_bytes){object->value.string.data, object->value.string.length};
+            view->storage = NULL;
+        } else {
+            ta_buffer *storage = object->value.string.storage;
+            view->units = (ta_bytes){storage->data, object->value.string.length};
+            view->storage = storage;
+        }
         return true;
     }
     return ta_string_view_beyond(invocation, reference, view);

@@ -643,8 +643,7 @@ bool ta_finish_string(ta_tinyscript_executor *state, ta_buffer *storage, size_t 
     }
     if (storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_heap_room_keep(&state->hot.managed, storage);
-    storage->capacity = storage->length;
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}});
+    return ta_store_object(state, ta_flat_string(storage->data, (uint32_t)storage->length));
 }
 
 /* A Number's text, at most 25 units, made at its size: written into the free arena's room for an
@@ -654,16 +653,13 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
     uint8_t digits[32];
     size_t length = ta_number_ascii(number, digits);
     if (length == 1) return ta_push(state, (double)INT32_MIN + 1 + digits[0]);
-    ta_arena *arena = &state->hot.managed;
-    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *units = storage ? ta_allocate(arena, 2 * length, 1) : NULL;
+    uint8_t *units = ta_allocate(&state->hot.managed, 2 * length, 1);
     if (!units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (size_t i = 0; i < length; ++i) {
         units[2 * i] = digits[i];
         units[2 * i + 1] = 0;
     }
-    *storage = (ta_buffer){units, 2 * length, 2 * length};
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)(2 * length), 0}});
+    return ta_store_object(state, ta_flat_string(units, (uint32_t)(2 * length)));
 }
 
 /* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as
@@ -688,10 +684,9 @@ static __attribute__((noinline)) bool ta_value_text(ta_tinyscript_executor *stat
     if (ta_tag_kind(value.bits) == TA_NUMBER) return ta_number_string(state, ta_unpack_scalar(value));
     ta_arena *arena = &state->hot.managed;
     size_t before = arena->used;
-    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     size_t room = arena->capacity - arena->used;
-    *storage = (ta_buffer){arena->data + arena->used, room, 0};
+    ta_buffer storage_value = {arena->data + arena->used, room, 0};
+    ta_buffer *storage = &storage_value;
     ta_binary64 original = value;
     /* A restartable native's journal position: writing again converts the same objects again, so it
      * reads the primitives the first writing logged rather than ask for each a second time. */

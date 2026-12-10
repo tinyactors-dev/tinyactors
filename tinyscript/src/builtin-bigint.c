@@ -84,12 +84,10 @@ bool ta_bigint_method(ta_tinyscript_executor *state, const ta_method_call *call)
     unsigned radix;
     if (!ta_radix_argument(state, arg, &radix)) return false;
     size_t before = ta_heap_arena(state)->used;
-    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
-    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = (ta_buffer){ta_heap_arena(state)->data + ta_heap_arena(state)->used, ta_heap_arena(state)->capacity - ta_heap_arena(state)->used, 0};
-    while (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), (ta_bigint_notation){.radix = radix, .utf16 = true}, storage))
-        if (!ta_heap_room_grow(ta_heap_arena(state), storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return ta_finish_string(state, storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+    ta_buffer storage = {ta_heap_arena(state)->data + ta_heap_arena(state)->used, ta_heap_arena(state)->capacity - ta_heap_arena(state)->used, 0};
+    while (!ta_bigint_format(ta_bigint_at(state, ta_unpack_scalar(receiver)), (ta_bigint_notation){.radix = radix, .utf16 = true}, &storage))
+        if (!ta_heap_room_grow(ta_heap_arena(state), &storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_finish_string(state, &storage, before) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 
 bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result)

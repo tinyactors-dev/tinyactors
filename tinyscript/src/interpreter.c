@@ -3354,7 +3354,7 @@ static inline __attribute__((always_inline)) bool ta_bc_string_units(const ta_ti
     if (ref < 0 && ref > (double)TA_PROTO_NAME_REFERENCE + 4096.0) {
         const ta_object *object = ta_object_at(invocation, -ref, TA_OBJECT_STRING);
         if (!object) return false;
-        view->units = (ta_bytes){object->value.string.storage->data, object->value.string.length};
+        view->units = (ta_bytes){ta_string_bytes(object), object->value.string.length};
         return true;
     }
     if (ref >= 0 && ref < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->program->data, (uint32_t)ref, &view->units);

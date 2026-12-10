@@ -213,12 +213,10 @@ static bool ta_relative_argument(ta_tinyscript_executor *state, ta_binary64 valu
 static bool ta_new_store(ta_tinyscript_executor *state, size_t length, uint32_t *store)
 {
     ta_arena *arena = ta_heap_arena(state);
-    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
-    uint8_t *data = storage ? ta_allocate(arena, length, 1) : NULL;
+    uint8_t *data = ta_allocate(arena, length, 1);
     if (!data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_zero(data, length);
-    *storage = (ta_buffer){data, length, length};
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}})) return false;
+    if (!ta_store_object(state, ta_flat_string(data, (uint32_t)length))) return false;
     *store = (uint32_t)-ta_pop(state); /* A store is a string object: its handle is pushed negated. */
     return true;
 }
@@ -227,7 +225,7 @@ uint8_t *ta_store_data(const ta_tinyscript_executor *state, uint32_t store)
 {
     if (!store) return NULL;
     const ta_object *object = ta_handle_slot(state, store);
-    return object->kind == TA_OBJECT_SHARED ? object->value.shared->data : object->value.string.storage->data;
+    return object->kind == TA_OBJECT_SHARED ? object->value.shared->data : ta_string_bytes(object);
 }
 
 ta_tinyscript_shared_block *ta_shared_store(const ta_tinyscript_executor *state, uint32_t store)
@@ -314,7 +312,7 @@ bool ta_view_buffer(ta_tinyscript_executor *state, ta_binary64 view)
     ta_byte_box *box = ta_byte_array_at(state, view);
     if (box->buffer) return true;
     uint32_t length = 0;
-    if (box->store) length = (uint32_t)((const ta_object *)ta_handle_slot(state, box->store))->value.string.storage->length;
+    if (box->store) length = ((const ta_object *)ta_handle_slot(state, box->store))->value.string.length;
     uint32_t buffer = ta_new_buffer(state, (ta_buffer_shape){box->store, length, ta_pack_value(TA_VOID, 0)});
     if (!buffer) return false;
     (void)ta_pop_slot(state);

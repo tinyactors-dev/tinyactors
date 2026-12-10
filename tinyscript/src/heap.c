@@ -312,6 +312,8 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
             return ta_span(p, (ta_heap_span){.data = b, .bytes = sizeof *b + b->count * sizeof *b->limbs, .align = _Alignof(ta_bigint)});
         }
         case TA_OBJECT_STRING: {
+            if (obj->flags & TA_OBJECT_FLAT)
+                return ta_span(p, (ta_heap_span){.data = obj->value.string.data, .bytes = obj->value.string.length, .align = 1});
             /* Only the bytes written move: the room past them was for appending, and the collection
              * gives it back (ta_heap_apply leaves the buffer's capacity at its length). */
             const ta_buffer *b = obj->value.string.storage;
@@ -423,7 +425,10 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
 {
     switch (o->kind) {
         case TA_OBJECT_BIGINT: o->value.bigint = ta_moved(p, o->value.bigint); break;
-        case TA_OBJECT_STRING: o->value.string.storage = ta_moved(p, o->value.string.storage); break;
+        case TA_OBJECT_STRING:
+            if (o->flags & TA_OBJECT_FLAT) o->value.string.data = ta_moved(p, o->value.string.data);
+            else o->value.string.storage = ta_moved(p, o->value.string.storage);
+            break;
         case TA_OBJECT_BOUND_FUNCTION: o->value.bound = ta_moved(p, o->value.bound); break;
         case TA_OBJECT_CLOSURE: o->value.closure = ta_moved(p, o->value.closure); break;
         case TA_OBJECT_ITERATOR: o->value.iterator = ta_moved(p, o->value.iterator); break;
@@ -597,11 +602,9 @@ static size_t ta_object_bound(size_t used, const ta_object *obj)
             const ta_bigint *b = obj->value.bigint;
             return ta_align_size(used, (ta_copy_span){sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint)});
         }
-        case TA_OBJECT_STRING: {
-            const ta_buffer *b = obj->value.string.storage;
-            used = ta_align_size(used, (ta_copy_span){sizeof *b, _Alignof(ta_buffer)});
-            return ta_align_size(used, (ta_copy_span){b->length, 1});
-        }
+        case TA_OBJECT_STRING:
+            /* Linear GC flattens every string into unshared bytes without a ta_buffer wrapper. */
+            return ta_align_size(used, (ta_copy_span){obj->value.string.length, 1});
         case TA_OBJECT_LAYOUT: {
             const ta_record_shape *shape = obj->value.shape;
             return ta_align_size(used, (ta_copy_span){sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape)});
@@ -652,7 +655,7 @@ static const void *ta_object_payload(const ta_object *obj)
 {
     switch (obj->kind) {
         case TA_OBJECT_BIGINT: return obj->value.bigint;
-        case TA_OBJECT_STRING: return obj->value.string.storage;
+        case TA_OBJECT_STRING: return (obj->flags & TA_OBJECT_FLAT) ? (const void *)obj->value.string.data : (const void *)obj->value.string.storage;
         case TA_OBJECT_LAYOUT: return obj->value.shape;
         case TA_OBJECT_RECORD: return obj->value.ordinary.record;
         case TA_OBJECT_ARRAY: return obj->value.array;
@@ -734,18 +737,14 @@ static void ta_copy_live_object(ta_copy_cursor *cursor, ta_object *o)
             break;
         }
         case TA_OBJECT_STRING: {
-            ta_buffer *old_buffer = o->value.string.storage;
-            if (old_buffer->capacity == SIZE_MAX) {
-                o->value.string.storage = (ta_buffer *)(void *)old_buffer->data;
-            } else {
-                ta_copy_slot buf_slot = ta_copy_bump(cursor, old_buffer, (ta_copy_span){sizeof *old_buffer, _Alignof(ta_buffer)});
-                uint8_t *next_data = old_buffer->length
-                    ? ta_copy_bump(cursor, old_buffer->data, (ta_copy_span){old_buffer->length, 1}).target : NULL;
-                *(ta_buffer *)buf_slot.write = (ta_buffer){next_data, old_buffer->length, old_buffer->length};
-                old_buffer->capacity = SIZE_MAX;
-                old_buffer->data = (uint8_t *)buf_slot.target;
-                o->value.string.storage = buf_slot.target;
-            }
+            /* Flatten to unshared bytes (never sharing flat data pointers across handles, so any
+             * later range-planned collection never sees overlapping spans). */
+            uint32_t length = o->value.string.length;
+            const uint8_t *old_data = ta_string_bytes(o);
+            o->value.string.data = length
+                ? ta_copy_bump(cursor, old_data, (ta_copy_span){length, 1}).target
+                : cursor->target + cursor->used;
+            o->flags |= TA_OBJECT_FLAT;
             break;
         }
         case TA_OBJECT_LAYOUT: {
@@ -828,6 +827,7 @@ static inline const uint8_t *ta_relocated_string_data(const ta_relocate_state *s
 {
     const ta_object *entry = state->heap->end - id;
     if (entry->kind != TA_OBJECT_STRING) return NULL;
+    if (entry->flags & TA_OBJECT_FLAT) return entry->value.string.data;
     return ((const ta_buffer *)ta_staged_ptr(state, entry->value.string.storage))->data;
 }
 
@@ -964,8 +964,11 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
 {
     if (trace->linear) {
         if (destination) return ta_heap_copy_out(trace, destination, destination);
+        size_t in_place_room = (size_t)((uint8_t *)(trace->heap.end - trace->live_high) - trace->heap.payload.data);
         uint8_t *staging = trace->staging ? trace->staging
-            : trace->live_bytes ? ta_allocate(&trace->scratch, trace->live_bytes, 8) : trace->heap.payload.data;
+            : trace->live_bytes <= in_place_room
+                ? (trace->live_bytes ? ta_allocate(&trace->scratch, trace->live_bytes, 8) : trace->heap.payload.data)
+                : NULL;
         if (staging) {
             if (!ta_heap_copy_out(trace, staging, trace->heap.payload.data)) return false;
             trace->heap.payload.capacity = (size_t)((uint8_t *)(trace->heap.end - trace->heap.count) - trace->heap.payload.data);

@@ -18,13 +18,12 @@ bool ta_number_predicate(ta_binary64 value, uint32_t predicate)
 
 bool ta_ascii_value(ta_tinyscript_executor *state, ta_bytes ascii)
 {
-    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     uint8_t *units = ta_allocate(ta_heap_arena(state), ascii.length * 2, 1);
-    if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *storage = (ta_buffer){units, ascii.length * 2, 0};
-    ta_writer writer = {storage, false};
+    if (!units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_buffer storage = {units, ascii.length * 2, 0};
+    ta_writer writer = {&storage, false};
     ta_write_ascii_units(&writer, ascii);
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
+    if (!ta_store_object(state, ta_flat_string(units, (uint32_t)storage.length))) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 

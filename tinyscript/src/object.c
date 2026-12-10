@@ -74,8 +74,14 @@ bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double refe
     if (reference < 0) {
         const ta_object *object = ta_object_at(invocation, -reference, TA_OBJECT_STRING);
         if (!object) return false;
-        ta_string_prefix prefix = object->value.string;
-        *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
+        if (object->flags & TA_OBJECT_FLAT) {
+            view->units = (ta_bytes){object->value.string.data, object->value.string.length};
+            view->storage = NULL;
+        } else {
+            ta_buffer *storage = object->value.string.storage;
+            view->units = (ta_bytes){storage->data, object->value.string.length};
+            view->storage = storage;
+        }
         return true;
     }
     *view = (ta_string_view){0};
@@ -616,7 +622,7 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
                 ta_object *object = state->hot.objects - id;
                 if (object->kind != TA_OBJECT_STRING) return false;
                 ta_string_prefix *prefix = &object->value.string;
-                ta_string_key_units(key, (ta_bytes){prefix->storage->data, prefix->length});
+                ta_string_key_units(key, (ta_bytes){ta_string_bytes(object), prefix->length});
                 if (!prefix->hash) prefix->hash = ta_key_hash_compute(key);
                 key->hash = prefix->hash;
                 return true;
