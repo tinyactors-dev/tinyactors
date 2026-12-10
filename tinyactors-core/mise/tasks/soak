@@ -5,6 +5,7 @@
 #USAGE flag "--churn-rate <n>" help="Target order lifecycle steps per second"
 #USAGE flag "--interval <ms>" help="JSONL sample interval in ms (default 1000)"
 #USAGE flag "--out <file>" help="Write 1s JSONL sample stream to FILE for charting"
+#USAGE flag "--otlp-dir <dir>" help="Write OTLP protobuf metrics (and traces/logs when tracing=otlp) to DIR"
 #USAGE flag "--tracing <mode>" help="Tracing mode: disabled, records, or otlp (default disabled)"
 #USAGE flag "--dashboard" help="Open the live torture dashboard instead of running headless"
 # vim:ft=ruby
@@ -24,12 +25,14 @@ churn_rate = ENV['usage_churn_rate'].to_s
 interval = ENV['usage_interval'].to_s
 interval = '1000' if interval.empty?
 out = ENV['usage_out'].to_s
+otlp_dir = ENV['usage_otlp_dir'].to_s
 tracing = ENV['usage_tracing'].to_s
 dashboard = ENV['usage_dashboard'] == 'true'
 
 arguments = [scenario, '--duration', duration, '--interval', interval]
 arguments << '--headless' unless dashboard
 arguments.push('--out', out) unless out.empty?
+arguments.push('--otlp-dir', otlp_dir) unless otlp_dir.empty?
 arguments.push('--param', "population=#{population}") unless population.empty?
 arguments.push('--param', "churnRate=#{churn_rate}") unless churn_rate.empty?
 arguments.push('--param', "tracing=#{tracing}") unless tracing.empty?

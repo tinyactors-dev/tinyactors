@@ -28,7 +28,7 @@ bench.addSystem('orders', {
     maxEvents: Math.max(maxActors * 2, 4096),
     maxTimers: Math.max(maxActors * 2, 4096),
     quantum: 400,
-    tracing: 'disabled',
+    tracing: P.tracing ?? 'disabled',
   },
 });
 
@@ -279,8 +279,12 @@ bench.every(1000, () => {
   bench.metric('turnover.lifetimes', lifetimes);
   bench.metric('turnover.spawned', s.spawned);
   bench.metric('memory.regionMB', MB(s.regionBytes));
+  bench.metric('memory.hostMB', MB(s.hostAllocatedBytes));
   bench.metric('memory.jsHeapMB', MB(s.jsHeap));
+  bench.metric('memory.jsTablesMB', MB(s.jsTableBytes));
   bench.metric('memory.rssMB', MB(rss));
+  bench.metric('tables.jsInstances', s.jsInstances);
+  bench.metric('tables.jsPayloads', s.jsPayloads);
   bench.metric('latencyUs.spawn', spawnUs);
   bench.metric('latencyUs.missLookup', missUs);
   bench.metric('latencyMs.probe', probeMs);
@@ -292,13 +296,16 @@ bench.every(1000, () => {
     `${state.phase} · ${lifetimes.toFixed(1)}x pop (+${fmt(spawnRate)}/s) · ` +
     `live ${fmt(s.actors)}/${fmt(s.actorsCap)} (hib ${fmt(s.hibernated)}) · ` +
     `${fmt(deliveredRate)} ev/s · region ${MB(s.regionBytes).toFixed(1)} MB · ` +
-    `js ${MB(s.jsHeap).toFixed(1)} MB · rss ${MB(rss).toFixed(1)} MB · ` +
+    `host ${MB(s.hostAllocatedBytes).toFixed(1)} MB · ` +
+    `js ${MB(s.jsHeap).toFixed(1)} MB (pay ${fmt(s.jsPayloads)}) · ` +
+    `rss ${MB(rss).toFixed(1)} MB · ` +
     `spawn ${spawnUs.toFixed(1)}us · miss ${missUs.toFixed(1)}us${tracePart}`
   );
 });
 
 bench.describeMetric('turnover', { title: 'Turnover', unit: 'lifetimes and total spawned' });
-bench.describeMetric('memory', { title: 'Memory', unit: 'MB (region, QuickJS heap, RSS)' });
+bench.describeMetric('memory', { title: 'Memory', unit: 'MB (region, host, QuickJS heap/tables, RSS)' });
+bench.describeMetric('tables', { title: 'Datamodel tables', unit: 'live instances and payloads' });
 bench.describeMetric('latencyUs', { title: 'Spawn and miss lookup', unit: 'µs per call (median)' });
 bench.describeMetric('latencyMs', { title: 'Health probe latency', unit: 'ms (median)' });
 
@@ -314,20 +321,24 @@ bench.onFinish(() => {
     lifetimes: Math.round((s.spawned / cfg.population) * 10) / 10,
     liveActors: s.actors,
     regionMB: Math.round(MB(s.regionBytes) * 10) / 10,
+    hostAllocatedMB: Math.round(MB(s.hostAllocatedBytes) * 10) / 10,
     steadyJSHeapMB: Math.round(MB(state.steadyJSHeap) * 10) / 10,
     finalJSHeapMB: Math.round(MB(s.jsHeap) * 10) / 10,
     peakJSHeapMB: Math.round(MB(state.peakJSHeap) * 10) / 10,
+    jsPayloads: s.jsPayloads,
     earlySpawnUs: Math.round(earlySpawn * 10) / 10,
     lateSpawnUs: Math.round(lateSpawn * 10) / 10,
     earlyMissUs: Math.round(earlyMiss * 10) / 10,
     lateMissUs: Math.round(lateMiss * 10) / 10,
     hibernations: s.hibernations,
     wakes: s.wakes,
+    droppedErrors: s.droppedErrors,
     faults: s.faults,
   };
   bench.result(row);
   bench.log(
     `${fmt(s.spawned)} spawned (${row.lifetimes}x pop) · region ${row.regionMB} MB · ` +
+    `host ${row.hostAllocatedMB} MB · ` +
     `JS heap ${row.steadyJSHeapMB} -> ${row.finalJSHeapMB} MB (peak ${row.peakJSHeapMB} MB) · ` +
     `spawn ${row.earlySpawnUs} -> ${row.lateSpawnUs} us · miss ${row.earlyMissUs} -> ${row.lateMissUs} us`
   );
@@ -335,6 +346,7 @@ bench.onFinish(() => {
 
 bench.check('multiple lifetimes turned over', () => bench.stats('orders').spawned >= cfg.population * 2);
 bench.check('no faults', () => bench.stats('orders').faults === 0);
+bench.check('no dropped platform errors', () => bench.stats('orders').droppedErrors === 0);
 bench.check('region stayed fixed in steady state', () => (
   state.steadyRegionBytes === 0 || bench.stats('orders').regionBytes === state.steadyRegionBytes
 ));
@@ -343,6 +355,7 @@ bench.check('QuickJS heap stayed bounded in steady state', () => {
   const s = bench.stats('orders');
   return s.jsHeap <= Math.max(state.steadyJSHeap * 2.0, state.steadyJSHeap + 4 * 1024 * 1024);
 });
+bench.check('JS payloads stayed bounded', () => bench.stats('orders').jsPayloads <= cfg.population * 2);
 bench.check('spawn latency did not degrade', () => {
   if (state.earlySpawnUs.length < 2 || state.lateSpawnUs.length < 2) return true;
   return median(state.lateSpawnUs) <= Math.max(median(state.earlySpawnUs) * 4.0, 500);

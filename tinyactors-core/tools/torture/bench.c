@@ -189,8 +189,13 @@ typedef struct bench_system {
     /* tracing (docs/adr/0006 in the repository root): what the bench does with
      * the records after every slice */
     int trace_mode; /* TRACE_DISABLED, TRACE_RECORDS (read them), TRACE_OTLP (the host encodes them) */
+    int has_encoder;
     uint64_t trace_records, otlp_bytes, previous_trace_records, previous_otlp_bytes;
     double trace_ms, previous_trace_ms;
+    uint32_t otlp_trace_sequence, otlp_log_sequence, otlp_metric_sequence;
+    /* counted host allocator */
+    uint64_t host_allocated_bytes, host_allocated_peak;
+    ta_allocator host_allocator;
 } bench_system;
 
 enum { TRACE_DISABLED, TRACE_RECORDS, TRACE_OTLP };
@@ -233,7 +238,7 @@ typedef struct bench_state {
     double duration, interval, scale;
     uint64_t seed;
     int headless, loop, quiet, port;
-    char host[64], web[1024];
+    char host[64], web[1024], otlp_dir[1024];
     FILE *out;
     bench_net *net;
     bench_loop *event_loop;
@@ -383,6 +388,47 @@ static int system_add_version(bench_system *system, ta_source *source, uint32_t 
     return (int)segment;
 }
 
+typedef enum {
+    OTLP_FILE_TRACES = 0,
+    OTLP_FILE_LOGS = 1,
+    OTLP_FILE_METRICS = 2,
+} otlp_file_kind;
+
+static void *bench_host_alloc(void *context, size_t size, size_t align) {
+    bench_system *system = (bench_system *)context;
+    ta_allocator raw = ta_runtime_malloc();
+    void *pointer = raw.alloc(raw.context, size, align);
+    if (pointer) {
+        system->host_allocated_bytes += (uint64_t)size;
+        if (system->host_allocated_bytes > system->host_allocated_peak)
+            system->host_allocated_peak = system->host_allocated_bytes;
+    }
+    return pointer;
+}
+
+static void bench_host_free(void *context, void *pointer, size_t size) {
+    bench_system *system = (bench_system *)context;
+    ta_allocator raw = ta_runtime_malloc();
+    if (pointer && system->host_allocated_bytes >= (uint64_t)size)
+        system->host_allocated_bytes -= (uint64_t)size;
+    raw.free(raw.context, pointer, size);
+}
+
+static void otlp_write_file(bench_system *system, otlp_file_kind kind, ta_bytes bytes) {
+    static const char *const names[] = {"traces", "logs", "metrics"};
+    if (!B.otlp_dir[0] || !bytes.length) return;
+    uint32_t sequence = kind == OTLP_FILE_TRACES ? ++system->otlp_trace_sequence
+                        : kind == OTLP_FILE_LOGS ? ++system->otlp_log_sequence
+                                                 : ++system->otlp_metric_sequence;
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s-%s-%06u.pb", B.otlp_dir, system->name, names[kind],
+             sequence);
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    fwrite(bytes.pointer, 1, bytes.length, file);
+    fclose(file);
+}
+
 /* Start a system (a ta_host with its first version). Returns index or -1 (message set). */
 static int system_create(const char *name, ta_source *source, uint32_t n,
                          const ta_system_config *config_in, int trace_mode, size_t memory_limit,
@@ -450,9 +496,13 @@ static int system_create(const char *name, ta_source *source, uint32_t n,
     host_config.datamodel_count = 2;
     host_config.io_processors = system->io_processors;
     host_config.io_processor_count = system->io_processor_count;
-    host_config.allocator = ta_runtime_malloc();
-    if (trace_mode == TRACE_OTLP) /* the host's encoder, defaults; flushed after every slice */
+    system->host_allocator = (ta_allocator){system, bench_host_alloc, bench_host_free};
+    host_config.allocator = system->host_allocator;
+    if (trace_mode == TRACE_OTLP || B.otlp_dir[0]) {
         host_config.telemetry.otlp.size = sizeof host_config.telemetry.otlp;
+        if (trace_mode == TRACE_OTLP) host_config.telemetry.otlp.flags = TA_OTLP_SPAN_METRICS;
+        system->has_encoder = 1;
+    }
     if (bench_host_new(&host_config, &system->host) != TA_OK) {
         snprintf(message, capacity, "%s: cannot create the system", name);
         ta_datamodel_ecmascript_free(system->ecmascript);
@@ -1000,6 +1050,8 @@ static void system_stats(bench_system *system_state, ta_system_stats *sum) {
         sum->workspaces_capacity += stats.workspaces_capacity;
         sum->requests += stats.requests;
         sum->requests_capacity += stats.requests_capacity;
+        sum->outbox += stats.outbox;
+        sum->outbox_capacity += stats.outbox_capacity;
         sum->slab_pages += stats.slab_pages;
         sum->slab_pages_capacity += stats.slab_pages_capacity;
         sum->slab_page_bytes = stats.slab_page_bytes;
@@ -1008,9 +1060,14 @@ static void system_stats(bench_system *system_state, ta_system_stats *sum) {
         sum->fuel += stats.fuel;
         sum->turns += stats.turns;
         sum->timers_fired += stats.timers_fired;
+        sum->trace_bytes += stats.trace_bytes;
+        sum->trace_bytes_capacity += stats.trace_bytes_capacity;
+        sum->trace_contexts += stats.trace_contexts;
+        sum->trace_contexts_capacity += stats.trace_contexts_capacity;
         sum->trace_records += stats.trace_records;
         sum->trace_records_lost += stats.trace_records_lost;
         sum->trace_contexts_dropped += stats.trace_contexts_dropped;
+        sum->dropped_errors += stats.dropped_errors;
         sum->spawned += stats.spawned - ((uint64_t)segment << 32); /* sessions of this version */
         sum->hibernated += stats.hibernated;
         sum->wakes_pending += stats.wakes_pending;
@@ -1029,6 +1086,10 @@ static void system_stats(bench_system *system_state, ta_system_stats *sum) {
 static JSValue stats_object(JSContext *context, bench_system *system) {
     ta_system_stats stats;
     system_stats(system, &stats);
+    ta_datamodel_ecmascript_stats ecmascript_stats;
+    ecmascript_stats.size = sizeof ecmascript_stats;
+    ta_datamodel_ecmascript_stats_get(system->ecmascript, &ecmascript_stats);
+    system->js_heap = (size_t)ecmascript_stats.heap_bytes;
     if (stats.trace_records > system->trace_records)
         system->trace_records = stats.trace_records; /* records only: core counts them */
     JSValue o = JS_NewObject(context);
@@ -1040,12 +1101,19 @@ static JSValue stats_object(JSContext *context, bench_system *system) {
     F("eventsCap", stats.events_capacity);
     F("timers", stats.timers);
     F("timersCap", stats.timers_capacity);
+    F("requests", stats.requests);
+    F("requestsCap", stats.requests_capacity);
+    F("outbox", stats.outbox);
+    F("outboxCap", stats.outbox_capacity);
     F("delivered", stats.delivered);
     F("fuel", stats.fuel);
     F("turns", stats.turns);
     F("timersFired", stats.timers_fired);
     F("spawned", stats.spawned);
+    F("droppedErrors", stats.dropped_errors);
     F("regionBytes", stats.region_bytes);
+    F("hostAllocatedBytes", system->host_allocated_bytes);
+    F("hostAllocatedPeak", system->host_allocated_peak);
     F("remoteOut", system->remote_out);
     F("remoteIn", system->remote_in);
     F("remoteFailed", system->remote_fail);
@@ -1053,7 +1121,13 @@ static JSValue stats_object(JSContext *context, bench_system *system) {
     F("logs", system->logs);
     F("done", system->done);
     F("faults", system->faults);
-    F("jsHeap", system->js_heap);
+    F("jsHeap", ecmascript_stats.heap_bytes);
+    F("jsHeapBlocks", ecmascript_stats.heap_blocks);
+    F("jsTableBytes", ecmascript_stats.table_bytes);
+    F("jsInstances", ecmascript_stats.instances);
+    F("jsPayloads", ecmascript_stats.payloads);
+    F("jsIterations", ecmascript_stats.iterations);
+    F("jsCharts", ecmascript_stats.charts);
     F("systemSpawned", system->spawned); /* by the system I/O processor */
     F("systemSpawnDone", system->spawn_done);
     F("systemSpawnFailed", system->spawn_failed);
@@ -1072,6 +1146,10 @@ static JSValue stats_object(JSContext *context, bench_system *system) {
     F("migratePending", system->migrate_pending);
     F("migrateFailed", system->migrate_failed);
     F("versionsRetired", system->retired);
+    F("traceBytes", stats.trace_bytes);
+    F("traceBytesCap", stats.trace_bytes_capacity);
+    F("traceContexts", stats.trace_contexts);
+    F("traceContextsCap", stats.trace_contexts_capacity);
     F("traceRecordsTotal", system->trace_records);
     F("otlpBytesTotal", system->otlp_bytes);
     F("traceMs", system->trace_ms);
@@ -2122,14 +2200,17 @@ static void drain_effects(int si) {
     free(batch);
 }
 
-/* The host's OTLP requests, taken and let go (a binding would post them). */
+/* The host's OTLP requests, taken and optionally written to --otlp-dir. */
 static int trace_flush(bench_system *system) {
     for (int i = 0; i < 2; i++) {
         ta_bytes out = {NULL, 0}; /* the host's, until the ack */
         ta_status status =
             i ? ta_host_logs(system->host, &out) : ta_host_traces(system->host, &out);
         if (status == TA_ERROR_NO_MEMORY) return 0;
-        if (status == TA_OK) system->otlp_bytes += out.length;
+        if (status == TA_OK && out.length) {
+            system->otlp_bytes += out.length;
+            otlp_write_file(system, i ? OTLP_FILE_LOGS : OTLP_FILE_TRACES, out);
+        }
     }
     return 1;
 }
@@ -2209,7 +2290,17 @@ static void sample(void) {
     for (int i = 0; i < MAX_SYSTEMS; i++) {
         bench_system *system = &B.system[i];
         if (!system->live) continue;
-        system->js_heap = ta_datamodel_ecmascript_heap_bytes(system->ecmascript); /* O(1) */
+        ta_datamodel_ecmascript_stats ecmascript_stats;
+        ecmascript_stats.size = sizeof ecmascript_stats;
+        ta_datamodel_ecmascript_stats_get(system->ecmascript, &ecmascript_stats);
+        system->js_heap = (size_t)ecmascript_stats.heap_bytes;
+        if (B.otlp_dir[0] && system->has_encoder) {
+            ta_bytes metrics = {NULL, 0};
+            if (ta_host_metrics(system->host, &metrics) == TA_OK) {
+                otlp_write_file(system, OTLP_FILE_METRICS, metrics);
+                ta_host_effects_ack(system->host);
+            }
+        }
         ta_system_stats stats;
         system_stats(system, &stats);
         /* records only: written and acknowledged, not read; core counts them */
@@ -2242,24 +2333,40 @@ static void sample(void) {
         sb_printf(&b,
                   "%s{\"name\":\"%s\",\"actors\":%u,\"actorsCap\":%u,\"runnable\":%u,"
                   "\"events\":%u,\"eventsCap\":%u,\"timers\":%u,\"timersCap\":%u,"
-                  "\"workspaces\":%u,\"workspacesCap\":%u,\"slabBytes\":%llu,\"slabCap\":%llu,"
-                  "\"regionBytes\":%llu,\"delivered\":%.1f,\"fuel\":%.1f,\"turns\":%.1f,"
+                  "\"workspaces\":%u,\"workspacesCap\":%u,\"requests\":%u,\"requestsCap\":%u,"
+                  "\"outbox\":%u,\"outboxCap\":%u,\"hibernated\":%u,\"wakesPending\":%u,"
+                  "\"hibernations\":%llu,\"wakes\":%llu,\"droppedErrors\":%llu,"
+                  "\"slabBytes\":%llu,\"slabCap\":%llu,\"regionBytes\":%llu,"
+                  "\"hostAllocatedBytes\":%llu,\"hostAllocatedPeak\":%llu,"
+                  "\"delivered\":%.1f,\"fuel\":%.1f,\"turns\":%.1f,"
                   "\"timersFired\":%.1f,\"remoteOut\":%.1f,\"remoteIn\":%.1f,\"logs\":%.1f,"
                   "\"toBench\":%.1f,\"hostSent\":%.1f,\"busy\":%.4f,\"jsHeap\":%zu,"
+                  "\"jsHeapBlocks\":%llu,\"jsTableBytes\":%llu,\"jsInstances\":%u,"
+                  "\"jsPayloads\":%u,\"jsIterations\":%u,\"jsCharts\":%u,"
                   "\"deliveredTotal\":%llu,\"remoteFailed\":%llu,\"done\":%llu,\"faults\":%llu,"
-                  "\"traceRecords\":%.1f,\"otlpBytes\":%.1f,"
+                  "\"traceBytes\":%u,\"traceBytesCap\":%u,\"traceContexts\":%u,"
+                  "\"traceContextsCap\":%u,\"traceRecords\":%.1f,\"otlpBytes\":%.1f,"
                   "\"traceBusy\":%.4f,\"traceRecordsTotal\":%llu,\"traceDropped\":%llu}",
                   first ? "" : ",", system->name, stats.actors, stats.actors_capacity,
                   stats.runnable, stats.events, stats.events_capacity, stats.timers,
                   stats.timers_capacity, stats.workspaces, stats.workspaces_capacity,
+                  stats.requests, stats.requests_capacity, stats.outbox, stats.outbox_capacity,
+                  stats.hibernated, stats.wakes_pending, (unsigned long long)stats.hibernations,
+                  (unsigned long long)stats.wakes, (unsigned long long)stats.dropped_errors,
                   (unsigned long long)stats.slab_pages * stats.slab_page_bytes,
                   (unsigned long long)stats.slab_pages_capacity * stats.slab_page_bytes,
-                  (unsigned long long)stats.region_bytes, delivered, fuel, turns, tf, ro, ri, lg,
-                  to_bench_rate, hs, busy > 1 ? 1.0 : busy, system->js_heap,
+                  (unsigned long long)stats.region_bytes,
+                  (unsigned long long)system->host_allocated_bytes,
+                  (unsigned long long)system->host_allocated_peak, delivered, fuel, turns, tf, ro,
+                  ri, lg, to_bench_rate, hs, busy > 1 ? 1.0 : busy, system->js_heap,
+                  (unsigned long long)ecmascript_stats.heap_blocks,
+                  (unsigned long long)ecmascript_stats.table_bytes, ecmascript_stats.instances,
+                  ecmascript_stats.payloads, ecmascript_stats.iterations, ecmascript_stats.charts,
                   (unsigned long long)stats.delivered, (unsigned long long)system->remote_fail,
                   (unsigned long long)system->done, (unsigned long long)system->faults,
-                  trace_records, otlp_bytes, trace_busy > 1 ? 1.0 : trace_busy,
-                  (unsigned long long)system->trace_records,
+                  stats.trace_bytes, stats.trace_bytes_capacity, stats.trace_contexts,
+                  stats.trace_contexts_capacity, trace_records, otlp_bytes,
+                  trace_busy > 1 ? 1.0 : trace_busy, (unsigned long long)system->trace_records,
                   (unsigned long long)stats.trace_records_lost);
         first = 0;
         tot_rate += delivered;
@@ -2578,8 +2685,8 @@ static void on_signal(int sig) {
 static void usage(void) {
     fprintf(stderr,
             "usage: torture-bench [SCENARIO_DIR] [--scenarios DIR] [--duration S] [--interval MS]\n"
-            "         [--scale F] [--out FILE] [--port N] [--host ADDR] [--web DIR] [--headless]\n"
-            "         [--loop] [--seed N] [--quiet] [--param KEY=VALUE]...\n");
+            "         [--scale F] [--out FILE] [--otlp-dir DIR] [--port N] [--host ADDR]\n"
+            "         [--web DIR] [--headless] [--loop] [--seed N] [--quiet] [--param KEY=VALUE]...\n");
 }
 
 int main(int argc, char **argv) {
@@ -2603,6 +2710,8 @@ int main(int argc, char **argv) {
             B.scale = atof(argv[++i]);
         else if (!strcmp(a, "--out") && v)
             out = argv[++i];
+        else if (!strcmp(a, "--otlp-dir") && v)
+            snprintf(B.otlp_dir, sizeof B.otlp_dir, "%s", argv[++i]);
         else if (!strcmp(a, "--port") && v)
             B.port = atoi(argv[++i]);
         else if (!strcmp(a, "--host") && v)
@@ -2650,6 +2759,10 @@ int main(int argc, char **argv) {
     signal(SIGTERM, on_signal);
     if (out && !(B.out = fopen(out, "w"))) {
         fprintf(stderr, "torture-bench: cannot write %s: %s\n", out, strerror(errno));
+        return 2;
+    }
+    if (B.otlp_dir[0] && mkdir(B.otlp_dir, 0755) != 0 && errno != EEXIST) {
+        fprintf(stderr, "torture-bench: cannot create %s: %s\n", B.otlp_dir, strerror(errno));
         return 2;
     }
     if (B.out) setvbuf(B.out, NULL, _IOLBF, 0);
