@@ -45,7 +45,7 @@ they can:
   into a fixed array is for text whose bound the code proves (a
   number's digits), not for anything a user or a file system names.
 - **Clean under `-std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow
-  -Wpedantic`** (the Makefile's `WARN`), and under ASan and UBSan with
+  -Wpedantic`** (the build's `WARN`, `mise/lib/tinyscript/build.rb`), and under ASan and UBSan with
   no report: build the tool with land's sanitizer flags and run the
   cases with it (`mise run cases --build build/san`, with
   `ASAN_OPTIONS=detect_leaks=0`).
@@ -69,7 +69,7 @@ moves there a slice at a time.
 
 1. **Build.** `tools/compile-app.c`, linked with the library, compiles
    `apps/cli/cli.ts` to register bytecode and writes it as a static
-   const byte array, `build/cli-app.inc` (the Makefile's `cli-app.inc`
+   const byte array, `build/cli-app.inc` (the build's `cli_app`
    rule; the release ships it in `generated/` with `cli.ts` beside it).
    `cli.ts` imports nothing but `tinyscript:host`, so the compile reads
    no file but it.

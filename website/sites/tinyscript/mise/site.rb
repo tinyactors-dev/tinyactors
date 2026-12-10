@@ -53,7 +53,7 @@ module Tinyscript
     # The playground's workloads (examples/playground/workloads.json):
     # tinyscript's benchmark programs at the pinned commit, each with the
     # instructions bench/RESULTS.md counted for tinyscript and upstream
-    # QuickJS. The Makefile's BENCHMARKS lists the programs in the order
+    # QuickJS. bench/workloads.xml lists the programs in the order
     # of the results' rows. A generator (export function*) is left out:
     # its harness drives it from outside, which a page cannot repeat.
     def workloads_file = root.join('examples/playground/workloads.json')
@@ -69,8 +69,15 @@ module Tinyscript
       # the first table: its head, its rule, then its rows up to the first line that is not one
       table = results.lines.drop_while { |line| !line.start_with?('| ') }.take_while { |line| line.start_with?('|') }
       rows = table.drop(2).map { |line| line.split('|').map(&:strip).reject(&:empty?) }
-      files = show.call('Makefile')[/^BENCHMARKS := (.+)$/, 1].split
-      fail!("bench/RESULTS.md has #{rows.size} rows, the Makefile #{files.size} benchmarks") unless rows.size == files.size
+      listed = build.join('workloads.xml')
+      FileUtils.mkdir_p(build)
+      listed.write(show.call('bench/workloads.xml'))
+      text, ok = capture('sxml', 'xquery', '--method=text', "--context-item=#{listed}",
+                         '--expression=declare default element namespace "https://www.tinyactors.dev/ns/tinyscript/bench"; ' \
+                         'string-join(/workloads/workload/@file, " ")')
+      fail!("bench/workloads.xml:\n#{text}") unless ok
+      files = text.split
+      fail!("bench/RESULTS.md has #{rows.size} rows, bench/workloads.xml #{files.size} programs") unless rows.size == files.size
       measured = results[/^At commit `([0-9a-f]+)`/, 1] or fail!('bench/RESULTS.md names no commit')
       list = files.zip(rows).filter_map do |file, (name, tinyscript, quickjs, quickjs_ng)|
         source = show.call(file)
@@ -209,8 +216,8 @@ module Tinyscript
     def sections_schema = root.join('schema/sections.xsd')
 
     # tinyscript, tinyparse and the build's Ruby at the pinned commit, and
-    # the compiler built from them with clang (Tinyscript.make, the host
-    # target): build/pin/<commit>/, made once per commit.
+    # the compiler built from them with clang (the pinned commit's own build
+    # task, the host target): build/pin/<commit>/, made once per commit.
     def pin_dir = build.join('pin', spec['commit'])
     def playground_wasm_source = examples.join('playground/wasm.c')
     def playground_wasm_file = pin_dir.join('tinyscript.wasm')
@@ -237,8 +244,8 @@ module Tinyscript
         end
       end
       archive.delete
-      make = 'require "tinyscript"; Tinyscript.make("build/tinyscript", build: "build")'
-      run('ruby', '-I', pin_dir.join('tinyscript/mise/lib').to_s, '-I', pin_dir.join('mise/lib').to_s, '-e', make, chdir: Kit::REPO)
+      run('ruby', '-I', pin_dir.join('tinyscript/mise/lib').to_s, '-I', pin_dir.join('mise/lib').to_s,
+          pin_dir.join('tinyscript/mise/tasks/build').to_s, '--build', 'build', chdir: pin_dir.join('tinyscript'))
       compiler
     end
 

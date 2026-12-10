@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Writes build/cli.inc from spec/cli.xml: the tinyscript tool's option and command tables, the
-     struct its options are parsed into, and every help text, which tools/main.c includes. -->
+     struct its options are parsed into, and every help text, which apps/cli/main.c includes. -->
 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:cli="urn:tinyscript:cli" exclude-result-prefixes="#all" version="3.0">
   <xsl:output method="text"/>

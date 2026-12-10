@@ -50,7 +50,7 @@ output = root.join(options[:build], 'test262')
 checkout = workspace ? workspace.repository.join('tinyscript/build/test262') : root.join('build/test262')
 system({ 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/fetch.sh').to_s, checkout.to_s) || abort('t262: could not fetch test262')
 
-Tinyscript.make('all', build: options[:build])
+Tinyscript.run('all', build: options[:build])
 saved = list.binread
 arguments = ['--build', options[:build], '--jobs', options[:jobs].to_s]
 arguments << '--update' if options[:update]

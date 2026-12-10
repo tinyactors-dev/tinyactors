@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The benchmark's programs, in the order of the Makefile's BENCHMARKS
-     (bench/report.xsd; mise run bench:report checks the two agree). -->
+<!-- The benchmark's programs, in the order of Build::BENCHMARKS
+     (mise/lib/tinyscript/build.rb; bench/report.xsd; mise run bench:report checks the two agree). -->
 <workloads xmlns="https://www.tinyactors.dev/ns/tinyscript/bench">
   <workload id="scalar" file="bench/scalar.js">Numeric loop</workload>
   <workload id="checksum" file="bench/checksum.js">Rolling 32-bit checksum with Math.imul</workload>

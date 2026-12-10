@@ -1,5 +1,5 @@
-# ast-grep project of Tinyscript (invoke as `ast-grep`). `make lint`, part
-# of `make test`, runs the rules' tests, then scans the C with the rules
+# ast-grep project of Tinyscript (invoke as `ast-grep`). The build's lint
+# goal, part of `mise run test`, runs the rules' tests, then scans the C with the rules
 # and fails on any finding. tools/lint/utils holds what is the project's
 # own: the signatures a typedef fixes.
 #

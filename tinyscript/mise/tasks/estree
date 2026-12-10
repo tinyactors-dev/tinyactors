@@ -29,6 +29,6 @@ end.parse(ARGV)
 root = Tinyscript::ROOT
 checkout = workspace ? workspace.repository.join('tinyscript/build/test262') : root.join('build/test262')
 system({ 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/fetch.sh').to_s, checkout.to_s) || abort('estree: could not fetch test262')
-Tinyscript.make("#{options[:build]}/estree-test", build: options[:build])
+Tinyscript.run('estree-test', build: options[:build])
 exit(system('node', root.join('tools/estree-check.mjs').to_s, '--known', root.join('tests/estree-known.txt').to_s,
             root.join(options[:build], 'estree-test').to_s, checkout.to_s, *paths) ? 0 : 1)

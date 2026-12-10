@@ -1,10 +1,11 @@
-# Tinyscript's tasks are the file tasks in mise/tasks/ (Ruby). They run the
-# Makefile with the root toolchain's pinned clang and llvm-ar for this
-# machine (Toolchain::Target.host), never a compiler from PATH.
+# Tinyscript's tasks are the file tasks in mise/tasks/ (Ruby). They build
+# with mise/lib/tinyscript/build.rb, on the root toolchain's pinned clang
+# and llvm-ar for this machine (Toolchain::Target.host), never a compiler
+# from PATH, and zig for the WebAssembly runtimes.
 #
 #   mise run tools        sxml and tinyparse on PATH (build runs it first)
 #   mise run build        the library and the CLI
-#   mise run test         spec checks, CLI tests, the embedding test
+#   mise run test         the lint, spec and grammar checks, CLI cases, every test program
 #   mise run spec         the specification's checks and build/reference.md
 #   mise run scxml-test   the W3C SCXML suite through the SCXML adapter
 #   mise run bench        the workloads against QuickJS-ng

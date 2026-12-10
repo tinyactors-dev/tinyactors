@@ -98,7 +98,7 @@ Every realm speaks version 2. Frames start with their kind:
 - `protocol/generated.mjs` — the same tables for the harness, `cbor.mjs`'s
   `decodeV2Frame` and the host adapter.
 
-`make spec` fails when a checked-in one is stale. `spec/host-protocol-vectors.xq`
+`mise run spec` fails when a checked-in one is stale. `spec/host-protocol-vectors.xq`
 adds negative vectors mutated from each frame's example (wrong and unknown kinds,
 non-minimal heads, id 0, arity, indefinite lengths, trailing bytes, truncation).
 
@@ -114,5 +114,5 @@ id, result), `reply` (expect OK or a refusal), `start-jobs`, `collect`, `park`,
 or odd ids first).
 
 ```sh
-make protocol-test   # host and engine sides
+mise run protocol     # host and engine sides
 ```

@@ -3,11 +3,12 @@
 require 'fileutils'
 require 'open3'
 require 'pathname'
+require_relative 'build'
 require_relative 'workspace'
 
 module Tinyscript
   # Instructions per workload, counted by Callgrind on Tinyscript alone (the
-  # workloads of `make callgrind`, the Makefile's BENCHMARKS), for a
+  # workloads of `mise run callgrind`, Build::BENCHMARKS), for a
   # commit's clean export, cached by its hash, and for a workspace.
   class Callgrind
     # The threshold above which a change is recorded with its cause (d-executor-cost).
@@ -25,11 +26,8 @@ module Tinyscript
     # counts gives them nil, and they are not counted.
     attr_reader :skipped
 
-    # The Makefile's workloads: bench/<name>.js.
-    def workloads
-      text = @tree.join('tinyscript/Makefile').read
-      text[/^BENCHMARKS :=(.*)$/, 1].to_s.split.map { |path| File.basename(path, '.js') }
-    end
+    # The workloads, bench/<name>.js: a tree without one skips it (count).
+    def workloads = Build::BENCHMARKS.map { |path| File.basename(path, '.js') }
 
     # { workload => instructions, or nil for one skipped }, built and counted, or read from `cache` (a
     # TSV file, "-" and the reason for one skipped) when it holds them.
@@ -72,11 +70,12 @@ module Tinyscript
       directory = @tree.join('tinyscript')
       log = directory.join(@build, 'callgrind-build.log')
       FileUtils.mkdir_p(log.dirname)
-      command = ['make', '--no-print-directory', '-C', directory.to_s, "-j#{Tinyscript.jobs}",
-                 *Tinyscript.make_variables(build: @build, workspace: @workspace), "#{@build}/benchmark/engines"]
-      raise Workspace::Failed, "the build of #{directory} failed; see #{log}" unless system(*command, out: log.to_s, err: log.to_s)
-
+      File.open(log, 'w') do |file|
+        Tinyscript.build(root: directory, build: @build, workspace: @workspace, log: file).run('engines')
+      end
       directory.join(@build, 'benchmark/engines')
+    rescue Build::Failed
+      raise Workspace::Failed, "the build of #{directory} failed; see #{log}"
     end
 
     def count(engines, name)

@@ -130,14 +130,14 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
 
   | You changed                         | These projects' tests run                |
   |-------------------------------------|------------------------------------------|
-  | `tinyactors-core` (code, bindings, tests, tools) | core, napi, cpython (each binding builds core's amalgamation and lints with its rules) |
+  | `tinyactors-core` (code, bindings, tests, tools) | core, napi, cpython (each binding builds core's amalgamation and lints with its rules), tinyscript (core's headers and lint utilities) |
   | `tinyactors-test` (`lib`, `suites`, `mise`, `mise.toml`) | tinyactors-test, core, napi, cpython (each runs the suite against its implementation) |
   | `tinyactors-test/lint` (the adapters' lint) | tinyactors-test, napi, cpython       |
   | `tinyactors-test/test` (the runner's own tests) | tinyactors-test                  |
   | `tinyactors-napi`                   | napi                                     |
   | `tinyactors-cpython`                | cpython, napi (napi's remote-python example runs it) |
   | `tinyxml`                           | tinyxml, napi (the native datamodel compiles txml) |
-  | `tinyparse`                         | tinyparse                                |
+  | `tinyparse`                         | tinyparse, tinyscript (its library compiles tinyparse's engine) |
   | `tinyscript`                        | tinyscript (`mise run test`, and `scxml-test` for the adapter) |
   | `staticjs`                          | staticjs                                 |
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |

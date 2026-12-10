@@ -116,7 +116,7 @@ module Tinyscript
                else git.commit(reference)
                end
       directory = @repository.parent.join("cg-#{commit}")
-      unless directory.join('tinyscript/Makefile').file?
+      unless directory.join('tinyscript/spec/tinyscript.xml').file?
         FileUtils.mkdir_p(directory)
         Workspace.export(git, commit, directory, Checks::PROJECTS)
       end

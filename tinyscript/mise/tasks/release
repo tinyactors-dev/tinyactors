@@ -45,8 +45,8 @@
 require 'c_release'
 require 'fileutils'
 require 'release'
-require 'shellwords'
 require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/build'
 
 ROOT = Tinyscript::ROOT
 PREFIX = 'tinyscript/'
@@ -98,9 +98,8 @@ SOURCES_NO_WASM = lambda do |tree|
 end
 
 # libtinyscript-runtime.a, in each CLI tarball as lib/ and include/: the library's objects but the
-# compiler's and the parsers', with tools/wasm-runtime/no-compiler.c (the Makefile's RUNTIME_OBJ).
-COMPILE_NAMES = %w[binding code commonjs compiler discovery emit emit-bc estree hints imports ir ir-opt
-                   literal place protocol resolve shadow source].freeze
+# compiler's and the parsers', with tools/wasm-runtime/no-compiler.c (the build's runtime-library).
+COMPILE_NAMES = Tinyscript::Build::COMPILE_NAMES
 RUNTIME_LIBRARY = lambda do |tree|
   own = %w[include src generated tinyparse/include].map { |dir| "-I#{tree.join(dir)}" }
   freestanding = %w[-ffreestanding -fno-builtin]
@@ -195,9 +194,10 @@ SMOKE_NO_WASM = SMOKE.take_while { |arguments| !arguments.include?('wasm') }.fre
 RUNTIMES = %w[tinyscript-runtime.wasm tinyscript-runtime-core.wasm].freeze
 
 # The gates every landed commit passed (mise/lib/tinyscript/checks.rb):
-# the acronym rule over tinyscript/, make test-gates (the lint, the build,
-# the IR, regexp and operator tests, the SCXML and datamodel tests' build,
-# against core's release build) and spec.valid. The counted suites are a
+# the acronym rule over tinyscript/, the build's test-gates (the lint, the
+# build, the grammars' totality, the IR, regexp, ESTree and operator tests,
+# the SCXML and datamodel tests' build, against core's release build) and
+# spec.valid. The counted suites are a
 # ratchet land holds, not a gate: their counts (tests/counts.txt) go into
 # the output as they are.
 gates = lambda do
@@ -208,7 +208,7 @@ gates = lambda do
   findings = AcronymCase.check(paths, root: Release::REPO.to_s)
   fail!("the acronym rule:\n  #{findings.join("\n  ")}") unless findings.empty?
   Release.run('mise', 'run', 'build', '--release', chdir: Release::REPO.join('tinyactors-core'))
-  Tinyscript.make('test-gates', 'build/release-gates/spec.valid', build: 'build/release-gates')
+  Tinyscript.run('test-gates', 'spec.valid', build: 'build/release-gates')
   puts "release: gates passed; the counted suites stand at #{ROOT.join('tests/counts.txt').readlines.reject { |line| line.start_with?('#') }.map(&:split).map { |name, value| "#{name} #{value}" }.join(', ')}"
 end
 
@@ -228,11 +228,7 @@ end
 # 2. Generate: the build's generated files, with the pinned host toolchain, and the two runtimes
 # with the pinned zig cc for wasm32-freestanding (as mise run wasm-host:build). The CLI's tables
 # carry the version --version prints, so they are written again for this one.
-FileUtils.rm_f(ROOT.join(build, 'cli.inc'))
-wasm = Toolchain::Target.release('wasm32-freestanding')
-Tinyscript.make("WASM_CC=#{wasm.compile_command.shelljoin}",
-                "WASM_AS=#{Toolchain::Tool[:clang].command('-target', 'wasm32').shelljoin}",
-                'all', *RUNTIMES.map { |name| "#{build}/#{name}" }, "TINYSCRIPT_VERSION=#{version}", build: build)
+Tinyscript.run('all', 'runtimes', build: build, version: version)
 
 notes = out.join('notes.md')
 subject = "release(tinyscript): v#{version}"

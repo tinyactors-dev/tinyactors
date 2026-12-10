@@ -105,7 +105,7 @@ programs_only = !ARGV.delete('--programs').nil?
 build = Tinyscript.build_directory
 workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
 sxml = Tinyscript.sxml(workspace)
-Tinyscript.make("#{build}/tinyscript", "#{build}/replay", "#{build}/replay-quickjs", build: build)
+Tinyscript.run('tinyscript', 'replay', 'replay-quickjs', build: build)
 
 root = Tinyscript::ROOT
 cli = root.join(build, 'tinyscript').to_s

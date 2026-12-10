@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
-#MISE description="Validate spec/host-protocol.xml and run both engine-side and host-side conformance harnesses"
+#MISE description="Validate spec/host-protocol-v2.xml and run both engine-side and host-side conformance harnesses"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
 
-Tinyscript.make('protocol-test')
+Tinyscript.run('protocol-test')

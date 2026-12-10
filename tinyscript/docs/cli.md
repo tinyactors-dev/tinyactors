@@ -1,6 +1,6 @@
 # The tinyscript command line
 
-<!-- Generated from spec/cli.xml by spec/cli-docs.xsl: edit those, then run make cli-docs. -->
+<!-- Generated from spec/cli.xml by spec/cli-docs.xsl: edit those, then run mise run cli-docs. -->
 
 Run, build, check and inspect strict JavaScript and erasable TypeScript.
 

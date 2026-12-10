@@ -4,4 +4,4 @@
 
 require_relative '../lib/tinyscript'
 
-Tinyscript.make('api-generate')
+Tinyscript.run('api-generate')

@@ -63,8 +63,11 @@ these are the rules an agent follows (d-private-workspaces).
   it, against its base; refuses editor and merge leftovers and build
   outputs, and files outside `tinyscript/` that are not named; applies
   the workspace's specification updates to origin's specification and
-  regenerates the README's Plan table; runs `make test`, the transcripts,
-  `spec.valid` and the W3C suite on a clean export of the resulting tree,
+  regenerates the README's Plan table; runs the build's `test-gates` (the
+  lint, the specification, the grammars' totality, the test programs),
+  `spec.valid`, the counted suites (the CLI cases, the embedding tests, the
+  W3C suite, the transcripts, ...) and, with `--san`, the test programs and
+  every CLI case under ASan and UBSan on a clean export of the resulting tree,
   printing one line per check; commits it on top of origin with the
   session's attribution lines appended, and pushes. When origin has
   moved, it applies the change again with three-way merges and checks
@@ -86,13 +89,12 @@ these are the rules an agent follows (d-private-workspaces).
   content a literal brace is written doubled (`{{`); `mise run spec:update
   --help` shows an insert and a replace.
 - **The coordinator owns** `spec/tinyscript.xml`'s plan,
-  `spec/tinyscript.xsd`, `spec/validate.xq`, `README.md`, `Makefile` and
-  `mise/`. An agent whose code needs a change of the specification to
-  validate (a module's `needs`, an API or intrinsic entry, a feature's
+  `spec/tinyscript.xsd`, `spec/validate.xq`, `README.md` and `mise/` (the
+  build is `mise/lib/tinyscript/build.rb`). An agent whose code needs a
+  change of the specification to validate (a module's `needs`, an API or intrinsic entry, a feature's
   text, the README's commands) makes it with `spec:update` in the same
   landing and lists it in its report. A new decision, id block, gate or
-  packet, and any change to `validate.xq`, the schema, the `Makefile` or
-  `mise/`, is asked of the coordinator first, exactly (old → new).
+  packet, and any change to `validate.xq`, the schema or `mise/`, is asked of the coordinator first, exactly (old → new).
 - **XML is handled only with sxml** (the maintainer, 2026-12-04): read it
   with XPath or XQuery, change it with XQuery Update or XSLT, validate it
   with `sxml validate`. Never Python, sed, awk or text tools on an XML
@@ -123,9 +125,17 @@ these are the rules an agent follows (d-private-workspaces).
 ## Building
 
 - `mise run build | test | spec | scxml-test | bench | callgrind`, each
-  with `--build DIR`. The tasks run the Makefile with the root's pinned
-  clang 22 and llvm-ar (`Toolchain::Target.host`), never `cc` from PATH.
+  with `--build DIR`; `mise run build [goal...]` makes or runs any goal
+  of the build (`Build::GOALS`). The build is Ruby,
+  `mise/lib/tinyscript/build.rb`, on the root's `Toolchain`: the pinned
+  clang 22 and llvm-ar (`Toolchain::Target.host`), never `cc` from PATH,
+  and zig for the WebAssembly runtimes. A file is made again when an
+  input is newer or its command changed; `CFLAGS` replaces `-O2 -g`, and
   `SXML` names the sxml binary.
+- `mise run test` runs the lint, the specification's checks and
+  `spec/grammar-totality.xq`, builds everything, and runs the CLI cases,
+  the embedding, intl-host, regexp, IR and ESTree test programs, both
+  sides of the host protocol's vectors and the AOT server.
 - The library is freestanding C11 under `-Wall -Wextra -Werror
   -Wconversion -Wshadow -Wpedantic`.
 - Generated files (`build/*.inc`, the parsers) come from the
@@ -141,7 +151,7 @@ these are the rules an agent follows (d-private-workspaces).
   to the file of its area, with an id and a description; no test is
   written in shell. A check the schema cannot express extends the schema
   with a new kind of expectation, general enough for other cases.
-- `mise run cases` runs them all in parallel (`make test` does too),
+- `mise run cases` runs them all in parallel (`mise run test` does too),
   `--case ID` one, `--file F` one file; each failure is reported by id,
   with what was expected and what came. A case that fails on main is
   kept, marked `fails="..."` with the failure it shows; the runner

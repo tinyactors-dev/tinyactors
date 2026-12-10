@@ -4,7 +4,7 @@
 #
 #   bench/memory/run.sh [COUNT ...]        default: 10000 100000
 #
-# It builds libtinyscript.a with the Makefile into $BUILD (build/memory),
+# It builds libtinyscript.a with mise/tasks/build into $BUILD (build/memory),
 # links bench/memory/sessions.c against it and core's release libraries
 # ($CORE_LIB, default ../tinyactors-core/build/release/lib: build them with
 # `mise run build --release` in tinyactors-core, in a checkout of your own),
@@ -22,7 +22,7 @@ CORE_LIB=${CORE_LIB:-$CORE/build/release/lib}
 QUICKJS=$CORE/third_party/quickjs-ng
 COUNTS=${*:-10000 100000}
 
-make -j2 BUILD="$BUILD" CC="$CC" AR="$AR" SXML="$SXML" "$BUILD/libtinyscript.a" "$BUILD/libtinyscript-datamodel.a"
+JOBS=2 SXML="$SXML" ruby mise/tasks/build --build "$BUILD" library datamodel-library
 
 WARN="-std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wpedantic"
 FLAGS="-O2 -g"

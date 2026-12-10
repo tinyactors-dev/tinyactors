@@ -4,4 +4,4 @@
 
 require_relative '../lib/tinyscript'
 
-Tinyscript.make('scxml-test')
+Tinyscript.run('scxml')

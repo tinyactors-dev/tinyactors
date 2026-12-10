@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Writes docs/cli.md from spec/cli.xml: the tinyscript tool's commands, flags and examples, as the
-     help shows them, and the commands and flags kept for older callers. make cli-docs writes it;
+     help shows them, and the commands and flags kept for older callers. mise run cli-docs writes it;
      the spec target fails when the committed file differs from what this writes. -->
 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:cli="urn:tinyscript:cli" exclude-result-prefixes="#all" version="3.0">
@@ -60,7 +60,7 @@
     <xsl:variable name="kept-options" select="options/option[xs:boolean(@hidden)]"/>
     <xsl:value-of select="string-join((
       '# The ' || @program || ' command line', '',
-      '&lt;!-- Generated from spec/cli.xml by spec/cli-docs.xsl: edit those, then run make cli-docs. --&gt;', '',
+      '&lt;!-- Generated from spec/cli.xml by spec/cli-docs.xsl: edit those, then run mise run cli-docs. --&gt;', '',
       summary, '',
       description, '',
       '```sh', @program || ' [flags] FILE [ARGS...]', @program || ' COMMAND [flags] ...', '```', '',

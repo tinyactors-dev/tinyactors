@@ -4,4 +4,4 @@
 
 require_relative '../lib/tinyscript'
 
-Tinyscript.make('cli-docs')
+Tinyscript.run('cli-docs')

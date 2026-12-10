@@ -779,8 +779,8 @@ both under the prefix.
 `examples/aot-server/` is such a server: it prepares an image once and
 answers one call per line of input. Linked this way it is 4.3 MB
 stripped on x86-64 Linux; linked with `libtinyscript.a` it is 6.3 MB,
-because the run-time compile pulls in the compiler. `make
-aot-server-test`, part of `make test`, builds it and checks its answers.
+because the run-time compile pulls in the compiler. `mise run
+test` builds it and checks its answers (the build's `aot-server-test`).
 
 ## Memory while compiling
 

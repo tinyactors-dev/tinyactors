@@ -4,14 +4,8 @@
 #USAGE flag "--build <dir>" help="the build directory (default build)"
 # vim:ft=ruby
 
-require 'shellwords'
 require_relative '../../lib/tinyscript'
 
 # The pinned zig cc compiles for wasm32-freestanding, as the release builds a wasm module; the pinned
 # clang assembles the exception tag.
-build = Tinyscript.build_directory
-wasm = Toolchain::Target.release('wasm32-freestanding')
-Tinyscript.make("WASM_CC=#{wasm.compile_command.shelljoin}",
-                "WASM_AS=#{Toolchain::Tool[:clang].command('-target', 'wasm32').shelljoin}",
-                'RUNTIMES=embedded', 'all', "#{build}/tinyscript-runtime.wasm", "#{build}/tinyscript-runtime-core.wasm",
-                build: build)
+Tinyscript.run('runtimes', 'all', build: Tinyscript.build_directory, runtimes: 'embedded')

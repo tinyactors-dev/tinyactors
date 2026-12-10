@@ -2,14 +2,16 @@
 
 require 'fileutils'
 require 'open3'
+require_relative 'build'
 require_relative 'workspace'
 require_relative 'test262'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
 # The checks a commit passes before it lands, on a clean export of its
-# tree. Gates must pass: the acronym rule, make test-gates (the lint, the
-# build, the IR, regexp and operator tests) and spec.valid. Counted suites
+# tree. Gates must pass: the acronym rule, the build's test-gates (the lint,
+# the build, the specification, the grammars' totality, the IR, regexp, ESTree
+# and operator tests) and spec.valid. Counted suites
 # are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,
 # the datamodel test, the SCXML fixtures, the W3C suite, the transcripts
 # and a sample of test262 (every Test262::SAMPLE-th test, run as mise run
@@ -48,7 +50,7 @@ class Checks
       before && (name.end_with?('.failures') ? value > before : value < before)
     end.keys
   end
-    # What an export holds: Tinyscript and the projects its Makefile reads.
+    # What an export holds: Tinyscript and the projects its build reads.
     PROJECTS = %w[tinyscript tinyparse tinyactors-core tinyxml].freeze
     SANITIZERS = '-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer'
 
@@ -78,13 +80,13 @@ class Checks
                  # alone let a broken embedding test reach main (4248095a, 2026-12-05), and a
                  # broken protocol vector (5a8385305; the protocol test takes 10 s) and a lint failure
                  # (9782fe5fb).
-                 check('compile', 'all', 'build/v/embedding-test', 'build/v/scxml-test', 'build/v/datamodel-test') &&
+                 check('compile', 'all', 'embedding-test', 'scxml-test', 'datamodel-test') &&
                    check('protocol', 'protocol-test') && check('lint', 'lint') &&
                    fast_counted
                else
                  acronyms &&
                    check('gates', 'test-gates') &&
-                   check('spec.valid', 'build/v/spec.valid') &&
+                   check('spec.valid', 'spec.valid') &&
                    counted &&
                    (@quick || !@sanitizers || sanitizer_checks)
                end
@@ -95,7 +97,7 @@ class Checks
 private
 
 # The SCXML test programs link tinyactors-core's release build from the
-# workspace's repository (Tinyscript.make_variables' CORE_LIB). Built once
+# workspace's repository (Tinyscript.build). Built once
 # when it is missing, so a link error never reads as a failure of the change.
 def core_libraries
   core = @workspace.repository.join('tinyactors-core')
@@ -108,7 +110,7 @@ def core_libraries
 end
 
 # The W3C suite's fixtures, which count-w3c reads from the workspace's
-# repository (Tinyscript.make_variables' W3C_ECMASCRIPT). Built once when
+# repository (Tinyscript.build). Built once when
 # missing, so a container without them never counts w3c.passed as 0.
 def w3c_fixtures
   test = @workspace.repository.join('tinyactors-test')
@@ -125,9 +127,8 @@ def counted
   fast_counted
   tinyscript = @directory.join('tinyscript')
   count('fixtures.passed') do |log|
-    fixtures = tinyscript.join('Makefile').read[%r{^\t\./\$\(BUILD\)/scxml-test ((?:tests/\S+\.scxml ?)+)$}, 1].to_s.split
     File.write(log, '')
-    fixtures.count { |fixture| run_logged(log, 'timeout', '600', './build/v/scxml-test', fixture, chdir: tinyscript, append: true) }
+    Build::FIXTURES.count { |fixture| run_logged(log, 'timeout', '600', './build/v/scxml-test', fixture, chdir: tinyscript, append: true) }
   end
   slow_counted
 end
@@ -158,7 +159,7 @@ end
 def slow_counted
   tinyscript = @directory.join('tinyscript')
   count('w3c.passed') do |log|
-    make(log, 'count-w3c')
+    build(log, 'count-w3c')
     log.read.scan(%r{^(\d+)/\d+ fixtures passed}).last&.first.to_i
   end
   unless @quick
@@ -170,7 +171,7 @@ def slow_counted
       rows.count { |row| row[1] == 'pass' }
     end
     count('transcripts.passed') do |log|
-      make(log, 'count-transcripts')
+      build(log, 'count-transcripts')
       log.read.scan(/^ok   /).size
     end
     # g-real-code's programs (zod, xstate, @xstate/store, Pi): the published
@@ -210,16 +211,21 @@ end
       report('acronyms', findings.empty?, log, started, findings.empty? ? nil : "#{findings.size} mixed-case acronym(s)")
     end
 
-    def make(log, *targets, build: 'build/v', flags: [])
-      variables = Tinyscript.make_variables(build: build, workspace: @workspace) + flags
-      command = ['make', '--no-print-directory', '-C', @directory.join('tinyscript').to_s, "-j#{Tinyscript.jobs}", *variables, *targets]
-      File.open(log, 'w') { |file| system(*command, out: file, err: file) }
+    # Makes or runs the build's goals in the export, the output into `log`; answers whether they passed.
+    def build(log, *goals, build: 'build/v', **options)
+      File.open(log, 'w') do |file|
+        Tinyscript.build(root: @directory.join('tinyscript'), build: build, workspace: @workspace, log: file, **options).run(*goals)
+      end
+      true
+    rescue Build::Failed => e
+      File.open(log, 'a') { |file| file.puts(e.message) }
+      false
     end
 
-    def check(name, *targets, summary: false, **options)
+    def check(name, *goals, summary: false, **options)
       log = @directory.join("#{name}.log")
       started = Time.now
-      passed = make(log, *targets, **options)
+      passed = build(log, *goals, **options)
       report(name, passed, log, started, summary ? log.readlines.last&.strip : nil)
     end
 
@@ -237,32 +243,32 @@ end
     # Under ASan and UBSan, the build must pass and the suites must make no
     # sanitizer report. Whether a test passes is the ratchet's to count, in
     # the plain build: a suite that fails is run to its end here, and only
-    # what the sanitizers report decides (--ignore-errors runs every line of
-    # scxml-test's recipe: the datamodel test, the fixtures and the W3C suite).
+    # what the sanitizers report decides (the datamodel test, the fixtures,
+    # the W3C suite, the embedding and regexp tests).
     # The command-line cases run the sanitized tool (apps/AGENTS.md): a case
     # may expect a failure, so a report is found by the file the sanitizer
     # writes (log_path), not by the case's result.
     def sanitizer_checks
       environment = { 'ASAN_OPTIONS' => 'detect_leaks=0' }
-      flags = ["CFLAGS=#{SANITIZERS}"]
       log = @directory.join('san-build.log')
       started = Time.now
       passed = with_environment(environment) do
-        make(log, 'build/san/embedding-test', 'build/san/regexp-engine-test', 'build/san/scxml-test',
-             'build/san/datamodel-test', 'build/san/tinyscript', build: 'build/san', flags: flags)
+        build(log, 'embedding-test', 'regexp-engine-test', 'scxml-test', 'datamodel-test', 'tinyscript',
+              build: 'build/san', cflags: SANITIZERS.split)
       end
       return false unless report('san-build', passed, log, started)
 
       log = @directory.join('san-tests.log')
       started = Time.now
       tinyscript = @directory.join('tinyscript')
+      w3c = @workspace.repository.join('tinyactors-test/build/w3c/ecmascript').to_s
       File.open(log, 'w') do |file|
         with_environment(environment) do
-          system('make', '--no-print-directory', '--ignore-errors', '-C', tinyscript.to_s,
-                 *Tinyscript.make_variables(build: 'build/san', workspace: @workspace), *flags, 'scxml-test',
-                 out: file, err: file)
-          system('./build/san/embedding-test', chdir: tinyscript.to_s, out: file, err: file)
-          system('./build/san/regexp-engine-test', 'tests/regexp-vectors.txt', chdir: tinyscript.to_s, out: file, err: file)
+          [['./build/san/datamodel-test'], ['./build/san/scxml-test', *Build::FIXTURES],
+           ['sh', 'tests/scxml-suite.sh', './build/san/scxml-test', w3c], ['./build/san/embedding-test'],
+           ['./build/san/regexp-engine-test', 'tests/regexp-vectors.txt']].each do |command|
+            system(*command, chdir: tinyscript.to_s, out: file, err: file)
+          end
         end
       end
       errors = log.read.scan(/AddressSanitizer|runtime error/).size

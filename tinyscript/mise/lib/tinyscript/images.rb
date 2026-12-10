@@ -4,6 +4,7 @@ require 'fileutils'
 require 'pathname'
 require 'set'
 require 'toolchain'
+require_relative 'build'
 require_relative 'workspace'
 
 module Tinyscript
@@ -103,23 +104,25 @@ module Tinyscript
       FileUtils.mkdir_p(@tree.join(@build))
       library = "#{@build}/library"
       harness = "#{@build}/harness"
-      make('library', "#{library}/libtinyscript.a", "#{library}/tinyscript", build: library)
+      make('library', %w[library tinyscript], build: library)
       FileUtils.mkdir_p(@tree.join(harness))
-      environment = Toolchain::Target.host.configure_environment
+      host = Toolchain::Target.host
       dump = @tree.join(harness, 'image-dump.o')
-      run!('image dump', environment.fetch('CC').split + ['-O2', '-std=c11', "-I#{@tree.join('include')}", '-c',
-                                                          @workspace.directory.join('tinyscript', DUMP).to_s, '-o', dump.to_s])
+      host.compile(@workspace.directory.join('tinyscript', DUMP).to_s, into: dump.to_s,
+                   includes: [@tree.join('include').to_s], flags: %w[-O2 -std=c11])
+      # The harness's library is the library with the dump, never made again from sources with the renames.
       archive = @tree.join(harness, 'libtinyscript.a')
       FileUtils.cp(@tree.join(library, 'libtinyscript.a'), archive)
-      run!('archive', environment.fetch('AR').split + ['rcs', archive.to_s, dump.to_s])
+      Toolchain::Tool[:llvm_ar].run('rcs', archive, dump)
       %w[replay scxml-test].each { |driver| FileUtils.rm_f(@tree.join(harness, driver)) }
-      # -o: the harness's library is the copy with the dump, never made again from sources with the renames.
-      make('drivers', '-o', "#{harness}/libtinyscript.a", "CFLAGS=-O2 -g #{RENAMES}", "#{harness}/replay", "#{harness}/scxml-test",
-           build: harness)
+      make('drivers', %w[replay scxml-test], build: harness, cflags: ['-O2', '-g', *RENAMES.split],
+                                                 library: "#{harness}/libtinyscript.a")
       @cli = @tree.join(library, 'tinyscript')
       @replay = @tree.join(harness, 'replay')
       @scxml = @tree.join(harness, 'scxml-test')
       self
+    rescue Toolchain::Error => e
+      raise Workspace::Failed, "the harness build of #{@tree} failed: #{e.message.lines.first}"
     end
 
     # Compiles `input` into the output directory.
@@ -140,16 +143,11 @@ module Tinyscript
 
     private
 
-    def make(what, *targets, build:)
-      variables = Tinyscript.make_variables(build: build, workspace: @workspace)
-      command = ['make', '--no-print-directory', '-C', @tree.to_s, "-j#{Tinyscript.jobs}", *variables, *targets]
-      run!(what, command)
-    end
-
-    def run!(what, command)
-      File.open(@log, 'a') { |file| file.puts("$ #{command.join(' ')}") }
-      return if system(*command, out: [@log.to_s, 'a'], err: [@log.to_s, 'a'])
-
+    def make(what, goals, build:, **options)
+      File.open(@log, 'a') do |file|
+        Tinyscript.build(root: @tree, build: build, workspace: @workspace, log: file, **options).run(*goals)
+      end
+    rescue Build::Failed
       raise Workspace::Failed, "the #{what} build of #{@tree} failed; see #{@log}"
     end
 

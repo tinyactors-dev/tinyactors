@@ -44,7 +44,7 @@ require_relative '../lib/tinyscript'
 build = Tinyscript.build_directory
 no_build = ARGV.delete('--no-build')
 unless no_build
-  Tinyscript.make("#{build}/tinyscript", build: build)
+  Tinyscript.run('tinyscript', build: build)
   if ARGV.include?('--wasm-host')
     system('mise', 'run', 'wasm-host:build', '--build', build, chdir: Tinyscript::ROOT.to_s) || exit(1)
   end

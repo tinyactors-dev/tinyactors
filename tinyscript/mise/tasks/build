@@ -1,8 +1,12 @@
 #!/usr/bin/env ruby
-#MISE description="Build the library and the CLI for this machine"
+#MISE description="Build the library and the CLI for this machine, or the goals named (mise/lib/tinyscript/build.rb)"
 #MISE depends=["tools"]
+#USAGE arg "[goal]..." var=#true help="what to make or run (default all: the tool and both libraries)"
+#USAGE flag "--build <dir>" help="the build directory (default build)"
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
 
-Tinyscript.make('all')
+build = Tinyscript.build_directory
+goals = [ENV.fetch('usage_goal', '').split, ARGV].flatten.uniq
+Tinyscript.run(*(goals.empty? ? ['all'] : goals), build: build)

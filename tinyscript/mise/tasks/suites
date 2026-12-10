@@ -41,7 +41,7 @@ engines = take.('--engines')
 split = ARGV.delete('--split')
 root = Tinyscript::ROOT
 sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
-Tinyscript.make("#{build}/tinyscript", build: build)
+Tinyscript.run('tinyscript', build: build)
 system('mise', 'run', 'wasm-host:build', '--build', build, chdir: root.to_s) || exit(1)
 
 plan, status = Open3.capture2e(sxml, 'xquery', '--method=text', '--context-item=corpus/real-code.xml', 'corpus/tools/real-code.xq',

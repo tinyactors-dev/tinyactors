@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
 #MISE description="Measure every workload and execution profile on tinyscript, QuickJS-ng and quickjs-wasi and write bench/report.xml, checked against bench/report.xsd"
 #USAGE long_about """
-#USAGE Runs each program of bench/workloads.xml (the Makefile's BENCHMARKS, in order) on three
+#USAGE Runs each program of bench/workloads.xml (Build::BENCHMARKS of mise/lib/tinyscript/build.rb, in order) on three
 #USAGE engines on this machine, one after another, and writes the report tinyscript.tinyactors.dev
 #USAGE draws its speed bars from:
 #USAGE
-#USAGE   - tinyscript and QuickJS-ng natively, with bench/engines.c (make bench's harness): each
+#USAGE   - tinyscript and QuickJS-ng natively, with bench/engines.c (mise run bench's harness): each
 #USAGE     compiled once, then the median of 11 warm calls of main(), alternating the engines;
 #USAGE   - quickjs-wasi (quickjs-ng compiled to WebAssembly) in Node.js, with bench/quickjs-wasi/run.mjs:
 #USAGE     the same protocol. A generator the C harness drives (driven="true") is skipped there.
@@ -28,6 +28,7 @@ require 'json'
 require 'open3'
 require 'date'
 require_relative '../../lib/tinyscript'
+require_relative '../../lib/tinyscript/build'
 require_relative '../../lib/tinyscript/workspace'
 
 MEASUREMENTS = 11
@@ -43,18 +44,18 @@ end
 
 def fail!(message) = abort("bench:report: #{message}")
 
-# The workloads, from bench/workloads.xml (id, file, driven), in the Makefile's order.
+# The workloads, from bench/workloads.xml (id, file, driven), in the build's order (Build::BENCHMARKS).
 listed, ok = capture(sxml, 'xquery', '--method=text', '--context-item=bench/workloads.xml', '--expression=' \
                      'declare default element namespace "https://www.tinyactors.dev/ns/tinyscript/bench"; ' \
                      'string-join(/workloads/workload ! string-join((@id, @file, string(boolean(@driven = "true"))), "&#9;"), "&#10;")')
 fail!("bench/workloads.xml:\n#{listed}") unless ok
 workloads = listed.lines(chomp: true).map { |line| line.split("\t").then { |id, file, driven| { id: id, file: file, driven: driven == 'true' } } }
-benchmarks = root.join('Makefile').read[/^BENCHMARKS := (.+)$/, 1].split
+benchmarks = Tinyscript::Build::BENCHMARKS
 unless workloads.map { |w| w[:file] } == benchmarks
-  fail!("bench/workloads.xml lists #{workloads.map { |w| w[:file] }.join(' ')}, the Makefile's BENCHMARKS #{benchmarks.join(' ')}")
+  fail!("bench/workloads.xml lists #{workloads.map { |w| w[:file] }.join(' ')}, Tinyscript::Build::BENCHMARKS #{benchmarks.join(' ')}")
 end
 
-Tinyscript.make("#{build}/benchmark/engines", build: build)
+Tinyscript.run('engines', build: build)
 harness = root.join(build, 'benchmark/engines').to_s
 peer = root.join('bench/quickjs-wasi')
 unless peer.join('node_modules/.package-lock.json').file?
@@ -108,7 +109,7 @@ PROFILES = [
   ['repeated', 'The same code 50 times', 'Load the program once, then call main(seed) and summary() for seeds 1 to 50.'],
   ['sessions', '100 sessions, 10,000 events', 'Load the program once, open 100 sessions and deliver 10,000 events to them in a random order, each followed by its promise jobs, then summary() in every session.']
 ].freeze
-Tinyscript.make("#{build}/benchmark/profiles", build: build)
+Tinyscript.run('profiles', build: build)
 profiler = root.join(build, 'benchmark/profiles').to_s
 program = 'bench/profiles/orders.js'
 events = root.join(build, 'benchmark/events.txt')

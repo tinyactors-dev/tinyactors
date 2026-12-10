@@ -4,7 +4,7 @@
 #USAGE Validates tests/cases/*.xml against spec/cases.xsd, runs every case in a scratch
 #USAGE directory of its own, in parallel, and reports each failing case by its id with what
 #USAGE was expected and what came. A case marked fails= is reported by name and does not fail
-#USAGE the run, unless it passes. The Makefile's test target runs it.
+#USAGE the run, unless it passes. mise run test runs it.
 #USAGE
 #USAGE   mise run cases
 #USAGE   mise run cases --case early-error-break --verbose

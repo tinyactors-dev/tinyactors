@@ -5,7 +5,7 @@
 require_relative '../lib/tinyscript'
 
 build = Tinyscript.build_directory
-Tinyscript.make('all', build: build)
+Tinyscript.run('all', build: build)
 Dir.chdir(Tinyscript::ROOT) do
   system('test262/fetch.sh') || exit(1)
   system('test262/run.sh', '--build', build, *ARGV) || exit(1)

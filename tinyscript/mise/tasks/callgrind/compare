@@ -2,7 +2,7 @@
 #MISE description="Callgrind's instructions per workload: the workspace against REF (default the workspace's base), changes over 0.1 % flagged"
 #USAGE long_about """
 #USAGE Counts the instructions Tinyscript retires on every workload of mise run callgrind (the
-#USAGE Makefile's BENCHMARKS) with Callgrind, for REF and for the workspace, and prints a table:
+#USAGE build's BENCHMARKS) with Callgrind, for REF and for the workspace, and prints a table:
 #USAGE REF, the workspace, the difference and its percentage, with ! where it is above 0.1 %
 #USAGE (d-executor-cost: such a change is recorded with its cause). A workload that does not
 #USAGE compile or run on either side is skipped and listed after the table, with the engine's
