@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
   <hero>
     <headline>tinyscript and djs</headline>
-    <lede>djs optimizes for short-lived agent scripts in a JavaScript host at <fact ref="memory.djs.idle"/> per sandbox. tinyscript optimizes for hundreds of thousands of <fact ref="memory.session.idle"/> sessions and full ES2026 in C11 or WebAssembly.</lede>
+    <s:lede xmlns:s="https://www.tinyactors.dev/ns/site">djs runs short-lived scripts in <s:fact ref="memory.djs.idle"/> WASM sandboxes at <s:fact ref="round-robin.djs.us"/> per event and <s:fact ref="test262.djs.all.pct"/> strict test262. tinyscript runs 1,000,000 live sessions in <s:fact ref="round-robin.tinyscript.ram-1m"/> at <s:fact ref="round-robin.tinyscript.us"/> per event, passes <s:fact ref="test262.tinyscript.all.pct"/> of strict test262 and compiles TypeScript to standalone WebAssembly or C11.</s:lede>
     <actions>
       <action to="compare-djs" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -16,10 +16,10 @@
     <problem>Running a fresh model-written script that calls tools, processes large strings and exits in milliseconds demands fast startup, tight isolation and broad language support.</problem>
     <passage>djs is a JavaScript and TypeScript engine in no_std Rust, built primarily for WebAssembly to replace QuickJS in the pi coding agent's code mode. Every sandbox is its own WebAssembly instance holding one contiguous byte arena. That layout pays off at once.</passage>
     <passage>A new sandbox copies a 192 KB prebuilt base image in microseconds, and the host reads strings straight out of linear memory with no serialization step. Because the interpreter never recurses on the Rust stack, it stops between any two instructions, even inside Array.prototype.map, getters or regex backtracking.</passage>
-    <passage>djs is not a toy. It passes 99.9% of its active test262 group, beats quickjs-wasi on all twelve of its own WebAssembly benchmarks and ships as a 419 KB brotli module with zero npm dependencies.</passage>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">djs is well built for one-shot scripts. It passes <s:fact ref="test262.djs.active.pct"/> of its targeted subset (<s:fact ref="test262.djs.all.pct"/> of strict test262, omitting Intl, Temporal, direct eval and JS-host ES modules). It beats quickjs-wasi on its twelve WebAssembly benchmarks and ships as a 419 KB brotli module.</s:passage>
     <claims>
       <claim>
-        <statement>Nearly all of its test262 group</statement>
+        <s:statement xmlns:s="https://www.tinyactors.dev/ns/site">99.9% of its subset (79.3% overall)</s:statement>
         <p>djs passes <fact ref="test262.djs.active.done"/> of <fact ref="test262.djs.active.of"/> active test262 tests (<fact ref="test262.djs.active.pct"/>), or <fact ref="test262.djs.all.pct"/> of the <fact ref="test262.tinyscript.all.of"/>-test strict-mode suite; the rest are skipped by design.</p>
         <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</source>
       </claim>
@@ -36,98 +36,111 @@
       </claim>
     </claims>
   </section>
-  <section id="differences">
-    <heading>Where the two bets diverge</heading>
-    <problem>Optimizing for throwaway scripts in WebAssembly and optimizing for millions of long-lived sessions in one process pull every architectural choice in opposite directions.</problem>
-    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-active-memory" title="Active &amp; idle memory: djs vs tinyscript"/>
-    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-density" title="Session density &amp; hibernation: djs vs tinyscript"/>
-    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Memory crosses over around 146 KB of live JSON per session. For ten large-heap sessions (500 KB each), djs uses less RAM (22.3 MB at 4.3x JSON vs 40.0 MB at 8.2x JSON) because its compact heap avoids UTF-16 and compacting-GC headroom. At hundreds to millions of stateful sessions, tinyscript's shared base (<s:fact ref="memory.session.idle"/> idle, <s:fact ref="round-robin.tinyscript.bytes"/> active stateful) beats djs's <s:fact ref="memory.djs.idle"/> per-sandbox floor.</s:passage>
-    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">djs compiles in one pass with no syntax tree (goal G3), erasing TypeScript and keeping full ES modules in its Rust host. tinyscript lowers to a typed IR, optimizes once and emits either register bytecode for C11 or standalone WebAssembly.</s:passage>
-    <table>
-      <head>
-        <cell>Dimension</cell>
-        <cell>djs</cell>
-        <cell>tinyscript</cell>
-      </head>
-      <row>
-        <cell>Primary job</cell>
-        <cell>Throwaway scripts in JS hosts</cell>
-        <cell>Long-lived sessions, AOT code</cell>
-      </row>
-      <row>
-        <cell>Test262 today</cell>
-        <cell><fact ref="test262.djs.active.pct"/> of active (<fact ref="test262.djs.active.done"/>/<fact ref="test262.djs.active.of"/>; excludes Intl, Temporal, Annex B, eval)</cell>
-        <cell><fact ref="test262.tinyscript.in-scope.pct"/> in-scope (<fact ref="test262.tinyscript.in-scope.done"/>/<fact ref="test262.tinyscript.in-scope.of"/>; <fact ref="test262.tinyscript.all.pct"/> incl. <fact ref="test262.tinyscript.skipped"/> browser/sloppy skips)</cell>
-      </row>
-      <row>
-        <cell>ES modules</cell>
-        <cell>Rust host only (not JS sandbox)</cell>
-        <cell>ES modules; npm libs in scope</cell>
-      </row>
-      <s:row xmlns:s="https://www.tinyactors.dev/ns/site">
-        <s:cell>Session memory</s:cell>
-        <s:cell><s:fact ref="memory.djs.idle"/> idle; 4.3x JSON active heap (22.3 MB for 10 × 500 KB)</s:cell>
-        <s:cell><s:fact ref="memory.session.idle"/> idle; <s:fact ref="round-robin.tinyscript.bytes"/> active; 8.2x JSON heap (40.0 MB for 10 × 500 KB); 0 B hibernated</s:cell>
+  <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
+    <s:heading>Where the two bets diverge</s:heading>
+    <s:problem>Running one-shot tool scripts in a JS host and hosting a million long-lived sessions in C11 or compiled WebAssembly pull every design choice in opposite directions.</s:problem>
+    <s:exhibit kind="djs-active-memory" title="Active &amp; idle memory: djs vs tinyscript"/>
+    <s:exhibit kind="djs-density" title="Session density &amp; hibernation: djs vs tinyscript"/>
+    <s:passage>On identical stateful sessions (examples/round-robin/workload.js), tinyscript handles an event in <s:fact ref="round-robin.tinyscript.us"/> (<s:fact ref="round-robin.tinyscript.eps"/>) across 1,000,000 live sessions in <s:fact ref="round-robin.tinyscript.ram-1m"/> (<s:fact ref="round-robin.tinyscript.bytes"/> each). djs takes <s:fact ref="round-robin.djs.us"/> per event (8.3x slower) and projects <s:fact ref="round-robin.djs.ram-1m"/> at 1,000,000 sessions because every sandbox copies its own <s:fact ref="memory.djs.idle"/> WASM arena.</s:passage>
+    <s:passage>Memory flips in the opposite corner: a few sessions holding large mutable heaps. Above 146 KB of JSON per session, djs uses less active RAM (22.3 MB vs 40.0 MB on 10 x 500 KB) and smaller compressed snapshots. For idle and small sessions, tinyscript's hibernated blobs are 9.5x smaller on disk (1.9 MiB vs 18 MiB gzipped at 10,000 sessions).</s:passage>
+    <s:passage>The compilers take different bets too. djs compiles in one pass with no AST (goal G3), erases TypeScript and interprets bytecode inside WebAssembly (0.26 to 1.00x quickjs-wasi instructions). tinyscript lowers to a typed IR and emits register bytecode for C11 or standalone .wasm running 10 to 90x faster than quickjs-wasi on Node.js.</s:passage>
+    <s:passage>Language coverage splits by 10,240 tests. djs passes <s:fact ref="test262.djs.all.done"/> strict test262 tests (<s:fact ref="test262.djs.all.pct"/> overall) after skipping Intl, Temporal, direct eval, Annex B and JS-host ES modules. tinyscript passes <s:fact ref="test262.tinyscript.in-scope.done"/> (<s:fact ref="test262.tinyscript.all.pct"/> overall, <s:fact ref="test262.tinyscript.in-scope.pct"/> in-scope) and runs unmodified Hono, Zod, chess.js and XState.</s:passage>
+    <s:table>
+      <s:head>
+        <s:cell>Dimension</s:cell>
+        <s:cell>djs</s:cell>
+        <s:cell>tinyscript</s:cell>
+      </s:head>
+      <s:row>
+        <s:cell>Primary job</s:cell>
+        <s:cell>Throwaway scripts in JS hosts</s:cell>
+        <s:cell>Long-lived sessions, C11, AOT WASM</s:cell>
       </s:row>
-      <row>
-        <cell>Compiler and TS</cell>
-        <cell>Single-pass, no AST, TS erased</cell>
-        <cell>AST, typed IR, TS hints, BC + WASM</cell>
-      </row>
-      <row>
-        <cell>Snapshots</cell>
-        <cell>Mid-run in RAM; hash-checked idle</cell>
-        <cell>Value snapshots idle; full offload</cell>
-      </row>
-      <row>
-        <cell>Hosts</cell>
-        <cell>419 KB WASM (JS) and native Rust</cell>
-        <cell>C11 and standalone .wasm today</cell>
-      </row>
-    </table>
-    <claims>
-      <claim>
-        <statement>Half a megabyte per djs sandbox</statement>
-        <p>djs records 524,288 bytes per sandbox (heap/sandbox-memory) and a 192,064-byte base image copied into each new VM.</p>
-        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</source>
-        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/ARCH.md">djs, ARCH.md</source>
-      </claim>
-      <claim>
-        <statement>Sub-kilobyte idle sessions in tinyscript</statement>
-        <p>An idle tinyscript session takes <fact ref="memory.session.idle"/>, and 1,000,000 active stateful sessions run in <fact ref="round-robin.tinyscript.ram-1m"/> (<fact ref="round-robin.tinyscript.bytes"/> each) with 0 B when hibernated.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</source>
-      </claim>
-      <claim>
-        <statement>No AST or JS-host modules in djs</statement>
-        <p>djs compiles in one pass without an AST, erases TypeScript while parsing and restricts full ES modules to Rust hosts.</p>
-        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/ARCH.md">djs, ARCH.md</source>
-        <source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/language.md">djs guide, language</source>
-      </claim>
-      <claim>
-        <statement>IR inlining pays off in tinyscript</statement>
-        <p>Inlining small scalar leaves on the IR cut calls.js from 1.28x to 0.20x QuickJS-ng instructions under Callgrind.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/commit/4c0a364ad4dd968607783439efcb18c5feeb134e">tinyscript, leaf inlining commit 4c0a364a</source>
-      </claim>
-    </claims>
-    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Read test262 percentages against their denominators. djs passes <s:fact ref="test262.djs.active.done"/> of <s:fact ref="test262.djs.active.of"/> active tests (<s:fact ref="test262.djs.active.pct"/>) after skipping Intl, Temporal, Annex B and eval. tinyscript passes <s:fact ref="test262.tinyscript.in-scope.done"/>/<s:fact ref="test262.tinyscript.in-scope.of"/> (<s:fact ref="test262.tinyscript.in-scope.pct"/> in-scope; <s:fact ref="test262.tinyscript.all.pct"/> overall).</s:passage>
+      <s:row>
+        <s:cell>1M live sessions</s:cell>
+        <s:cell><s:fact ref="round-robin.djs.ram-1m"/> projected (<s:fact ref="memory.djs.idle"/>/sandbox)</s:cell>
+        <s:cell><s:fact ref="round-robin.tinyscript.ram-1m"/> measured (<s:fact ref="round-robin.tinyscript.bytes"/> active, <s:fact ref="memory.session.idle"/> idle)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Session throughput</s:cell>
+        <s:cell><s:fact ref="round-robin.djs.us"/>/event (36k/s on 100 sessions)</s:cell>
+        <s:cell><s:fact ref="round-robin.tinyscript.us"/>/event (<s:fact ref="round-robin.tinyscript.eps"/> on 1M sessions; 8.3x faster)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Large active heap</s:cell>
+        <s:cell>4.3x JSON (22.3 MB for 10 x 500 KB; wins above ~146 KB/session)</s:cell>
+        <s:cell>8.2x JSON (40.0 MB for 10 x 500 KB)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Strict test262</s:cell>
+        <s:cell><s:fact ref="test262.djs.all.pct"/> overall (<s:fact ref="test262.djs.all.done"/>; skips Intl, Temporal, direct eval)</s:cell>
+        <s:cell><s:fact ref="test262.tinyscript.all.pct"/> overall (<s:fact ref="test262.tinyscript.in-scope.done"/>; full Intl, Temporal, eval)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>ES modules and npm</s:cell>
+        <s:cell>Rust host only (no export or import() in JS sandbox)</s:cell>
+        <s:cell>Full ES modules; Hono, Zod, chess.js, XState</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>WebAssembly speed</s:cell>
+        <s:cell>Bytecode interpreter in 419 KB WASM (1 to 4x quickjs-wasi)</s:cell>
+        <s:cell>AOT TypeScript to standalone .wasm (10 to 90x quickjs-wasi)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Hibernation</s:cell>
+        <s:cell>Mid-run in RAM; Run.snapshot() to 0 B RAM (18 MiB gz / 10k idle; bytecode-hashed)</s:cell>
+        <s:cell>Value snapshots survive upgrades; full offload (1.9 MiB gz / 10k idle; 9.5x smaller)</s:cell>
+      </s:row>
+      <s:row>
+        <s:cell>Embedding targets</s:cell>
+        <s:cell>JS hosts (WASM) and Rust (no_std + alloc)</s:cell>
+        <s:cell>Freestanding C11 (no libc allocator; C, Swift/iOS, Kotlin/Android) and standalone .wasm</s:cell>
+      </s:row>
+    </s:table>
+    <s:claims>
+      <s:claim>
+        <s:statement>8.3x faster switches, 246x denser RAM</s:statement>
+        <s:p>tinyscript runs 1,000,000 live sessions in <s:fact ref="round-robin.tinyscript.ram-1m"/> at <s:fact ref="round-robin.tinyscript.us"/> per event (<s:fact ref="round-robin.tinyscript.eps"/>). djs measures <s:fact ref="round-robin.djs.us"/> per event at 100 sessions and projects <s:fact ref="round-robin.djs.ram-1m"/> at 1,000,000 sessions.</s:p>
+        <s:source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/round-robin">tinyscript round-robin benchmark</s:source>
+      </s:claim>
+      <s:claim>
+        <s:statement>AOT WebAssembly vs interpreted bytecode</s:statement>
+        <s:p>djs interprets single-pass bytecode inside WASM (0.26 to 1.00x quickjs-wasi) with no AST or JS-host ES modules. tinyscript --target wasm compiles TypeScript into standalone .wasm running 10 to 90x faster than quickjs-wasi.</s:p>
+        <s:source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/ARCH.md">djs, ARCH.md</s:source>
+        <s:source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/docs/wasm-host.md">tinyscript, docs/wasm-host.md</s:source>
+      </s:claim>
+      <s:claim>
+        <s:statement>10,240 more strict test262 passes</s:statement>
+        <s:p>tinyscript passes <s:fact ref="test262.tinyscript.in-scope.done"/> strict-mode test262 tests (<s:fact ref="test262.tinyscript.all.pct"/> overall) including Intl, Temporal and direct eval, vs djs's <s:fact ref="test262.djs.all.done"/> (<s:fact ref="test262.djs.all.pct"/> overall).</s:p>
+        <s:source href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/docs/guide/status.md">djs guide, status</s:source>
+        <s:source href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript, expected-failures.txt</s:source>
+      </s:claim>
+      <s:claim>
+        <s:statement>Where djs wins: large single-session heaps</s:statement>
+        <s:p>On 10 sessions holding 500 KB of JSON each, djs uses 22.3 MB live RAM (4.3x JSON) vs tinyscript's 40.0 MB (8.2x JSON). Compressed snapshots follow the same split: 420 KiB vs 2.1 MiB.</s:p>
+        <s:source href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/session-memory">tinyscript session-memory benchmark</s:source>
+      </s:claim>
+    </s:claims>
     <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
       <caption>tinyscript's strict-mode test262 pass rates at commit <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>).</caption>
     </progress>
-  </section>
+  </s:section>
   <section id="choose">
     <heading>Which one to choose</heading>
     <problem>Both engines are deterministic, strict-mode and fuel-metered, so the choice comes down to session count, host stack and whether you compile ahead of time.</problem>
-    <verdict>
-      <when of="competitor">
-        <heading>Use djs when…</heading>
-        <item>you run short-lived, isolated JavaScript or TypeScript tool scripts inside a JavaScript host (Node.js, Bun, Deno, browsers or Workers) and want <fact ref="test262.djs.active.pct"/> of its active test262 subset (<fact ref="test262.djs.all.pct"/> overall), microsecond startup, zero-copy host reads and arbitrary mid-run suspension.</item>
-        <action href="https://github.com/earendil-works/djs">Visit djs</action>
-      </when>
-      <when of="tinyscript">
-        <heading>Use tinyscript when…</heading>
-        <item>you host thousands to millions of long-lived sessions in one process (<fact ref="memory.session.idle"/> idle per session), embed a zero-allocator freestanding C11 library, need Temporal, Intl, eval, ES modules or standalone WebAssembly compilation and want session hibernation.</item>
-        <action to="playground">Try in Playground</action>
-      </when>
-    </verdict>
+    <s:verdict xmlns:s="https://www.tinyactors.dev/ns/site">
+      <s:when of="competitor">
+        <s:heading>Use djs when…</s:heading>
+        <s:item>you run short-lived scripts in a JavaScript or Rust host with 62 µs startup, zero-copy string reads and mid-builtin suspension.</s:item>
+        <s:item>you hold a few large-heap (&gt;150 KB) sessions in RAM and do not need Intl, Temporal, direct eval or JS-host ES modules.</s:item>
+        <s:action href="https://github.com/earendil-works/djs">Visit djs</s:action>
+      </s:when>
+      <s:when of="tinyscript">
+        <s:heading>Use tinyscript when…</s:heading>
+        <s:item>you host hundreds to millions of concurrent sessions (<s:fact ref="round-robin.tinyscript.bytes"/> active, <s:fact ref="round-robin.tinyscript.us"/>/event) or embed freestanding C11 in C, Swift or Kotlin.</s:item>
+        <s:item>you compile TypeScript ahead of time to standalone .wasm, or need full ES2026 including Intl, Temporal, eval, ES modules and npm libraries.</s:item>
+        <s:action to="playground">Try in Playground</s:action>
+      </s:when>
+    </s:verdict>
   </section>
 </page>

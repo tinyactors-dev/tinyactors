@@ -608,12 +608,12 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
     },
   ];
 
-  // Start on 10 x 481 KiB (5mb-10) or 100 x 49 KiB (5mb-100)? Start on 100 x 49 KiB,
-  // with 10 x 481 KiB first in the bar so the crossover is one click away.
+  // Start on 100 x 49 KiB (5mb-100), with 10 x 481 KiB (5mb-10) first in the bar
+  // so the ~146 KiB/session crossover is one click away.
   const state = {
-    presetID: '5mb-10',
-    sessions: presets[0].sessions,
-    dataKiB: presets[0].dataKiB,
+    presetID: '5mb-100',
+    sessions: presets[1].sessions,
+    dataKiB: presets[1].dataKiB,
   };
 
   const title = el.dataset.title || 'Active & idle memory: djs vs tinyscript';
