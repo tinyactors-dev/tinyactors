@@ -13,6 +13,11 @@ vault = "Claude Code"
 provider = "op"
 value = "npm-token/password"
 
+# PyPI's token for publishing the tinyactors Python package.
+[secrets.PYPI_TOKEN]
+provider = "op"
+value = "pypi-tinyactors/credential"
+
 # Cloudflare's token for deploying the staticjs site
 # (staticjs/mise/tasks/site/deploy runs wrangler through fnox).
 [secrets.CLOUDFLARE_API_TOKEN]
