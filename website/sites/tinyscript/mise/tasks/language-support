@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Generate data/language-support.xml from test262 tree.json, TypeScript CLI cases, and Web Platform spec notes"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.language_support!

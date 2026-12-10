@@ -38,17 +38,17 @@ puts "tinyscript: the schema refuses #{invalid.size} invalid documents, each by 
 site.build!
 Kit::Checks.new(site, failures).all!
 
-features = site.spec_file.read.scan(/<feature\s/).size
-rows = site.out.glob('reference/*/index.html').sum { |file| file.read.scan(/<tr>/).size - 1 }
-failures << "the reference lists #{rows} features, the specification has #{features}" unless rows == features
-puts "tinyscript: the reference lists #{rows} of #{features} features"
+ls_items = site.language_support_file.read.scan(/<item\s+name=/).size - site.language_support_file.read.scan(/<item\s+name=[^>]+category=/).size
+rows = site.out.glob('reference/*/index.html').sum { |file| file.read.scan(/<tbody>(.*?)<\/tbody>/m).sum { |m| m[0].scan(/<tr>/).size } }
+failures << "the reference lists #{rows} items, language-support.xml has #{ls_items}" unless rows == ls_items
+puts "tinyscript: the reference lists #{rows} of #{ls_items} live language-support entries"
 
 stale_report = site.report_staleness
 failures << stale_report if stale_report
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
 { site.instructions_file => [site.instructions_xml, 'workloads'], site.speed_file => [site.speed_xml, 'workloads'], site.profiles_file => [site.speed_xml('profile'), 'workloads'], site.anatomy_file => [site.anatomy_xml, 'anatomy'], site.test262_file => [site.test262_xml, 'progress'],
-  site.real_code_file => [site.real_code_xml, 'progress'], site.wasm_host_file => [site.wasm_host_xml, 'progress'], site.parity_file => [site.parity_xml, 'progress'], site.compatibility_file => [site.compatibility_xml, 'test262-index'], site.facts_file => [site.facts_xml, 'facts'] }.each do |file, (xml, task)|
+  site.real_code_file => [site.real_code_xml, 'progress'], site.wasm_host_file => [site.wasm_host_xml, 'progress'], site.parity_file => [site.parity_xml, 'progress'], site.compatibility_file => [site.compatibility_xml, 'test262-index'], site.language_support_file => [site.language_support_xml, 'language-support'], site.facts_file => [site.facts_xml, 'facts'] }.each do |file, (xml, task)|
   failures << "#{file.relative_path_from(site.root)} is stale: mise run #{task}" unless file.file? && file.read == xml
 end
 puts 'tinyscript: the progress, comparison and central facts data are those of the pinned commit'

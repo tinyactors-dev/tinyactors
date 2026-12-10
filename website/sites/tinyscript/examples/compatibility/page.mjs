@@ -1348,6 +1348,24 @@ export async function mount(root) {
 
   // ------------------------------------------------------------------ Deep-linking & initial selection
   async function openTestFromHash({ scrollToStage = false } = {}) {
+    const queryDir = new URLSearchParams(window.location.search).get('dir');
+    const dirMatch = window.location.hash.match(/^#dir=(.+)$/);
+    const rawDir = dirMatch ? decodeURIComponent(dirMatch[1]) : queryDir;
+    if (rawDir && !/^#test=/.test(window.location.hash)) {
+      const targetDir = rawDir.replace(/^\/+|\/+$/g, '');
+      if (nodeByPath.has(targetDir)) {
+        await selectFolder(targetDir);
+        const firstItem = lastFolderData.items[0];
+        if (firstItem) {
+          await selectTestByPath(firstItem.entry.p, firstItem.sid, { autoRun: true, scrollOnMobile: false });
+        }
+        if (scrollToStage) {
+          const top = root.getBoundingClientRect().top + window.scrollY - 72;
+          window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+        }
+        return;
+      }
+    }
     const hashMatch = window.location.hash.match(/^#test=(.+)$/);
     const targetPath = hashMatch ? decodeURIComponent(hashMatch[1]) : DEFAULT_TEST_PATH;
     const targetDir = targetPath.includes('/') ? targetPath.slice(0, targetPath.lastIndexOf('/')) : '';
@@ -1365,7 +1383,7 @@ export async function mount(root) {
   }
 
   window.addEventListener('hashchange', () => {
-    if (/^#test=/.test(window.location.hash)) {
+    if (/^#(?:test|dir)=/.test(window.location.hash)) {
       openTestFromHash({ scrollToStage: true });
     }
   });

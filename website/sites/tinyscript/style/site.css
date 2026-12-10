@@ -8126,6 +8126,52 @@ data.fact {
   color: inherit;
 }
 
+/* Live language support reference groups & explorer links */
+.ref-intro {
+  max-width: 64ch;
+  margin: 0.35rem 0 1.1rem;
+  font-size: 0.96rem;
+  line-height: 1.55;
+  color: var(--fg-2);
+}
+.ref-group {
+  margin: 1.6rem 0 0;
+}
+.ref-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  margin-bottom: 0.3rem;
+}
+.ref-group__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.ref-group__note {
+  margin: 0 0 0.7rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.ref-explorer-link {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent, #1b4332);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ref-explorer-link:hover {
+  text-decoration: underline;
+}
+.ref-muted {
+  color: var(--fg-3);
+}
+
 
 
 
