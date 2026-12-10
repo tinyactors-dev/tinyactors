@@ -627,7 +627,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
       </div>
     </div>
     <p class="compare-lab__explain">
-      Measured with <code>examples/session-memory/workload.js</code>: each isolated session holds a mutable JS order book (arrays of 7-field order objects), updates it twice, runs GC, then offloads to disk. The data slider sets the JSON size of one session's order book.
+      What is being measured: each isolated session holds a shopping order book (arrays of 7-field JS objects), updates it twice, collects garbage, then saves to disk (<a href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/sites/tinyscript/examples/session-memory/workload.js" target="_blank" rel="noopener">workload.js</a>). The slider sets how much data each session holds.
     </p>
     <div class="compare-lab__controls-row">
       <label class="compare-lab__slider-wrap">
@@ -957,10 +957,11 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
-// 2c. DJS: Pure switching-speed obelisk (tinyscript vs djs only; zero memory numbers)
+// 2c. DJS: Pure switching-speed obelisk + interactive slow-motion zoom cutaway
 // 100% XML-driven from examples/round-robin/results.xml (eventsPerSec).
-// Ring angular velocities match the exact measured speed ratio (8.3x) so visitors
-// immediately see tinyscript rotating sessions through the execution gate much faster.
+// Overview: two rings rotating at the exact measured 8.3x speed ratio.
+// Clicking either ring (or the zoom buttons) smoothly zooms the SAME canvas into a
+// slow-motion cutaway of one single session swap on the exact same 0..28 us clock.
 function mountDjsSwitching(el, { reduced, facts }) {
   const tsRR = facts.rr('tinyscript');
   const djsRR = facts.rr('djs');
@@ -973,6 +974,11 @@ function mountDjsSwitching(el, { reduced, facts }) {
     <div class="compare-lab__bar">
       <div class="compare-lab__title"><strong>${title}</strong></div>
       <div class="compare-lab__controls">
+        <div class="ta-seg compare-lab__presets compare-lab__presets--3" role="group" aria-label="Camera view">
+          <button type="button" class="compare-lab__preset" data-view="overview" aria-pressed="true">Overview</button>
+          <button type="button" class="compare-lab__preset" data-view="tinyscript" aria-pressed="false">tinyscript</button>
+          <button type="button" class="compare-lab__preset" data-view="djs" aria-pressed="false">djs</button>
+        </div>
         <button class="compare-lab__toggle" type="button" aria-pressed="${reduced ? 'true' : 'false'}">${reduced ? 'Play' : 'Pause'}</button>
       </div>
     </div>
@@ -980,31 +986,40 @@ function mountDjsSwitching(el, { reduced, facts }) {
       <div class="compare-lab__stat compare-lab__stat--ts">
         <span class="compare-lab__stat-lbl">tinyscript switch</span>
         <strong class="compare-lab__stat-val">${tsUs.toFixed(2)} µs / event</strong>
-        <span class="compare-lab__stat-sub">${Math.round(tsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="ts">0</span> ticks</span>
+        <span class="compare-lab__stat-sub">${Math.round(tsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="ts">0 turns</span></span>
       </div>
       <div class="compare-lab__stat compare-lab__stat--djs">
         <span class="compare-lab__stat-lbl">djs switch</span>
         <strong class="compare-lab__stat-val">${djsUs.toFixed(1)} µs / event</strong>
-        <span class="compare-lab__stat-sub">${Math.round(djsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="djs">0</span> ticks</span>
+        <span class="compare-lab__stat-sub">${Math.round(djsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="djs">0 turns</span></span>
       </div>
       <div class="compare-lab__stat compare-lab__stat--verdict">
         <span class="compare-lab__stat-lbl">Rotation speed</span>
         <strong class="compare-lab__stat-val" data-tone="ts">tinyscript (${speedRatio.toFixed(1)}× faster)</strong>
-        <span class="compare-lab__stat-sub">True proportional ring speed</span>
+        <span class="compare-lab__stat-sub" data-view-hint>Click either ring to zoom in</span>
       </div>
     </div>
     <div class="compare-lab__chart-wrap">
-      <canvas class="compare-lab__canvas compare-lab__canvas--obelisk" aria-label="Two-ring 3D obelisk comparing tinyscript and djs round-robin session switching speed"></canvas>
+      <canvas class="compare-lab__canvas compare-lab__canvas--obelisk" aria-label="Interactive 3D obelisk comparing tinyscript and djs session switching speed; click either ring to zoom in on a slow-motion swap"></canvas>
     </div>
-    <p class="compare-lab__foot-note">
-      Round-robin hot-swap ticks across isolated stateful sessions running identical order-book updates (examples/round-robin/workload.js). Ring angular speeds match the measured ${speedRatio.toFixed(1)}× event-rate ratio.
+    <p class="compare-lab__foot-note" data-foot-note>
+      Each cube is one user's isolated script waiting for its turn. Every time a cube crosses the diamond in front, the runtime swaps it in, runs one event and moves to the next. Click either ring to zoom in and watch one swap in slow motion.
     </p>
   `;
 
   const canvas = el.querySelector('canvas');
   const toggleBtn = el.querySelector('.compare-lab__toggle');
+  const viewBtns = [...el.querySelectorAll('[data-view]')];
   const tsTicksEl = el.querySelector('[data-ticks="ts"]');
   const djsTicksEl = el.querySelector('[data-ticks="djs"]');
+  const hintEl = el.querySelector('[data-view-hint]');
+  const footEl = el.querySelector('[data-foot-note]');
+
+  const footNotes = {
+    overview: 'Each cube is one user\'s isolated script waiting for its turn. Every time a cube crosses the diamond in front, the runtime swaps it in, runs one event and moves to the next. Click either ring to zoom in and watch one swap in slow motion.',
+    tinyscript: `Slow motion (shared 0–${djsUs.toFixed(0)} µs clock): tinyscript keeps one shared engine and compiled bytecode hot in the same process. Swapping sessions only moves a heap pointer, finishing one event in ${tsUs.toFixed(2)} µs.`,
+    djs: `Slow motion (shared 0–${djsUs.toFixed(0)} µs clock): every djs session is its own separate WebAssembly VM. Each turn crosses the JS-to-WebAssembly boundary, settles the event in linear memory, interprets inside WASM and yields back in ${djsUs.toFixed(1)} µs.`,
+  };
 
   const rings = [
     {
@@ -1049,6 +1064,30 @@ function mountDjsSwitching(el, { reduced, facts }) {
 
   let playing = !reduced;
   let lastT = 0;
+  let viewMode = 'overview'; // 'overview' | 'tinyscript' | 'djs'
+  let activeZoomTarget = 'tinyscript';
+  let zoomProgress = 0; // 0 = overview, 1 = zoomed cutaway
+  let hoveredRing = null;
+  let slowClockUs = 0; // shared 0..djsUs slow-mo clock (1 us = 115 ms real time)
+  let hitTargets = []; // updated each frame for canvas click/hover hit-testing
+  let backBtnBox = null;
+  let switchBtnBox = null;
+
+  const setView = (next) => {
+    viewMode = next;
+    if (next !== 'overview') {
+      activeZoomTarget = next;
+      slowClockUs = 0;
+    }
+    viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === viewMode)));
+    hintEl.textContent = viewMode === 'overview'
+      ? 'Click either ring to zoom in'
+      : `Slow-mo swap · click canvas to zoom out`;
+    footEl.textContent = footNotes[viewMode];
+    if (!playing) requestAnimationFrame(frame);
+  };
+
+  viewBtns.forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
   toggleBtn.addEventListener('click', () => {
     playing = !playing;
@@ -1057,6 +1096,57 @@ function mountDjsSwitching(el, { reduced, facts }) {
     if (playing) {
       lastT = 0;
       requestAnimationFrame(frame);
+    }
+  });
+
+  const pointInBox = (px, py, b) => b && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h;
+
+  const findRingAt = (px, py) => {
+    for (const ht of hitTargets) {
+      if (pointInBox(px, py, ht.pill)) return ht.id;
+      const dx = (px - ht.cx) / ht.rx;
+      const dy = (py - ht.cy) / ht.ry;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.72 && dist < 1.28) return ht.id;
+    }
+    return null;
+  };
+
+  const canvasCoords = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+
+  canvas.addEventListener('mousemove', (e) => {
+    const { x, y } = canvasCoords(e);
+    if (viewMode === 'overview') {
+      const hit = findRingAt(x, y);
+      hoveredRing = hit;
+      canvas.style.cursor = hit ? 'pointer' : 'default';
+    } else {
+      hoveredRing = null;
+      canvas.style.cursor = (pointInBox(x, y, backBtnBox) || pointInBox(x, y, switchBtnBox))
+        ? 'pointer'
+        : 'zoom-out';
+    }
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    hoveredRing = null;
+    canvas.style.cursor = 'default';
+  });
+
+  canvas.addEventListener('click', (e) => {
+    const { x, y } = canvasCoords(e);
+    if (viewMode === 'overview') {
+      const hit = findRingAt(x, y);
+      if (hit) setView(hit);
+    } else {
+      if (pointInBox(x, y, switchBtnBox)) {
+        setView(activeZoomTarget === 'tinyscript' ? 'djs' : 'tinyscript');
+      } else {
+        setView('overview');
+      }
     }
   });
 
@@ -1180,9 +1270,347 @@ function mountDjsSwitching(el, { reduced, facts }) {
     ctx.restore();
   };
 
+  // Slow-motion cutaway rendered directly on the same canvas when zoomed into a ring
+  const drawZoomCutaway = (ctx, W, H, alpha) => {
+    const isTs = activeZoomTarget === 'tinyscript';
+    const compact = W < 470;
+    const cycleUs = djsUs + 4.5; // shared clock: 0..28 us + brief pause before repeat
+    const tUs = reduced ? (isTs ? tsUs * 0.75 : djsUs * 0.62) : (slowClockUs % cycleUs);
+    const engineDur = isTs ? tsUs : djsUs;
+    const stageP = Math.min(1, tUs / engineDur);
+    const finished = tUs >= engineDur;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Top HUD buttons inside canvas: Back to overview + Switch engine
+    ctx.font = '700 9.5px ui-monospace, monospace';
+    const backLbl = '← Overview';
+    const switchLbl = isTs ? 'Inspect djs →' : 'Inspect tinyscript →';
+    const bw = ctx.measureText(backLbl).width + 16;
+    const sw = ctx.measureText(switchLbl).width + 16;
+    backBtnBox = { x: 14, y: 12, w: bw, h: 22 };
+    switchBtnBox = { x: W - sw - 14, y: 12, w: sw, h: 22 };
+
+    const drawCanvasBtn = (b, txt, stroke, fg) => {
+      ctx.fillStyle = 'rgba(20, 15, 11, 0.92)';
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+    };
+    drawCanvasBtn(backBtnBox, backLbl, 'rgba(241, 230, 210, 0.3)', '#f1e6d2');
+    drawCanvasBtn(switchBtnBox, switchLbl, isTs ? 'rgba(232, 157, 107, 0.65)' : 'rgba(240, 219, 79, 0.65)', isTs ? '#f2b891' : '#f0db4f');
+
+    const cx = W * 0.5;
+    const phaseIdx = finished ? 2 : (stageP < 0.28 ? 0 : (stageP < 0.62 ? 1 : 2));
+
+    if (isTs) {
+      // TINYSCRIPT CUTAWAY: 1 stationary shared engine + pointer swap between compact heaps
+      const engY = 82;
+      const engW = compact ? 186 : 238;
+      const engH = 44;
+      ctx.fillStyle = 'rgba(240, 219, 79, 0.1)';
+      ctx.strokeStyle = '#f0db4f';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(cx - engW / 2, engY - engH / 2, engW, engH, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f0db4f';
+      ctx.font = '700 10.5px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ONE SHARED ENGINE + BYTECODE', cx, engY - 6);
+      ctx.fillStyle = '#cbbba2';
+      ctx.font = '500 9px ui-monospace, monospace';
+      ctx.fillText('Stays hot in C11 · never copied', cx, engY + 10);
+
+      // Session track below: #41 slides left, #42 slides into gate
+      const trackY = 196;
+      const slideP = phaseIdx === 0
+        ? easeInOut(stageP / 0.28)
+        : 1;
+      const span = compact ? 112 : 168;
+      const x41 = cx - slideP * span;
+      const x42 = cx + (1 - slideP) * span;
+      const x43 = cx + (2 - slideP) * span;
+
+      // Subtle track rail
+      ctx.strokeStyle = 'rgba(240, 219, 79, 0.14)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(28, trackY);
+      ctx.lineTo(W - 28, trackY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw session heap cards (#41 leaving, #42 active, #43 waiting)
+      const drawHeap = (x, label, active) => {
+        if (x < 34 || x > W - 34) return;
+        const glow = active && phaseIdx === 2;
+        drawIsoBox(
+          ctx,
+          x,
+          trackY,
+          26,
+          15,
+          15,
+          glow ? '#7be3b0' : (active ? '#f0db4f' : '#574e41'),
+          glow ? '#3fa37a' : (active ? '#c9b434' : '#3a342b'),
+          glow ? '#1f5e45' : (active ? '#8a791c' : '#24201a'),
+          active ? 1 : 0.65,
+        );
+        ctx.fillStyle = active ? '#faf6ee' : '#9a8c7a';
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x, trackY + 30);
+      };
+      drawHeap(x41, 'Session #41', false);
+      drawHeap(x42, 'Session #42', true);
+      drawHeap(x43, 'Session #43', false);
+
+      // Pointer tether from shared engine down to active heap
+      const attachTargetX = phaseIdx === 0 ? x41 : x42;
+      const tetherAlpha = phaseIdx === 0 ? Math.max(0.15, 1 - slideP * 1.1) : 1;
+      ctx.save();
+      ctx.strokeStyle = phaseIdx === 2 ? '#4ad695' : '#f0db4f';
+      ctx.globalAlpha = tetherAlpha;
+      ctx.lineWidth = phaseIdx === 2 ? 2.4 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, engY + engH / 2 + 2);
+      ctx.lineTo(attachTargetX, trackY - 18);
+      ctx.stroke();
+      if (phaseIdx === 1) {
+        const snapP = easeInOut((stageP - 0.28) / 0.34);
+        const py = (engY + engH / 2 + 2) + (trackY - 18 - (engY + engH / 2 + 2)) * snapP;
+        drawPacketDot(ctx, cx, py, 3.6, '#f0db4f', 1);
+      } else if (phaseIdx === 2 && !finished) {
+        const runP = (stageP - 0.62) / 0.38;
+        const py = (engY + engH / 2 + 2) + (trackY - 18 - (engY + engH / 2 + 2)) * Math.abs(Math.sin(runP * Math.PI));
+        drawPacketDot(ctx, cx, py, 4.2, '#4ad695', 1);
+      }
+      ctx.restore();
+
+      // Step pill caption with clean dark backing so vertical tether never cuts through text
+      const stepLabels = compact
+        ? [
+          '1. DETACH #41 (pointer)',
+          '2. ATTACH #42 (zero copy)',
+          finished ? `DONE in ${tsUs.toFixed(2)} µs` : '3. RUN EVENT IN C11',
+        ]
+        : [
+          '1. DETACH #41 · unhook heap pointer (zero copy)',
+          '2. ATTACH #42 · point shared engine at #42 heap',
+          finished ? `DONE in ${tsUs.toFixed(2)} µs · waiting for djs clock (${djsUs.toFixed(0)} µs)` : '3. RUN EVENT · execute bytecode directly in C11',
+        ];
+      const lbl = stepLabels[phaseIdx];
+      ctx.font = compact ? '700 9px ui-monospace, monospace' : '700 10px ui-monospace, monospace';
+      const lw = ctx.measureText(lbl).width + 16;
+      ctx.fillStyle = 'rgba(20, 15, 11, 0.94)';
+      ctx.beginPath();
+      ctx.roundRect(cx - lw / 2, 136, lw, 19, 4);
+      ctx.fill();
+      ctx.fillStyle = finished ? '#7be3b0' : '#f0db4f';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, cx, 146);
+    } else {
+      // DJS CUTAWAY: JS Host above + dashed JS <-> WASM boundary + separate standalone WASM VMs below
+      const hostY = 74;
+      const hostW = compact ? 180 : 226;
+      const hostH = 34;
+      ctx.fillStyle = 'rgba(241, 230, 210, 0.06)';
+      ctx.strokeStyle = 'rgba(241, 230, 210, 0.36)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(cx - hostW / 2, hostY - hostH / 2, hostW, hostH, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#faf6ee';
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('JS HOST (Node.js / V8)', cx, hostY + 1);
+
+      // Dashed JS <-> WASM boundary wall line (drawn behind crossing line; label pill drawn on top)
+      const wallY = 126;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(232, 157, 107, 0.65)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(26, wallY);
+      ctx.lineTo(W - 26, wallY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Separate standalone WASM VM cards below the boundary
+      const vmY = 194;
+      const slideP = phaseIdx === 0 ? easeInOut(stageP / 0.28) : 1;
+      const span = compact ? 148 : 210;
+      const x41 = cx - slideP * span;
+      const x42 = cx + (1 - slideP) * span;
+
+      const drawSandboxVM = (x, label, active) => {
+        if (x < 50 || x > W - 50) return;
+        const bw2 = compact ? 132 : 166;
+        const bh2 = 54;
+        ctx.save();
+        ctx.globalAlpha = active ? 1 : 0.45;
+        ctx.fillStyle = active ? 'rgba(232, 157, 107, 0.14)' : 'rgba(232, 157, 107, 0.05)';
+        ctx.strokeStyle = active ? '#e89d6b' : 'rgba(232, 157, 107, 0.35)';
+        ctx.lineWidth = active ? 1.6 : 1;
+        ctx.beginPath();
+        ctx.roundRect(x - bw2 / 2, vmY - bh2 / 2, bw2, bh2, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f2b891';
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x, vmY - 10);
+        ctx.fillStyle = '#cbbba2';
+        ctx.font = '500 8.5px ui-monospace, monospace';
+        ctx.fillText('Own WASM VM + linear mem', x, vmY + 5);
+        ctx.fillText('Own interpreter + heap', x, vmY + 18);
+        ctx.restore();
+      };
+      drawSandboxVM(x41, 'WASM Sandbox #41', false);
+      drawSandboxVM(x42, 'WASM Sandbox #42', true);
+
+      // Crossing packets across JS <-> WASM boundary (drawn behind wall & step pills)
+      if (phaseIdx === 1) {
+        const p = easeInOut((stageP - 0.28) / 0.34);
+        ctx.strokeStyle = 'rgba(232, 157, 107, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, hostY + hostH / 2 + 2);
+        ctx.lineTo(cx, vmY - 28);
+        ctx.stroke();
+        const py = (hostY + hostH / 2 + 2) + (vmY - 28 - (hostY + hostH / 2 + 2)) * p;
+        drawPacketDot(ctx, cx, py, 4.0, '#e89d6b', 1);
+      } else if (phaseIdx === 2) {
+        const p = Math.min(1, (stageP - 0.62) / 0.38);
+        ctx.strokeStyle = 'rgba(242, 184, 145, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, vmY - 28);
+        ctx.lineTo(cx, hostY + hostH / 2 + 2);
+        ctx.stroke();
+        const py = (vmY - 28) - (vmY - 28 - (hostY + hostH / 2 + 2)) * p;
+        drawPacketDot(ctx, cx, py, 4.0, '#f2b891', 1);
+      }
+
+      // Boundary pill on top of crossing line so text stays crisp
+      const wallLbl = 'JS ↔ WEBASSEMBLY BOUNDARY';
+      ctx.font = '700 9px ui-monospace, monospace';
+      const wlw = ctx.measureText(wallLbl).width + 14;
+      ctx.fillStyle = 'rgba(24, 18, 13, 0.96)';
+      ctx.beginPath();
+      ctx.roundRect(cx - wlw / 2, wallY - 8, wlw, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = '#f2b891';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(wallLbl, cx, wallY + 0.5);
+
+      const stepLabels = compact
+        ? [
+          '1. LEAVE WASM #41',
+          '2. CROSS JS ↔ WASM → #42',
+          finished ? `DONE in ${djsUs.toFixed(1)} µs (${speedRatio.toFixed(1)}× slower)` : '3. RUN IN WASM & YIELD',
+        ]
+        : [
+          '1. LEAVE WASM #41 · async yield back to JS host',
+          '2. CROSS BOUNDARY → #42 · settle value & enter WASM',
+          finished ? `DONE in ${djsUs.toFixed(1)} µs (${speedRatio.toFixed(1)}× slower)` : '3. INTERPRET & YIELD · run in WASM, return to JS host',
+        ];
+      const lbl = stepLabels[phaseIdx];
+      ctx.font = compact ? '700 9px ui-monospace, monospace' : '700 10px ui-monospace, monospace';
+      const lw = ctx.measureText(lbl).width + 16;
+      ctx.fillStyle = 'rgba(20, 15, 11, 0.94)';
+      ctx.beginPath();
+      ctx.roundRect(cx - lw / 2, 142, lw, 19, 4);
+      ctx.fill();
+      ctx.fillStyle = '#f2b891';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, cx, 152);
+    }
+
+    // Shared 0..28 us slow-motion time bar at bottom of canvas
+    const barL = compact ? 22 : 68;
+    const barW = W - barL * 2;
+    const barY = H - 36;
+    const barH = 8;
+    const clockFrac = Math.min(1, tUs / djsUs);
+    const doneFrac = Math.min(1, engineDur / djsUs);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.beginPath();
+    ctx.roundRect(barL, barY, barW, barH, 4);
+    ctx.fill();
+
+    // Fill up to min(clock, engineDur)
+    const fillFrac = Math.min(clockFrac, doneFrac);
+    ctx.fillStyle = isTs ? '#4ad695' : '#e89d6b';
+    ctx.beginPath();
+    ctx.roundRect(barL, barY, Math.max(4, barW * fillFrac), barH, 4);
+    ctx.fill();
+
+    // Marker tick at 3.38 us on BOTH views so scale comparison is undeniable!
+    const tsMarkX = barL + barW * (tsUs / djsUs);
+    ctx.strokeStyle = '#f0db4f';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(tsMarkX, barY - 4);
+    ctx.lineTo(tsMarkX, barY + barH + 4);
+    ctx.stroke();
+
+    // Clock playhead needle
+    const headX = barL + barW * clockFrac;
+    ctx.fillStyle = '#faf6ee';
+    ctx.beginPath();
+    ctx.arc(headX, barY + barH / 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillStyle = '#a99b88';
+    ctx.textAlign = 'left';
+    ctx.fillText('0 µs', barL, barY + 21);
+    ctx.fillStyle = '#f0db4f';
+    ctx.textAlign = 'center';
+    ctx.fillText(`tinyscript ${tsUs.toFixed(2)} µs`, Math.max(barL + 58, tsMarkX), barY - 8);
+    ctx.fillStyle = '#f2b891';
+    ctx.textAlign = 'right';
+    ctx.fillText(`djs ${djsUs.toFixed(1)} µs`, barL + barW, barY + 21);
+
+    ctx.restore();
+  };
+
   const frame = (time) => {
     const dt = lastT ? Math.min(0.05, Math.max(0, (time - lastT) / 1000)) : 0.016;
     lastT = time;
+
+    // Smooth camera zoom tween between 0 (overview) and 1 (slow-mo cutaway)
+    const zoomTarget = viewMode === 'overview' ? 0 : 1;
+    if (reduced) {
+      zoomProgress = zoomTarget;
+    } else {
+      zoomProgress += (zoomTarget - zoomProgress) * Math.min(1, dt * 8.5);
+      if (Math.abs(zoomProgress - zoomTarget) < 0.004) zoomProgress = zoomTarget;
+    }
+
+    if (playing && zoomProgress > 0.1) {
+      // 1 microsecond = 115 ms in slow motion -> 3.38 us takes ~0.39s, 28.0 us takes ~3.22s
+      slowClockUs += dt / 0.115;
+    }
 
     const { ctx, W, H } = prepCanvas(canvas);
     drawGrid(ctx, W, H);
@@ -1193,6 +1621,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
     const yBase = H - 30;
     const baseR = Math.min(W * (compact ? 0.37 : 0.28), 210);
 
+    // Advance ring rotation and gate turn counts
     const computed = rings.map((r) => {
       if (playing) {
         const dA = r.omega * dt;
@@ -1202,7 +1631,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
         if (nextTicks > r.ticks) {
           r.ticks = nextTicks;
           r.gateFlash = 1;
-          r.el.textContent = r.ticks.toLocaleString();
+          r.el.textContent = `${r.ticks.toLocaleString()} ${r.ticks === 1 ? 'turn' : 'turns'}`;
         }
       }
       const cy = yPeak + (yBase - yPeak) * r.yFrac;
@@ -1244,108 +1673,143 @@ function mountDjsSwitching(el, { reduced, facts }) {
       return { r, cy, rx, ry, backBoxes, frontBoxes };
     });
 
-    // PASS 1: Back arcs + back cubes behind obelisk
-    for (const f of computed) {
-      drawRingArc(ctx, cx, f.cy, f.rx, f.ry, Math.PI, Math.PI * 2, f.r.stroke, f.r.id === 'tinyscript' ? 1.8 : 1.3, 0.34);
-      for (const b of f.backBoxes) {
-        drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha * 0.72, false);
-      }
-    }
+    // Draw overview obelisk (zooming toward clicked ring's front gate as zoomProgress -> 1)
+    if (zoomProgress < 0.99) {
+      const ovAlpha = Math.max(0, 1 - zoomProgress * 1.45);
+      const focusRing = computed.find((f) => f.r.id === activeZoomTarget) || computed[0];
+      const focusY = focusRing.cy + focusRing.ry;
+      const camScale = 1 + easeInOut(zoomProgress) * 1.65;
 
-    // PASS 2: Central 3D obelisk
-    drawStoneObelisk(
-      ctx,
-      cx,
-      yBase,
-      yPeak,
-      compact ? 18 : 22,
-      compact ? 9 : 11,
-      computed.map((f) => ({ y: f.cy, color: f.r.stroke, isOurs: f.r.id === 'tinyscript' })),
-    );
-
-    // Front execution gate axis
-    ctx.save();
-    ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = 'rgba(240, 219, 79, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx, yPeak + 34);
-    ctx.lineTo(cx, yBase + 6);
-    ctx.stroke();
-    ctx.restore();
-
-    // PASS 3: Front arcs, front cubes, glowing gate diamonds, and side labels
-    for (const f of computed) {
-      drawRingArc(ctx, cx, f.cy, f.rx, f.ry, 0, Math.PI, f.r.stroke, f.r.id === 'tinyscript' ? 2.1 : 1.5, 0.85);
-      for (const b of f.frontBoxes) {
-        drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha, b.lit);
-      }
-
-      // Gate marker at front of ring (theta = PI/2 => x = cx, y = cy + ry)
-      const gy = f.cy + f.ry;
-      const pulse = f.r.gateFlash;
       ctx.save();
-      if (pulse > 0.05) {
-        const g = ctx.createRadialGradient(cx, gy, 1, cx, gy, 14 + pulse * 10);
-        g.addColorStop(0, f.r.gate);
-        g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.globalAlpha = 0.6 * pulse;
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(cx, gy, 14 + pulse * 10, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = pulse > 0.2 ? '#fff9d6' : f.r.gate;
-      ctx.strokeStyle = '#120d09';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(cx, gy - 6);
-      ctx.lineTo(cx + 6, gy);
-      ctx.lineTo(cx, gy + 6);
-      ctx.lineTo(cx - 6, gy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
+      ctx.globalAlpha = ovAlpha;
+      ctx.translate(cx, focusY);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-cx, -focusY);
 
-      // Side callout pill (desktop right of ring, compact above-left)
-      const lx = compact ? 14 : Math.min(W - 160, cx + f.rx + 18);
-      const ly = compact ? f.cy - f.ry - 14 : f.cy;
-      ctx.save();
-      ctx.font = '700 10px ui-monospace, monospace';
-      const tw = ctx.measureText(f.r.label).width + 14;
-      const boxX = compact ? lx : Math.min(W - tw - 12, lx);
-      if (!compact) {
-        ctx.strokeStyle = f.r.stroke;
-        ctx.globalAlpha = 0.45;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx + f.rx + 4, f.cy);
-        ctx.lineTo(boxX - 2, f.cy);
-        ctx.stroke();
+      hitTargets = [];
+
+      // PASS 1: Back arcs + back cubes behind obelisk
+      for (const f of computed) {
+        const isHov = hoveredRing === f.r.id;
+        drawRingArc(ctx, cx, f.cy, f.rx, f.ry, Math.PI, Math.PI * 2, f.r.stroke, isHov ? 2.4 : (f.r.id === 'tinyscript' ? 1.8 : 1.3), isHov ? 0.55 : 0.34);
+        for (const b of f.backBoxes) {
+          drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha * 0.72, false);
+        }
       }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = 'rgba(20, 15, 11, 0.9)';
-      ctx.strokeStyle = f.r.stroke;
+
+      // PASS 2: Central 3D obelisk
+      drawStoneObelisk(
+        ctx,
+        cx,
+        yBase,
+        yPeak,
+        compact ? 18 : 22,
+        compact ? 9 : 11,
+        computed.map((f) => ({ y: f.cy, color: f.r.stroke, isOurs: f.r.id === 'tinyscript' })),
+      );
+
+      // Front execution gate axis
+      ctx.save();
+      ctx.setLineDash([2, 4]);
+      ctx.strokeStyle = 'rgba(240, 219, 79, 0.22)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(boxX, ly - 10, tw, 20, 4);
-      ctx.fill();
+      ctx.moveTo(cx, yPeak + 34);
+      ctx.lineTo(cx, yBase + 6);
       ctx.stroke();
-      ctx.fillStyle = f.r.text;
+      ctx.restore();
+
+      // PASS 3: Front arcs, front cubes, glowing gate diamonds, and clickable pills
+      for (const f of computed) {
+        const isHov = hoveredRing === f.r.id;
+        drawRingArc(ctx, cx, f.cy, f.rx, f.ry, 0, Math.PI, f.r.stroke, isHov ? 2.8 : (f.r.id === 'tinyscript' ? 2.1 : 1.5), isHov ? 1 : 0.85);
+        for (const b of f.frontBoxes) {
+          drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha, b.lit);
+        }
+
+        const gy = f.cy + f.ry;
+        const pulse = f.r.gateFlash;
+        ctx.save();
+        if (pulse > 0.05) {
+          const g = ctx.createRadialGradient(cx, gy, 1, cx, gy, 14 + pulse * 10);
+          g.addColorStop(0, f.r.gate);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = 0.6 * pulse * ovAlpha;
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(cx, gy, 14 + pulse * 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = ovAlpha;
+        ctx.fillStyle = pulse > 0.2 ? '#fff9d6' : f.r.gate;
+        ctx.strokeStyle = '#120d09';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, gy - 6);
+        ctx.lineTo(cx + 6, gy);
+        ctx.lineTo(cx, gy + 6);
+        ctx.lineTo(cx - 6, gy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        const pillText = `${f.r.label} ↗`;
+        const lx = compact ? 14 : Math.min(W - 178, cx + f.rx + 18);
+        const ly = compact ? f.cy - f.ry - 14 : f.cy;
+        ctx.save();
+        ctx.font = '700 10px ui-monospace, monospace';
+        const tw = ctx.measureText(pillText).width + 14;
+        const boxX = compact ? lx : Math.min(W - tw - 12, lx);
+        if (!compact) {
+          ctx.strokeStyle = f.r.stroke;
+          ctx.globalAlpha = (isHov ? 0.85 : 0.45) * ovAlpha;
+          ctx.lineWidth = isHov ? 1.5 : 1;
+          ctx.beginPath();
+          ctx.moveTo(cx + f.rx + 4, f.cy);
+          ctx.lineTo(boxX - 2, f.cy);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = ovAlpha;
+        ctx.fillStyle = isHov ? 'rgba(38, 30, 22, 0.98)' : 'rgba(20, 15, 11, 0.9)';
+        ctx.strokeStyle = f.r.stroke;
+        ctx.lineWidth = isHov ? 1.6 : 1;
+        ctx.beginPath();
+        ctx.roundRect(boxX, ly - 10, tw, 20, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = f.r.text;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pillText, boxX + tw / 2, ly + 0.5);
+        ctx.restore();
+
+        hitTargets.push({
+          id: f.r.id,
+          cx,
+          cy: f.cy,
+          rx: f.rx,
+          ry: f.ry,
+          pill: { x: boxX, y: ly - 10, w: tw, h: 20 },
+        });
+      }
+
+      ctx.fillStyle = '#a99b88';
+      ctx.font = '600 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(f.r.label, boxX + tw / 2, ly + 0.5);
+      ctx.fillText('EXECUTION GATE · CLICK EITHER RING TO ZOOM IN', cx, H - 8);
       ctx.restore();
     }
 
-    ctx.fillStyle = '#a99b88';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('ACTIVE EXECUTION GATE', cx, H - 8);
+    // Draw slow-motion single-swap cutaway as zoomProgress rises
+    if (zoomProgress > 0.25) {
+      const cutAlpha = Math.min(1, (zoomProgress - 0.25) / 0.75);
+      drawZoomCutaway(ctx, W, H, easeInOut(cutAlpha));
+    }
 
-    if (playing) requestAnimationFrame(frame);
+    if (playing || Math.abs(zoomProgress - zoomTarget) > 0.004) {
+      requestAnimationFrame(frame);
+    }
   };
   requestAnimationFrame(frame);
 }
