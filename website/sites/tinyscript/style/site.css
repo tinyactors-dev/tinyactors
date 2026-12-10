@@ -7906,7 +7906,7 @@ table.api-field-table {
 }
 .proto-kv-table th:first-child,
 .proto-kv-table td:first-child {
-  width: 34%;
+  width: 36%;
   white-space: normal;
 }
 .proto-kv-key {
@@ -7942,10 +7942,14 @@ table.api-field-table {
 }
 .proto-kv-key .proto-pill {
   display: inline-flex;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding-inline: 0.45rem;
 }
 .proto-kv-val {
-  width: 66%;
+  width: 64%;
   vertical-align: top;
   overflow-wrap: break-word;
 }
