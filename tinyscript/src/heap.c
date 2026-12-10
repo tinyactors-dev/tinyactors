@@ -647,23 +647,50 @@ static size_t ta_object_bound(size_t used, const ta_object *obj)
     return used;
 }
 
+/* Where an object's payload starts: the allocation that places it in a block. */
+static const void *ta_object_payload(const ta_object *obj)
+{
+    switch (obj->kind) {
+        case TA_OBJECT_BIGINT: return obj->value.bigint;
+        case TA_OBJECT_STRING: return obj->value.string.storage;
+        case TA_OBJECT_LAYOUT: return obj->value.shape;
+        case TA_OBJECT_RECORD: return obj->value.ordinary.record;
+        case TA_OBJECT_ARRAY: return obj->value.array;
+        case TA_OBJECT_TABLE: return obj->value.table;
+        case TA_OBJECT_BOUND_FUNCTION: return obj->value.bound;
+        case TA_OBJECT_CLOSURE: return obj->value.closure;
+        case TA_OBJECT_ITERATOR: return obj->value.iterator;
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: case TA_OBJECT_SHARED: return NULL;
+    }
+    return NULL;
+}
+
 bool ta_heap_plan_linear(ta_heap_trace *trace)
 {
     ta_heap *heap = &trace->heap;
     ta_mark_table(trace, heap->symbols);
     if (!ta_trace_reachable(trace)) return false;
-    size_t used = 0;
+    uintptr_t pinned = (uintptr_t)heap->pinned.data;
+    size_t used = 0, pinned_live = 0;
     if (heap->symbols) {
         used = ta_align_size(used, (ta_copy_span){sizeof *heap->symbols, _Alignof(ta_ordered_table)});
         used = ta_table_bound(used, heap->symbols);
+        if ((uintptr_t)heap->symbols - pinned < heap->pinned.bytes) pinned_live = used;
     }
-    for (uint32_t i = 0; i < trace->count; ++i)
-        used = ta_object_bound(used, &heap->end[-(ptrdiff_t)trace->live[i]]);
+    for (uint32_t i = 0; i < trace->count; ++i) {
+        const ta_object *object = &heap->end[-(ptrdiff_t)trace->live[i]];
+        size_t before = used;
+        used = ta_object_bound(used, object);
+        /* An object whose payload starts in the pinned block counts there whole: an estimate within
+         * the alignment of its parts, which only decides whether a park's collection is young. */
+        if ((uintptr_t)ta_object_payload(object) - pinned < heap->pinned.bytes) pinned_live += used - before;
+    }
     uint32_t high = heap->count;
     while (high && !trace->marked[high - 1]) --high;
     trace->live_bytes = used;
     trace->live_high = high;
-    trace->pinned_live = 0;
+    trace->pinned_live = pinned_live;
     trace->linear = true;
     return true;
 }
@@ -993,8 +1020,9 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
     return true;
 }
 
-void ta_heap_keep_pinned(ta_heap_trace *trace)
+bool ta_heap_keep_pinned(ta_heap_trace *trace)
 {
+    if (trace->linear && !ta_heap_build_ranges(trace)) return false;
     ta_move_plan *p = &trace->plan;
     uintptr_t pinned = (uintptr_t)trace->heap.pinned.data;
     size_t pinned_bytes = trace->heap.pinned.bytes;
@@ -1013,6 +1041,7 @@ void ta_heap_keep_pinned(ta_heap_trace *trace)
     }
     p->count = kept;
     trace->live_bytes = next - p->begin;
+    return true;
 }
 
 bool ta_heap_compact(ta_heap_trace *trace)

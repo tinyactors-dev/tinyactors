@@ -2620,7 +2620,7 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
         if (block->start == pinned) keep = block;
         else freed += block->bytes;
     }
-    ta_heap_keep_pinned(trace);
+    if (!ta_heap_keep_pinned(trace)) return false;
     size_t young = trace->live_bytes;
     uint32_t high = trace->live_high;
     size_t handles = (size_t)high * sizeof(ta_object);
@@ -2879,8 +2879,9 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         ta_binary64 terminal = ta_terminal_value(state);
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
     }
-    bool use_linear = !(spill && state->packing && spill->pinned_used);
-    if (!(use_linear ? ta_heap_plan_linear(&trace) : ta_heap_plan(&trace)) || !ta_collect_place(state, &trace)) return false;
+    /* A park's young collection builds the ranges it keeps the pinned payloads with once it is
+     * chosen (ta_heap_keep_pinned); every other collection copies linearly. */
+    if (!ta_heap_plan_linear(&trace) || !ta_collect_place(state, &trace)) return false;
     state->layouts_indexed = true;
     ta_zero(state->layout_buckets, sizeof state->layout_buckets);
     if (state->layout_head != 0) {
@@ -2921,9 +2922,11 @@ static size_t ta_collect_bytes(const ta_tinyscript_executor *state)
     size_t count = state->hot.object_count;
     uint32_t blocks = 0;
     for (const ta_overflow *block = state->overflow.blocks; block; block = block->next) ++blocks;
-    bool use_linear = !(state->packing && spill && spill->pinned_used);
-    size_t extra = !use_linear ? (count * 5 + 8) * sizeof(ta_heap_range)
-        : !state->overflow.blocks ? state->hot.managed.used + count * 8 + 64 : 0;
+    /* A park that may collect young needs room for its ranges; a linear copy in place, for its
+     * staging. */
+    size_t ranges = state->packing && spill && spill->pinned_used ? (count * 5 + 8) * sizeof(ta_heap_range) : 0;
+    size_t staging = !state->overflow.blocks ? state->hot.managed.used + count * 8 + 64 : 0;
+    size_t extra = ranges > staging ? ranges : staging;
     return 256 + count * (1 + sizeof(uint32_t) + 2 * sizeof(void *) + 16) + extra + blocks * sizeof(ta_heap_block);
 }
 

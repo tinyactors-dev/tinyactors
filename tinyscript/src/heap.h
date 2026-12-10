@@ -86,16 +86,17 @@ void ta_heap_root(ta_heap_trace *trace, ta_binary64 word);
 bool ta_heap_plan(ta_heap_trace *trace);
 /* Marks from the roots and bounds live_bytes linearly without collecting or sorting ranges[],
  * for out-of-place copying into a fresh destination block (falling back to ranges[] if applied
- * in place). */
+ * in place); pinned_live is an estimate, each object counted where its payload starts. */
 bool ta_heap_plan_linear(ta_heap_trace *trace);
 /* Moves the planned payloads to destination (NULL: down within the main block), sweeps the dead
  * handles and fixes every reference. trace->heap.payload then describes the destination: its
  * capacity is the caller's to set when the payloads left the main block. */
 bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination);
-/* After ta_heap_plan, a young collection: the payloads in heap.pinned stay where they are and
- * only the others move, packed, to the destination ta_heap_apply is given; live_bytes then counts
- * those others only. */
-void ta_heap_keep_pinned(ta_heap_trace *trace);
+/* After ta_heap_plan or ta_heap_plan_linear, a young collection: the payloads in heap.pinned stay
+ * where they are and only the others move, packed, to the destination ta_heap_apply is given;
+ * live_bytes then counts those others only. False when the scratch has no room for the ranges a
+ * linear plan leaves out, with nothing changed. */
+bool ta_heap_keep_pinned(ta_heap_trace *trace);
 bool ta_heap_compact(ta_heap_trace *trace);
 
 #endif
