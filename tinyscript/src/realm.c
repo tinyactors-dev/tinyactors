@@ -100,6 +100,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
     size_t left = spill->ceiling - spill->total;
     if (total > left) total = left - left % 8;
     if (total < keep + bytes) return false;
+    spill->spare_handles = true;
     uint8_t *old = spill->main;
     uintptr_t header = ((uintptr_t)(old + spill->main_bytes) - sizeof(ta_overflow)) & ~(uintptr_t)7;
     /* A main block without handles or linear memory may have payloads up to its end (a packed
@@ -1616,6 +1617,19 @@ static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_executor *state, ta
     ta_bytes bytes;
     if (!ta_cbor_read_span(input, TA_CBOR_TEXT, &bytes)) return TA_TINYSCRIPT_INVALID;
     if (bytes.length > SIZE_MAX / 2 || bytes.length > INT32_MAX) return TA_TINYSCRIPT_LIMIT;
+    /* A short text the module spells as a literal is that literal, as JSON.parse's strings are: no
+     * handle, and nothing for the next collection to trace or move. An event's field names are. */
+    enum { TA_CBOR_LITERAL_BYTES = 32 };
+    if (bytes.length > 1 && bytes.length <= TA_CBOR_LITERAL_BYTES) {
+        uint8_t stack[2 * TA_CBOR_LITERAL_BYTES];
+        ta_buffer decoded = {stack, sizeof stack, 0};
+        uint32_t offset;
+        if (ta_tinyscript_decode_utf8(bytes, &decoded) == TA_TINYSCRIPT_OK && decoded.length > 2 &&
+            ta_module_literal_find(state, (ta_bytes){stack, decoded.length}, &offset)) {
+            *value = ta_pack_value(TA_STRING, (double)offset);
+            return TA_TINYSCRIPT_OK;
+        }
+    }
     ta_buffer units = {.capacity = bytes.length * 2};
     units.data = ta_allocate(&state->hot.managed, units.capacity, 1);
     if (!units.data) return TA_TINYSCRIPT_LIMIT;
@@ -2752,10 +2766,19 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t active_bound = live > TA_HEAP_PACK_ACTIVE_GAP ? live : TA_HEAP_PACK_ACTIVE_GAP;
     spill->pressed = state->pressure && resize && total > spill->main_bytes;
     if (state->pressure && !state->packing && spill->pressed_runs < UINT8_MAX) ++spill->pressed_runs;
+    uint32_t fresh = 0; /* New free handles a pack to live bytes makes above the others. */
     bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN ||
         (was_pressed && spill->main_bytes > (live + active_bound) * 2 && spill->main_bytes / 4 >= live));
     if (state->packing) {
         if (pin_pack) { /* Small idle sessions pack to live bytes with no gap (g-memory). */
+            /* The free handles it keeps: those below its highest live one, then dead ones above it,
+             * then new ones (spare_handles). */
+            uint32_t free_below = trace->live_high - trace->count, dead_above = trace->heap.count - trace->live_high;
+            uint32_t want = spill->spare_handles && free_below < TA_HEAP_PACK_FREE_HANDLES ? TA_HEAP_PACK_FREE_HANDLES - free_below : 0;
+            uint32_t kept = dead_above < want ? dead_above : want;
+            trace->live_high += kept;
+            fresh = want - kept;
+            live += (size_t)want * sizeof(ta_object);
             total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
         } else {
             /* Larger active sessions keep max(live, TA_HEAP_PACK_ACTIVE_GAP) headroom inside
@@ -2784,6 +2807,15 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t gap = total - live;
     state->collect_below = pin_pack ? 0 : state->packing || state->pressure ? TA_HEAP_MINIMUM_FREE : least < gap ? least : gap / 2;
     if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
+    /* A pack to live bytes whose main block still holds them, its handles in place, with no more
+     * gap than its spare handles would take: the payloads move down into it and no block is taken.
+     * An event that replaces values of the same size leaves its session's main block as it was. */
+    if (pin_pack && !fresh && state->overflow.blocks && total <= spill->main_bytes &&
+        spill->main_bytes - total <= TA_HEAP_PACK_FREE_HANDLES * sizeof(ta_object) && ta_collect_into_main(state, trace)) {
+        if (trace->live_bytes <= UINT32_MAX) spill->pinned_used = (uint32_t)trace->live_bytes;
+        state->collect_below = 0;
+        return true;
+    }
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return state->overflow.blocks ? ta_collect_into_main(state, trace) : ta_collect_in_place(&state->overflow, trace);
     ta_object *old_objects = trace->heap.end;
@@ -2796,6 +2828,11 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     ta_object *objects = (ta_object *)(void *)(block + total - memory);
     ta_copy(objects - high, old_objects - high, (size_t)high * sizeof(ta_object));
     if (memory) ta_copy(objects, old_objects, memory);
+    for (; fresh; --fresh) {
+        objects[-(ptrdiff_t)++high] = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = trace->heap.free_head};
+        trace->heap.free_head = high;
+    }
+    trace->heap.count = high;
     trace->heap.end = objects;
     trace->heap.payload.capacity = (size_t)((uint8_t *)(objects - high) - block);
     void *context = ta_spill_allocator(spill)->context;

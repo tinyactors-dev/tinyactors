@@ -690,6 +690,9 @@ struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. 
     /* The collections of a running heap whose gap was spent since it was last packed: each doubles
      * the next gap, up to TA_HEAP_PRESSED_GROWTH times (ta_heap_settle). In the record's padding. */
     uint8_t pressed_runs;
+    /* A run of this session moved its main block to make room for handles (ta_spill_relocate):
+     * each pack to its live bytes keeps TA_HEAP_PACK_FREE_HANDLES free handles. In the padding. */
+    bool spare_handles;
 };
 
 /* What a session at rest keeps of the executor's state between events: no frames or values, no
@@ -759,6 +762,10 @@ enum {
     TA_HEAP_PACK_HEADROOM_MIN = 2048,
     TA_HEAP_PACK_ACTIVE_GAP = 65536
 };
+/* The free handles a heap packed to its live bytes keeps once a run of its session needed room for
+ * handles (spare_handles): the next run's new values take them rather than a new main block, as a
+ * session whose events replace its _event does. Dead handles are kept before new ones are made. */
+enum { TA_HEAP_PACK_FREE_HANDLES = 2 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */
