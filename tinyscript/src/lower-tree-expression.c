@@ -3927,28 +3927,39 @@ static uint32_t ta_tree_word_local(ta_ir *ir, uint32_t slot)
 }
 
 /* The next sibling of the node at cursor, and its first child: false when either is missing. */
-static bool ta_tree_next_tail(tinyparse_tree_cursor_storage *tail, tinyparse_tree_cursor_storage *first)
+static bool ta_tree_next_non_trivia(const ta_syntax *syntax, tinyparse_tree_cursor_storage *node)
 {
-    if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)tail)) return false;
-    *first = *tail;
-    return tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)first);
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)node;
+    do if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    while (ta_trivia_symbol(ta_symbol(syntax, cursor)));
+    return true;
 }
 
 /* Whether the node is input[0], input an arguments main's parameter: the command line's first argument. */
 static bool ta_tree_input_argument(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     const ta_function *function = lowering->body->function;
+    const ta_syntax *syntax = lowering->syntax;
     tinyparse_tree_cursor_storage head = *node, tail, first;
-    if (!function->arguments_main || ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_member_or_call ||
+    if (!function->arguments_main || ta_symbol(syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_member_or_call ||
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
         !ta_tree_name_is(lowering, &head, function->parameters[0]) || ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE)
         return false;
     tail = head;
-    if (!ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_LEFT_BRACKET ||
-        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first) ||
+    if (!ta_tree_next_non_trivia(syntax, &tail) || ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail ||
+        ta_tree_next_non_trivia(syntax, &tail)) return false;
+    tail = head;
+    if (!ta_tree_next_non_trivia(syntax, &tail)) return false;
+    first = tail;
+    if (!ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_LEFT_BRACKET ||
+        !ta_tree_next_non_trivia(syntax, &first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_number ||
         !ta_equal(ta_tree_text(lowering, &first), ta_text("0")) ||
-        tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail)) return false;
+        !ta_tree_next_non_trivia(syntax, &first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_RIGHT_BRACKET ||
+        ta_tree_next_non_trivia(syntax, &first)) return false;
     return true;
 }
 
@@ -3959,25 +3970,34 @@ static bool ta_tree_input_argument(ta_tree_lowering *lowering, const tinyparse_t
  * leaves such a literal out of the RegExp objects, so any other shape is refused. */
 static bool ta_tree_input_match(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    const ta_syntax *syntax = lowering->syntax;
     tinyparse_tree_cursor_storage head = frame->node, tail, first, argument;
     ta_literal token;
     ta_regex_request request;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     tail = head;
     /* .test, then (input[0]) as the chain's last tail. */
-    if (!ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT ||
-        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first) || !ta_tree_name_is(lowering, &first, ta_text("test")) ||
-        !ta_tree_next_tail(&tail, &first) || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments)
-        return false;
+    if (!ta_tree_next_non_trivia(syntax, &tail) || ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) return false;
+    first = tail;
+    if (!ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT ||
+        !ta_tree_next_non_trivia(syntax, &first) || !ta_tree_name_is(lowering, &first, ta_text("test")) ||
+        ta_tree_next_non_trivia(syntax, &first)) return false;
+    if (!ta_tree_next_non_trivia(syntax, &tail) || ta_symbol(syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) return false;
+    first = tail;
+    if (!ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&first) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments ||
+        ta_tree_next_non_trivia(syntax, &first)) return false;
     argument = first;
-    if (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail) ||
-        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&argument) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
-        !tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&argument) || !ta_tree_input_argument(lowering, &argument))
+    if (ta_tree_next_non_trivia(syntax, &tail) ||
+        !ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&argument) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&argument) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS ||
+        !ta_tree_next_non_trivia(syntax, &argument) || !ta_tree_input_argument(lowering, &argument))
         return false;
     tinyparse_tree_cursor_storage close = argument;
-    if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&close) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&close) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) return false;
+    if (!ta_tree_next_non_trivia(syntax, &close) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&close) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS ||
+        ta_tree_next_non_trivia(syntax, &close)) return false;
     if (!ta_tree_literal(lowering, &head, &token) || token.kind != TA_LITERAL_REGEX || !ta_regex_literal(token.text, &request) ||
         (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
     ta_regex_table table;

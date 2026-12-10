@@ -200,6 +200,11 @@ static uint32_t ta_tree_class_arguments(const ta_resolved_source *resolved, ta_b
     return TA_RESOLVE_NONE;
 }
 
+const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts)
+{
+    return facts ? &facts->resolved : NULL;
+}
+
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
 {
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));

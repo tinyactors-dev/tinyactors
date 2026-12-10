@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><group name="runs">
+<group name="runs">
   <test function="next_driven_generators"/>
   <test function="paused_matches"/>
   <test function="paced_jobs"/>
@@ -10,4 +10,4 @@
   <test function="cancelled_calls"/>
   <test function="parked_effect_message"/>
   <test function="collected_while_waiting"/>
-</group>
+<test function="main_cli_arguments_array"/></group>

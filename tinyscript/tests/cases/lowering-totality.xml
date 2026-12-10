@@ -1,0 +1,40 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="lowering-totality"><case id="main-args-string-array-general"><description>main(xs: string[]) with general array operations receives CLI arguments as a JS string[] array.</description><file name="general.ts">
+export function main(xs: string[]) {
+  const copy = [...xs];
+  let out = xs.length + ":" + (xs[0] ?? "") + ":" + copy.join(",");
+  for (const item of xs) out += "|" + item;
+  console.log(out);
+}
+    </file><command args="run general.ts -- alpha beta"><stdout>2:alpha:alpha,beta|alpha|beta</stdout></command><command args="run general.ts"><stdout>0::</stdout></command></case><case id="main-args-unannotated"><description>export function main(args) without annotation receives CLI arguments as a JS string[] array.</description><file name="plain.js">
+export function main(args) {
+  console.log(Array.isArray(args), args.length, args[0], args[1]);
+}
+    </file><command args="run plain.js -- order 314"><stdout>true 2 order 314</stdout></command></case><case id="main-args-array-generic"><description>export function main(xs: Array&lt;string&gt;) receives CLI arguments as a JS string[] array.</description><file name="generic.ts">
+export function main(xs: Array&lt;string&gt;) {
+  console.log(xs[0], xs.length);
+}
+    </file><command args="run generic.ts -- sku-1 sku-2"><stdout>sku-1 2</stdout></command></case><case id="main-args-readonly-string-array"><description>export function main(xs: readonly string[]) supports general array operations.</description><file name="readonly.ts">
+export function main(xs: readonly string[]) {
+  console.log(xs.map((x) =&gt; x.toUpperCase()).join("-"));
+}
+    </file><command args="run readonly.ts -- paid open"><stdout>PAID-OPEN</stdout></command></case><case id="main-args-multi-param-and-nested"><description>Non-exported, nested, multi-parameter, and rest-parameter functions named main with string[] compile and run cleanly.</description><file name="helpers.ts">
+function main(xs: string[], offset: number) {
+  return xs.length + offset;
+}
+function outer() {
+  function main(xs: string[]) {
+    return xs[0] + ":" + xs.length;
+  }
+  return main(["ok"]);
+}
+function restMain(...xs: string[]) {
+  return xs.join("+");
+}
+console.log(main(["a", "b"], 3), outer(), restMain("x", "y"));
+    </file><command args="run helpers.ts"><stdout>5 ok:1 x+y</stdout></command></case><case id="main-args-mixed-fast-and-general"><description>main(args: string[]) mixing join and length falls back cleanly to a real JS string[] array.</description><file name="mixed.ts">
+export function main(args: string[]) {
+  console.log(args.join(" "));
+  console.log(args.length);
+}
+    </file><command args="run mixed.ts -- hello world"><stdout>hello world
+2</stdout></command></case><case id="main-args-fast-paths-preserved"><description>examples/cli and examples/order-id keep their zero-allocation fast paths.</description><command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command><command args="inspect examples/order-id/index.ts"><contains absent="true">regexp</contains></command></case></cases>

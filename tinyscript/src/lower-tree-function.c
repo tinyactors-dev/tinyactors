@@ -1578,13 +1578,42 @@ uint32_t ta_tree_definition_function(ta_tree_lowering *lowering, uint32_t defini
         .site = site, .arguments = {arguments, 2}});
 }
 
-/* The text at *at, after spaces, is word: it is passed. */
-static bool ta_tree_take(ta_bytes text, size_t *at, ta_bytes word)
+static bool ta_tree_next_sibling_token(const ta_syntax *syntax, tinyparse_tree_cursor_storage *node)
 {
-    while (*at < text.length && (text.data[*at] == ' ' || text.data[*at] == '\t' || text.data[*at] == '\n' || text.data[*at] == '\r')) ++*at;
-    if (text.length - *at < word.length || !ta_equal((ta_bytes){text.data + *at, word.length}, word)) return false;
-    *at += word.length;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)node;
+    do if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    while (ta_trivia_symbol(ta_symbol(syntax, cursor)));
     return true;
+}
+
+static bool ta_tree_dot_name(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail, const char *method)
+{
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)tail) != TA_GRAMMAR_call_tail) return false;
+    tinyparse_tree_cursor_storage part = *tail;
+    if (!ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&part) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&part) != TA_GRAMMAR_TOKEN_DOT) return false;
+    if (!ta_tree_next_sibling_token(lowering->syntax, &part) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&part) != TA_GRAMMAR_identifier_name ||
+        !ta_equal(ta_tree_text(lowering, &part), ta_text(method))) return false;
+    return !ta_tree_next_sibling_token(lowering->syntax, &part);
+}
+
+static bool ta_tree_sole_argument(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *tail, tinyparse_tree_cursor_storage *argument)
+{
+    if (ta_symbol(syntax, (const tinyparse_tree_cursor *)tail) != TA_GRAMMAR_call_tail) return false;
+    tinyparse_tree_cursor_storage args = *tail;
+    if (!ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&args) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&args) != TA_GRAMMAR_arguments ||
+        ta_tree_next_sibling_token(syntax, &args)) return false;
+    tinyparse_tree_cursor_storage part = *tail;
+    if (!ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&part) ||
+        !ta_tree_first_token_child(syntax, (tinyparse_tree_cursor *)&part) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&part) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS) return false;
+    if (!ta_tree_next_sibling_token(syntax, &part)) return false;
+    *argument = part;
+    return ta_tree_next_sibling_token(syntax, &part) &&
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS &&
+        !ta_tree_next_sibling_token(syntax, &part);
 }
 
 /* console.log(args.join(separator)) in the main the embedder calls with its command line (main(args:
@@ -1594,21 +1623,33 @@ uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_
 {
     const ta_body *body = lowering->body;
     if (!body->function->arguments_main || body->generic_source) return 0;
-    ta_bytes text = ta_tree_text(lowering, node), name = body->function->parameters[0];
-    size_t at = 0;
-    if (!ta_tree_take(text, &at, ta_text("console")) || !ta_tree_take(text, &at, ta_text(".")) ||
-        !ta_tree_take(text, &at, ta_text("log")) || !ta_tree_take(text, &at, ta_text("(")) || !ta_tree_take(text, &at, name) ||
-        !ta_tree_take(text, &at, ta_text(".")) || !ta_tree_take(text, &at, ta_text("join")) || !ta_tree_take(text, &at, ta_text("(")))
-        return 0;
-    while (at < text.length && text.data[at] == ' ') ++at;
-    if (at == text.length || (text.data[at] != '"' && text.data[at] != '\'')) return 0;
-    size_t start = at++;
-    while (at < text.length && text.data[at] != text.data[start]) at += text.data[at] == '\\' ? 2 : 1;
-    if (at >= text.length) return 0;
-    ta_bytes literal = {text.data + start, ++at - start};
-    if (!ta_tree_take(text, &at, ta_text(")")) || !ta_tree_take(text, &at, ta_text(")"))) return 0;
-    while (at < text.length && text.data[at] == ' ') ++at;
-    if (at != text.length) return 0;
+    const ta_syntax *syntax = lowering->syntax;
+    tinyparse_tree_cursor_storage parent = *node;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&parent) != TA_GRAMMAR_expression_statement) return 0;
+    tinyparse_tree_cursor_storage head = *node, tail1, tail2, inner;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        !ta_equal(ta_tree_text(lowering, &head), ta_text("console")) ||
+        ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE) return 0;
+    tail1 = head;
+    if (!ta_tree_next_sibling_token(syntax, &tail1) || !ta_tree_dot_name(lowering, &tail1, "log")) return 0;
+    tail2 = tail1;
+    if (!ta_tree_next_sibling_token(syntax, &tail2) || !ta_tree_sole_argument(syntax, &tail2, &inner) ||
+        ta_tree_next_sibling_token(syntax, &tail2)) return 0;
+    if (ta_symbol(syntax, (tinyparse_tree_cursor *)&inner) != TA_GRAMMAR_member_or_call) return 0;
+    tinyparse_tree_cursor_storage arg_head = inner, inner_tail1, inner_tail2, sep;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &arg_head) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&arg_head) != TA_GRAMMAR_identifier ||
+        !ta_equal(ta_tree_text(lowering, &arg_head), body->function->parameters[0]) ||
+        ta_tree_resolve(lowering, &arg_head).kind != TA_TREE_NAME_NONE) return 0;
+    inner_tail1 = arg_head;
+    if (!ta_tree_next_sibling_token(syntax, &inner_tail1) || !ta_tree_dot_name(lowering, &inner_tail1, "join")) return 0;
+    inner_tail2 = inner_tail1;
+    if (!ta_tree_next_sibling_token(syntax, &inner_tail2) || !ta_tree_sole_argument(syntax, &inner_tail2, &sep) ||
+        ta_tree_next_sibling_token(syntax, &inner_tail2) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&sep) != TA_GRAMMAR_string) return 0;
+    ta_bytes literal = ta_tree_text(lowering, &sep);
     /* The separator's UTF-8 in the data (the scratch arena holds its UTF-16 units meanwhile). */
     ta_program *program = lowering->program;
     ta_arena *scratch = program->scratch;

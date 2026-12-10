@@ -608,4 +608,40 @@ static int collected_while_waiting(regions memory)
     return check(ok, "a module start collected while it waits on an async reply still takes the reply");
 }
 
+/* An exported main(xs: Array<string>) receives cli_arguments as a JS string[] array when called with
+ * zero arguments on a fresh session, and can also be called with an explicit CBOR array argument. */
+static int main_cli_arguments_array(regions memory)
+{
+    static const char source[] =
+        "export function main(xs: Array<string>): number {\n"
+        "  return xs.length === 2 && xs[0] === \"alpha\" && xs[1] === \"beta\" ? 42 : 0;\n"
+        "}\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("main-args.ts"), ta_text(source)});
+    static const ta_bytes arguments[] = {{(const uint8_t *)"alpha", 5}, {(const uint8_t *)"beta", 4}};
+    ta_tinyscript_session *session = NULL;
+    if (!check(program && ta_tinyscript_session_open(&(ta_tinyscript_session_request){
+                   .engine = executor(), .program = program, .workspace = {memory.frames, RUN_BYTES, 0},
+                   .cli_arguments = arguments, .cli_argument_count = 2}, &session) == TA_TINYSCRIPT_OK,
+               "open session for main(xs: Array<string>)")) return 0;
+    ta_tinyscript_step out = {0};
+    bool ok = ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text("main")}) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+    while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 1000000, &out);
+    ok = ok && status == TA_TINYSCRIPT_DONE && out.has_result && out.number == 42;
+    /* A second call with zero args is rejected (cli_arguments are only for the fresh call), while an
+     * explicit 1-arg CBOR call still works. */
+    ok = ok && ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text("main")}) == TA_TINYSCRIPT_INVALID;
+    /* CBOR: [ ["alpha", "beta"] ] */
+    static const uint8_t cbor[] = {
+        0x81, 0x82, 0x65, 'a', 'l', 'p', 'h', 'a', 0x64, 'b', 'e', 't', 'a'
+    };
+    ok = ok && ta_tinyscript_call(session, &(ta_tinyscript_call_request){
+        .name = ta_text("main"), .argument_count = 1, .cbor_args = {cbor, sizeof cbor}}) == TA_TINYSCRIPT_OK;
+    status = TA_TINYSCRIPT_YIELD;
+    while (ok && status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(session, 1000000, &out);
+    ok = ok && status == TA_TINYSCRIPT_DONE && out.has_result && out.number == 42;
+    ta_tinyscript_session_close(session);
+    return check(ok, "main(xs: Array<string>) receives CLI arguments as an array and accepts explicit calls");
+}
+
 #include "embedding/runs.inc"

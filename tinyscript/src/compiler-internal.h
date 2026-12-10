@@ -597,6 +597,8 @@ bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset
 bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
+bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text);
+const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);

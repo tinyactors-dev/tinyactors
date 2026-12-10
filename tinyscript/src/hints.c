@@ -179,10 +179,7 @@ static uint8_t ta_type_member(ta_type_reading *reading, const ta_syntax_node *pr
     if (!dimensions) return element;
     /* Any T[] / T[][] is an Array at runtime even when T is an interface, alias or forward name. */
     if (!saved_refused) reading->refused = false;
-    if (arguments && dimensions == 1 && !element_refused && element == TA_STRING) {
-        *arguments = true;
-        return TA_VOID;
-    }
+    if (arguments && dimensions == 1 && !element_refused && element == TA_STRING) *arguments = true;
     return TA_ARRAY;
 }
 
@@ -251,22 +248,14 @@ static uint8_t ta_read_type(ta_type_reading *reading, const ta_syntax_node *type
         }
         ta_syntax_node next = operand;
         bool intersection = ta_node_next(&next);
-        uint8_t type_of = ta_type_member(reading, &primary, members == 0 ? arguments : NULL);
-        if (members != 0 && arguments != NULL && *arguments) {
-            --reading->depth;
-            reading->refused = true; /* main's string[] in a union or an intersection */
-            return TA_DYNAMIC;
-        }
+        uint8_t type_of = ta_type_member(reading, &primary, members == 0 && !intersection ? arguments : NULL);
+        if (members != 0 && arguments != NULL) *arguments = false;
         if (intersection) {
             for (bool again = true; again; again = ta_node_next(&next)) {
                 ta_syntax_node extra = next;
                 if (ta_unwrap_readonly(&extra)) (void)ta_type_member(reading, &extra, NULL);
             }
-            if (arguments != NULL && *arguments) {
-                --reading->depth;
-                reading->refused = true;
-                return TA_DYNAMIC;
-            }
+            if (arguments != NULL) *arguments = false;
             type_of = TA_DYNAMIC;
         }
         result = members++ == 0 ? type_of : result == type_of ? result : TA_DYNAMIC;
@@ -353,8 +342,10 @@ typedef struct {
     const ta_signature_request *request;
     ta_function *function;
     uint8_t fallback;
-    bool main; /* main's single string[] parameter is its arguments. */
+    bool main; /* main's single string[]/args parameter may use arguments_main fast paths. */
     bool plain_arguments; /* main(args) with no annotation. */
+    bool first_string_array; /* Parameter 0 is annotated as string[] or readonly string[]. */
+    bool first_optional; /* Parameter 0 has ?. */
 } ta_parameter_reading;
 
 /* Whether a formal parameter carries a TypeScript parameter property's modifier: public, private,
@@ -440,18 +431,13 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     bool arguments = false;
     if (reading->main && index == 0 && !formal.has_annotation && ta_equal(function->parameters[index], ta_text("args")))
         reading->plain_arguments = true;
+    if (index == 0 && formal.optional) reading->first_optional = true;
     if (!formal.has_annotation && reading->fallback == TA_NUMBER) function->inferred_parameters |= 1u << index;
     uint8_t type = reading->fallback;
     if (formal.has_annotation)
         type = ta_annotation(compilation, &(ta_annotation_request){request->tree, &formal.annotation,
             reading->main && index == 0 ? &arguments : NULL});
-    if (arguments) {
-        ta_syntax_node next = *parameter;
-        if (index != 0 || (ta_node_next(&next) && ta_node_symbol(&next) != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS))
-            return ta_error(&place, "only main takes a single string[] parameter");
-        function->arguments_main = true;
-        return true;
-    }
+    if (index == 0 && arguments) reading->first_string_array = true;
     if (formal.has_initializer) {
         if (formal.rest) return ta_early_error(&place, "a rest parameter has no initializer");
         ta_parameter_form *forms = ta_parameter_forms(compilation, function);
@@ -497,7 +483,6 @@ static bool ta_read_parameters(ta_parameter_reading *reading, const ta_syntax_no
         }
         first = false;
         if (!ta_read_parameter(reading, &parameter)) return false;
-        if (reading->function->arguments_main) break;
     }
     return reading->request->compilation->status == TA_TINYSCRIPT_OK;
 }
@@ -536,6 +521,137 @@ static bool ta_returns_value(const ta_syntax_node *body)
     }
 }
 
+static bool ta_node_parent(ta_syntax_node *node)
+{
+    return tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&node->storage);
+}
+
+static bool ta_arguments_tail_dot(const ta_source_tree *tree, const ta_syntax_node *tail, const char *method)
+{
+    if (ta_node_symbol(tail) != TA_GRAMMAR_call_tail) return false;
+    ta_syntax_node part = *tail;
+    if (!ta_node_first(&part) || ta_node_symbol(&part) != TA_GRAMMAR_TOKEN_DOT) return false;
+    if (!ta_node_next(&part) || ta_node_symbol(&part) != TA_GRAMMAR_identifier_name || !ta_equal(ta_node_text(tree, &part), ta_text(method)))
+        return false;
+    return !ta_node_next(&part);
+}
+
+static bool ta_arguments_sole_arg(const ta_syntax_node *tail, ta_syntax_node *argument)
+{
+    if (ta_node_symbol(tail) != TA_GRAMMAR_call_tail) return false;
+    ta_syntax_node args = *tail;
+    if (!ta_node_first(&args) || ta_node_symbol(&args) != TA_GRAMMAR_arguments || ta_node_next(&args)) return false;
+    ta_syntax_node part = *tail;
+    if (!ta_node_first(&part) || !ta_node_first(&part) || ta_node_symbol(&part) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS) return false;
+    if (!ta_node_next(&part)) return false;
+    *argument = part;
+    return ta_node_next(&part) && ta_node_symbol(&part) == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS && !ta_node_next(&part);
+}
+
+/* Whether identifier is ARG in `console.log(ARG.join("sep"))` as an expression statement. */
+static bool ta_arguments_log_use(const ta_signature_request *request, const ta_resolved_source *resolved, const ta_syntax_node *identifier)
+{
+    const ta_source_tree *tree = request->tree;
+    if (ta_field(tree->syntax, (const tinyparse_tree_cursor *)&identifier->storage) != TA_GRAMMAR_FIELD_head) return false;
+    ta_syntax_node inner = *identifier, tail1 = *identifier, tail2, sep;
+    if (!ta_node_parent(&inner) || ta_node_symbol(&inner) != TA_GRAMMAR_member_or_call) return false;
+    if (!ta_node_next(&tail1) || !ta_arguments_tail_dot(tree, &tail1, "join")) return false;
+    tail2 = tail1;
+    if (!ta_node_next(&tail2) || !ta_arguments_sole_arg(&tail2, &sep) || ta_node_symbol(&sep) != TA_GRAMMAR_string) return false;
+    if (ta_node_next(&tail2)) return false;
+    ta_syntax_node outer_args = inner, outer_tail2, outer, statement;
+    if (!ta_node_parent(&outer_args) || ta_node_symbol(&outer_args) != TA_GRAMMAR_arguments) return false;
+    outer_tail2 = outer_args;
+    if (!ta_node_parent(&outer_tail2) || ta_node_symbol(&outer_tail2) != TA_GRAMMAR_call_tail) return false;
+    outer = outer_tail2;
+    if (!ta_node_parent(&outer) || ta_node_symbol(&outer) != TA_GRAMMAR_member_or_call) return false;
+    statement = outer;
+    if (!ta_node_parent(&statement) || ta_node_symbol(&statement) != TA_GRAMMAR_expression_statement) return false;
+    ta_syntax_node head = outer;
+    if (!ta_node_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_identifier ||
+        !ta_equal(ta_node_text(tree, &head), ta_text("console"))) return false;
+    uint32_t console_ref = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count, sizeof *resolved->references},
+        ta_node_start(&head));
+    if (console_ref != TA_RESOLVE_NONE && resolved->references[console_ref].start == ta_node_start(&head) &&
+        resolved->references[console_ref].binding != TA_RESOLVE_NONE) return false;
+    ta_syntax_node outer_tail1 = head, check_tail2, sole;
+    if (!ta_node_next(&outer_tail1) || !ta_arguments_tail_dot(tree, &outer_tail1, "log")) return false;
+    check_tail2 = outer_tail1;
+    if (!ta_node_next(&check_tail2) || !ta_arguments_sole_arg(&check_tail2, &sole) ||
+        ta_node_start(&sole) != ta_node_start(&inner)) return false;
+    return !ta_node_next(&check_tail2);
+}
+
+/* Whether identifier is ARG in `/re/.test(ARG[0])` where /re/ compiles to a DFA. */
+static bool ta_arguments_regex_use(const ta_signature_request *request, const ta_syntax_node *identifier)
+{
+    const ta_source_tree *tree = request->tree;
+    if (ta_field(tree->syntax, (const tinyparse_tree_cursor *)&identifier->storage) != TA_GRAMMAR_FIELD_head) return false;
+    ta_syntax_node inner = *identifier, tail = *identifier, part;
+    if (!ta_node_parent(&inner) || ta_node_symbol(&inner) != TA_GRAMMAR_member_or_call) return false;
+    if (!ta_node_next(&tail) || ta_node_symbol(&tail) != TA_GRAMMAR_call_tail) return false;
+    part = tail;
+    if (ta_node_next(&tail)) return false;
+    if (!ta_node_first(&part) || ta_node_symbol(&part) != TA_GRAMMAR_TOKEN_LEFT_BRACKET ||
+        !ta_node_next(&part) || ta_node_symbol(&part) != TA_GRAMMAR_number || !ta_equal(ta_node_text(tree, &part), ta_text("0")) ||
+        !ta_node_next(&part) || ta_node_symbol(&part) != TA_GRAMMAR_TOKEN_RIGHT_BRACKET || ta_node_next(&part))
+        return false;
+    ta_syntax_node outer_args = inner, outer_tail2, outer;
+    if (!ta_node_parent(&outer_args) || ta_node_symbol(&outer_args) != TA_GRAMMAR_arguments) return false;
+    outer_tail2 = outer_args;
+    if (!ta_node_parent(&outer_tail2) || ta_node_symbol(&outer_tail2) != TA_GRAMMAR_call_tail) return false;
+    outer = outer_tail2;
+    if (!ta_node_parent(&outer) || ta_node_symbol(&outer) != TA_GRAMMAR_member_or_call) return false;
+    ta_syntax_node head = outer;
+    if (!ta_node_field(&head, TA_GRAMMAR_FIELD_head) || ta_node_symbol(&head) != TA_GRAMMAR_regex) return false;
+    ta_syntax_node outer_tail1 = head, check_tail2, sole;
+    if (!ta_node_next(&outer_tail1) || !ta_arguments_tail_dot(tree, &outer_tail1, "test")) return false;
+    check_tail2 = outer_tail1;
+    if (!ta_node_next(&check_tail2) || !ta_arguments_sole_arg(&check_tail2, &sole) ||
+        ta_node_start(&sole) != ta_node_start(&inner) || ta_node_next(&check_tail2))
+        return false;
+    return ta_regex_dfa_fits(&request->compilation->arena, ta_node_text(tree, &head));
+}
+
+/* Whether every use of main's parameter[0] in its body is one of the two arguments_main fast paths
+ * (`console.log(ARG.join("sep"))` or `/re/.test(ARG[0])` with a DFA regex), with at least one use. */
+static bool ta_arguments_main_fast(const ta_signature_request *request, const ta_function *function, const ta_syntax_node *body)
+{
+    if (!request->tree->facts || !request->tree->facts->tree_facts) return false;
+    const ta_resolved_source *resolved = ta_tree_resolved(request->tree->facts->tree_facts);
+    if (!resolved) return false;
+    for (uint32_t i = 0; i < resolved->binding_count; ++i) {
+        const ta_resolved_binding *named = &resolved->bindings[i];
+        if (named->kind == TA_BIND_FUNCTION && named->assigned && resolved->scopes[named->scope].kind == TA_SCOPE_MODULE &&
+            ta_equal(named->name, function->name))
+            return false;
+    }
+    uint32_t own = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
+        function->text_start);
+    if (own == TA_RESOLVE_NONE || resolved->functions[own].start != function->text_start) return false;
+    uint32_t scope = resolved->functions[own].scope, param_binding = TA_RESOLVE_NONE;
+    for (uint32_t b = resolved->scopes[scope].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[b];
+        if (!ta_equal(entry->name, function->parameters[0])) continue;
+        if (entry->kind != TA_BIND_PARAMETER || param_binding != TA_RESOLVE_NONE || entry->captured || entry->assigned) return false;
+        param_binding = b;
+    }
+    if (param_binding == TA_RESOLVE_NONE) return false;
+    uint32_t uses = 0;
+    for (uint32_t r = 0; r < resolved->reference_count; ++r) {
+        const ta_resolved_reference *reference = &resolved->references[r];
+        if (reference->binding != param_binding) continue;
+        if (reference->function != own) return false;
+        ta_syntax_node identifier;
+        if (!ta_node_at(request->tree->syntax, (ta_node_sought){reference->start, TA_GRAMMAR_identifier, body}, &identifier))
+            return false;
+        if (!ta_arguments_log_use(request, resolved, &identifier) && !ta_arguments_regex_use(request, &identifier))
+            return false;
+        ++uses;
+    }
+    return uses > 0;
+}
+
 bool ta_signature(const ta_signature_request *request, ta_function *function)
 {
     ta_compilation *compilation = request->compilation;
@@ -552,12 +668,8 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
         place.offset = ta_node_start(&name);
         if (ta_reserved_binding(function->name)) return ta_early_error(&place, "reserved word in binding");
     }
-    ta_parameter_reading reading = {request, function, TA_NUMBER, ta_equal(function->name, ta_text("main")), false};
+    ta_parameter_reading reading = {request, function, TA_NUMBER, ta_equal(function->name, ta_text("main")), false, false, false};
     if (!ta_read_parameters(&reading, node)) return false;
-    if (function->parameter_count == 1 && function->exported && reading.main && reading.plain_arguments) {
-        function->arguments_main = true;
-        function->parameter_count = 0;
-    }
     ta_syntax_node result = *node;
     function->result_type = ta_node_field(&result, TA_GRAMMAR_FIELD_return_type) ?
         ta_annotation(compilation, &(ta_annotation_request){request->tree, &result, NULL}) : 0;
@@ -565,6 +677,22 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
     function->body = ta_node_start(&body);
     function->end = ta_node_end(node);
+    /* An exported top-level main(args) of the entry module uses the zero-allocation arguments_main
+     * fast paths only when every use of its parameter matches them; otherwise it keeps its real
+     * parameter and receives a JS string[] array from the host. */
+    bool entry_main = function->exported && !function->rebound && !function->async && !function->generator &&
+        request->tree->source == compilation->request->entry_source && reading.main &&
+        function->parameter_count == 1 && !function->rest_parameter && !reading.first_optional &&
+        (function->parameter_forms == NULL || (function->parameter_forms[0].pattern == 0 && function->parameter_forms[0].initializer == 0));
+    if (entry_main && (reading.first_string_array || reading.plain_arguments) &&
+        ta_arguments_main_fast(request, function, &body)) {
+        function->arguments_main = true;
+        function->parameter_count = 0;
+        function->inferred_parameters = 0;
+    } else if (entry_main && reading.plain_arguments) {
+        function->parameter_types[0] = TA_DYNAMIC;
+        function->inferred_parameters &= ~1u;
+    }
     /* An arrow's expression body is the value it returns. */
     bool returns = (arrow && ta_node_symbol(&body) != TA_GRAMMAR_statement_block) || ta_returns_value(&body);
     if (function->result_type == 0)
@@ -575,7 +703,7 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
 bool ta_closure_signature(const ta_signature_request *request, ta_lexical *fn)
 {
     const ta_syntax_node *node = request->node;
-    ta_parameter_reading reading = {request, &fn->source, TA_DYNAMIC, false, false};
+    ta_parameter_reading reading = {.request = request, .function = &fn->source, .fallback = TA_DYNAMIC};
     if (!ta_read_parameters(&reading, node)) return false;
     ta_syntax_node body;
     ta_place place = ta_tree_place(request->compilation, request->tree, ta_node_start(node));

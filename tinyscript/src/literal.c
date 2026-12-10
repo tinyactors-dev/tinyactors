@@ -155,22 +155,28 @@ static ta_regexp_status ta_build_program(ta_arena *arena, ta_pattern_build *buil
 
 /* Whether a literal's `.test(` call can run its DFA without a RegExp object: flags i at most, a
  * pattern the DFA takes, and one the engine takes too (else its error is the literal's). */
-static bool ta_dfa_literal(ta_program *program, ta_literal literal)
+bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text)
 {
     ta_regex_request request;
-    if (!ta_regex_literal(literal.text, &request) || (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
-    ta_buffer *data = &program->data;
-    size_t data_mark = data->length, arena_mark = program->scratch->used;
-    ta_buffer units = {program->scratch->data + arena_mark, program->scratch->capacity - arena_mark, 0};
+    if (!ta_regex_literal(text, &request) || (request.flags & ~(uint32_t)TA_REGEXP_IGNORE_CASE)) return false;
+    size_t arena_mark = scratch->used;
+    ta_buffer units = {scratch->data + arena_mark, scratch->capacity - arena_mark, 0};
     bool decoded = ta_tinyscript_decode_utf8(request.pattern, &units) == TA_TINYSCRIPT_OK;
-    program->scratch->used += units.length;
+    scratch->used += units.length;
     ta_pattern_build build = {.source = {{units.data, units.length}, request.flags}};
     ta_regex_table table;
-    bool good = decoded && ta_build_program(program->scratch, &build) == TA_REGEXP_OK &&
-                ta_compile_regex((ta_regex_request){request.pattern, request.ignore_case, false, request.flags}, data, &table);
-    data->length = data_mark;
-    program->scratch->used = arena_mark;
+    bool built = decoded && ta_build_program(scratch, &build) == TA_REGEXP_OK;
+    ta_buffer scratch_data = {scratch->data + scratch->used, scratch->capacity - scratch->used, 0};
+    bool good = built &&
+                ta_compile_regex((ta_regex_request){request.pattern, request.ignore_case, false, request.flags}, &scratch_data, &table) &&
+                table.width != 0;
+    scratch->used = arena_mark;
     return good;
+}
+
+static bool ta_dfa_literal(ta_program *program, ta_literal literal)
+{
+    return ta_regex_dfa_fits(program->scratch, literal.text);
 }
 
 static bool ta_collect_pattern(ta_emitter at, ta_literal literal)
@@ -322,12 +328,17 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program)
     return true;
 }
 
-/* Whether name is an arguments main's parameter: a literal's .test(name[0]) matches with its DFA over
- * the command line's input (lower-tree-expression.c). */
-static bool ta_input_argument(const ta_program *program, ta_bytes name)
+/* Whether site is inside an arguments main and tests its parameter[0]: a literal's .test(name[0])
+ * matches with its DFA over the command line's input (lower-tree-expression.c). */
+static bool ta_input_argument(const ta_program *program, uint32_t source, const ta_literal_site *site)
 {
-    for (uint32_t i = 0; i < program->function_count; ++i)
-        if (program->functions[i].arguments_main && ta_equal(program->functions[i].parameters[0], name)) return true;
+    for (uint32_t i = 0; i < program->function_count; ++i) {
+        const ta_function *function = &program->functions[i];
+        if (function->arguments_main && function->source == source &&
+            site->offset >= function->text_start && site->offset < function->text_end &&
+            ta_equal(function->parameters[0], site->input))
+            return true;
+    }
     return false;
 }
 
@@ -341,7 +352,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
          * do not take: they take the program's (TA_INTRINSIC_LINKED_CALL_FRAME). */
         if (source->names_regexp && !program->linked) program->regex_objects = true;
         for (const ta_literal_site *site = source->literals; site; site = site->next)
-            if (site->literal.kind == TA_LITERAL_REGEX && !(site->input.length && ta_input_argument(program, site->input) &&
+            if (site->literal.kind == TA_LITERAL_REGEX && !(site->input.length && ta_input_argument(program, i, site) &&
                                                              ta_dfa_literal(program, site->literal)))
                 literals_made = true;
     }

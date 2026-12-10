@@ -6,6 +6,7 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_executor *state, uint8
                                             const ta_tinyscript_value *value);
 typedef struct { ta_bytes message; ta_buffer scratch; } ta_cbor_import;
 static ta_tinyscript_status ta_import_cbor(ta_tinyscript_executor *realm, ta_cbor_import source, ta_binary64 *value);
+static ta_tinyscript_status ta_utf8_string_value(ta_tinyscript_executor *state, ta_bytes bytes, ta_binary64 *value);
 
 /* The CBOR exchanges' arguments, with the engine's scratch they are read or written through. */
 typedef struct { uint32_t slot; ta_bytes message; ta_buffer scratch; } ta_slot_write;
@@ -1502,6 +1503,62 @@ static ta_tinyscript_status ta_place_arguments(ta_tinyscript_executor *realm, co
     return items.length ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_OK;
 }
 
+/* Whether argument i of function accepts a JS Array (for passing CLI arguments to main(args)). */
+static bool ta_argument_accepts_array(const ta_prepared_function *function, uint32_t i)
+{
+    uint8_t expected = function->source_signature ? function->source_signature[i + 1] : function->type->arguments[i];
+    return expected == TA_ARRAY || expected == TA_DYNAMIC;
+}
+
+/* Builds a JS string[] array from the session's cli_arguments and places it as main's argument 0. */
+static ta_tinyscript_status ta_place_cli_arguments(ta_tinyscript_executor *realm, const ta_prepared_function *function)
+{
+    ta_arena saved = realm->hot.managed;
+    const ta_record *root = realm->hot.root;
+    uint32_t count = realm->hot.object_count, free_head = realm->hot.free_head, previous = realm->hot.status;
+    realm->hot.importing_data = true;
+    ta_tinyscript_status status = TA_TINYSCRIPT_OK;
+    ta_binary64 array = {0};
+    if (!ta_array_instruction(realm, TA_INTRINSIC_ARRAY_NEW)) {
+        status = realm->hot.status == previous ? TA_TINYSCRIPT_LIMIT : (ta_tinyscript_status)realm->hot.status;
+    } else {
+        double ref = ta_pop(realm);
+        array = ta_pack_value(TA_ARRAY, ref);
+        for (uint32_t i = 0; i < realm->cli_arguments.count; ++i) {
+            ta_binary64 item;
+            status = ta_utf8_string_value(realm, realm->cli_arguments.parts[i], &item);
+            if (status != TA_TINYSCRIPT_OK) break;
+            if (!ta_push(realm, ref) || !ta_push_slot(realm, item) ||
+                !ta_array_instruction(realm, TA_INTRINSIC_ARRAY_APPEND)) {
+                status = realm->hot.status == previous ? TA_TINYSCRIPT_LIMIT : (ta_tinyscript_status)realm->hot.status;
+                break;
+            }
+            --realm->hot.value_count;
+        }
+    }
+    realm->hot.importing_data = false;
+    for (uint32_t id = free_head; id != realm->hot.free_head;) {
+        ta_object *item = realm->hot.objects - id;
+        uint32_t next = item->kept_next;
+        item->kept_next = 0;
+        if (status != TA_TINYSCRIPT_OK) *item = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = next};
+        id = next;
+    }
+    if (status != TA_TINYSCRIPT_OK) {
+        realm->hot.managed = saved;
+        realm->hot.object_count = count;
+        realm->hot.free_head = free_head;
+        realm->hot.root = root;
+        realm->hot.value_count = 0;
+        realm->hot.status = previous;
+        return status;
+    }
+    realm->hot.values[0] = ta_argument_lane(function, 0, array);
+    realm->hot.value_count = 1;
+    realm->hot.status = previous;
+    return TA_TINYSCRIPT_OK;
+}
+
 static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, const ta_tinyscript_call_request *request)
 {
     ta_heap_safe_point(realm);
@@ -1516,12 +1573,17 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     /* An empty name runs the module start alone. */
     const ta_prepared_function *function = ta_find_export(realm->module, request->name);
-    if ((request->name.length && !function) || (function ? function->type->count : 0) != request->argument_count)
+    bool cli_array = request->argument_count == 0 && sources == 0 && function != NULL &&
+        realm->fresh && realm->module->explicit_abi &&
+        ta_equal(request->name, ta_text("main")) && function->type->count == 1 &&
+        ta_argument_accepts_array(function, 0);
+    if ((request->name.length && !function) || (!cli_array && (function ? function->type->count : 0) != request->argument_count))
         return TA_TINYSCRIPT_INVALID;
     ta_clear_frames(realm);
     realm->hot.value_count = 0;
     uint32_t previous = realm->hot.status;
-    ta_tinyscript_status placed = function ? ta_place_arguments(realm, request, function) : TA_TINYSCRIPT_OK;
+    ta_tinyscript_status placed = !function ? TA_TINYSCRIPT_OK :
+        cli_array ? ta_place_cli_arguments(realm, function) : ta_place_arguments(realm, request, function);
     if (placed != TA_TINYSCRIPT_OK) {
         realm->hot.value_count = 0;
         realm->hot.status = previous;
@@ -1629,10 +1691,8 @@ static ta_tinyscript_status ta_executor_bind_global(ta_tinyscript_executor *real
     return status;
 }
 
-static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_executor *state, ta_bytes *input, ta_binary64 *value)
+static ta_tinyscript_status ta_utf8_string_value(ta_tinyscript_executor *state, ta_bytes bytes, ta_binary64 *value)
 {
-    ta_bytes bytes;
-    if (!ta_cbor_read_span(input, TA_CBOR_TEXT, &bytes)) return TA_TINYSCRIPT_INVALID;
     if (bytes.length > SIZE_MAX / 2 || bytes.length > INT32_MAX) return TA_TINYSCRIPT_LIMIT;
     /* A short text the module spells as a literal is that literal, as JSON.parse's strings are: no
      * handle, and nothing for the next collection to trace or move. An event's field names are. */
@@ -1668,6 +1728,13 @@ static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_executor *state, ta
         return state->hot.status;
     *value = ta_pack_value(TA_STRING, ta_pop(state));
     return TA_TINYSCRIPT_OK;
+}
+
+static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_executor *state, ta_bytes *input, ta_binary64 *value)
+{
+    ta_bytes bytes;
+    if (!ta_cbor_read_span(input, TA_CBOR_TEXT, &bytes)) return TA_TINYSCRIPT_INVALID;
+    return ta_utf8_string_value(state, bytes, value);
 }
 
 static ta_tinyscript_status ta_cbor_scalar(ta_tinyscript_executor *state, ta_bytes *input, ta_binary64 *value)
