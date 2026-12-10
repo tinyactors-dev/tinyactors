@@ -112,3 +112,21 @@ requests are there.
 - Unverified: the copies of the eight releases and the first release
   through a release repository; both are the maintainer's to run, with
   `gh` authenticated for the organization.
+
+## Implementation notes
+
+**2026-12-10: a snapshot stands alone.** Decision 3's tree is the
+directory as tagged, except for its Markdown: a link that leaves the
+directory 404s in the release repository. `Release.mirror_tree` rewrites
+those links, adds the files the snapshot carries (the root `LICENSE`
+where the directory has none), and puts a note under the README's first
+heading that the repository is a read-only mirror, naming the monorepo,
+the directory and the tag and commit. The rules are data,
+`mise/release-repository/mirror.xml` (its schema `mirror.xsd`, its query
+`snapshot.xq`): a link to a copied file points at the copy, a link to a
+component's directory at its release repository, anything else at the
+monorepo at the release commit. A link to nothing fails the release in
+its check stage (`Release.check_snapshot!`), before anything is tagged.
+A release repository that already holds a tag pushed before this change
+keeps that tree; `push_snapshot!` of the same tag now makes another tree
+and refuses, as decision 5 says.

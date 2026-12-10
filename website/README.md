@@ -315,7 +315,7 @@ answers. A need is named `<audience id>.<need id>`, where the audience id
 is that of a file the page links (its `id` attribute).
 
 **An audience file** (`/audiences/<id>.xml`), valid against
-[`/audiences/audience.xsd`](schema/audience.xsd), namespace
+[`/audiences/audience.xsd`](kit/schema/audience.xsd), namespace
 `https://www.tinyactors.dev/ns/audience`:
 
 ```xml
@@ -357,7 +357,7 @@ head links one, the voice of the page's kind:
 ```
 
 A voice file (`/voices/<id>.xml`), valid against
-[`/voices/voice.xsd`](schema/voice.xsd), namespace
+[`/voices/voice.xsd`](kit/schema/voice.xsd), namespace
 `https://www.tinyactors.dev/ns/voice`, holds every rule of the voice, so a
 tool that edits the page reads that one file:
 

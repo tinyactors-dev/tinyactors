@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The structure of mirror.xml: which directories have a release
+     repository, which monorepo files a snapshot carries, and the notice
+     its README gets. Release.snapshot_tree validates mirror.xml with it
+     before every snapshot (sxml validate, XSD 1.1). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:vc="http://www.w3.org/2007/XMLSchema-versioning"
+           elementFormDefault="qualified" vc:minVersion="1.1">
+
+  <xs:element name="mirror">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="components" type="components"/>
+        <xs:element name="copies" type="copies"/>
+        <xs:element name="notice" type="notice"/>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="one-component-per-directory">
+      <xs:selector xpath="components/component"/>
+      <xs:field xpath="@directory"/>
+    </xs:unique>
+    <xs:unique name="one-copy-per-source">
+      <xs:selector xpath="copies/copy"/>
+      <xs:field xpath="@from"/>
+    </xs:unique>
+    <xs:unique name="one-copy-per-destination">
+      <xs:selector xpath="copies/copy"/>
+      <xs:field xpath="@to"/>
+    </xs:unique>
+  </xs:element>
+
+  <!-- A directory at the monorepo's root: its release repository is
+       <organization>/<directory>. -->
+  <xs:simpleType name="directory">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z0-9][a-z0-9._-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- A file's path from a tree's root: segments without "." or "..". -->
+  <xs:simpleType name="path">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[^/]+(/[^/]+)*"/>
+      <xs:assertion test="not(tokenize($value, '/') = ('.', '..'))"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="components">
+    <xs:sequence>
+      <xs:element name="component" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <!-- Markdown that something other than GitHub reads: a file,
+                 or a directory when the path ends in "/". -->
+            <xs:element name="verbatim" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="path" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                      <xs:pattern value="[^/]+(/[^/]+)*/?"/>
+                      <xs:assertion test="not(tokenize($value, '/') = ('.', '..'))"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+                <xs:attribute name="why" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                      <xs:minLength value="1"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="directory" type="directory" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="copies">
+    <xs:sequence>
+      <xs:element name="copy" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="from" type="path" use="required"/>
+          <xs:attribute name="to" type="path" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- One paragraph of text with three placeholders, each at least once:
+       a reader must learn where the files come from, which revision they
+       are, and where development happens. -->
+  <xs:complexType name="notice" mixed="true">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="source" type="placeholder"/>
+      <xs:element name="monorepo" type="placeholder"/>
+      <xs:element name="revision" type="placeholder"/>
+    </xs:choice>
+    <xs:assert test="source and monorepo and revision"/>
+    <xs:assert test="normalize-space(string(.)) != ''"/>
+  </xs:complexType>
+
+  <xs:complexType name="placeholder"/>
+</xs:schema>

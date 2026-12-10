@@ -49,6 +49,9 @@ steps = [
   ['api-map', %w[mise run api-map-test], root],
   # The changelog tooling the release tasks depend on (docs/adr/0002-changelogs.md).
   ['changelog', %w[mise run changelog:test], root],
+  # The release snapshots: links that leave a component's directory, and
+  # the mirror notice (mise/release-repository/mirror.xml).
+  ['release', %w[mise run release:test], root],
   # The build scripts leave what differs between hosts to mise/lib/toolchain/,
   # and the toolchain builds and reads every target's objects from this host.
   ['portability', ['mise', 'run', *(all ? ['--force'] : []), 'check-portability'], root],

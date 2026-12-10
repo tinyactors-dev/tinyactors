@@ -243,6 +243,7 @@ unless build_only
   Release.check_tree!(scope: ['tinyscript', 'tinyparse', 'mise'])
   Release.check_version!(PREFIX, version) unless dev
   Release.check_changelog!(prefix: PREFIX, version: version) unless dev
+  Release.check_snapshot!('tinyscript')
   gates.call if tests
 end
 

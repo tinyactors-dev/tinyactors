@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- How a component's snapshot becomes its release repository's tree
+     (Release.snapshot_tree in mise/lib/release.rb, docs/adr/0016). The
+     snapshot is the component's directory at the release commit; its
+     Markdown links that leave the directory are rewritten by snapshot.xq
+     with these rules, and its README.md gets the notice. The structure is
+     mirror.xsd's.
+
+     A link that leaves the directory resolves, in this order, to
+       - a file the snapshot carries by a <copy> (a relative link to it),
+       - a <component>'s directory itself: that component's release
+         repository,
+       - anything else in the monorepo, a sibling component's file
+         included: the monorepo at the release commit, so the link shows
+         exactly what was released beside it.
+     A link whose target is not in the monorepo at that commit fails the
+     snapshot, inside the directory or outside it. -->
+<mirror>
+  <!-- The directories that have a release repository of their own,
+       named after the directory (Release.release_repository): each one
+       with a release task (*/mise/tasks/release). A <verbatim> path, a
+       file or a directory ending in "/", holds Markdown that something
+       other than GitHub reads, whose links are neither checked nor
+       rewritten. -->
+  <components>
+    <component directory="staticjs">
+      <verbatim path="site/" why="the staticjs site's pages, whose links are the site's URLs"/>
+    </component>
+    <component directory="tinyactors-core">
+      <verbatim path="docs/internal/scxml.md"
+                why="the W3C recommendation as a site page, with the site's and the W3C's links (in 0.1.0, gone since)"/>
+    </component>
+    <component directory="tinyactors-cpython"/>
+    <component directory="tinyactors-napi"/>
+    <component directory="tinyparse"/>
+    <component directory="tinyscript">
+      <verbatim path=".agents/skills/api-design/reference/"
+                why="an ADR before and after a review, as written in docs/adr/, where its links lead"/>
+    </component>
+    <component directory="tinyxml"/>
+    <component directory="website"/>
+  </components>
+
+  <!-- Files of the monorepo a snapshot carries when it has no file at
+       `to`; links to `from` then point at the copy. A snapshot that has
+       its own file at `to`, with other contents, keeps it, and its links
+       to `from` go to the monorepo. -->
+  <copies>
+    <copy from="LICENSE" to="LICENSE"/>
+  </copies>
+
+  <!-- The quoted paragraph under the README's first heading. <source/> is
+       the directory the snapshot was taken from, <monorepo/> the
+       monorepo, <revision/> the release tag and commit (a development
+       build: the commit). -->
+  <notice>This repository is a read-only release mirror of <source/> in <monorepo/>,
+    published automatically from <revision/>. Development, issues and pull requests
+    happen in <monorepo/>.</notice>
+</mirror>

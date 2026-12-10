@@ -1,0 +1,209 @@
+#!/usr/bin/env ruby
+#MISE description="Self-test for the release snapshots: a small monorepo's components made to stand alone (Release.mirror_tree), and mirror.xsd's refusals"
+# vim:ft=ruby
+
+# Each case builds a monorepo in a temporary directory and runs
+# Release.mirror_tree on one of its directories with the real rules
+# (mise/release-repository/mirror.xml), so what is checked is what a
+# release pushes: the links that leave the directory, the files it
+# carries, the notice, and the links it refuses. Release's git runs in
+# that repository through GIT_DIR. Nothing is pushed.
+
+require 'fileutils'
+require 'open3'
+require 'stringio'
+require 'tmpdir'
+require 'release'
+require 'toolchain'
+
+failures = []
+check = lambda do |description, actual, expected|
+  failures << "#{description}:\n  expected #{expected.inspect}\n  got      #{actual.inspect}" unless actual == expected
+end
+
+MONO = 'https://github.com/tinyactors-dev/tinyactors'
+
+FILES = {
+  'LICENSE' => "MIT, the monorepo's\n",
+  'GLOSSARY.md' => "# Glossary\n",
+  'docs/adr/0001-releases.md' => "# ADR 0001\n",
+  'docs/a b.md' => "# A file with a space\n",
+  'docs/logo.png' => "png\n",
+  'tinyactors-test/README.md' => "# The suite\n",
+  'tinyactors-core/LICENSE' => "MIT, core's own\n",
+  'tinyactors-core/README.md' => <<~MD,
+    # tinyactors
+
+    The suite is [tinyactors-test](../tinyactors-test); the bindings are
+    [Python](../tinyactors-cpython) and [Node](../tinyactors-napi/). License: [LICENSE](../LICENSE).
+  MD
+  'tinyactors-napi/README.md' => "# @tinyactors/node\n",
+  'tinyactors-core/bindings/node/README.md' => "# Node, as it was\n\nSee [core](../../README.md).\n",
+  'tinyactors-cpython/README.md' => <<~MD,
+    <img src="../docs/logo.png" alt="logo">
+
+    tinyactors for Python
+    =====================
+    Right under the heading, no blank line.
+
+    The [terms](../GLOSSARY.md#host "Glossary") and [the ADR][adr], [again][adr].
+    [Bracketed](<../GLOSSARY.md>), [a space](../docs/a%20b.md), [the ADRs](../docs/adr/),
+    [core's README](../tinyactors-core/README.md), [core](../tinyactors-core/), [the license](../LICENSE),
+    [the guide](docs/guide.md#start), [from the root](/tinyactors-cpython/docs/guide.md?plain=1#L2),
+    [the web](https://example.com/x), [here](#install), [mail](mailto:a@example.com).
+
+    ```markdown
+    cat ../GLOSSARY.md [no](../nothing.md)
+    ```
+
+    Inline `[no](../nothing.md)` stays.
+
+    [adr]: ../docs/adr/0001-releases.md "ADR 0001"
+  MD
+  'tinyactors-cpython/docs/guide.md' => "# Guide\n\n[Terms](../../GLOSSARY.md), [back](../README.md).\n",
+  'tinyxml/docs/guide.md' => "# Guide\n\n[Home](../../GLOSSARY.md)\n",
+  'tinyscript/README.md' => "# Tinyscript\n\nSee [the guide](docs/missing.md).\n",
+  'tinyscript/.agents/skills/api-design/reference/before.md' => "[ADR](0024-x.md)\n",
+  'staticjs/README.md' => "# staticjs\n\n[Out](../../../etc/passwd)\n",
+  'website/README.md' => "# website\n\n[Gone](kit/nothing.xsd)\n"
+}.freeze
+
+Dir.mktmpdir('release-test') do |tmp|
+  dir = Pathname.new(tmp)
+  git = lambda do |*args|
+    out, err, status = Open3.capture3('git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                                      '-c', 'commit.gpgsign=false', *args, chdir: dir.to_s)
+    raise "git #{args.join(' ')}: #{err}" unless status.success?
+
+    out
+  end
+  git.call('init', '--quiet', '--initial-branch=main')
+  FILES.each do |path, content|
+    file = dir.join(path)
+    FileUtils.mkdir_p(file.dirname)
+    file.write(content)
+  end
+  git.call('add', '-A')
+  git.call('commit', '--quiet', '-m', 'the monorepo')
+  commit = git.call('rev-parse', 'HEAD').strip
+  ENV['GIT_DIR'] = dir.join('.git').to_s
+
+  blob = ->(tree, path) { Release.git('cat-file', 'blob', "#{tree}:#{path}") }
+  mirror = lambda do |source, directory: source, tag: "#{directory}/v1.0.0"|
+    tree = Release.git('rev-parse', "#{commit}:#{source}").strip
+    Release.mirror_tree(tree: tree, commit: commit, directory: directory, source: source, tag: tag)
+  end
+  # The message a refused snapshot fails with; nil when it is not refused.
+  refusal = lambda do |source|
+    stderr = $stderr
+    $stderr = StringIO.new
+    mirror.call(source)
+    nil
+  rescue SystemExit
+    $stderr.string
+  ensure
+    $stderr = stderr
+  end
+  notice = lambda do |source, revision|
+    "> [!NOTE]\n> This repository is a read-only release mirror of [`#{source}/`](#{MONO}/tree/#{commit}/#{source}) " \
+      "in [tinyactors-dev/tinyactors](#{MONO}), published automatically from #{revision}. " \
+      "Development, issues and pull requests happen in [tinyactors-dev/tinyactors](#{MONO}).\n"
+  end
+  commit_link = "[`#{commit[0, 7]}`](#{MONO}/commit/#{commit})"
+
+  # Links of every kind, the notice under a setext heading, and LICENSE
+  # carried by the snapshot.
+  python = mirror.call('tinyactors-cpython')
+  check.call('python: README.md', blob.call(python, 'README.md'), <<~MD)
+    <img src="#{MONO}/blob/#{commit}/docs/logo.png" alt="logo">
+
+    tinyactors for Python
+    =====================
+
+    #{notice.call('tinyactors-cpython', "`tinyactors-cpython/v1.0.0` (commit #{commit_link})").chomp}
+
+    Right under the heading, no blank line.
+
+    The [terms](#{MONO}/blob/#{commit}/GLOSSARY.md#host "Glossary") and [the ADR][adr], [again][adr].
+    [Bracketed](<#{MONO}/blob/#{commit}/GLOSSARY.md>), [a space](#{MONO}/blob/#{commit}/docs/a%20b.md), [the ADRs](#{MONO}/tree/#{commit}/docs/adr),
+    [core's README](#{MONO}/blob/#{commit}/tinyactors-core/README.md), [core](https://github.com/tinyactors-dev/tinyactors-core), [the license](LICENSE),
+    [the guide](docs/guide.md#start), [from the root](docs/guide.md?plain=1#L2),
+    [the web](https://example.com/x), [here](#install), [mail](mailto:a@example.com).
+
+    ```markdown
+    cat ../GLOSSARY.md [no](../nothing.md)
+    ```
+
+    Inline `[no](../nothing.md)` stays.
+
+    [adr]: #{MONO}/blob/#{commit}/docs/adr/0001-releases.md "ADR 0001"
+  MD
+  check.call('python: a nested file', blob.call(python, 'docs/guide.md'),
+             "# Guide\n\n[Terms](#{MONO}/blob/#{commit}/GLOSSARY.md), [back](../README.md).\n")
+  check.call('python: LICENSE is the monorepo\'s', blob.call(python, 'LICENSE'), FILES['LICENSE'])
+  check.call('python: the same snapshot twice is the same tree', mirror.call('tinyactors-cpython'), python)
+
+  # A directory with a LICENSE of its own keeps it, and links to the
+  # monorepo's; a sibling component's directory is its release repository,
+  # a monorepo-only directory is the monorepo's.
+  core = mirror.call('tinyactors-core')
+  check.call('core: README.md', blob.call(core, 'README.md'), <<~MD)
+    # tinyactors
+
+    #{notice.call('tinyactors-core', "`tinyactors-core/v1.0.0` (commit #{commit_link})")}
+    The suite is [tinyactors-test](#{MONO}/tree/#{commit}/tinyactors-test); the bindings are
+    [Python](https://github.com/tinyactors-dev/tinyactors-cpython) and [Node](https://github.com/tinyactors-dev/tinyactors-napi). License: [LICENSE](#{MONO}/blob/#{commit}/LICENSE).
+  MD
+  check.call('core: its own LICENSE', blob.call(core, 'LICENSE'), FILES['tinyactors-core/LICENSE'])
+
+  # A development build names its commit; a directory without a README
+  # gets one with the notice.
+  txml = mirror.call('tinyxml', tag: '')
+  check.call('tinyxml: a README with the notice', blob.call(txml, 'README.md'),
+             "# tinyxml\n\n#{notice.call('tinyxml', "commit #{commit_link}")}")
+  check.call('tinyxml: its guide', blob.call(txml, 'docs/guide.md'),
+             "# Guide\n\n[Home](#{MONO}/blob/#{commit}/GLOSSARY.md)\n")
+
+  # A project that lived elsewhere at its tag: links resolve from where its
+  # files were, and the notice names that directory.
+  node = mirror.call('tinyactors-core/bindings/node', directory: 'tinyactors-napi', tag: 'tinyactors-napi/v0.2.0')
+  check.call('napi from core/bindings/node: README.md', blob.call(node, 'README.md'),
+             "# Node, as it was\n\n#{notice.call('tinyactors-core/bindings/node', "`tinyactors-napi/v0.2.0` (commit #{commit_link})")}\n" \
+             "See [core](#{MONO}/blob/#{commit}/tinyactors-core/README.md).\n")
+
+  # A link to nothing fails the snapshot, inside the directory or outside
+  # the monorepo, unless its file is <verbatim> (tinyscript's reference).
+  check.call('tinyscript: a missing file inside the directory',
+             refusal.call('tinyscript').to_s[%r{tinyscript/README\.md: docs/missing\.md \(no such file}], 'tinyscript/README.md: docs/missing.md (no such file')
+  check.call('tinyscript: the verbatim file is not named', refusal.call('tinyscript').to_s.include?('before.md'), false)
+  check.call('staticjs: a link above the monorepo',
+             refusal.call('staticjs').to_s[/[^ ]+ \(leaves the monorepo\)/], '../../../etc/passwd (leaves the monorepo)')
+  check.call('website: a missing file', refusal.call('website').to_s.include?('website/README.md: kit/nothing.xsd'), true)
+ensure
+  ENV.delete('GIT_DIR')
+end
+
+# mirror.xsd refuses what would make a snapshot wrong.
+rules = Release::MIRROR.read
+{
+  'a copy from above the root' => rules.sub('<copy from="LICENSE"', '<copy from="../LICENSE"'),
+  'two components of one directory' => rules.sub('<component directory="tinyxml"/>',
+                                                  '<component directory="tinyxml"/><component directory="tinyxml"/>'),
+  'a notice without its revision' => rules.gsub('<revision/>', 'a release'),
+  'a verbatim path with ..' => rules.sub('path="site/"', 'path="../site/"')
+}.each do |description, text|
+  check.call("mirror.xsd refuses #{description}: the case changes mirror.xml", text == rules, false)
+  Dir.mktmpdir('release-test') do |tmp|
+    file = File.join(tmp, 'mirror.xml')
+    File.write(file, text)
+    _out, _err, status = Toolchain::Tool[:sxml].capture('validate', "--schema=#{Release::MIRROR_SCHEMA}", file)
+    check.call("mirror.xsd refuses #{description}", status.success?, false)
+  end
+end
+
+if failures.empty?
+  puts 'release:test: every case passed'
+else
+  warn failures.join("\n\n")
+  abort "release:test: #{failures.size} case(s) failed"
+end

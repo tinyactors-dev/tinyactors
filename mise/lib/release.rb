@@ -390,6 +390,103 @@ module Release
     out.strip
   end
 
+  # `tree` (none: an empty one) with the entry at `path` (a/b/c) set to
+  # `entry`, making the trees on the way.
+  def with_path(tree, path, entry)
+    name, rest = path.split('/', 2)
+    return with_entry(tree, name, entry) unless rest
+
+    with_entry(tree, name, "040000 tree #{with_path(tree && subtree(tree, name), rest, entry)}")
+  end
+
+  # How a snapshot stands alone in its release repository: the rules
+  # (which directories have a release repository, which monorepo files a
+  # snapshot carries, the README's notice), their schema, and the query
+  # that applies them to the snapshot's Markdown.
+  MIRROR = REPO.join('mise/release-repository/mirror.xml')
+  MIRROR_SCHEMA = REPO.join('mise/release-repository/mirror.xsd')
+  MIRROR_QUERY = REPO.join('mise/release-repository/snapshot.xq')
+
+  # The snapshot's tree for `tree`, the directory `source` at the commit
+  # `commit`, released as `directory` (its release repository's name) and
+  # `tag` ('' for a development build): its Markdown links that leave the
+  # directory point where mirror.xml says (a file the snapshot carries, a
+  # component's release repository, or the monorepo at `commit`), the
+  # files mirror.xml copies are added, and README.md has the notice under
+  # its first heading. Fails, naming each one, when a relative link of the
+  # snapshot names nothing in the monorepo at `commit`.
+  def mirror_tree(tree:, commit:, directory:, source:, tag:)
+    require 'toolchain'
+    sxml = Toolchain::Tool[:sxml]
+    out, err, status = sxml.capture('validate', "--schema=#{MIRROR_SCHEMA}", MIRROR.to_s)
+    fail!("#{MIRROR.relative_path_from(REPO)} is not valid:\n#{out}#{err}") unless status.success?
+
+    Dir.mktmpdir('release-mirror') do |tmp|
+      tmp = Pathname.new(tmp)
+      listing = lambda do |name, treeish|
+        entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(path)', treeish) or
+          fail!("git ls-tree #{treeish} failed")
+        tmp.join(name).tap { |file| file.write(entries.split("\0").map { |entry| "#{entry}\n" }.join) }
+      end
+      # The snapshot's Markdown files (not its links to elsewhere), by path.
+      entries = git('ls-tree', '-r', '-z', '--format=%(objectmode) %(objectname) %(path)', tree) or
+        fail!("git ls-tree #{tree} failed")
+      modes = {}
+      entries.split("\0").each do |entry|
+        mode, sha, path = entry.split(' ', 3)
+        next unless path.end_with?('.md') && %w[100644 100755].include?(mode)
+
+        modes[path] = mode
+        file = tmp.join('files', path)
+        FileUtils.mkdir_p(file.dirname)
+        file.binwrite(git('cat-file', 'blob', sha) || fail!("git cat-file #{sha} failed"))
+      end
+      FileUtils.mkdir_p(tmp.join('files'))
+
+      params = { rules: MIRROR, files: tmp.join('files'), tree: listing.call('tree.txt', tree),
+                 'monorepo-tree': listing.call('monorepo.txt', commit), directory: directory, source: source,
+                 commit: commit, tag: tag, github: 'https://github.com', organization: ORG, monorepo: MONOREPO }
+      out, err, status = sxml.capture('xquery', '--allow-file-access', '--method=text',
+                                      *params.map { |key, value| "--param=#{key}=#{value}" }, MIRROR_QUERY.to_s)
+      fail!("#{MIRROR_QUERY.relative_path_from(REPO)} failed:\n#{err}") unless status.success?
+
+      results = out.lines.map { |line| line.chomp.split("\t") }.reject(&:empty?)
+      broken = results.select { |kind,| kind == 'broken' }
+      unless broken.empty?
+        fail!("#{source}/ at #{commit[0, 12]} links to what is not in #{MONOREPO} there " \
+              "(fix the link, or mark Markdown GitHub does not read <verbatim> in " \
+              "#{MIRROR.relative_path_from(REPO)}):\n  " +
+              broken.map { |_, file, link, why| "#{source}/#{file}: #{link} (#{why})" }.join("\n  "))
+      end
+      results.each do |kind, path, to|
+        case kind
+        when 'file'
+          blob = git('hash-object', '-w', '--', tmp.join('files', path).to_s).to_s.strip
+          fail!("git hash-object #{path} failed") if blob.empty?
+          tree = with_path(tree, path, "#{modes.fetch(path, '100644')} blob #{blob}")
+        when 'copy'
+          mode, _type, blob = git('ls-tree', commit, '--', path).to_s.split("\t").first.to_s.split
+          fail!("#{commit} has no file #{path} to copy") unless blob
+          tree = with_path(tree, to, "#{mode} blob #{blob}")
+        end
+      end
+      links = results.count { |kind,| kind == 'link' }
+      puts "release: the snapshot of #{source}/ has #{links} links rewritten to stand alone, and the mirror notice"
+    end
+    tree
+  end
+
+  # Fails the release now, before anything is tagged or published, when
+  # the snapshot of `directory` at HEAD would carry a link to nothing
+  # (mirror_tree). A release task calls it in its check stage.
+  def check_snapshot!(directory)
+    commit = git('rev-parse', 'HEAD').to_s.strip
+    tree = git('rev-parse', '--verify', '--quiet', "#{commit}:#{directory}").to_s.strip
+    fail!("HEAD has no directory #{directory}/") if tree.empty?
+
+    mirror_tree(tree: tree, commit: commit, directory: directory, source: directory, tag: '')
+  end
+
   # Pushes `assets` to `url` as the branch release-assets/<release_tag>:
   # one commit whose tree holds the files by their names, which the shared
   # release workflow makes the GitHub release from, then deletes.
@@ -486,10 +583,10 @@ module Release
 
   # Pushes the snapshot of `tag` (`<directory>/v<version>`) to the
   # directory's release repository, creating it when it is missing: one
-  # commit whose tree is the directory's tree at the tag and whose parent
-  # is the release repository's main (none for the first), with the tagged
-  # commit's author, committer and dates, pushed as main and tagged
-  # `v<version>`. Answers the repository and that tag.
+  # commit whose tree is the directory's tree at the tag, made to stand
+  # alone (mirror_tree), and whose parent is the release repository's
+  # main (none for the first), with the tagged commit's author, committer
+  # and dates, pushed as main and tagged `v<version>`. Answers the repository and that tag.
   #
   # It can run again: when the release repository has the tag with the same
   # tree, nothing is pushed, and with another tree it fails. A version not
@@ -508,6 +605,7 @@ module Release
     fail!("there is no tag #{tag}") if commit.empty?
     tree = git('rev-parse', '--verify', '--quiet', "#{commit}:#{source}").to_s.strip
     fail!("#{tag} has no directory #{source}/ (where was the project then? --directory)") if tree.empty?
+    tree = mirror_tree(tree: tree, commit: commit, directory: directory, source: source, tag: tag)
 
     publish_snapshot!(directory: directory, version: version, commit: commit, tree: tree, assets: assets,
                       message: "#{directory} #{version}\n\n#{source}/ at #{tag} in #{MONOREPO} (#{commit}).\n")
@@ -527,6 +625,7 @@ module Release
     commit = git('rev-parse', 'HEAD').to_s.strip
     tree = git('rev-parse', '--verify', '--quiet', "#{commit}:#{directory}").to_s.strip
     fail!("HEAD has no directory #{directory}/") if tree.empty?
+    tree = mirror_tree(tree: tree, commit: commit, directory: directory, source: directory, tag: '')
     notes = git('hash-object', '-w', '--', notes_file.to_s).to_s.strip
     fail!("git hash-object #{notes_file} failed") if notes.empty?
     tree = with_entry(tree, 'RELEASE_NOTES.md', "100644 blob #{notes}")

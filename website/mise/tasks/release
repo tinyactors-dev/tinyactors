@@ -33,6 +33,7 @@ title = "website #{version}"
 Release.check_tree!(scope: ['website']) if publish
 tag = Release.check_version!(prefix, version)
 Release.check_changelog!(prefix: prefix, version: version)
+Release.check_snapshot!('website')
 Release.run('mise', 'run', '--force', 'test', chdir: Website::ROOT)
 
 out = Website::BUILD.join('release', version)

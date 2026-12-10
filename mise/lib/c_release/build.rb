@@ -805,6 +805,7 @@ module CRelease
     tag = Release.check_version!(prefix, version)
     release_fail!("#{version} is a prerelease; C releases are MAJOR.MINOR.PATCH") if Release.parse_version(version)[3]
     Release.check_changelog!(prefix: prefix, version: version)
+    Release.check_snapshot!(directory)
     checks.each { |command| Release.run(*command, chdir: first.root) }
 
     out = first.root.join('build/release', version)
