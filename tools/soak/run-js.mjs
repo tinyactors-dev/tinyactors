@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Steady-state soak test directly against @tinyactors/node or @tinyactors/wasm.
+// Steady-state soak driver directly against @tinyactors/node or @tinyactors/wasm.
 //
-// Keeps a fixed population of live named orders while continuously turning them
-// over through invoked payment charts, delayed timeouts, cancellations,
-// terminations, and automatic resident-bound hibernation/wakes. Emits 1-second
-// JSONL samples of core + binding + process fuel-gauge metrics and runs
-// steady-state regression checks at the end.
+// Keeps a fixed population of live named orders turning over through invoked
+// payment charts, delayed timeouts, cancellations, terminations, and resident-
+// bound hibernation/wakes. Emits 1-second JSONL fuel-gauge samples and checks
+// steady-state memory and latency invariants at the end.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { evaluateChecks, median, pushWindow, toMB } from './lib/checks.mjs';
+import { CountedStore } from './lib/store.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../..');
@@ -66,19 +67,6 @@ function makeRNG(seed) {
   };
 }
 
-function median(values) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-function pushWindow(early, late, value) {
-  if (early.length < 3) early.push(value);
-  late.push(value);
-  if (late.length > 5) late.shift();
-}
-
-const MB = (bytes) => bytes / 1048576;
 const fmt = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 function loadChartText(name, datamodel) {
@@ -97,34 +85,43 @@ function loadChartText(name, datamodel) {
   throw new Error(`chart not found: ${name}`);
 }
 
-class CountedStore {
-  constructor() {
-    this.blobs = new Map();
-    this.bytes = 0;
-    this.saves = 0;
-    this.loads = 0;
+function postOTLP(endpoint, signal, bytes) {
+  if (!endpoint) return;
+  void fetch(`${endpoint.replace(/\/$/, '')}/v1/${signal}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-protobuf' },
+    body: bytes,
+  }).catch(() => {});
+}
+
+function aggregateStats(stats) {
+  let spawned = 0;
+  let faults = 0;
+  let errors = 0;
+  let turns = 0;
+  for (const chart of stats.charts) {
+    spawned += chart.spawned;
+    faults += chart.faults;
+    errors += chart.errorsExecution + chart.errorsCommunication + chart.errorsPlatform;
+    turns += chart.turns;
   }
-  save(session, blob) {
-    const prev = this.blobs.get(session);
-    if (prev) this.bytes -= prev.byteLength;
-    const copy = new Uint8Array(blob);
-    this.blobs.set(session, copy);
-    this.bytes += copy.byteLength;
-    this.saves++;
+  let actorsCap = 0;
+  let events = 0;
+  let eventsCap = 0;
+  let timers = 0;
+  let timersCap = 0;
+  let slabBytes = 0;
+  let slabCap = 0;
+  for (const pool of stats.pools) {
+    actorsCap += pool.actors.capacity;
+    events += pool.events.used;
+    eventsCap += pool.events.capacity;
+    timers += pool.timers.used;
+    timersCap += pool.timers.capacity;
+    slabBytes += pool.slabBytes.used;
+    slabCap += pool.slabBytes.capacity;
   }
-  load(session) {
-    const blob = this.blobs.get(session);
-    if (!blob) throw new Error(`missing hibernated blob for session ${session}`);
-    this.loads++;
-    return blob;
-  }
-  delete(session) {
-    const prev = this.blobs.get(session);
-    if (prev) {
-      this.bytes -= prev.byteLength;
-      this.blobs.delete(session);
-    }
-  }
+  return { spawned, faults, errors, turns, actorsCap, events, eventsCap, timers, timersCap, slabBytes, slabCap };
 }
 
 async function main() {
@@ -132,8 +129,7 @@ async function main() {
   const pkgPath = opts.runtime === 'wasm'
     ? path.join(REPO, 'tinyactors-napi/wasm/index.mjs')
     : path.join(REPO, 'tinyactors-napi/index.mjs');
-  const ta = await import(pkgPath);
-  const { Host, compileCharts, StaleError } = ta;
+  const { Host, compileCharts, StaleError } = await import(pkgPath);
 
   const profile = opts.tracing === 'on'
     ? `${opts.runtime}-${opts.datamodel}-tracing`
@@ -154,109 +150,79 @@ async function main() {
   const maxActors = Math.max(opts.population * 2 + 512, 1024);
   const residentBound = Math.max(64, Math.round(opts.population * 0.85));
   const store = new CountedStore();
+  const tracingOn = opts.tracing === 'on';
+  const probeLatMs = [];
   let shipped = 0;
   let otlpBytes = 0;
   let otlpFlushes = 0;
   let handlerErrors = 0;
-  const probeLatMs = [];
-
-  const tracingOn = opts.tracing === 'on';
-  const hostConfig = {
-    system: {
-      maxActors,
-      maxEvents: Math.max(maxActors * 2, 4096),
-      maxTimers: Math.max(maxActors * 2, 4096),
-      quantum: 400,
-      tracing: tracingOn,
-    },
-    telemetry: {
-      spanMetrics: tracingOn,
-      flushInterval: 1e9,
-      resource: {
-        'service.name': 'ta-soak',
-        'tinyactors.soak.profile': profile,
-      },
-    },
-  };
-
-  const datamodels = opts.datamodel === 'node'
-    ? { node: {} }
-    : { ecmascript: {} };
 
   const host = new Host(compiled, {
     system: 'orders',
-    datamodels,
+    datamodels: opts.datamodel === 'node' ? { node: {} } : { ecmascript: {} },
     store,
     resident: residentBound,
-    config: hostConfig,
+    config: {
+      system: {
+        maxActors,
+        maxEvents: Math.max(maxActors * 2, 4096),
+        maxTimers: Math.max(maxActors * 2, 4096),
+        quantum: 400,
+        tracing: tracingOn,
+      },
+      telemetry: {
+        spanMetrics: tracingOn,
+        flushInterval: 1e9,
+        resource: { 'service.name': 'ta-soak', 'tinyactors.soak.profile': profile },
+      },
+    },
     ioProcessors: {
       bench: {
         receive(send) {
-          if (send.event === 'order.shipped') {
-            shipped++;
-          } else if (send.event === 'pong') {
-            const t = send.data && typeof send.data.t === 'number' ? send.data.t : 0;
-            if (t > 0) probeLatMs.push(performance.now() - t);
+          if (send.event === 'order.shipped') shipped++;
+          else if (send.event === 'pong' && typeof send.data?.t === 'number') {
+            probeLatMs.push(performance.now() - send.data.t);
           }
         },
       },
     },
-    onDone(done) {
-      store.delete(done.session);
-    },
-    onHandlerError() {
-      handlerErrors++;
-    },
+    onDone(done) { store.delete(done.session); },
+    onHandlerError() { handlerErrors++; },
     telemetry(signal, bytes) {
       otlpBytes += bytes.byteLength;
       otlpFlushes++;
-      if (opts.otlpEndpoint && (signal === 'traces' || signal === 'logs')) {
-        void fetch(`${opts.otlpEndpoint.replace(/\/$/, '')}/v1/${signal}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-protobuf' },
-          body: bytes,
-        }).catch(() => {});
-      }
+      if (signal === 'traces' || signal === 'logs') postOTLP(opts.otlpEndpoint, signal, bytes);
     },
   });
   compiled.close();
-  if (tracingOn) {
-    await host.traceConfigure({ sample: 0.05 });
-  }
+  if (tracingOn) await host.traceConfigure({ sample: 0.05 });
 
   const probe = host.spawn('probe', { name: 'health-probe' });
   const rng = makeRNG(opts.seed);
-
   const ids = new Array(opts.population);
   const stages = new Uint8Array(opts.population);
   const hotCount = Math.max(64, Math.floor(opts.population * 0.85));
   const coldCount = opts.population - hotCount;
+  const deadIDs = new Array(256);
   let filled = 0;
   let hotCursor = 0;
   let coldCursor = 0;
   let coldTick = 0;
   let sequence = 0;
-
-  const DEAD_RING = 256;
-  const deadIDs = new Array(DEAD_RING);
   let deadCursor = 0;
   let deadCount = 0;
+
   const recordDead = (id) => {
     if (id == null) return;
     deadIDs[deadCursor] = id;
-    deadCursor = (deadCursor + 1) % DEAD_RING;
-    if (deadCount < DEAD_RING) deadCount++;
+    deadCursor = (deadCursor + 1) % deadIDs.length;
+    if (deadCount < deadIDs.length) deadCount++;
   };
 
   const isAlive = (id) => {
     if (id == null) return false;
-    try {
-      host.actor(id);
-      return true;
-    } catch (error) {
-      if (error instanceof StaleError) return false;
-      throw error;
-    }
+    try { host.actor(id); return true; }
+    catch (error) { if (error instanceof StaleError) return false; throw error; }
   };
 
   const spawnOrder = (slot) => {
@@ -271,34 +237,44 @@ async function main() {
     });
     ids[slot] = actor.id;
     stages[slot] = 0;
-    return actor.id;
   };
 
   const sendSafe = (id, event, data) => {
-    try {
-      host.send(id, event, data);
-      return true;
-    } catch (error) {
-      if (error instanceof StaleError) return false;
-      throw error;
-    }
+    try { host.send(id, event, data); }
+    catch (error) { if (!(error instanceof StaleError)) throw error; }
   };
 
   const terminateSafe = (id) => {
-    try {
-      host.terminate(id);
-      store.delete(id);
-      return true;
-    } catch (error) {
-      if (error instanceof StaleError) {
-        store.delete(id);
-        return false;
-      }
-      throw error;
-    }
+    try { host.terminate(id); }
+    catch (error) { if (!(error instanceof StaleError)) throw error; }
+    finally { store.delete(id); }
   };
 
-  const state = {
+  const stepSlot = (slot) => {
+    const id = ids[slot];
+    if (!isAlive(id)) { recordDead(id); spawnOrder(slot); return 1; }
+    const stage = stages[slot];
+    if (stage >= 2) {
+      const roll = rng();
+      if (roll < 0.1) terminateSafe(id);
+      else if (roll < 0.25) sendSafe(id, 'cancel');
+      else sendSafe(id, 'deliver');
+      recordDead(id);
+      spawnOrder(slot);
+      return 1;
+    }
+    if (rng() < 0.15) {
+      sendSafe(id, 'cancel');
+      recordDead(id);
+      spawnOrder(slot);
+      return 1;
+    }
+    sendSafe(id, stage === 0 ? 'pay' : 'deliver');
+    stages[slot] = stage + 1;
+    return 0;
+  };
+
+  const baseline = {
     phase: 'ramp',
     steadySeconds: 0,
     steadyRegionBytes: 0,
@@ -307,88 +283,34 @@ async function main() {
     steadyRSS: 0,
     peakJSHeap: 0,
     peakRSS: 0,
-    peakAllocatedBytes: 0,
-    completed: 0,
-    cancelled: 0,
-    terminated: 0,
     earlySpawnUs: [],
     lateSpawnUs: [],
     earlyMissUs: [],
     lateMissUs: [],
-    tickSpawnUs: [],
-    tickMissUs: [],
   };
-
-  const stepSlot = (slot) => {
-    const id = ids[slot];
-    if (!isAlive(id)) {
-      recordDead(id);
-      spawnOrder(slot);
-      return 1;
-    }
-    const st = stages[slot];
-    if (st >= 2) {
-      const roll = rng();
-      if (roll < 0.1) {
-        terminateSafe(id);
-        state.terminated++;
-      } else if (roll < 0.25) {
-        sendSafe(id, 'cancel');
-        state.cancelled++;
-      } else {
-        sendSafe(id, 'deliver');
-        state.completed++;
-      }
-      recordDead(id);
-      spawnOrder(slot);
-      return 1;
-    }
-    if (st === 0) {
-      if (rng() < 0.15) {
-        sendSafe(id, 'cancel');
-        state.cancelled++;
-        recordDead(id);
-        spawnOrder(slot);
-        return 1;
-      }
-      sendSafe(id, 'pay');
-      stages[slot] = 1;
-      return 0;
-    }
-    if (rng() < 0.15) {
-      sendSafe(id, 'cancel');
-      state.cancelled++;
-      recordDead(id);
-      spawnOrder(slot);
-      return 1;
-    }
-    sendSafe(id, 'deliver');
-    stages[slot] = 2;
-    return 0;
-  };
+  const tickSpawnUs = [];
+  const tickMissUs = [];
 
   const startTime = performance.now();
-  const endTime = startTime + opts.duration * 1000;
   const TICK_MS = 25;
   let churnAcc = 0;
   let stopped = false;
 
   const pingTimer = setInterval(() => {
-    if (stopped) return;
-    sendSafe(probe.id, 'ping', { t: performance.now() });
+    if (!stopped) sendSafe(probe.id, 'ping', { t: performance.now() });
   }, 100);
 
   const tickTimer = setInterval(() => {
     if (stopped) return;
-    if (state.phase === 'ramp') {
+    if (baseline.phase === 'ramp') {
       const batch = Math.min(opts.population - filled, 256);
       for (let i = 0; i < batch; i++) spawnOrder(filled++);
       if (filled >= opts.population) {
-        state.phase = 'steady';
+        baseline.phase = 'steady';
         if (!opts.quiet) {
           process.stderr.write(
             `[${((performance.now() - startTime) / 1000).toFixed(3).padStart(7)}] ramp done: ` +
-            `${fmt(opts.population)} orders live (maxActors ${fmt(maxActors)}, profile ${profile})\n`
+            `${fmt(opts.population)} orders live (maxActors ${fmt(maxActors)}, profile ${profile})\n`,
           );
         }
       }
@@ -413,15 +335,13 @@ async function main() {
         coldCursor = (coldCursor + 1) % coldCount;
       }
     }
-    const dtMs = performance.now() - t0;
-    if (spawns > 0) state.tickSpawnUs.push((dtMs * 1000) / spawns);
+    if (spawns > 0) tickSpawnUs.push(((performance.now() - t0) * 1000) / spawns);
 
     if (deadCount > 0) {
       const probes = Math.min(64, deadCount);
       const m0 = performance.now();
       for (let i = 0; i < probes; i++) isAlive(deadIDs[i]);
-      const mMs = performance.now() - m0;
-      state.tickMissUs.push((mMs * 1000) / probes);
+      tickMissUs.push(((performance.now() - m0) * 1000) / probes);
     }
   }, TICK_MS);
 
@@ -433,111 +353,78 @@ async function main() {
   const collectSample = async () => {
     const tSec = (performance.now() - startTime) / 1000;
     const stats = await host.hostStats();
+    const agg = aggregateStats(stats);
     const mem = process.memoryUsage();
     const jsHeap = host.quickjsHeapBytes ?? 0;
-    const jsHeapBlocks = host.quickjsHeapBlocks ?? 0;
-
-    let spawnedTotal = 0;
-    let faultsTotal = 0;
-    let errorsTotal = 0;
-    let turnsTotal = 0;
-    for (const chart of stats.charts) {
-      spawnedTotal += chart.spawned;
-      faultsTotal += chart.faults;
-      errorsTotal += chart.errorsExecution + chart.errorsCommunication + chart.errorsPlatform;
-      turnsTotal += chart.turns;
-    }
-    let actorsCap = 0;
-    let eventsUsage = 0;
-    let eventsCap = 0;
-    let timersUsage = 0;
-    let timersCap = 0;
-    let slabBytes = 0;
-    let slabCap = 0;
-    for (const pool of stats.pools) {
-      actorsCap += pool.actors.capacity;
-      eventsUsage += pool.events.used;
-      eventsCap += pool.events.capacity;
-      timersUsage += pool.timers.used;
-      timersCap += pool.timers.capacity;
-      slabBytes += pool.slabBytes.used;
-      slabCap += pool.slabBytes.capacity;
-    }
 
     const deliveredRate = stats.host.delivered - prevDelivered;
-    const spawnRate = spawnedTotal - prevSpawned;
+    const spawnRate = agg.spawned - prevSpawned;
     prevDelivered = stats.host.delivered;
-    prevSpawned = spawnedTotal;
+    prevSpawned = agg.spawned;
 
-    const spawnUs = median(state.tickSpawnUs);
-    const missUs = median(state.tickMissUs);
+    const spawnUs = median(tickSpawnUs);
+    const missUs = median(tickMissUs);
     const probeMs = median(probeLatMs);
-    state.tickSpawnUs.length = 0;
-    state.tickMissUs.length = 0;
+    tickSpawnUs.length = 0;
+    tickMissUs.length = 0;
     probeLatMs.length = 0;
 
     let metricsBytes = 0;
     const now = performance.now();
-    if (tracingOn || (opts.otlpEndpoint && now - lastOTLPPush >= opts.otlpInterval)) {
+    const pushMetrics = opts.otlpEndpoint && now - lastOTLPPush >= opts.otlpInterval;
+    if (tracingOn || pushMetrics) {
       const pb = host.metrics();
       metricsBytes = pb.byteLength;
-      if (opts.otlpEndpoint && now - lastOTLPPush >= opts.otlpInterval) {
+      if (pushMetrics) {
         lastOTLPPush = now;
-        void fetch(`${opts.otlpEndpoint.replace(/\/$/, '')}/v1/metrics`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-protobuf' },
-          body: pb,
-        }).catch(() => {});
+        postOTLP(opts.otlpEndpoint, 'metrics', pb);
       }
     }
 
-    if (state.phase === 'steady') {
-      state.steadySeconds++;
-      if (state.steadySeconds === 2) {
-        state.steadyRegionBytes = stats.host.regionBytes;
-        state.steadyAllocatedBytes = stats.host.allocatedBytes;
-        state.steadyJSHeap = jsHeap;
-        state.steadyRSS = mem.rss;
+    if (baseline.phase === 'steady') {
+      baseline.steadySeconds++;
+      if (baseline.steadySeconds === 2) {
+        baseline.steadyRegionBytes = stats.host.regionBytes;
+        baseline.steadyAllocatedBytes = stats.host.allocatedBytes;
+        baseline.steadyJSHeap = jsHeap;
+        baseline.steadyRSS = mem.rss;
       }
-      if (jsHeap > state.peakJSHeap) state.peakJSHeap = jsHeap;
-      if (mem.rss > state.peakRSS) state.peakRSS = mem.rss;
-      if (stats.host.allocatedBytes > state.peakAllocatedBytes) {
-        state.peakAllocatedBytes = stats.host.allocatedBytes;
-      }
-      if (spawnUs > 0) pushWindow(state.earlySpawnUs, state.lateSpawnUs, spawnUs);
-      if (missUs > 0) pushWindow(state.earlyMissUs, state.lateMissUs, missUs);
+      if (jsHeap > baseline.peakJSHeap) baseline.peakJSHeap = jsHeap;
+      if (mem.rss > baseline.peakRSS) baseline.peakRSS = mem.rss;
+      if (spawnUs > 0) pushWindow(baseline.earlySpawnUs, baseline.lateSpawnUs, spawnUs);
+      if (missUs > 0) pushWindow(baseline.earlyMissUs, baseline.lateMissUs, missUs);
     }
 
-    const lifetimes = spawnedTotal / opts.population;
+    const lifetimes = agg.spawned / opts.population;
     const sample = {
       type: 'sample',
       t: Number(tSec.toFixed(3)),
       profile,
-      phase: state.phase,
+      phase: baseline.phase,
       actors: stats.host.actors,
-      actorsCap,
+      actorsCap: agg.actorsCap,
       hibernated: stats.host.hibernated,
       runnable: stats.host.runnable,
-      events: eventsUsage,
-      eventsCap,
-      timers: timersUsage,
-      timersCap,
-      slabBytes,
-      slabCap,
+      events: agg.events,
+      eventsCap: agg.eventsCap,
+      timers: agg.timers,
+      timersCap: agg.timersCap,
+      slabBytes: agg.slabBytes,
+      slabCap: agg.slabCap,
       segments: stats.host.segments,
-      spawned: spawnedTotal,
+      spawned: agg.spawned,
       lifetimes: Number(lifetimes.toFixed(2)),
       spawnRate,
       delivered: stats.host.delivered,
       deliveredRate,
-      turns: turnsTotal,
-      errors: errorsTotal,
-      faults: faultsTotal + handlerErrors,
+      turns: agg.turns,
+      errors: agg.errors,
+      faults: agg.faults + handlerErrors,
       regionBytes: stats.host.regionBytes,
       allocatedBytes: stats.host.allocatedBytes,
       allocatedPeak: stats.host.allocatedPeak,
       jsHeapBytes: jsHeap,
-      jsHeapBlocks,
+      jsHeapBlocks: host.quickjsHeapBlocks ?? 0,
       v8HeapBytes: mem.heapUsed,
       rssBytes: mem.rss,
       externalBytes: mem.external,
@@ -557,12 +444,11 @@ async function main() {
 
     if (!opts.quiet) {
       process.stderr.write(
-        `[${tSec.toFixed(3).padStart(7)}] ${state.phase} · ${lifetimes.toFixed(1)}x pop (+${fmt(spawnRate)}/s) · ` +
-        `live ${fmt(sample.actors)}/${fmt(actorsCap)} (hib ${fmt(sample.hibernated)}) · ` +
-        `${fmt(deliveredRate)} ev/s · region ${MB(sample.regionBytes).toFixed(1)} MB · ` +
-        `host ${MB(sample.allocatedBytes).toFixed(1)} MB · js ${MB(jsHeap).toFixed(1)} MB · ` +
-        `v8 ${MB(mem.heapUsed).toFixed(1)} MB · rss ${MB(mem.rss).toFixed(1)} MB · ` +
-        `spawn ${spawnUs.toFixed(1)}us · miss ${missUs.toFixed(1)}us\n`
+        `[${tSec.toFixed(3).padStart(7)}] ${baseline.phase} · ${lifetimes.toFixed(1)}x pop (+${fmt(spawnRate)}/s) · ` +
+        `live ${fmt(sample.actors)}/${fmt(agg.actorsCap)} (hib ${fmt(sample.hibernated)}) · ` +
+        `${fmt(deliveredRate)} ev/s · region ${toMB(sample.regionBytes).toFixed(1)} MB · ` +
+        `host ${toMB(sample.allocatedBytes).toFixed(1)} MB · js ${toMB(jsHeap).toFixed(1)} MB · ` +
+        `rss ${toMB(mem.rss).toFixed(1)} MB · spawn ${spawnUs.toFixed(1)}us · miss ${missUs.toFixed(1)}us\n`,
       );
     }
   };
@@ -585,68 +471,10 @@ async function main() {
     await collectSample();
 
     const s = lastSnapshot;
-    const earlySpawn = median(state.earlySpawnUs);
-    const lateSpawn = median(state.lateSpawnUs);
-    const earlyMiss = median(state.earlyMissUs);
-    const lateMiss = median(state.lateMissUs);
-
-    const checks = [
-      {
-        name: 'multiple lifetimes turned over',
-        ok: s.spawned >= opts.population * 2,
-        detail: `${s.spawned} spawned (${s.lifetimes}x pop)`,
-      },
-      {
-        name: 'no faults or handler errors',
-        ok: s.faults === 0,
-        detail: `faults=${s.faults}`,
-      },
-      {
-        name: 'region stayed fixed in steady state',
-        ok: state.steadyRegionBytes === 0 || s.regionBytes === state.steadyRegionBytes,
-        detail: `${MB(state.steadyRegionBytes).toFixed(2)} -> ${MB(s.regionBytes).toFixed(2)} MB`,
-      },
-      {
-        name: 'host allocator stayed bounded',
-        ok: state.steadyAllocatedBytes === 0 ||
-          s.allocatedBytes <= Math.max(state.steadyAllocatedBytes * 1.5, state.steadyAllocatedBytes + 4 * 1048576),
-        detail: `${MB(state.steadyAllocatedBytes).toFixed(2)} -> ${MB(s.allocatedBytes).toFixed(2)} MB`,
-      },
-      {
-        name: 'QuickJS heap stayed bounded',
-        ok: opts.datamodel !== 'ecmascript' || state.steadyJSHeap === 0 ||
-          s.jsHeapBytes <= Math.max(state.steadyJSHeap * 2.0, state.steadyJSHeap + 4 * 1048576),
-        detail: `${MB(state.steadyJSHeap).toFixed(2)} -> ${MB(s.jsHeapBytes).toFixed(2)} MB (peak ${MB(state.peakJSHeap).toFixed(2)} MB)`,
-      },
-      {
-        name: 'process RSS stayed bounded',
-        ok: state.steadyRSS === 0 ||
-          s.rssBytes <= Math.max(state.steadyRSS * 1.75, state.steadyRSS + 64 * 1048576),
-        detail: `${MB(state.steadyRSS).toFixed(1)} -> ${MB(s.rssBytes).toFixed(1)} MB (peak ${MB(state.peakRSS).toFixed(1)} MB)`,
-      },
-      {
-        name: 'hibernation store stayed bounded',
-        ok: s.storeEntries <= opts.population,
-        detail: `${s.storeEntries} entries (${MB(s.storeBytes).toFixed(2)} MB)`,
-      },
-      {
-        name: 'spawn latency did not degrade',
-        ok: state.earlySpawnUs.length < 2 || state.lateSpawnUs.length < 2 ||
-          lateSpawn <= Math.max(earlySpawn * 4.0, 500),
-        detail: `${earlySpawn.toFixed(1)} -> ${lateSpawn.toFixed(1)} us`,
-      },
-      {
-        name: 'miss lookup latency did not degrade',
-        ok: state.earlyMissUs.length < 2 || state.lateMissUs.length < 2 ||
-          lateMiss <= Math.max(earlyMiss * 4.0, 200),
-        detail: `${earlyMiss.toFixed(1)} -> ${lateMiss.toFixed(1)} us`,
-      },
-    ];
-
-    const failures = checks.filter((c) => !c.ok);
+    const verdict = evaluateChecks(s, baseline, opts);
     const summary = {
       type: 'summary',
-      ok: failures.length === 0,
+      ok: verdict.ok,
       profile,
       runtime: opts.runtime,
       datamodel: opts.datamodel,
@@ -658,21 +486,21 @@ async function main() {
       delivered: s.delivered,
       hibernations: s.hibernations,
       wakes: s.wakes,
-      regionMB: Number(MB(s.regionBytes).toFixed(2)),
-      hostAllocatedMB: Number(MB(s.allocatedBytes).toFixed(2)),
-      jsHeapMB: Number(MB(s.jsHeapBytes).toFixed(2)),
-      peakJSHeapMB: Number(MB(state.peakJSHeap).toFixed(2)),
-      rssMB: Number(MB(s.rssBytes).toFixed(1)),
-      peakRSSMB: Number(MB(state.peakRSS).toFixed(1)),
-      earlySpawnUs: Number(earlySpawn.toFixed(1)),
-      lateSpawnUs: Number(lateSpawn.toFixed(1)),
-      earlyMissUs: Number(earlyMiss.toFixed(1)),
-      lateMissUs: Number(lateMiss.toFixed(1)),
+      regionMB: Number(toMB(s.regionBytes).toFixed(2)),
+      hostAllocatedMB: Number(toMB(s.allocatedBytes).toFixed(2)),
+      jsHeapMB: Number(toMB(s.jsHeapBytes).toFixed(2)),
+      peakJSHeapMB: Number(toMB(baseline.peakJSHeap).toFixed(2)),
+      rssMB: Number(toMB(s.rssBytes).toFixed(1)),
+      peakRSSMB: Number(toMB(baseline.peakRSS).toFixed(1)),
+      earlySpawnUs: verdict.earlySpawnUs,
+      lateSpawnUs: verdict.lateSpawnUs,
+      earlyMissUs: verdict.earlyMissUs,
+      lateMissUs: verdict.lateMissUs,
       faults: s.faults,
       otlpFlushes,
       otlpBytes,
-      checks,
-      failures: failures.map((f) => `${f.name}: ${f.detail}`),
+      checks: verdict.checks,
+      failures: verdict.failures,
     };
 
     emit(summary);
@@ -684,12 +512,10 @@ async function main() {
 
   process.on('SIGINT', () => { void finish(); });
   process.on('SIGTERM', () => { void finish(); });
-
-  const remaining = Math.max(0, endTime - performance.now());
-  setTimeout(() => { void finish(); }, remaining);
+  setTimeout(() => { void finish(); }, Math.max(0, opts.duration * 1000));
 }
 
 main().catch((error) => {
-  process.stderr.write(`soak fatal: ${error && error.stack ? error.stack : error}\n`);
+  process.stderr.write(`soak fatal: ${error?.stack || error}\n`);
   process.exit(2);
 });

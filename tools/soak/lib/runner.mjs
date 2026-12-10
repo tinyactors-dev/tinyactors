@@ -1,0 +1,276 @@
+// Scheduled soak runner: rotates profiles on a respectful cadence so the host
+// stays mostly idle between bounded runs instead of burning CPU 24/7.
+
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
+import { downsample } from './history.mjs';
+import { DEFAULT_DURATION_SEC, DEFAULT_INTERVAL_SEC, findProfile } from './profiles.mjs';
+
+const MAX_LIVE_SAMPLES = 900;
+
+export class SoakScheduler {
+  constructor({
+    runScript,
+    sha,
+    profiles,
+    history,
+    durationSec = DEFAULT_DURATION_SEC,
+    intervalSec = DEFAULT_INTERVAL_SEC,
+    otlpEndpoint = '',
+  }) {
+    this.runScript = runScript;
+    this.sha = sha;
+    this.profiles = profiles;
+    this.history = history;
+    this.durationSec = Math.max(10, durationSec);
+    // Minimum gap between start of consecutive scheduled runs.
+    this.intervalSec = Math.max(this.durationSec + 5, intervalSec);
+    this.otlpEndpoint = otlpEndpoint;
+
+    this.startedAt = new Date().toISOString();
+    this.paused = false;
+    this.profileIndex = 0;
+    this.active = null;
+    this.child = null;
+    this.timer = null;
+    this.nextRunAt = null;
+    this.pendingTrigger = null;
+  }
+
+  start({ immediate = true } = {}) {
+    if (immediate) {
+      this.#launch();
+    } else {
+      this.#scheduleNext(this.intervalSec * 1000);
+    }
+  }
+
+  pause() {
+    this.paused = true;
+    this.#clearTimer();
+  }
+
+  resume() {
+    this.paused = false;
+    if (!this.child && !this.timer) {
+      this.#scheduleNext(5000);
+    }
+  }
+
+  trigger({ profile, duration }) {
+    const chosen = findProfile(profile, this.profiles) || this.profiles[0];
+    const requestedDuration = Number.isFinite(duration) && duration > 0
+      ? Math.max(10, Math.min(14400, Math.round(duration)))
+      : this.durationSec;
+    const request = { profile: chosen.id, duration: requestedDuration };
+    this.paused = false;
+    this.#clearTimer();
+    if (this.child && this.active) {
+      this.active.aborted = true;
+      this.pendingTrigger = request;
+      this.child.kill('SIGTERM');
+    } else {
+      this.#launch(request);
+    }
+    return request;
+  }
+
+  stop() {
+    this.paused = true;
+    this.#clearTimer();
+    if (this.child && this.active) {
+      this.active.aborted = true;
+      this.child.kill('SIGTERM');
+    }
+  }
+
+  snapshot() {
+    return {
+      sha: this.sha,
+      startedAt: this.startedAt,
+      paused: this.paused,
+      durationSec: this.durationSec,
+      intervalSec: this.intervalSec,
+      nextRunAt: this.nextRunAt,
+      nextProfile: this.profiles[this.profileIndex % this.profiles.length].id,
+      otlpEnabled: Boolean(this.otlpEndpoint),
+      profiles: this.profiles,
+      totals: this.history.totals(),
+      active: this.active
+        ? {
+            id: this.active.id,
+            profile: this.active.profile,
+            label: this.active.label,
+            shortLabel: this.active.shortLabel,
+            startedAt: this.active.startedAt,
+            targetDuration: this.active.targetDuration,
+            population: this.active.population,
+            samples: this.active.samples,
+            latest: this.active.samples.at(-1) || null,
+            logs: this.active.logs.slice(-24),
+          }
+        : null,
+      runs: this.history.recent(50),
+    };
+  }
+
+  #clearTimer() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.nextRunAt = null;
+  }
+
+  #scheduleNext(delayMs) {
+    this.#clearTimer();
+    if (this.paused) return;
+    const clamped = Math.max(1000, delayMs);
+    this.nextRunAt = new Date(Date.now() + clamped).toISOString();
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.nextRunAt = null;
+      this.#launch();
+    }, clamped);
+  }
+
+  #launch(override = null) {
+    if (this.child || this.paused) return;
+    this.#clearTimer();
+
+    let profile;
+    let duration = this.durationSec;
+    if (override) {
+      profile = findProfile(override.profile, this.profiles) || this.profiles[0];
+      duration = override.duration;
+    } else {
+      profile = this.profiles[this.profileIndex % this.profiles.length];
+      this.profileIndex = (this.profileIndex + 1) % this.profiles.length;
+    }
+
+    const startedMs = Date.now();
+    const startedAt = new Date(startedMs).toISOString();
+    const id = `${startedAt.replace(/[-:]/g, '').slice(0, 15)}-${profile.id}`;
+    const run = {
+      id,
+      sha: this.sha,
+      profile: profile.id,
+      label: profile.label,
+      shortLabel: profile.shortLabel,
+      runtime: profile.runtime,
+      datamodel: profile.datamodel,
+      tracing: profile.tracing,
+      population: profile.population,
+      targetDuration: duration,
+      startedAt,
+      samples: [],
+      logs: [],
+      summary: null,
+      aborted: false,
+    };
+    this.active = run;
+
+    const nodeArgs = [];
+    if (profile.runtime === 'wasm') nodeArgs.push('--conditions=tinyactors-wasm');
+    nodeArgs.push(
+      this.runScript,
+      '--runtime', profile.runtime,
+      '--datamodel', profile.datamodel,
+      '--tracing', profile.tracing,
+      '--duration', String(duration),
+      '--population', String(profile.population),
+      '--interval', '1000',
+      '--jsonl',
+    );
+    if (this.otlpEndpoint) nodeArgs.push('--otlp-endpoint', this.otlpEndpoint);
+
+    const child = spawn(process.execPath, nodeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+    this.child = child;
+
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+      if (!line.trim()) return;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.type === 'sample') {
+          run.samples.push(msg);
+          if (run.samples.length > MAX_LIVE_SAMPLES) {
+            run.samples = downsample(run.samples, Math.floor(MAX_LIVE_SAMPLES * 0.75));
+          }
+        } else if (msg.type === 'summary') {
+          run.summary = msg;
+        }
+      } catch {
+        // ignore non-JSON output
+      }
+    });
+
+    readline.createInterface({ input: child.stderr }).on('line', (line) => {
+      if (!line.trim()) return;
+      run.logs.push(line);
+      if (run.logs.length > 80) run.logs.shift();
+    });
+
+    child.on('close', (code, signal) => {
+      this.child = null;
+      const finishedAt = new Date().toISOString();
+      if (!run.aborted) {
+        const summary = run.summary || this.#unexpectedExitSummary(run, code, signal);
+        const record = {
+          id: run.id,
+          sha: run.sha,
+          profile: run.profile,
+          label: run.label,
+          shortLabel: run.shortLabel,
+          startedAt: run.startedAt,
+          finishedAt,
+          exitCode: code,
+          ...summary,
+        };
+        delete record.type;
+        this.history.record(record, run.samples, run.logs);
+      }
+      this.active = null;
+
+      if (this.pendingTrigger) {
+        const next = this.pendingTrigger;
+        this.pendingTrigger = null;
+        this.#launch(next);
+        return;
+      }
+      if (!this.paused) {
+        const elapsedMs = Date.now() - startedMs;
+        const waitMs = Math.max(15000, this.intervalSec * 1000 - elapsedMs);
+        this.#scheduleNext(waitMs);
+      }
+    });
+  }
+
+  #unexpectedExitSummary(run, code, signal) {
+    const last = run.samples.at(-1);
+    return {
+      ok: false,
+      profile: run.profile,
+      runtime: run.runtime,
+      datamodel: run.datamodel,
+      tracing: run.tracing,
+      duration: run.samples.length,
+      population: run.population,
+      spawned: last?.spawned ?? 0,
+      lifetimes: last?.lifetimes ?? 0,
+      delivered: last?.delivered ?? 0,
+      hibernations: last?.hibernations ?? 0,
+      wakes: last?.wakes ?? 0,
+      regionMB: 0,
+      hostAllocatedMB: 0,
+      jsHeapMB: 0,
+      peakJSHeapMB: 0,
+      rssMB: 0,
+      peakRSSMB: 0,
+      earlySpawnUs: 0,
+      lateSpawnUs: 0,
+      earlyMissUs: 0,
+      lateMissUs: 0,
+      faults: 1,
+      checks: [],
+      failures: [`process exited unexpectedly (code=${code}, signal=${signal})`],
+    };
+  }
+}

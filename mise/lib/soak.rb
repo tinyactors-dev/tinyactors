@@ -18,9 +18,23 @@ module Soak
   TOOLS = REPO.join('tools/soak')
   NAPI = REPO.join('tinyactors-napi')
   CHARTS = REPO.join('tinyactors-core/tools/torture/scenarios/soak/charts')
+  DESIGN_ASSETS = REPO.join('.agents/skills/tinyactors-design/assets')
   VM = 'ta-soak'
   HOME = '/home/exedev'
   PORT = 8000
+
+  BRAND_FILES = %w[
+    logo-mark.svg
+    brand/favicon/favicon.svg
+    fonts/Newsreader-400.woff2
+    fonts/Newsreader-400-italic.woff2
+    fonts/IBMPlexSans-400.woff2
+    fonts/IBMPlexSans-500.woff2
+    fonts/IBMPlexSans-600.woff2
+    fonts/IBMPlexMono-400.woff2
+    fonts/IBMPlexMono-500.woff2
+    fonts/IBMPlexMono-600.woff2
+  ].freeze
 
   module_function
 
@@ -79,15 +93,23 @@ module Soak
     Dir.mktmpdir('soak-bundle') do |dir|
       soak_dir = File.join(dir, 'tools/soak')
       charts_dir = File.join(soak_dir, 'charts')
+      assets_dir = File.join(soak_dir, 'assets')
       napi_dir = File.join(dir, 'tinyactors-napi')
-      FileUtils.mkdir_p([charts_dir, File.join(napi_dir, 'build'), File.join(napi_dir, 'wasm')])
+      FileUtils.mkdir_p([charts_dir, assets_dir, File.join(napi_dir, 'build'), File.join(napi_dir, 'wasm')])
 
-      %w[run-js.mjs server.mjs dashboard.html].each do |file|
+      %w[run-js.mjs server.mjs].each do |file|
         FileUtils.cp(TOOLS.join(file), File.join(soak_dir, file))
       end
+      FileUtils.cp_r(TOOLS.join('lib'), File.join(soak_dir, 'lib'))
+      FileUtils.cp_r(TOOLS.join('web'), File.join(soak_dir, 'web'))
       File.write(File.join(soak_dir, 'RELEASE_SHA'), "#{git_sha}\n")
       %w[order.scxml probe.scxml].each do |file|
         FileUtils.cp(CHARTS.join(file), File.join(charts_dir, file))
+      end
+      BRAND_FILES.each do |rel|
+        target = File.join(assets_dir, rel)
+        FileUtils.mkdir_p(File.dirname(target))
+        FileUtils.cp(DESIGN_ASSETS.join(rel), target)
       end
 
       FileUtils.cp(NAPI.join('package.json'), File.join(napi_dir, 'package.json'))
@@ -107,7 +129,7 @@ module Soak
     end
   end
 
-  def deploy_script(release, duration: 600)
+  def deploy_script(release, duration: 300, interval: 1800)
     <<~BASH
       set -euo pipefail
       if ! /opt/node/bin/node --version 2>/dev/null | grep -q '^v22\\.'; then
@@ -126,7 +148,7 @@ module Soak
       ln -sfn $dir #{HOME}/soak/current
       sudo tee /etc/systemd/system/ta-soak.service >/dev/null <<'UNIT'
       [Unit]
-      Description=tinyactors continuous soak runner and fuel-gauge dashboard
+      Description=tinyactors scheduled soak runner and fuel-gauge dashboard
       After=network-online.target
 
       [Service]
@@ -135,7 +157,7 @@ module Soak
       Environment=PORT=#{PORT}
       Environment=SOAK_DATA_DIR=#{HOME}/soak/data
       Environment=SOAK_DURATION=#{duration}
-      Environment=SOAK_COOLDOWN=10
+      Environment=SOAK_INTERVAL=#{interval}
       ExecStart=/opt/node/bin/node tools/soak/server.mjs
       Restart=always
       RestartSec=3

@@ -7,11 +7,14 @@ require_relative '../../lib/soak'
 Soak.secrets!
 raw = Soak.vm("curl -fsS localhost:#{Soak::PORT}/api/status")
 data = JSON.parse(raw)
-puts "ta-soak (sha=#{data['sha']}, paused=#{data['paused']}, pass=#{data.dig('totals', 'passed')}, fail=#{data.dig('totals', 'failed')})"
+puts "ta-soak (sha=#{data['sha']}, paused=#{data['paused']}, cadence=#{data['durationSec']}s/#{data['intervalSec']}s, " \
+     "load=#{data.dig('host', 'load1m')}, pass=#{data.dig('totals', 'passed')}, fail=#{data.dig('totals', 'failed')})"
 if (active = data['active'])
   latest = active['latest'] || {}
   puts "  active: #{active['profile']} (#{latest['t'] || 0}s / #{active['targetDuration']}s, " \
        "#{latest['lifetimes'] || 0}x pop, rss=#{((latest['rssBytes'] || 0) / 1048576.0).round(1)} MB)"
+elsif data['nextRunAt']
+  puts "  idle: next #{data['nextProfile']} at #{data['nextRunAt']}"
 end
 data['runs'].first(10).each do |r|
   status = r['ok'] ? 'PASS' : 'FAIL'

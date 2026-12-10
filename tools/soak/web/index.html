@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tinyactors · soak fuel gauges</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="brand" href="/">
+        <img class="brand__mark" src="/assets/logo-mark.svg" alt="" width="24" height="24">
+        <span class="brand__word">tinyactors</span>
+        <span class="brand__sep" aria-hidden="true">/</span>
+        <span class="brand__sub">soak</span>
+      </a>
+      <div class="header-meta">
+        <span id="status-chip" class="status-chip"><i class="status-dot"></i><span id="status-text">connecting</span></span>
+        <span id="sha-chip" class="mono-chip">sha …</span>
+        <span id="totals-chip" class="mono-chip">0 pass · 0 fail</span>
+        <button id="theme-btn" class="ta-btn ta-btn--ghost" type="button" title="Toggle theme">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- Hero: the page's one drafting sheet with registration marks & construction grid -->
+    <section class="hero">
+      <div class="ta-sheet ta-sheet--grid">
+        <div class="ta-sheet__frame">
+          <span class="ta-sheet__reg ta-sheet__reg--tl" aria-hidden="true"><i></i></span>
+          <span class="ta-sheet__reg ta-sheet__reg--tr" aria-hidden="true"><i></i></span>
+          <span class="ta-sheet__reg ta-sheet__reg--bl" aria-hidden="true"><i></i></span>
+          <span class="ta-sheet__reg ta-sheet__reg--br" aria-hidden="true"><i></i></span>
+          <div class="ta-sheet__body hero__body">
+            <div class="hero__top">
+              <div>
+                <h1 class="hero__title">Steady-state <em>fuel gauges</em></h1>
+                <p id="hero-lede" class="hero__lede">
+                  Scheduled bounded turnover across WASM, Node-API, QuickJS, V8, and OTLP telemetry.
+                </p>
+              </div>
+              <div class="cadence-box">
+                <div class="cadence-box__row">
+                  <span class="eyebrow">Host</span>
+                  <span id="host-meta" class="mono-val">…</span>
+                </div>
+                <div class="cadence-box__row">
+                  <span class="eyebrow">Cadence</span>
+                  <span id="cadence-meta" class="mono-val">…</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="control-bar">
+              <div class="control-group">
+                <span class="eyebrow">Profile</span>
+                <div id="profile-seg" class="ta-seg" role="tablist" aria-label="Soak profile"></div>
+              </div>
+              <div class="control-group">
+                <span class="eyebrow">Duration</span>
+                <div id="duration-seg" class="ta-seg" role="tablist" aria-label="Run duration">
+                  <button type="button" data-duration="30" aria-pressed="false">30s</button>
+                  <button type="button" data-duration="120" aria-pressed="false">2m</button>
+                  <button type="button" data-duration="300" aria-pressed="true">5m</button>
+                  <button type="button" data-duration="900" aria-pressed="false">15m</button>
+                  <button type="button" data-duration="3600" aria-pressed="false">60m</button>
+                </div>
+              </div>
+              <div class="control-actions">
+                <button id="trigger-btn" class="ta-btn ta-btn--primary" type="button">Run now</button>
+                <button id="pause-btn" class="ta-btn ta-btn--secondary" type="button">Pause schedule</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dark Umber Telemetry Console (TinyScript-inspired instrument stage) -->
+    <section class="console" aria-label="Telemetry console">
+      <div class="console__bar">
+        <div class="console__title-group">
+          <span id="console-mode" class="console__badge">LIVE</span>
+          <h2 id="console-title" class="console__title">Waiting for run…</h2>
+          <span id="console-sub" class="console__sub"></span>
+        </div>
+        <div class="console__actions">
+          <button id="live-btn" class="console__ghost-btn" type="button" hidden>Return to live</button>
+        </div>
+      </div>
+      <div class="console__progress" aria-hidden="true">
+        <div id="progress-fill" class="console__progress-fill"></div>
+      </div>
+
+      <div class="gauge-strip">
+        <div class="gauge">
+          <span class="gauge__label">Live actors</span>
+          <span id="g-actors" class="gauge__val">—</span>
+          <span id="g-actors-sub" class="gauge__sub">hibernated —</span>
+        </div>
+        <div class="gauge">
+          <span class="gauge__label">Turnover</span>
+          <span id="g-lifetimes" class="gauge__val">—</span>
+          <span id="g-spawned" class="gauge__sub">— spawned</span>
+        </div>
+        <div class="gauge">
+          <span class="gauge__label">Region / host alloc</span>
+          <span id="g-region" class="gauge__val">—</span>
+          <span id="g-host" class="gauge__sub">host —</span>
+        </div>
+        <div class="gauge">
+          <span class="gauge__label">Process RSS</span>
+          <span id="g-rss" class="gauge__val">—</span>
+          <span id="g-heaps" class="gauge__sub">js — · v8 —</span>
+        </div>
+        <div class="gauge">
+          <span class="gauge__label">Spawn / miss lookup</span>
+          <span id="g-spawn" class="gauge__val">—</span>
+          <span id="g-miss" class="gauge__sub">miss — · probe —</span>
+        </div>
+        <div class="gauge">
+          <span class="gauge__label">Throughput / faults</span>
+          <span id="g-rate" class="gauge__val">—</span>
+          <span id="g-faults" class="gauge__sub">faults — · errors —</span>
+        </div>
+      </div>
+
+      <div class="plots-grid">
+        <figure class="plot-panel">
+          <figcaption class="plot-panel__head">
+            <span class="plot-panel__title">Memory reservoirs (MB)</span>
+            <span class="plot-legend">
+              <span><i style="background:#86C4AB"></i>RSS</span>
+              <span><i style="background:#D8A64E"></i>Host</span>
+              <span><i style="background:#B8876A"></i>Region</span>
+              <span><i style="background:#C98A9A"></i>QuickJS</span>
+              <span><i style="background:#9DB6C3"></i>V8</span>
+            </span>
+          </figcaption>
+          <svg id="plot-memory" class="plot-svg" viewBox="0 0 560 184" preserveAspectRatio="none"></svg>
+        </figure>
+
+        <figure class="plot-panel">
+          <figcaption class="plot-panel__head">
+            <span class="plot-panel__title">Spawn &amp; miss-lookup latency (µs)</span>
+            <span class="plot-legend">
+              <span><i style="background:#D8A64E"></i>Spawn µs</span>
+              <span><i style="background:#86C4AB"></i>Miss lookup µs</span>
+            </span>
+          </figcaption>
+          <svg id="plot-latency" class="plot-svg" viewBox="0 0 560 184" preserveAspectRatio="none"></svg>
+        </figure>
+
+        <figure class="plot-panel">
+          <figcaption class="plot-panel__head">
+            <span class="plot-panel__title">Throughput &amp; resident population</span>
+            <span class="plot-legend">
+              <span><i style="background:#86C4AB"></i>Events/s</span>
+              <span><i style="background:#D8A64E"></i>Live actors</span>
+              <span><i style="background:#9DB6C3"></i>Hibernated</span>
+            </span>
+          </figcaption>
+          <svg id="plot-activity" class="plot-svg" viewBox="0 0 560 184" preserveAspectRatio="none"></svg>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Invariant check proof grid (shown when inspecting a completed run) -->
+    <section id="checks-section" class="plate" hidden>
+      <div class="plate__head">
+        <h2 class="plate__title">Steady-state invariants</h2>
+        <span id="checks-verdict" class="mono-chip"></span>
+      </div>
+      <div id="checks-grid" class="checks-grid"></div>
+    </section>
+
+    <!-- Run ledger -->
+    <section class="plate">
+      <div class="plate__head">
+        <h2 class="plate__title">Run ledger</h2>
+        <span class="plate__hint">Select any completed run to inspect its fuel-gauge curves and invariant checks</span>
+      </div>
+      <div class="ledger-wrap">
+        <table class="ledger">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Profile</th>
+              <th>SHA</th>
+              <th>Duration</th>
+              <th>Turnover</th>
+              <th>Region</th>
+              <th>QuickJS</th>
+              <th>RSS</th>
+              <th>Spawn µs</th>
+              <th>Miss µs</th>
+              <th>Finished</th>
+            </tr>
+          </thead>
+          <tbody id="runs-body">
+            <tr><td colspan="11" class="ledger__empty">No completed runs yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Raw 1-second output log -->
+    <details class="log-drawer">
+      <summary class="log-drawer__summary">
+        <span>Sample log</span>
+        <span id="log-count" class="mono-chip">0 lines</span>
+      </summary>
+      <pre id="logs" class="log-drawer__pre">Waiting for samples…</pre>
+    </details>
+  </main>
+
+  <script type="module" src="/web/app.js"></script>
+</body>
+</html>
