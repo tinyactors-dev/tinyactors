@@ -552,6 +552,10 @@ static int structured_slots(regions memory)
             ta_tinyscript_write_cbor_slot(realm, 1, original) == TA_TINYSCRIPT_OK &&
             ta_tinyscript_read_cbor_slot(realm, 1, &out) == TA_TINYSCRIPT_OK &&
             ta_equal(original, (ta_bytes){out.data,out.length}), "CBOR tree preserves named keys, Unicode, minus zero and undefined")) return 0;
+    ta_buffer short_slot = {bytes, 2, 0};
+    if (!check(ta_tinyscript_read_cbor_slot(realm, 1, &short_slot) == TA_TINYSCRIPT_LIMIT && short_slot.length == sizeof tree &&
+            ta_tinyscript_read_cbor_slot(realm, 1, &(ta_buffer){bytes, sizeof tree, 0}) == TA_TINYSCRIPT_OK,
+            "a short slot buffer reports the length it needs, and that length is enough")) return 0;
     ta_tinyscript_step outcome;
     if (!check(run_export(realm, (export_call){.name = "initialize"}, &outcome) == TA_TINYSCRIPT_DONE &&
             ta_tinyscript_save_result(realm, 0) == TA_TINYSCRIPT_OK &&

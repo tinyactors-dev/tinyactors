@@ -325,7 +325,11 @@ static bool ta_merge_kept_export(ta_bytes name, uint8_t kind)
 
 static void ta_merge_section(ta_writer *out, uint8_t kind, ta_writer *body)
 {
-    if (body->failed) out->failed = true;
+    /* A body the scratch could not hold: a count from here on would be short, so it is unknown. */
+    if (body->failed) {
+        out->failed = true;
+        if (ta_counting(out->output)) out->output->length = out->output->capacity = SIZE_MAX;
+    }
     ta_write_byte(out, kind);
     ta_write_unsigned(out, (uint32_t)body->output->length);
     ta_write(out, (ta_bytes){body->output->data, body->output->length});
@@ -590,14 +594,13 @@ static bool ta_merge_sections(const ta_merge_output *merge)
     ta_write(body, name);
     ta_write(body, module->bytes);
     ta_merge_section(out, TA_MERGE_CUSTOM, body);
-    return !out->failed;
+    return !ta_writer_full(out) && !(ta_counting(out->output) && out->output->length == SIZE_MAX);
 }
 
-ta_tinyscript_status ta_tinyscript_merge(const ta_tinyscript_merge_request *request, ta_tinyscript_buffer *merged)
+/* The merged module, written into output from its start. */
+static ta_tinyscript_status ta_merge_pass(const ta_tinyscript_merge_request *request, ta_buffer *output)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-    if (!request || !merged || (merged->capacity && !merged->data) || (request->scratch.capacity && !request->scratch.data))
-        return TA_TINYSCRIPT_INVALID;
     ta_arena arena = {request->scratch.data, request->scratch.capacity, 0, NULL};
     ta_merge_module runtime = {.bytes = {request->runtime.data, request->runtime.length}};
     ta_merge_module module = {.bytes = {request->module.data, request->module.length}};
@@ -646,11 +649,26 @@ ta_tinyscript_status ta_tinyscript_merge(const ta_tinyscript_merge_request *requ
 
     size_t room = arena.capacity - arena.used;
     ta_buffer section = {arena.data + arena.used, room, 0};
-    ta_buffer output = {merged->data, merged->capacity, 0};
-    ta_writer out = {&output, false}, body = {&section, false};
+    ta_writer out = {output, false}, body = {&section, false};
     ta_write(&out, (ta_bytes){header, sizeof header});
-    if (!ta_merge_sections(&(ta_merge_output){&runtime, &module, &runtime_map, &module_map, kept, &out, &body, &function}))
-        return out.failed || body.failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
-    merged->length = output.length;
+    bool merged = ta_merge_sections(&(ta_merge_output){&runtime, &module, &runtime_map, &module_map, kept, &out, &body, &function});
+    /* A count the scratch cut short is a LIMIT no larger output helps. */
+    bool unknown = ta_counting(output) && output->length == SIZE_MAX;
+    if (!merged) return ta_writer_full(&out) || body.failed || unknown ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
     return TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_tinyscript_merge(const ta_tinyscript_merge_request *request, ta_tinyscript_buffer *merged)
+{
+    if (!request || !merged || (merged->capacity && !merged->data) || (request->scratch.capacity && !request->scratch.data))
+        return TA_TINYSCRIPT_INVALID;
+    ta_buffer output = {merged->data, merged->capacity, 0};
+    ta_tinyscript_status status = ta_merge_pass(request, &output);
+    if (status == TA_TINYSCRIPT_OK) merged->length = output.length;
+    if (status != TA_TINYSCRIPT_LIMIT) return status;
+    /* Merged again into a counting buffer: the capacity it needs, or 0 when the scratch ran out. */
+    ta_buffer counted = ta_counting_buffer();
+    status = ta_merge_pass(request, &counted);
+    merged->length = status == TA_TINYSCRIPT_OK ? ta_counted(&counted) : 0;
+    return status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_LIMIT : status;
 }

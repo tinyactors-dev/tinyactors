@@ -41,7 +41,11 @@ static void ta_host_section(ta_writer *out, uint8_t kind, ta_writer *body)
     ta_write_byte(out, kind);
     ta_write_unsigned(out, (uint32_t)body->output->length);
     ta_write(out, (ta_bytes){body->output->data, body->output->length});
-    if (body->failed) out->failed = true;
+    /* A body the scratch could not hold: a count from here on would be short, so it is unknown. */
+    if (body->failed) {
+        out->failed = true;
+        if (ta_counting(out->output)) out->output->length = out->output->capacity = SIZE_MAX;
+    }
     body->output->length = 0;
     body->failed = false;
 }
@@ -251,19 +255,18 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
     return host && !input.failed;
 }
 
-ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request, ta_tinyscript_buffer *image)
+/* The image, written into output from its start. */
+static ta_tinyscript_status ta_runtime_image_pass(const ta_tinyscript_runtime_image_request *request, ta_buffer *output)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-    if (!request || !image || (image->capacity && !image->data) || (request->scratch.capacity && !request->scratch.data))
-        return TA_TINYSCRIPT_INVALID;
     ta_bytes module = {request->module.data, request->module.length};
     if (
         module.length < sizeof header || !ta_equal((ta_bytes){module.data, sizeof header}, (ta_bytes){header, sizeof header}))
         return TA_TINYSCRIPT_INVALID;
     ta_host_parts parts = {0};
     if (!ta_host_find_data(module, &parts)) return TA_TINYSCRIPT_INVALID;
-    ta_buffer output = {image->data, image->capacity, 0}, scratch = {request->scratch.data, request->scratch.capacity, 0};
-    ta_writer out = {&output, false}, body = {&scratch, false};
+    ta_buffer scratch = {request->scratch.data, request->scratch.capacity, 0};
+    ta_writer out = {output, false}, body = {&scratch, false};
     ta_write(&out, (ta_bytes){header, sizeof header});
     ta_input input = {module, sizeof header, false};
     while (input.position < module.length && !input.failed) {
@@ -308,7 +311,21 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
     if (input.failed) return TA_TINYSCRIPT_INVALID;
     ta_host_memory(&out, &body, &parts);
     ta_host_data(&out, &body, &parts);
-    if (out.failed || body.failed) return TA_TINYSCRIPT_LIMIT;
-    image->length = output.length;
-    return TA_TINYSCRIPT_OK;
+    bool unknown = ta_counting(output) && output->length == SIZE_MAX;
+    return ta_writer_full(&out) || body.failed || unknown ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request, ta_tinyscript_buffer *image)
+{
+    if (!request || !image || (image->capacity && !image->data) || (request->scratch.capacity && !request->scratch.data))
+        return TA_TINYSCRIPT_INVALID;
+    ta_buffer output = {image->data, image->capacity, 0};
+    ta_tinyscript_status status = ta_runtime_image_pass(request, &output);
+    if (status == TA_TINYSCRIPT_OK) image->length = output.length;
+    if (status != TA_TINYSCRIPT_LIMIT) return status;
+    /* Made again into a counting buffer: the capacity it needs, or 0 when the scratch ran out. */
+    ta_buffer counted = ta_counting_buffer();
+    status = ta_runtime_image_pass(request, &counted);
+    image->length = status == TA_TINYSCRIPT_OK ? ta_counted(&counted) : 0;
+    return status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_LIMIT : status;
 }

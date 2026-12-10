@@ -1901,9 +1901,12 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
     ta_writer writer = {output, false};
     for (uint32_t index = 0; index < module->function_count; ++index)
         ta_disassemble_function(&writer, &module->functions[index], index);
-    if (writer.failed) {
-        output->length = 0;
-        return TA_TINYSCRIPT_LIMIT;
-    }
-    return TA_TINYSCRIPT_OK;
+    if (!writer.failed) return TA_TINYSCRIPT_OK;
+    /* Short: the listing counted, its length the capacity it needs. */
+    ta_buffer counted = ta_counting_buffer();
+    writer = (ta_writer){&counted, false};
+    for (uint32_t index = 0; index < module->function_count; ++index)
+        ta_disassemble_function(&writer, &module->functions[index], index);
+    output->length = ta_counted(&counted);
+    return TA_TINYSCRIPT_LIMIT;
 }

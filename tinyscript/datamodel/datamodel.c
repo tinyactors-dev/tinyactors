@@ -1873,16 +1873,27 @@ static ta_status ta_adapter_capture(const ta_datamodel_call *call, const ta_data
      * payload of exactly their size. */
     ta_tinyscript_datamodel *datamodel = call->datamodel;
     ta_adapter_output *out = &datamodel->output;
-    for (size_t capacity = 128; capacity <= REALM_SPACE; capacity *= 2) {
+    /* A short output's LIMIT says the size each part needs: the value, then its side table, each
+     * read again once with that much room. LIMIT with no size is the engine's scratch. */
+    size_t capacity = 128;
+    for (unsigned tries = 0; tries < 3 && capacity <= REALM_SPACE; ++tries) {
         out->length = 0;
         if (!ta_adapter_reserve(out, capacity)) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {out->data, out->capacity, 0};
         ta_tinyscript_status status =
             ta_tinyscript_read_cbor_slot(instance->realm, CAPTURE, &bytes);
+        if (status == TA_TINYSCRIPT_LIMIT && bytes.length > bytes.capacity) {
+            capacity = bytes.length;
+            continue;
+        }
         size_t dom_size = 0;
         if (status == TA_TINYSCRIPT_OK && instance->has_dom) {
             ta_tinyscript_buffer meta = {out->data + bytes.length, out->capacity - bytes.length, 0};
             status = ta_tinyscript_read_cbor_slot(instance->realm, DOM_METADATA, &meta);
+            if (status == TA_TINYSCRIPT_LIMIT && meta.length > meta.capacity) {
+                capacity = bytes.length + meta.length;
+                continue;
+            }
             /* The empty CBOR array has a one-byte encoding. Its side table
              * adds nothing to a plain payload, even in a realm that read XML. */
             if (meta.length > 1) dom_size = meta.length;
@@ -1908,7 +1919,7 @@ static ta_status ta_adapter_capture(const ta_datamodel_call *call, const ta_data
             ta_tinyscript_write_slot(instance->realm, DOM_METADATA, NULL);
             return TA_OK;
         }
-        if (status != TA_TINYSCRIPT_LIMIT) return TA_ERROR_UNSUPPORTED;
+        return status == TA_TINYSCRIPT_LIMIT ? TA_ERROR_NO_MEMORY : TA_ERROR_UNSUPPORTED;
     }
     return TA_ERROR_NO_MEMORY;
 }
@@ -1954,17 +1965,17 @@ static void ta_adapter_output_text(ta_adapter_output *out, ta_string_view text_v
     ta_adapter_bytes(out, (ta_bytes){(const uint8_t *)text_value.pointer, text_value.length});
 }
 
-/* A slot's value appended to out; LIMIT when it needs more than MAX_VALUE_BYTES. */
+/* A slot's value appended to out; LIMIT when it needs more than MAX_VALUE_BYTES or the engine's
+ * scratch is short. A short output's LIMIT says the size the value needs, so one retry reads it. */
 static ta_tinyscript_status ta_adapter_output_slot(ta_adapter_output *out, ta_adapter_session *instance, uint32_t slot) {
-    for (size_t room = 256; room <= MAX_VALUE_BYTES; room *= 2) {
+    size_t room = 256;
+    for (unsigned tries = 0; tries < 2; ++tries) {
         if (!ta_adapter_reserve(out, room)) return TA_TINYSCRIPT_LIMIT;
         ta_tinyscript_buffer bytes = {out->data + out->length, out->capacity - out->length, 0};
         ta_tinyscript_status status = ta_tinyscript_read_cbor_slot(instance->realm, slot, &bytes);
-        if (status == TA_TINYSCRIPT_OK) {
-            out->length += bytes.length;
-            return status;
-        }
-        if (status != TA_TINYSCRIPT_LIMIT) return status;
+        if (status == TA_TINYSCRIPT_OK) out->length += bytes.length;
+        if (status != TA_TINYSCRIPT_LIMIT || bytes.length <= bytes.capacity || bytes.length > MAX_VALUE_BYTES) return status;
+        room = bytes.length;
     }
     return TA_TINYSCRIPT_LIMIT;
 }
@@ -2024,7 +2035,8 @@ static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, t
     ta_adapter_output *out = &datamodel->output;
     uint8_t name[128];
     ta_tinyscript_buffer refused = {name, sizeof name, 0};
-    for (size_t room = 256; room <= MAX_VALUE_BYTES; room *= 2) {
+    size_t room = 256;
+    for (unsigned tries = 0; tries < 2; ++tries) {
         if (!ta_adapter_reserve(out, room)) return TA_ERROR_NO_MEMORY;
         ta_tinyscript_buffer bytes = {out->data + out->length, out->capacity - out->length, 0};
         ta_tinyscript_status status = ta_tinyscript_read_globals(instance->realm, &bytes, &refused);
@@ -2046,6 +2058,9 @@ static ta_status ta_adapter_output_globals(ta_tinyscript_datamodel *datamodel, t
             return TA_ERROR_UNSUPPORTED;
         }
         if (status != TA_TINYSCRIPT_LIMIT) return TA_ERROR_INVALID;
+        /* A short output's LIMIT says the size the map needs; 0 is the engine's scratch. */
+        if (bytes.length <= bytes.capacity || bytes.length > MAX_VALUE_BYTES) break;
+        room = bytes.length;
     }
     return TA_ERROR_UNSUPPORTED;
 }

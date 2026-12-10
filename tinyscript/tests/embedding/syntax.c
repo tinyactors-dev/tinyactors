@@ -38,7 +38,18 @@ static int unicode_boundary(regions memory)
                "literal Unicode round trip preserves embedded NUL and backslash")) return 0;
     out.capacity = 1;
     if (!check(ta_tinyscript_decode_utf8((ta_bytes){input,sizeof input}, &out) == TA_TINYSCRIPT_LIMIT &&
-               out.length == sizeof input, "short UTF-16 destination preserves output length")) return 0;
+               out.length == sizeof expected, "short UTF-16 destination reports the length it needs")) return 0;
+    out.capacity = out.length;
+    if (!check(ta_tinyscript_decode_utf8((ta_bytes){input,sizeof input}, &out) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){buffer,out.length}, (ta_bytes){expected,sizeof expected}),
+               "UTF-16 decode fits in the length LIMIT reported")) return 0;
+    out.capacity = 1;
+    if (!check(ta_tinyscript_encode_utf8((ta_bytes){expected,sizeof expected}, &out) == TA_TINYSCRIPT_LIMIT &&
+               out.length == sizeof input, "short UTF-8 destination reports the length it needs")) return 0;
+    out.capacity = out.length;
+    if (!check(ta_tinyscript_encode_utf8((ta_bytes){expected,sizeof expected}, &out) == TA_TINYSCRIPT_OK &&
+               ta_equal((ta_bytes){buffer,out.length}, (ta_bytes){input,sizeof input}),
+               "UTF-8 encode fits in the length LIMIT reported")) return 0;
     out.capacity = sizeof buffer;
     return check(ta_tinyscript_decode_utf8((ta_bytes){invalid,sizeof invalid}, &out) == TA_TINYSCRIPT_INVALID &&
                  ta_tinyscript_encode_utf8((ta_bytes){isolated,1}, &out) == TA_TINYSCRIPT_INVALID &&

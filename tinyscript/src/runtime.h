@@ -787,7 +787,8 @@ static inline __attribute__((always_inline)) void ta_heap_safe_point(ta_tinyscri
 }
 
 /* The executor running `session`, which it swaps in first; NULL when the executor's current
- * session could not park its live frames (LIMIT). ta_swap_in returns at once for the current
+ * session could not park its live frames: the entry points answer INVALID, since no larger buffer
+ * helps (a session in a caller's workspace never parks). ta_swap_in returns at once for the current
  * session; ta_enter makes that compare inline, the entry points' fast path. */
 ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session);
 static inline ta_tinyscript_executor *ta_enter(ta_tinyscript_invocation *session)
@@ -1265,8 +1266,13 @@ static inline ta_tinyscript_status ta_cbor_write_text(ta_writer *out, ta_bytes u
         n += width;
     }
     ta_cbor_head(out, TA_CBOR_TEXT, n);
-    if (out->failed || !ta_string_utf8(units, out->output)) return TA_TINYSCRIPT_LIMIT;
-    return TA_TINYSCRIPT_OK;
+    if (!out->failed && n <= out->output->capacity - out->output->length) {
+        (void)ta_string_utf8(units, out->output); /* n bytes, which fit. */
+        return TA_TINYSCRIPT_OK;
+    }
+    /* A write that fails (the writer failed, or n does not fit), which a counting buffer counts. */
+    ta_write(out, (ta_bytes){NULL, n});
+    return ta_writer_full(out) ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
 #endif

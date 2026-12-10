@@ -728,7 +728,7 @@ ta_tinyscript_status ta_tinyscript_session_offload(ta_tinyscript_session *sessio
     if (!session || !output || (output->capacity && !output->data) || request->flags & ~(uint32_t)TA_TINYSCRIPT_OFFLOAD_NO_COLLECT)
         return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_executor *state = ta_enter(session);
-    if (!state) return TA_TINYSCRIPT_LIMIT;
+    if (!state) return TA_TINYSCRIPT_INVALID; /* The session the engine runs could not park. */
     ta_buffer room = *output;
     if (state->hot.status == TA_TINYSCRIPT_TRAP || ta_overlaps(room, state->host_packet.data, state->host_packet.capacity) ||
         ta_overlaps(room, state->host_scratch.data, state->host_scratch.capacity) || ta_overlaps(room, state, sizeof *state) ||

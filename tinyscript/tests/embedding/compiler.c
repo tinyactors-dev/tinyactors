@@ -624,7 +624,12 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_runtime_image_request conversion = {{compiled.image.data, compiled.image.length},
         {halves + COMPILE_BYTES / 2, COMPILE_BYTES / 2, 0}, 0};
     prepare.image = (ta_tinyscript_bytes){converted.data, 0};
-    if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK, "convert the wasm module")) return 0;
+    ta_tinyscript_buffer short_image = {halves, 1, 0};
+    if (!check(ta_tinyscript_runtime_image(&conversion, &short_image) == TA_TINYSCRIPT_LIMIT && short_image.length > 1,
+               "a short image buffer reports the length it needs")) return 0;
+    converted.capacity = short_image.length;
+    if (!check(ta_tinyscript_runtime_image(&conversion, &converted) == TA_TINYSCRIPT_OK && converted.length == short_image.length,
+               "convert the wasm module in the length LIMIT reported")) return 0;
     prepare.image.length = converted.length;
     call_start invoke = {.name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_session *state = NULL;
@@ -633,6 +638,14 @@ static int dual_backend_targets(regions memory)
                open_call(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
                ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
                "a converted wasm module runs its register code here")) return 0;
+    ta_tinyscript_buffer listing = {memory.other_frames, 1, 0};
+    size_t needed;
+    if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_LIMIT && listing.length > 1 &&
+               listing.length <= RUN_BYTES, "a short listing buffer reports the length it needs")) return 0;
+    needed = listing.length;
+    listing = (ta_tinyscript_buffer){memory.other_frames, needed, 0};
+    if (!check(ta_tinyscript_disassemble(prepared.module, &listing) == TA_TINYSCRIPT_OK && listing.length == needed,
+               "the listing fits in the length LIMIT reported")) return 0;
 
     /* Backend A + B (default): emits tinyscript.bc, preserves fuel stepping and exception positions. */
     ta_tinyscript_compile_request bc_req = {

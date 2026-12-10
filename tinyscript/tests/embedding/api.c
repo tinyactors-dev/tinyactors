@@ -59,7 +59,11 @@ static bool api_gave(api_session *session, const api_step *step)
 {
     if (step->step != API_RUN) return true;
     if (step->result) {
-        ta_tinyscript_buffer output = {session->output, sizeof session->output, 0};
+        ta_tinyscript_buffer output = {session->output, 0, 0};
+        /* A buffer too short for the result reports the length it needs. */
+        if (ta_tinyscript_read_result_cbor(session->realm, &output) != TA_TINYSCRIPT_LIMIT || output.length != step->bytes.length)
+            return false;
+        output.capacity = output.length;
         return ta_tinyscript_read_result_cbor(session->realm, &output) == TA_TINYSCRIPT_OK &&
             ta_equal((ta_bytes){output.data, output.length}, step->bytes);
     }

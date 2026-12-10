@@ -9,8 +9,14 @@ typedef struct { uint8_t *data; size_t capacity; size_t length; } ta_tinyscript_
 
 typedef enum {
     TA_TINYSCRIPT_OK,
+    /* The request, or the state it finds, refuses the call, and the same call refuses again. Also a
+     * call on a session that cannot park the engine's current session to take the engine over. */
     TA_TINYSCRIPT_INVALID,
     TA_TINYSCRIPT_UNSUPPORTED,
+    /* A buffer is short. A call that fills a caller's ta_tinyscript_buffer sets its length to the
+     * bytes it needs, so one retry with that capacity succeeds; the length is 0 when an engine buffer
+     * (its host scratch, a merge's or conversion's scratch) is the short one, and only a larger one of
+     * those helps. */
     TA_TINYSCRIPT_LIMIT,
     TA_TINYSCRIPT_TRAP,
     TA_TINYSCRIPT_YIELD,
@@ -201,7 +207,7 @@ typedef struct {
     size_t compile_cache_bytes;
     /* The deepest guest call a session may make: past it, the call throws a RangeError ("Maximum
      * call stack size exceeded"). Zero: 10,000. The first calls run in the engine's own storage
-     * (about 90 KB of the workspace: 64 calls, or fewer with many locals); deeper ones take about
+     * (about 148 KiB of the workspace: 64 calls, or fewer with many locals); deeper ones take about
      * 300 bytes per call (more with many locals) from the rest of the workspace first, then from
      * the allocator, kept until the engine closes. Without an allocator, calls stop with that
      * RangeError where the workspace ends: a 512 KiB workspace holds about 1,400 calls of a small
@@ -225,10 +231,11 @@ typedef struct {
 } ta_tinyscript_engine_request;
 
 /* The stacks and caches sessions run on: the value stack, the frames and the run loop's caches,
- * about 90 KB, and the host packet and scratch. Open one per host thread and give it to every
- * session that thread runs; a session borrows it while a call on it runs, and parks its live frames
- * in its own heap when another session takes it. The engine retains its workspace and buffers,
- * which must outlive every session on it. */
+ * at least about 148 KiB of workspace (256 KiB recommended), and the host packet and scratch. Open
+ * one per host thread and give it to every session that thread runs; a session borrows it while a
+ * call on it runs, and parks its live frames in its own heap when another session takes it (a call
+ * whose session cannot park the current one answers INVALID). The engine retains its workspace and
+ * buffers, which must outlive every session on it. */
 ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_request *request,
                                                ta_tinyscript_engine **engine);
 

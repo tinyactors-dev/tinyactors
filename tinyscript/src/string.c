@@ -103,16 +103,23 @@ ta_tinyscript_status ta_tinyscript_decode_utf8(ta_bytes text, ta_buffer *output)
 {
     if (!output || (output->capacity && !output->data) || (text.length && !text.data))
         return TA_TINYSCRIPT_INVALID;
-    ta_buffer result = {output->data, output->capacity, 0};
+    /* Into the output, then, when it is short, counted: malformed UTF-8 past its end is INVALID too. */
+    ta_buffer result = {output->data, output->capacity, 0}, counted = ta_counting_buffer();
     ta_writer writer = {&result, false};
     for (size_t position = 0; position < text.length;) {
         uint32_t point;
         if (!ta_source_point(text, &position, &point)) return TA_TINYSCRIPT_INVALID;
+        size_t before = writer.output->length;
         ta_write_point(&writer, point);
-        if (writer.failed) return TA_TINYSCRIPT_LIMIT;
+        if (ta_writer_full(&writer)) {
+            /* The count goes on from the bytes before this point, which may have half fit. */
+            counted.length = counted.capacity = before;
+            writer = (ta_writer){&counted, true};
+            ta_write_point(&writer, point);
+        }
     }
-    output->length = result.length;
-    return TA_TINYSCRIPT_OK;
+    output->length = ta_counting(writer.output) ? ta_counted(&counted) : result.length;
+    return ta_counting(writer.output) ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
 }
 
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point)
@@ -453,9 +460,18 @@ ta_tinyscript_status ta_tinyscript_encode_utf8(ta_bytes units, ta_buffer *output
     if (!output || (output->capacity && !output->data) || (units.length && !units.data) || (units.length & 1u))
         return TA_TINYSCRIPT_INVALID;
     ta_buffer result = {output->data, output->capacity, 0};
-    if (!ta_string_utf8(units, &result)) return TA_TINYSCRIPT_LIMIT;
-    output->length = result.length;
-    return TA_TINYSCRIPT_OK;
+    if (ta_string_utf8(units, &result)) {
+        output->length = result.length;
+        return TA_TINYSCRIPT_OK;
+    }
+    /* Short: the bytes it needs, each unpaired surrogate U+FFFD's three. */
+    size_t needed = 0;
+    for (size_t position = 0; position < units.length;) {
+        uint32_t point = ta_next_codepoint(units, &position);
+        needed += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    }
+    output->length = needed;
+    return TA_TINYSCRIPT_LIMIT;
 }
 
 bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii)

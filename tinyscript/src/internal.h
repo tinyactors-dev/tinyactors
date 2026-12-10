@@ -751,6 +751,21 @@ static inline bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *un
 }
 bool ta_image_field_name(ta_bytes units);
 void ta_write(ta_writer *writer, ta_bytes bytes);
+/* A counting buffer: every write into it fails, as into a full buffer, and adds its length to the
+ * buffer's (SIZE_MAX once past it), so a pass that writes into one learns how many bytes it writes.
+ * A pass a LIMIT stopped runs again over one to say how large an output it needs. */
+extern uint8_t ta_counting_mark[1];
+static inline ta_buffer ta_counting_buffer(void) { return (ta_buffer){ta_counting_mark, 0, 0}; }
+static inline bool ta_counting(const ta_buffer *buffer) { return buffer->data == ta_counting_mark; }
+/* The bytes a counting buffer counted; 0 when past SIZE_MAX. */
+static inline size_t ta_counted(const ta_buffer *buffer) { return buffer->length == SIZE_MAX ? 0 : buffer->length; }
+/* Whether a writer ran out of room: a counting buffer's never does. */
+static inline bool ta_writer_full(const ta_writer *writer) { return writer->failed && !ta_counting(writer->output); }
+/* n bytes counted as written, by a writer that already failed (into a counting buffer, its count). */
+static inline void ta_write_counted(ta_writer *writer, size_t n)
+{
+    if (writer->failed) ta_write(writer, (ta_bytes){NULL, n});
+}
 void ta_write_byte(ta_writer *writer, uint8_t value);
 void ta_write_unsigned(ta_writer *writer, uint32_t value);
 void ta_write_signed64(ta_writer *writer, uint64_t bits);

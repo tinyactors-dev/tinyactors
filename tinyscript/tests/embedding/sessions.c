@@ -548,7 +548,7 @@ static int stored_globals(regions memory)
     ta_tinyscript_program_request prepare = {.image = {memory.image, image.image.length}, .workspace = {memory.module, MODULE_BYTES, 0}};
     ta_tinyscript_prepare_result module;
     if (!check(ta_tinyscript_program_open(&prepare, &module.module, &module.diagnostic) == TA_TINYSCRIPT_OK, "prepare a script with a declare entry")) return 0;
-    static uint8_t stored[4096], name[8];
+    static uint8_t stored[4096], other_state[4096], name[8];
     ta_buffer state = {stored, sizeof stored, 0}, refused = {name, sizeof name, 0};
     ta_tinyscript_session_request open = {.engine = executor(), .program = module.module,
                                         .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1};
@@ -557,9 +557,14 @@ static int stored_globals(regions memory)
     if (!check(ta_tinyscript_session_open(&open, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "chart"}, &out) == TA_TINYSCRIPT_DONE &&
                run_export(realm, (export_call){.name = "check"}, &out) == TA_TINYSCRIPT_DONE && out.number == 0 &&
-               ta_tinyscript_read_globals(realm, &state, &refused) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
+               ta_tinyscript_read_globals(realm, &state, &refused) == TA_TINYSCRIPT_OK,
                "read a session's globals as values")) return 0;
+    ta_buffer short_state = {other_state, 1, 0};
+    if (!check(ta_tinyscript_read_globals(realm, &short_state, &refused) == TA_TINYSCRIPT_LIMIT && short_state.length == state.length &&
+               ta_tinyscript_read_globals(realm, &(ta_buffer){other_state, state.length, 0}, &refused) == TA_TINYSCRIPT_OK &&
+               memcmp(other_state, stored, state.length) == 0 &&
+               ta_tinyscript_session_close(realm) == TA_TINYSCRIPT_OK,
+               "a short globals buffer reports the length it needs, and that length is enough")) return 0;
     ta_bytes write = {stored, state.length};
     if (!check(ta_tinyscript_session_open(&open, &realm) == TA_TINYSCRIPT_OK &&
                run_export(realm, (export_call){.name = "chartDeclare"}, &out) == TA_TINYSCRIPT_DONE &&
