@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyactors.dev" alias="https://www.tinyactors.dev">
+<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyactors.dev" alias="https://www.tinyactors.dev">
   <name>tinyactors</name>
   <tagline>Statechart actors inside your own process: logic you can reason about, inspect and check, with no infrastructure to adopt.</tagline>
 
@@ -315,6 +314,18 @@
       <description>The XML namespace of the data a page's board draws: pieces of work grouped by phase, each with its status and details.</description>
       <p><code>https://www.tinyactors.dev/ns/board</code> names the elements of a site's board files: groups of work, each card's status and what it shows when it opens.</p>
       <p>A site's tasks write these files from its sources, such as a project's plan. Their schema is <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/kit/schema/board.xsd">board.xsd</link>.</p>
+    </namespace>
+    <namespace uri="https://www.tinyactors.dev/ns/facts">
+      <title>Facts data namespace</title>
+      <description>The XML namespace of central facts and measured figures cited across a site's pages.</description>
+      <p><code>https://www.tinyactors.dev/ns/facts</code> names the elements of a site's central facts file: each measured figure, its value, its unit and where it came from.</p>
+      <p>Pages cite entries inline so every page stays in sync with one source of truth. Its schema is <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/kit/schema/facts.xsd">facts.xsd</link>.</p>
+    </namespace>
+    <namespace uri="https://www.tinyactors.dev/ns/search">
+      <title>Search index namespace</title>
+      <description>The XML namespace of the search index a site publishes for its client-side command palette.</description>
+      <p><code>https://www.tinyactors.dev/ns/search</code> names the elements of a site's search index: its filter scopes, starter queries and every public page with its anchorable sections.</p>
+      <p>The build generates the index from the site's content and validates it against <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/website/kit/schema/search.xsd">search.xsd</link>.</p>
     </namespace>
     <namespace uri="https://www.tinyactors.dev/ns/audience">
       <title>Audience namespace</title>

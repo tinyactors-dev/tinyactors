@@ -107,3 +107,5 @@
 /ns/bars
 /ns/layout
 /ns/board
+/ns/facts
+/ns/search

@@ -91,7 +91,6 @@ def derive_model(runs, can_offload:)
 end
 
 clang = Toolchain::Tool[:clang].path
-llvm_ar = Toolchain::Tool[:llvm_ar].path
 sxml = Toolchain::Tool[:sxml].path
 node = Toolchain::Tool[:node].path
 
@@ -102,10 +101,11 @@ FileUtils.mkdir_p(ts_build)
 FileUtils.mkdir_p(qjs_build)
 
 puts 'session-memory: building libtinyscript.a and quickjs-ng...'
-ts_rel = ts_build.relative_path_from(REPO.join('tinyscript')).to_s
-run_cmd!('make', '-C', REPO.join('tinyscript'), '-j4',
-         "BUILD=#{ts_rel}", "CC=#{clang}", "AR=#{llvm_ar}", "SXML=#{sxml}",
-         "#{ts_rel}/libtinyscript.a")
+ts_root = REPO.join('tinyscript')
+ts_rel = ts_build.relative_path_from(ts_root).to_s
+run_cmd!('ruby', '-I', ts_root.join('mise/lib'), '-I', REPO.join('mise/lib'),
+         ts_root.join('mise/tasks/build'), '--build', ts_rel, 'library',
+         chdir: ts_root)
 
 qjs_dir = REPO.join('tinyactors-core/third_party/quickjs-ng')
 qjs_version = qjs_dir.join('VERSION').read.split.first

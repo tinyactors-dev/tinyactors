@@ -176,11 +176,11 @@ if embedding.join('order_host.c').file?
   emb_lib = emb_ts.join('libtinyscript.a')
   emb_bin = site.build.join('embedding/order_host')
   FileUtils.mkdir_p(emb_ts)
-  ts_rel = emb_ts.relative_path_from(Kit::REPO.join('tinyscript')).to_s
-  mk_out, mk_ok = site.capture('make', '-C', Kit::REPO.join('tinyscript').to_s, '-j4',
-                               "BUILD=#{ts_rel}", "CC=#{Toolchain::Tool[:clang].path}",
-                               "AR=#{Toolchain::Tool[:llvm_ar].path}", "SXML=#{Toolchain::Tool[:sxml].path}",
-                               "#{ts_rel}/libtinyscript.a")
+  ts_root = Kit::REPO.join('tinyscript')
+  ts_rel = emb_ts.relative_path_from(ts_root).to_s
+  mk_out, mk_ok = site.capture('ruby', '-I', ts_root.join('mise/lib'), '-I', Kit::REPO.join('mise/lib'),
+                               ts_root.join('mise/tasks/build'), '--build', ts_rel, 'library',
+                               chdir: ts_root)
   if mk_ok
     cc_out, cc_ok = site.capture(Toolchain::Tool[:clang].path, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
                                  "-I#{Kit::REPO.join('tinyscript/include')}",

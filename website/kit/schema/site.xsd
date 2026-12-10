@@ -1949,7 +1949,7 @@
       <xs:element name="metric" type="metric"/>
       <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(metric) or exists(fact)"/>
+    <xs:assert test="(: not empty :) normalize-space(.) != '' or exists(metric) or exists(fact)"/>
   </xs:complexType>
   <xs:complexType name="inline" mixed="true">
     <xs:annotation>
@@ -1966,7 +1966,7 @@
       <xs:element name="metric" type="metric"/>
       <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(.//metric) or exists(.//fact)"/>
+    <xs:assert test="(: not empty :) normalize-space(.) != '' or exists(.//metric) or exists(.//fact)"/>
   </xs:complexType>
   <xs:complexType name="paragraph" mixed="true">
     <xs:annotation>
@@ -2073,7 +2073,7 @@
       <xs:element name="metric" type="metric"/>
       <xs:element name="fact" type="fact"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != '' or exists(metric) or exists(fact)"/>
+    <xs:assert test="(: not empty :) normalize-space(.) != '' or exists(metric) or exists(fact)"/>
   </xs:complexType>
   <xs:complexType name="link" mixed="true">
     <xs:annotation>
