@@ -763,7 +763,8 @@
           </xsl:for-each>
         </xsl:for-each>
       </xsl:variable>
-      <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(s:heading), 'children': $board-groups }"/>
+      <xsl:variable name="heading-text" as="xs:string*"><xsl:apply-templates select="s:heading/node()" mode="text"/></xsl:variable>
+      <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(string-join($heading-text, '')), 'children': $board-groups }"/>
     </xsl:for-each>
     <xsl:for-each select="$page/s:reference/s:glossary/s:term[@id]">
       <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(s:name), 'children': () }"/>

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="docs-anatomy" path="/docs/anatomy/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="docs-anatomy" path="/docs/anatomy/">
   <title>Anatomy of an image · tinyscript</title>
   <description>What a tinyscript image holds, region by region: direct register bytecode for the native VM alongside standard WebAssembly sections and tinyscript.* metadata.</description>
   <purpose kind="explanation" for="embedder script-author" answers="embedder.standard embedder.design"/>
@@ -21,7 +20,7 @@
   </section>
   <section id="regions">
     <heading>Standard sections, plus what the compiler knows</heading>
-    <passage>I wanted images that ordinary tools can open, even while the embedded interpreter runs direct register bytecode. Standard WebAssembly sections hold Backend B's code, imports and exports so standard Wasm tools read them cleanly.</passage>
+    <passage xmlns:s="https://www.tinyactors.dev/ns/site">I wanted images that ordinary tools can open, even while the embedded interpreter runs direct register bytecode. Standard WebAssembly sections hold the WASM output's code, imports and exports so standard Wasm tools read them cleanly.</passage>
     <passage>What the native C11 VM needs travels in custom sections named <code>tinyscript.*</code>: direct register bytecode in <code>tinyscript.bc</code>, object shapes, ABI metadata and source positions. External WebAssembly engines skip them; tinyscript's interpreter loads them directly.</passage>
     <layout src="../../data/anatomy.xml">
       <caption>The regions of an image, in order, read with tree-sitter from <link href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/src/emit.c"><code>src/emit.c</code></link>, the C that writes them. A condition is the source's own test.</caption>

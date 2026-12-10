@@ -872,8 +872,8 @@ export async function mount(root) {
     }
   }
 
-  // ------------------------------------------------------------------ Streaming folder / full-suite batch runner
-  async function runShardBatch(label, shardIDs, { pathPrefix = '', totalCount = 0 } = {}) {
+  // ------------------------------------------------------------------ Streaming folder / filter / full-suite batch runner
+  async function runShardBatch(label, shardIDs, { pathPrefix = '', allowedPaths = null, totalCount = 0 } = {}) {
     if (activeRunAbort) {
       activeRunAbort.abort();
       activeRunAbort = null;
@@ -1004,6 +1004,7 @@ export async function mount(root) {
       const items = [];
       for (const entry of data.tests) {
         if (pathPrefix && !entry.p.startsWith(pathPrefix)) continue;
+        if (allowedPaths && !allowedPaths.has(entry.p)) continue;
         const dir = entry.p.includes('/') ? entry.p.slice(0, entry.p.lastIndexOf('/')) : '';
         items.push({ entry, fixtures: (data.fixtures && data.fixtures[dir]) || null });
       }
@@ -1224,8 +1225,10 @@ export async function mount(root) {
     searchHead.hidden = false;
     searchResults.hidden = false;
     searchHead.replaceChildren(
-      el('span', { class: 'compat__pane-title', text: 'Matching tests' }),
-      el('span', { class: 'compat__pane-meta', text: 'Searching…' }),
+      el('div', { class: 'compat__pane-head-row' },
+        el('span', { class: 'compat__pane-title', text: 'Matching tests' }),
+        el('span', { class: 'compat__pane-meta', text: 'Searching…' }),
+      ),
     );
 
     const search = await loadSearch();
@@ -1249,9 +1252,39 @@ export async function mount(root) {
       matches.push(i);
     }
 
+    const runMatchingBtn = matches.length > 0
+      ? el('button', {
+        type: 'button',
+        class: 'compat__match-run',
+        text: matches.length === 1 ? 'Run matching test' : `Run all ${fmtInt(matches.length)} matching`,
+        title: `Run all ${fmtInt(matches.length)} matching tests across 4 Web Workers (cancellable anytime)`,
+        onClick: () => {
+          const shardSet = new Set();
+          const allowedPaths = new Set();
+          for (const idx of matches) {
+            shardSet.add(search.shards[search.s[idx]]);
+            allowedPaths.add(search.paths[idx]);
+          }
+          const parts = [];
+          if (featureFilter) parts.push(featureFilter);
+          if (searchQuery.trim()) parts.push(`"${searchQuery.trim()}"`);
+          if (statusFilter !== 'all') parts.push(statusFilter);
+          const filterLabel = parts.length > 0 ? parts.join(' · ') : 'filtered';
+          runShardBatch(
+            `Matching: ${filterLabel} (${fmtInt(matches.length)})`,
+            [...shardSet],
+            { allowedPaths, totalCount: matches.length },
+          );
+        },
+      })
+      : null;
+
     searchHead.replaceChildren(
-      el('span', { class: 'compat__pane-title', text: 'Matching tests' }),
-      el('span', { class: 'compat__pane-meta', text: `${fmtInt(matches.length)} of ${fmtInt(totalPaths)}` }),
+      el('div', { class: 'compat__pane-head-row' },
+        el('span', { class: 'compat__pane-title', text: 'Matching tests' }),
+        el('span', { class: 'compat__pane-meta', text: `${fmtInt(matches.length)} of ${fmtInt(totalPaths)}` }),
+      ),
+      runMatchingBtn,
     );
 
     if (matches.length === 0) {

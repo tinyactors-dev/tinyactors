@@ -1729,11 +1729,33 @@ main:has(ta-playground) #native .claim {
 .compat__pane-head {
   flex: none;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-1);
+}
+.compat__pane-head-row {
+  display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: var(--space-2);
-  padding-top: 8px;
-  border-top: 1px solid var(--border-1);
+}
+.compat__match-run {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-1));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-0));
+  color: var(--fg-1);
+  font: 600 12px/1.25 var(--font-sans);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.compat__match-run:hover,
+.compat__match-run:focus-visible {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface-0));
+  border-color: var(--accent);
 }
 .compat__pane-title { font: 600 var(--fs-12)/1.2 var(--font-sans); color: var(--fg-2); }
 .compat__pane-meta { font-family: var(--font-mono); font-size: 11px; color: var(--fg-3); font-variant-numeric: tabular-nums; }

@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
   <title>Architecture</title>
   <description>How tinyscript compiles JavaScript and TypeScript through one optimized IR to direct register bytecode and standard WebAssembly.</description>
   <purpose kind="explanation" for="embedder" answers="embedder.design"/>
@@ -34,7 +33,7 @@
       </row>
       <row>
         <cell>Emit &amp; link</cell>
-        <cell><code>.tsb</code> register bytecode or standalone merged <code>.wasm</code></cell>
+        <cell xmlns:s="https://www.tinyactors.dev/ns/site"><code>.tsb</code> Tinyscript Bytecode or standalone merged <code>.wasm</code></cell>
         <cell>Once per compile</cell>
       </row>
       <row>
@@ -91,12 +90,12 @@
   </section>
   <section id="prepare">
     <heading>Direct register bytecode with zero JIT</heading>
-    <passage>Backend A emits 8-byte register instructions directly from optimized IR, with fused operations for shapes, properties, arithmetic and calls. Preparation validates those tables in one linear pass, with 100% of functions executing directly as <code>bc_direct</code>.</passage>
+    <passage xmlns:s="https://www.tinyactors.dev/ns/site">Tinyscript Bytecode emits 8-byte register instructions directly from optimized IR, with fused operations for shapes, properties, arithmetic and calls. Preparation validates those tables in one linear pass, with 100% of functions executing directly as <code>bc_direct</code>.</passage>
     <passage>Hot callback built-ins run as resumable C state machines on the explicit frame stack, never pinning native C frames beneath guest code. Zero JIT means the same engine runs everywhere, including iOS.</passage>
   </section>
   <section id="wasm-host">
     <heading>Standalone WebAssembly for external hosts</heading>
-    <passage>Backend B compiles strict TypeScript and JavaScript into standard WebAssembly modules linked against <code>tinyscript-runtime.wasm</code>. Run <code>tinyscript build --target wasm app.ts</code> and freestanding <code>src/wasm-merge.c</code> merges both into one standalone <code>app.wasm</code> with zero external linker tools.</passage>
+    <passage xmlns:s="https://www.tinyactors.dev/ns/site">The WASM backend compiles strict TypeScript and JavaScript into standard WebAssembly modules linked against <code>tinyscript-runtime.wasm</code>. Run <code>tinyscript build --target wasm app.ts</code> and freestanding <code>src/wasm-merge.c</code> merges both into one standalone <code>app.wasm</code> with zero external linker tools.</passage>
     <passage>Runtime imports collapse into direct internal calls that V8 and Wasmtime inline, unreachable runtime code drops out, and module-resident loops match native output on <metric src="../../data/parity.xml" row="ladder" as="fraction"/> test programs and <metric src="../../data/parity.xml" row="test262-parity" as="fraction"/> test262 passes.</passage>
     <actions>
       <action to="home" section="wasm-aot">WebAssembly benchmarks</action>
