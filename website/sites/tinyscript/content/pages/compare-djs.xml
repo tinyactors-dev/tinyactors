@@ -39,8 +39,8 @@
   <s:section xmlns:s="https://www.tinyactors.dev/ns/site" id="differences">
     <s:heading>Where the two bets diverge</s:heading>
     <s:problem>Running one-shot tool scripts in a JS host and hosting a million long-lived sessions in C11 or compiled WebAssembly pull every design choice in opposite directions.</s:problem>
+    <s:exhibit kind="djs-switching" title="Session switching speed: tinyscript vs djs"/>
     <s:exhibit kind="djs-active-memory" title="Active &amp; idle memory: djs vs tinyscript"/>
-    <s:exhibit kind="djs-density" title="Session density &amp; hibernation: djs vs tinyscript"/>
     <s:passage>On identical stateful sessions (examples/round-robin/workload.js), tinyscript handles an event in <s:fact ref="round-robin.tinyscript.us"/> (<s:fact ref="round-robin.tinyscript.eps"/>) across 1,000,000 live sessions in <s:fact ref="round-robin.tinyscript.ram-1m"/> (<s:fact ref="round-robin.tinyscript.bytes"/> each). djs takes <s:fact ref="round-robin.djs.us"/> per event (8.3x slower) and projects <s:fact ref="round-robin.djs.ram-1m"/> at 1,000,000 sessions because every sandbox copies its own <s:fact ref="memory.djs.idle"/> WASM arena.</s:passage>
     <s:passage>Memory flips in the opposite corner: a few sessions holding large mutable heaps. Above 146 KB of JSON per session, djs uses less active RAM (22.3 MB vs 40.0 MB on 10 x 500 KB) and smaller compressed snapshots. For idle and small sessions, tinyscript's hibernated blobs are 9.5x smaller on disk (1.9 MiB vs 18 MiB gzipped at 10,000 sessions).</s:passage>
     <s:passage>The compilers take different bets too. djs compiles in one pass with no AST (goal G3), erases TypeScript and interprets bytecode inside WebAssembly (0.26 to 1.00x quickjs-wasi instructions). tinyscript lowers to a typed IR and emits register bytecode for C11 or standalone .wasm running 10 to 90x faster than quickjs-wasi on Node.js.</s:passage>

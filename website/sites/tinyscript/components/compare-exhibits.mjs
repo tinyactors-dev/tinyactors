@@ -597,7 +597,7 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
     },
     {
       id: 'idle-100',
-      label: `${runIdleTs.sessions} idle`,
+      label: `${runIdleTs.sessions} empty`,
       sessions: runIdleTs.sessions,
       dataKiB: 0,
       measured: true,
@@ -626,6 +626,9 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
         `).join('')}
       </div>
     </div>
+    <p class="compare-lab__explain">
+      Measured with <code>examples/session-memory/workload.js</code>: each isolated session holds a mutable JS order book (arrays of 7-field order objects), updates it twice, runs GC, then offloads to disk. The data slider sets the JSON size of one session's order book.
+    </p>
     <div class="compare-lab__controls-row">
       <label class="compare-lab__slider-wrap">
         <span>Sessions</span>
@@ -633,8 +636,8 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
         <span class="compare-lab__count" data-val="sessions"></span>
       </label>
       <label class="compare-lab__slider-wrap">
-        <span>Active JSON / session</span>
-        <input class="compare-lab__slider" data-ctl="data" type="range" min="0" max="512" step="1" value="${state.dataKiB}" aria-label="Active mutable JSON data per session in KiB">
+        <span>Order-book data / session</span>
+        <input class="compare-lab__slider" data-ctl="data" type="range" min="0" max="512" step="1" value="${state.dataKiB}" aria-label="Serialized JSON size of each session's order-book state in KiB">
         <span class="compare-lab__count" data-val="data"></span>
       </label>
       <span class="compare-lab__crossover-note">Crossover ≈ ${crossoverKiB} KiB/sess</span>
@@ -825,10 +828,10 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
 
     // Phase markers
     const phases = [
-      { u: 0.09, end: 0.18, label: 'SPAWN' },
-      { u: 0.38, end: 0.58, label: 'MUTATE HEAP' },
-      { u: 0.68, end: 0.78, label: 'PEAK RAM' },
-      { u: 0.89, end: 1.0, label: 'OFFLOAD IDLE' },
+      { u: 0.09, end: 0.18, label: '1. SPAWN EMPTY' },
+      { u: 0.38, end: 0.58, label: '2. LOAD & MUTATE' },
+      { u: 0.68, end: 0.78, label: '3. STEADY RAM (GC)' },
+      { u: 0.89, end: 1.0, label: '4. OFFLOAD TO DISK' },
     ];
     ctx.textAlign = 'center';
     phases.forEach((ph) => {
@@ -954,229 +957,395 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
-// 2c. DJS: Session density & hibernation exhibit for BOTH engines (100% XML-driven)
-// Both djs (Run.snapshot() of WASM heap) and tinyscript (session-only offload) support
-// hibernation to disk; includes Sessions + Payload/session sliders so visitors see
-// both live RAM and hibernated disk footprint across idle and active workloads.
-function mountDjsDensity(el, { reduced, facts }) {
-  const tsBase = facts.fact('memory.base.total');
-  const tsIdle = facts.fact('memory.session.idle');
-  const djsIdle = facts.fact('memory.djs.idle');
-  const tsMem = facts.mem('tinyscript');
-  const djsMem = facts.mem('djs');
+// 2c. DJS: Pure switching-speed obelisk (tinyscript vs djs only; zero memory numbers)
+// 100% XML-driven from examples/round-robin/results.xml (eventsPerSec).
+// Ring angular velocities match the exact measured speed ratio (8.3x) so visitors
+// immediately see tinyscript rotating sessions through the execution gate much faster.
+function mountDjsSwitching(el, { reduced, facts }) {
+  const tsRR = facts.rr('tinyscript');
+  const djsRR = facts.rr('djs');
+  const tsUs = 1e6 / tsRR.eventsPerSec;
+  const djsUs = 1e6 / djsRR.eventsPerSec;
+  const speedRatio = tsRR.eventsPerSec / djsRR.eventsPerSec;
 
-  const ui = buildShell(el, {
-    title: el.dataset.title || 'Session density & hibernation: djs vs tinyscript',
-    leftName: 'djs',
-    leftCaption: `Awake: ${djsIdle} + ${djsMem.heapMultiplier.toFixed(1)}× JSON per WASM sandbox. Hibernated: 0 B RAM; Run.snapshot() writes ${djsMem.offloadRawKiB.toFixed(1)} KiB + ${djsMem.offloadRawMultiplier.toFixed(2)}× JSON raw (${djsMem.offloadGzKiB.toFixed(1)} KiB + ${djsMem.offloadGzMultiplier.toFixed(2)}× gz) to disk.`,
-    rightCaption: `Awake: ${tsBase} shared base + ${tsIdle} + ${tsMem.heapMultiplier.toFixed(1)}× JSON per session. Hibernated: ${tsBase} base in RAM; offload writes ${tsMem.offloadRawKiB.toFixed(2)} KiB + ${tsMem.offloadRawMultiplier.toFixed(2)}× JSON raw (${tsMem.offloadGzKiB.toFixed(2)} KiB + ${tsMem.offloadGzMultiplier.toFixed(2)}× gz).`,
-    controlsHTML: `<button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate all</button>`,
-  });
-
-  // Insert dedicated slider row for Sessions + Payload/session right under the title bar
-  const bar = el.querySelector('.compare-lab__bar');
-  const sliderRow = document.createElement('div');
-  sliderRow.className = 'compare-lab__controls-row';
-  sliderRow.innerHTML = `
-    <label class="compare-lab__slider-wrap">
-      <span>Sessions</span>
-      <input class="compare-lab__slider compare-lab__slider--sessions" type="range" min="0" max="100" value="50" aria-label="Number of isolated sessions">
-      <span class="compare-lab__count compare-lab__count--sessions">100</span>
-    </label>
-    <label class="compare-lab__slider-wrap">
-      <span>Payload / session</span>
-      <input class="compare-lab__slider compare-lab__slider--payload" type="range" min="0" max="500" step="1" value="0" aria-label="Mutable JSON payload per session in KiB">
-      <span class="compare-lab__count compare-lab__count--payload">0 KiB</span>
-    </label>
+  const title = el.dataset.title || 'Session switching speed: tinyscript vs djs';
+  el.innerHTML = `
+    <div class="compare-lab__bar">
+      <div class="compare-lab__title"><strong>${title}</strong></div>
+      <div class="compare-lab__controls">
+        <button class="compare-lab__toggle" type="button" aria-pressed="${reduced ? 'true' : 'false'}">${reduced ? 'Play' : 'Pause'}</button>
+      </div>
+    </div>
+    <div class="compare-lab__summary-strip">
+      <div class="compare-lab__stat compare-lab__stat--ts">
+        <span class="compare-lab__stat-lbl">tinyscript switch</span>
+        <strong class="compare-lab__stat-val">${tsUs.toFixed(2)} µs / event</strong>
+        <span class="compare-lab__stat-sub">${Math.round(tsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="ts">0</span> ticks</span>
+      </div>
+      <div class="compare-lab__stat compare-lab__stat--djs">
+        <span class="compare-lab__stat-lbl">djs switch</span>
+        <strong class="compare-lab__stat-val">${djsUs.toFixed(1)} µs / event</strong>
+        <span class="compare-lab__stat-sub">${Math.round(djsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="djs">0</span> ticks</span>
+      </div>
+      <div class="compare-lab__stat compare-lab__stat--verdict">
+        <span class="compare-lab__stat-lbl">Rotation speed</span>
+        <strong class="compare-lab__stat-val" data-tone="ts">tinyscript (${speedRatio.toFixed(1)}× faster)</strong>
+        <span class="compare-lab__stat-sub">True proportional ring speed</span>
+      </div>
+    </div>
+    <div class="compare-lab__chart-wrap">
+      <canvas class="compare-lab__canvas compare-lab__canvas--obelisk" aria-label="Two-ring 3D obelisk comparing tinyscript and djs round-robin session switching speed"></canvas>
+    </div>
+    <p class="compare-lab__foot-note">
+      Round-robin hot-swap ticks across isolated stateful sessions running identical order-book updates (examples/round-robin/workload.js). Ring angular speeds match the measured ${speedRatio.toFixed(1)}× event-rate ratio.
+    </p>
   `;
-  bar.insertAdjacentElement('afterend', sliderRow);
 
-  const sSlider = el.querySelector('.compare-lab__slider--sessions');
-  const sOut = el.querySelector('.compare-lab__count--sessions');
-  const pSlider = el.querySelector('.compare-lab__slider--payload');
-  const pOut = el.querySelector('.compare-lab__count--payload');
-  const hibBtn = el.querySelector('.compare-lab__toggle');
+  const canvas = el.querySelector('canvas');
+  const toggleBtn = el.querySelector('.compare-lab__toggle');
+  const tsTicksEl = el.querySelector('[data-ticks="ts"]');
+  const djsTicksEl = el.querySelector('[data-ticks="djs"]');
 
-  const state = {
-    n: 100,
-    payloadKiB: 0,
-    hibernated: false,
-    transitionStart: -10000,
-    storePulse: 0,
-    djsStorePulse: 0,
-    djsDiskRawLabel: '0 on disk',
-    tsDiskRawLabel: '0 on disk',
-  };
+  const rings = [
+    {
+      id: 'tinyscript',
+      label: `tinyscript · ${tsUs.toFixed(2)} µs`,
+      stroke: '#f0db4f',
+      top: '#fff299',
+      left: '#e6c935',
+      right: '#9c8618',
+      gate: '#4ad695',
+      text: '#f0db4f',
+      radiusScale: 0.78,
+      boxes: 14,
+      yFrac: 0.36,
+      omega: 2.65,
+      angle: 0.25,
+      angleAccum: 0,
+      gateFlash: 0,
+      ticks: 0,
+      el: tsTicksEl,
+    },
+    {
+      id: 'djs',
+      label: `djs · ${djsUs.toFixed(1)} µs`,
+      stroke: '#e89d6b',
+      top: '#ffcaa4',
+      left: '#cf6e38',
+      right: '#8f4219',
+      gate: '#e89d6b',
+      text: '#f2b891',
+      radiusScale: 1.0,
+      boxes: 14,
+      yFrac: 0.67,
+      omega: 2.65 / speedRatio,
+      angle: 0.25,
+      angleAccum: 0,
+      gateFlash: 0,
+      ticks: 0,
+      el: djsTicksEl,
+    },
+  ];
 
-  const sync = () => {
-    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(sSlider.value) / 100) * 4))));
-    state.payloadKiB = Number(pSlider.value);
-    sOut.textContent = state.n.toLocaleString();
-    pOut.textContent = `${state.payloadKiB} KiB`;
+  let playing = !reduced;
+  let lastT = 0;
 
-    const djsLiveKiB = state.n * (djsMem.idleKiB + state.payloadKiB * djsMem.heapMultiplier);
-    const tsLiveKiB = tsMem.baseKiB + state.n * (tsMem.idleKiB + state.payloadKiB * tsMem.heapMultiplier);
-    const djsDiskRawKiB = state.n * (djsMem.offloadRawKiB + state.payloadKiB * djsMem.offloadRawMultiplier);
-    const djsDiskGzKiB = state.n * (djsMem.offloadGzKiB + state.payloadKiB * djsMem.offloadGzMultiplier);
-    const tsDiskRawKiB = state.n * (tsMem.offloadRawKiB + state.payloadKiB * tsMem.offloadRawMultiplier);
-    const tsDiskGzKiB = state.n * (tsMem.offloadGzKiB + state.payloadKiB * tsMem.offloadGzMultiplier);
-
-    state.djsDiskRawLabel = `${fmtBytes(djsDiskRawKiB)} raw`;
-    state.tsDiskRawLabel = `${fmtBytes(tsDiskRawKiB)} raw`;
-
-    if (state.hibernated) {
-      ui.mL.textContent = `0 B RAM · ${fmtBytes(djsDiskGzKiB)} gz`;
-      ui.mR.textContent = `${tsBase} RAM · ${fmtBytes(tsDiskGzKiB)} gz`;
-    } else {
-      ui.mL.textContent = fmtBytes(djsLiveKiB);
-      ui.mR.textContent = fmtBytes(tsLiveKiB);
+  toggleBtn.addEventListener('click', () => {
+    playing = !playing;
+    toggleBtn.setAttribute('aria-pressed', String(!playing));
+    toggleBtn.textContent = playing ? 'Pause' : 'Play';
+    if (playing) {
+      lastT = 0;
+      requestAnimationFrame(frame);
     }
+  });
+
+  const drawCube3D = (ctx, x, y, size, top, left, right, alpha, lit) => {
+    const w = size * 0.92;
+    const h = size * 0.52;
+    const d = size * 0.64;
+    if (lit) {
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      const g = ctx.createRadialGradient(x, y, 1, x, y, size * 2.2);
+      g.addColorStop(0, top);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, size * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    drawIsoBox(ctx, x, y, w, h, d, top, left, right, alpha);
   };
 
-  sSlider.addEventListener('input', sync);
-  pSlider.addEventListener('input', sync);
-  hibBtn.addEventListener('click', () => {
-    state.hibernated = !state.hibernated;
-    state.transitionStart = performance.now();
-    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
-    hibBtn.textContent = state.hibernated ? 'Wake all' : 'Hibernate all';
-    sync();
-  });
-  sync();
-
-  const drawDjsPane = (ctx, W, H, time) => {
-    const storeX = W * 0.85;
-    const storeY = H * 0.52;
-    const hopX = W * 0.56;
-    const hopY = H * 0.68;
-
+  const drawRingArc = (ctx, cx, cy, rx, ry, a0, a1, color, width, alpha) => {
     ctx.save();
-    ctx.setLineDash([4, 5]);
-    ctx.strokeStyle = state.hibernated ? 'rgba(232, 157, 107, 0.34)' : 'rgba(232, 157, 107, 0.16)';
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.moveTo(hopX, hopY);
-    ctx.quadraticCurveTo(W * 0.71, H * 0.25, storeX - 20, storeY - 6);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(storeX - 20, storeY + 10);
-    ctx.quadraticCurveTo(W * 0.71, H * 0.86, hopX, hopY + 6);
+    ctx.ellipse(cx, cy, rx, ry, 0, a0, a1);
     ctx.stroke();
     ctx.restore();
+  };
 
-    const shown = Math.min(9, Math.max(2, Math.round(Math.pow(state.n, 0.25))));
-    const cols = 3;
-    const elapsed = Math.max(0, (time - state.transitionStart) / 1000);
-    const boxH = 14 + Math.min(12, (state.payloadKiB / 500) * 12);
-    let arrivedCount = 0;
-    state.djsStorePulse *= 0.92;
+  const drawStoneObelisk = (ctx, cx, yBase, yPeak, halfBot, halfTop, bands) => {
+    const capH = 20;
+    const shaftTop = yPeak + capH;
+    ctx.save();
 
-    for (let i = 0; i < shown; i++) {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const bx = W * 0.14 + col * (W * 0.17);
-      const by = H * 0.33 + row * 46;
-      const delay = (i / Math.max(1, shown)) * 0.75;
-      const dur = 1.05;
-      const rawT = reduced ? 1 : Math.min(1, Math.max(0, (elapsed - delay) / dur));
+    const shadowG = ctx.createRadialGradient(cx, yBase + 4, 6, cx, yBase + 4, halfBot * 3.8);
+    shadowG.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    shadowG.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shadowG;
+    ctx.beginPath();
+    ctx.ellipse(cx, yBase + 6, halfBot * 3.6, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-      if (state.hibernated) {
-        if (rawT < 1) {
-          if (rawT < 0.44) {
-            const p = easeInOut(rawT / 0.44);
-            const [x, y] = quadBezier([bx, by], [(bx + hopX) * 0.5, Math.min(by, hopY) - 30], [hopX, hopY], p);
-            const shrink = 1 - p * 0.72;
-            drawIsoBox(ctx, x, y, 18 * shrink, 11 * shrink, boxH * shrink, '#e89d6b', '#cf6e38', '#99481d', 1 - p * 0.2);
-            if (p > 0.55) drawPacketDot(ctx, x, y, 2.8, '#e89d6b', (p - 0.55) / 0.45);
-          } else {
-            const p = easeInOut((rawT - 0.44) / 0.56);
-            const [x, y] = quadBezier([hopX, hopY], [W * 0.71, H * 0.25], [storeX - 6, storeY - 4], p);
-            const [tx, ty] = quadBezier([hopX, hopY], [W * 0.71, H * 0.25], [storeX - 6, storeY - 4], Math.max(0, p - 0.1));
-            ctx.strokeStyle = 'rgba(232, 157, 107, 0.55)';
-            ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
-            drawPacketDot(ctx, x, y, 3.0, '#e89d6b', 1);
-            if (p > 0.92) state.djsStorePulse = Math.min(1, state.djsStorePulse + 0.35);
-          }
-        } else {
-          arrivedCount++;
-          ctx.fillStyle = 'rgba(232, 157, 107, 0.12)';
-          ctx.beginPath();
-          ctx.arc(bx, by, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        const isWaking = state.transitionStart > 0 && rawT < 1;
-        if (isWaking) {
-          if (rawT < 0.55) {
-            const p = easeInOut(rawT / 0.55);
-            const [x, y] = quadBezier([storeX - 6, storeY + 6], [W * 0.71, H * 0.86], [hopX, hopY], p);
-            const [tx, ty] = quadBezier([storeX - 6, storeY + 6], [W * 0.71, H * 0.86], [hopX, hopY], Math.max(0, p - 0.1));
-            ctx.strokeStyle = 'rgba(242, 184, 145, 0.55)';
-            ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
-            drawPacketDot(ctx, x, y, 3.0, '#f2b891', 1);
-          } else {
-            const p = easeInOut((rawT - 0.55) / 0.45);
-            const [x, y] = quadBezier([hopX, hopY], [(bx + hopX) * 0.5, Math.min(by, hopY) - 24], [bx, by], p);
-            const grow = 0.28 + p * 0.72;
-            drawIsoBox(ctx, x, y, 18 * grow, 11 * grow, boxH * grow, '#e89d6b', '#cf6e38', '#99481d', 1);
-          }
-        } else {
-          const pulse = reduced ? 0 : Math.sin(time * 0.0025 + i * 0.7) * 1.4;
-          drawIsoBox(ctx, bx, by + pulse, 18, 11, boxH, '#e89d6b', '#cf6e38', '#99481d');
-        }
-      }
+    drawIsoBox(ctx, cx, yBase + 7, halfBot + 14, 10, 9, '#362e26', '#251f19', '#17120e', 1);
+    drawIsoBox(ctx, cx, yBase + 1, halfBot + 7, 7, 6, '#42382e', '#2d251e', '#1c1611', 1);
+
+    const leftGrad = ctx.createLinearGradient(cx - halfBot, shaftTop, cx, yBase);
+    leftGrad.addColorStop(0, '#443b31');
+    leftGrad.addColorStop(0.5, '#312922');
+    leftGrad.addColorStop(1, '#231d17');
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + 5);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx - halfBot, yBase);
+    ctx.lineTo(cx, yBase + 7);
+    ctx.closePath();
+    ctx.fillStyle = leftGrad;
+    ctx.fill();
+
+    const rightGrad = ctx.createLinearGradient(cx, shaftTop, cx + halfBot, yBase);
+    rightGrad.addColorStop(0, '#27201a');
+    rightGrad.addColorStop(0.5, '#1b1611');
+    rightGrad.addColorStop(1, '#130f0c');
+    ctx.beginPath();
+    ctx.moveTo(cx, shaftTop + 5);
+    ctx.lineTo(cx + halfTop, shaftTop);
+    ctx.lineTo(cx + halfBot, yBase);
+    ctx.lineTo(cx, yBase + 7);
+    ctx.closePath();
+    ctx.fillStyle = rightGrad;
+    ctx.fill();
+
+    for (const band of bands) {
+      const f = Math.max(0, Math.min(1, (yBase - band.y) / (yBase - shaftTop)));
+      const hw = halfBot + (halfTop - halfBot) * f;
+      ctx.save();
+      ctx.strokeStyle = band.color;
+      ctx.lineWidth = band.isOurs ? 2.4 : 1.7;
+      ctx.globalAlpha = band.isOurs ? 0.95 : 0.78;
+      ctx.beginPath();
+      ctx.moveTo(cx - hw, band.y);
+      ctx.lineTo(cx, band.y + 5.5);
+      ctx.lineTo(cx + hw, band.y);
+      ctx.stroke();
+      ctx.restore();
     }
 
-    if (!reduced && state.hibernated && arrivedCount === shown) {
-      const cycle = (time * 0.00038 + 0.3) % 1;
-      if (cycle < 0.4) {
-        const p = easeInOut(cycle / 0.4);
-        const [x, y] = quadBezier([storeX - 8, storeY + 8], [W * 0.71, H * 0.86], [hopX, hopY], p);
-        drawPacketDot(ctx, x, y, 3.0, '#f2b891', 1);
-      } else if (cycle < 0.62) {
-        const p = (cycle - 0.4) / 0.22;
-        const pop = Math.sin(p * Math.PI);
-        drawIsoBox(ctx, hopX, hopY - pop * 10, 12 * (0.7 + 0.3 * pop), 7.5 * (0.7 + 0.3 * pop), 10, '#e89d6b', '#cf6e38', '#99481d', 1);
-      } else {
-        const p = easeInOut((cycle - 0.62) / 0.38);
-        const [x, y] = quadBezier([hopX, hopY], [W * 0.71, H * 0.25], [storeX - 8, storeY - 4], p);
-        drawPacketDot(ctx, x, y, 3.0, '#e89d6b', 1);
-        if (p > 0.9) state.djsStorePulse = Math.min(1, state.djsStorePulse + 0.35);
-      }
-    }
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx, shaftTop + 5);
+    ctx.closePath();
+    ctx.fillStyle = '#5c4f41';
+    ctx.fill();
 
-    ctx.fillStyle = '#f2b891';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(
-      state.hibernated ? '0 B IN RAM · RUN.SNAPSHOT() ON DISK' : `${djsIdle.toUpperCase()} + ${djsMem.heapMultiplier.toFixed(1)}× JSON / WASM SANDBOX`,
-      14,
-      16
-    );
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx + halfTop, shaftTop);
+    ctx.lineTo(cx, shaftTop + 5);
+    ctx.closePath();
+    ctx.fillStyle = '#2d251d';
+    ctx.fill();
 
-    const storedNow = state.hibernated ? Math.round((arrivedCount / Math.max(1, shown)) * state.n) : 0;
-    drawDatabase(
-      ctx,
-      storeX,
-      storeY,
-      storedNow,
-      state.djsStorePulse,
-      state.hibernated,
-      storedNow > 0 ? state.djsDiskRawLabel : '0 on disk'
-    );
+    ctx.strokeStyle = 'rgba(240, 219, 79, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx - halfTop, shaftTop);
+    ctx.lineTo(cx - halfBot, yBase);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.24)';
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak);
+    ctx.lineTo(cx, yBase + 7);
+    ctx.stroke();
+
+    ctx.restore();
   };
 
   const frame = (time) => {
-    const { ctx, W, H } = prepCanvas(ui.cL);
-    drawGrid(ctx, W, H);
-    drawDjsPane(ctx, W, H, time);
+    const dt = lastT ? Math.min(0.05, Math.max(0, (time - lastT) / 1000)) : 0.016;
+    lastT = time;
 
-    const r = prepCanvas(ui.cR);
-    drawGrid(r.ctx, r.W, r.H);
-    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced, tsBase, state.tsDiskRawLabel);
-    if (!reduced) requestAnimationFrame(frame);
+    const { ctx, W, H } = prepCanvas(canvas);
+    drawGrid(ctx, W, H);
+
+    const compact = W < 470;
+    const cx = W * 0.5;
+    const yPeak = 18;
+    const yBase = H - 30;
+    const baseR = Math.min(W * (compact ? 0.37 : 0.28), 210);
+
+    const computed = rings.map((r) => {
+      if (playing) {
+        const dA = r.omega * dt;
+        r.angle = (r.angle + dA) % (Math.PI * 2);
+        r.angleAccum += dA;
+        const nextTicks = Math.floor((r.angleAccum / (Math.PI * 2)) * r.boxes);
+        if (nextTicks > r.ticks) {
+          r.ticks = nextTicks;
+          r.gateFlash = 1;
+          r.el.textContent = r.ticks.toLocaleString();
+        }
+      }
+      const cy = yPeak + (yBase - yPeak) * r.yFrac;
+      const rx = baseR * r.radiusScale;
+      const ry = rx * 0.28;
+      const backBoxes = [];
+      const frontBoxes = [];
+      let activeHit = false;
+
+      for (let k = 0; k < r.boxes; k++) {
+        const theta = (r.angle + (k / r.boxes) * Math.PI * 2) % (Math.PI * 2);
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        const bx = cx + cosT * rx;
+        const by = cy + sinT * ry;
+        const persp = 0.70 + 0.38 * ((sinT + 1) * 0.5);
+        const inGate = sinT > 0.965 && Math.abs(cosT) < 0.16;
+        if (inGate) activeHit = true;
+        const entry = {
+          x: bx,
+          y: by,
+          depth: sinT,
+          size: (r.id === 'tinyscript' ? 10.2 : 9.0) * persp,
+          alpha: 0.42 + 0.58 * ((sinT + 1) * 0.5),
+          lit: inGate,
+        };
+        if (sinT < 0) backBoxes.push(entry);
+        else frontBoxes.push(entry);
+      }
+
+      if (!activeHit && r.gateFlash > 0) {
+        r.gateFlash = Math.max(0, r.gateFlash - dt * 4.2);
+      } else if (activeHit) {
+        r.gateFlash = Math.max(r.gateFlash, 0.7);
+      }
+
+      backBoxes.sort((a, b) => a.depth - b.depth);
+      frontBoxes.sort((a, b) => a.depth - b.depth);
+      return { r, cy, rx, ry, backBoxes, frontBoxes };
+    });
+
+    // PASS 1: Back arcs + back cubes behind obelisk
+    for (const f of computed) {
+      drawRingArc(ctx, cx, f.cy, f.rx, f.ry, Math.PI, Math.PI * 2, f.r.stroke, f.r.id === 'tinyscript' ? 1.8 : 1.3, 0.34);
+      for (const b of f.backBoxes) {
+        drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha * 0.72, false);
+      }
+    }
+
+    // PASS 2: Central 3D obelisk
+    drawStoneObelisk(
+      ctx,
+      cx,
+      yBase,
+      yPeak,
+      compact ? 18 : 22,
+      compact ? 9 : 11,
+      computed.map((f) => ({ y: f.cy, color: f.r.stroke, isOurs: f.r.id === 'tinyscript' })),
+    );
+
+    // Front execution gate axis
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = 'rgba(240, 219, 79, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, yPeak + 34);
+    ctx.lineTo(cx, yBase + 6);
+    ctx.stroke();
+    ctx.restore();
+
+    // PASS 3: Front arcs, front cubes, glowing gate diamonds, and side labels
+    for (const f of computed) {
+      drawRingArc(ctx, cx, f.cy, f.rx, f.ry, 0, Math.PI, f.r.stroke, f.r.id === 'tinyscript' ? 2.1 : 1.5, 0.85);
+      for (const b of f.frontBoxes) {
+        drawCube3D(ctx, b.x, b.y, b.size, f.r.top, f.r.left, f.r.right, b.alpha, b.lit);
+      }
+
+      // Gate marker at front of ring (theta = PI/2 => x = cx, y = cy + ry)
+      const gy = f.cy + f.ry;
+      const pulse = f.r.gateFlash;
+      ctx.save();
+      if (pulse > 0.05) {
+        const g = ctx.createRadialGradient(cx, gy, 1, cx, gy, 14 + pulse * 10);
+        g.addColorStop(0, f.r.gate);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalAlpha = 0.6 * pulse;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, gy, 14 + pulse * 10, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = pulse > 0.2 ? '#fff9d6' : f.r.gate;
+      ctx.strokeStyle = '#120d09';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, gy - 6);
+      ctx.lineTo(cx + 6, gy);
+      ctx.lineTo(cx, gy + 6);
+      ctx.lineTo(cx - 6, gy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Side callout pill (desktop right of ring, compact above-left)
+      const lx = compact ? 14 : Math.min(W - 160, cx + f.rx + 18);
+      const ly = compact ? f.cy - f.ry - 14 : f.cy;
+      ctx.save();
+      ctx.font = '700 10px ui-monospace, monospace';
+      const tw = ctx.measureText(f.r.label).width + 14;
+      const boxX = compact ? lx : Math.min(W - tw - 12, lx);
+      if (!compact) {
+        ctx.strokeStyle = f.r.stroke;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx + f.rx + 4, f.cy);
+        ctx.lineTo(boxX - 2, f.cy);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(20, 15, 11, 0.9)';
+      ctx.strokeStyle = f.r.stroke;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(boxX, ly - 10, tw, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = f.r.text;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(f.r.label, boxX + tw / 2, ly + 0.5);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#a99b88';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ACTIVE EXECUTION GATE', cx, H - 8);
+
+    if (playing) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
@@ -1369,8 +1538,8 @@ export function mountExhibit(el, opts) {
   const kind = el.dataset.exhibit;
   if (kind === 'hermes-heaps') return mountHermes(el, fullOpts);
   if (kind === 'isolates-coldstart') return mountIsolates(el, fullOpts);
-  if (kind === 'djs-active-memory') return mountDjsActiveMemory(el, fullOpts);
-  if (kind === 'djs-fuel' || kind === 'djs-density') return mountDjsDensity(el, fullOpts);
+  if (kind === 'djs-switching') return mountDjsSwitching(el, fullOpts);
+  if (kind === 'djs-active-memory' || kind === 'djs-fuel' || kind === 'djs-density') return mountDjsActiveMemory(el, fullOpts);
   if (kind === 'wasi-boundary') return mountWASIBoundary(el, fullOpts);
   return mountFuelOrSurface(el, kind, fullOpts);
 }
