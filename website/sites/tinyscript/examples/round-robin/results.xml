@@ -1,55 +1,56 @@
 <?xml version='1.0' encoding='UTF-8'?>
-<round-robin xmlns='https://tinyscript.tinyactors.dev/ns/round-robin' commit='bcd5a0b2' measured-on='2026-12-10' host-ram-gb='8'>
+<round-robin xmlns='https://tinyscript.tinyactors.dev/ns/round-robin' commit='467e32b6' measured-on='2026-12-10' host-ram-gb='8'>
   <about>
-    Measured on 2026-12-10 at commit bcd5a0b2 on Intel(R) Xeon(R) Processor @
+    Measured on 2026-12-10 at commit 467e32b6 on Intel(R) Xeon(R) Processor @
     2.60GHz (v22.23.5, 8 GB orb, -O2): round-robin hot-swap ticks across
     isolated JS instances running examples/round-robin/workload.js with
-    identical checksum (388665) on the shared 100-instance run. tinyscript is
+    identical checksum (336068) on the shared 100-instance run. tinyscript is
     measured directly up to 1,000,000 live isolated instances; QuickJS-ng
     (1,000), djs (100), and quickjs-wasi (100) are projected linearly above
     their largest feasible measured count.
   </about>
   <workload file='examples/round-robin/workload.js'>
-    Per-instance token-bucket &amp; risk-tier policy state updated via
-    tick(amount) across full round-robin sweeps.
+    Per-realm customer order session with prototype inheritance, dynamic
+    strings, a 3-slot recent-amounts array, and a nested record replaced on
+    every tick(amount) across full round-robin sweeps.
   </workload>
   <engines>
-    <engine id='tinyscript' name='tinyscript' isolation='isolated session + shared Program &amp; Engine' version='bcd5a0b2'>
-      <model base-bytes='570880' bytes-per-instance='288.00' us-per-event='0.3083' events-per-sec='3243594' measured-max-instances='1000000' projected-at-1m='false'/>
+    <engine id='tinyscript' name='tinyscript' isolation='isolated session + shared Program &amp; Engine' version='467e32b6'>
+      <model base-bytes='770176' bytes-per-instance='2367.92' us-per-event='3.3822' events-per-sec='295666' measured-max-instances='1000000' projected-at-1m='false'/>
       <note>
         Measured directly at 1,000,000 live isolated sessions in one C11 process
         (one shared Program and Engine, allocator-backed session heaps).
       </note>
-      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='388665' base-bytes='570880' live-bytes='28800' elapsed-ns='286284' us-per-event='0.2863'/>
-      <run scenario='rr-100k' sessions='100000' sweeps='2' events='200000' checksum='56841131' base-bytes='570880' live-bytes='28800000' elapsed-ns='72149547' us-per-event='0.3607'/>
-      <run scenario='rr-1m' sessions='1000000' sweeps='1' events='1000000' checksum='285696506' base-bytes='570880' live-bytes='288000000' elapsed-ns='308303921' us-per-event='0.3083'/>
+      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='336068' base-bytes='770176' live-bytes='238016' elapsed-ns='3004812' us-per-event='3.0048'/>
+      <run scenario='rr-100k' sessions='100000' sweeps='2' events='200000' checksum='53188221' base-bytes='770176' live-bytes='236722032' elapsed-ns='678891916' us-per-event='3.3945'/>
+      <run scenario='rr-1m' sessions='1000000' sweeps='1' events='1000000' checksum='258103040' base-bytes='770176' live-bytes='2367922032' elapsed-ns='3382247971' us-per-event='3.3822'/>
     </engine>
     <engine id='quickjs-ng' name='QuickJS-ng' isolation='isolated JSRuntime + JSContext per instance' version='v0.17.0'>
-      <model base-bytes='0' bytes-per-instance='171408.00' us-per-event='0.4166' events-per-sec='2400384' measured-max-instances='1000' projected-at-1m='true'/>
+      <model base-bytes='0' bytes-per-instance='185078.00' us-per-event='1.5393' events-per-sec='649646' measured-max-instances='1000' projected-at-1m='true'/>
       <note>
         Measured natively in C11 at 1,000 isolated JSRuntime + JSContext
         instances; 1,000,000-instance RAM and switching speed projected linearly
         because 1M instances exceed 8 GB host RAM.
       </note>
-      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='388665' base-bytes='0' live-bytes='17140800' elapsed-ns='236174' us-per-event='0.2362'/>
-      <run scenario='rr-1k' sessions='1000' sweeps='20' events='20000' checksum='9398015' base-bytes='0' live-bytes='171408000' elapsed-ns='8331832' us-per-event='0.4166'/>
+      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='336068' base-bytes='0' live-bytes='18507800' elapsed-ns='899470' us-per-event='0.8995'/>
+      <run scenario='rr-1k' sessions='1000' sweeps='20' events='20000' checksum='7689957' base-bytes='0' live-bytes='185078000' elapsed-ns='30786180' us-per-event='1.5393'/>
     </engine>
     <engine id='djs' name='djs' isolation='isolated WASM Sandbox per instance' version='0.3.1'>
-      <model base-bytes='0' bytes-per-instance='589824.00' us-per-event='27.0962' events-per-sec='36906' measured-max-instances='100' projected-at-1m='true'/>
+      <model base-bytes='0' bytes-per-instance='589824.00' us-per-event='27.9593' events-per-sec='35766' measured-max-instances='100' projected-at-1m='true'/>
       <note>
         Measured on Node.js at 100 isolated WASM sandboxes yielding through
         async host calls; projected linearly above 100 because 1M instances
         exceed 8 GB host RAM.
       </note>
-      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='388665' base-bytes='0' live-bytes='58982400' elapsed-ns='27096213' us-per-event='27.0962'/>
+      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='336068' base-bytes='0' live-bytes='58982400' elapsed-ns='27959294' us-per-event='27.9593'/>
     </engine>
     <engine id='quickjs-wasi' name='quickjs-wasi' isolation='isolated WASI WebAssembly VM per instance' version='3.7.1'>
-      <model base-bytes='0' bytes-per-instance='1376256.00' us-per-event='5.7596' events-per-sec='173623' measured-max-instances='100' projected-at-1m='true'/>
+      <model base-bytes='0' bytes-per-instance='1376256.00' us-per-event='8.0436' events-per-sec='124322' measured-max-instances='100' projected-at-1m='true'/>
       <note>
         Measured on Node.js at 100 isolated WASI WebAssembly instances;
         projected linearly above 100 because 1M instances exceed 8 GB host RAM.
       </note>
-      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='388665' base-bytes='0' live-bytes='137625600' elapsed-ns='5759566' us-per-event='5.7596'/>
+      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='336068' base-bytes='0' live-bytes='137625600' elapsed-ns='8043618' us-per-event='8.0436'/>
     </engine>
   </engines>
 </round-robin>

@@ -75,7 +75,8 @@ let $rr-djs-1m-bytes := xs:double($rr-djs/@base-bytes) + 1000000.0 * xs:double($
 let $rr-wasi-1m-bytes := xs:double($rr-wasi/@base-bytes) + 1000000.0 * xs:double($rr-wasi/@bytes-per-instance)
 let $fmt-ram := function($bytes as xs:double) as xs:string {
   if ($bytes ge 1000000000000.0) then format-number($bytes div 1000000000000.0, '0.00') || ' TB'
-  else if ($bytes ge 1000000000.0) then format-number(round($bytes div 1000000000.0), '#,##0') || ' GB'
+  else if ($bytes ge 100000000000.0) then format-number(round($bytes div 1000000000.0), '#,##0') || ' GB'
+  else if ($bytes ge 1000000000.0) then format-number($bytes div 1000000000.0, '0.0') || ' GB'
   else format-number(round($bytes div 1000000.0), '#,##0') || ' MB'
 }
 let $fmt-us := function($us as xs:double) as xs:string {

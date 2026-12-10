@@ -721,22 +721,22 @@ function mountObeliskExhibit(el) {
   const fallbackEngines = [
     {
       id: 'tinyscript', name: 'tinyscript', isolation: 'isolated session + shared Program & Engine',
-      baseBytes: 570880, bytesPerInstance: 288, usPerEvent: 0.3083, eventsPerSec: 3243594,
+      baseBytes: 770176, bytesPerInstance: 2367.92, usPerEvent: 3.3822, eventsPerSec: 295666,
       measuredMaxInstances: 1000000, projectedAt1M: false,
     },
     {
-      id: 'quickjs-ng', name: 'QuickJS-ng', isolation: 'isolated JSRuntime + JSContext per instance',
-      baseBytes: 0, bytesPerInstance: 171408, usPerEvent: 0.4166, eventsPerSec: 2400384,
+      id: 'quickjs-ng', name: 'QuickJS-ng', isolation: 'isolated JSRuntime + JSContext per realm',
+      baseBytes: 0, bytesPerInstance: 185078, usPerEvent: 1.5393, eventsPerSec: 649646,
       measuredMaxInstances: 1000, projectedAt1M: true,
     },
     {
-      id: 'djs', name: 'djs', isolation: 'isolated WASM Sandbox per instance',
-      baseBytes: 0, bytesPerInstance: 589824, usPerEvent: 27.0962, eventsPerSec: 36906,
+      id: 'djs', name: 'djs', isolation: 'isolated WASM Sandbox per realm',
+      baseBytes: 0, bytesPerInstance: 589824, usPerEvent: 27.9593, eventsPerSec: 35766,
       measuredMaxInstances: 100, projectedAt1M: true,
     },
     {
-      id: 'quickjs-wasi', name: 'quickjs-wasi', isolation: 'isolated WASI WebAssembly VM per instance',
-      baseBytes: 0, bytesPerInstance: 1376256, usPerEvent: 5.7596, eventsPerSec: 173623,
+      id: 'quickjs-wasi', name: 'quickjs-wasi', isolation: 'isolated WASI WebAssembly VM per realm',
+      baseBytes: 0, bytesPerInstance: 1376256, usPerEvent: 8.0436, eventsPerSec: 124322,
       measuredMaxInstances: 100, projectedAt1M: true,
     },
   ];

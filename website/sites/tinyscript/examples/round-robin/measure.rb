@@ -80,7 +80,14 @@ native_out = capture_stdout!(native_bin, WORKLOAD)
 native_out.each_line do |line|
   next if line.strip.empty?
 
-  rows << JSON.parse(line)
+  row = JSON.parse(line)
+  rows << row
+  if row['rssBytes']
+    rss_mb = (row['rssBytes'].to_f / 1_000_000.0).round(1)
+    live_mb = (row['sessionsLiveBytes'].to_f / 1_000_000.0).round(1)
+    per_b = (row['sessionsLiveBytes'].to_f / row['sessions']).round(1)
+    puts "  #{row['engine']} #{row['scenario']}: live=#{live_mb} MB (#{per_b} B/realm), rss=#{rss_mb} MB, #{row['usPerEvent']} us/ev, checksum=#{row['checksum']}"
+  end
 end
 
 puts 'round-robin: running quickjs-wasi (100) and djs (100)...'
@@ -164,7 +171,7 @@ root.add_element('about').text =
   "tinyscript is measured directly up to 1,000,000 live isolated instances; QuickJS-ng (1,000), djs (100), " \
   "and quickjs-wasi (100) are projected linearly above their largest feasible measured count."
 wl = root.add_element('workload', { 'file' => 'examples/round-robin/workload.js' })
-wl.text = 'Per-instance token-bucket & risk-tier policy state updated via tick(amount) across full round-robin sweeps.'
+wl.text = 'Per-realm customer order session with prototype inheritance, dynamic strings, a 3-slot recent-amounts array, and a nested record replaced on every tick(amount) across full round-robin sweeps.'
 
 engines_el = root.add_element('engines')
 engines_meta.each do |meta|

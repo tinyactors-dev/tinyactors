@@ -59,6 +59,22 @@ static uint64_t now_ns(void)
     return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
 }
 
+static uint64_t read_rss_bytes(void)
+{
+    FILE *file = fopen("/proc/self/status", "r");
+    if (!file) return 0;
+    char line[256];
+    uint64_t rss_kib = 0;
+    while (fgets(line, sizeof line, file)) {
+        if (strncmp(line, "VmRSS:", 6) == 0) {
+            rss_kib = strtoull(line + 6, NULL, 10);
+            break;
+        }
+    }
+    fclose(file);
+    return rss_kib * UINT64_C(1024);
+}
+
 static void *tracked_allocate(void *context, size_t size, size_t alignment)
 {
     allocator_meter *meter = (allocator_meter *)context;
@@ -319,6 +335,7 @@ static int measure_tinyscript(const source_view *view, const rr_scenario *sc)
     }
     uint64_t elapsed_ns = now_ns() - t0;
     uint64_t live_bytes = (uint64_t)session_meter.live_bytes;
+    uint64_t rss_bytes = read_rss_bytes();
     uint64_t total_events = (uint64_t)sc->sessions * (uint64_t)sc->measure_sweeps;
     double us_per_event = ((double)elapsed_ns / 1000.0) / (double)total_events;
 
@@ -331,10 +348,11 @@ static int measure_tinyscript(const source_view *view, const rr_scenario *sc)
 
     printf("{\"engine\":\"tinyscript\",\"scenario\":\"%s\",\"sessions\":%u,\"sweeps\":%u,"
            "\"events\":%llu,\"checksum\":%llu,\"baseBytes\":%llu,\"sessionsLiveBytes\":%llu,"
-           "\"elapsedNs\":%llu,\"usPerEvent\":%.4f}\n",
+           "\"rssBytes\":%llu,\"elapsedNs\":%llu,\"usPerEvent\":%.4f}\n",
            sc->name, sc->sessions, sc->measure_sweeps,
            (unsigned long long)total_events, (unsigned long long)checksum,
            (unsigned long long)base_bytes, (unsigned long long)live_bytes,
+           (unsigned long long)rss_bytes,
            (unsigned long long)elapsed_ns, us_per_event);
     return 1;
 }
@@ -420,6 +438,7 @@ static int measure_quickjs(const source_view *script, const rr_scenario *sc)
         JS_RunGC(instances[i].runtime);
     }
     uint64_t live_bytes = (uint64_t)meter.live_bytes;
+    uint64_t rss_bytes = read_rss_bytes();
     uint64_t total_events = (uint64_t)sc->sessions * (uint64_t)sc->measure_sweeps;
     double us_per_event = ((double)elapsed_ns / 1000.0) / (double)total_events;
 
@@ -432,10 +451,10 @@ static int measure_quickjs(const source_view *script, const rr_scenario *sc)
 
     printf("{\"engine\":\"quickjs-ng\",\"scenario\":\"%s\",\"sessions\":%u,\"sweeps\":%u,"
            "\"events\":%llu,\"checksum\":%llu,\"baseBytes\":0,\"sessionsLiveBytes\":%llu,"
-           "\"elapsedNs\":%llu,\"usPerEvent\":%.4f}\n",
+           "\"rssBytes\":%llu,\"elapsedNs\":%llu,\"usPerEvent\":%.4f}\n",
            sc->name, sc->sessions, sc->measure_sweeps,
            (unsigned long long)total_events, (unsigned long long)checksum,
-           (unsigned long long)live_bytes,
+           (unsigned long long)live_bytes, (unsigned long long)rss_bytes,
            (unsigned long long)elapsed_ns, us_per_event);
     return 1;
 }
