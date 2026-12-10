@@ -9426,6 +9426,52 @@ a.why-strip__cell:focus-visible {
   color: #f0db4f;
 }
 
+/* Linked tinyactors.dev preview figure */
+.why-site-card {
+  margin: 0.25rem 0 0;
+  background: #faf6ee;
+  border: 1.5px solid #120d09;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.why-site-card:hover {
+  border-color: #194d3d;
+  box-shadow: 0 12px 28px rgba(18, 13, 9, 0.14);
+}
+
+.why-site-card__link {
+  display: block;
+  line-height: 0;
+  border-bottom: 1px solid rgba(18, 13, 9, 0.14);
+}
+
+.why-site-card__link:focus-visible {
+  outline: 2px solid #194d3d;
+  outline-offset: -2px;
+}
+
+.why-site-card__img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.why-site-card__cap {
+  padding: 0.8rem 1.05rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #3a322a;
+}
+
+.why-site-card__cap a {
+  color: #194d3d;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 /* Tradeoff cards + compact minimal schematic */
 .why-others__cards {
   display: grid;

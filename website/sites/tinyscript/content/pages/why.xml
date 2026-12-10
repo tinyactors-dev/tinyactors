@@ -5,7 +5,7 @@
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
   <hero>
     <headline>Why another JavaScript engine</headline>
-    <lede>QuickJS already exists and it's a genuinely good engine. tinyscript started because tinyactors needed actors to run JavaScript inside a workload existing engines weren't shaped for.</lede>
+    <lede>QuickJS already exists and it's a genuinely good engine. tinyscript started because <link href="https://www.tinyactors.dev/">tinyactors</link> needed actors to run JavaScript inside a workload existing engines weren't shaped for.</lede>
     <stats>
       <stat to="why" section="density">
         <value>
@@ -35,7 +35,7 @@
   </hero>
   <section id="fits">
     <heading>Where this started: actors in tinyactors</heading>
-    <problem>tinyactors runs statecharts as lightweight actors inside one host process. An application can hold hundreds of thousands of them at once, most sitting idle between messages while a few run user- or model-written JavaScript.</problem>
+    <problem><link href="https://www.tinyactors.dev/">tinyactors</link> runs statecharts as lightweight actors inside one host process. An application can hold hundreds of thousands of them at once, most sitting idle between messages while a few run user- or model-written JavaScript.</problem>
     <passage>Wrapping QuickJS works fine for a handful of scripts. Once tinyactors needs isolated per-actor realms that hibernate to disk, replay deterministically and stop runaway loops without freezing the host, every requirement fights the engine's defaults.</passage>
     <passage>That led to a concrete bet: what if JavaScript wasn't interpreted inside a per-tenant VM at all? Compile it ahead of time into a small, zero-JIT register bytecode (or standalone WebAssembly) built around caller-owned memory, explicit fuel and binary host frames.</passage>
     <passage>Sharing one prepared program across threads brings an empty isolated realm down to <fact ref="memory.session.idle"/>. Putting every clock read, random draw, timer and host call on one binary frame makes deterministic replay and disk offload fall out of the same design instead of being bolted on later.</passage>
