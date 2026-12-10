@@ -1,140 +1,140 @@
-<report xmlns="https://www.tinyactors.dev/ns/tinyscript/bench" date="2026-12-08" commit="798c6a88ec327268138a7296bc870c56bfb67965">
+<report xmlns="https://www.tinyactors.dev/ns/tinyscript/bench" date="2026-12-10" commit="fe6115f29a7e79bdca9ac44713bbdfb81b62b201">
   <machine>
     <cpu>Intel(R) Xeon(R) Processor @ 2.60GHz</cpu>
     <cores>4</cores>
     <system>Debian GNU/Linux 13 (trixie) (kernel 6.1.190+), x86_64</system>
   </machine>
   <method measurements="11">Each engine compiles the workload once, then main() is called once for its result and 11 more times, each timed; the report holds the median. The native engines alternate within one process; quickjs-wasi runs in a Node.js process of its own per workload.</method>
-  <engine id="tinyscript" name="tinyscript" version="798c6a88" runs="native" host="clang 22.1.8, -O2"/>
+  <engine id="tinyscript" name="tinyscript" version="fe6115f2" runs="native" host="clang 22.1.8, -O2"/>
   <engine id="quickjs-ng" name="QuickJS-ng" version="0.17.0" runs="native" host="clang 22.1.8, -O2"/>
   <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runs="webassembly" host="Node.js v22.23.5"/>
   <workload id="scalar" file="bench/scalar.js" result="8999955000050000">
     <label>Numeric loop</label>
-    <time engine="tinyscript" milliseconds="2.33"/>
-    <time engine="quickjs-ng" milliseconds="10.263"/>
-    <time engine="quickjs-wasi" milliseconds="21.015089"/>
+    <time engine="tinyscript" milliseconds="1.502"/>
+    <time engine="quickjs-ng" milliseconds="8.122"/>
+    <time engine="quickjs-wasi" milliseconds="14.645072"/>
   </workload>
   <workload id="checksum" file="bench/checksum.js" result="-874234160">
     <label>Rolling 32-bit checksum with Math.imul</label>
-    <time engine="tinyscript" milliseconds="0.3"/>
-    <time engine="quickjs-ng" milliseconds="0.667"/>
-    <time engine="quickjs-wasi" milliseconds="3.226583"/>
+    <time engine="tinyscript" milliseconds="0.247"/>
+    <time engine="quickjs-ng" milliseconds="0.472"/>
+    <time engine="quickjs-wasi" milliseconds="2.099343"/>
   </workload>
   <workload id="calls" file="bench/calls.js" result="8999955000050000">
     <label>Numeric loop with a helper</label>
-    <time engine="tinyscript" milliseconds="2.288"/>
-    <time engine="quickjs-ng" milliseconds="16.717"/>
-    <time engine="quickjs-wasi" milliseconds="39.224181"/>
+    <time engine="tinyscript" milliseconds="1.462"/>
+    <time engine="quickjs-ng" milliseconds="12.476"/>
+    <time engine="quickjs-wasi" milliseconds="24.324039"/>
   </workload>
   <workload id="reconnect" file="bench/reconnect.js" result="2450000">
     <label>Branching reconnect policy</label>
-    <time engine="tinyscript" milliseconds="10.3"/>
-    <time engine="quickjs-ng" milliseconds="38.217"/>
-    <time engine="quickjs-wasi" milliseconds="82.488668"/>
+    <time engine="tinyscript" milliseconds="7.859"/>
+    <time engine="quickjs-ng" milliseconds="29.234"/>
+    <time engine="quickjs-wasi" milliseconds="59.297778"/>
   </workload>
   <workload id="deadline" file="bench/deadline.js" result="29500500">
     <label>Clamp a retry deadline with Math.min/max</label>
-    <time engine="tinyscript" milliseconds="2.641"/>
-    <time engine="quickjs-ng" milliseconds="9.529"/>
-    <time engine="quickjs-wasi" milliseconds="22.86608"/>
+    <time engine="tinyscript" milliseconds="1.759"/>
+    <time engine="quickjs-ng" milliseconds="6.18"/>
+    <time engine="quickjs-wasi" milliseconds="14.405688"/>
   </workload>
   <workload id="collector" file="bench/collector.js" result="50035066">
     <label>Resume a generator 10,000 times and cancel through a yielding finalizer</label>
-    <time engine="tinyscript" milliseconds="0.485"/>
-    <time engine="quickjs-ng" milliseconds="1.922"/>
+    <time engine="tinyscript" milliseconds="0.33"/>
+    <time engine="quickjs-ng" milliseconds="1.223"/>
     <skipped engine="quickjs-wasi">A generator the C harness drives from outside; run.mjs calls main() only.</skipped>
   </workload>
   <workload id="fragments" file="bench/fragments.js" result="12675">
     <label>Append status lines and branch from a saved header</label>
-    <time engine="tinyscript" milliseconds="0.065"/>
-    <time engine="quickjs-ng" milliseconds="0.235"/>
-    <time engine="quickjs-wasi" milliseconds="0.911186"/>
+    <time engine="tinyscript" milliseconds="0.043"/>
+    <time engine="quickjs-ng" milliseconds="0.158"/>
+    <time engine="quickjs-wasi" milliseconds="0.662653"/>
   </workload>
   <workload id="deduplicate" file="bench/deduplicate.js" result="12800">
     <label>Deduplicate message IDs within each batch</label>
-    <time engine="tinyscript" milliseconds="1.494"/>
-    <time engine="quickjs-ng" milliseconds="7.444"/>
-    <time engine="quickjs-wasi" milliseconds="15.986471"/>
+    <time engine="tinyscript" milliseconds="0.971"/>
+    <time engine="quickjs-ng" milliseconds="5.316"/>
+    <time engine="quickjs-wasi" milliseconds="11.045892"/>
   </workload>
   <workload id="offsets" file="bench/offsets.js" result="6400">
     <label>Track the last offset for each of 64 partitions</label>
-    <time engine="tinyscript" milliseconds="0.473"/>
-    <time engine="quickjs-ng" milliseconds="3.339"/>
-    <time engine="quickjs-wasi" milliseconds="8.161792"/>
+    <time engine="tinyscript" milliseconds="0.375"/>
+    <time engine="quickjs-ng" milliseconds="2.627"/>
+    <time engine="quickjs-wasi" milliseconds="5.374201"/>
   </workload>
   <workload id="recent" file="bench/recent.js" result="568">
     <label>Maintain a rolling total in a 16-sample latency buffer</label>
-    <time engine="tinyscript" milliseconds="0.307"/>
-    <time engine="quickjs-ng" milliseconds="1.01"/>
-    <time engine="quickjs-wasi" milliseconds="4.41244"/>
+    <time engine="tinyscript" milliseconds="0.221"/>
+    <time engine="quickjs-ng" milliseconds="0.852"/>
+    <time engine="quickjs-wasi" milliseconds="2.745561"/>
   </workload>
   <workload id="backlog" file="bench/backlog.js" result="999424">
     <label>Sum pending counts across live partition records</label>
-    <time engine="tinyscript" milliseconds="0.441"/>
-    <time engine="quickjs-ng" milliseconds="0.757"/>
-    <time engine="quickjs-wasi" milliseconds="2.890028"/>
+    <time engine="tinyscript" milliseconds="0.278"/>
+    <time engine="quickjs-ng" milliseconds="0.541"/>
+    <time engine="quickjs-wasi" milliseconds="1.887645"/>
   </workload>
   <workload id="policy" file="bench/policy.js" result="50445000">
     <label>Read inherited and overridden session retry delays</label>
-    <time engine="tinyscript" milliseconds="0.347"/>
-    <time engine="quickjs-ng" milliseconds="0.793"/>
-    <time engine="quickjs-wasi" milliseconds="3.252108"/>
+    <time engine="tinyscript" milliseconds="0.24"/>
+    <time engine="quickjs-ng" milliseconds="0.586"/>
+    <time engine="quickjs-wasi" milliseconds="2.139635"/>
   </workload>
   <workload id="callbacks" file="bench/callbacks.js" result="50445000">
     <label>Select a delivery policy for each event</label>
-    <time engine="tinyscript" milliseconds="0.472"/>
-    <time engine="quickjs-ng" milliseconds="0.963"/>
-    <time engine="quickjs-wasi" milliseconds="3.939962"/>
+    <time engine="tinyscript" milliseconds="0.305"/>
+    <time engine="quickjs-ng" milliseconds="0.704"/>
+    <time engine="quickjs-wasi" milliseconds="2.741139"/>
   </workload>
   <workload id="closures" file="bench/closures.js" result="49992500">
     <label>Advance a captured high-water mark per delivered offset</label>
-    <time engine="tinyscript" milliseconds="0.7"/>
-    <time engine="quickjs-ng" milliseconds="1.1"/>
-    <time engine="quickjs-wasi" milliseconds="4.301008"/>
+    <time engine="tinyscript" milliseconds="0.473"/>
+    <time engine="quickjs-ng" milliseconds="0.776"/>
+    <time engine="quickjs-wasi" milliseconds="2.820328"/>
   </workload>
   <workload id="reduction" file="bench/reduction.js" result="356943">
     <label>Fold delivered byte counts across telemetry batches</label>
-    <time engine="tinyscript" milliseconds="0.163"/>
-    <time engine="quickjs-ng" milliseconds="0.282"/>
-    <time engine="quickjs-wasi" milliseconds="1.068037"/>
+    <time engine="tinyscript" milliseconds="0.102"/>
+    <time engine="quickjs-ng" milliseconds="0.241"/>
+    <time engine="quickjs-wasi" milliseconds="0.641722"/>
   </workload>
   <workload id="requests" file="bench/requests.js" result="31876120">
     <label>Keep the latest cyclic request receipt per partition</label>
-    <time engine="tinyscript" milliseconds="0.882"/>
-    <time engine="quickjs-ng" milliseconds="3.474"/>
-    <time engine="quickjs-wasi" milliseconds="7.959019"/>
+    <time engine="tinyscript" milliseconds="0.572"/>
+    <time engine="quickjs-ng" milliseconds="2.533"/>
+    <time engine="quickjs-wasi" milliseconds="5.895576"/>
   </workload>
   <workload id="telemetry" file="bench/telemetry.js" result="47168">
     <label>Decode telemetry frames and recover from invalid JSON</label>
-    <time engine="tinyscript" milliseconds="0.072"/>
-    <time engine="quickjs-ng" milliseconds="0.214"/>
-    <time engine="quickjs-wasi" milliseconds="0.859072"/>
+    <time engine="tinyscript" milliseconds="0.045"/>
+    <time engine="quickjs-ng" milliseconds="0.12"/>
+    <time engine="quickjs-wasi" milliseconds="0.55029"/>
   </workload>
   <workload id="dispatch" file="bench/dispatch.js" result="2061506">
     <label>Dispatch decoded telemetry event tags</label>
-    <time engine="tinyscript" milliseconds="3.343"/>
-    <time engine="quickjs-ng" milliseconds="13.005"/>
-    <time engine="quickjs-wasi" milliseconds="27.544531"/>
+    <time engine="tinyscript" milliseconds="3.101"/>
+    <time engine="quickjs-ng" milliseconds="9.952"/>
+    <time engine="quickjs-wasi" milliseconds="18.821954"/>
   </workload>
   <profile id="once" file="bench/profiles/orders.js" result="991149">
     <label>Load and execute once</label>
     <description>Compile and prepare the program, open a session, call main(1) and run its promise jobs, then summary().</description>
-    <time engine="tinyscript" milliseconds="7.019"/>
-    <time engine="quickjs-ng" milliseconds="2.623"/>
-    <time engine="quickjs-wasi" milliseconds="9.671"/>
+    <time engine="tinyscript" milliseconds="5.43"/>
+    <time engine="quickjs-ng" milliseconds="1.771"/>
+    <time engine="quickjs-wasi" milliseconds="10.546"/>
   </profile>
   <profile id="repeated" file="bench/profiles/orders.js" result="53349740">
     <label>The same code 50 times</label>
     <description>Load the program once, then call main(seed) and summary() for seeds 1 to 50.</description>
-    <time engine="tinyscript" milliseconds="65.82"/>
-    <time engine="quickjs-ng" milliseconds="70.924"/>
-    <time engine="quickjs-wasi" milliseconds="185.583"/>
+    <time engine="tinyscript" milliseconds="39.27"/>
+    <time engine="quickjs-ng" milliseconds="45.679"/>
+    <time engine="quickjs-wasi" milliseconds="116.839"/>
   </profile>
   <profile id="sessions" file="bench/profiles/orders.js" result="72565685">
     <label>100 sessions, 10,000 events</label>
     <description>Load the program once, open 100 sessions and deliver 10,000 events to them in a random order, each followed by its promise jobs, then summary() in every session.</description>
-    <time engine="tinyscript" milliseconds="133.571"/>
-    <time engine="quickjs-ng" milliseconds="169.319"/>
-    <time engine="quickjs-wasi" milliseconds="601.883"/>
+    <time engine="tinyscript" milliseconds="88.204"/>
+    <time engine="quickjs-ng" milliseconds="126.048"/>
+    <time engine="quickjs-wasi" milliseconds="446.417"/>
   </profile>
 </report>
