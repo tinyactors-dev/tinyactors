@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
-  <description>We tried running tinyactors on QuickJS first. Four requirements kept fighting the engine, so we built tinyscript around caller-owned memory, fuel and AOT compilation.</description>
+  <description>QuickJS already exists and works well. Here are the four things that kept getting in the way when I tried to run isolated, offloadable sessions on it.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.why-not-quickjs agent-builder.isolates platform.native"/>
   <hero>
-    <headline>Why we built another JavaScript engine</headline>
-    <lede>QuickJS already exists and it's genuinely good. We tried to run tinyactors on it first, until four requirements kept fighting the engine's design.</lede>
+    <headline>Why another JavaScript engine</headline>
+    <lede>QuickJS already exists and it's a genuinely good engine. I wanted to just use it for tinyactors, and for a while I did, until four requirements kept pulling against how it's built.</lede>
     <stats>
       <stat to="why" section="density">
         <value>
@@ -33,98 +33,98 @@
       </stat>
     </stats>
     <actions>
-      <action to="why" section="fits">Read the four walls</action>
+      <action to="why" section="fits">The four requirements</action>
       <action to="compare">Compare engines</action>
     </actions>
   </hero>
   <section id="fits">
-    <heading>Four walls we hit with QuickJS</heading>
-    <problem>Embedding one QuickJS runtime for a config script takes ten minutes. Running hundreds of thousands of isolated, untrusted sessions inside one server process is a different problem.</problem>
-    <passage>We expected QuickJS to carry tinyactors all the way to production. It didn't. Each requirement we added meant working against assumptions baked into the engine.</passage>
+    <heading>What got in the way with QuickJS</heading>
+    <problem>Running one QuickJS runtime for a config script is straightforward. Running hundreds of thousands of isolated sessions in one server process, where any of them might be untrusted and most are idle, is a different job.</problem>
+    <passage>My first plan was to wrap QuickJS and move on to the rest of tinyactors. Every time I tried to add one of these four properties on top, I ended up fighting the engine's own defaults.</passage>
     <list>
       <item>
-        <term>One million sessions in one process</term>
-        <text>QuickJS allocates a runtime and garbage-collected heap per isolated tenant, and <code>quickjs-wasi</code> adds <fact ref="memory.quickjs-wasi.idle"/> of WebAssembly linear memory per session. tinyscript shares one prepared program across threads and holds an empty realm in <fact ref="memory.session.idle"/>.</text>
+        <term>Many isolated sessions in one process</term>
+        <text>QuickJS gives each isolated context its own runtime and heap, and <code>quickjs-wasi</code> adds <fact ref="memory.quickjs-wasi.idle"/> of WebAssembly linear memory on top. tinyscript shares one prepared program across threads and keeps an empty realm at <fact ref="memory.session.idle"/>.</text>
       </item>
       <item>
-        <term>No ambient clocks or I/O</term>
-        <text>If guest code calls <code>Date.now()</code> or <code>Math.random()</code> behind your back, you can't replay a bug or trust a deterministic test. tinyscript compiles without OS I/O so every clock read, timer and host call crosses one binary frame you control.</text>
+        <term>Deterministic host control</term>
+        <text>If guest code can call <code>Date.now()</code> or <code>Math.random()</code> directly, you can't replay a session or reproduce a bug from its inputs. tinyscript links no OS I/O, so clocks, randomness, timers and host calls all pass through one binary frame you answer.</text>
       </item>
       <item>
-        <term>Untrusted code that can't stall the host</term>
-        <text>Running code written by a user or a model means treating every loop and regular expression as hostile. tinyscript burns an explicit fuel budget on every step and regex match, then hands control back.</text>
+        <term>Fuel limits on untrusted code</term>
+        <text>When a user or a language model writes the script, an accidental endless loop or a bad regular expression can tie up a worker thread. tinyscript counts explicit fuel across bytecode and regex execution, then pauses cleanly when the budget runs out.</text>
       </item>
       <item>
-        <term>Compile once, ship bytecode or WebAssembly</term>
-        <text>Platforms like iOS forbid JIT compilation outright, and shipping a full parser inside every worker wastes memory. tinyscript compiles strict JavaScript and TypeScript ahead of time into zero-JIT register bytecode or standalone WebAssembly.</text>
+        <term>Ahead-of-time compilation without a JIT</term>
+        <text>Some targets like iOS forbid JIT compilation, and bundling a parser into every runtime instance wastes RAM. tinyscript compiles strict JavaScript and TypeScript once into zero-JIT register bytecode or standalone WebAssembly.</text>
       </item>
     </list>
   </section>
   <section id="others">
-    <heading>Every alternative makes you drop one</heading>
-    <problem>Before building a compiler from scratch, we looked at the three obvious ways to get isolation or speed without maintaining an engine.</problem>
-    <passage>Each one is solid at its own job. Still, none of them let us keep all four properties inside one process. Something always gave.</passage>
+    <heading>What the other options trade away</heading>
+    <problem>Writing a JavaScript engine from scratch is a lot of work, so before going down that road I looked closely at the three alternatives people usually reach for.</problem>
+    <passage>Each of them is good at what it was designed to do. None of them gave me all four properties in the same process.</passage>
     <table>
       <head>
         <cell>Alternative</cell>
         <cell>What it does well</cell>
-        <cell>The wall it hits</cell>
+        <cell>What you give up</cell>
       </head>
       <row>
         <cell>
           <link to="compare-quickjs-wasi">QuickJS in WebAssembly</link>
         </cell>
-        <cell>Mature interpreter, fast to adopt in Node.js or Wasmtime with an existing ecosystem.</cell>
-        <cell>An interpreter running inside a second VM, plus <fact ref="memory.quickjs-wasi.idle"/> of linear memory per isolated session.</cell>
+        <cell>Mature interpreter with broad JS support and an easy drop-in path for Node.js or Wasmtime.</cell>
+        <cell>An interpreter running inside a second VM, plus <fact ref="memory.quickjs-wasi.idle"/> of linear memory for every isolated session.</cell>
       </row>
       <row>
         <cell>
           <link to="compare-isolates">V8 isolates</link>
         </cell>
-        <cell>Top peak throughput on long-running JS with full modern JavaScript support.</cell>
-        <cell>Multi-megabyte isolate overhead, a JIT forbidden on iOS and no portable session offload.</cell>
+        <cell>Fast peak execution on long-running JavaScript and full modern language support.</cell>
+        <cell>Megabytes of overhead per isolate, a JIT you can't ship on iOS and no way to offload a running heap to disk.</cell>
       </row>
       <row>
         <cell>
           <link to="compare-scriptc">AOT native compilers like scriptc</link>
         </cell>
-        <cell>Direct native binaries with low call overhead when you trust the source.</cell>
-        <cell>Native machine code rather than an in-process sandbox you can meter, pause and offload.</cell>
+        <cell>Native binaries with low call overhead when you control and trust the input code.</cell>
+        <cell>Raw machine code instead of an in-process sandbox you can meter, pause and hibernate.</cell>
       </row>
     </table>
-    <passage>If you want the head-to-head numbers, <link to="compare">the engine comparisons</link> also cover <code>djs</code>, Psychoscript, Duktape and Hermes.</passage>
+    <passage>The <link to="compare">engine comparisons</link> also measure <code>djs</code>, Psychoscript, Duktape and Hermes if you're evaluating one of those.</passage>
   </section>
   <section id="hard-to-beat">
-    <heading>QuickJS is fast on real packages</heading>
-    <problem>Synthetic loops are easy to game and tell you almost nothing about shipping code. Beating QuickJS on real npm libraries is hard, which is why we measure unmodified packages on every release.</problem>
-    <passage>Every row below bundles the same real npm package, runs it across all four engines and verifies identical output. Click the code icon next to any package to inspect the exact script we timed.</passage>
+    <heading>QuickJS is still hard to beat</heading>
+    <problem>Microbenchmarks are easy to win by accident and tell you very little about real code. QuickJS is fast on actual JavaScript, so the bar I care about is unmodified npm packages.</problem>
+    <passage>Every row below bundles a real package as-is, runs the same workload across all four engines and checks that the outputs match. Click the code icon next to any package to read the exact script that ran.</passage>
     <comparison src="../../data/real-libraries.xml">
       <caption>Median warm call in milliseconds on Linux x64 (4-core Xeon): shorter is better. Scripts live in <link href="https://github.com/tinyactors-dev/tinyactors/tree/main/website/sites/tinyscript/examples/real-libraries">examples/real-libraries</link>.</caption>
     </comparison>
   </section>
   <section id="safe" layout="split" answers="embedder.no-io embedder.snapshot agent-builder.sandbox platform.tenants">
-    <heading>No ambient I/O to patch away</heading>
-    <problem>Sandboxes usually start from a general-purpose engine and try to delete every dangerous global after startup. One missed host hook breaks isolation and replay.</problem>
-    <passage>tinyscript takes the opposite rule: the runtime links against no files, sockets, clocks or entropy sources. Nothing leaks. Guest code runs inside buffers your host owns and pauses on a binary host frame whenever it asks for outside data.</passage>
-    <passage>Because nothing hides in OS state, snapshotting, hibernating, migrating and replaying a running session all fall out of the same design.</passage>
+    <heading>Why no ambient I/O matters</heading>
+    <problem>Most JavaScript sandboxes start with a general-purpose engine and try to strip out dangerous globals after startup. Miss one hook and guest code talks to the clock or the OS behind your back.</problem>
+    <passage>tinyscript starts from the other end: the engine has no files, sockets, clocks or entropy linked in at all. Guest code runs inside memory your host owns and pauses on a binary frame whenever it needs outside data.</passage>
+    <passage>What do you get once nothing hides in OS state? Snapshotting, hibernation, moving a session to another machine and deterministic replay all become the same offload-and-reload call.</passage>
     <code language="javascript">const snap = session.offload();
 await writeFile("session.bin", snap);
 session.close();
 
-// Later, on any machine or replay test:
+// Later, on another machine or in a replay test:
 const next = engine.reload(program, snap);
 const reply = await next.drive({ clock: () =&gt; 1733856000000 });</code>
   </section>
   <section id="density" answers="embedder.density embedder.bounds agent-builder.no-freeze">
-    <heading>Paused sessions spend zero CPU</heading>
-    <problem>When an agent or a customer uploads a script with an accidental infinite loop or catastrophic regex, one bad tenant can freeze every other request on the thread.</problem>
-    <passage>Every call to step a session takes an explicit fuel count. When fuel hits zero, the engine yields cleanly without losing the guest stack, so you can resume on the next tick or cancel the session outright.</passage>
-    <passage>One compiled program serves every session on every thread. Between calls, a paused realm holds no active stack frames and can be offloaded to disk for 0 B in RAM.</passage>
+    <heading>Idle sessions shouldn't cost CPU</heading>
+    <problem>If you host scripts from customers or agents on a shared thread, one runaway loop or slow regex shouldn't stall everyone else.</problem>
+    <passage>Every call into a session takes an explicit fuel count. When fuel runs out, the engine hands control back with the guest stack intact, so you can continue on the next slice or cancel the session.</passage>
+    <passage>One compiled program serves every session across threads. Between calls, a paused realm holds no live stack frames, and offloading it to disk drops its RAM footprint to 0 B.</passage>
   </section>
   <section id="early-days" answers="embedder.maturity embedder.subset">
-    <heading>Where v0.1.0 stands today</heading>
-    <problem>You shouldn't trust any engine's claims without seeing the test suite it runs and the parts it leaves out.</problem>
-    <passage>tinyscript v0.1.0 compiles strict-mode JavaScript and erasable TypeScript; sloppy mode and browser <code>document.all</code> stay out by design. The bars below come directly from the pinned commit's test262 run.</passage>
+    <heading>Where v0.1.0 stands right now</heading>
+    <problem>Building a JavaScript engine is an easy thing to overpromise on, so it makes more sense to show the test suite and what is excluded.</problem>
+    <passage>tinyscript v0.1.0 compiles strict-mode JavaScript and erasable TypeScript; sloppy mode and browser <code>document.all</code> are left out on purpose. The C API can still evolve before 1.0, and the bars below come straight from the pinned commit's test262 run.</passage>
     <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
       <caption>Strict-mode test262 pass rates at commit <fact ref="test262.commit"/> (source: <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>).</caption>
     </progress>
