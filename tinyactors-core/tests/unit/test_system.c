@@ -855,6 +855,58 @@ static void test_stale_refusals(void) {
     tsys_free(&t);
 }
 
+/* Churning actors past session_capacity leaves no tombstones in the session
+ * index: every empty slot stays TA_NIL and every surviving actor in a shifted
+ * cluster remains reachable by serial. */
+static void test_session_index_churn(void) {
+    enum { LIVE = 12, CHURN = 256 };
+    test_system t;
+    CHECK(tsys_open_image(
+        &t, "m.scxml",
+        SC("initial='a'><state id='a'><transition event='die' target='done'/></state>"
+           "<final id='done'/>"),
+        NULL));
+    ta_system_config config = test_system_config();
+    config.max_actors = 16;
+    CHECK(tsys_create(&t, &config));
+    uint32_t actors[LIVE];
+    uint64_t serials[LIVE];
+    ta_spawn spawn = {0, 0, (ta_string_view){0, 0}, 0, (ta_string_view){0, 0}};
+    for (uint32_t i = 0; i < LIVE; i++) {
+        CHECK_EQUAL(ta_system_spawn(t.system, &spawn, &actors[i]), TA_OK);
+        ta_actor_info info = {.size = sizeof info};
+        CHECK_EQUAL(ta_actor_info_get(t.system, actors[i], &info), TA_OK);
+        serials[i] = info.serial;
+    }
+    CHECK_EQUAL(tsys_run(&t, 100000, 10), TA_RUN_IDLE);
+    for (uint32_t round = 0; round < CHURN; round++) {
+        uint32_t slot = round % LIVE;
+        uint64_t gone = serials[slot];
+        CHECK_EQUAL(ta_system_terminate(t.system, actors[slot]), TA_OK);
+        CHECK_EQUAL(tsys_run(&t, 100000, 10), TA_RUN_IDLE);
+        CHECK_EQUAL(ta_system_actor_by_session(t.system, gone), 0u);
+        for (uint32_t i = 0; i < LIVE; i++) {
+            if (i == slot) continue;
+            CHECK_EQUAL(ta_system_actor_by_session(t.system, serials[i]), actors[i]);
+        }
+        CHECK_EQUAL(ta_system_spawn(t.system, &spawn, &actors[slot]), TA_OK);
+        ta_actor_info info = {.size = sizeof info};
+        CHECK_EQUAL(ta_actor_info_get(t.system, actors[slot], &info), TA_OK);
+        serials[slot] = info.serial;
+        CHECK_EQUAL(tsys_run(&t, 100000, 10), TA_RUN_IDLE);
+    }
+    const uint32_t *slots =
+        (const uint32_t *)ta_pointer_add(t.system, t.system->sessions_relative);
+    uint32_t occupied = 0;
+    for (uint32_t i = 0; i < t.system->session_capacity; i++)
+        if (slots[i] != TA_NIL) occupied++;
+    CHECK_EQUAL(occupied, (uint32_t)LIVE);
+    CHECK_EQUAL(t.system->session_count, (uint32_t)LIVE);
+    for (uint32_t i = 0; i < LIVE; i++)
+        CHECK_EQUAL(ta_system_actor_by_session(t.system, serials[i]), actors[i]);
+    tsys_free(&t);
+}
+
 int main(void) {
     RUN(test_layout_and_init);
     RUN(test_send_run_effects);
@@ -873,5 +925,6 @@ int main(void) {
     RUN(test_terminate_and_determinism);
     RUN(test_cross_system);
     RUN(test_stale_refusals);
+    RUN(test_session_index_churn);
     TEST_MAIN_END();
 }

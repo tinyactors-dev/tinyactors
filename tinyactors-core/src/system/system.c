@@ -462,43 +462,53 @@ ta_status ta_system_init(const ta_system_setup *setup, ta_system **out) {
 
 /* ---- sessions ---------------------------------------------------------------------------- */
 
-#define SESSION_TOMBSTONE (TA_NIL - 1u)
+/* Linear probing over session_capacity >= 2 * max_actors; a removal closes
+ * the gap by shifting later entries in its cluster back, leaving no
+ * tombstones so lookup and serial_next stay O(1) expected under churn. */
 
 static uint32_t session_hash(uint64_t serial, uint32_t capacity) {
     uint64_t h = serial * 0x9E3779B97F4A7C15ull;
-    return (uint32_t)(h >> 32) & (capacity - 1);
+    return (uint32_t)(h >> 32) & (capacity - 1u);
 }
 
 void ta_system_session_insert(ta_system *system, uint32_t index) {
     uint32_t *t = SYSTEM_POINTER(system, sessions_relative, uint32_t);
+    uint32_t mask = system->session_capacity - 1u;
     uint32_t i = session_hash(ta_actor_at(system, index)->serial, system->session_capacity);
-    while (t[i] != TA_NIL && t[i] != SESSION_TOMBSTONE)
-        i = (i + 1) & (system->session_capacity - 1);
+    while (t[i] != TA_NIL)
+        i = (i + 1u) & mask;
     t[i] = index;
     system->session_count++;
 }
 
 uint32_t ta_system_session_lookup(const ta_system *system, uint64_t serial) {
     const uint32_t *t = SYSTEM_POINTER(system, sessions_relative, uint32_t);
+    uint32_t mask = system->session_capacity - 1u;
     uint32_t i = session_hash(serial, system->session_capacity);
-    for (uint32_t n = 0; n < system->session_capacity && t[i] != TA_NIL;
-         n++, i = (i + 1) & (system->session_capacity - 1))
-        if (t[i] != SESSION_TOMBSTONE && ta_pool_live(&system->actors, t[i]) &&
-            ta_actor_at(system, t[i])->serial == serial)
+    for (uint32_t n = 0; n < system->session_capacity && t[i] != TA_NIL; n++, i = (i + 1u) & mask)
+        if (ta_pool_live(&system->actors, t[i]) && ta_actor_at(system, t[i])->serial == serial)
             return t[i];
     return TA_NIL;
 }
 
 static void session_remove(ta_system *system, uint32_t index) {
     uint32_t *t = SYSTEM_POINTER(system, sessions_relative, uint32_t);
+    uint32_t mask = system->session_capacity - 1u;
     uint32_t i = session_hash(ta_actor_at(system, index)->serial, system->session_capacity);
-    for (uint32_t n = 0; n < system->session_capacity && t[i] != TA_NIL;
-         n++, i = (i + 1) & (system->session_capacity - 1))
-        if (t[i] == index) {
-            t[i] = SESSION_TOMBSTONE;
-            system->session_count--;
-            return;
+    for (uint32_t n = 0; n < system->session_capacity && t[i] != TA_NIL && t[i] != index; n++)
+        i = (i + 1u) & mask;
+    if (t[i] != index) return;
+    /* close the gap: an entry after it moves back when its home is not
+     * strictly between the gap and its slot */
+    for (uint32_t j = (i + 1u) & mask; t[j] != TA_NIL; j = (j + 1u) & mask) {
+        uint32_t home = session_hash(ta_actor_at(system, t[j])->serial, system->session_capacity);
+        if (((j - home) & mask) >= ((j - i) & mask)) {
+            t[i] = t[j];
+            i = j;
         }
+    }
+    t[i] = TA_NIL;
+    system->session_count--;
 }
 
 /* ---- the index of external invocations ------------------------------------------------------ */
