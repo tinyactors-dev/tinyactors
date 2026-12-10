@@ -590,6 +590,8 @@ static void ta_put_run(ta_offload *offload)
     ta_put_u32(offload, state->pending_requests);
     ta_put_u8(offload, state->promise_draining);
     ta_put_u8(offload, state->rejections_queued);
+    ta_put_u8(offload, state->compile_vet);
+    ta_put_u32(offload, state->compile_vet_failed);
     ta_put_u32(offload, state->fuel_credit);
     ta_put_u32(offload, state->frame_count);
     for (uint32_t i = 0; i < state->frame_count; ++i) {
@@ -1474,6 +1476,8 @@ static void ta_get_run(ta_reload *reload)
     state->promise_draining = ta_get_u8(reload);
     /* On an engine that does not report rejections, none is queued: the tracker stays, unread. */
     state->rejections_queued = ta_get_u8(reload) && state->track_rejections;
+    state->compile_vet = ta_get_u8(reload);
+    state->compile_vet_failed = ta_get_u32(reload);
     state->fuel_credit = ta_get_u32(reload);
     uint32_t frames = ta_get_u32(reload);
     /* An engine that allows fewer frames than the run has does not fit it. */

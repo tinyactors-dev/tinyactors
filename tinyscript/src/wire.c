@@ -21,6 +21,29 @@ void ta_cbor_head(ta_writer *writer, uint8_t major, uint64_t value)
     ta_cbor_bytes(writer, value, 1u << (size_code - 24));
 }
 
+void ta_cbor_text_units(ta_writer *writer, const ta_cbor_units *text)
+{
+    size_t bytes = 0, cursor = 0, end = 0;
+    bool cut = false;
+    while (cursor < text->units.length) {
+        uint32_t point = ta_next_codepoint(text->units, &cursor);
+        size_t size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+        if (bytes + size > text->most) {
+            cut = true;
+            break;
+        }
+        bytes += size;
+        end = cursor;
+    }
+    static const char ellipsis[] = "...";
+    ta_cbor_head(writer, TA_CBOR_TEXT, bytes + (cut ? sizeof ellipsis - 1 : 0));
+    for (cursor = 0; cursor < end;) {
+        uint32_t point = ta_next_codepoint(text->units, &cursor);
+        ta_write_utf8_point(writer, point >= 0xd800 && point <= 0xdfff ? 0xfffd : point);
+    }
+    if (cut) ta_write(writer, ta_text(ellipsis));
+}
+
 static bool ta_wire_join_size(ta_bytes separator, const ta_wire_join *join, size_t *length)
 {
     *length = 0;

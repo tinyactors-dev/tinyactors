@@ -431,7 +431,8 @@ bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call)
         return ta_push_slot(state, source) && (!call->truth_result || ta_boolean_result(state));
     if (ta_tag_kind(records.bits) != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_eval_shortcut shortcut = {.source = source, .truth_result = call->truth_result};
-    bool shortcut_ran = ta_eval_shortcut_run(state, &shortcut);
+    /* With compiler.allow, every string compiles, so the host is asked about every eval (19.2.1.1). */
+    bool shortcut_ran = !(state->vet_compile && state->compile_cache_bytes) && ta_eval_shortcut_run(state, &shortcut);
     if (shortcut.done) return shortcut_ran;
     if (!ta_push_slot(state, environment) || !ta_push_slot(state, call->receiver) || !ta_push_slot(state, records) ||
         !ta_push_slot(state, records) || !ta_push(state, TA_LINKED_KIND_DIRECT_EVAL + (call->truth_result ? 256u : 0u)) ||
@@ -1328,6 +1329,125 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
     return instance;
 }
 
+/* HostEnsureCanCompileStrings (19.2.1.1.1) on an engine that asks the host (host_hooks): a compile of a
+ * string first parks on the request [0, id, "compiler.allow", [kind, params, body, realm]], its
+ * operands left on the stack as a compile paused for fuel leaves them, and the reply decides
+ * (ta_compile_vet_reply, realm.c). The code the host allowed with "cache" is the session's to compile
+ * again unasked: a map of the program realm's function registry, under ta_compile_vets_key, from an
+ * entry's serial and the realm to true. Entries are the engine's and serials its own, so the map is
+ * forgotten when the session is reloaded (ta_compile_vets_forget). */
+static ta_key ta_compile_vets_key(void)
+{
+    return ta_index_key(-2.5); /* Beside ta_guest_realms_key's -0.5 and the rejection tracker's -1.5. */
+}
+
+static ta_key ta_compile_vet_key(uint32_t serial, uint32_t realm)
+{
+    return ta_index_key((double)serial * 65536.0 + realm);
+}
+
+/* The vetted map's table, or NULL before the session's first "cache". */
+static ta_ordered_table *ta_compile_vets(const ta_tinyscript_executor *state)
+{
+    uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+    ta_key key = ta_compile_vets_key();
+    uint64_t word;
+    if (!registry || !ta_record_own(ta_record_at(state, registry), &key, &word) || ta_tag_kind(word) != TA_MAP) return NULL;
+    return ta_table_at(state, ta_unpack_scalar((ta_binary64){.bits = word}), TA_MAP);
+}
+
+static bool ta_compile_vetted(const ta_tinyscript_executor *state, const ta_linked_entry *entry, uint32_t realm)
+{
+    const ta_ordered_table *vets = entry ? ta_compile_vets(state) : NULL;
+    ta_key key = ta_compile_vet_key(entry ? entry->serial : 0, realm);
+    uint64_t word;
+    return vets && ta_map_get(vets, &key, &word);
+}
+
+static bool ta_compile_vet_record(ta_tinyscript_executor *state, const ta_linked_entry *entry, uint32_t realm)
+{
+    ta_ordered_table *vets = ta_compile_vets(state);
+    if (!vets) {
+        vets = ta_allocate(ta_heap_arena(state), sizeof *vets, _Alignof(ta_ordered_table));
+        if (!vets) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *vets = (ta_ordered_table){.mapped = true};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = vets})) return false;
+        ta_binary64 made = ta_pack_value(TA_MAP, ta_pop(state));
+        if (!state->guest_realm && !ta_get_function_registry(state)) return false;
+        uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+        ta_record *record = registry ? ta_writable_record(state, ta_record_at(state, registry)) : NULL;
+        ta_map_pair entry_pair = {.key = ta_compile_vets_key(), .value = made.bits};
+        if (!record || !ta_record_put(record, &entry_pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    ta_map_pair pair = {.key = ta_compile_vet_key(entry->serial, realm), .value = ta_pack_value(TA_BOOLEAN, 1).bits};
+    return ta_map_put(vets, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+void ta_compile_vets_forget(ta_tinyscript_executor *state)
+{
+    uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+    ta_key key = ta_compile_vets_key();
+    uint64_t word;
+    if (!registry || !ta_record_own(ta_record_at(state, registry), &key, &word)) return;
+    ta_record *record = ta_writable_record(state, ta_record_at(state, registry));
+    ta_map_pair cleared = {.key = key, .value = ta_pack_value(TA_VOID, 0).bits}; /* An existing key: written in place. */
+    if (record) ta_record_put(record, &cleared, ta_heap_arena(state));
+}
+
+uint32_t ta_compile_vet_operands(const ta_tinyscript_executor *state)
+{
+    ta_binary64 word = state->hot.values[state->hot.value_count - 2];
+    if (ta_tag_kind(word.bits) != TA_NUMBER) return 2;
+    uint32_t bits = (uint32_t)word.number;
+    return 3 + ((bits & TA_LINKED_WORD_NEW_TARGET) ? 1u : 0u) + ((bits & 255u) == TA_LINKED_KIND_DIRECT_EVAL ? 3u : 0u);
+}
+
+/* The kind a compiler.allow request names, by the compile's kind. */
+static const char *ta_compile_vet_kind(uint32_t kind, bool dynamic)
+{
+    if (!dynamic) return "compile";
+    switch (kind) {
+        case TA_LINKED_KIND_EVAL: return "eval";
+        case TA_LINKED_KIND_DIRECT_EVAL: return "direct-eval";
+        case TA_LINKED_KIND_CREATED: return "function";
+        case TA_LINKED_KIND_ASYNC: return "async-function";
+        case TA_LINKED_KIND_GENERATOR: return "generator-function";
+        case TA_LINKED_KIND_ASYNC_GENERATOR: return "async-generator-function";
+        case TA_LINKED_KIND_SCRIPT: return "script";
+        case TA_LINKED_KIND_EVALUATION: return "shadow-realm-eval";
+        default: return "compile";
+    }
+}
+
+/* The source the host is asked about, and where. */
+typedef struct { const char *kind; ta_bytes params, body; uint32_t realm; } ta_compile_question;
+
+/* The request written in the host packet; the compile pauses on it as on fuel, and the run's
+ * dispatch makes the pause the request's EFFECT (TA_VET_ASKED). */
+static __attribute__((noinline, cold)) bool ta_compile_ask(ta_tinyscript_executor *state, const ta_compile_question *question)
+{
+    if (state->next_request == UINT64_MAX || !state->host_packet.data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_buffer packet = state->host_packet;
+    packet.length = 0;
+    ta_writer writer = {&packet, false};
+    static const char method[] = "compiler.allow";
+    ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->next_request});
+    ta_cbor_head(&writer, TA_CBOR_TEXT, sizeof method - 1);
+    ta_write(&writer, ta_text(method));
+    ta_cbor_head(&writer, TA_CBOR_ARRAY, 4);
+    ta_bytes kind = ta_text(question->kind);
+    ta_cbor_head(&writer, TA_CBOR_TEXT, kind.length);
+    ta_write(&writer, kind);
+    ta_cbor_text_units(&writer, &(ta_cbor_units){question->params, SIZE_MAX});
+    ta_cbor_text_units(&writer, &(ta_cbor_units){question->body, SIZE_MAX});
+    ta_cbor_head(&writer, TA_CBOR_UNSIGNED, question->realm);
+    if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    state->effect = (ta_tinyscript_outcome){.request = state->next_request++, .message = {packet.data, packet.length}};
+    state->compile_vet = TA_VET_ASKED;
+    state->hot.pending_error = TA_ERROR_PAUSED; /* hot.pending stays 0: the pause is this compile's. */
+    return false;
+}
+
 /* compile_source: the function the parameters and body make, as new Function would make it. Its
  * operands stay on the stack until it is charged: with too little of the run's native fuel left it
  * pauses there, and the next run compiles (ta_linked_resume) whatever its fuel, ending spent when
@@ -1381,6 +1501,21 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
             ta_equal((ta_bytes){key.data + sizeof header + params.length + text.length, variables.length}, variables)) break;
     }
     ta_linked_entry *entry = *at;
+    /* HostEnsureCanCompileStrings: asked before anything is charged or built, unless the host
+     * allowed this compile (its reply resumes it) or cached it for the session. A module of the
+     * image (ShadowRealm's importValue) is no string the guest made. */
+    bool cache_vet = false;
+    if (__builtin_expect(state->vet_compile, 0) && kind != TA_LINKED_KIND_MODULE) {
+        uint8_t vet = state->compile_vet;
+        state->compile_vet = TA_VET_NONE;
+        cache_vet = vet == TA_VET_CACHE;
+        if (vet != TA_VET_ONCE && !cache_vet && !ta_compile_vetted(state, entry, realm)) {
+            ta_bytes asked = kind == TA_LINKED_KIND_DIRECT_EVAL ? (ta_bytes){0} : params; /* Not the binding records. */
+            return ta_compile_ask(state, &(ta_compile_question){ta_compile_vet_kind(kind, dynamic), asked, text, realm});
+        }
+        /* Allowed: a ShadowRealm evaluate's failed array is no longer the denial's to mark. */
+        state->compile_vet_failed = 0;
+    }
     uint64_t cost = entry ? key_length / 2 : TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length;
     uint64_t *fuel = &state->native.journal.fuel;
     if (cost > *fuel && !resumed) {
@@ -1420,6 +1555,7 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
         uint64_t lowered = code > TA_LINKED_BASE_CODE ? TA_LINKED_FUEL_PER_CODE_BYTE * (uint64_t)(code - TA_LINKED_BASE_CODE) : 0;
         *fuel = lowered > *fuel ? 0 : *fuel - lowered;
     }
+    if (cache_vet && !ta_compile_vet_record(state, entry, realm)) return false;
     if (realm != caller && !ta_guest_realm_switch(state, realm)) return false;
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
     if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -1556,7 +1692,8 @@ bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call
     if (ta_tag_kind(source.bits) != TA_STRING)
         return ta_push_slot(state, source) && (!call->truth_result || ta_boolean_result(state));
     ta_eval_shortcut shortcut = {.source = source, .truth_result = call->truth_result};
-    bool shortcut_ran = ta_eval_shortcut_run(state, &shortcut);
+    /* With compiler.allow, every string compiles, so the host is asked about every eval (19.2.1.1). */
+    bool shortcut_ran = !(state->vet_compile && state->compile_cache_bytes) && ta_eval_shortcut_run(state, &shortcut);
     if (shortcut.done) return shortcut_ran;
     if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) ||
         !ta_push(state, TA_LINKED_KIND_EVAL + (call->truth_result ? 256u : 0u)) || !ta_push_slot(state, source))

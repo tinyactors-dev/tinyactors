@@ -94,7 +94,7 @@ let $host-report :=
     else if ($name = ("GetNamedTimeZoneOffsetNanoseconds", "GetNamedTimeZoneEpochNanoseconds", "SystemTimeZoneIdentifier", "AvailableNamedTimeZoneIdentifiers")) then "realm/protocol: ta_tinyscript_time_zone + intl.timeZone (d-date-policy)"
     else if ($name = "LocalizedListSeparator") then "protocol: intl.localeData (default en)"
     else if ($name = "HostGetImportMetaProperties") then "in-engine: import.meta.url at compile time (src/lower-tree-module.c)"
-    else if ($name = "HostEnsureCanCompileStrings") then "spec default (allow); no host veto: compile_cache_bytes 0 refuses as UNSUPPORTED (spec/ecma262/host-hooks.md)"
+    else if ($name = "HostEnsureCanCompileStrings") then "protocol: compiler.allow, opt-in host_hooks TA_TINYSCRIPT_HOOK_COMPILE_STRINGS (src/linked.c); default allow (spec/ecma262/host-hooks.md)"
     else if ($name = "HostPromiseRejectionTracker") then "protocol: promise.rejection, opt-in host_hooks TA_TINYSCRIPT_HOOK_PROMISE_REJECTION (src/promise.c); default no-op (spec/ecma262/host-hooks.md)"
     else if ($name = "HostEnqueueFinalizationRegistryCleanupJob") then "in-engine no-op (intentional, src/builtin-collection.c)"
     else "in-engine default/no-op"

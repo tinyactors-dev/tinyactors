@@ -1,9 +1,13 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<group name="hooks">
+<?xml version="1.0" encoding="UTF-8"?><group name="hooks">
   <test function="rejection_engine_requests"/>
   <test function="rejections_reported"/>
   <test function="rejections_chunked"/>
   <test function="rejections_collected"/>
   <test function="rejections_parked_offloaded"/>
   <test function="rejections_untracked"/>
+  <test function="compile_allowed"/>
+  <test function="compile_denied"/>
+  <test function="compile_cached"/>
+  <test function="compile_vet_offloaded"/>
+  <test function="compile_unvetted"/>
 </group>

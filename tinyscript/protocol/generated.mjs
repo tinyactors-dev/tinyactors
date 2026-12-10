@@ -33,6 +33,7 @@ export const methods = Object.freeze([
   { name: "atomics.wait", wire: "atomics.wait", kind: 0, argumentsMin: 5, argumentsMax: 5, thrownReply: true },
   { name: "atomics.waitAsync", wire: "atomics.waitAsync", kind: 0, argumentsMin: 6, argumentsMax: 6, thrownReply: false },
   { name: "atomics.notify", wire: "atomics.notify", kind: 0, argumentsMin: 3, argumentsMax: 3, thrownReply: false },
+  { name: "compiler.allow", wire: "compiler.allow", kind: 0, argumentsMin: 4, argumentsMax: 4, thrownReply: true },
   { name: "tinyscript:host request(method, args)", wire: null, kind: 0, argumentsMin: null, argumentsMax: null, thrownReply: true },
   { name: "tinyscript:host requestAsync(method, args)", wire: null, kind: 1, argumentsMin: null, argumentsMax: null, thrownReply: true },
   { name: "tinyscript:host notify(method, args)", wire: null, kind: 4, argumentsMin: null, argumentsMax: null, thrownReply: false },

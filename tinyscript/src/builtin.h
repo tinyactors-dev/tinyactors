@@ -255,7 +255,7 @@ enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GEN
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
  * guest array of its pending reactions, three slots each (capability, on fulfilled, on rejected),
- * or 0 while none is pending. Its rejection_state is HostPromiseRejectionTracker's (host-hooks.c),
+ * or 0 while none is pending. Its rejection_state is HostPromiseRejectionTracker's (promise.c),
  * TA_REJECTION_NONE unless the engine tracks rejections, in the record's padding. */
 typedef struct {
     ta_record ordinary;

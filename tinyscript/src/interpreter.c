@@ -1308,6 +1308,8 @@ static inline __attribute__((always_inline)) bool ta_dispatch_error(ta_tinyscrip
     unsigned kind = state->hot.pending_error;
     if (__builtin_expect(kind == TA_ERROR_PAUSED, 0)) {
         *spent = fuel;
+        /* A compile paused on its compiler.allow request: the run stops on it (linked.c). */
+        if (state->compile_vet == TA_VET_ASKED) state->hot.status = TA_TINYSCRIPT_EFFECT;
         return false;
     }
     state->hot.pending_error = 0;

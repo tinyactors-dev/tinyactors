@@ -42,6 +42,10 @@ bool ta_cbor_read_head(ta_bytes *input, uint8_t major, uint64_t *length);
 bool ta_cbor_read_span(ta_bytes *input, uint8_t major, ta_bytes *value);
 void ta_wire_value_write(ta_writer *writer, const ta_wire_value *value, const ta_wire_join *join);
 bool ta_wire_value_read(ta_bytes *input, ta_wire_value *value);
+/* UTF-16 units written as CBOR text of at most most bytes of UTF-8, lone surrogates as U+FFFD
+ * (lossy for ill-formed UTF-16), "..." after a text cut short; SIZE_MAX: never cut. */
+typedef struct { ta_bytes units; size_t most; } ta_cbor_units;
+void ta_cbor_text_units(ta_writer *writer, const ta_cbor_units *text);
 
 /* A frame's array head, its slot 0 and, unless id is 0 (a notification), its id. */
 typedef struct { uint32_t fields; uint64_t kind, id; } ta_wire_head;

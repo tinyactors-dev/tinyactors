@@ -873,7 +873,7 @@ static bool ta_host_buffer_given(const ta_tinyscript_engine_request *request, ta
     return buffer.capacity && (buffer.data || request->allocator.allocate);
 }
 
-enum { TA_HOST_HOOKS_KNOWN = TA_TINYSCRIPT_HOOK_PROMISE_REJECTION };
+enum { TA_HOST_HOOKS_KNOWN = TA_TINYSCRIPT_HOOK_PROMISE_REJECTION | TA_TINYSCRIPT_HOOK_COMPILE_STRINGS };
 
 enum { TA_HOST_PACKET_OWNED = 1, TA_HOST_SCRATCH_OWNED = 2 };
 
@@ -927,6 +927,7 @@ ta_tinyscript_status ta_tinyscript_engine_open(const ta_tinyscript_engine_reques
     (*executor)->allocator = request->allocator;
     (*executor)->shared = request->shared;
     (*executor)->track_rejections = (request->host_hooks & TA_TINYSCRIPT_HOOK_PROMISE_REJECTION) != 0;
+    (*executor)->vet_compile = (request->host_hooks & TA_TINYSCRIPT_HOOK_COMPILE_STRINGS) != 0;
     (*executor)->compile_cache_bytes = request->allocator.allocate ? request->compile_cache_bytes : 0;
     /* Two frames per guest call (the callee's and the call's return). */
     uint32_t depth = request->max_call_depth;
@@ -1164,6 +1165,9 @@ void ta_session_reloaded(ta_tinyscript_executor *state)
     ta_invalidate_fields(state);
     state->layouts_indexed = false;
     state->iterator_result_layout = 0;
+    /* compiler.allow approvals name the source engine's compile cache entries: asked again here,
+     * once the overrides make the session's copy of the registry the one it reads. */
+    ta_compile_vets_forget(state);
 }
 
 ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)
@@ -1382,6 +1386,8 @@ static void ta_abandon(ta_tinyscript_executor *realm)
     realm->effect_date_result = 0;
     realm->effect_intl_result = false;
     realm->effect_atomics = 0;
+    realm->compile_vet = TA_VET_NONE;
+    realm->compile_vet_failed = 0;
     realm->resume_kind = TA_TINYSCRIPT_NEXT;
     realm->result_type = TA_VOID;
     realm->result_bits = 0;
@@ -3151,6 +3157,56 @@ static ta_tinyscript_status ta_async_reply(ta_tinyscript_executor *invocation, c
     return TA_TINYSCRIPT_OK;
 }
 
+/* compiler.allow's reply (HostEnsureCanCompileStrings, linked.c): true allows the parked compile once,
+ * "cache" for the session, and the next run compiles it; false, or a thrown reply's error, makes the
+ * call throw an EvalError of the running realm (or the reply's error), its operands dropped. Any
+ * other value is INVALID, and nothing changes. */
+static ta_tinyscript_status ta_compile_vet_reply(ta_tinyscript_executor *state, const ta_wire_frame *frame)
+{
+    static const uint8_t cache[] = {0x65, 'c', 'a', 'c', 'h', 'e'};
+    bool thrown = frame->kind == TA_WIRE_THROWN_REPLY;
+    ta_bytes value = frame->value;
+    uint8_t answer = thrown ? TA_VET_NONE : value.length == 1 && value.data[0] == 0xf5 ? TA_VET_ONCE :
+        ta_equal(value, (ta_bytes){cache, sizeof cache}) ? TA_VET_CACHE : TA_VET_NONE;
+    if (!thrown && answer == TA_VET_NONE && !(value.length == 1 && value.data[0] == 0xf4)) return TA_TINYSCRIPT_INVALID;
+    if (answer != TA_VET_NONE) {
+        /* The compile stays paused (TA_ERROR_PAUSED); the next run resumes it allowed. */
+        state->compile_vet = answer;
+        state->effect = (ta_tinyscript_outcome){0};
+        state->hot.status = TA_TINYSCRIPT_YIELD;
+        return TA_TINYSCRIPT_OK;
+    }
+    if (state->hot.value_count + 16 > TA_VALUE_DEPTH) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_outcome parked = state->effect;
+    state->hot.status = TA_TINYSCRIPT_YIELD;
+    ta_binary64 error;
+    bool made;
+    if (thrown) {
+        ta_tinyscript_status imported = ta_import_cbor(state, (ta_cbor_import){value, state->host_scratch}, &error);
+        made = imported == TA_TINYSCRIPT_OK && ta_error_from_reply(state, error);
+        if (made) error = ta_pop_slot(state);
+    } else made = ta_error_value(state, &(ta_error_made){TA_ERROR_EVALERROR, "Code generation from strings disallowed for this context"}, &error);
+    if (!made) {
+        /* Refused: the request stays parked, its message and id as they were. */
+        ta_tinyscript_status status = (ta_tinyscript_status)state->hot.status;
+        state->hot.status = TA_TINYSCRIPT_EFFECT;
+        state->effect = parked;
+        return status == TA_TINYSCRIPT_YIELD ? TA_TINYSCRIPT_LIMIT : status;
+    }
+    /* A ShadowRealm's evaluate throws the denial as it is (its failed array marked). */
+    uint32_t failed = state->compile_vet_failed;
+    const ta_array *list = failed ? ta_array_at(state, (int32_t)failed) : NULL;
+    ta_array *marked = list ? ta_writable_array(state, list, (int32_t)failed) : NULL;
+    if (marked && marked->elements.dense && marked->elements.size) marked->elements.values[0] = ta_pack_value(TA_BOOLEAN, 1).bits;
+    state->hot.value_count -= ta_compile_vet_operands(state);
+    state->compile_vet = TA_VET_NONE;
+    state->compile_vet_failed = 0;
+    state->hot.pending_error = 0;
+    state->effect = (ta_tinyscript_outcome){0};
+    if (ta_throw_value(state, error)) state->hot.status = TA_TINYSCRIPT_YIELD;
+    return TA_TINYSCRIPT_OK;
+}
+
 /* A reply, [2, id, value] or [3, id, error], is checked against the frame rules before anything
  * else reads it, and answers the parked request with its id, or an async request in flight. */
 static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation, ta_bytes message)
@@ -3162,6 +3218,7 @@ static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation
         return TA_TINYSCRIPT_INVALID;
     if (invocation->hot.status != TA_TINYSCRIPT_EFFECT || frame.id != invocation->effect.request)
         return ta_async_reply(invocation, &frame);
+    if (__builtin_expect(invocation->compile_vet == TA_VET_ASKED, 0)) return ta_compile_vet_reply(invocation, &frame);
     return ta_complete_effect(invocation, &(ta_reply_body){frame.value, frame.kind == TA_WIRE_THROWN_REPLY});
 }
 

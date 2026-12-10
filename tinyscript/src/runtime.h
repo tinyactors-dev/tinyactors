@@ -481,8 +481,13 @@ struct ta_tinyscript_engine {
     uint32_t pending_requests;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     /* A rejection left unhandled, or a reported one handled, since the last turn's end: the promise
-     * driver's end reports them (host-hooks.c) before the call ends. */
+     * driver's end reports them (promise.c) before the call ends. */
     bool rejections_queued;
+    /* A compile of a string the host is asked to allow (compiler.allow, linked.c): TA_VET_ASKED
+     * while its request is parked, then TA_VET_ONCE or TA_VET_CACHE until the paused compile
+     * resumes. compile_vet_failed: a ShadowRealm evaluate's failed array, marked if it is denied. */
+    uint8_t compile_vet;
+    uint32_t compile_vet_failed;
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     uint32_t fuel_credit; /* Partial fuel banked for an unsplit register instruction across runs. */
@@ -549,8 +554,9 @@ struct ta_tinyscript_engine {
     ta_buffer host_packet, host_scratch;
     uint8_t host_owned;
     /* The engine request's host hooks: HostPromiseRejectionTracker reported as promise.rejection
-     * notifications (host-hooks.c). Out of the session part, which every session's entry rewrites. */
+     * notifications (promise.c). Out of the session part, which every session's entry rewrites. */
     bool track_rejections;
+    bool vet_compile; /* HostEnsureCanCompileStrings asked as compiler.allow requests (linked.c). */
     ta_tinyscript_shared_memory shared; /* SharedArrayBuffer's blocks (d-shared-memory); create NULL: none. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
      * and the executor request's compile_cache_bytes (zero without an allocator). */
@@ -939,6 +945,13 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
 /* shared: a SharedArrayBuffer may be written, as host protocol v2's shared tag (a request's
  * arguments); the slot and result readers leave it false, so they refuse one (d-shared-memory). */
 typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; } ta_cbor_export;
+/* compiler.allow's state on the executor (compile_vet): none; asked, its request parked; allowed
+ * once; allowed and cached for the session (linked.c). */
+enum { TA_VET_NONE, TA_VET_ASKED, TA_VET_ONCE, TA_VET_CACHE };
+/* linked.c: the stack slots a parked compile holds (its operands and what its caller put below
+ * them), which a denial drops; and the session's cached approvals forgotten, as a reload does. */
+uint32_t ta_compile_vet_operands(const ta_tinyscript_executor *state);
+void ta_compile_vets_forget(ta_tinyscript_executor *state);
 /* The string a thrown object has, or inherits, under a fixed key (its name, its message), without
  * running guest code: its UTF-16 units in view, empty when none. */
 typedef struct { ta_binary64 thrown; int32_t field; } ta_exception_part;

@@ -31,7 +31,8 @@ export const api = {
       "TA_TINYSCRIPT_FRAME_NOTIFICATION": 4
     },
     "ta_tinyscript_host_hook": {
-      "TA_TINYSCRIPT_HOOK_PROMISE_REJECTION": 1
+      "TA_TINYSCRIPT_HOOK_PROMISE_REJECTION": 1,
+      "TA_TINYSCRIPT_HOOK_COMPILE_STRINGS": 2
     },
     "ta_tinyscript_offload_flags": {
       "TA_TINYSCRIPT_OFFLOAD_DEFAULT": 0,

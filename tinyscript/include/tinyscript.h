@@ -189,8 +189,12 @@ typedef struct {
  * request's host_hooks. PROMISE_REJECTION (HostPromiseRejectionTracker): at the end of each
  * microtask turn one notification [4, "promise.rejection", [[[id, "reject", reason] or
  * [id, "handle"], ...]]] lists the rejections the turn left unhandled and those a later turn
- * handled; a rejection handled in its own turn sends nothing. */
-typedef enum { TA_TINYSCRIPT_HOOK_PROMISE_REJECTION = 1 } ta_tinyscript_host_hook;
+ * handled; a rejection handled in its own turn sends nothing. COMPILE_STRINGS
+ * (HostEnsureCanCompileStrings): a compile of a string at run time (eval, Function and its kin,
+ * ShadowRealm's evaluate, tinyscript:compiler) first asks [0, id, "compiler.allow", [kind, params,
+ * body, realm]]; the reply true allows it once, "cache" allows the same code in the same realm for
+ * the rest of the session, and false or a thrown reply makes the call throw an EvalError. */
+typedef enum { TA_TINYSCRIPT_HOOK_PROMISE_REJECTION = 1, TA_TINYSCRIPT_HOOK_COMPILE_STRINGS = 2 } ta_tinyscript_host_hook;
 
 typedef struct {
     ta_tinyscript_buffer workspace;    /* The engine's own storage; retained. */

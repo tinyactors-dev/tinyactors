@@ -479,29 +479,9 @@ static void ta_rejections_shift(ta_tinyscript_executor *state, uint32_t handle, 
     array->elements.size = array->elements.used = array->length = left;
 }
 
-/* Text of UTF-16 units, at most most bytes of UTF-8 (lone surrogates as U+FFFD), and "..." after a
- * text cut short. */
 static void ta_rejection_text(ta_writer *writer, ta_bytes units, size_t most)
 {
-    size_t bytes = 0, cursor = 0, end = 0;
-    bool cut = false;
-    while (cursor < units.length) {
-        uint32_t point = ta_next_codepoint(units, &cursor);
-        size_t size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
-        if (bytes + size > most) {
-            cut = true;
-            break;
-        }
-        bytes += size;
-        end = cursor;
-    }
-    static const char ellipsis[] = "...";
-    ta_cbor_head(writer, TA_CBOR_TEXT, bytes + (cut ? sizeof ellipsis - 1 : 0));
-    for (cursor = 0; cursor < end;) {
-        uint32_t point = ta_next_codepoint(units, &cursor);
-        ta_write_utf8_point(writer, point >= 0xd800 && point <= 0xdfff ? 0xfffd : point);
-    }
-    if (cut) ta_write(writer, ta_text(ellipsis));
+    ta_cbor_text_units(writer, &(ta_cbor_units){units, most});
 }
 
 /* A reason, written without running guest code: a primitive as its CBOR, an Error as {name,

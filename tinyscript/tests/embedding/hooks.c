@@ -299,4 +299,249 @@ static int rejections_untracked(regions memory)
     return check(ended && notifications == 0, "without host_hooks no rejection is reported");
 }
 
+/* Code compiled from strings at run time, for compiler.allow (HostEnsureCanCompileStrings). */
+static const char compiles_source[] =
+    "export function indirect() { return (0, eval)('40 + 2'); }\n"
+    "export function empty() { (0, eval)(''); return 1; }\n"
+    "export function literal() { (0, eval)('/r/g'); return 2; }\n"
+    "export function direct() { const total = 7; return eval('total * 2'); }\n"
+    "export function made() { return new Function('a', 'b', 'return a * b')(6, 7); }\n"
+    "export function cached() { return (0, eval)('6 + 1'); }\n"
+    "export function guarded() { try { return (0, eval)('1'); } catch (e) { return e instanceof EvalError ? (e.message === 'policy' ? 3 : 2) : 0; } }\n"
+    "export function guardedDirect() { const base = 40; try { return eval('base'); } catch (e) { return (e instanceof EvalError ? 2 : 0) + base; } }\n"
+    "export function guardedNew() { const base = 40; try { return new Function('return 1')(); } catch (e) { return (e instanceof EvalError ? 2 : 0) + base; } }\n"
+    "export function surrogate() { try { return (0, eval)('/*\\uD800*/ 3'); } catch (e) { return e instanceof EvalError ? 2 : 0; } }\n"
+    "export function shadow() { const realm = new ShadowRealm(); try { return realm.evaluate('5'); } catch (e) { return e instanceof EvalError ? 2 : e instanceof TypeError ? 1 : 0; } }\n";
+
+/* An engine that asks compiler.allow, with a compile cache from the counted allocator. */
+static ta_tinyscript_engine *vetting_engine(regions memory, heap_count *count, uint32_t hooks)
+{
+    static uint8_t packet[4096];
+    ta_tinyscript_engine *engine = NULL;
+    return ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20,
+        .host_packet = {packet, sizeof packet, 0}, .host_scratch = {NULL, 16384, 0}, .host_hooks = hooks}, &engine) ==
+        TA_TINYSCRIPT_OK ? engine : NULL;
+}
+
+/* A session whose heap is the allocator's: a ShadowRealm's realm needs more than RUN_BYTES. */
+static ta_tinyscript_session *compiles_session(const ta_tinyscript_program *program, ta_tinyscript_engine *engine)
+{
+    ta_tinyscript_session *session = NULL;
+    if (!program || !engine || ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = program,
+            .workspace = {NULL, 8u << 20, 0}}, &session) != TA_TINYSCRIPT_OK) return NULL;
+    return session;
+}
+
+/* A run past its yields. */
+static ta_tinyscript_status run_on(ta_tinyscript_session *session, ta_tinyscript_step *out)
+{
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(session, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
+static ta_tinyscript_status start(ta_tinyscript_session *session, const char *name, ta_tinyscript_step *out)
+{
+    ta_tinyscript_status status = ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text(name)});
+    return status == TA_TINYSCRIPT_OK ? run_on(session, out) : status;
+}
+
+/* What a compiler.allow request should ask: [0, id, "compiler.allow", [kind, params, body, realm]]. */
+typedef struct { const char *kind; ta_bytes params, body; uint64_t realm; } allow_question;
+
+static bool asks(ta_tinyscript_status status, const ta_tinyscript_step *out, const allow_question *want)
+{
+    ta_wire_frame frame;
+    ta_bytes arguments, kind, params, body;
+    uint64_t count, realm;
+    if (status != TA_TINYSCRIPT_EFFECT || !ta_wire_read_frame(out->message, &frame) || frame.kind != TA_WIRE_REQUEST ||
+        frame.id != out->request || !ta_equal(frame.method, ta_text("compiler.allow"))) return false;
+    arguments = frame.arguments;
+    return ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) && count == 4 &&
+        ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &kind) && ta_equal(kind, ta_text(want->kind)) &&
+        ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &params) && ta_equal(params, want->params) &&
+        ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &body) && ta_equal(body, want->body) &&
+        ta_cbor_read_head(&arguments, TA_CBOR_UNSIGNED, &realm) && realm == want->realm && arguments.length == 0;
+}
+
+/* The reply [2, id, value], or [3, id, value] when thrown. */
+typedef struct { uint64_t id; ta_bytes value; bool thrown; } allow_answer;
+
+static ta_tinyscript_status answer(ta_tinyscript_session *session, const allow_answer *reply)
+{
+    uint8_t bytes[128];
+    ta_buffer output = {bytes, sizeof bytes, 0};
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, reply->thrown ? TA_WIRE_THROWN_REPLY : TA_WIRE_REPLY, reply->id});
+    ta_write(&writer, reply->value);
+    return writer.failed ? TA_TINYSCRIPT_INVALID : ta_tinyscript_reply(session, (ta_bytes){output.data, output.length});
+}
+
+static const uint8_t allow_true[] = {0xf5}, allow_false[] = {0xf4}, allow_cache[] = {0x65, 'c','a','c','h','e'};
+
+/* The request the run stopped on is answered with value; the run then ends with the number result. */
+typedef struct { const char *name; allow_question question; ta_bytes value; double result; } allowed_call;
+
+static bool allowed(ta_tinyscript_session *session, const allowed_call *call)
+{
+    ta_tinyscript_step out;
+    ta_tinyscript_status status = start(session, call->name, &out);
+    if (!asks(status, &out, &call->question) ||
+        answer(session, &(allow_answer){out.request, call->value, false}) != TA_TINYSCRIPT_OK) return false;
+    return run_on(session, &out) == TA_TINYSCRIPT_DONE && out.number == call->result;
+}
+
+static int compile_allowed(regions memory)
+{
+    heap_count count = {0};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("compiles.ts"), ta_text(compiles_source)});
+    ta_tinyscript_engine *engine = vetting_engine(memory, &count, TA_TINYSCRIPT_HOOK_COMPILE_STRINGS);
+    ta_tinyscript_session *session = compiles_session(program, engine);
+    if (!check(session != NULL, "open a session on an engine that vets compiles")) return 0;
+    ta_bytes yes = {allow_true, sizeof allow_true}, none = ta_text("");
+    allowed_call indirect = {"indirect", {"eval", none, ta_text("40 + 2"), 0}, yes, 42};
+    bool once = check(allowed(session, &indirect) && allowed(session, &indirect),
+                      "an indirect eval is asked about, and true allows it once: the next is asked again");
+    bool shortcuts = check(allowed(session, &(allowed_call){"empty", {"eval", none, none, 0}, yes, 1}) &&
+                           allowed(session, &(allowed_call){"literal", {"eval", none, ta_text("/r/g"), 0}, yes, 2}),
+                           "an eval the engine answers without compiling is asked about too");
+    bool direct = check(allowed(session, &(allowed_call){"direct", {"direct-eval", none, ta_text("total * 2"), 0}, yes, 14}),
+                        "a direct eval is asked about with empty params, then reads its scope");
+    bool made = check(allowed(session, &(allowed_call){"made", {"function", ta_text("a,b"), ta_text("return a * b"), 0}, yes, 42}),
+                      "new Function is asked about with its parameters and body");
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return check(once && shortcuts && direct && made && count.blocks == 0, "the vetting engine gives back what it took");
+}
+
+/* A denied compile throws an EvalError, false's own or the one a thrown reply names. */
+static int compile_denied(regions memory)
+{
+    heap_count count = {0};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("compiles.ts"), ta_text(compiles_source)});
+    ta_tinyscript_engine *engine = vetting_engine(memory, &count, TA_TINYSCRIPT_HOOK_COMPILE_STRINGS);
+    ta_tinyscript_session *session = compiles_session(program, engine);
+    if (!check(session != NULL, "open a session for denials")) return 0;
+    ta_bytes no = {allow_false, sizeof allow_false}, none = ta_text("");
+    bool denied = check(allowed(session, &(allowed_call){"guarded", {"eval", none, ta_text("1"), 0}, no, 2}),
+                        "false makes the eval throw a catchable EvalError") &&
+        check(allowed(session, &(allowed_call){"guardedDirect", {"direct-eval", none, ta_text("base"), 0}, no, 42}) &&
+              allowed(session, &(allowed_call){"guardedNew", {"function", none, ta_text("return 1"), 0}, no, 42}),
+              "a denied direct eval or new Function leaves its caller's frame as it was");
+    static const uint8_t policy[] = {0xa2, 0x64, 'n','a','m','e', 0x69, 'E','v','a','l','E','r','r','o','r',
+        0x67, 'm','e','s','s','a','g','e', 0x66, 'p','o','l','i','c','y'};
+    ta_tinyscript_step out;
+    ta_tinyscript_status status = start(session, "guarded", &out);
+    bool thrown = check(asks(status, &out, &(allow_question){"eval", none, ta_text("1"), 0}) &&
+                        answer(session, &(allow_answer){out.request, {policy, sizeof policy}, true}) == TA_TINYSCRIPT_OK &&
+                        run_on(session, &out) == TA_TINYSCRIPT_DONE && out.number == 3,
+                        "a thrown reply is the error the eval throws");
+    /* A lone surrogate is sent as U+FFFD; an answer that is none of true, "cache" or false changes nothing. */
+    static const uint8_t replaced[] = {'/', '*', 0xef, 0xbf, 0xbd, '*', '/', ' ', '3'};
+    static const uint8_t five[] = {0x05};
+    status = start(session, "surrogate", &out);
+    uint64_t request = out.request;
+    bool lone = check(asks(status, &out, &(allow_question){"eval", none, {replaced, sizeof replaced}, 0}) &&
+                      answer(session, &(allow_answer){request, {five, sizeof five}, false}) == TA_TINYSCRIPT_INVALID &&
+                      answer(session, &(allow_answer){request, no, false}) == TA_TINYSCRIPT_OK &&
+                      run_on(session, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
+                      "a lone surrogate is asked about as U+FFFD, and another answer is INVALID");
+    bool shadow = check(allowed(session, &(allowed_call){"shadow", {"shadow-realm-eval", none, ta_text("5"), 1}, no, 2}),
+                        "a ShadowRealm's evaluate throws the denial as it is, no TypeError");
+    bool shadow_allowed = check(allowed(session, &(allowed_call){"shadow", {"shadow-realm-eval", none, ta_text("5"), 2}, {allow_true, 1}, 5}),
+                                "an allowed evaluate runs in its realm");
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_engine_close(engine);
+    return denied && thrown && lone && shadow && shadow_allowed && count.blocks == 0;
+}
+
+/* "cache" allows the same code in the same realm for the rest of the session, and only that session. */
+static int compile_cached(regions memory)
+{
+    heap_count count = {0};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("compiles.ts"), ta_text(compiles_source)});
+    ta_tinyscript_engine *engine = vetting_engine(memory, &count, TA_TINYSCRIPT_HOOK_COMPILE_STRINGS);
+    ta_tinyscript_session *first = compiles_session(program, engine);
+    ta_tinyscript_session *second = compiles_session(program, engine);
+    if (!check(first && second, "open two sessions on a vetting engine")) return 0;
+    allowed_call cached = {"cached", {"eval", ta_text(""), ta_text("6 + 1"), 0}, {allow_cache, sizeof allow_cache}, 7};
+    ta_tinyscript_step out;
+    bool passed = check(allowed(first, &cached) && start(first, "cached", &out) == TA_TINYSCRIPT_DONE && out.number == 7,
+                        "a cached compile is not asked about again in its session") &&
+        check(allowed(second, &cached) && start(second, "cached", &out) == TA_TINYSCRIPT_DONE && out.number == 7,
+              "another session on the same engine is asked about it");
+    ta_tinyscript_session_close(first);
+    ta_tinyscript_session_close(second);
+    ta_tinyscript_engine_close(engine);
+    return passed && count.blocks == 0;
+}
+
+/* A session offloaded on a compiler.allow request reloads parked on it, and forgets what it cached. */
+static int compile_vet_offloaded(regions memory)
+{
+    static uint8_t blob[1 << 18];
+    heap_count count = {0};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("compiles.ts"), ta_text(compiles_source)});
+    ta_tinyscript_engine *engine = vetting_engine(memory, &count, TA_TINYSCRIPT_HOOK_COMPILE_STRINGS);
+    ta_tinyscript_session *session = compiles_session(program, engine);
+    if (!check(session != NULL, "open a session to offload")) return 0;
+    allowed_call cached = {"cached", {"eval", ta_text(""), ta_text("6 + 1"), 0}, {allow_cache, sizeof allow_cache}, 7};
+    ta_tinyscript_step out;
+    bool parked = allowed(session, &cached) &&
+        start(session, "cached", &out) == TA_TINYSCRIPT_DONE && out.number == 7 &&
+        asks(start(session, "indirect", &out), &out, &(allow_question){"eval", ta_text(""), ta_text("40 + 2"), 0});
+    uint64_t request = out.request;
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    bool offloaded = parked && ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session_close(session);
+    ta_tinyscript_session *back = NULL;
+    bool reloaded = offloaded && ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+            .workspace = {memory.compiler, RUN_BYTES, 0}, .image = {blob, output.length}}, &back, NULL) == TA_TINYSCRIPT_OK &&
+        answer(back, &(allow_answer){request, {allow_true, 1}, false}) == TA_TINYSCRIPT_OK &&
+        run_on(back, &out) == TA_TINYSCRIPT_DONE && out.number == 42;
+    bool forgot = reloaded && allowed(back, &cached);
+    if (back) ta_tinyscript_session_close(back);
+    ta_tinyscript_engine_close(engine);
+    return check(parked && offloaded && reloaded, "a session offloaded on compiler.allow takes its reply after the reload") &&
+        check(forgot, "a reloaded session asks again about what it cached") && count.blocks == 0;
+}
+
+/* Without the hook every compile is allowed, unasked; the hook without a compile cache is no error. */
+static int compile_unvetted(regions memory)
+{
+    heap_count count = {0};
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("compiles.ts"), ta_text(compiles_source)});
+    ta_tinyscript_engine *engine = vetting_engine(memory, &count, 0);
+    ta_tinyscript_session *session = compiles_session(program, engine);
+    ta_tinyscript_step out;
+    bool plain = session && start(session, "indirect", &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
+        start(session, "guarded", &out) == TA_TINYSCRIPT_DONE && out.number == 1 &&
+        start(session, "shadow", &out) == TA_TINYSCRIPT_DONE && out.number == 5;
+    if (session) ta_tinyscript_session_close(session);
+    if (engine) ta_tinyscript_engine_close(engine);
+    /* A request larger than the host packet stops the run with LIMIT, nothing compiled. */
+    static uint8_t small[24];
+    heap_count small_count = {0};
+    ta_tinyscript_engine *tight = NULL;
+    ta_tinyscript_session *cramped = NULL;
+    bool limited = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {&small_count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20,
+        .host_packet = {small, sizeof small, 0}, .host_scratch = {NULL, 16384, 0},
+        .host_hooks = TA_TINYSCRIPT_HOOK_COMPILE_STRINGS}, &tight) == TA_TINYSCRIPT_OK &&
+        (cramped = compiles_session(program, tight)) != NULL && start(cramped, "indirect", &out) == TA_TINYSCRIPT_LIMIT;
+    if (cramped) ta_tinyscript_session_close(cramped);
+    if (tight) ta_tinyscript_engine_close(tight);
+    check(limited && small_count.blocks == 0, "a compiler.allow request larger than the host packet stops with LIMIT");
+    static uint8_t packet[64], scratch[64];
+    ta_tinyscript_engine *uncached = NULL;
+    bool opened = ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .host_packet = {packet, sizeof packet, 0}, .host_scratch = {scratch, sizeof scratch, 0},
+        .host_hooks = TA_TINYSCRIPT_HOOK_COMPILE_STRINGS | TA_TINYSCRIPT_HOOK_PROMISE_REJECTION}, &uncached) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_engine_close(uncached) == TA_TINYSCRIPT_OK;
+    return check(plain && opened && count.blocks == 0, "without the hook nothing is asked; both hooks open without a compile cache") &&
+        limited && small_count.blocks == 0;
+}
+
 #include "embedding/hooks.inc"

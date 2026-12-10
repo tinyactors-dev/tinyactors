@@ -5,24 +5,32 @@
 specification gives unless the engine request's `host_hooks` asks for them. Both
 defaults conform; the hooks let an embedder see or veto the event.
 
-## HostEnsureCanCompileStrings: compiling is always allowed
+## HostEnsureCanCompileStrings: asked on request
 
 ECMA-262 lets a host refuse `eval`, `Function`, `GeneratorFunction`,
-`AsyncFunction` and `AsyncGeneratorFunction` with a throw completion, as a browser
-does under a content security policy. Its default returns ~unused~, which allows
-the compile.
+`AsyncFunction`, `AsyncGeneratorFunction` and `ShadowRealm.prototype.evaluate`
+with a throw completion, as a browser does under a content security policy. Its
+default returns ~unused~, which allows the compile, and so does Tinyscript's on an
+engine opened with `host_hooks` 0.
 
-Tinyscript allows every compile it can do. Whether it can is the embedder's
-configuration, not a policy hook: an engine opened without an allocator or with
-`compile_cache_bytes` 0 cannot compile at run time, and such a compile stops the
-run with `TA_TINYSCRIPT_UNSUPPORTED` (`src/linked.c`, `ta_compile_source`), as every
-refusal does. Guest code cannot catch that, so it is not the hook's throw
-completion.
+An engine opened with `TA_TINYSCRIPT_HOOK_COMPILE_STRINGS` asks the host before it
+compiles a string at run time (`src/linked.c`, `ta_compile_source`): the run stops
+with `TA_TINYSCRIPT_EFFECT` on a `compiler.allow` request
+(`[0, id, "compiler.allow", [kind, params, body, realm]]`). An `eval` the engine
+would answer without compiling, such as `eval("")`, is asked about too; a module of
+the image that `ShadowRealm.prototype.importValue` runs is not, since no guest made
+its text. The reply `true` allows the compile once, `"cache"` allows the same text
+in the same realm for the rest of the session, and `false` or a thrown reply makes
+the call throw a catchable `EvalError` of the running realm (or the error the
+thrown reply names). `ShadowRealm.prototype.evaluate` throws it as it is, not as
+the `TypeError` an evaluation's own throw becomes. A session's cached approvals
+are its own, never another session's on the same engine, and a reloaded session
+asks again. `spec/host-protocol-v2.xml` states the frame.
 
-Exposing a policy veto without breaking hosts that expect no extra round-trips
-on `eval` or `Function` requires an opt-in Host Protocol v2 request (`EFFECT`)
-enabled on the engine, with a denial throwing a catchable `EvalError` of the
-running realm.
+Whether an engine can compile at run time at all is still its configuration: one
+opened without an allocator or with `compile_cache_bytes` 0 stops such a compile
+with `TA_TINYSCRIPT_UNSUPPORTED`, which guest code cannot catch, so it is no throw
+completion of the hook.
 
 ## HostPromiseRejectionTracker: reported on request
 
