@@ -39,12 +39,9 @@
   <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Optimizing for throwaway scripts in WebAssembly and optimizing for millions of long-lived sessions in one process pull every architectural choice in opposite directions.</problem>
-    <exhibit kind="djs-density" title="576 KiB per sandbox vs 461 B idle sessions"/>
-    <passage>The sharpest split is session density. djs packs intrinsics, bytecode, stacks and heap into one arena per VM, measuring <fact ref="memory.djs.idle"/> per idle sandbox. That is cheap for ten concurrent agent scripts, and roughly <fact ref="round-robin.djs.ram-1m"/> projected for 1,000,000 live sessions.</passage>
-    <passage>tinyscript shares one prepared image, one read-only intrinsic heap and one per-thread executor across every session. An idle session takes <fact ref="memory.session.idle"/>, and 1,000,000 live stateful sessions fit in <fact ref="round-robin.tinyscript.ram-1m"/> (<fact ref="round-robin.tinyscript.bytes"/> each). A hibernated session keeps zero bytes in RAM.</passage>
-    <passage>The second split is the compiler. djs has no syntax tree by design (goal G3): it compiles in one pass to stack bytecode, erases TypeScript while parsing and rules out a JIT. Full ES modules run only in its Rust host; its JavaScript sandbox accepts only leading host-module imports.</passage>
-    <passage>tinyscript parses a syntax tree, resolves bindings and shapes, lowers to a typed IR and optimizes it once. It emits compact 8-byte register bytecode directly for its freestanding C11 interpreter and clean standard WebAssembly from a second backend for external hosts. That pipeline supports ES modules, TypeScript hints and IR inlining (cutting calls.js to 0.20x QuickJS-ng instructions), with unmodified npm libraries like xstate and zod as the release gate.</passage>
-    <passage>Snapshots reflect the same split. djs captures any mid-call stop inside one process as a heap image, and persists waiting runs across processes as named records verified by bytecode hash. Between calls, tinyscript snapshots globals as pure values that survive any engine upgrade; <code>ta_tinyscript_session_offload</code> saves full live or paused sessions for the same runtime build.</passage>
+    <s:exhibit xmlns:s="https://www.tinyactors.dev/ns/site" kind="djs-density" title="Active &amp; idle memory: djs vs tinyscript"/>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Memory crosses over around 146 KB of live JSON per session. For ten large-heap sessions (500 KB each), djs uses less RAM (22.3 MB at 4.3x JSON vs 40.0 MB at 8.2x JSON) because its compact heap avoids UTF-16 and compacting-GC headroom. At hundreds to millions of stateful sessions, tinyscript's shared base (<s:fact ref="memory.session.idle"/> idle, <s:fact ref="round-robin.tinyscript.bytes"/> active stateful) beats djs's <s:fact ref="memory.djs.idle"/> per-sandbox floor.</s:passage>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">djs compiles in one pass with no syntax tree (goal G3), erasing TypeScript and keeping full ES modules in its Rust host. tinyscript lowers to a typed IR, optimizes once and emits either register bytecode for C11 or standalone WebAssembly.</s:passage>
     <table>
       <head>
         <cell>Dimension</cell>
@@ -66,11 +63,11 @@
         <cell>Rust host only (not JS sandbox)</cell>
         <cell>ES modules; npm libs in scope</cell>
       </row>
-      <row>
-        <cell>Session memory</cell>
-        <cell><fact ref="memory.djs.idle"/> per sandbox</cell>
-        <cell><fact ref="memory.session.idle"/> idle; 0 B hibernated</cell>
-      </row>
+      <s:row xmlns:s="https://www.tinyactors.dev/ns/site">
+        <s:cell>Session memory</s:cell>
+        <s:cell><s:fact ref="memory.djs.idle"/> idle; 4.3x JSON active heap (22.3 MB for 10 × 500 KB)</s:cell>
+        <s:cell><s:fact ref="memory.session.idle"/> idle; <s:fact ref="round-robin.tinyscript.bytes"/> active; 8.2x JSON heap (40.0 MB for 10 × 500 KB); 0 B hibernated</s:cell>
+      </s:row>
       <row>
         <cell>Compiler and TS</cell>
         <cell>Single-pass, no AST, TS erased</cell>
@@ -111,7 +108,7 @@
         <source href="https://github.com/tinyactors-dev/tinyactors/commit/4c0a364ad4dd968607783439efcb18c5feeb134e">tinyscript, leaf inlining commit 4c0a364a</source>
       </claim>
     </claims>
-    <passage>Compare test262 denominators carefully before reading the percentages. djs passes <fact ref="test262.djs.active.done"/> of <fact ref="test262.djs.active.of"/> tests (<fact ref="test262.djs.active.pct"/>) in its active subset, after skipping Intl, Temporal, Annex B, direct eval, SharedArrayBuffer, Atomics and Stage-3 proposals. tinyscript passes <fact ref="test262.tinyscript.in-scope.done"/>/<fact ref="test262.tinyscript.in-scope.of"/> (<fact ref="test262.tinyscript.in-scope.pct"/>) of its wider in-scope suite, including Temporal, ECMA-402 Intl, Annex B and eval. That is over 10,000 more passing tests in absolute count, and <fact ref="test262.tinyscript.all.pct"/> across all <fact ref="test262.tinyscript.all.of"/> strict-mode tests (<fact ref="test262.tinyscript.skipped"/> skipped: <fact ref="test262.tinyscript.skipped.document-all"/> document.all browser hooks and <fact ref="test262.tinyscript.skipped.sloppy"/> sloppy-mode tests; zero Stage-3 skips).</passage>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Read test262 percentages against their denominators. djs passes <s:fact ref="test262.djs.active.done"/> of <s:fact ref="test262.djs.active.of"/> active tests (<s:fact ref="test262.djs.active.pct"/>) after skipping Intl, Temporal, Annex B and eval. tinyscript passes <s:fact ref="test262.tinyscript.in-scope.done"/>/<s:fact ref="test262.tinyscript.in-scope.of"/> (<s:fact ref="test262.tinyscript.in-scope.pct"/> in-scope; <s:fact ref="test262.tinyscript.all.pct"/> overall).</s:passage>
     <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
       <caption>tinyscript's strict-mode test262 pass rates at commit <fact ref="test262.commit"/> (<link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link>, <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>).</caption>
     </progress>

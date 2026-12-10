@@ -1795,14 +1795,44 @@ node protocol/harness.mjs --side=engine \
             <xsl:apply-templates select="s:diptych"/>
           </div>
         </xsl:if>
-        <xsl:if test="not(s:diptych) and (s:passage or s:p)">
-          <div class="compare-prose compare-reveal" style="margin-bottom: 2rem;">
-            <xsl:for-each select="s:passage | s:p">
-              <p>
-                <xsl:apply-templates select="node()"/>
-              </p>
-            </xsl:for-each>
-          </div>
+        <xsl:if test="not(s:diptych) and (s:passage or s:p or s:claims)">
+          <xsl:choose>
+            <xsl:when test="s:claims/s:claim">
+              <div class="compare-profile compare-diff-grid">
+                <div class="compare-prose compare-reveal">
+                  <xsl:for-each select="s:passage | s:p">
+                    <p>
+                      <xsl:apply-templates select="node()"/>
+                    </p>
+                  </xsl:for-each>
+                </div>
+                <aside class="compare-claims compare-reveal" aria-label="Sourced differences">
+                  <xsl:for-each select="s:claims/s:claim">
+                    <article class="compare-claim">
+                      <h3 class="compare-claim__title">
+                        <xsl:apply-templates select="s:statement/node()"/>
+                      </h3>
+                      <xsl:for-each select="s:p">
+                        <p>
+                          <xsl:apply-templates select="node()"/>
+                        </p>
+                      </xsl:for-each>
+                      <div class="compare-claim__src">Source: <xsl:for-each select="s:source"><xsl:if test="position() > 1"> · </xsl:if><a href="{@href}"><xsl:apply-templates select="node()"/></a></xsl:for-each></div>
+                    </article>
+                  </xsl:for-each>
+                </aside>
+              </div>
+            </xsl:when>
+            <xsl:otherwise>
+              <div class="compare-prose compare-prose--balanced compare-reveal">
+                <xsl:for-each select="s:passage | s:p">
+                  <p>
+                    <xsl:apply-templates select="node()"/>
+                  </p>
+                </xsl:for-each>
+              </div>
+            </xsl:otherwise>
+          </xsl:choose>
         </xsl:if>
         <xsl:apply-templates select="s:comparison | s:progress"/>
       </div>
@@ -2961,52 +2991,58 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
             <a class="section__anchor" href="#wire">Wire encoding and values</a>
           </h2>
         </header>
-        <p class="proto-lead">
-          <xsl:apply-templates select="$proto-v2/p:wire/p:summary/node()" mode="h-to-html"/>
-        </p>
-        <div class="table-wrap">
-          <table class="table proto-table proto-wire-table">
-            <thead>
-              <tr>
-                <th scope="col">Value</th>
-                <th scope="col">CBOR</th>
-                <th scope="col">Encode / Decode</th>
-              </tr>
-            </thead>
-            <tbody>
-              <xsl:for-each select="$proto-v2/p:wire/p:types/p:type">
-                <tr>
-                  <td>
-                    <strong>{p:name}</strong>
-                  </td>
-                  <td>
-                    <div class="proto-cbor-cell">{f:clean-spec-text(string(p:cbor))}</div>
-                  </td>
-                  <td>
+        <p class="proto-lead">Definite-length CBOR (RFC 8949) with minimal encodings. Click any type for encode and decode rules.</p>
+        <div class="wire-grid">
+          <xsl:for-each select="$proto-v2/p:wire/p:types/p:type">
+            <xsl:variable name="short-name" select="                 if (@id = 'safe-integer') then 'Safe integer'                 else if (@id = 'float') then 'Float (−0, ±∞, NaN)'                 else if (@id = 'object') then 'Plain object'                 else if (@id = 'bytes') then 'Uint8Array'                 else if (@id = 'shared') then 'SharedArrayBuffer'                 else string(p:name)"/>
+            <xsl:variable name="short-wire" select="                 if (@id = 'safe-integer') then 'Major 0 / 1'                 else if (@id = 'float') then '0xfb (f64)'                 else if (@id = 'bigint') then 'Tag 2 / 3 + bytes'                 else if (@id = 'string') then 'Major 3 (UTF-8)'                 else if (@id = 'boolean') then '0xf4 / 0xf5'                 else if (@id = 'null') then '0xf6'                 else if (@id = 'undefined') then '0xf7'                 else if (@id = 'array') then 'Major 4 (array)'                 else if (@id = 'object') then 'Major 5 (map)'                 else if (@id = 'bytes') then 'Major 2 (bytes)'                 else if (@id = 'shared') then 'Tag 42000 [id]'                 else f:clean-spec-text(string(p:cbor))"/>
+            <details class="wire-card">
+              <summary class="wire-card__summary">
+                <span class="wire-card__name">
+                  <xsl:value-of select="$short-name"/>
+                </span>
+                <code class="wire-card__tag">
+                  <xsl:value-of select="$short-wire"/>
+                </code>
+              </summary>
+              <div class="wire-card__body">
+                <div class="wire-card__row">
+                  <strong>CBOR</strong>
+                  <p>
+                    <xsl:value-of select="f:clean-spec-text(string(p:cbor))"/>
+                  </p>
+                </div>
+                <div class="wire-card__row">
+                  <strong>Encode</strong>
+                  <p>
                     <xsl:apply-templates select="p:encode/node()" mode="h-to-html"/>
-                    <details class="ref-note-more">
-                      <summary>Decode rule</summary>
-                      <p>
-                        <xsl:apply-templates select="p:decode/node()" mode="h-to-html"/>
-                      </p>
-                    </details>
-                  </td>
-                </tr>
-              </xsl:for-each>
-            </tbody>
-          </table>
+                  </p>
+                </div>
+                <div class="wire-card__row">
+                  <strong>Decode</strong>
+                  <p>
+                    <xsl:apply-templates select="p:decode/node()" mode="h-to-html"/>
+                  </p>
+                </div>
+              </div>
+            </details>
+          </xsl:for-each>
         </div>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Wire invariants</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:wire/p:rule)} rules</span>
+            <span class="proto-disclosure__count">
+              <xsl:value-of select="concat(count($proto-v2/p:wire/p:rule), ' rules')"/>
+            </span>
           </summary>
           <div class="proto-disclosure__body">
             <dl class="proto-inv-list">
               <xsl:for-each select="$proto-v2/p:wire/p:rule">
                 <div class="proto-inv-item">
                   <dt>
-                    <code>{@name}</code>
+                    <code>
+                      <xsl:value-of select="@name"/>
+                    </code>
                   </dt>
                   <dd>
                     <xsl:apply-templates select="node()" mode="h-to-html"/>
@@ -3019,15 +3055,21 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
         <details class="proto-disclosure">
           <summary class="proto-disclosure__summary">
             <span>Rejected wire inputs</span>
-            <span class="proto-disclosure__count">{count($proto-v2/p:wire/p:rejected/p:item)} cases</span>
+            <span class="proto-disclosure__count">
+              <xsl:value-of select="concat(count($proto-v2/p:wire/p:rejected/p:item), ' cases')"/>
+            </span>
           </summary>
           <div class="proto-disclosure__body">
             <div class="proto-stack proto-stack--tight">
               <xsl:for-each select="$proto-v2/p:wire/p:rejected/p:item">
                 <div class="proto-rejected">
                   <div class="proto-rejected__head">
-                    <strong>{f:clean-spec-text(@case)}</strong>
-                    <code class="proto-status-chip">{@status}</code>
+                    <strong>
+                      <xsl:value-of select="f:clean-spec-text(@case)"/>
+                    </strong>
+                    <code class="proto-status-chip">
+                      <xsl:value-of select="@status"/>
+                    </code>
                   </div>
                   <p>
                     <xsl:apply-templates select="node()" mode="h-to-html"/>
@@ -4365,12 +4407,13 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
   </xsl:template>
   <xsl:template name="emit-exhibit-facts-json">
     <xsl:variable name="wasm-host-doc" select="doc(resolve-uri('../data/wasm-host.xml', base-uri($site)))/b:comparison"/>
-    <xsl:variable name="fact-keys" as="xs:string*" select="(           'memory.session.idle',           'memory.base.total',           'memory.program.baseline',           'memory.engine.min-kib',           'memory.engine.recommended',           'memory.djs.idle',           'memory.quickjs-wasi.idle',           'memory.quickjs-ng.idle',           'test262.tinyscript.in-scope.done',           'test262.tinyscript.in-scope.of',           'test262.tinyscript.in-scope.pct',           'test262.djs.all.pct',           'test262.djs.active.pct'         )"/>
+    <xsl:variable name="fact-keys" as="xs:string*" select="(         'memory.session.idle',         'memory.base.total',         'memory.program.baseline',         'memory.engine.min-kib',         'memory.engine.recommended',         'memory.djs.idle',         'memory.quickjs-wasi.idle',         'memory.quickjs-ng.idle',         'round-robin.tinyscript.bytes',         'round-robin.tinyscript.ram-1m',         'round-robin.djs.ram-1m',         'test262.tinyscript.in-scope.done',         'test262.tinyscript.in-scope.of',         'test262.tinyscript.in-scope.pct',         'test262.djs.all.pct',         'test262.djs.active.pct'       )"/>
     <xsl:variable name="facts-map" as="map(xs:string, xs:string)" select="map:merge(for $k in $fact-keys return map:entry($k, f:fact-by-id($k)))"/>
-    <xsl:variable name="sm-map" as="map(xs:string, map(*))" select="map:merge(           for $e in $session-memory-doc/sm:engines/sm:engine           return map:entry(string($e/@id), map {             'name': string($e/@name),             'baseKiB': xs:double($e/sm:model/@base-kib),             'idleKiB': xs:double($e/sm:model/@idle-kib),             'canOffload': $e/@can-offload = 'true',             'offloadRawKiB': xs:double($e/sm:model/@offload-fixed-kib),             'offloadGzKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),             'offloadNote': string($e/@offload-note)           })         )"/>
-    <xsl:variable name="wh-map" as="map(xs:string, map(*))" select="map:merge(           for $id in ('calls', 'deadline')           let $row := $wasm-host-doc/b:row[@id = $id][1]           return map:entry($id, map {             'file': $id || '.ts',             'label': string($row/@label),             'wasmMs': xs:double($row/b:value[1]),             'wasiMs': xs:double($row/b:value[2]),             'nativeMs': xs:double($row/b:value[3]),             'qjsMs': xs:double($row/b:value[4])           })         )"/>
+    <xsl:variable name="sm-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $session-memory-doc/sm:engines/sm:engine         let $runs-map := map:merge(           for $r in $e/sm:run           return map:entry(string($r/@scenario), map {             'sessions': xs:integer($r/@sessions),             'records': xs:integer($r/@records),             'logicalBytes': xs:integer($r/@logical-bytes),             'baseBytes': xs:integer($r/@base-bytes),             'liveBytes': xs:integer($r/@live-bytes),             'offloadRawBytes': xs:integer($r/@offload-raw-bytes),             'offloadGzBytes': xs:integer($r/@offload-gz-bytes)           })         )         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseKiB': xs:double($e/sm:model/@base-kib),           'idleKiB': xs:double($e/sm:model/@idle-kib),           'heapMultiplier': xs:double($e/sm:model/@heap-multiplier),           'canOffload': $e/@can-offload = 'true',           'offloadRawKiB': xs:double($e/sm:model/@offload-fixed-kib),           'offloadRawMultiplier': xs:double($e/sm:model/@offload-raw-multiplier),           'offloadGzKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),           'offloadGzMultiplier': xs:double($e/sm:model/@offload-gz-multiplier),           'offloadNote': string($e/@offload-note),           'runs': $runs-map         })       )"/>
+    <xsl:variable name="rr-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $round-robin-doc/rr:engines/rr:engine         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseBytes': xs:double($e/rr:model/@base-bytes),           'bytesPerInstance': xs:double($e/rr:model/@bytes-per-instance),           'eventsPerSec': xs:double($e/rr:model/@events-per-sec)         })       )"/>
+    <xsl:variable name="wh-map" as="map(xs:string, map(*))" select="map:merge(         for $id in ('calls', 'deadline')         let $row := $wasm-host-doc/b:row[@id = $id][1]         return map:entry($id, map {           'file': $id || '.ts',           'label': string($row/@label),           'wasmMs': xs:double($row/b:value[1]),           'wasiMs': xs:double($row/b:value[2]),           'nativeMs': xs:double($row/b:value[3]),           'qjsMs': xs:double($row/b:value[4])         })       )"/>
     <script type="application/json" data-exhibit-facts="true">
-      <xsl:value-of disable-output-escaping="no" select="serialize(map {             'facts': $facts-map,             'sessionMemory': $sm-map,             'wasmHost': $wh-map           }, map { 'method': 'json' })"/>
+      <xsl:value-of disable-output-escaping="no" select="serialize(map {           'facts': $facts-map,           'sessionMemory': $sm-map,           'roundRobin': $rr-map,           'wasmHost': $wh-map         }, map { 'method': 'json' })"/>
     </script>
   </xsl:template>
   <xsl:template match="h:p" mode="h-to-s">

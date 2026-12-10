@@ -11,8 +11,8 @@ function loadExhibitFacts(el) {
     throw new Error('Missing build-time <script type="application/json" data-exhibit-facts> island');
   }
   const data = JSON.parse(node.textContent);
-  if (!data || !data.facts || !data.sessionMemory) {
-    throw new Error('Malformed data-exhibit-facts JSON: expected facts and sessionMemory');
+  if (!data || !data.facts || !data.sessionMemory || !data.roundRobin) {
+    throw new Error('Malformed data-exhibit-facts JSON: expected facts, sessionMemory, and roundRobin');
   }
   const fact = (key) => {
     const val = data.facts[key];
@@ -23,12 +23,24 @@ function loadExhibitFacts(el) {
   };
   const mem = (id) => {
     const row = data.sessionMemory[id];
-    if (!row || typeof row.idleKiB !== 'number' || typeof row.baseKiB !== 'number') {
+    if (
+      !row
+      || typeof row.idleKiB !== 'number'
+      || typeof row.baseKiB !== 'number'
+      || typeof row.heapMultiplier !== 'number'
+    ) {
       throw new Error(`Missing build-time sessionMemory entry: ${id}`);
     }
     return row;
   };
-  return { fact, mem };
+  const rr = (id) => {
+    const row = data.roundRobin[id];
+    if (!row || typeof row.bytesPerInstance !== 'number') {
+      throw new Error(`Missing build-time roundRobin entry: ${id}`);
+    }
+    return row;
+  };
+  return { fact, mem, rr };
 }
 
 function fmtBytes(kib) {
@@ -517,69 +529,420 @@ function mountIsolates(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
-// 2b. DJS: fuel-metered WASM sandbox vs tinyscript shared base + idle sessions
+// 2b. DJS: Active heap memory evolution & crossover chart (100% XML-driven)
+// Shows Spawn -> Mutate heap -> Peak active RAM -> Offload idle across real
+// measured workloads from examples/session-memory/results.xml, including the
+// honest crossover where djs uses less RAM on few large-heap sessions.
 function mountDjsDensity(el, { reduced, facts }) {
-  const tsBase = facts.fact('memory.base.total');
-  const tsIdle = facts.fact('memory.session.idle');
-  const djsIdle = facts.fact('memory.djs.idle');
   const tsMem = facts.mem('tinyscript');
   const djsMem = facts.mem('djs');
-  const ui = buildShell(el, {
-    title: el.dataset.title || `${djsIdle} per djs sandbox vs ${tsIdle} idle sessions`,
-    leftName: 'djs',
-    leftCaption: `Both engines meter fuel and pause cleanly; djs allocates one ${djsIdle} WASM sandbox per session.`,
-    rightCaption: `One ${tsBase} shared base serves every session at ${tsIdle} idle, hibernating idle state to your database.`,
-    controlsHTML: `
+  const run5m10Ts = tsMem.runs && tsMem.runs['5mb-10'];
+  const run5m10Djs = djsMem.runs && djsMem.runs['5mb-10'];
+  const run5m100Ts = tsMem.runs && tsMem.runs['5mb-100'];
+  const run5m100Djs = djsMem.runs && djsMem.runs['5mb-100'];
+  const runIdleTs = tsMem.runs && tsMem.runs['idle-100'];
+  const runIdleDjs = djsMem.runs && djsMem.runs['idle-100'];
+  if (!run5m10Ts || !run5m10Djs || !run5m100Ts || !run5m100Djs || !runIdleTs || !runIdleDjs) {
+    throw new Error('Missing measured runs (idle-100, 5mb-100, 5mb-10) in data-exhibit-facts');
+  }
+
+  const fmtKiB = (kib) => {
+    if (kib <= 0) return '0 B';
+    if (kib < 1) return `${Math.round(kib * 1024)} B`;
+    if (kib < 1024) return `${Math.round(kib)} KiB`;
+    if (kib < 1024 * 1024) return `${(kib / 1024).toFixed(kib < 102400 ? 1 : 0)} MiB`;
+    return `${(kib / (1024 * 1024)).toFixed(2)} GiB`;
+  };
+
+  // Crossover active JSON per session where tinyscript peak RAM equals djs peak RAM
+  const crossoverKiB = Math.round(
+    (djsMem.idleKiB - tsMem.idleKiB) / (tsMem.heapMultiplier - djsMem.heapMultiplier)
+  );
+
+  const presets = [
+    {
+      id: '5mb-10',
+      label: `${run5m10Ts.sessions} × ${Math.round(run5m10Ts.logicalBytes / run5m10Ts.sessions / 1024)} KiB`,
+      sessions: run5m10Ts.sessions,
+      dataKiB: Math.round(run5m10Ts.logicalBytes / run5m10Ts.sessions / 1024),
+      measured: true,
+      tsPeakKiB: (run5m10Ts.baseBytes + run5m10Ts.liveBytes) / 1024,
+      djsPeakKiB: (run5m10Djs.baseBytes + run5m10Djs.liveBytes) / 1024,
+      tsOffloadDiskKiB: run5m10Ts.offloadGzBytes / 1024,
+      djsOffloadDiskKiB: run5m10Djs.offloadGzBytes / 1024,
+    },
+    {
+      id: '5mb-100',
+      label: `${run5m100Ts.sessions} × ${Math.round(run5m100Ts.logicalBytes / run5m100Ts.sessions / 1024)} KiB`,
+      sessions: run5m100Ts.sessions,
+      dataKiB: Math.round(run5m100Ts.logicalBytes / run5m100Ts.sessions / 1024),
+      measured: true,
+      tsPeakKiB: (run5m100Ts.baseBytes + run5m100Ts.liveBytes) / 1024,
+      djsPeakKiB: (run5m100Djs.baseBytes + run5m100Djs.liveBytes) / 1024,
+      tsOffloadDiskKiB: run5m100Ts.offloadGzBytes / 1024,
+      djsOffloadDiskKiB: run5m100Djs.offloadGzBytes / 1024,
+    },
+    {
+      id: 'scale-1k',
+      label: '1,000 × 4 KiB',
+      sessions: 1000,
+      dataKiB: 4,
+      measured: false,
+    },
+    {
+      id: 'idle-100',
+      label: `${runIdleTs.sessions} idle`,
+      sessions: runIdleTs.sessions,
+      dataKiB: 0,
+      measured: true,
+      tsPeakKiB: (runIdleTs.baseBytes + runIdleTs.liveBytes) / 1024,
+      djsPeakKiB: (runIdleDjs.baseBytes + runIdleDjs.liveBytes) / 1024,
+      tsOffloadDiskKiB: runIdleTs.offloadGzBytes / 1024,
+      djsOffloadDiskKiB: runIdleDjs.offloadGzBytes / 1024,
+    },
+  ];
+
+  // Start on 10 x 481 KiB (5mb-10) or 100 x 49 KiB (5mb-100)? Start on 100 x 49 KiB,
+  // with 10 x 481 KiB first in the bar so the crossover is one click away.
+  const state = {
+    presetID: '5mb-10',
+    sessions: presets[0].sessions,
+    dataKiB: presets[0].dataKiB,
+  };
+
+  const title = el.dataset.title || 'Active & idle memory: djs vs tinyscript';
+  el.innerHTML = `
+    <div class="compare-lab__bar">
+      <div class="compare-lab__title"><strong>${title}</strong></div>
+      <div class="ta-seg compare-lab__presets" role="group" aria-label="Workload presets">
+        ${presets.map((p) => `
+          <button type="button" class="compare-lab__preset" data-preset="${p.id}" aria-pressed="${p.id === state.presetID ? 'true' : 'false'}">${p.label}</button>
+        `).join('')}
+      </div>
+    </div>
+    <div class="compare-lab__controls-row">
       <label class="compare-lab__slider-wrap">
         <span>Sessions</span>
-        <input class="compare-lab__slider" type="range" min="0" max="100" value="67" aria-label="Number of isolated sessions">
-        <span class="compare-lab__count">479</span>
+        <input class="compare-lab__slider" data-ctl="sessions" type="range" min="0" max="100" value="25" aria-label="Concurrent sessions">
+        <span class="compare-lab__count" data-val="sessions"></span>
       </label>
-      <button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate idle</button>
-    `,
-  });
-  const slider = el.querySelector('.compare-lab__slider');
-  const countEl = el.querySelector('.compare-lab__count');
-  const hibBtn = el.querySelector('.compare-lab__toggle');
-  const state = { n: 479, hibernated: false, transitionStart: -10000, storePulse: 0 };
+      <label class="compare-lab__slider-wrap">
+        <span>Active JSON / session</span>
+        <input class="compare-lab__slider" data-ctl="data" type="range" min="0" max="512" step="1" value="${state.dataKiB}" aria-label="Active mutable JSON data per session in KiB">
+        <span class="compare-lab__count" data-val="data"></span>
+      </label>
+      <span class="compare-lab__crossover-note">Crossover ≈ ${crossoverKiB} KiB/sess</span>
+    </div>
+    <div class="compare-lab__summary-strip">
+      <div class="compare-lab__stat compare-lab__stat--djs">
+        <span class="compare-lab__stat-lbl">djs peak RAM</span>
+        <strong class="compare-lab__stat-val" data-out="djs-peak"></strong>
+        <span class="compare-lab__stat-sub">${djsMem.heapMultiplier.toFixed(1)}× JSON + ${Math.round(djsMem.idleKiB)} KiB/vm</span>
+      </div>
+      <div class="compare-lab__stat compare-lab__stat--ts">
+        <span class="compare-lab__stat-lbl">tinyscript peak RAM</span>
+        <strong class="compare-lab__stat-val" data-out="ts-peak"></strong>
+        <span class="compare-lab__stat-sub">${tsMem.heapMultiplier.toFixed(1)}× JSON + ${Math.round(tsMem.idleKiB * 1024)} B/sess</span>
+      </div>
+      <div class="compare-lab__stat compare-lab__stat--verdict">
+        <span class="compare-lab__stat-lbl">Active RAM winner</span>
+        <strong class="compare-lab__stat-val" data-out="winner"></strong>
+        <span class="compare-lab__stat-sub" data-out="offload-sub"></span>
+      </div>
+    </div>
+    <div class="compare-lab__chart-wrap">
+      <canvas class="compare-lab__canvas compare-lab__canvas--tall" aria-label="Active RAM evolution across spawn, mutation, peak and idle offload phases for djs and tinyscript"></canvas>
+    </div>
+  `;
+
+  const sSlider = el.querySelector('[data-ctl="sessions"]');
+  const dSlider = el.querySelector('[data-ctl="data"]');
+  const sOut = el.querySelector('[data-val="sessions"]');
+  const dOut = el.querySelector('[data-val="data"]');
+  const djsPeakEl = el.querySelector('[data-out="djs-peak"]');
+  const tsPeakEl = el.querySelector('[data-out="ts-peak"]');
+  const winnerEl = el.querySelector('[data-out="winner"]');
+  const offloadSubEl = el.querySelector('[data-out="offload-sub"]');
+  const presetBtns = [...el.querySelectorAll('[data-preset]')];
+  const canvas = el.querySelector('canvas');
+
+  const sessToSlider = (n) => Math.round((Math.log10(Math.max(1, n)) / 4) * 100);
+  const sliderToSess = (v) => Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(v) / 100) * 4))));
+
+  const computeProfile = () => {
+    const matched = state.presetID ? presets.find((p) => p.id === state.presetID && p.measured) : null;
+    const n = state.sessions;
+    const d = state.dataKiB;
+
+    const djsSpawn = n * djsMem.idleKiB;
+    const tsSpawn = tsMem.baseKiB + n * tsMem.idleKiB;
+
+    const djsPeak = matched ? matched.djsPeakKiB : (djsSpawn + n * d * djsMem.heapMultiplier);
+    const tsPeak = matched ? matched.tsPeakKiB : (tsSpawn + n * d * tsMem.heapMultiplier);
+
+    // Offload phase: idle sessions flush state out of RAM; tinyscript keeps only shared base
+    const tsOffloadRAM = tsMem.baseKiB;
+    const djsOffloadRAM = 0; // djs Run.snapshot() drops the WASM instance when offloaded
+    const tsOffloadGz = matched
+      ? matched.tsOffloadDiskKiB
+      : (n * (tsMem.offloadGzKiB + d * tsMem.offloadGzMultiplier));
+    const djsOffloadGz = matched
+      ? matched.djsOffloadDiskKiB
+      : (n * (djsMem.offloadGzKiB + d * djsMem.offloadGzMultiplier));
+
+    return {
+      n,
+      d,
+      matched,
+      djsSpawn,
+      tsSpawn,
+      djsPeak,
+      tsPeak,
+      tsOffloadRAM,
+      djsOffloadRAM,
+      tsOffloadGz,
+      djsOffloadGz,
+    };
+  };
+
+  let prof = computeProfile();
 
   const sync = () => {
-    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
-    countEl.textContent = state.n.toLocaleString();
-    ui.mL.textContent = fmtBytes(state.n * djsMem.idleKiB);
-    ui.mR.textContent = state.hibernated ? `${tsBase} (+ 0 B idle)` : fmtBytes(tsMem.baseKiB + state.n * tsMem.idleKiB);
+    prof = computeProfile();
+    sSlider.value = String(sessToSlider(state.sessions));
+    dSlider.value = String(state.dataKiB);
+    sOut.textContent = state.sessions.toLocaleString();
+    dOut.textContent = `${state.dataKiB} KiB`;
+    presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === state.presetID)));
+
+    djsPeakEl.textContent = fmtKiB(prof.djsPeak);
+    tsPeakEl.textContent = fmtKiB(prof.tsPeak);
+
+    if (prof.djsPeak < prof.tsPeak * 0.98) {
+      const ratio = (prof.tsPeak / prof.djsPeak).toFixed(1);
+      winnerEl.textContent = `djs (${ratio}× smaller)`;
+      winnerEl.dataset.tone = 'djs';
+    } else if (prof.tsPeak < prof.djsPeak * 0.98) {
+      const ratio = (prof.djsPeak / prof.tsPeak).toFixed(prof.djsPeak / prof.tsPeak >= 10 ? 0 : 1);
+      winnerEl.textContent = `tinyscript (${ratio}× smaller)`;
+      winnerEl.dataset.tone = 'ts';
+    } else {
+      winnerEl.textContent = 'Tie (at crossover)';
+      winnerEl.dataset.tone = 'tie';
+    }
+    offloadSubEl.textContent = `Offload gz: ${fmtKiB(prof.djsOffloadGz)} djs · ${fmtKiB(prof.tsOffloadGz)} ts`;
   };
-  slider.addEventListener('input', sync);
-  hibBtn.addEventListener('click', () => {
-    state.hibernated = !state.hibernated;
-    state.transitionStart = performance.now();
-    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
-    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate idle';
+
+  presetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const p = presets.find((item) => item.id === btn.dataset.preset);
+      if (!p) return;
+      state.presetID = p.id;
+      state.sessions = p.sessions;
+      state.dataKiB = p.dataKiB;
+      sync();
+    });
+  });
+
+  sSlider.addEventListener('input', () => {
+    state.presetID = '';
+    state.sessions = sliderToSess(sSlider.value);
     sync();
   });
+
+  dSlider.addEventListener('input', () => {
+    state.presetID = '';
+    state.dataKiB = Number(dSlider.value);
+    sync();
+  });
+
   sync();
 
-  const frame = (time) => {
-    const { ctx, W, H } = prepCanvas(ui.cL);
-    drawGrid(ctx, W, H);
-    const shown = Math.min(12, Math.max(2, Math.round(Math.pow(state.n, 0.28))));
-    const cols = 4;
-    for (let i = 0; i < shown; i++) {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      const bx = W * 0.18 + col * (W * 0.21);
-      const by = H * 0.34 + row * 46;
-      const pulse = reduced ? 0 : Math.sin(time * 0.0025 + i * 0.7) * 1.6;
-      drawIsoBox(ctx, bx, by + pulse, 22, 13, 18, '#e89d6b', '#cf6e38', '#99481d');
+  // Piecewise workload curve value at normalized x in [0, 1]
+  // 0.00 -> 0.18: Spawn sessions
+  // 0.18 -> 0.58: Mutate live order heaps (linear/smooth ramp from Spawn to Peak)
+  // 0.58 -> 0.78: Steady-state peak active RAM
+  // 0.78 -> 1.00: Offload idle sessions to database
+  const evalCurve = (u, spawn, peak, offload) => {
+    if (u <= 0.18) {
+      return spawn * easeInOut(u / 0.18);
     }
-    ctx.fillStyle = '#f2b891';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${djsIdle.toUpperCase()} WASM SANDBOX / SESSION (RESUMABLE FUEL)`, 14, 16);
+    if (u <= 0.58) {
+      const k = easeInOut((u - 0.18) / 0.40);
+      return spawn + (peak - spawn) * k;
+    }
+    if (u <= 0.78) {
+      return peak;
+    }
+    const k = easeInOut((u - 0.78) / 0.22);
+    return peak + (offload - peak) * k;
+  };
 
-    const r = prepCanvas(ui.cR);
-    drawGrid(r.ctx, r.W, r.H);
-    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced, tsBase);
+  const frame = (time) => {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const W = Math.max(300, canvas.clientWidth || 720);
+    const H = Math.max(240, canvas.clientHeight || 276);
+    if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const padL = 68;
+    const padR = 24;
+    const padT = 26;
+    const padB = 38;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxY = Math.max(prof.djsPeak, prof.tsPeak, 1024) * 1.16;
+
+    const toX = (u) => padL + u * plotW;
+    const toY = (v) => padT + plotH - (v / maxY) * plotH;
+
+    // Horizontal Y gridlines
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 3; i++) {
+      const val = (maxY * i) / 3;
+      const y = toY(val);
+      ctx.strokeStyle = i === 0 ? 'rgba(241, 230, 210, 0.22)' : 'rgba(241, 230, 210, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(W - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = '#9a8c7a';
+      ctx.fillText(fmtKiB(val), padL - 8, y + 3.5);
+    }
+
+    // Phase markers
+    const phases = [
+      { u: 0.09, end: 0.18, label: 'SPAWN' },
+      { u: 0.38, end: 0.58, label: 'MUTATE HEAP' },
+      { u: 0.68, end: 0.78, label: 'PEAK RAM' },
+      { u: 0.89, end: 1.0, label: 'OFFLOAD IDLE' },
+    ];
+    ctx.textAlign = 'center';
+    phases.forEach((ph) => {
+      if (ph.end < 1) {
+        const vx = toX(ph.end);
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = 'rgba(241, 230, 210, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(vx, padT);
+        ctx.lineTo(vx, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#cbbba2';
+      ctx.font = '600 9.5px ui-monospace, monospace';
+      ctx.fillText(ph.label, toX(ph.u), H - 14);
+    });
+
+    // Helper to stroke & fill a curve
+    const drawSeries = (spawn, peak, offload, color, fillAlpha) => {
+      const steps = 120;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const x = toX(u);
+        const y = toY(evalCurve(u, spawn, peak, offload));
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+
+      ctx.lineTo(toX(1), toY(0));
+      ctx.lineTo(toX(0), toY(0));
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, fillAlpha);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+    };
+
+    drawSeries(prof.djsSpawn, prof.djsPeak, prof.djsOffloadRAM, '#e89d6b', 'rgba(232, 157, 107, 0.18)');
+    drawSeries(prof.tsSpawn, prof.tsPeak, prof.tsOffloadRAM, '#f0db4f', 'rgba(240, 219, 79, 0.16)');
+
+    // Detect and mark exact crossover during Mutate phase if lines cross
+    if (prof.tsSpawn < prof.djsSpawn && prof.tsPeak > prof.djsPeak) {
+      let crossU = -1;
+      for (let i = 1; i <= 120; i++) {
+        const uPrev = 0.18 + ((i - 1) / 120) * 0.40;
+        const uCurr = 0.18 + (i / 120) * 0.40;
+        const dPrev = evalCurve(uPrev, prof.tsSpawn, prof.tsPeak, prof.tsOffloadRAM)
+          - evalCurve(uPrev, prof.djsSpawn, prof.djsPeak, prof.djsOffloadRAM);
+        const dCurr = evalCurve(uCurr, prof.tsSpawn, prof.tsPeak, prof.tsOffloadRAM)
+          - evalCurve(uCurr, prof.djsSpawn, prof.djsPeak, prof.djsOffloadRAM);
+        if (dPrev <= 0 && dCurr >= 0) {
+          crossU = uCurr;
+          break;
+        }
+      }
+      if (crossU > 0) {
+        const cx = toX(crossU);
+        const cy = toY(evalCurve(crossU, prof.djsSpawn, prof.djsPeak, prof.djsOffloadRAM));
+        ctx.save();
+        ctx.fillStyle = '#18120d';
+        ctx.strokeStyle = '#fff9d6';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        const tag = 'CROSSOVER';
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        const tw = ctx.measureText(tag).width + 10;
+        const bx = Math.max(padL + 2, Math.min(padL + plotW - tw - 2, cx - tw - 8));
+        const by = Math.max(padT + 2, cy - 22);
+        ctx.fillStyle = 'rgba(24, 18, 13, 0.92)';
+        ctx.strokeStyle = 'rgba(255, 249, 214, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff9d6';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, bx + tw / 2, by + 8.5);
+        ctx.restore();
+      }
+    }
+
+    // Peak labels on steady-state plateau
+    const peakX = toX(0.68);
+    const djsY = toY(prof.djsPeak);
+    const tsY = toY(prof.tsPeak);
+    const sep = Math.abs(djsY - tsY) < 18;
+    const djsLabelY = sep ? (djsY <= tsY ? djsY - 12 : djsY + 15) : djsY - 9;
+    const tsLabelY = sep ? (tsY < djsY ? tsY - 12 : tsY + 15) : tsY - 9;
+
+    ctx.font = '700 10.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f2b891';
+    ctx.fillText(`djs · ${fmtKiB(prof.djsPeak)}`, peakX, Math.max(padT + 10, djsLabelY));
+    ctx.fillStyle = '#f0db4f';
+    ctx.fillText(`tinyscript · ${fmtKiB(prof.tsPeak)}`, peakX, Math.max(padT + 10, tsLabelY));
+
+    // Animated tracer dot moving across the workload timeline
+    const uNow = reduced ? 0.68 : ((time * 0.00014) % 1);
+    const tx = toX(uNow);
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tx, padT);
+    ctx.lineTo(tx, padT + plotH);
+    ctx.stroke();
+    drawPacketDot(ctx, tx, toY(evalCurve(uNow, prof.djsSpawn, prof.djsPeak, prof.djsOffloadRAM)), 3.2, '#e89d6b', 1);
+    drawPacketDot(ctx, tx, toY(evalCurve(uNow, prof.tsSpawn, prof.tsPeak, prof.tsOffloadRAM)), 3.2, '#f0db4f', 1);
+
     if (!reduced) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
