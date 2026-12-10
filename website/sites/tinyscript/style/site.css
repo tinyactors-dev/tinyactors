@@ -7839,24 +7839,118 @@ main:has(ta-playground) #native .claim {
 }
 
 /* =====================================================================
-   Packet 6: Compact Host Protocol tables & row detail disclosures
+   Packet 6 + Follow-ups: Host Protocol tables, /reference/ conformance
    ===================================================================== */
 
+/* Kit's .table is a <figure class="table"> wrapper (display: grid).
+   Actual <table> elements carrying class="table" must remain tables so
+   thead/tbody columns share widths and align with cards above them. */
+table.table,
+table.proto-table,
+table.ref-table,
+table.api-field-table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0;
+  font: var(--type-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .docs-shell .table-wrap {
+  width: 100%;
   max-width: 100%;
+  margin: 0.75rem 0 0.85rem;
+  border: 1px solid var(--border-1);
+  border-radius: 12px;
+  background: var(--surface-1);
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+.docs-shell .table-wrap table {
+  border: 0;
+  border-radius: 0;
 }
 .docs-shell .proto-section .wrap {
   max-width: 100%;
   padding-inline: 0;
 }
-.proto-table {
-  width: 100%;
-  margin: 0.75rem 0 0.85rem;
-}
-.proto-table td:first-child {
+.proto-table td:first-child,
+.proto-table th:first-child {
   white-space: nowrap;
+}
+.proto-states-table th:first-child,
+.proto-states-table td:first-child,
+.proto-states-table .proto-state-name,
+.proto-states-table .proto-state-name code {
+  white-space: nowrap;
+}
+.proto-state-cell {
+  width: 1%;
+  vertical-align: top;
+}
+.proto-state-name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.1rem;
+  margin-bottom: 0.35rem;
+}
+.proto-state-name code {
+  font-size: 0.74rem;
+}
+.proto-state-cell .proto-pill {
+  display: inline-flex;
+}
+.proto-state-desc p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.proto-state-desc code {
+  overflow-wrap: anywhere;
+}
+.proto-state-action {
+  margin-top: 0.3rem !important;
+  font-size: 0.83rem;
+  color: var(--fg-2);
+}
+.proto-state-action strong {
+  color: var(--fg-1);
+  font-weight: 600;
+}
+@media (max-width: 680px) {
+  .proto-states-table,
+  .proto-states-table tbody,
+  .proto-states-table tr,
+  .proto-states-table td {
+    display: block;
+    width: 100%;
+  }
+  .proto-states-table thead {
+    display: none;
+  }
+  .proto-states-table tr {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--border-1);
+  }
+  .proto-states-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .proto-states-table td {
+    padding: 0;
+    border: 0;
+  }
+  .proto-state-cell {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.6rem;
+    margin-bottom: 0.45rem;
+  }
+  .proto-state-name {
+    margin-bottom: 0;
+  }
 }
 .proto-api-sub {
   font-size: 0.74rem;
@@ -7883,6 +7977,131 @@ main:has(ta-playground) #native .claim {
 .proto-method-detail .api-op__list {
   margin: 0.35rem 0 0;
   padding-left: 1.15rem;
+}
+
+/* /reference/ measured test262 conformance panel + count spacing */
+.ref-conformance {
+  display: grid;
+  gap: 1rem;
+  margin: 1rem 0 1.75rem;
+  padding: 1.15rem 1.25rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 12px;
+}
+.ref-conformance__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+.ref-conformance__title {
+  margin: 0 0 0.3rem;
+  font-family: var(--font-serif);
+  font-size: 1.28rem;
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.ref-conformance__lede {
+  margin: 0;
+  max-width: 58ch;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.ref-conformance__cta {
+  flex-shrink: 0;
+  align-self: center;
+}
+.ref-conformance__bars {
+  display: grid;
+  gap: 0.55rem;
+}
+.ref-conf-row {
+  display: grid;
+  grid-template-columns: minmax(11rem, 15.5rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.84rem;
+}
+.ref-conf-row__label {
+  color: var(--fg-1);
+  font-weight: 500;
+}
+.ref-conf-row__track {
+  display: block;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.ref-conf-row__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #1f6f50;
+}
+.ref-conf-row__val {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .ref-conf-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem 0.65rem;
+  }
+  .ref-conf-row__track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+.ref-subhead {
+  margin: 1.5rem 0 0.35rem;
+  font-family: var(--font-serif);
+  font-size: 1.32rem;
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.ref-sublede {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.ref-mini-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+.ref-area-summary__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  font-size: 0.84rem;
+  color: var(--fg-2);
+}
+.ref-area-summary__title {
+  font-weight: 500;
+  color: var(--fg-1);
+}
+.ref-area-summary__link {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent, #1b4332);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ref-area-summary__link:hover {
+  text-decoration: underline;
+}
+data.fact {
+  font: inherit;
+  color: inherit;
 }
 
 
