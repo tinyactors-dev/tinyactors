@@ -1,5 +1,8 @@
 import "/assets/components/source.mjs";
+import "/assets/components/protocol-log.mjs";
 const { ChessSandbox, statusHeadline } = await import(`./sandbox.mjs${new URL(import.meta.url).search}`);
+
+const FILES = "abcdefgh";
 
 const GUEST_SOURCE_FILES = [
   { name: "app.js", language: "javascript", src: "/examples/chess/app.js", note: "tinyscript:host · actor loop" },
@@ -9,12 +12,40 @@ const GUEST_SOURCE_FILES = [
 ];
 
 function formatBytes(n) {
-  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
   return `${n} B`;
 }
 
+function formatFuel(n) {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
+  return String(n);
+}
+
+function squareCoord(sq) {
+  if (!Number.isInteger(sq) || sq < 0 || sq > 63) return String(sq);
+  return FILES[sq & 7] + String(8 - (sq >> 3));
+}
+
+function summarizeWireFrame(wf) {
+  if (wf.tag === 2 && wf.payload && typeof wf.payload === "object") {
+    if (wf.payload.type === "SELECT" && Number.isInteger(wf.payload.sq)) {
+      return `SELECT ${squareCoord(wf.payload.sq)}`;
+    }
+    if (wf.payload.type === "PRESET") return `PRESET "${wf.payload.name}"`;
+    if (wf.payload.type) return wf.payload.type;
+  }
+  if (wf.method === "chess.render" && Array.isArray(wf.payload) && wf.payload[0]) {
+    const f = wf.payload[0];
+    const last = f.moves && f.moves.length > 0 ? ` · ${f.moves[f.moves.length - 1]}` : "";
+    return `${f.state} · ${f.turn === "w" ? "white" : "black"}${last}`;
+  }
+  return undefined;
+}
+
 function formatMoves(moves) {
-  if (!moves || moves.length === 0) return "No moves yet — click any white piece or try Mate in 1.";
+  if (!moves || moves.length === 0) return "";
   const pairs = [];
   for (let i = 0; i < moves.length; i += 2) {
     const num = (i >> 1) + 1;
@@ -134,66 +165,40 @@ export function mount(root) {
   shell.innerHTML = `
     <div class="chess-demo__stage">
       <div class="chess-demo__topbar">
-        <span class="chess-demo__status" data-chess-status>Loading tinyscript sandbox…</span>
-        <button type="button" class="chess-demo__state" data-chess-state data-chess-action="toggle-tree" aria-pressed="false" title="Browse live XState v6 state tree & context">booting</button>
+        <span class="chess-demo__turn">
+          <span class="chess-turn-pip" data-chess-pip="w" aria-hidden="true"></span>
+          <span class="chess-demo__status" data-chess-status>Loading sandbox…</span>
+        </span>
+        <span class="chess-demo__captured" data-chess-captured aria-label="Captured pieces"></span>
       </div>
       <div class="chess-demo__board-host" data-chess-board>
-        <div class="chess-demo__loading">Preparing precompiled React 19 + XState v6 + Zod v4 image…</div>
-      </div>
-      <div class="chess-demo__captured">
-        <span class="chess-demo__cap-group" data-chess-cap-w title="Pieces captured by White"></span>
-        <span class="chess-demo__cap-group" data-chess-cap-b title="Pieces captured by Black"></span>
+        <div class="chess-demo__loading">Loading precompiled chess image…</div>
       </div>
       <div class="chess-demo__controls">
         <button type="button" class="ta-btn ta-btn--primary chess-demo__btn" data-chess-action="mate-in-1" disabled>Mate in 1</button>
         <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="undo" disabled>Undo</button>
         <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="reset" disabled>New game</button>
-        <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn chess-demo__btn--tree" data-chess-action="toggle-tree" aria-pressed="false" disabled>State tree</button>
       </div>
     </div>
 
     <aside class="chess-demo__inspector" aria-label="Live sandbox inspector">
       <div class="chess-demo__inspector-head">
-        <div class="chess-demo__stack" aria-label="Libraries running inside sandbox">
-          <span class="chess-pill chess-pill--accent">tinyscript sandbox</span>
-          <span class="chess-pill">xstate@6</span>
-          <span class="chess-pill">react 19</span>
-          <span class="chess-pill">zod v4</span>
+        <div class="chess-vitals" aria-label="Last turn metrics">
+          <span class="chess-vital"><strong data-metric-ms>—</strong></span>
+          <span class="chess-vital"><strong data-metric-fuel>—</strong> fuel</span>
+          <span class="chess-vital"><strong data-metric-heap>—</strong> heap</span>
         </div>
         <div class="chess-tabs" role="tablist" aria-label="Inspector view">
-          <button type="button" class="chess-tabs__btn is-active" role="tab" aria-selected="true" data-inspector-tab="telemetry">Telemetry</button>
+          <button type="button" class="chess-tabs__btn is-active" role="tab" aria-selected="true" data-inspector-tab="protocol">Protocol</button>
           <button type="button" class="chess-tabs__btn" role="tab" aria-selected="false" data-inspector-tab="tree">State tree</button>
         </div>
       </div>
 
-      <div class="chess-view" data-inspector-view="telemetry">
-        <dl class="chess-metrics">
-          <div class="chess-metric">
-            <dt>Last move</dt>
-            <dd data-metric-ms>—</dd>
-          </div>
-          <div class="chess-metric">
-            <dt>Fuel spent</dt>
-            <dd data-metric-fuel>—</dd>
-          </div>
-          <div class="chess-metric">
-            <dt>Heap after GC</dt>
-            <dd data-metric-heap>—</dd>
-          </div>
-          <div class="chess-metric">
-            <dt>Host frame</dt>
-            <dd data-metric-cbor>—</dd>
-          </div>
-        </dl>
-
-        <div class="chess-panel">
-          <div class="chess-panel__head">Last host effect</div>
-          <pre class="chess-effect" data-chess-effect>Waiting for first chess.render effect…</pre>
-        </div>
-
-        <div class="chess-panel">
-          <div class="chess-panel__head">Move log</div>
-          <p class="chess-moves" data-chess-moves>Loading…</p>
+      <div class="chess-view" data-inspector-view="protocol">
+        <ta-protocol-log spec-href="/docs/protocol/" label="Live host protocol frames" data-chess-protocol></ta-protocol-log>
+        <div class="chess-moves-strip" data-chess-moves-wrap hidden>
+          <span class="chess-moves-strip__label">Moves</span>
+          <span class="chess-moves-strip__list" data-chess-moves></span>
         </div>
       </div>
 
@@ -227,9 +232,8 @@ export function mount(root) {
 
     <details class="chess-source">
       <summary class="chess-source__summary">
-        <span class="chess-source__title">Inspect guest source</span>
+        <span class="chess-source__title">Source</span>
         <span class="chess-source__files">app.js · machine.mjs · board.mjs · rules.mjs</span>
-        <span class="chess-source__stack">React 19 · XState v6 · Zod v4</span>
       </summary>
       <div class="chess-source__viewer">
         <ta-source lines max-height="26rem" label="Chess guest source files" data-chess-source></ta-source>
@@ -239,23 +243,21 @@ export function mount(root) {
   root.appendChild(shell);
 
   const boardHost = shell.querySelector("[data-chess-board]");
+  const pipEl = shell.querySelector("[data-chess-pip]");
   const statusEl = shell.querySelector("[data-chess-status]");
-  const stateEl = shell.querySelector("[data-chess-state]");
-  const capWEl = shell.querySelector("[data-chess-cap-w]");
-  const capBEl = shell.querySelector("[data-chess-cap-b]");
+  const capturedEl = shell.querySelector("[data-chess-captured]");
   const msEl = shell.querySelector("[data-metric-ms]");
   const fuelEl = shell.querySelector("[data-metric-fuel]");
   const heapEl = shell.querySelector("[data-metric-heap]");
-  const cborEl = shell.querySelector("[data-metric-cbor]");
-  const effectEl = shell.querySelector("[data-chess-effect]");
+  const protocolEl = shell.querySelector("[data-chess-protocol]");
+  const movesWrapEl = shell.querySelector("[data-chess-moves-wrap]");
   const movesEl = shell.querySelector("[data-chess-moves]");
   const sourceEl = shell.querySelector("[data-chess-source]");
   const undoBtn = shell.querySelector('[data-chess-action="undo"]');
   const resetBtn = shell.querySelector('[data-chess-action="reset"]');
   const mateBtn = shell.querySelector('[data-chess-action="mate-in-1"]');
-  const treeToggleBtns = shell.querySelectorAll('[data-chess-action="toggle-tree"]');
   const tabBtns = shell.querySelectorAll("[data-inspector-tab]");
-  const telemetryView = shell.querySelector('[data-inspector-view="telemetry"]');
+  const protocolView = shell.querySelector('[data-inspector-view="protocol"]');
   const treeView = shell.querySelector('[data-inspector-view="tree"]');
   const treeDrawer = shell.querySelector('[data-inspector-drawer="tree"]');
   const xStatusEl = shell.querySelector("[data-xstate-status]");
@@ -267,7 +269,6 @@ export function mount(root) {
 
   const sandbox = new ChessSandbox();
   let busy = false;
-  let activeView = "telemetry";
   let lastMachine = null;
   let prevContext = null;
   let selectedNodeID = null;
@@ -276,19 +277,14 @@ export function mount(root) {
   const expandedContextKeys = new Set(["legalTargets"]);
 
   function setInspectorView(view) {
-    activeView = view;
     const isTree = view === "tree";
-    telemetryView.hidden = isTree;
+    protocolView.hidden = isTree;
     treeView.hidden = !isTree;
     treeDrawer.hidden = !isTree;
     for (const btn of tabBtns) {
       const on = btn.dataset.inspectorTab === view;
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-selected", on ? "true" : "false");
-    }
-    for (const btn of treeToggleBtns) {
-      btn.setAttribute("aria-pressed", isTree ? "true" : "false");
-      btn.classList.toggle("is-active", isTree);
     }
   }
 
@@ -332,24 +328,33 @@ export function mount(root) {
     xContextEl.innerHTML = renderContextRows(machine.context, previousCtx, expandedContextKeys);
   }
 
-  function applyResult(res, lastActionLabel) {
+  function applyResult(res, isInitial = false) {
     const { frame } = res;
     boardHost.innerHTML = frame.html;
     statusEl.textContent = statusHeadline(frame);
-    stateEl.textContent = `xstate: ${frame.statePath || frame.state}`;
-    stateEl.dataset.state = frame.state;
-    capWEl.textContent = frame.capturedW ? `White captured: ${frame.capturedW}` : "";
-    capBEl.textContent = frame.capturedB ? `Black captured: ${frame.capturedB}` : "";
+    pipEl.dataset.chessPip = frame.state === "checkmate" ? "mate" : frame.turn;
+
+    const caps = [frame.capturedW, frame.capturedB].filter(Boolean).join("  ");
+    capturedEl.textContent = caps;
 
     msEl.textContent = `${res.elapsedMS.toFixed(1)} ms`;
-    fuelEl.textContent = res.fuel.toLocaleString("en-US");
+    fuelEl.textContent = formatFuel(res.fuel);
     heapEl.textContent = res.heapBytes > 0 ? formatBytes(res.heapBytes) : "—";
-    cborEl.textContent = formatBytes(res.cborBytes);
 
-    effectEl.textContent =
-      `← [${res.frameKind ?? 0}, ${res.reqID}, "${res.method}", { state: "${frame.statePath || frame.state}", turn: "${frame.turn}", html: ${frame.html.length} B }]\n` +
-      `→ ${lastActionLabel}`;
-    movesEl.textContent = formatMoves(frame.moves);
+    const entries = (res.wireFrames || []).map((wf) => ({
+      ...wf,
+      summary: summarizeWireFrame(wf),
+    }));
+    if (isInitial) {
+      protocolEl.frames = entries;
+    } else if (entries.length > 0) {
+      protocolEl.push(entries);
+    }
+    protocolEl.setStatus({ state: "parked", id: res.reqID, label: `parked on #${res.reqID}` });
+
+    const movesText = formatMoves(frame.moves);
+    movesWrapEl.hidden = movesText.length === 0;
+    movesEl.textContent = movesText;
 
     if (frame.machine) {
       const previousCtx = lastMachine ? lastMachine.context : null;
@@ -361,16 +366,10 @@ export function mount(root) {
     undoBtn.disabled = !frame.canUndo;
     resetBtn.disabled = false;
     mateBtn.disabled = false;
-    for (const btn of treeToggleBtns) btn.disabled = false;
   }
 
   for (const btn of tabBtns) {
     btn.addEventListener("click", () => setInspectorView(btn.dataset.inspectorTab));
-  }
-  for (const btn of treeToggleBtns) {
-    btn.addEventListener("click", () => {
-      setInspectorView(activeView === "tree" ? "telemetry" : "tree");
-    });
   }
 
   xTreeEl.addEventListener("click", (event) => {
@@ -400,14 +399,15 @@ export function mount(root) {
     xContextEl.innerHTML = renderContextRows(lastMachine.context, prevContext, expandedContextKeys);
   });
 
-  function dispatch(action, label) {
+  function dispatch(action) {
     if (busy) return;
     busy = true;
     try {
       const res = sandbox.send(action);
-      applyResult(res, label);
+      applyResult(res, false);
     } catch (error) {
       statusEl.textContent = `Sandbox error: ${error.message}`;
+      protocolEl.setStatus({ state: "error", label: error.message });
     } finally {
       busy = false;
     }
@@ -416,19 +416,12 @@ export function mount(root) {
   boardHost.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-sq]");
     if (!button) return;
-    const sq = Number(button.dataset.sq);
-    dispatch({ type: "SELECT", sq }, `reply [2, ${sandbox.pendingID}, { type: "SELECT", sq: ${sq} }]`);
+    dispatch({ type: "SELECT", sq: Number(button.dataset.sq) });
   });
 
-  undoBtn.addEventListener("click", () => {
-    dispatch({ type: "UNDO" }, `reply [2, ${sandbox.pendingID}, { type: "UNDO" }]`);
-  });
-  resetBtn.addEventListener("click", () => {
-    dispatch({ type: "RESET" }, `reply [2, ${sandbox.pendingID}, { type: "RESET" }]`);
-  });
-  mateBtn.addEventListener("click", () => {
-    dispatch({ type: "PRESET", name: "mate-in-1" }, `reply [2, ${sandbox.pendingID}, { type: "PRESET", name: "mate-in-1" }]`);
-  });
+  undoBtn.addEventListener("click", () => dispatch({ type: "UNDO" }));
+  resetBtn.addEventListener("click", () => dispatch({ type: "RESET" }));
+  mateBtn.addEventListener("click", () => dispatch({ type: "PRESET", name: "mate-in-1" }));
 
   const sourceDetails = shell.querySelector(".chess-source");
   let sourceLoaded = false;
@@ -449,11 +442,11 @@ export function mount(root) {
     }
     sandbox.init()
       .then((first) => {
-        applyResult(first, `booted ${formatBytes(sandbox.imageBytes)} image in ${sandbox.bootMS.toFixed(0)} ms`);
+        applyResult(first, true);
       })
       .catch((error) => {
         statusEl.textContent = `Could not start sandbox: ${error.message}`;
-        stateEl.textContent = "error";
+        protocolEl.setStatus({ state: "error", label: "boot failed" });
       });
   }
 

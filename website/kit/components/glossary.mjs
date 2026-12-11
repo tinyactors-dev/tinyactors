@@ -77,7 +77,7 @@ const SKIP_ANCESTORS = [
   '.hero', '.items__term',
   '.glossary', '.glossary-trigger', '.glossary-panel',
   '.source-trigger', '[data-source-popover]', '.source-popover',
-  '.proof-card', '.chess-demo', 'ta-source', 'ta-search',
+  '.proof-card', '.chess-demo', 'ta-source', 'ta-search', 'ta-protocol-log',
   '.hero-cmd', '.conformance-card', '.progress', '.comparison',
   '.zine-conf-sub', '.claim__source', '.meta', '.breadcrumb',
 ].join(', ');

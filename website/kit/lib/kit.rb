@@ -33,7 +33,7 @@ module Kit
   DESIGN_STYLES = %w[tokens/base.css components/components.css].freeze
   # The kit's own styles (kit/style/), one file per part of a page, in the
   # order they cascade: the responsive rules after the layout they adapt.
-  STYLES = %w[layout search hero sections code playground live bars memory board docs responsive news outputs api pitch].freeze
+  STYLES = %w[layout search hero sections code playground live bars memory board docs responsive news outputs api pitch protocol-log].freeze
   # The schema of a site's data/*.xml, by the namespace of its root: what
   # a page's <progress>, <comparison>, <layout>, <board>, and <fact> draw from.
   DATA_SCHEMAS = { 'https://www.tinyactors.dev/ns/bars' => 'bars.xsd', 'https://www.tinyactors.dev/ns/layout' => 'layout.xsd',

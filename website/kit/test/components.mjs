@@ -8,6 +8,7 @@ const { buildTree, flatten, formatTime, ticks } = await import('../components/tr
 const { ago } = await import('../components/when.mjs');
 const { inferLanguage, normalizeFiles, splitHighlightedLines } = await import('../components/source.mjs');
 const { parseSourcePopoverTrigger } = await import('../components/source-popover.mjs');
+const { normalizeFrame, formatHexPreview, summarizePayload } = await import('../components/protocol-log.mjs');
 
 const span = (id, parent, start, end = start + 1) => ({ span: id, parent, start, end, name: id, attributes: {}, events: [], status: 0 });
 
@@ -107,4 +108,49 @@ const inlinePopover = parseSourcePopoverTrigger(
 assert.equal(inlinePopover.files[0].name, 'snippet.ts');
 assert.equal(inlinePopover.files[0].code, 'export const x: number = 1;\n');
 
-console.log('the trace view builds, folds and labels its tree; a date reads as a person says it; <ta-source> and source-popover parse and split highlighted lines cleanly');
+// <ta-protocol-log> normalizes host-protocol frames, previews CBOR wire hex,
+// and elides long strings while keeping tuple arity faithful to version 1.
+const rawCBOR = new Uint8Array([0x84, 0x00, 0x03, 0x64, 0x65, 0x63, 0x68, 0x6f]);
+const reqFrame = normalizeFrame({
+  tag: 0,
+  id: 3,
+  method: 'chess.render',
+  payload: [{ turn: 'w', html: '<div>' + 'x'.repeat(200) + '</div>' }],
+  cbor: rawCBOR,
+  elapsedMS: 12.4,
+  fuel: 42000,
+}, 7);
+assert.equal(reqFrame.seq, 7);
+assert.equal(reqFrame.meta.badge, 'REQ');
+assert.equal(reqFrame.meta.direction, 'guest-to-host');
+assert.equal(reqFrame.bytes, 8);
+assert.equal(reqFrame.hex, '84 00 03 64 65 63 68 6f');
+assert.equal(reqFrame.tuple.length, 4);
+assert.equal(reqFrame.tuple[0], 0);
+assert.equal(reqFrame.tuple[1], 3);
+assert.equal(reqFrame.tuple[2], 'chess.render');
+assert.ok(reqFrame.tuple[3][0].html.includes('… ('), 'long HTML payload must be elided in detail view');
+
+const replyFrame = normalizeFrame({
+  tag: 2,
+  id: 3,
+  payload: { type: 'SELECT', sq: 52 },
+  bytes: 26,
+}, 8);
+assert.equal(replyFrame.meta.badge, 'REPLY');
+assert.equal(replyFrame.meta.direction, 'host-to-guest');
+assert.equal(replyFrame.tuple.length, 3);
+assert.equal(summarizePayload({ type: 'SELECT', sq: 52 }), '{ type: "SELECT", sq: 52 }');
+
+const noteFrame = normalizeFrame({
+  tag: 4,
+  id: 99,
+  method: 'console.write',
+  payload: ['ok'],
+  bytes: 19,
+}, 9);
+assert.equal(noteFrame.id, null, 'notifications carry no requestID');
+assert.equal(noteFrame.tuple.length, 3);
+assert.equal(formatHexPreview(new Uint8Array([0, 1, 2, 3, 4]), 3), '00 01 02 … (+2 B)');
+
+console.log('the trace view builds, folds and labels its tree; a date reads as a person says it; <ta-source>, source-popover and <ta-protocol-log> normalize and format cleanly');

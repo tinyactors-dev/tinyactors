@@ -151,9 +151,10 @@ export class ChessSandbox {
 
   async init() {
     const t0 = performance.now();
+    const q = new URL(import.meta.url).search;
     const [wasmResp, imageResp] = await Promise.all([
-      fetch("/examples/playground/tinyscript.wasm"),
-      fetch("/examples/chess/chess.tsb"),
+      fetch(`/examples/playground/tinyscript.wasm${q}`),
+      fetch(`/examples/chess/chess.tsb${q}`),
     ]);
     if (!wasmResp.ok) throw new Error(`Failed to fetch tinyscript.wasm (${wasmResp.status})`);
     if (!imageResp.ok) throw new Error(`Failed to fetch chess.tsb (${imageResp.status})`);
@@ -188,7 +189,7 @@ export class ChessSandbox {
     return first;
   }
 
-  replyValue(reqID, val) {
+  replyValue(reqID, val, wireFrames) {
     const reply = encodeCBOR([FRAME_REPLY_VALUE, reqID, val]);
     const ptr = this.api.wasm_alloc(reply.length, 8);
     if (!ptr) throw new Error("Out of WebAssembly memory");
@@ -196,9 +197,18 @@ export class ChessSandbox {
     const status = this.api.tinyscript_reply(ptr, reply.length);
     this.api.wasm_free(ptr, reply.length, 8);
     if (status !== 0) throw new Error(`reply rejected (${status})`);
+    if (wireFrames) {
+      wireFrames.push({
+        tag: FRAME_REPLY_VALUE,
+        id: reqID,
+        payload: val,
+        bytes: reply.length,
+        cbor: reply,
+      });
+    }
   }
 
-  stepToEffect() {
+  stepToEffect(wireFrames = []) {
     const t0 = performance.now();
     let totalFuel = 0;
     for (let iter = 0; iter < MAX_STEP_ITERATIONS; iter++) {
@@ -225,15 +235,33 @@ export class ChessSandbox {
       const method = isNotify ? packet[1] : packet[2];
       const args = isNotify ? packet[2] : packet[3];
       if (method !== "chess.render") {
+        wireFrames.push({
+          tag: kind,
+          id: isNotify ? null : reqID,
+          method,
+          payload: args,
+          bytes: out.bytes.length,
+          cbor: out.bytes,
+        });
         if (!isNotify) {
           const val = method === "clock.now" ? Date.now() : method === "random.next" ? Math.random() : null;
-          this.replyValue(reqID, val);
+          this.replyValue(reqID, val, wireFrames);
         }
         continue;
       }
       const elapsedMS = performance.now() - t0;
       const heapBytes = Number(this.api.tinyscript_collect_bytes());
       this.pendingID = reqID;
+      wireFrames.push({
+        tag: kind,
+        id: reqID,
+        method,
+        payload: args,
+        bytes: out.bytes.length,
+        cbor: out.bytes,
+        elapsedMS,
+        fuel: totalFuel,
+      });
       return {
         frame: args[0],
         frameKind: kind,
@@ -243,6 +271,7 @@ export class ChessSandbox {
         elapsedMS,
         fuel: totalFuel,
         heapBytes,
+        wireFrames,
       };
     }
     throw new Error(`sandbox exceeded ${MAX_STEP_ITERATIONS} step iterations without chess.render`);
@@ -250,7 +279,8 @@ export class ChessSandbox {
 
   send(action) {
     if (!this.api || !this.pendingID) throw new Error("Sandbox not ready");
-    this.replyValue(this.pendingID, action);
-    return this.stepToEffect();
+    const wireFrames = [];
+    this.replyValue(this.pendingID, action, wireFrames);
+    return this.stepToEffect(wireFrames);
   }
 }

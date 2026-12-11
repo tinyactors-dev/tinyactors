@@ -2458,7 +2458,7 @@ main:has(ta-playground) #native .claim {
 }
 
 /* ---------------------------------------------------- Interactive hot-seat chess exhibit
-   Real unmodified XState v6 + hono/jsx + Valibot running inside tinyscript.wasm. */
+   Real unmodified React 19 + XState v6 + Zod v4 running inside tinyscript.wasm. */
 .home-section--chess .playground {
   margin: 0;
   padding: 0;
@@ -2467,9 +2467,9 @@ main:has(ta-playground) #native .claim {
 }
 .chess-demo {
   display: grid;
-  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 408px) minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-6) var(--space-8);
+  gap: var(--space-5) var(--space-7);
   padding: var(--space-6);
   background: var(--surface-1);
   border: 1px solid var(--border-2);
@@ -2486,35 +2486,36 @@ main:has(ta-playground) #native .claim {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: 28px;
+}
+.chess-demo__turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chess-turn-pip {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-2);
+  background: #fbf7eb;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.chess-turn-pip[data-chess-pip="b"] {
+  background: #1a1714;
+  border-color: var(--fg-2);
+}
+.chess-turn-pip[data-chess-pip="mate"] {
+  background: #f0db4f;
+  border-color: #b58900;
 }
 .chess-demo__status {
   font: var(--type-body-sm);
   font-size: 14px;
   font-weight: 600;
   color: var(--fg-1);
-}
-.chess-demo__state {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: var(--radius-1, 3px);
-  border: 1px solid var(--border-2);
-  background: var(--bg-app);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-.chess-demo__state:hover,
-.chess-demo__state.is-active {
-  border-color: var(--accent);
-  background: var(--accent-soft, rgba(27, 67, 50, 0.08));
-}
-.chess-demo__state[data-state="check"],
-.chess-demo__state[data-state="checkmate"] {
-  border-color: #c23b22;
-  color: #c23b22;
 }
 .chess-demo__loading {
   display: grid;
@@ -2524,10 +2525,20 @@ main:has(ta-playground) #native .claim {
   text-align: center;
   font-family: var(--font-mono);
   font-size: 12.5px;
-  color: var(--fg-3);
+  color: var(--fg-2);
   background: var(--bg-app);
   border: 1px solid var(--border-1);
   border-radius: var(--radius-2);
+}
+.chess-board-wrap {
+  position: relative;
+}
+.chess-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 .chess-board {
   display: grid;
@@ -2535,11 +2546,11 @@ main:has(ta-playground) #native .claim {
   grid-template-rows: repeat(8, minmax(0, 1fr));
   aspect-ratio: 1 / 1;
   width: 100%;
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-2);
+  border: 2px solid var(--border-2);
+  border-radius: 4px;
   overflow: hidden;
   user-select: none;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }
 .chess-sq {
   position: relative;
@@ -2552,85 +2563,111 @@ main:has(ta-playground) #native .claim {
   line-height: 1;
   transition: filter 90ms ease;
 }
-.chess-sq--light { background: #efe9d8; }
-.chess-sq--dark { background: #6b8775; }
+.chess-sq--light { background: #ede5d2; }
+.chess-sq--dark { background: #587a66; }
 .chess-sq:hover { filter: brightness(1.06); }
 .chess-sq:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; }
 .chess-sq--last {
-  box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.28);
+  box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.3);
 }
 .chess-sq--selected {
-  box-shadow: inset 0 0 0 3px #1b4332, inset 0 0 0 100px rgba(240, 219, 79, 0.36);
+  box-shadow: inset 0 0 0 2.5px #1b4332, inset 0 0 0 100px rgba(240, 219, 79, 0.45);
 }
 .chess-sq--check {
-  box-shadow: inset 0 0 0 3px #c23b22, inset 0 0 0 100px rgba(194, 59, 34, 0.24);
-}
-.chess-sq--capture {
-  box-shadow: inset 0 0 0 4px rgba(27, 67, 50, 0.72);
+  background-image: radial-gradient(circle, rgba(210, 56, 36, 0.85) 0%, rgba(194, 59, 34, 0.42) 55%, transparent 78%);
 }
 @media (prefers-color-scheme: dark) {
-  .chess-sq--light { background: #cdc3ab; }
-  .chess-sq--dark { background: #4a6b58; }
+  .chess-board {
+    border-color: rgba(241, 230, 210, 0.2);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  }
+  .chess-sq--light { background: #d9cfb8; }
+  .chess-sq--dark { background: #486b57; }
   .chess-sq--last {
-    box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.2);
+    box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.24);
   }
   .chess-sq--selected {
-    background: #234736;
-    box-shadow: inset 0 0 0 3px #f0db4f;
-  }
-  .chess-sq--capture {
-    box-shadow: inset 0 0 0 4px rgba(240, 219, 79, 0.65);
+    box-shadow: inset 0 0 0 2.5px #f0db4f, inset 0 0 0 100px rgba(240, 219, 79, 0.34);
   }
 }
+[data-theme="dark"] .chess-board {
+  border-color: rgba(241, 230, 210, 0.2);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+[data-theme="dark"] .chess-sq--light { background: #d9cfb8; }
+[data-theme="dark"] .chess-sq--dark { background: #486b57; }
+[data-theme="dark"] .chess-sq--last {
+  box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.24);
+}
+[data-theme="dark"] .chess-sq--selected {
+  box-shadow: inset 0 0 0 2.5px #f0db4f, inset 0 0 0 100px rgba(240, 219, 79, 0.34);
+}
+
 .chess-piece {
   position: relative;
   z-index: 1;
-  font-size: clamp(1.55rem, 3.1vw, 2.3rem);
-  line-height: 1;
+  width: 86%;
+  height: 86%;
+  display: block;
   pointer-events: none;
+  filter: drop-shadow(0 1.5px 1.5px rgba(14, 12, 9, 0.32));
 }
 .chess-piece--w {
-  color: #fffdf7;
-  text-shadow: 0 1px 2px rgba(14, 12, 9, 0.92), 0 0 2px rgba(14, 12, 9, 0.95), 0 0 4px rgba(14, 12, 9, 0.55);
+  --cp-fill: #fcf9ef;
+  --cp-stroke: #1b1713;
+  --cp-detail: #1b1713;
 }
 .chess-piece--b {
-  color: #1a1714;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+  --cp-fill: #1f1b17;
+  --cp-stroke: #0e0c0a;
+  --cp-detail: #dfd5be;
 }
 .chess-dot {
   position: absolute;
   width: 28%;
   height: 28%;
   border-radius: 50%;
-  background: rgba(27, 67, 50, 0.46);
+  background: rgba(18, 43, 31, 0.42);
   pointer-events: none;
+  z-index: 2;
 }
-.chess-sq--capture .chess-dot { display: none; }
+.chess-capture-ring {
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  border: 4px solid rgba(18, 43, 31, 0.5);
+  pointer-events: none;
+  z-index: 2;
+}
+[data-theme="dark"] .chess-capture-ring {
+  border-color: rgba(240, 219, 79, 0.72);
+}
 .chess-coord {
   position: absolute;
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 600;
-  opacity: 0.65;
+  opacity: 0.72;
   pointer-events: none;
+  z-index: 1;
 }
-.chess-sq--light .chess-coord { color: #3d4d42; }
+.chess-sq--light .chess-coord { color: #364a3d; }
 .chess-sq--dark .chess-coord { color: #f5efe0; }
 .chess-coord--rank { top: 2px; left: 3px; }
 .chess-coord--file { bottom: 2px; right: 3px; }
 
 .chess-demo__captured {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 1.25em;
-  font-size: 12.5px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
   color: var(--fg-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chess-demo__controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 .chess-demo__btn {
@@ -2640,62 +2677,58 @@ main:has(ta-playground) #native .claim {
 
 .chess-demo__inspector {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   align-content: start;
   min-width: 0;
 }
-.chess-demo__stack {
+.chess-vitals {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-}
-.chess-pill {
-  display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
-  border: 1px solid var(--border-2);
-  border-radius: var(--radius-1, 3px);
-  background: var(--bg-app);
+  gap: 6px 14px;
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 12px;
   color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
 }
-.chess-pill--accent {
-  border-color: var(--accent);
-  color: var(--accent);
+.chess-vital strong {
+  color: var(--fg-1);
   font-weight: 600;
 }
 
-.chess-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin: 0;
+.chess-demo__inspector ta-protocol-log {
+  min-height: 368px;
 }
-.chess-metric {
-  display: grid;
-  gap: 3px;
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-app);
+.chess-demo__inspector ta-protocol-log .proto-log__list {
+  max-height: 374px;
+}
+
+.chess-moves-strip {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 11px;
   border: 1px solid var(--border-1);
   border-radius: var(--radius-2);
+  background: var(--bg-app);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  min-width: 0;
 }
-.chess-metric dt {
-  margin: 0;
-  font: var(--type-label);
-  font-size: 10.5px;
+.chess-moves-strip[hidden] { display: none; }
+.chess-moves-strip__label {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
-  color: var(--fg-3);
+  color: var(--fg-2);
 }
-.chess-metric dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 600;
+.chess-moves-strip__list {
   color: var(--fg-1);
-  font-variant-numeric: tabular-nums;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .chess-panel {
@@ -2715,29 +2748,9 @@ main:has(ta-playground) #native .claim {
   color: var(--fg-3);
 }
 @media (prefers-color-scheme: dark) {
-  .chess-metric dt,
   .chess-panel__head {
     color: var(--fg-2);
   }
-}
-.chess-effect {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--fg-2);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.chess-moves {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--fg-1);
 }
 
 .chess-source {
@@ -2765,7 +2778,7 @@ main:has(ta-playground) #native .claim {
   content: "▸";
   display: inline-block;
   font-size: 11px;
-  color: var(--fg-3);
+  color: var(--fg-2);
   transition: transform 140ms ease;
 }
 .chess-source[open] > .chess-source__summary::before {
@@ -2779,12 +2792,6 @@ main:has(ta-playground) #native .claim {
   font-weight: 400;
   color: var(--fg-2);
 }
-.chess-source__stack {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--fg-3);
-}
 .chess-source__viewer {
   border-top: 1px solid var(--border-1);
 }
@@ -2792,19 +2799,8 @@ main:has(ta-playground) #native .claim {
   border: 0;
   border-radius: 0;
 }
-@media (max-width: 640px) {
-  .chess-source__stack { margin-left: 0; width: 100%; }
-}
 @media (prefers-reduced-motion: reduce) {
   .chess-source__summary::before { transition: none; }
-}
-
-.chess-demo__btn--tree {
-  margin-left: auto;
-}
-.chess-demo__btn--tree.is-active {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .chess-demo__inspector-head {
@@ -2813,6 +2809,7 @@ main:has(ta-playground) #native .claim {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: 28px;
 }
 .chess-tabs {
   display: inline-flex;
@@ -3143,11 +3140,8 @@ main:has(ta-playground) #native .claim {
   .chess-tree-drawer {
     grid-template-columns: minmax(0, 1fr);
   }
-  .chess-demo__stage { max-width: 460px; width: 100%; justify-self: center; }
-}
-@media (max-width: 480px) {
-  .chess-metrics { grid-template-columns: minmax(0, 1fr); }
-  .chess-piece { font-size: 1.45rem; }
+  .chess-demo__stage { max-width: 440px; width: 100%; justify-self: center; }
+  .chess-demo__inspector ta-protocol-log { min-height: 240px; }
 }
 
 .table td {
@@ -3957,14 +3951,7 @@ main:has(ta-playground) #native .claim {
   color: #2a2622;
   border: 2px solid #0b1e1a;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.34);
-  border-radius: 3px;
-}
-/* Cut redundant static stack pills (prose right above already links XState, hono/jsx, Valibot) */
-.zine-band--pine .chess-demo__stack {
-  display: none;
-}
-.zine-band--pine .chess-demo__inspector-head {
-  justify-content: flex-end;
+  border-radius: 4px;
 }
 
 /* Two-column runtime-profile decision matrix (#fit) — quiet open editorial columns */
