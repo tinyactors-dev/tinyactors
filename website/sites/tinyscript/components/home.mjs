@@ -790,7 +790,7 @@ function mountObeliskExhibit(el) {
   ];
 
   const state = {
-    slider: 600, // 10^(600/100) = 1,000,000 live isolated instances default
+    slider: 200, // 10^(200/100) = 100 empty isolated realms default
     playing: !REDUCED,
     rings: engines.map((e, i) => ({
       id: e.id,
@@ -842,7 +842,7 @@ function mountObeliskExhibit(el) {
       </div>
       <label class="zine-stage__obelisk-slider">
         <input class="zine-stage__slider" data-ob-slider type="range" min="0" max="600" step="1" value="${state.slider}" aria-label="Number of empty isolated realms, from 1 to 1,000,000">
-        <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
+        <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>100</strong>
       </label>
     </div>
     <div class="zine-stage__canvas-wrap zine-stage__canvas-wrap--obelisk" data-ob-stage>
