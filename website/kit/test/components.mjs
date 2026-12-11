@@ -121,7 +121,7 @@ const reqFrame = normalizeFrame({
   fuel: 42000,
 }, 7);
 assert.equal(reqFrame.seq, 7);
-assert.equal(reqFrame.meta.badge, 'REQ');
+assert.equal(reqFrame.meta.icon, 'arrow-left');
 assert.equal(reqFrame.meta.direction, 'guest-to-host');
 assert.equal(reqFrame.bytes, 8);
 assert.equal(reqFrame.hex, '84 00 03 64 65 63 68 6f');
@@ -137,7 +137,7 @@ const replyFrame = normalizeFrame({
   payload: { type: 'SELECT', sq: 52 },
   bytes: 26,
 }, 8);
-assert.equal(replyFrame.meta.badge, 'REPLY');
+assert.equal(replyFrame.meta.icon, 'corner-down-right');
 assert.equal(replyFrame.meta.direction, 'host-to-guest');
 assert.equal(replyFrame.tuple.length, 3);
 assert.equal(summarizePayload({ type: 'SELECT', sq: 52 }), '{ type: "SELECT", sq: 52 }');

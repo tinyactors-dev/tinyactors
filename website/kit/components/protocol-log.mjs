@@ -11,15 +11,83 @@
 //   3 = thrown reply       (host  -> guest)
 //   4 = notification       (guest -> host)
 //
-// Writes into its own light DOM so the site stylesheet styles it (.proto-log*).
+// Icons are from lucide-static v0.460.0 (ISC). Writes into light DOM so the
+// site stylesheet styles it (.proto-log*).
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Exact paths from lucide-static v0.460.0 (ISC).
+export const LUCIDE_ICONS = Object.freeze({
+  'arrow-left': [
+    ['path', { d: 'm12 19-7-7 7-7' }],
+    ['path', { d: 'M19 12H5' }],
+  ],
+  'arrow-right': [
+    ['path', { d: 'M5 12h14' }],
+    ['path', { d: 'm12 5 7 7-7 7' }],
+  ],
+  'arrow-left-right': [
+    ['path', { d: 'M8 3 4 7l4 4' }],
+    ['path', { d: 'M4 7h16' }],
+    ['path', { d: 'm16 21 4-4-4-4' }],
+    ['path', { d: 'M20 17H4' }],
+  ],
+  'arrow-up-right': [
+    ['path', { d: 'M7 7h10v10' }],
+    ['path', { d: 'M7 17 17 7' }],
+  ],
+  'corner-down-right': [
+    ['polyline', { points: '15 10 20 15 15 20' }],
+    ['path', { d: 'M4 4v7a4 4 0 0 0 4 4h12' }],
+  ],
+  zap: [
+    ['path', { d: 'M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' }],
+  ],
+  'circle-alert': [
+    ['circle', { cx: '12', cy: '12', r: '10' }],
+    ['line', { x1: '12', x2: '12', y1: '8', y2: '12' }],
+    ['line', { x1: '12', x2: '12.01', y1: '16', y2: '16' }],
+  ],
+  bell: [
+    ['path', { d: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9' }],
+    ['path', { d: 'M10.3 21a1.94 1.94 0 0 0 3.4 0' }],
+  ],
+  'chevron-right': [
+    ['path', { d: 'm9 18 6-6-6-6' }],
+  ],
+  'chevron-down': [
+    ['path', { d: 'm6 9 6 6 6-6' }],
+  ],
+});
 
 export const FRAME_META = Object.freeze({
-  0: { id: 'request', badge: 'REQ', name: 'sync request', direction: 'guest-to-host', arrow: '←', tone: 'guest' },
-  1: { id: 'async-request', badge: 'ASYNC', name: 'async request', direction: 'guest-to-host', arrow: '←', tone: 'guest' },
-  2: { id: 'reply', badge: 'REPLY', name: 'value reply', direction: 'host-to-guest', arrow: '→', tone: 'host' },
-  3: { id: 'thrown-reply', badge: 'ERR', name: 'thrown reply', direction: 'host-to-guest', arrow: '→', tone: 'error' },
-  4: { id: 'notification', badge: 'NOTE', name: 'notification', direction: 'guest-to-host', arrow: '←', tone: 'note' },
+  0: { id: 'request', icon: 'arrow-left', name: 'sync request', direction: 'guest-to-host', tone: 'guest' },
+  1: { id: 'async-request', icon: 'zap', name: 'async request', direction: 'guest-to-host', tone: 'guest' },
+  2: { id: 'reply', icon: 'corner-down-right', name: 'value reply', direction: 'host-to-guest', tone: 'host' },
+  3: { id: 'thrown-reply', icon: 'circle-alert', name: 'thrown reply', direction: 'host-to-guest', tone: 'error' },
+  4: { id: 'notification', icon: 'bell', name: 'notification', direction: 'guest-to-host', tone: 'note' },
 });
+
+function lucideIcon(name, className = 'proto-log__icon', size = 14) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [shape, attrs] of LUCIDE_ICONS[name] || []) {
+    const node = document.createElementNS(SVG_NS, shape);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.append(node);
+  }
+  return svg;
+}
 
 export function formatBytes(n) {
   const bytes = Number(n) || 0;
@@ -226,12 +294,21 @@ export class ProtocolLog extends HTMLElement {
           class: `proto-log__dot proto-log__dot--${this.#status.state}`,
           'aria-hidden': 'true',
         }),
-        el('span', { class: 'proto-log__pair' }, 'Host ↔ Guest'),
+        el('span', { class: 'proto-log__pair' },
+          'Host',
+          lucideIcon('arrow-left-right', 'proto-log__pair-icon', 12),
+          'Guest',
+        ),
         el('span', { class: 'proto-log__state' }, this.#status.label),
       ),
       el('span', { class: 'proto-log__meta' },
         el('span', { class: 'proto-log__count' }, `${this.#frames.length} ${this.#frames.length === 1 ? 'frame' : 'frames'}`),
-        ...(specHref ? [el('a', { class: 'proto-log__spec', href: specHref }, 'spec ↗')] : []),
+        ...(specHref ? [
+          el('a', { class: 'proto-log__spec', href: specHref },
+            'spec',
+            lucideIcon('arrow-up-right', 'proto-log__spec-icon', 12),
+          ),
+        ] : []),
       ),
     );
 
@@ -242,6 +319,8 @@ export class ProtocolLog extends HTMLElement {
     } else {
       for (const frame of this.#frames) {
         const isOpen = this.#expandedSeq === frame.seq;
+        const dirText = frame.meta.direction === 'guest-to-host' ? 'guest to host' : 'host to guest';
+        const kindLabel = `${frame.meta.name} (${dirText})`;
         const item = el('div', {
           class: `proto-log__item proto-log__item--${frame.meta.tone}${frame.fresh ? ' is-fresh' : ''}${isOpen ? ' is-open' : ''}`,
           role: 'listitem',
@@ -261,14 +340,18 @@ export class ProtocolLog extends HTMLElement {
           class: 'proto-log__row',
           'aria-expanded': isOpen ? 'true' : 'false',
         },
-          el('span', { class: `proto-log__tag proto-log__tag--${frame.meta.tone}` },
-            el('span', { class: 'proto-log__arrow', 'aria-hidden': 'true' }, frame.meta.arrow),
-            frame.meta.badge,
-          ),
+          el('span', {
+            class: `proto-log__tag proto-log__tag--${frame.meta.tone}`,
+            title: kindLabel,
+            role: 'img',
+            'aria-label': kindLabel,
+          }, lucideIcon(frame.meta.icon, 'proto-log__tag-icon', 13)),
           el('span', { class: 'proto-log__id' }, frame.id !== null ? `#${frame.id}` : '—'),
           el('span', { class: 'proto-log__body' }, ...mainBits),
           el('span', { class: 'proto-log__bytes' }, formatBytes(frame.bytes)),
-          el('span', { class: 'proto-log__chev', 'aria-hidden': 'true' }, isOpen ? '▾' : '▸'),
+          el('span', { class: 'proto-log__chev', 'aria-hidden': 'true' },
+            lucideIcon(isOpen ? 'chevron-down' : 'chevron-right', 'proto-log__chev-icon', 13),
+          ),
         );
 
         row.addEventListener('click', () => {
@@ -286,7 +369,7 @@ export class ProtocolLog extends HTMLElement {
         if (isOpen) {
           const metaParts = [
             `tag ${frame.tag} (${frame.meta.name})`,
-            frame.meta.direction === 'guest-to-host' ? 'guest → host' : 'host → guest',
+            dirText,
             formatBytes(frame.bytes),
           ];
           if (frame.elapsedMS !== null) metaParts.push(`${frame.elapsedMS.toFixed(1)} ms`);

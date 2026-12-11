@@ -2469,7 +2469,7 @@ main:has(ta-playground) #native .claim {
   display: grid;
   grid-template-columns: minmax(0, 408px) minmax(0, 1fr);
   align-items: start;
-  gap: var(--space-5) var(--space-7);
+  gap: var(--space-5) var(--space-6);
   padding: var(--space-6);
   background: var(--surface-1);
   border: 1px solid var(--border-2);
