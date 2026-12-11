@@ -1503,11 +1503,16 @@ node protocol/harness.mjs --side=engine \
                         </a>
                       </h3>
                       <div class="zine-card__prose">
-                        <xsl:apply-templates select="s:p"/>
+                        <xsl:apply-templates select="s:p[not(preceding-sibling::s:code)]"/>
                       </div>
                       <xsl:if test="exists(s:code)">
                         <div class="zine-card__code">
                           <xsl:apply-templates select="s:code"/>
+                        </div>
+                      </xsl:if>
+                      <xsl:if test="exists(s:p[preceding-sibling::s:code])">
+                        <div class="zine-card__prose">
+                          <xsl:apply-templates select="s:p[preceding-sibling::s:code]"/>
                         </div>
                       </xsl:if>
                       <xsl:for-each select="s:actions/s:action[1]">

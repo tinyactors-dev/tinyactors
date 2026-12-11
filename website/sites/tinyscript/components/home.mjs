@@ -783,9 +783,9 @@ function mountObeliskExhibit(el) {
   const maxEps = Math.max(1, ...measuredEps);
 
   const stops = [
+    { label: '1', slider: 0, n: 1 },
     { label: '100', slider: 200, n: 100 },
     { label: '10k', slider: 400, n: 10000 },
-    { label: '100k', slider: 500, n: 100000 },
     { label: '1M', slider: 600, n: 1000000 },
   ];
 
@@ -806,12 +806,15 @@ function mountObeliskExhibit(el) {
     for (const s of stops) {
       if (Math.abs(v - s.slider) <= 2) return s.n;
     }
+    if (Math.abs(v - 100) <= 2) return 10;
     if (Math.abs(v - 300) <= 2) return 1000;
+    if (Math.abs(v - 500) <= 2) return 100000;
     const n = Math.round(Math.pow(10, v / 100));
     if (n >= 100000) return Math.round(n / 10000) * 10000;
     if (n >= 10000) return Math.round(n / 1000) * 1000;
     if (n >= 1000) return Math.round(n / 100) * 100;
-    return Math.max(100, Math.round(n / 10) * 10);
+    if (n >= 100) return Math.round(n / 10) * 10;
+    return Math.max(1, n);
   };
 
   const fmtCount = (n) => n.toLocaleString('en-US');
@@ -838,7 +841,7 @@ function mountObeliskExhibit(el) {
         </div>
       </div>
       <label class="zine-stage__obelisk-slider">
-        <input class="zine-stage__slider" data-ob-slider type="range" min="200" max="600" step="1" value="${state.slider}" aria-label="Number of empty isolated realms, from 100 to 1,000,000">
+        <input class="zine-stage__slider" data-ob-slider type="range" min="0" max="600" step="1" value="${state.slider}" aria-label="Number of empty isolated realms, from 1 to 1,000,000">
         <strong class="zine-stage__count zine-stage__count--wide" data-ob-count>1,000,000</strong>
       </label>
     </div>
@@ -1224,7 +1227,7 @@ function mountObeliskExhibit(el) {
 
       const rx = baseR * eng.style.radiusScale;
       const ry = rx * 0.28;
-      const boxCount = eng.style.boxes;
+      const boxCount = Math.min(eng.style.boxes, Math.max(1, n));
       const backBoxes = [];
       const frontBoxes = [];
       let activeHit = false;

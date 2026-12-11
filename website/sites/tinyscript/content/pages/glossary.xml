@@ -105,7 +105,7 @@
       </term>
       <term id="realm">
         <name>realm</name>
-        <text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text>
+        <text>ECMAScript's execution environment: a distinct <code>globalThis</code>, global scope and set of built-in intrinsics (<code>Object</code>, <code>Array</code>, <code>Map</code>, and their prototypes). Each tinyscript session runs in its own isolated realm while sharing one prepared program.</text>
       </term>
       <term id="redos">
         <name>ReDoS</name>
