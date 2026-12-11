@@ -7692,7 +7692,7 @@ main:has(ta-playground) #native .claim {
 }
 .ref-switcher__tab.is-active {
   background: var(--accent, #1b4332);
-  color: #fff;
+  color: var(--fg-on-accent, #fff);
 }
 .ref-switcher__count {
   font-family: var(--font-mono);
@@ -7780,9 +7780,9 @@ main:has(ta-playground) #native .claim {
   font-weight: 700;
 }
 .ref-mini-count--implemented strong { color: #1b5e43; }
-.ref-mini-count--partial strong { color: #9a5b13; }
+.ref-mini-count--partial strong { color: #8a4f0f; }
 .ref-mini-count--planned strong { color: #475569; }
-.ref-mini-count--excluded strong { color: #64748b; }
+.ref-mini-count--excluded strong { color: #526071; }
 
 .ref-stack-bar {
   display: flex;
@@ -7837,6 +7837,28 @@ main:has(ta-playground) #native .claim {
 .ref-status--excluded {
   background: rgba(148, 163, 184, 0.18);
   color: #526071;
+}
+@media (prefers-color-scheme: dark) {
+  .ref-mini-count--implemented strong { color: #86c4ab; }
+  .ref-mini-count--partial strong { color: #f4b860; }
+  .ref-mini-count--planned strong { color: #cbd5e1; }
+  .ref-mini-count--excluded strong { color: #b6c2d1; }
+  .ref-status--implemented {
+    background: rgba(134, 196, 171, 0.16);
+    color: #9ad4bc;
+  }
+  .ref-status--partial {
+    background: rgba(244, 184, 96, 0.16);
+    color: #f4c174;
+  }
+  .ref-status--planned {
+    background: rgba(148, 163, 184, 0.2);
+    color: #cbd5e1;
+  }
+  .ref-status--excluded {
+    background: rgba(148, 163, 184, 0.18);
+    color: #c2cdd9;
+  }
 }
 
 .ref-web-chip {
@@ -9246,6 +9268,26 @@ data.fact {
   gap: 1.25rem;
 }
 
+.why-hero,
+.why-band--vellum,
+.why-band--sand {
+  --text-link: #194d3d;
+  --accent: #1f5e4a;
+  --accent-fg: #194d3d;
+  --accent-hover: #143f31;
+  --fg-1: #120d09;
+  --fg-2: #312a23;
+  --fg-3: #675e53;
+  --surface-code: #eee7d9;
+  --code-fg: #120d09;
+  --code-muted: #675e53;
+  --code-border: #d5cab6;
+  --state-waiting: #7c530a;
+  --state-done: var(--slate-600);
+  --state-running: var(--pine-600);
+  --state-failed: var(--terracotta-600);
+}
+
 .why-hero {
   padding: clamp(2.6rem, 4.8vw, 4rem) 0 clamp(2.2rem, 4vw, 3.2rem);
   background:
@@ -9371,10 +9413,24 @@ a.why-strip__cell:focus-visible {
 }
 
 .why-band--ink {
+  --surface-code: rgba(250, 246, 238, 0.11);
+  --code-border: rgba(241, 230, 210, 0.24);
+  --code-fg: #faf6ee;
   background: #120d09;
   color: #faf6ee;
   border-top: 2px solid #f0db4f;
   border-bottom: 1px solid rgba(241, 230, 210, 0.14);
+}
+
+.why-band--ink :not(pre) > code {
+  background: rgba(250, 246, 238, 0.11);
+  border-color: rgba(241, 230, 210, 0.24);
+  color: #faf6ee;
+}
+
+.why-band--ink a > code {
+  color: inherit;
+  border-color: rgba(240, 219, 79, 0.35);
 }
 
 .why-band--closing {

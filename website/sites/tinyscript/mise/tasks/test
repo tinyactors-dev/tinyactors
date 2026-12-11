@@ -262,5 +262,12 @@ failures << "docs/protocol/index.html expected 5 SVG sequence diagrams, found #{
 failures << "docs/protocol/index.html expected 5 wire-bytes hex tables, found #{hex_count}" unless hex_count == 5
 puts "tinyscript: /docs/protocol/ renders all #{svg_count} worked interaction SVG sequence diagrams and CBOR wire-byte tables"
 
+contrast_out, contrast_ok = site.capture('node', Kit::ROOT.join('test/contrast.mjs').to_s, site.out.to_s)
+if contrast_ok
+  puts "tinyscript: #{contrast_out.strip}"
+else
+  failures << "contrast audit failed:\n#{contrast_out}"
+end
+
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

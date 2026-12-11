@@ -1,4 +1,5 @@
-<?xml version="1.0" encoding="UTF-8"?><site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
+<?xml version="1.0" encoding="UTF-8"?>
+<site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>Deterministic, zero-JIT JavaScript and TypeScript: embed 497 B sandboxes in C11 or compile ahead of time to standalone WebAssembly.</tagline>
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
@@ -219,6 +220,14 @@
       <file name="logo-mark-dark.svg" src="brand/logo-mark.svg" from="site"/>
       <file name="vs.svg" src="brand/vs.svg" from="site"/>
     </brand>
+    <design>
+      <token name="fg-3" value="#675E53"/>
+      <token name="code-muted" value="#675E53"/>
+      <token name="state-waiting" value="#7C530A"/>
+      <token name="fg-3" value="var(--parchment-500)" theme="dark"/>
+      <token name="code-muted" value="var(--parchment-500)" theme="dark"/>
+      <token name="state-waiting" value="var(--ochre-400)" theme="dark"/>
+    </design>
     <vendor>
       <!-- The playground's engines, compiled to WebAssembly or written in
            JavaScript, at the versions its lockfile pins (examples/playground):
