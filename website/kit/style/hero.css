@@ -41,4 +41,5 @@ summary.changelog__title { cursor: pointer; }
 
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
 .actions .ta-btn { text-decoration: none; }
+.ta-btn--primary:hover { color: var(--fg-on-accent); }
 .section .actions { margin-top: var(--space-2); }

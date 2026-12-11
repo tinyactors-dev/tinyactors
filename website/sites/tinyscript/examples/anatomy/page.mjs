@@ -298,8 +298,8 @@ function injectStyle() {
   cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .anatomy__pick:hover { border-color: var(--border-2); background: var(--surface-2); color: var(--fg-1); }
-.anatomy__pick--active { background: var(--accent); border-color: var(--accent); color: #fff; }
-.anatomy__pick--active:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.anatomy__pick--active { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
+.anatomy__pick--active:hover { background: var(--accent); border-color: var(--accent); color: var(--fg-on-accent); }
 .anatomy__program { font: 500 12.5px/1.3 var(--font-mono, monospace); color: var(--accent); }
 .anatomy__strip { display: flex; gap: 1px; height: 38px; border: 1px solid var(--border-2); border-radius: 8px; overflow: hidden; background: var(--border-1); }
 .anatomy__part { min-width: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--cell-bg); color: var(--cell-fg) !important;

@@ -1718,10 +1718,11 @@ main:has(ta-playground) #native .claim {
 }
 .compat__pill:hover { color: var(--fg-1); border-color: var(--border-2); }
 .compat__pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.compat__pill--active {
+.compat__pill--active,
+.compat__pill--active:hover {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--fg-on-accent);
 }
 
 .compat__pane-head {
@@ -2056,7 +2057,7 @@ main:has(ta-playground) #native .claim {
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--fg-on-accent);
   font: 600 13px/1.2 var(--font-sans);
   cursor: pointer;
 }
@@ -3679,8 +3680,10 @@ main:has(ta-playground) #native .claim {
 }
 .zine-cmd .hero-cmd__tab:hover {
   color: #faf6ee;
+  background: rgba(250, 246, 238, 0.12);
 }
-.zine-cmd .hero-cmd__tab[aria-selected="true"] {
+.zine-cmd .hero-cmd__tab[aria-selected="true"],
+.zine-cmd .hero-cmd__tab[aria-selected="true"]:hover {
   background: #f0db4f;
   color: #120d09;
 }
@@ -5740,7 +5743,7 @@ main:has(ta-playground) #native .claim {
 }
 .compare-claim__title { margin: 0; font-family: var(--font-display); font-size: 1.08rem; font-weight: 600; color: var(--compare-ink); }
 .compare-claim p { margin: 0.45rem 0 0.65rem; font-size: 0.92rem; line-height: 1.56; color: #463f38; }
-.compare-claim__src { font-family: var(--font-mono); font-size: 0.74rem; color: #6b6156; }
+.compare-claim__src { font-family: var(--font-mono); font-size: 0.74rem; color: var(--fg-3); }
 .compare-claim__src a { color: var(--compare-pine); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Interactive exhibit lab frame */
@@ -7638,7 +7641,7 @@ main:has(ta-playground) #native .claim {
 .glossary-az__link:hover,
 .glossary-az__link:focus-visible {
   background: var(--accent, #1b4332);
-  color: #fff;
+  color: var(--fg-on-accent);
 }
 .glossary-az__empty {
   color: var(--fg-3);
@@ -9431,6 +9434,17 @@ a.why-strip__cell:focus-visible {
 .why-band--ink a > code {
   color: inherit;
   border-color: rgba(240, 219, 79, 0.35);
+}
+
+.why-band--ink .glossary-trigger {
+  text-decoration-color: rgba(240, 219, 79, 0.45);
+}
+
+.why-band--ink .glossary-trigger:hover,
+.why-band--ink .glossary-trigger:focus-visible,
+.why-band--ink .glossary-trigger[aria-expanded="true"] {
+  color: #f0db4f;
+  text-decoration-color: #f0db4f;
 }
 
 .why-band--closing {

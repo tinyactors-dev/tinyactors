@@ -157,7 +157,11 @@ class CDPConnection {
   }
 }
 
-const AUDIT_EXPR = `(() => {
+const AUDIT_HELPER = `(() => {
+  if (window.__taContrast) return;
+  const style = document.createElement('style');
+  style.textContent = '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: 0s !important; }';
+  document.head.appendChild(style);
   const ctx = document.createElement('canvas').getContext('2d');
   function toRGBA(cssColor) {
     if (!cssColor || cssColor === 'transparent') return [0, 0, 0, 0];
@@ -206,43 +210,63 @@ const AUDIT_EXPR = `(() => {
     }
     return true;
   }
-  const issues = [];
-  const seen = new Set();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  let node;
-  while ((node = walker.nextNode())) {
-    const txt = node.nodeValue.trim();
-    if (!txt) continue;
-    const el = node.parentElement;
-    if (!el || el.closest('script, style, noscript, svg, template')) continue;
-    if (!isVisible(el)) continue;
-    const cs = getComputedStyle(el);
-    const fgRaw = toRGBA(cs.color);
-    const bg = effectiveBg(el);
-    const fg = fgRaw[3] < 1 ? blend(fgRaw, bg) : fgRaw;
-    const ratio = contrast(fg, bg);
-    const fontSize = parseFloat(cs.fontSize) || 16;
-    const fontWeight = parseInt(cs.fontWeight, 10) || 400;
-    const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
-    const min = isLarge ? 3.0 : 4.5;
-    if (ratio < min) {
-      const tag = el.tagName.toLowerCase();
+  function auditRoot(root, state) {
+    const issues = [];
+    const seen = new Set();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const txt = node.nodeValue.trim();
+      if (!txt) continue;
+      const el = node.parentElement;
+      if (!el || el.closest('script, style, noscript, svg, template')) continue;
+      if (!isVisible(el)) continue;
+      const cs = getComputedStyle(el);
+      const fgRaw = toRGBA(cs.color);
+      const bg = effectiveBg(el);
+      const fg = fgRaw[3] < 1 ? blend(fgRaw, bg) : fgRaw;
+      const ratio = contrast(fg, bg);
+      const fontSize = parseFloat(cs.fontSize) || 16;
+      const fontWeight = parseInt(cs.fontWeight, 10) || 400;
+      const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+      const min = isLarge ? 3.0 : 4.5;
+      if (ratio < min) {
+        const tag = el.tagName.toLowerCase();
+        const cls = typeof el.className === 'string' ? el.className.trim() : '';
+        const sec = el.closest('section, header, footer, article, nav')?.id || el.closest('section, header, footer, nav')?.tagName?.toLowerCase() || '';
+        const key = [state, tag, cls, sec, cs.color, bg.slice(0, 3).map(Math.round).join(',')].join('|');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        issues.push({
+          state, tag, cls, sec,
+          text: txt.slice(0, 40),
+          fg: 'rgb(' + fg.slice(0, 3).map(Math.round).join(',') + ')',
+          bg: 'rgb(' + bg.slice(0, 3).map(Math.round).join(',') + ')',
+          ratio: +ratio.toFixed(2),
+          min,
+        });
+      }
+    }
+    return issues;
+  }
+  function pickInteractive() {
+    const picked = [];
+    const seen = new Set();
+    for (const el of document.querySelectorAll('a[href], button:not([disabled]), summary, [role="tab"]')) {
+      if (!isVisible(el)) continue;
+      if (!el.textContent.trim()) continue;
+      const cs = getComputedStyle(el);
+      const bg = effectiveBg(el);
       const cls = typeof el.className === 'string' ? el.className.trim() : '';
-      const sec = el.closest('section, header, footer, article, nav')?.id || el.closest('section, header, footer, nav')?.tagName?.toLowerCase() || '';
-      const key = [tag, cls, sec, cs.color, bg.slice(0, 3).map(Math.round).join(',')].join('|');
+      const sec = el.closest('section, header, footer, nav')?.id || el.closest('section, header, footer, nav')?.tagName?.toLowerCase() || '';
+      const key = [el.tagName, cls, sec, cs.color, bg.slice(0, 3).map(Math.round).join(',')].join('|');
       if (seen.has(key)) continue;
       seen.add(key);
-      issues.push({
-        tag, cls, sec,
-        text: txt.slice(0, 40),
-        fg: 'rgb(' + fg.slice(0, 3).map(Math.round).join(',') + ')',
-        bg: 'rgb(' + bg.slice(0, 3).map(Math.round).join(',') + ')',
-        ratio: +ratio.toFixed(2),
-        min,
-      });
+      picked.push(el);
     }
+    return picked;
   }
-  return issues;
+  window.__taContrast = { auditRoot, pickInteractive };
 })()`;
 
 const bin = findChrome();
@@ -276,6 +300,8 @@ try {
     const { sessionId: sessionID } = await cdp.send('Target.attachToTarget', { targetId: targetID, flatten: true });
     await cdp.send('Page.enable', {}, sessionID);
     await cdp.send('Runtime.enable', {}, sessionID);
+    await cdp.send('DOM.enable', {}, sessionID);
+    await cdp.send('CSS.enable', {}, sessionID);
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
     }, sessionID);
@@ -292,11 +318,51 @@ try {
       const loaded = cdp.once('Page.loadEventFired', sessionID);
       await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}${job.path}` }, sessionID);
       await loaded;
-      const res = await cdp.send('Runtime.evaluate', { expression: AUDIT_EXPR, returnByValue: true }, sessionID);
-      const issues = res.result.value || [];
-      for (const i of issues) {
-        const sel = `<${i.tag}${i.cls ? '.' + i.cls.split(/\s+/).join('.') : ''}>`;
-        failures.push(`[${job.scheme}] ${job.path} ${i.ratio}:1 (<${i.min}) ${sel} in #${i.sec}: ${i.fg} on ${i.bg} — "${i.text}"`);
+      await cdp.send('Runtime.evaluate', { expression: AUDIT_HELPER }, sessionID);
+
+      const recordIssues = (issues) => {
+        for (const i of issues) {
+          const sel = `<${i.tag}${i.cls ? '.' + i.cls.split(/\s+/).join('.') : ''}>`;
+          const tag = i.state === 'rest' ? '' : `:${i.state}`;
+          failures.push(`[${job.scheme}] ${job.path} ${i.ratio}:1 (<${i.min}) ${sel}${tag} in #${i.sec}: ${i.fg} on ${i.bg} — "${i.text}"`);
+        }
+      };
+
+      const restRes = await cdp.send('Runtime.evaluate', {
+        expression: 'window.__taContrast.auditRoot(document.body, "rest")',
+        returnByValue: true,
+      }, sessionID);
+      recordIssues(restRes.result.value || []);
+
+      // Force :hover and :focus-visible on one representative per distinct interactive style.
+      await cdp.send('DOM.getDocument', { depth: 0 }, sessionID);
+      const listRes = await cdp.send('Runtime.evaluate', {
+        expression: 'window.__taContrast.pickInteractive()',
+        objectGroup: 'contrast',
+      }, sessionID);
+      const arrayObjectID = listRes.result.objectId;
+      if (arrayObjectID) {
+        const props = await cdp.send('Runtime.getProperties', {
+          objectId: arrayObjectID,
+          ownProperties: true,
+        }, sessionID);
+        for (const prop of props.result || []) {
+          if (!/^\d+$/.test(prop.name) || !prop.value?.objectId) continue;
+          const elObjectID = prop.value.objectId;
+          const { nodeId: nodeID } = await cdp.send('DOM.requestNode', { objectId: elObjectID }, sessionID);
+          if (!nodeID) continue;
+          for (const pseudo of ['hover', 'focus-visible']) {
+            await cdp.send('CSS.forcePseudoState', { nodeId: nodeID, forcedPseudoClasses: [pseudo] }, sessionID);
+            const stateRes = await cdp.send('Runtime.callFunctionOn', {
+              objectId: elObjectID,
+              functionDeclaration: `function() { return window.__taContrast.auditRoot(this, ${JSON.stringify(pseudo)}); }`,
+              returnByValue: true,
+            }, sessionID);
+            recordIssues(stateRes.result.value || []);
+          }
+          await cdp.send('CSS.forcePseudoState', { nodeId: nodeID, forcedPseudoClasses: [] }, sessionID);
+        }
+        await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'contrast' }, sessionID);
       }
     }
     await cdp.send('Target.closeTarget', { targetId: targetID });
@@ -306,11 +372,12 @@ try {
   ws.close();
 
   if (failures.length > 0) {
-    console.error(`contrast: ${failures.length} WCAG AA failure(s) across ${pages.length} pages x 2 themes:`);
-    for (const f of failures.sort()) console.error(`  ${f}`);
+    const unique = [...new Set(failures)].sort();
+    console.error(`contrast: ${unique.length} WCAG AA failure(s) across ${pages.length} pages x 2 themes (rest, :hover, :focus-visible):`);
+    for (const f of unique) console.error(`  ${f}`);
     process.exit(1);
   }
-  console.log(`contrast: ${pages.length} pages pass WCAG AA in light and dark themes`);
+  console.log(`contrast: ${pages.length} pages pass WCAG AA in light and dark themes (rest, :hover, :focus-visible)`);
 } finally {
   proc.kill();
   server.close();
