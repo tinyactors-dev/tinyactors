@@ -68,7 +68,7 @@ what is out of scope. A proposal or ADR states this near its start.
 
 ## Releases and changelogs
 
-Each component (core, napi, cpython, staticjs, tinyxml, tinyscript, website) has a `CHANGELOG.md` in
+Each component (core, napi, cpython, tinyxml, tinyscript, website) has a `CHANGELOG.md` in
 its directory (`tinyactors-napi`, `tinyactors-cpython` for the bindings), and a release of it needs a section there that passes
 `mise run changelog:check <component>`
 ([ADR 0002](docs/adr/0002-changelogs.md)). To prepare a release, use the
@@ -139,7 +139,6 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   | `tinyxml`                           | tinyxml, napi (the native datamodel compiles txml) |
   | `tinyparse`                         | tinyparse, tinyscript (its library compiles tinyparse's engine) |
   | `tinyscript`                        | tinyscript (`mise run test`, and `scxml-test` for the adapter) |
-  | `staticjs`                          | staticjs                                 |
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |
   | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree) |
   | root `mise/lib`, `mise.toml`        | all of them                              |
@@ -214,7 +213,7 @@ GitHub (`tinyactors-core/docs/distribution.md`), `@tinyactors/node` on npm
 and `tinyactors` on PyPI. Outside code may call them, and a 0.x release
 promises it nothing: under semver, any minor release may break it. The callers we
 know of are in this repo: the C layers of `tinyactors-core`, its tools,
-the bindings, `tinyxml`, `tinyparse` and `staticjs`. So until 1.0 a cleaner API wins over compatibility, and the
+the bindings, `tinyxml`, `tinyparse` and `tinyscript`. So until 1.0 a cleaner API wins over compatibility, and the
 changelog carries the cost for outside callers: a breaking change has
 `!` in its commit subject, and its body says what a caller does, which
 the release's "Upgrading" text is written from ("Releases and

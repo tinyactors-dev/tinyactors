@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <!-- How a component's snapshot becomes its release repository's tree
      (Release.snapshot_tree in mise/lib/release.rb, docs/adr/0016). The
      snapshot is the component's directory at the release commit; its
@@ -14,8 +13,7 @@
          included: the monorepo at the release commit, so the link shows
          exactly what was released beside it.
      A link whose target is not in the monorepo at that commit fails the
-     snapshot, inside the directory or outside it. -->
-<mirror>
+     snapshot, inside the directory or outside it. --><mirror>
   <!-- The directories that have a release repository of their own,
        named after the directory (Release.release_repository): each one
        with a release task (*/mise/tasks/release). A <verbatim> path, a
@@ -23,19 +21,15 @@
        other than GitHub reads, whose links are neither checked nor
        rewritten. -->
   <components>
-    <component directory="staticjs">
-      <verbatim path="site/" why="the staticjs site's pages, whose links are the site's URLs"/>
-    </component>
+    
     <component directory="tinyactors-core">
-      <verbatim path="docs/internal/scxml.md"
-                why="the W3C recommendation as a site page, with the site's and the W3C's links (in 0.1.0, gone since)"/>
+      <verbatim path="docs/internal/scxml.md" why="the W3C recommendation as a site page, with the site's and the W3C's links (in 0.1.0, gone since)"/>
     </component>
     <component directory="tinyactors-cpython"/>
     <component directory="tinyactors-napi"/>
     <component directory="tinyparse"/>
     <component directory="tinyscript">
-      <verbatim path=".agents/skills/api-design/reference/"
-                why="an ADR before and after a review, as written in docs/adr/, where its links lead"/>
+      <verbatim path=".agents/skills/api-design/reference/" why="an ADR before and after a review, as written in docs/adr/, where its links lead"/>
     </component>
     <component directory="tinyxml"/>
     <component directory="website"/>

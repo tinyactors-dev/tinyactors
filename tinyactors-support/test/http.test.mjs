@@ -59,7 +59,7 @@ describe('the server over HTTP', () => {
     assert.equal(init.body.result.serverInfo.name, 'tinyactors-support');
     assert.match(init.body.result.instructions, /known_issues first/);
     assert.match(init.body.result.instructions, /using-tinyactors/);
-    for (const sibling of ['https://github.com/tinyactors-dev/staticjs', 'https://github.com/tinyactors-dev/sxml'])
+    for (const sibling of ['https://github.com/tinyactors-dev/tinyscript', 'https://github.com/tinyactors-dev/sxml'])
       assert.ok(init.body.result.instructions.includes(sibling), `the instructions name ${sibling}`);
     const tools = (await rpc('tools/list', {})).body.result.tools;
     assert.ok(tools.some((t) => t.name === 'report_issue' && t.inputSchema.required.includes('title')));

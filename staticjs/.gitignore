@@ -1,4 +1,0 @@
-/build/
-/dist/
-*.o
-/bench/engines/node_modules/

@@ -64,7 +64,7 @@ FILES = {
   'tinyxml/docs/guide.md' => "# Guide\n\n[Home](../../GLOSSARY.md)\n",
   'tinyscript/README.md' => "# Tinyscript\n\nSee [the guide](docs/missing.md).\n",
   'tinyscript/.agents/skills/api-design/reference/before.md' => "[ADR](0024-x.md)\n",
-  'staticjs/README.md' => "# staticjs\n\n[Out](../../../etc/passwd)\n",
+  'tinyparse/README.md' => "# tinyparse\n\n[Out](../../../etc/passwd)\n",
   'website/README.md' => "# website\n\n[Gone](kit/nothing.xsd)\n"
 }.freeze
 
@@ -176,8 +176,8 @@ Dir.mktmpdir('release-test') do |tmp|
   check.call('tinyscript: a missing file inside the directory',
              refusal.call('tinyscript').to_s[%r{tinyscript/README\.md: docs/missing\.md \(no such file}], 'tinyscript/README.md: docs/missing.md (no such file')
   check.call('tinyscript: the verbatim file is not named', refusal.call('tinyscript').to_s.include?('before.md'), false)
-  check.call('staticjs: a link above the monorepo',
-             refusal.call('staticjs').to_s[/[^ ]+ \(leaves the monorepo\)/], '../../../etc/passwd (leaves the monorepo)')
+  check.call('tinyparse: a link above the monorepo',
+             refusal.call('tinyparse').to_s[/[^ ]+ \(leaves the monorepo\)/], '../../../etc/passwd (leaves the monorepo)')
   check.call('website: a missing file', refusal.call('website').to_s.include?('website/README.md: kit/nothing.xsd'), true)
 ensure
   ENV.delete('GIT_DIR')
@@ -190,7 +190,7 @@ rules = Release::MIRROR.read
   'two components of one directory' => rules.sub('<component directory="tinyxml"/>',
                                                   '<component directory="tinyxml"/><component directory="tinyxml"/>'),
   'a notice without its revision' => rules.gsub('<revision/>', 'a release'),
-  'a verbatim path with ..' => rules.sub('path="site/"', 'path="../site/"')
+  'a verbatim path with ..' => rules.sub('path="docs/internal/scxml.md"', 'path="../docs/internal/scxml.md"')
 }.each do |description, text|
   check.call("mirror.xsd refuses #{description}: the case changes mirror.xml", text == rules, false)
   Dir.mktmpdir('release-test') do |tmp|

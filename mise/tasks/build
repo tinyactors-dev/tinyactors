@@ -35,7 +35,3 @@ core.run('build')
 
 xml = Project.new(ROOT.join('tinyxml'))
 xml.run('build')
-
-# A sibling library like tinyxml: nothing builds against it yet.
-staticjs = Project.new(ROOT.join('staticjs'))
-staticjs.run('build')

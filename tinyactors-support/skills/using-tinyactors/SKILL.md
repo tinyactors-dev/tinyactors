@@ -341,8 +341,8 @@ boot, and every GitHub call goes through an outbox.
 `report_issue` with the minutes it cost you (the
 `reporting-tinyactors-issues` skill says how).
 
-**Sibling projects:** [staticjs](https://github.com/tinyactors-dev/staticjs),
-a pure, total JavaScript subset for running code someone else wrote, on
-fuel; [sxml](https://github.com/tinyactors-dev/sxml), an XML toolchain
+**Sibling projects:** [tinyscript](https://github.com/tinyactors-dev/tinyscript),
+a strict TypeScript and JavaScript runtime in portable C for running
+untrusted code on fuel; [sxml](https://github.com/tinyactors-dev/sxml), an XML toolchain
 (XPath, XQuery, XSLT, XSD) for querying and transforming XML, your charts
 included.

@@ -18,8 +18,8 @@ value = "npm-token/password"
 provider = "op"
 value = "pypi-tinyactors/credential"
 
-# Cloudflare's token for deploying the staticjs site
-# (staticjs/mise/tasks/site/deploy runs wrangler through fnox).
+# Cloudflare's token for deploying tinyactors.dev sites
+# (website/mise/tasks/deploy runs wrangler through fnox).
 [secrets.CLOUDFLARE_API_TOKEN]
 provider = "op"
 value = "tinyactors.dev Cloudflare API token/credential"

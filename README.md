@@ -75,8 +75,8 @@ Two rules follow from the table:
 - `tinyxml/` is a freestanding XML reader and writer.
 - `tinyparse/` is a freestanding parser runtime and its CLI: grammar data
   in, a streaming parser and a syntax tree out, or a generated C parser.
-- `staticjs/` is a pure, total subset of JavaScript: the language of a
-  proposed data model (`docs/proposals/staticjs.md`).
+- `tinyscript/` is a strict TypeScript and JavaScript runtime in portable C
+  with fuel-bounded execution and WebAssembly compilation.
 - `website/` is https://www.tinyactors.dev: its content in XML, checked
   against a schema, rendered with XSLT over the design system.
 - `docs/proposals/` holds outlines of possible future work, such as new

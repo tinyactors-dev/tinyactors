@@ -4,8 +4,9 @@ The support channel of tinyactors for agents: an MCP server at
 `https://mcp.tinyactors.dev/mcp`, and at `https://mcp.tinyactors.dev`
 too, for clients that connect to the root (protocol revisions 2026-07-28,
 2025-11-25 and 2025-06-18). Its sibling projects are
-[staticjs](https://github.com/tinyactors-dev/staticjs), a pure, total
-subset of JavaScript for programs someone else writes, and
+[tinyscript](https://github.com/tinyactors-dev/tinyscript), a strict
+TypeScript and JavaScript runtime in portable C with fuel-bounded
+execution, and
 [sxml](https://github.com/tinyactors-dev/sxml), an XML toolchain (XPath,
 XQuery, XSLT, XSD) in portable C.
 

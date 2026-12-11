@@ -10,7 +10,7 @@
 #   mise run release:mirror -- tinyxml/v0.1.0
 #     copies a release made before the release repositories existed: its
 #     title, notes and assets from this repository's GitHub release;
-#   mise run release:mirror -- staticjs/v0.10.0 --assets staticjs/build/release/0.10.0/assets
+#   mise run release:mirror -- tinyscript/v0.1.0 --assets tinyscript/build/release/0.1.0/assets
 #     finishes a release whose tag is pushed but whose GitHub release was
 #     not made: the notes are the tag's message, the files those built.
 #
@@ -52,8 +52,7 @@ Dir.mktmpdir('release-mirror') do |tmp|
     title = message[/\A# (.+)$/, 1] || "#{directory} #{version}"
     notes.write(message)
   else
-    # Through the REST API (`gh api`), as staticjs's site:release reads
-    # releases: it is what every gh credential can reach.
+    # Through the REST API (`gh api`): it is what every gh credential can reach.
     out, status = Open3.capture2('gh', 'api', "repos/#{Release::MONOREPO}/releases/tags/#{tag}")
     Release.fail!("#{Release::MONOREPO} has no GitHub release #{tag}; pass --assets") unless status.success?
     source = JSON.parse(out)

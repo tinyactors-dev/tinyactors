@@ -38,11 +38,6 @@ getElementById website/kit/components/*.mjs                                  # D
 # scxmljs's compiled chart names its state lookup `byId` (Model.byId).
 byId           website/kit/components/live-chart.mjs                         # scxmljs Model field
 
-# The Temporal API's names (PlainDate's calendarId, Temporal.Now.timeZoneId),
-# which staticjs implements.
-calendarId     staticjs/**/*                                             # Temporal API getter
-timeZoneId     staticjs/**/*                                             # Temporal API function
-
 # C's <inttypes.h> format macro.
 PRId64         tinyactors-core/**/*.c                                  # <inttypes.h>
 
@@ -64,9 +59,6 @@ JsFence        tinyparse/examples/nesting/README.md                      # std.f
 # tree-sitter-javascript's corpus: other people's code, kept byte for byte.
 userId         tinyparse/test/suite/jsfamily/inputs/expressions__56.js   # tree-sitter-javascript corpus input
 creatorId      tinyparse/test/suite/jsfamily/inputs/expressions__56.js   # tree-sitter-javascript corpus input
-
-# Temporal's property naming a value's calendar.
-calendarId     staticjs-js/index.mjs                                     # Temporal.PlainDate#calendarId
 
 # scxmljs's IOSession names a session's id `sessionId`; the website's stand-in
 # I/O processors for its diagrams read it.

@@ -51,7 +51,7 @@ module Toolchain
     end
 
     # What decides how fast the same build runs here, for a benchmark's
-    # machine signature (staticjs/mise/bench.rb).
+    # machine signature.
     def hardware = raise(NotImplementedError)
 
     # What can change the speed of a laptop between runs.

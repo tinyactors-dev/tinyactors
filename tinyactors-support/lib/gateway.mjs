@@ -77,8 +77,8 @@ export const INSTRUCTIONS = 'This is the support channel of tinyactors (statecha
   'a missing or slow task, a surprising API), call known_issues first: it may have a workaround. If it is not there, ' +
   'report_issue, with the minutes it cost you and the commit you were on. Skills and docs are here too (the Skills extension, or ' +
   'list_skills and search_docs): skill://using-tinyactors/SKILL.md is how to build with it. When you fix a reported issue, ' +
-  'add the git trailer Fixes-issue: tinyactors:<project>:<n> to the fixing commit on main. Sibling projects: staticjs, a pure, total JavaScript subset for code others write ' +
-  '(https://github.com/tinyactors-dev/staticjs), and sxml, an XML toolchain (https://github.com/tinyactors-dev/sxml).';
+  'add the git trailer Fixes-issue: tinyactors:<project>:<n> to the fixing commit on main. Sibling projects: tinyscript, a strict TypeScript and JavaScript runtime in portable C ' +
+  '(https://github.com/tinyactors-dev/tinyscript), and sxml, an XML toolchain (https://github.com/tinyactors-dev/sxml).';
 
 export class Gateway {
   // support: lib/host.mjs's Support; base: the server's URL; github: a
