@@ -1,0 +1,26 @@
+#!/usr/bin/env ruby
+#MISE description="Test @tinyactors/tinyscript: lint, build, Node.js and Bun parity tests across ., ./node, ./wasm, Chromium browser test, and packed tarball smoke tests"
+#MISE sources=["src/**/*", "lib/**/*", "wasm/src/**/*", "wasm/lib/**/*", "wasm/index.mjs", "index.node.mjs", "node.mjs", "index.d.ts", "test/**/*", "package.json", "sgconfig.yml", "tools/**/*", "mise/**/*", "mise.toml", "docs/**/*", "../tinyscript/include/**/*", "../tinyscript/src/**/*", "../tinyscript/api/api.mjs", "../tinyscript/tools/wasm-runtime/**/*", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../mise/lib/**/*", "../mise.toml"]
+#MISE outputs={auto=true}
+# vim:ft=ruby
+
+require_relative '../tinyscript_napi'
+
+TinyscriptNAPI.run('mise', 'run', 'lint')
+TinyscriptNAPI.run('mise', 'run', 'build')
+
+env = {}
+chromium = Pathname.new('/opt/pw-browsers/chromium')
+env['PLAYWRIGHT_CHROMIUM'] = chromium.to_s if chromium.executable?
+
+node = TinyscriptNAPI.pinned('node')
+bun = TinyscriptNAPI.pinned('bun')
+
+tests = Dir[TinyscriptNAPI::ROOT.join('test/*.test.mjs').to_s].sort
+puts 'test: running Node.js test suite (., ./node, ./wasm, parity, Chromium)'
+TinyscriptNAPI.run(node, '--test', *tests, env: env)
+
+puts 'test: running Bun test suite (., ./node, ./wasm, parity)'
+TinyscriptNAPI.run(bun, 'test', 'test/package.test.mjs')
+
+TinyscriptNAPI.run('mise', 'run', 'pack')

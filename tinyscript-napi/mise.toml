@@ -1,0 +1,8 @@
+# tinyscript-napi's toolchain (AGENTS.md): Node.js 22+, Bun, and TypeScript
+# for typechecking index.d.ts. The C compiler, LLVM binutils, ast-grep, and
+# zig come from the root mise.toml (mise/lib/toolchain/).
+
+[tools]
+node = "22"
+bun = "1.4.1"
+"npm:typescript" = "5.9.3"

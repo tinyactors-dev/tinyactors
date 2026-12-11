@@ -1,0 +1,19 @@
+#!/usr/bin/env ruby
+#MISE description="Pack @tinyactors/tinyscript and its 4 native platform packages with Zig, verify symbols, and smoke-test all 3 import paths (., ./node, ./wasm) under Node.js, Bun, and Chromium"
+#USAGE arg "[target]" var=#true help="Release targets to build (aarch64-macos, x86_64-macos, x86_64-linux, aarch64-linux); all of them when none is named"
+# vim:ft=ruby
+
+require_relative '../pack'
+
+argv = [*(ENV['usage_target'] || '').split, *ARGV].uniq
+names = argv.empty? ? TinyscriptNAPI::Pack.target_names : argv
+unknown = names - TinyscriptNAPI::Pack.target_names
+TinyscriptNAPI::Pack.fail!("no such target: #{unknown.join(', ')}; one of #{TinyscriptNAPI::Pack.target_names.join(', ')}") unless unknown.empty?
+
+version = Release.dev_version(TinyscriptNAPI::Pack::TAG_PREFIX)
+tarballs = TinyscriptNAPI::Pack.build_all(names, version: version, out: TinyscriptNAPI::Pack::PACKAGES)
+if tarballs.key?(Toolchain::Host.current.target.name)
+  TinyscriptNAPI::Pack.smoke_here!(tarballs)
+else
+  puts "pack: this machine's target (#{Toolchain::Host.current.target}) was not built: no smoke test"
+end

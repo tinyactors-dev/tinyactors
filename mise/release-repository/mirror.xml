@@ -31,6 +31,7 @@
     <component directory="tinyscript">
       <verbatim path=".agents/skills/api-design/reference/" why="an ADR before and after a review, as written in docs/adr/, where its links lead"/>
     </component>
+    <component directory="tinyscript-napi"/>
     <component directory="tinyxml"/>
     <component directory="website"/>
   </components>

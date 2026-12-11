@@ -1,0 +1,72 @@
+{
+  "name": "@tinyactors/tinyscript",
+  "version": "0.1.0",
+  "description": "Tinyscript, a freestanding JavaScript and TypeScript compiler and isolated runtime with fuel preemption, host protocol v1, and session offloading (native Node-API addon and zero-import WebAssembly)",
+  "keywords": [
+    "javascript",
+    "typescript",
+    "interpreter",
+    "compiler",
+    "sandbox",
+    "napi",
+    "webassembly",
+    "wasm",
+    "isolates",
+    "cbor",
+    "offload",
+    "bun"
+  ],
+  "homepage": "https://tinyscript.tinyactors.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tinyactors-dev/tinyactors.git",
+    "directory": "tinyscript-napi"
+  },
+  "bugs": {
+    "url": "https://github.com/tinyactors-dev/tinyactors/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "node": "./index.node.mjs",
+      "browser": "./wasm/index.mjs",
+      "default": "./wasm/index.mjs"
+    },
+    "./node": {
+      "types": "./index.d.ts",
+      "default": "./node.mjs"
+    },
+    "./wasm": {
+      "types": "./index.d.ts",
+      "default": "./wasm/index.mjs"
+    },
+    "./tinyscript.wasm": "./wasm/tinyscript.wasm",
+    "./tinyscript-runtime.wasm": "./wasm/tinyscript-runtime.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.node.mjs",
+    "node.mjs",
+    "lib",
+    "wasm/index.mjs",
+    "wasm/lib",
+    "wasm/tinyscript.wasm",
+    "wasm/tinyscript-runtime.wasm",
+    "index.d.ts",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "LICENSE.fdlibm",
+    "UNICODE-LICENSE.txt"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

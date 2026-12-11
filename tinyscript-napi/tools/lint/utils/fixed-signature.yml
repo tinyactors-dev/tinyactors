@@ -1,0 +1,9 @@
+# Platform-fixed C callback signatures exempt from parameter-count rules.
+id: fixed-signature
+language: c
+rule:
+  kind: parameter_list
+  any:
+    - regex: '^\(\s*napi_env\s+\w*\s*,\s*napi_callback_info\s+\w*\s*\)$'
+    - regex: '^\(\s*(napi_env|node_api_basic_env|node_api_nogc_env)\s+\w*\s*,\s*void\s*\*\s*\w*\s*,\s*void\s*\*\s*\w*\s*\)$'
+    - matches: allocator-signature

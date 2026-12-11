@@ -50,9 +50,9 @@ module Changelog
     # library and CLI. Its API is its header.
     Component.new(name: 'tinyscript', dir: 'tinyscript', scopes: %w[tinyscript],
                   api_files: %w[include/tinyscript.h], api_ignore: nil),
-    # Tinyscript for JavaScript, @tinyactors/tinyscript: its API is its
-    # declaration file.
-    Component.new(name: 'tinyscript-js', dir: 'tinyscript-js', scopes: %w[tinyscript-js],
+    # Tinyscript for JavaScript and TypeScript, @tinyactors/tinyscript
+    # (native Node-API addon + WebAssembly): its API is its declaration file.
+    Component.new(name: 'tinyscript-napi', dir: 'tinyscript-napi', scopes: %w[tinyscript-napi],
                   api_files: %w[index.d.ts], api_ignore: nil),
     # The website, https://www.tinyactors.dev: its content and the pages
     # built from it. It has no API; a release is what readers see change.

@@ -1,0 +1,7 @@
+build/
+wasm/tinyscript.wasm
+wasm/tinyscript-runtime.wasm
+LICENSE
+LICENSE.fdlibm
+UNICODE-LICENSE.txt
+node_modules/

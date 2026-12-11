@@ -1,7 +1,0 @@
-# Built by `mise run build`; copied by `mise run pack`.
-/tinyscript.wasm
-/tinyscript-runtime.wasm
-/build/
-/LICENSE
-/LICENSE.fdlibm
-/UNICODE-LICENSE.txt

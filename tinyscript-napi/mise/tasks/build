@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+#MISE description="Build build/tinyscript.node (native Node-API addon) and wasm/tinyscript.wasm + wasm/tinyscript-runtime.wasm (zero-import WebAssembly)"
+#MISE sources=["src/**/*", "wasm/src/**/*", "mise/**/*", "../tinyscript/include/**/*", "../tinyscript/src/**/*", "../tinyscript/builtins/**/*", "../tinyscript/grammar/**/*", "../tinyscript/spec/tinyscript.xml", "../tinyscript/tools/wasm-runtime/typescript-vm.c", "../tinyscript/tools/wasm-runtime/no-compiler.c", "../tinyparse/include/**/*", "../tinyparse/src/**/*", "../tinyparse/grammars/std/javascript/**/*", "../tinyparse/grammars/std/typescript/**/*"]
+#MISE outputs=["build/tinyscript.node", "wasm/tinyscript.wasm", "wasm/tinyscript-runtime.wasm"]
+# vim:ft=ruby
+
+require_relative '../tinyscript_napi'
+
+TinyscriptNAPI.ensure_tinyscript_generated!
+TinyscriptNAPI.build_host_addon
+TinyscriptNAPI.build_wasm

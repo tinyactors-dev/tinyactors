@@ -1,8 +1,0 @@
-# tinyscript-js: the npm package @tinyactors/tinyscript (AGENTS.md). Tasks are
-# Ruby file tasks in mise/tasks/. The compiler and zig are the root
-# mise.toml's (mise/lib/toolchain/): the modules are built with
-# Toolchain::Target.release('wasm32-freestanding').
-
-[tools]
-# The oldest Node.js the package claims: it is tested on it.
-node = "22"

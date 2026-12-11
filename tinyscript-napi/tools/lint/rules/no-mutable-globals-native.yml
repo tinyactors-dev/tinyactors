@@ -1,0 +1,22 @@
+id: no-mutable-globals-native
+language: c
+severity: error
+message: "native Node-API addon must not keep mutable static globals (store per-environment state in napi_set_instance_data)"
+files:
+  - src/**/*.c
+  - src/**/*.h
+rule:
+  kind: declaration
+  all:
+    - has:
+        kind: storage_class_specifier
+        regex: ^static$
+    - not:
+        has:
+          kind: type_qualifier
+          regex: const
+          stopBy: end
+    - not:
+        has:
+          kind: function_declarator
+          stopBy: end

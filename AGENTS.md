@@ -68,7 +68,7 @@ what is out of scope. A proposal or ADR states this near its start.
 
 ## Releases and changelogs
 
-Each component (core, napi, cpython, tinyxml, tinyscript, website) has a `CHANGELOG.md` in
+Each component (core, napi, cpython, tinyxml, tinyscript, tinyscript-napi, website) has a `CHANGELOG.md` in
 its directory (`tinyactors-napi`, `tinyactors-cpython` for the bindings), and a release of it needs a section there that passes
 `mise run changelog:check <component>`
 ([ADR 0002](docs/adr/0002-changelogs.md)). To prepare a release, use the
@@ -137,8 +137,9 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   | `tinyactors-napi`                   | napi                                     |
   | `tinyactors-cpython`                | cpython, napi (napi's remote-python example runs it) |
   | `tinyxml`                           | tinyxml, napi (the native datamodel compiles txml) |
-  | `tinyparse`                         | tinyparse, tinyscript (its library compiles tinyparse's engine) |
-  | `tinyscript`                        | tinyscript (`mise run test`, and `scxml-test` for the adapter) |
+  | `tinyparse`                         | tinyparse, tinyscript (its library compiles tinyparse's engine), tinyscript-napi |
+  | `tinyscript`                        | tinyscript (`mise run test`, and `scxml-test` for the adapter), tinyscript-napi |
+  | `tinyscript-napi`                   | tinyscript-napi                          |
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |
   | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree) |
   | root `mise/lib`, `mise.toml`        | all of them                              |

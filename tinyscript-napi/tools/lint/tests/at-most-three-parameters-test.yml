@@ -1,0 +1,7 @@
+id: at-most-three-parameters
+valid:
+  - "static void helper(napi_env env, napi_value value, uint32_t *out) {}"
+  - "static napi_value cb(napi_env env, napi_callback_info info) { return NULL; }"
+  - "static void fin(napi_env env, void *data, void *hint) {}"
+invalid:
+  - "static int too_many(int a, int b, int c, int d) { return a + b + c + d; }"

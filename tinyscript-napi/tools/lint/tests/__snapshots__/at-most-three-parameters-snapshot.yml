@@ -1,0 +1,12 @@
+id: at-most-three-parameters
+snapshots:
+  static int too_many(int a, int b, int c, int d) { return a + b + c + d; }:
+    labels:
+    - source: too_many(int a, int b, int c, int d)
+      style: primary
+      start: 11
+      end: 47
+    - source: (int a, int b, int c, int d)
+      style: secondary
+      start: 19
+      end: 47

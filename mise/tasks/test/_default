@@ -22,7 +22,7 @@ unless flag.call('force') && flag.call('full')
       tinyactors-core                          mise run test in tinyactors-core (then in tinyactors-napi, tinyactors-cpython)
       tinyactors-test                          mise run test in tinyactors-test (then core, napi, cpython)
       tinyactors-napi, tinyactors-cpython,     mise run test in that directory
-      tinyxml, tinyparse, tinyscript, tinyscript-js
+      tinyxml, tinyparse, tinyscript, tinyscript-napi
       root mise/lib, mise.toml, build scripts  mise run check-portability and mise run toolchain-test here
       code anywhere                            mise run check-acronyms here (it is quick)
 
@@ -75,9 +75,9 @@ steps = [
   # The lint, the specification and the grammars' totality, the build, the CLI cases and every
   # test program, over tinyparse's engine and core's headers.
   ['tinyscript', ['mise', 'run', *flags.call], root.join('tinyscript')],
-  # @tinyactors/tinyscript: tinyscript.wasm + tinyscript-runtime.wasm, Node and Chromium tests,
-  # and the packed npm tarball installed and imported by name.
-  ['tinyscript-js', ['mise', 'run', *flags.call], root.join('tinyscript-js')]
+  # @tinyactors/tinyscript: native Node-API addon + zero-import WebAssembly,
+  # Node/Bun/Chromium parity tests, and packed npm tarballs installed by name.
+  ['tinyscript-napi', ['mise', 'run', *flags.call], root.join('tinyscript-napi')]
 ]
 
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }

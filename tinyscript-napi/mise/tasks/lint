@@ -1,0 +1,36 @@
+#!/usr/bin/env ruby
+#MISE description="Lint @tinyactors/tinyscript: ast-grep rules on src/ and wasm/src/, docs/api-map.md against tinyscript.h, TypeScript check of index.d.ts via tsc, build script portability, and acronym case"
+# vim:ft=ruby
+
+require_relative '../tinyscript_napi'
+require 'acronym_case'
+require 'build_scripts'
+require 'open3'
+
+TinyscriptNAPI.run(Toolchain::Tool[:ast_grep].path, 'test')
+TinyscriptNAPI.run(Toolchain::Tool[:ast_grep].path, 'scan')
+puts 'lint: ast-grep: src/ and wasm/src/ pass at-most-three-parameters and no-mutable-globals-native'
+
+header_text = TinyscriptNAPI::TINYSCRIPT.join('include/tinyscript.h').read
+map_text = TinyscriptNAPI::MAPPING.read
+missing = map_text.scan(/\b(ta_tinyscript_[a-z0-9_]+|TA_TINYSCRIPT_[A-Z0-9_]+)\b/).flatten.uniq.reject do |sym|
+  header_text.include?(sym)
+end
+abort "lint: docs/api-map.md names symbols missing from tinyscript.h: #{missing.join(', ')}" unless missing.empty?
+puts 'lint: docs/api-map.md references valid tinyscript.h symbols'
+
+TinyscriptNAPI.run(TinyscriptNAPI.pinned('node'), 'tools/typecheck.mjs', TinyscriptNAPI.pinned('tsc'))
+
+project = TinyscriptNAPI::ROOT.basename.to_s
+findings = BuildScripts.scan(project)
+findings.each { |finding| warn "lint: check-portability: #{finding}" }
+abort "lint: #{findings.size} build script finding(s)" unless findings.empty?
+puts "lint: #{BuildScripts.paths(project).size} build scripts leave host differences to the toolchain"
+
+files, status = Open3.capture2('git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', project,
+                               chdir: AcronymCase::ROOT)
+abort 'lint: git ls-files failed' unless status.success?
+acronyms = AcronymCase.check(files.split("\0"))
+acronyms.each { |finding| warn "lint: check-acronyms: #{finding}" }
+abort "lint: #{acronyms.size} mixed-case acronym(s)" unless acronyms.empty?
+puts 'lint: acronyms are all capitals or all lowercase'

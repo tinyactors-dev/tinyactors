@@ -1,0 +1,174 @@
+#!/usr/bin/env ruby
+#MISE description="Release @tinyactors/tinyscript and its 4 native platform packages at one version: check, version, cross-compile all native targets with Zig and build WASM, verify symbols, pack, and smoke-test; with --publish, tag, stage on npm, push, and mirror"
+#USAGE arg "[version]" help="The version to release, MAJOR.MINOR.PATCH (none with --dev)"
+#USAGE flag "--publish" help="Commit the version, tag tinyscript-napi/v<version>, publish to npm, push, and create the GitHub release"
+#USAGE flag "--dev" help="HEAD as a development version (<next minor>-dev.<date>.<N>.g<sha>): built and checked like a release; with --publish published to npm under the next dist-tag only"
+#USAGE flag "--skip-containers" help="Leave out the Linux container smoke tests (no Docker)"
+#USAGE flag "--skip-tests" help="Leave this project's test task out of the checks; the addons' builds, symbol checks, and smoke tests still run"
+#USAGE flag "--build-only" help="Only build, verify, pack, and smoke-test (no checks, no version set, nothing committed)"
+#USAGE flag "--resume" help="Finish a publish that stopped during npm publish, push, or GitHub release from build/dist/<version>/"
+# vim:ft=ruby
+
+require 'digest'
+require_relative '../pack'
+
+PREFIX = TinyscriptNAPI::Pack::TAG_PREFIX
+TITLE = ->(version) { "@tinyactors/tinyscript #{version}" }
+PACKAGE_JSON = TinyscriptNAPI::Pack::PACKAGE_JSON
+VERSION_MODULE = TinyscriptNAPI::ROOT.join('lib/version.mjs')
+
+def fail!(message) = Release.fail!(message)
+
+argv = [ENV['usage_version'], *ARGV].compact.reject(&:empty?)
+flag = ->(name) { !argv.delete("--#{name}").nil? | (ENV["usage_#{name.tr('-', '_')}"] == 'true') }
+publish = flag.call('publish')
+dev = flag.call('dev')
+containers = !flag.call('skip-containers')
+tests = !flag.call('skip-tests')
+build_only = flag.call('build-only')
+resume = flag.call('resume')
+argv = argv.uniq
+fail!('--build-only publishes nothing; leave out --publish') if build_only && publish
+fail!('usage: mise run release -- <version> [--publish | --build-only | --resume] | --dev [--publish]') unless argv.size == (dev ? 0 : 1)
+version = dev ? Release.dev_version(PREFIX) : argv.first
+if !dev && Release.parse_version(version)[3]
+  fail!("#{version} is a prerelease; a release is MAJOR.MINOR.PATCH (development builds: --dev)")
+end
+dist_tag = dev ? 'next' : 'latest'
+out = TinyscriptNAPI::BUILD.join('dist', version)
+tag = dev ? nil : "#{PREFIX}v#{version}"
+
+# Platform packages first so optionalDependencies exist before the main package is published.
+ordered = lambda do |tarballs|
+  main = out.join(TinyscriptNAPI::Pack.tarball_name(TinyscriptNAPI::Pack::NAME, version))
+  [*tarballs.reject { |tarball| tarball == main }.sort, main]
+end
+
+package_of = lambda do |tarball|
+  TinyscriptNAPI::Pack.names.find { |name| TinyscriptNAPI::Pack.tarball_name(name, version) == tarball.basename.to_s } or
+    fail!("#{tarball.basename} is no package of release #{version}")
+end
+
+publish_npm = lambda do |tarballs|
+  left = tarballs.reject do |tarball|
+    name = package_of.call(tarball)
+    Release.npm_published?(name, version).tap { |has| puts "release: npm has #{name}@#{version}; skipped" if has }
+  end
+  published, failed = Release.npm_publish!(left, dist_tag: dist_tag)
+  unless failed
+    puts 'release: staged on npm; approve each package on npmjs.com (2FA) to make it public.'
+    return true
+  end
+
+  warn "release: npm publish #{failed.basename} failed; published: " \
+       "#{published.empty? ? 'none' : published.map { |t| t.basename.to_s }.join(', ')}"
+  false
+end
+
+if resume
+  sums = out.join('SHA256SUMS')
+  fail!("#{sums.relative_path_from(Release::REPO)} is missing: nothing to resume") unless sums.file?
+  tarballs = sums.readlines.map do |line|
+    digest, name = line.split
+    file = out.join(name)
+    fail!("#{name} does not match SHA256SUMS: build/dist/#{version}/ changed") unless file.file? && Digest::SHA256.file(file).hexdigest == digest
+    file
+  end
+  unless dev
+    tagged = Release.git('rev-parse', '--quiet', '--verify', "#{tag}^{commit}").to_s.strip
+    fail!("the tag #{tag} is not on HEAD; --resume finishes a publish of HEAD") unless tagged == Release.git('rev-parse', 'HEAD').to_s.strip
+  end
+  fail!('no npm token: fnox has no NPM_TOKEN, and the environment has neither NPM_TOKEN nor NPM_API_TOKEN') unless Release.npm_token?
+  fail!('npm publish failed again; run --resume once more') unless publish_npm.call(ordered.call(tarballs))
+  if dev
+    puts "release: published @tinyactors/tinyscript #{version} under the #{dist_tag} dist-tag"
+  else
+    Release.push_and_release!(tag: tag, title: TITLE.call(version), notes_file: out.join('notes.md'), assets: [*tarballs, sums])
+    puts "release: published @tinyactors/tinyscript #{version} to npm and GitHub, tagged #{tag}"
+  end
+  exit
+end
+
+if containers && !system('sh', '-c', 'docker info', out: File::NULL, err: File::NULL)
+  fail!('docker is not running; it runs the Linux smoke tests (or pass --skip-containers)')
+end
+
+unless build_only
+  Release.check_tree!(scope: ['tinyscript-napi', 'tinyscript', 'tinyparse', 'mise'])
+  Release.check_version!(PREFIX, version) unless dev
+  Release.check_changelog!(prefix: PREFIX, version: version) unless dev
+  Release.check_snapshot!('tinyscript-napi')
+  taken = TinyscriptNAPI::Pack.names.select { |name| Release.npm_published?(name, version) }
+  unless taken.empty?
+    fail!("npm has #{taken.map { |name| "#{name}@#{version}" }.join(', ')} already (use --resume)")
+  end
+  if publish
+    fail!('no npm token: fnox has no NPM_TOKEN, and the environment has neither NPM_TOKEN nor NPM_API_TOKEN') unless Release.npm_token?
+    fail!('the registry does not accept NPM_TOKEN (npm whoami failed)') unless Release.npm_authenticated?
+  end
+  TinyscriptNAPI.run('mise', 'run', 'test') if tests
+end
+
+subject = "release(tinyscript-napi): v#{version}"
+committed = false
+publishing = false
+finished = false
+begin
+  notes = out.join('notes.md')
+  if publish && !dev
+    FileUtils.mkdir_p(out)
+    notes.write(Release.notes(prefix: PREFIX, version: version, title: TITLE.call(version)))
+    text = PACKAGE_JSON.read
+    fail!('package.json has no version field') unless text.match?(/^  "version": "[^"]*"/)
+    PACKAGE_JSON.write(text.sub(/^  "version": "[^"]*"/, "  \"version\": \"#{version}\""))
+    TinyscriptNAPI::Pack.write_version!(VERSION_MODULE, version)
+    Release.commit_and_tag!(paths: [PACKAGE_JSON, VERSION_MODULE], subject: subject, tag: tag, notes_file: notes)
+    committed = true
+  end
+
+  kept = notes.file? ? notes.read : nil
+  tarballs = TinyscriptNAPI::Pack.build_all(TinyscriptNAPI::Pack.target_names, version: version, out: out)
+  notes.write(kept) if kept
+  TinyscriptNAPI::Pack.smoke_here!(tarballs)
+  if containers
+    TinyscriptNAPI::Pack.smoke_in_containers!(tarballs)
+  else
+    puts 'release: --skip-containers: no Linux container smoke test ran'
+  end
+  packages = ordered.call(tarballs.values)
+  sums = Release.write_sha256sums(packages, out.join('SHA256SUMS'))
+  assets = [*packages, sums]
+
+  unless publish
+    puts <<~DRY
+      release: dry run for @tinyactors/tinyscript #{version} passed; nothing was committed, tagged, or published.
+        would tag:     #{tag || 'nothing (a development build)'}
+        would publish: #{packages.map { |file| file.basename.to_s }.join(', ')}, under the #{dist_tag} dist-tag
+        in:            #{out.relative_path_from(Release::REPO)}
+      Publish with: mise run //tinyscript-napi:release -- #{dev ? '--dev' : version} --publish
+    DRY
+    exit
+  end
+
+  publishing = true
+  fail!('npm publish stopped') unless publish_npm.call(packages)
+  if dev
+    finished = true
+    puts "release: published @tinyactors/tinyscript #{version} under the #{dist_tag} dist-tag"
+    exit
+  end
+  Release.push_and_release!(tag: tag, title: TITLE.call(version), notes_file: notes, assets: assets)
+  finished = true
+  puts "release: published @tinyactors/tinyscript #{version} to npm and GitHub, tagged #{tag}"
+rescue Toolchain::Error => e
+  fail!(e.message)
+ensure
+  if committed && !publishing
+    Release.undo_commit_and_tag!(subject: subject, tag: tag)
+    warn "release: undid the local commit and tag #{tag}; nothing was published or pushed"
+  elsif publishing && !finished
+    warn "release: stopped after npm publish began; #{committed ? "the commit and tag #{tag} and " : ''}" \
+         "the files in #{out.relative_path_from(Release::REPO)} stay. Finish with: " \
+         "mise run //tinyscript-napi:release -- #{dev ? '--dev' : version} --resume"
+  end
+end

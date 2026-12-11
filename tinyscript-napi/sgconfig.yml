@@ -1,0 +1,10 @@
+# ast-grep configuration for @tinyactors/tinyscript's C layers (src/ native Node-API
+# addon and wasm/src/ WebAssembly bridge). Reuses tinyactors-core's
+# four-or-more-parameters and allocator-signature utility rules.
+ruleDirs:
+  - tools/lint/rules
+utilDirs:
+  - tools/lint/utils
+  - ../tinyactors-core/tools/lint/utils
+testConfigs:
+  - testDir: tools/lint/tests

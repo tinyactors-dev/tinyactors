@@ -1,0 +1,6 @@
+id: no-mutable-globals-native
+valid:
+  - "static const napi_type_tag tag = {1ull, 2ull};"
+  - "static void helper(void) {}"
+invalid:
+  - "static int mutable_counter = 0;"
