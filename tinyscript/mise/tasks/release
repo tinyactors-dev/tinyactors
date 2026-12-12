@@ -132,7 +132,7 @@ stage_sources = lambda do |dir|
   FileUtils.cp(ROOT.join('tools/wasm-runtime/no-compiler.c'), dir.join('tools/wasm-runtime'))
   FileUtils.mkdir_p(dir.join('apps/cli'))
   Dir[ROOT.join('apps/cli/*.{c,h,ts}').to_s].each { |file| FileUtils.cp(file, dir.join('apps/cli')) }
-  [*%w[instructions.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
+  [*%w[instructions.inc bc.inc bc-names.inc bc-handlers.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc ir-rewrite.inc estree.inc
        builtins-bc.h builtins-bc.inc cli.inc cli-app.inc javascript-parser.c typescript-parser.c], *RUNTIMES]
     .each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))

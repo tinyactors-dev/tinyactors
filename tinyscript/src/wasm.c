@@ -1731,40 +1731,7 @@ static void ta_write_bits(ta_writer *writer, ta_binary64 value)
     for (int shift = 60; shift >= 0; shift -= 4) ta_write_byte(writer, (uint8_t)digits[(value.bits >> shift) & 15]);
 }
 
-static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
-    [TA_BC_NOP] = "nop", [TA_BC_MOV] = "mov", [TA_BC_GLOBAL_GET] = "global_get", [TA_BC_GLOBAL_SET] = "global_set",
-    [TA_BC_GLOBAL_INIT_GET] = "global_init_get", [TA_BC_PACK_WORD] = "pack_word", [TA_BC_F64_ADD] = "f64_add",
-    [TA_BC_F64_SUB] = "f64_sub", [TA_BC_F64_MUL] = "f64_mul", [TA_BC_F64_DIV] = "f64_div", [TA_BC_F64_NEG] = "f64_neg",
-    [TA_BC_F64_CMP] = "f64_cmp", [TA_BC_I32_ARITH] = "i32_arith", [TA_BC_I32_CMP] = "i32_cmp", [TA_BC_I32_EQZ] = "i32_eqz",
-    [TA_BC_I64_EQ] = "i64_eq", [TA_BC_I64_NE] = "i64_ne", [TA_BC_I64_OR] = "i64_or",
-    [TA_BC_I64_EXTEND_I32_U] = "i64_extend_i32_u", [TA_BC_I32_WRAP_I64] = "i32_wrap_i64",
-    [TA_BC_F64_CONVERT_I32_S] = "f64_convert_i32_s", [TA_BC_JMP] = "jmp", [TA_BC_JMP_FALSE] = "jmp_false",
-    [TA_BC_JMP_TRUE] = "jmp_true", [TA_BC_JMP_I64_CMP] = "jmp_i64_cmp", [TA_BC_JMP_F64_CMP] = "jmp_f64_cmp",
-    [TA_BC_JMP_I32_CMP] = "jmp_i32_cmp", [TA_BC_RETURN] = "return", [TA_BC_VALUE_NUMBER] = "value_number",
-    [TA_BC_VALUE_ADD] = "value_add", [TA_BC_VALUE_ARITH] = "value_arith", [TA_BC_VALUE_REL] = "value_rel",
-    [TA_BC_VALUE_EQUAL] = "value_equal", [TA_BC_VALUE_TRUTH] = "value_truth", [TA_BC_NUMBER_INT32] = "number_int32",
-    [TA_BC_VALUE_READ_FIELD] = "value_read_field", [TA_BC_OBJECT_READ_FIELD] = "object_read_field",
-    [TA_BC_SHAPE_READ] = "shape_read", [TA_BC_SHAPE_WRITE] = "shape_write", [TA_BC_CELL_READ] = "cell_read",
-    [TA_BC_CELL_WRITE] = "cell_write", [TA_BC_CLOSURE_CELL] = "closure_cell", [TA_BC_INTRINSIC_BINDING] = "intrinsic_binding",
-    [TA_BC_STATIC_ORIGINAL] = "static_original", [TA_BC_GLOBAL_OBJECT] = "global_object",
-    [TA_BC_REQUIRE_OBJECT] = "require_object", [TA_BC_RESUME_KIND] = "resume_kind", [TA_BC_DISPATCH_SLOT] = "dispatch_slot",
-    [TA_BC_CASE_INDEX] = "case_index", [TA_BC_MODULE_INITIALIZED] = "module_initialized",
-    [TA_BC_PROPERTY_READ] = "property_read", [TA_BC_PROPERTY_WRITE] = "property_write", [TA_BC_PROPERTY_HAS] = "property_has",
-    [TA_BC_REMAINDER] = "remainder", [TA_BC_CALL_UNARY] = "call_unary", [TA_BC_DEFAULT] = "default",
-    [TA_BC_TO_NUMBER] = "to_number", [TA_BC_MAP_GET] = "map_get", [TA_BC_MAP_HAS] = "map_has", [TA_BC_ITER_STEP] = "iter_step",
-    [TA_BC_ARRAY_NEW] = "array_new", [TA_BC_ARRAY_APPEND] = "array_append", [TA_BC_ARRAY_READ] = "array_read",
-    [TA_BC_ARRAY_WRITE] = "array_write", [TA_BC_ARRAY_LENGTH] = "array_length", [TA_BC_SHAPE_LITERAL] = "shape_literal",
-    [TA_BC_OBJECT_LITERAL] = "object_literal", [TA_BC_STRING_EQUAL] = "string_equal", [TA_BC_VALUE_TYPEOF] = "value_typeof",
-    [TA_BC_INSTANCE_METHOD] = "instance_method", [TA_BC_ORDINARY_INSTANCE] = "ordinary_instance",
-    [TA_BC_CELL_NEW] = "cell_new", [TA_BC_CELL_INIT] = "cell_init", [TA_BC_CLOSURE_NEW] = "closure_new",
-    [TA_BC_CLOSURE_CAPTURE] = "closure_capture", [TA_BC_OBJECT_DEFINE] = "object_define",
-    [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
-    [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
-    [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
-    [TA_BC_JMP_FAR] = "jmp_far", [TA_BC_JMP_FALSE_FAR] = "jmp_false_far", [TA_BC_JMP_TRUE_FAR] = "jmp_true_far",
-    [TA_BC_JMP_I64_CMP_FAR] = "jmp_i64_cmp_far", [TA_BC_JMP_F64_CMP_FAR] = "jmp_f64_cmp_far",
-    [TA_BC_JMP_I32_CMP_FAR] = "jmp_i32_cmp_far", [TA_BC_JMP_TABLE] = "jmp_table", [TA_BC_FAR_TARGET] = "far_target",
-};
+#include "bc-names.inc"
 
 /* A function's register code, as prepare loaded it: its constants by register, its catches, then
  * each instruction's fields (what they name depends on the opcode) and a jump's target. */

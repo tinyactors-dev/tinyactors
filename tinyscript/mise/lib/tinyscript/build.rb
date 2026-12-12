@@ -260,6 +260,9 @@ module Tinyscript
       once(:generated) do
         spec_valid
         %w[instructions ir ir-rewrite].each { |name| transform(path("#{name}.inc"), "spec/#{name}.xsl", 'spec/tinyscript.xml') }
+        %w[enum names handlers].zip(%w[bc.inc bc-names.inc bc-handlers.inc]).each do |part, name|
+          transform(path(name), 'spec/bc.xsl', 'spec/tinyscript.xml', params: ["--param=part=#{part}"])
+        end
         transform(path('unicode.inc'), 'spec/unicode.xsl', 'grammar/unicode.xml')
         grammar_facts
         %w[header tables].zip(%w[grammar-symbols.h grammar-tables.inc]).each do |part, name|

@@ -290,6 +290,7 @@ declare function local:operator-errors($root) as xs:string* {
 
 let $root := /tinyscript
 let $instructions := $root/instructions/instruction
+let $bytecode := $root/bytecode/op
 let $signatures := $root/wasm-signatures/signature
 let $intrinsics := $root/wasm-intrinsics/intrinsic
 let $builtin-methods := ($intrinsics[@member], $root/native-methods/method)
@@ -361,6 +362,10 @@ return
   else if (count($instructions) != count(distinct-values($instructions/@code ! xs:integer(.)))) then error((), 'Duplicate opcode')
   else if (count($instructions) != count(distinct-values($instructions/@name))) then error((), 'Duplicate opcode name')
   else if (exists($instructions[not(matches(@name, '^[a-z][a-z0-9._]*$'))])) then error((), 'Invalid opcode spelling')
+  else if (count($bytecode) != count(distinct-values($bytecode/@name)) or
+           exists($bytecode[not(matches(@name, '^[a-z][a-z0-9_]*$'))]) or
+           (some $i in 1 to count($bytecode) satisfies xs:integer($bytecode[$i]/@code) != $i - 1))
+    then error((), 'Register bytecode opcodes must have unique lowercase names and contiguous codes from 0')
   else if (exists($instructions[@operand = 'memory'][not(@lane and @align) or xs:integer(@align) gt 3]) or
            exists($instructions[@operand != 'memory'][@lane or @align]))
     then error((), 'Invalid scalar memory instruction descriptor')
