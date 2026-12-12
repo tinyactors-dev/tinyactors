@@ -1194,8 +1194,8 @@ module Tinyscript
         protocol_schema => [protocol_file],
         api_schema => [api_file],
         cli_schema => [cli_file],
-        session_memory_schema => [session_memory_file],
-        round_robin_schema => [round_robin_file]
+        session_memory_schema => [session_memory_file, session_memory_ibex_file],
+        round_robin_schema => [round_robin_file, round_robin_ibex_file]
       )
     end
 
@@ -1227,11 +1227,13 @@ module Tinyscript
     # Multi-session memory benchmark data (examples/session-memory/results.xml),
     # produced by `mise run session-memory` and embedded into /docs/memory/.
     def session_memory_file = examples.join('session-memory/results.xml')
+    def session_memory_ibex_file = examples.join('ibex-memory/session-memory.xml')
     def session_memory_schema = root.join('schema/session-memory.xsd')
 
     # Isolated round-robin hot-swap & memory scaling data (examples/round-robin/results.xml),
     # produced by `mise run round-robin` and embedded into the homepage obelisk exhibit.
     def round_robin_file = examples.join('round-robin/results.xml')
+    def round_robin_ibex_file = examples.join('ibex-memory/round-robin.xml')
     def round_robin_schema = root.join('schema/round-robin.xsd')
 
     # Central published facts and figures (data/facts.xml, kit/schema/facts.xsd),
@@ -1493,7 +1495,9 @@ module Tinyscript
         "--param=test262-djs-uri=file://#{root.join('data/test262-djs.xml').expand_path}",
         "--param=compat-uri=file://#{compatibility_file.expand_path}",
         "--param=memory-uri=file://#{session_memory_file.expand_path}",
+        "--param=memory-ibex-uri=file://#{session_memory_ibex_file.expand_path}",
         "--param=round-robin-uri=file://#{round_robin_file.expand_path}",
+        "--param=round-robin-ibex-uri=file://#{round_robin_ibex_file.expand_path}",
         "--param=real-libs-ibex-uri=file://#{root.join('data/real-libraries-ibex.xml').expand_path}",
         "--param=cold-boot-ibex-uri=file://#{root.join('data/cold-boot-ibex.xml').expand_path}",
         "--param=spec-uri=file://#{spec_file.expand_path}",
@@ -1530,7 +1534,7 @@ module Tinyscript
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_file, api_file, cli_file, session_memory_file, round_robin_file, root.join('data/real-libraries-ibex.xml'), root.join('data/cold-boot-ibex.xml'), facts_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_file, api_file, cli_file, session_memory_file, session_memory_ibex_file, round_robin_file, round_robin_ibex_file, root.join('data/real-libraries-ibex.xml'), root.join('data/cold-boot-ibex.xml'), facts_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/,

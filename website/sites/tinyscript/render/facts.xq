@@ -16,7 +16,9 @@ declare variable $test262-qjs-uri as xs:string external;
 declare variable $test262-djs-uri as xs:string external;
 declare variable $compat-uri as xs:string external;
 declare variable $memory-uri as xs:string external;
+declare variable $memory-ibex-uri as xs:string external;
 declare variable $round-robin-uri as xs:string external;
+declare variable $round-robin-ibex-uri as xs:string external;
 declare variable $real-libs-ibex-uri as xs:string external;
 declare variable $cold-boot-ibex-uri as xs:string external;
 declare variable $spec-uri as xs:string external;
@@ -29,7 +31,9 @@ let $qjs := doc($test262-qjs-uri)/b:progress
 let $djs := doc($test262-djs-uri)/b:progress
 let $compat := doc($compat-uri)/c:compatibility
 let $mem := doc($memory-uri)/sm:session-memory
+let $mem-ibex := doc($memory-ibex-uri)/sm:session-memory
 let $rr := doc($round-robin-uri)/rr:round-robin
+let $rr-ibex-doc := doc($round-robin-ibex-uri)/rr:round-robin
 let $ibex-libs := doc($real-libs-ibex-uri)/b:comparison
 let $ibex-cold := doc($cold-boot-ibex-uri)/b:comparison
 let $spec := doc($spec-uri)/tinyscript
@@ -70,15 +74,26 @@ let $ts-offload-gz-mult := xs:double($m-ts/sm:model/@offload-gz-multiplier)
 let $qjs-wasi-idle-mib := xs:double($m-qjs-wasi/sm:model/@idle-kib) div 1024
 let $djs-idle-kib := round(xs:double($m-djs/sm:model/@idle-kib))
 let $qjs-ng-idle-kib := round(xs:double($m-qjs-ng/sm:model/@idle-kib))
+let $m-ibex := $mem-ibex/sm:engines/sm:engine[@id = 'ibex']
+let $ibex-idle-kib := round(xs:double($m-ibex/sm:model/@idle-kib))
+let $ibex-idle-bytes := xs:double($m-ibex/sm:run[@scenario = 'idle-100']/@live-bytes) div xs:double($m-ibex/sm:run[@scenario = 'idle-100']/@sessions)
+let $ibex-idle-ratio := round($ibex-idle-bytes div $ts-idle-per-realm)
+let $ibex-snap-raw-kib := round(xs:double($m-ibex/sm:model/@offload-fixed-kib))
+let $ibex-snap-gz-kib := round(xs:double($m-ibex/sm:model/@offload-gz-fixed-kib))
 
 let $rr-ts := $rr/rr:engines/rr:engine[@id = 'tinyscript']/rr:model
 let $rr-qjs := $rr/rr:engines/rr:engine[@id = 'quickjs-ng']/rr:model
 let $rr-djs := $rr/rr:engines/rr:engine[@id = 'djs']/rr:model
 let $rr-wasi := $rr/rr:engines/rr:engine[@id = 'quickjs-wasi']/rr:model
+let $rr-ibex := $rr-ibex-doc/rr:engines/rr:engine[@id = 'ibex']/rr:model
 let $rr-ts-1m-bytes := xs:double($rr-ts/@base-bytes) + 1000000.0 * xs:double($rr-ts/@bytes-per-instance)
 let $rr-qjs-1m-bytes := xs:double($rr-qjs/@base-bytes) + 1000000.0 * xs:double($rr-qjs/@bytes-per-instance)
 let $rr-djs-1m-bytes := xs:double($rr-djs/@base-bytes) + 1000000.0 * xs:double($rr-djs/@bytes-per-instance)
 let $rr-wasi-1m-bytes := xs:double($rr-wasi/@base-bytes) + 1000000.0 * xs:double($rr-wasi/@bytes-per-instance)
+let $rr-ibex-1m-bytes := xs:double($rr-ibex/@base-bytes) + 1000000.0 * xs:double($rr-ibex/@bytes-per-instance)
+let $rr-ibex-kib := round(xs:double($rr-ibex/@bytes-per-instance) div 1024)
+let $rr-ibex-ratio := round(xs:double($rr-ibex/@bytes-per-instance) div xs:double($rr-ts/@bytes-per-instance))
+let $rr-ibex-max-8gb := xs:integer(floor((xs:double($rr/@host-ram-gb) * 1024.0 * 1024.0 * 1024.0) div xs:double($rr-ibex/@bytes-per-instance)))
 let $fmt-ram := function($bytes as xs:double) as xs:string {
   if ($bytes ge 1000000000000.0) then format-number($bytes div 1000000000000.0, '0.00') || ' TB'
   else if ($bytes ge 100000000000.0) then format-number(round($bytes div 1000000000.0), '#,##0') || ' GB'
@@ -209,6 +224,16 @@ return
   <fact id="bench.ibex.cold.ibex-run" value="{$fmt-ms($cold-ibex-run)}" raw="{string($cold-row/b:value[4])}" unit="ms" source="data/cold-boot-ibex.xml">Ibex CLI (ibex run) cold process startup from .js source</fact>
   <fact id="bench.ibex.cold.node" value="{$fmt-ms($cold-node)}" raw="{string($cold-row/b:value[5])}" unit="ms" source="data/cold-boot-ibex.xml">Node.js cold process startup from .js source</fact>
   <fact id="bench.ibex.cold.ratio" value="{$fmt-x($cold-ratio)}" raw="{format-number($cold-ratio, '0.00')}" unit="×" source="data/cold-boot-ibex.xml">tinyscript .tsb cold CLI startup speedup over Ibex standalone .ibc</fact>
+  <fact id="memory.ibex.idle" value="{xs:integer($ibex-idle-kib)} KiB" raw="{xs:integer(round($ibex-idle-bytes))}" unit="B" source="examples/ibex-memory/session-memory.xml">Measured Ibex idle physical RAM (Private_Dirty) per isolated VM after major GC</fact>
+  <fact id="memory.ibex.idle-ratio" value="{xs:integer($ibex-idle-ratio)}×" raw="{xs:integer($ibex-idle-ratio)}" unit="×" source="examples/ibex-memory/session-memory.xml">Idle physical RAM ratio of Ibex per VM over tinyscript per realm</fact>
+  <fact id="memory.ibex.snapshot-idle-raw" value="{xs:integer($ibex-snap-raw-kib)} KiB" raw="{xs:integer(round(xs:double($m-ibex/sm:model/@offload-fixed-kib) * 1024))}" unit="B" source="examples/ibex-memory/session-memory.xml">Measured uncompressed Ibex IBS0 snapshot size for an idle VM</fact>
+  <fact id="memory.ibex.snapshot-idle-gz" value="{xs:integer($ibex-snap-gz-kib)} KiB" raw="{xs:integer(round(xs:double($m-ibex/sm:model/@offload-gz-fixed-kib) * 1024))}" unit="B" source="examples/ibex-memory/session-memory.xml">Measured gzipped Ibex IBS0 snapshot size for an idle VM</fact>
+  <fact id="round-robin.ibex.kib" value="{xs:integer($rr-ibex-kib)} KiB" raw="{xs:integer(round(xs:double($rr-ibex/@bytes-per-instance)))}" unit="B" source="examples/ibex-memory/round-robin.xml">Measured Ibex active physical RAM per VM across 1,000 live round-robin sessions</fact>
+  <fact id="round-robin.ibex.ram-1m" value="{$fmt-ram($rr-ibex-1m-bytes)}" raw="{xs:integer(round($rr-ibex-1m-bytes))}" unit="B" source="examples/ibex-memory/round-robin.xml">Projected Ibex physical RAM at 1,000,000 live sessions (from 1,000 measured)</fact>
+  <fact id="round-robin.ibex.ratio" value="{xs:integer($rr-ibex-ratio)}×" raw="{xs:integer($rr-ibex-ratio)}" unit="×" source="examples/ibex-memory/round-robin.xml">Active session RAM ratio of Ibex over tinyscript</fact>
+  <fact id="round-robin.ibex.us" value="{$fmt-us(xs:double($rr-ibex/@us-per-event))}" raw="{string($rr-ibex/@us-per-event)}" unit="µs" source="examples/ibex-memory/round-robin.xml">Measured Ibex round-robin switch latency across 1,000 live VMs</fact>
+  <fact id="round-robin.ibex.eps" value="{$fmt-eps(xs:double($rr-ibex/@events-per-sec))}" raw="{string($rr-ibex/@events-per-sec)}" unit="events/s" source="examples/ibex-memory/round-robin.xml">Measured Ibex round-robin throughput across 1,000 live VMs</fact>
+  <fact id="round-robin.ibex.max-8gb" value="{$int($rr-ibex-max-8gb)}" raw="{$rr-ibex-max-8gb}" source="examples/ibex-memory/round-robin.xml">Estimated live active Ibex VMs fitting in 8 GB physical RAM (from 1,000 measured)</fact>
 
   <!-- Runtime workspace sizing and binary footprints -->
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>

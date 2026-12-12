@@ -1736,7 +1736,7 @@ node protocol/harness.mjs --side=engine \
             </p>
           </xsl:if>
         </div>
-        <div class="compare-profile">
+        <xsl:choose><xsl:when test="s:claims"><div class="compare-profile">
           <div class="compare-prose compare-reveal">
             <xsl:for-each select="s:passage | s:p">
               <p>
@@ -1761,7 +1761,7 @@ node protocol/harness.mjs --side=engine \
               </xsl:for-each>
             </aside>
           </xsl:if>
-        </div>
+        </div></xsl:when><xsl:otherwise><div class="compare-prose compare-prose--balanced compare-reveal"><xsl:for-each select="s:passage | s:p"><p><xsl:apply-templates select="node()"/></p></xsl:for-each></div></xsl:otherwise></xsl:choose><xsl:apply-templates select="s:comparison | s:exhibit"/>
       </div>
     </section>
   </xsl:template>
@@ -1780,7 +1780,7 @@ node protocol/harness.mjs --side=engine \
             </p>
           </xsl:if>
         </div>
-        <xsl:apply-templates select="s:exhibit"/>
+        <xsl:if test="s:diptych and (s:passage or s:p)"><div class="compare-prose compare-prose--balanced compare-reveal"><xsl:for-each select="s:passage | s:p"><p><xsl:apply-templates select="node()"/></p></xsl:for-each></div></xsl:if><xsl:apply-templates select="s:exhibit"/>
         <xsl:for-each select="s:table">
           <div class="compare-matrix compare-reveal">
             <xsl:apply-templates select="."/>
@@ -1866,7 +1866,7 @@ node protocol/harness.mjs --side=engine \
   </xsl:template>
   <xsl:template match="s:exhibit">
     <div class="compare-lab compare-reveal" data-exhibit="{@kind}" data-title="{@title}">
-      <xsl:attribute name="id" select="if (not(preceding-sibling::s:exhibit)) then 'lab' else concat('lab-', @kind)"/>
+      <xsl:attribute name="id" select="if (not(preceding::s:exhibit)) then 'lab' else concat('lab-', @kind)"/>
       <xsl:call-template name="emit-exhibit-facts-json"/>
       <xsl:if test="s:p">
         <p class="compare-lab__caption" style="padding: 1rem 1.25rem;">
@@ -4407,9 +4407,9 @@ ta_tinyscript_run(sess, fuel, &amp;step);</xsl:text>
     <xsl:variable name="facts-map" as="map(xs:string, xs:string)" select="map:merge(for $k in $fact-keys return map:entry($k, f:fact-by-id($k)))"/>
     <xsl:variable name="sm-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $session-memory-doc/sm:engines/sm:engine         let $runs-map := map:merge(           for $r in $e/sm:run           return map:entry(string($r/@scenario), map {             'sessions': xs:integer($r/@sessions),             'records': xs:integer($r/@records),             'logicalBytes': xs:integer($r/@logical-bytes),             'baseBytes': xs:integer($r/@base-bytes),             'liveBytes': xs:integer($r/@live-bytes),             'offloadRawBytes': xs:integer($r/@offload-raw-bytes),             'offloadGzBytes': xs:integer($r/@offload-gz-bytes)           })         )         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseKiB': xs:double($e/sm:model/@base-kib),           'idleKiB': xs:double($e/sm:model/@idle-kib),           'heapMultiplier': xs:double($e/sm:model/@heap-multiplier),           'canOffload': $e/@can-offload = 'true',           'offloadRawKiB': xs:double($e/sm:model/@offload-fixed-kib),           'offloadRawMultiplier': xs:double($e/sm:model/@offload-raw-multiplier),           'offloadGzKiB': xs:double($e/sm:model/@offload-gz-fixed-kib),           'offloadGzMultiplier': xs:double($e/sm:model/@offload-gz-multiplier),           'offloadNote': string($e/@offload-note),           'runs': $runs-map         })       )"/>
     <xsl:variable name="rr-map" as="map(xs:string, map(*))" select="map:merge(         for $e in $round-robin-doc/rr:engines/rr:engine         return map:entry(string($e/@id), map {           'name': string($e/@name),           'baseBytes': xs:double($e/rr:model/@base-bytes),           'bytesPerInstance': xs:double($e/rr:model/@bytes-per-instance),           'eventsPerSec': xs:double($e/rr:model/@events-per-sec)         })       )"/>
-    <xsl:variable name="wh-map" as="map(xs:string, map(*))" select="map:merge(         for $id in ('calls', 'deadline')         let $row := $wasm-host-doc/b:row[@id = $id][1]         return map:entry($id, map {           'file': $id || '.ts',           'label': string($row/@label),           'wasmMs': xs:double($row/b:value[1]),           'wasiMs': xs:double($row/b:value[2]),           'nativeMs': xs:double($row/b:value[3]),           'qjsMs': xs:double($row/b:value[4])         })       )"/>
+    <xsl:variable name="wh-map" as="map(xs:string, map(*))" select="map:merge(         for $id in ('calls', 'deadline')         let $row := $wasm-host-doc/b:row[@id = $id][1]         return map:entry($id, map {           'file': $id || '.ts',           'label': string($row/@label),           'wasmMs': xs:double($row/b:value[1]),           'wasiMs': xs:double($row/b:value[2]),           'nativeMs': xs:double($row/b:value[3]),           'qjsMs': xs:double($row/b:value[4])         })       )"/><xsl:variable name="ibex-libs-doc" select="doc(resolve-uri('../data/real-libraries-ibex.xml', base-uri($site)))/b:comparison"/><xsl:variable name="ibex-cold-doc" select="doc(resolve-uri('../data/cold-boot-ibex.xml', base-uri($site)))/b:comparison"/><xsl:variable name="ibex-sm-doc" select="doc(resolve-uri('../examples/ibex-memory/session-memory.xml', base-uri($site)))/sm:session-memory"/><xsl:variable name="ibex-rr-doc" select="doc(resolve-uri('../examples/ibex-memory/round-robin.xml', base-uri($site)))/rr:round-robin"/><xsl:variable name="ibex-bench-map" as="map(*)" select="let $cold := $ibex-cold-doc/b:row[@id = 'cold-boot'][1], $sm := $ibex-sm-doc/sm:engines/sm:engine[@id = 'ibex'][1]/sm:model, $rr := $ibex-rr-doc/rr:engines/rr:engine[@id = 'ibex'][1]/rr:model return map {         'hostRamGB': xs:integer($round-robin-doc/@host-ram-gb),         'coldBoot': map {           'tsTsbMs': xs:double($cold/b:value[1]),           'ibexStandaloneMs': xs:double($cold/b:value[2]),           'tsJsMs': xs:double($cold/b:value[3]),           'ibexRunMs': xs:double($cold/b:value[4]),           'nodeMs': xs:double($cold/b:value[5])         },         'memory': map {           'idleKiB': xs:double($sm/@idle-kib),           'heapMultiplier': xs:double($sm/@heap-multiplier),           'offloadRawKiB': xs:double($sm/@offload-fixed-kib),           'offloadGzKiB': xs:double($sm/@offload-gz-fixed-kib),           'rrBytesPerInstance': xs:double($rr/@bytes-per-instance),           'rrUsPerEvent': xs:double($rr/@us-per-event),           'rrEventsPerSec': xs:integer($rr/@events-per-sec)         },         'libs': array {           for $r in $ibex-libs-doc/b:row           return map {             'id': string($r/@id),             'label': string($r/@label),             'tsMs': xs:double($r/b:value[1]),             'ibexMs': xs:double($r/b:value[2])           }         }       }"/>
     <script type="application/json" data-exhibit-facts="true">
-      <xsl:value-of disable-output-escaping="no" select="serialize(map {           'facts': $facts-map,           'sessionMemory': $sm-map,           'roundRobin': $rr-map,           'wasmHost': $wh-map         }, map { 'method': 'json' })"/>
+      <xsl:value-of disable-output-escaping="no" select="serialize(map { 'facts': $facts-map, 'sessionMemory': $sm-map, 'roundRobin': $rr-map, 'wasmHost': $wh-map, 'ibexBench': $ibex-bench-map }, map { 'method': 'json' })"/>
     </script>
   </xsl:template>
   <xsl:template match="h:p" mode="h-to-s">

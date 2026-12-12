@@ -16,9 +16,10 @@ NODE = Toolchain::Tool[:node].path
 
 COMPETITORS = {
   'ibex' => {
-    summary: '9 unmodified npm libraries (warm-call ms) + cold CLI startup vs Ibex',
+    summary: '9 unmodified npm libraries (warm-call ms) + cold CLI startup + measured RSS/round-robin vs Ibex',
     run: lambda { |extra|
       system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,ibex', '--cold-boot', *extra) || exit(1)
+      system(RbConfig.ruby, SITE.join('examples/ibex-memory/measure.rb').to_s) || exit(1)
     },
   },
   'djs' => {

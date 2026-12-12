@@ -1,0 +1,29 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<session-memory xmlns='https://tinyscript.tinyactors.dev/ns/session-memory' commit='59ad00ab' measured-on='2026-12-12'>
+  <about>
+    Measured on 2026-12-12 against expo/ibex standalone-v0.1.1 (59ad00ab) on
+    Linux x64 with identical workloads and checksums to
+    examples/session-memory/results.xml: 100 idle VMs (0 orders), 100 VMs x 340
+    orders (~5.01 MB JSON), and 10 VMs x 3,400 orders (~4.93 MB JSON). Live
+    bytes measure actual Linux Private_Dirty physical RAM delta after major GC
+    (max_heap_bytes=4 MiB demand-paged mmap cage); offload bytes measure
+    quiescent IBS0 save_snapshot() output raw and gzipped.
+  </about>
+  <workload file='examples/session-memory/workload.js'>
+    Order-book session state (orders array of 7-field objects with strings and
+    numbers) mutated across two rounds per session.
+  </workload>
+  <engines>
+    <engine id='ibex' name='Ibex' version='standalone-v0.1.1' measured='true' can-offload='true' offload-note='quiescent IBS0 snapshot (save_snapshot)'>
+      <model base-kib='0.00' idle-kib='255.12' heap-multiplier='3.74' offload-fixed-kib='70.37' offload-raw-multiplier='1.32' offload-gz-fixed-kib='23.48' offload-gz-multiplier='0.20'/>
+      <note>
+        One isolated Ibex Vm per session (max_heap_bytes=4 MiB minimum,
+        demand-paged mmap cage); live bytes are measured Linux Private_Dirty
+        physical RAM after collect_major().
+      </note>
+      <run scenario='idle-100' sessions='100' records='0' checksum='200' logical-bytes='5092' base-bytes='0' live-bytes='26124288' offload-raw-bytes='7205700' offload-gz-bytes='2404231'/>
+      <run scenario='5mb-100' sessions='100' records='340' checksum='599117600' logical-bytes='5009376' base-bytes='0' live-bytes='48926720' offload-raw-bytes='13881216' offload-gz-bytes='3492720'/>
+      <run scenario='5mb-10' sessions='10' records='3400' checksum='598301420' logical-bytes='4926481' base-bytes='0' live-bytes='17051648' offload-raw-bytes='7114880' offload-gz-bytes='1167108'/>
+    </engine>
+  </engines>
+</session-memory>

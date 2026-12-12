@@ -40,7 +40,14 @@ function loadExhibitFacts(el) {
     }
     return row;
   };
-  return { fact, mem, rr };
+  const ibexBench = () => {
+    const b = data.ibexBench;
+    if (!b || !b.coldBoot || !Array.isArray(b.libs) || !b.libs.length) {
+      throw new Error('Missing build-time ibexBench dataset in data-exhibit-facts');
+    }
+    return b;
+  };
+  return { fact, mem, rr, ibexBench };
 }
 
 function fmtBytes(kib) {
@@ -466,431 +473,532 @@ function mountHermes(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
-// 1b. IBEX DENSITY: 4 MiB generational GC cages (44 GiB VA guard / AgentPool 25 us resets) vs tinyscript shared base + idle realms
-function mountIbexDensity(el, { reduced, facts }) {
-  const tsBase = facts.fact('memory.base.total');
-  const tsIdle = facts.fact('memory.session.idle');
-  const tsMem = facts.mem('tinyscript');
-  const ui = buildShell(el, {
-    title: `4 MiB pooled cages vs ${tsIdle} resident realms`,
-    leftName: 'Ibex',
-    leftCaption: 'Heap::compute_layout floors every VM at 4 MiB (512 KiB nursery + two 2 MiB semi-spaces) with 44 GiB VA guard cages.',
-    rightCaption: `One ${tsBase} shared base serves every session at ${tsIdle} idle; idle sessions serialize into your database.`,
-    controlsHTML: `
-      <div class="ta-seg compare-lab__presets" role="group" aria-label="Ibex isolation mode">
-        <button class="compare-lab__preset" type="button" data-mode="resident" aria-pressed="true">1 VM / session</button>
-        <button class="compare-lab__preset" type="button" data-mode="pool" aria-pressed="false">AgentPool (8)</button>
-      </div>
-      <label class="compare-lab__slider-wrap">
-        <span>Sessions</span>
-        <input class="compare-lab__slider" type="range" min="0" max="100" value="68" aria-label="Number of isolated sessions">
-        <span class="compare-lab__count">501</span>
-      </label>
-      <button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate idle</button>
-    `,
-  });
+// 1b. IBEX CROSSOVER: Real measured cold-start + warm-call total time chart
+// 100% XML-driven from data/cold-boot-ibex.xml and data/real-libraries-ibex.xml via data-exhibit-facts.
+function mountIbexCrossover(el, { facts }) {
+  const bench = facts.ibexBench();
+  const coldTs = bench.coldBoot.tsTsbMs;
+  const coldIbex = bench.coldBoot.ibexStandaloneMs;
+  const featured = ['zod', 'react', 'xstate', 'valibot', 'yaml']
+    .map((id) => bench.libs.find((l) => l.id === id))
+    .filter(Boolean);
+  const libs = featured.length ? featured : bench.libs.slice(0, 5);
+  const maxCalls = 40;
+  const state = { libID: libs[0].id, calls: 5 };
 
+  const title = el.dataset.title || 'Warm calls vs cold start: where Ibex passes tinyscript';
+  el.innerHTML = `
+    <div class="compare-lab__bar">
+      <div class="compare-lab__title"><strong>${title}</strong></div>
+      <div class="ta-seg compare-lab__presets" role="group" aria-label="Benchmarked npm library">
+        ${libs.map((l) => `<button type="button" class="compare-lab__preset" data-lib="${l.id}" aria-pressed="${l.id === state.libID ? 'true' : 'false'}">${l.label}</button>`).join('')}
+      </div>
+    </div>
+    <div class="compare-lab__controls-row">
+      <label class="compare-lab__slider-wrap">
+        <span>Calls per invocation</span>
+        <input class="compare-lab__slider" type="range" min="1" max="${maxCalls}" value="${state.calls}" aria-label="Number of warm calls per invocation">
+        <span class="compare-lab__count">${state.calls}</span>
+      </label>
+      <span class="compare-lab__crossover-note" data-xover-note></span>
+    </div>
+    <div class="compare-lab__summary-strip">
+      <div class="compare-lab__stat compare-lab__stat--ts">
+        <span class="compare-lab__stat-lbl">tinyscript (.tsb)</span>
+        <strong class="compare-lab__stat-val" data-val="ts"></strong>
+        <span class="compare-lab__stat-sub" data-sub="ts"></span>
+      </div>
+      <div class="compare-lab__stat">
+        <span class="compare-lab__stat-lbl" style="color:#a8adff">Ibex (standalone .ibc)</span>
+        <strong class="compare-lab__stat-val" data-val="ibex"></strong>
+        <span class="compare-lab__stat-sub" data-sub="ibex"></span>
+      </div>
+      <div class="compare-lab__stat">
+        <span class="compare-lab__stat-lbl">Faster for this run</span>
+        <strong class="compare-lab__stat-val" data-val="winner"></strong>
+        <span class="compare-lab__stat-sub" data-sub="winner"></span>
+      </div>
+    </div>
+    <div class="compare-lab__chart-wrap">
+      <canvas class="compare-lab__canvas compare-lab__canvas--tall" aria-label="Line chart of total wall-clock time vs calls per invocation for tinyscript and Ibex"></canvas>
+    </div>
+    <p class="compare-lab__foot-note">
+      Total time = measured cold CLI startup (${coldTs.toFixed(2)} ms tinyscript .tsb vs ${coldIbex.toFixed(2)} ms Ibex .ibc) + N × warm library call. Long-lived servers pay startup once, so Ibex leads on warm compute immediately.
+    </p>
+  `;
+
+  const canvas = el.querySelector('canvas');
   const slider = el.querySelector('.compare-lab__slider');
   const countEl = el.querySelector('.compare-lab__count');
-  const hibBtn = el.querySelector('.compare-lab__toggle');
-  const modeBtns = [...el.querySelectorAll('[data-mode]')];
-  const state = { n: 501, mode: 'resident', hibernated: false, transitionStart: -10000, storePulse: 0 };
+  const noteEl = el.querySelector('[data-xover-note]');
+  const valTs = el.querySelector('[data-val="ts"]');
+  const subTs = el.querySelector('[data-sub="ts"]');
+  const valIbex = el.querySelector('[data-val="ibex"]');
+  const subIbex = el.querySelector('[data-sub="ibex"]');
+  const valWin = el.querySelector('[data-val="winner"]');
+  const subWin = el.querySelector('[data-sub="winner"]');
+  const libBtns = [...el.querySelectorAll('[data-lib]')];
 
-  const sync = () => {
-    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
-    countEl.textContent = state.n.toLocaleString();
-    if (state.mode === 'pool') {
-      ui.mL.textContent = '32.0 MiB pool';
-      ui.capL.textContent = `8 thread-pinned 4 MiB worker VMs scrub between requests in ~25 µs via RealmTemplate; ${state.n.toLocaleString()} tenants queue outside RAM instead of staying live.`;
+  const curLib = () => libs.find((l) => l.id === state.libID) || libs[0];
+
+  const draw = () => {
+    const lib = curLib();
+    const n = state.calls;
+    const tsTotal = coldTs + n * lib.tsMs;
+    const ibexTotal = coldIbex + n * lib.ibexMs;
+    const deltaPerCall = lib.tsMs - lib.ibexMs;
+    const xover = deltaPerCall > 0.001 ? (coldIbex - coldTs) / deltaPerCall : null;
+
+    countEl.textContent = String(n);
+    valTs.textContent = `${tsTotal.toFixed(1)} ms`;
+    subTs.textContent = `${coldTs.toFixed(2)} ms boot + ${n} × ${lib.tsMs.toFixed(2)} ms`;
+    valIbex.textContent = `${ibexTotal.toFixed(1)} ms`;
+    subIbex.textContent = `${coldIbex.toFixed(2)} ms boot + ${n} × ${lib.ibexMs.toFixed(2)} ms`;
+
+    if (tsTotal < ibexTotal) {
+      valWin.textContent = `tinyscript (${(ibexTotal / tsTotal).toFixed(2)}×)`;
+      valWin.style.color = '#7be3b0';
     } else {
-      ui.mL.textContent = fmtBytes(state.n * 4096);
-      ui.capL.textContent = `${state.n.toLocaleString()} resident VMs at Ibex's 4 MiB heap floor (64 MiB default; hardened VA cages reserve 44 GiB virtual space each).`;
+      valWin.textContent = `Ibex (${(tsTotal / ibexTotal).toFixed(2)}×)`;
+      valWin.style.color = '#a8adff';
     }
-    ui.mR.textContent = state.hibernated ? `${tsBase} (+ 0 B idle)` : fmtBytes(tsMem.baseKiB + state.n * tsMem.idleKiB);
-    ui.capR.textContent = state.hibernated
-      ? 'Idle sessions serialize out of RAM into your database (0 engine bytes left in memory) and wake back on the next request.'
-      : `One ${tsBase} shared base holds ${state.n.toLocaleString()} simultaneous isolated realms at ${tsIdle} idle each, flushing idle state to your database.`;
+    if (xover && xover > 0) {
+      const xCeil = Math.ceil(xover);
+      noteEl.textContent = `Crossover: ~${xCeil} call${xCeil === 1 ? '' : 's'} on ${lib.label}`;
+      subWin.textContent = xCeil <= 1 ? 'Ibex leads from call 1' : `Ibex overtakes tinyscript at call ${xCeil}`;
+    } else {
+      noteEl.textContent = 'tinyscript leads across range';
+      subWin.textContent = 'Faster cold start dominates';
+    }
+
+    const { ctx, W, H } = prepCanvas(canvas);
+    const padL = 56;
+    const padR = 24;
+    const padT = 22;
+    const padB = 34;
+    const plotW = Math.max(120, W - padL - padR);
+    const plotH = Math.max(100, H - padT - padB);
+
+    const maxYRaw = Math.max(coldTs + maxCalls * lib.tsMs, coldIbex + maxCalls * lib.ibexMs);
+    const stepChoices = [5, 10, 20, 50, 100, 200, 500, 1000];
+    const yStep = stepChoices.find((s) => maxYRaw / s <= 5) || 500;
+    const maxY = Math.ceil(maxYRaw / yStep) * yStep;
+
+    const toX = (c) => padL + ((c - 1) / (maxCalls - 1)) * plotW;
+    const toY = (ms) => padT + plotH - (ms / maxY) * plotH;
+
+    // Subtle shaded advantage regions left/right of crossover
+    if (xover && xover > 1 && xover < maxCalls) {
+      const xPx = toX(xover);
+      ctx.fillStyle = 'rgba(240, 219, 79, 0.045)';
+      ctx.fillRect(padL, padT, xPx - padL, plotH);
+      ctx.fillStyle = 'rgba(110, 116, 245, 0.06)';
+      ctx.fillRect(xPx, padT, padL + plotW - xPx, plotH);
+    } else if (xover && xover <= 1) {
+      ctx.fillStyle = 'rgba(110, 116, 245, 0.05)';
+      ctx.fillRect(padL, padT, plotW, plotH);
+    }
+
+    // Horizontal grid & Y ticks
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.fillStyle = '#a99b88';
+    ctx.textAlign = 'right';
+    for (let yv = 0; yv <= maxY; yv += yStep) {
+      const y = toY(yv);
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(padL + plotW, y);
+      ctx.stroke();
+      ctx.fillText(`${yv} ms`, padL - 8, y + 3.5);
+    }
+
+    // Vertical X ticks
+    ctx.textAlign = 'center';
+    [1, 10, 20, 30, 40].forEach((cv) => {
+      const x = toX(cv);
+      ctx.strokeStyle = 'rgba(241, 230, 210, 0.06)';
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.fillStyle = '#a99b88';
+      ctx.fillText(cv === 1 ? '1 call' : String(cv), x, padT + plotH + 18);
+    });
+
+    // Axes
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padT + plotH);
+    ctx.lineTo(padL + plotW, padT + plotH);
+    ctx.stroke();
+
+    // Crossover vertical dashed rule
+    if (xover && xover >= 1 && xover <= maxCalls) {
+      const xPx = toX(xover);
+      const yPx = toY(coldTs + xover * lib.tsMs);
+      ctx.strokeStyle = 'rgba(241, 230, 210, 0.42)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(xPx, padT);
+      ctx.lineTo(xPx, padT + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f1e6d2';
+      ctx.font = '700 9.5px ui-monospace, monospace';
+      ctx.textAlign = xPx > padL + plotW * 0.7 ? 'right' : 'left';
+      ctx.fillText(`crossover ~${Math.ceil(xover)} calls`, xPx + (xPx > padL + plotW * 0.7 ? -6 : 6), padT + 12);
+      ctx.fillStyle = '#faf6ee';
+      ctx.beginPath();
+      ctx.arc(xPx, yPx, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Plot curves
+    const plotLine = (cold, warm, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(toX(1), toY(cold + warm));
+      ctx.lineTo(toX(maxCalls), toY(cold + maxCalls * warm));
+      ctx.stroke();
+    };
+    plotLine(coldTs, lib.tsMs, '#f0db4f');
+    plotLine(coldIbex, lib.ibexMs, '#8d93ff');
+
+    // End-of-line labels
+    const tsEndY = toY(coldTs + maxCalls * lib.tsMs);
+    const ibexEndY = toY(coldIbex + maxCalls * lib.ibexMs);
+    const tooClose = Math.abs(tsEndY - ibexEndY) < 16;
+    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#f0db4f';
+    ctx.fillText('tinyscript', padL + plotW - 6, Math.max(padT + 11, tsEndY - (tooClose ? 10 : 7)));
+    ctx.fillStyle = '#a8adff';
+    ctx.fillText('Ibex', padL + plotW - 6, Math.min(padT + plotH - 6, ibexEndY + (tooClose ? 13 : 12)));
+
+    // Selected call count cursor
+    const cx = toX(n);
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, padT);
+    ctx.lineTo(cx, padT + plotH);
+    ctx.stroke();
+    drawPacketDot(ctx, cx, toY(tsTotal), 3.4, '#f0db4f', 1);
+    drawPacketDot(ctx, cx, toY(ibexTotal), 3.4, '#8d93ff', 1);
   };
 
-  slider.addEventListener('input', sync);
+  slider.addEventListener('input', () => {
+    state.calls = Number(slider.value);
+    draw();
+  });
+  libBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.libID = btn.dataset.lib;
+      libBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      draw();
+    });
+  });
+  window.addEventListener('resize', draw);
+  draw();
+}
+
+// 1c. IBEX MEMORY: Real measured physical RAM scaling chart vs 8 GB host ceiling
+// 100% XML-driven for both tinyscript (sessionMemory + roundRobin) and Ibex (data/session-memory-ibex.xml + data/round-robin-ibex.xml).
+function mountIbexMemory(el, { facts }) {
+  const tsMem = facts.mem('tinyscript');
+  const tsRR = facts.rr('tinyscript');
+  const ibexData = facts.ibexBench();
+  const ibexMem = ibexData.memory;
+  const tsBaseLabel = facts.fact('memory.base.total');
+  const tsIdleLabel = facts.fact('memory.session.idle');
+  const tsActiveLabel = facts.fact('round-robin.tinyscript.bytes');
+  const hostRamGB = ibexData.hostRamGB;
+  const hostRamKiB = hostRamGB * 1024 * 1024;
+  const ibexIdleKiB = ibexMem.idleKiB;
+  const ibexActiveKiB = ibexMem.rrBytesPerInstance / 1024;
+  const poolWorkers = 8;
+
+  const state = { mode: 'idle', exp: 4.5 }; // ~31,623 sessions (right around the 8 GB ceiling)
+  const title = el.dataset.title || 'Measured session RAM: Ibex vs tinyscript';
+  el.innerHTML = `
+    <div class="compare-lab__bar">
+      <div class="compare-lab__title"><strong>${title}</strong></div>
+      <div class="ta-seg compare-lab__presets compare-lab__presets--3" role="group" aria-label="Memory workload mode">
+        <button type="button" class="compare-lab__preset" data-mode="idle" aria-pressed="true">Idle realms</button>
+        <button type="button" class="compare-lab__preset" data-mode="active" aria-pressed="false">Active stateful</button>
+        <button type="button" class="compare-lab__preset" data-mode="pool" aria-pressed="false">AgentPool (${poolWorkers})</button>
+      </div>
+    </div>
+    <div class="compare-lab__controls-row">
+      <label class="compare-lab__slider-wrap">
+        <span>Concurrent sessions</span>
+        <input class="compare-lab__slider" type="range" min="100" max="600" value="450" aria-label="Concurrent isolated sessions (log scale)">
+        <span class="compare-lab__count">31,623</span>
+      </label>
+      <span class="compare-lab__crossover-note" data-ceiling-note></span>
+    </div>
+    <div class="compare-lab__summary-strip">
+      <div class="compare-lab__stat">
+        <span class="compare-lab__stat-lbl" style="color:#a8adff" data-lbl="ibex">Ibex (measured RSS)</span>
+        <strong class="compare-lab__stat-val" data-val="ibex"></strong>
+        <span class="compare-lab__stat-sub" data-sub="ibex"></span>
+      </div>
+      <div class="compare-lab__stat compare-lab__stat--ts">
+        <span class="compare-lab__stat-lbl" data-lbl="ts">tinyscript (measured)</span>
+        <strong class="compare-lab__stat-val" data-val="ts"></strong>
+        <span class="compare-lab__stat-sub" data-sub="ts"></span>
+      </div>
+      <div class="compare-lab__stat">
+        <span class="compare-lab__stat-lbl">On an ${hostRamGB} GB host</span>
+        <strong class="compare-lab__stat-val" data-val="fit"></strong>
+        <span class="compare-lab__stat-sub" data-sub="fit"></span>
+      </div>
+    </div>
+    <div class="compare-lab__chart-wrap">
+      <canvas class="compare-lab__canvas compare-lab__canvas--tall" aria-label="Log-log chart of measured physical RAM for concurrent isolated sessions in Ibex and tinyscript against an 8 GB host ceiling"></canvas>
+    </div>
+    <p class="compare-lab__foot-note" data-foot-note></p>
+  `;
+
+  const canvas = el.querySelector('canvas');
+  const slider = el.querySelector('.compare-lab__slider');
+  const countEl = el.querySelector('.compare-lab__count');
+  const ceilEl = el.querySelector('[data-ceiling-note]');
+  const lblIbex = el.querySelector('[data-lbl="ibex"]');
+  const valIbex = el.querySelector('[data-val="ibex"]');
+  const subIbex = el.querySelector('[data-sub="ibex"]');
+  const valTs = el.querySelector('[data-val="ts"]');
+  const subTs = el.querySelector('[data-sub="ts"]');
+  const valFit = el.querySelector('[data-val="fit"]');
+  const subFit = el.querySelector('[data-sub="fit"]');
+  const footEl = el.querySelector('[data-foot-note]');
+  const modeBtns = [...el.querySelectorAll('[data-mode]')];
+
+  const fmtMem = (kib) => {
+    if (kib < 1024) return `${Math.round(kib)} KiB`;
+    if (kib < 1024 * 1024) return `${(kib / 1024).toFixed(kib < 10240 ? 1 : 0)} MiB`;
+    if (kib < 1024 * 1024 * 1024) return `${(kib / (1024 * 1024)).toFixed(1)} GiB`;
+    return `${(kib / (1024 * 1024 * 1024)).toFixed(2)} TiB`;
+  };
+
+  const tsKiBFor = (n) => (state.mode === 'active'
+    ? (tsRR.baseBytes + n * tsRR.bytesPerInstance) / 1024
+    : tsMem.baseKiB + n * tsMem.idleKiB);
+
+  const ibexPerVMKiB = () => (state.mode === 'active' ? ibexActiveKiB : ibexIdleKiB);
+  const ibexKiBFor = (n) => (state.mode === 'pool' ? poolWorkers * ibexIdleKiB : n * ibexPerVMKiB());
+
+  const draw = () => {
+    const n = Math.round(Math.pow(10, state.exp));
+    const tsKiB = tsKiBFor(n);
+    const ibexKiB = ibexKiBFor(n);
+    const perVMKiB = ibexPerVMKiB();
+    const maxIbexInHost = Math.floor(hostRamKiB / perVMKiB);
+    countEl.textContent = n.toLocaleString();
+
+    if (state.mode === 'pool') {
+      lblIbex.textContent = `Ibex AgentPool (${poolWorkers} workers)`;
+      valIbex.textContent = fmtMem(ibexKiB);
+      subIbex.textContent = `${poolWorkers} × ${Math.round(ibexIdleKiB)} KiB RSS · ~25 µs reset`;
+      valTs.textContent = fmtMem(tsKiB);
+      subTs.textContent = `${tsBaseLabel} base + ${tsIdleLabel}/realm live`;
+      valFit.textContent = `${poolWorkers} live · ${(n - poolWorkers > 0 ? (n - poolWorkers).toLocaleString() : '0')} queued`;
+      valFit.style.color = '#a8adff';
+      subFit.textContent = 'tinyscript keeps all live; Ibex reuses workers';
+      ceilEl.textContent = `Pool caps RSS at ${fmtMem(ibexKiB)} (${poolWorkers} concurrent VMs)`;
+      footEl.textContent = `Instead of holding every session in RAM, an Ibex AgentPool reuses ${poolWorkers} worker VMs (~${fmtMem(ibexKiB)} RSS) and resets each between requests in ~25 µs. tinyscript keeps all ${n.toLocaleString()} isolated realms live in ${fmtMem(tsKiB)} (or 0 B RAM hibernated).`;
+    } else {
+      const ratio = ibexKiB / tsKiB;
+      lblIbex.textContent = 'Ibex (measured RSS)';
+      valIbex.textContent = fmtMem(ibexKiB);
+      subIbex.textContent = state.mode === 'active'
+        ? `${Math.round(ibexActiveKiB)} KiB/VM measured at 1,000 VMs`
+        : `${Math.round(ibexIdleKiB)} KiB/VM measured after major GC`;
+      valTs.textContent = fmtMem(tsKiB);
+      subTs.textContent = state.mode === 'active'
+        ? `${tsActiveLabel}/session measured at 1M`
+        : `${tsBaseLabel} base + ${tsIdleLabel}/realm`;
+      const ibexFits = ibexKiB <= hostRamKiB;
+      valFit.textContent = `${Math.round(ratio).toLocaleString()}× less RAM`;
+      valFit.style.color = '#7be3b0';
+      subFit.textContent = ibexFits
+        ? `Both fit · Ibex hits ${hostRamGB} GB at ~${maxIbexInHost.toLocaleString()} VMs`
+        : `Ibex exceeds ${hostRamGB} GB (~${maxIbexInHost.toLocaleString()} VMs max)`;
+      ceilEl.textContent = `Ibex hits ${hostRamGB} GB at ~${maxIbexInHost.toLocaleString()} VMs`;
+      footEl.textContent = state.mode === 'active'
+        ? `Log-log scale. Physical RAM measured on Linux with identical stateful order sessions and checksums: Ibex faults ${Math.round(ibexActiveKiB)} KiB/VM across 1,000 live VMs (${ibexMem.rrUsPerEvent.toFixed(2)} µs/tick), tinyscript uses ${tsActiveLabel}/session across 1,000,000 live sessions.`
+        : `Log-log scale. Physical RAM measured on Linux with identical idle sessions: Ibex's demand-paged heap cage (4 MiB minimum virtual heap) faults ${Math.round(ibexIdleKiB)} KiB/VM after major GC; tinyscript shares one ${tsBaseLabel} base and uses ${tsIdleLabel}/realm (0 B hibernated).`;
+    }
+
+    const { ctx, W, H } = prepCanvas(canvas);
+    const padL = 62;
+    const padR = 24;
+    const padT = 22;
+    const padB = 34;
+    const plotW = Math.max(120, W - padL - padR);
+    const plotH = Math.max(100, H - padT - padB);
+
+    const minExpX = 1; // 10
+    const maxExpX = 6; // 1,000,000
+    const minExpY = 2.6; // ~400 KiB
+    const maxExpY = 8.8; // ~630 GiB in KiB
+
+    const toX = (expX) => padL + ((expX - minExpX) / (maxExpX - minExpX)) * plotW;
+    const toY = (kib) => {
+      const e = Math.log10(Math.max(400, kib));
+      return padT + plotH - ((e - minExpY) / (maxExpY - minExpY)) * plotH;
+    };
+
+    const yTicks = [
+      { kib: 1024, label: '1 MiB' },
+      { kib: 10 * 1024, label: '10 MiB' },
+      { kib: 100 * 1024, label: '100 MiB' },
+      { kib: 1024 * 1024, label: '1 GiB' },
+      { kib: 10 * 1024 * 1024, label: '10 GiB' },
+      { kib: 100 * 1024 * 1024, label: '100 GiB' },
+    ];
+    ctx.font = '600 10px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    yTicks.forEach((tk) => {
+      const y = toY(tk.kib);
+      if (y >= padT && y <= padT + plotH) {
+        ctx.strokeStyle = 'rgba(241, 230, 210, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = '#a99b88';
+        ctx.fillText(tk.label, padL - 8, y + 3.5);
+      }
+    });
+
+    const xTicks = [
+      { e: 1, label: '10' },
+      { e: 2, label: '100' },
+      { e: 3, label: '1k' },
+      { e: 4, label: '10k' },
+      { e: 5, label: '100k' },
+      { e: 6, label: '1M' },
+    ];
+    ctx.textAlign = 'center';
+    xTicks.forEach((tk) => {
+      const x = toX(tk.e);
+      ctx.strokeStyle = 'rgba(241, 230, 210, 0.06)';
+      ctx.beginPath();
+      ctx.moveTo(x, padT);
+      ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.fillStyle = '#a99b88';
+      ctx.fillText(tk.label, x, padT + plotH + 18);
+    });
+
+    // 8 GB host RAM ceiling line
+    const ceilY = toY(hostRamKiB);
+    ctx.fillStyle = 'rgba(232, 108, 108, 0.06)';
+    ctx.fillRect(padL, padT, plotW, Math.max(0, ceilY - padT));
+    ctx.strokeStyle = 'rgba(255, 130, 130, 0.65)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL, ceilY);
+    ctx.lineTo(padL + plotW, ceilY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ff9494';
+    ctx.font = '700 9.5px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${hostRamGB} GB host RAM ceiling`, padL + plotW - 6, ceilY - 6);
+
+    // Axes
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padT + plotH);
+    ctx.lineTo(padL + plotW, padT + plotH);
+    ctx.stroke();
+
+    const drawCurve = (fn, color, dashed = false, width = 2.4) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      if (dashed) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      const steps = 60;
+      for (let i = 0; i <= steps; i++) {
+        const e = minExpX + (i / steps) * (maxExpX - minExpX);
+        const x = toX(e);
+        const y = Math.max(padT, Math.min(padT + plotH, toY(fn(Math.pow(10, e)))));
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    drawCurve(ibexKiBFor, '#8d93ff', false, 2.4);
+    drawCurve(tsKiBFor, '#f0db4f', false, 2.4);
+
+    if (state.mode !== 'pool') {
+      const hitExp = Math.log10(maxIbexInHost);
+      const hx = toX(hitExp);
+      ctx.fillStyle = '#ff7b7b';
+      ctx.beginPath();
+      ctx.arc(hx, ceilY, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ff9494';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`~${Math.round(maxIbexInHost / 1000)}k VMs`, hx + 6, ceilY + 13);
+    }
+
+    // Inline curve labels near right side, placed cleanly clear of the lines
+    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    const ibexEndY = Math.max(padT + 14, Math.min(padT + plotH - 14, toY(ibexKiBFor(1e6))));
+    const tsEndY = Math.max(padT + 14, Math.min(padT + plotH - 14, toY(tsKiBFor(1e6))));
+    if (state.mode === 'pool') {
+      ctx.fillStyle = '#f0db4f';
+      ctx.fillText('tinyscript (idle)', padL + plotW - 6, tsEndY - 10);
+      ctx.fillStyle = '#a8adff';
+      ctx.fillText(`AgentPool (${poolWorkers})`, padL + plotW - 6, ibexEndY + 14);
+    } else {
+      ctx.fillStyle = '#a8adff';
+      ctx.fillText('Ibex (measured RSS)', padL + plotW - 6, ibexEndY + 15);
+      ctx.fillStyle = '#f0db4f';
+      ctx.fillText(state.mode === 'active' ? 'tinyscript (active)' : 'tinyscript (idle)', padL + plotW - 6, tsEndY + 15);
+    }
+
+    // Current slider cursor
+    const cx = toX(state.exp);
+    ctx.strokeStyle = 'rgba(241, 230, 210, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, padT);
+    ctx.lineTo(cx, padT + plotH);
+    ctx.stroke();
+    drawPacketDot(ctx, cx, Math.max(padT, toY(ibexKiB)), 3.4, '#8d93ff', 1);
+    drawPacketDot(ctx, cx, Math.max(padT, toY(tsKiB)), 3.4, '#f0db4f', 1);
+  };
+
+  slider.addEventListener('input', () => {
+    state.exp = Number(slider.value) / 100;
+    draw();
+  });
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       state.mode = btn.dataset.mode;
       modeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      sync();
+      draw();
     });
   });
-  hibBtn.addEventListener('click', () => {
-    state.hibernated = !state.hibernated;
-    state.transitionStart = performance.now();
-    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
-    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate idle';
-    sync();
-  });
-  sync();
-
-  const frame = (time) => {
-    const { ctx, W, H } = prepCanvas(ui.cL);
-    drawGrid(ctx, W, H);
-
-    if (state.mode === 'pool') {
-      // AgentPool: 8 fixed 4 MiB worker cages + ~25 us RealmTemplate reset sweep + queued tenant packets
-      const workers = 8;
-      const cols = 4;
-      const activeIdx = reduced ? 2 : Math.floor((time * 0.0022) % workers);
-      const resetPhase = reduced ? 0.55 : ((time * 0.0022) % 1);
-
-      // Left tenant queue column (scales cleanly for narrow mobile widths)
-      const compact = W < 380;
-      const qX = compact ? 10 : 14;
-      const qW = compact ? 54 : 68;
-      const qCenter = qX + qW * 0.5;
-      ctx.fillStyle = 'rgba(110, 116, 245, 0.12)';
-      ctx.strokeStyle = 'rgba(155, 160, 255, 0.35)';
-      ctx.lineWidth = 1;
-      ctx.fillRect(qX, 34, qW, H - 56);
-      ctx.strokeRect(qX, 34, qW, H - 56);
-      ctx.fillStyle = '#c5c9ff';
-      ctx.font = compact ? '700 7.5px ui-monospace, monospace' : '700 8.5px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('TENANT', qCenter, 50);
-      ctx.fillText('QUEUE', qCenter, 62);
-      ctx.fillStyle = '#faf6ee';
-      ctx.font = compact ? '700 10.5px ui-monospace, monospace' : '700 12px ui-monospace, monospace';
-      ctx.fillText(state.n.toLocaleString(), qCenter, 88);
-      ctx.fillStyle = '#a99b88';
-      ctx.font = '600 8px ui-monospace, monospace';
-      ctx.fillText('waiting', qCenter, 102);
-
-      // Small queued dots inside the queue box
-      const qDots = Math.min(18, Math.max(3, Math.round(Math.log10(state.n + 1) * 5)));
-      const qDotStep = compact ? 16 : 22;
-      const qDotStart = qCenter - qDotStep;
-      for (let q = 0; q < qDots; q++) {
-        const qx = qDotStart + (q % 3) * qDotStep;
-        const qy = 118 + Math.floor(q / 3) * 12;
-        if (qy < H - 30) {
-          ctx.fillStyle = q === 0 ? '#f0db4f' : 'rgba(155, 160, 255, 0.55)';
-          ctx.beginPath();
-          ctx.arc(qx, qy, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 8 worker cages in a 4x2 grid on the right, guaranteed to fit inside W
-      const boxW = compact ? 15 : 22;
-      const boxH = compact ? 9 : 13;
-      const boxD = compact ? 9 : 12;
-      const startX = qX + qW + boxW + (compact ? 18 : 30);
-      const endX = W - boxW - (compact ? 14 : 22);
-      const stepX = Math.max(boxW * 2 + 8, (endX - startX) / (cols - 1));
-      for (let i = 0; i < workers; i++) {
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        const cx = startX + col * stepX;
-        const cy = row === 0 ? H * 0.42 : H * 0.74;
-        const resetting = i === activeIdx;
-        const topC = resetting ? '#a8adff' : '#6e74f5';
-        const leftC = resetting ? '#6e74f5' : '#4a4fb8';
-        const rightC = resetting ? '#474cb3' : '#2f3380';
-        drawIsoBox(ctx, cx, cy, boxW, boxH, boxD, topC, leftC, rightC);
-        ctx.fillStyle = resetting ? '#ffffff' : 'rgba(203, 187, 162, 0.78)';
-        ctx.font = compact ? '600 7px ui-monospace, monospace' : '600 8px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(resetting ? (compact ? '~25µs' : 'RESET ~25µs') : (compact ? `W${i + 1}` : `W${i + 1} · 4M`), cx, cy + boxH + 9);
-
-        if (resetting) {
-          const [px, py] = quadBezier([qX + qW, 86], [qX + qW + 18, cy - 26], [cx - boxW + 2, cy - 4], easeInOut(resetPhase));
-          drawPacketDot(ctx, px, py, 2.6, '#9ba0ff', 1);
-        }
-      }
-
-      ctx.fillStyle = '#a8adff';
-      ctx.font = '700 9.5px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('AGENTPOOL (8 WORKERS) · REALMTEMPLATE RESET', 14, 16);
-    } else {
-      // Resident mode: 4 MiB generational cages (512 KiB nursery cap + 2x2 MiB semi-spaces) inside 44 GiB VA guard rails
-      const cageCount = Math.min(9, Math.max(1, Math.round(Math.log2(state.n + 1) * 0.95)));
-      const cols = cageCount >= 7 ? 3 : cageCount >= 2 ? 2 : 1;
-      const pulse = reduced ? 0.5 : (Math.sin(time * 0.0024) + 1) * 0.5;
-
-      for (let i = 0; i < cageCount; i++) {
-        const col = i % cols;
-        const layer = Math.floor(i / cols);
-        const cx = W * 0.5 + (col - (cols - 1) / 2) * (cols === 3 ? 112 : 136);
-        const cy = H * 0.76 - layer * 30;
-
-        // 44 GiB VA guard perimeter box on bottom layer
-        if (layer === 0) {
-          ctx.strokeStyle = `rgba(155, 160, 255, ${0.22 + pulse * 0.14})`;
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 3]);
-          ctx.strokeRect(cx - 46, cy - 48, 92, 76);
-          ctx.setLineDash([]);
-        }
-
-        // Old semi-spaces (2 x 2 MiB)
-        drawIsoBox(ctx, cx, cy, 34, 19, 13, '#6e74f5', '#4a4fb8', '#2e3282');
-        // 512 KiB nursery cap on top
-        drawIsoBox(ctx, cx, cy - 13, 30, 16, 6, '#b4b8ff', '#7b81ff', '#5358c9');
-
-        if (layer === 0) {
-          ctx.fillStyle = 'rgba(203, 187, 162, 0.78)';
-          ctx.font = '600 8.5px ui-monospace, monospace';
-          ctx.textAlign = 'center';
-          ctx.fillText('4 MiB · 44G VA', cx, cy + 38);
-        }
-      }
-
-      ctx.fillStyle = '#a8adff';
-      ctx.font = '700 9.5px ui-monospace, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('4 MiB HEAP FLOOR (512K NURSERY + 2×2M OLD)', 14, 16);
-    }
-
-    const r = prepCanvas(ui.cR);
-    drawGrid(r.ctx, r.W, r.H);
-    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced, tsBase);
-
-    if (!reduced) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-}
-
-// 1c. IBEX SUSPENSION: Quiescent-only IBS0 snapshots (Err(NotQuiescent) / ReplayBundle) vs tinyscript YIELD fuel + mid-run offload
-function mountIbexSuspension(el, { reduced, facts }) {
-  const tsIdle = facts.fact('memory.session.idle');
-  const ui = buildShell(el, {
-    title: el.dataset.title || 'Quiescent IBS0 snapshots vs resumable fuel and offload',
-    leftName: 'Ibex',
-    leftCaption: 'IBS0 snapshots and Checkpoint fork succeed only when frames, microtasks, timers and promises are empty.',
-    rightCaption: `Idle realms save as upgrade-safe CBOR values (${tsIdle} in RAM, 0 B hibernated); paused calls offload live stacks cleanly.`,
-    controlsHTML: `
-      <div class="ta-seg compare-lab__presets compare-lab__presets--3" role="group" aria-label="Execution point">
-        <button class="compare-lab__preset" type="button" data-phase="idle" aria-pressed="true">Idle (quiescent)</button>
-        <button class="compare-lab__preset" type="button" data-phase="loop" aria-pressed="false">Mid-loop (fuel)</button>
-        <button class="compare-lab__preset" type="button" data-phase="await" aria-pressed="false">Awaiting tool</button>
-      </div>
-      <button class="compare-lab__toggle" type="button" aria-pressed="false">Capture snapshot</button>
-    `,
-  });
-
-  const phaseBtns = [...el.querySelectorAll('[data-phase]')];
-  const snapBtn = el.querySelector('.compare-lab__toggle');
-  const state = { phase: 'idle', snapStart: -10000 };
-
-  const sync = () => {
-    if (state.phase === 'idle') {
-      ui.mL.textContent = 'IBS0 ✓ · fork OK';
-      ui.mR.textContent = 'CBOR values ✓';
-      ui.capL.textContent = 'VM is quiescent (0 frames, 0 pending promises): IBS0 snapshot and Checkpoint fork succeed in microseconds.';
-      ui.capR.textContent = `Idle session (${tsIdle} RAM) serializes globals to upgrade-safe CBOR values and drops to 0 B RAM between calls.`;
-    } else if (state.phase === 'loop') {
-      ui.mL.textContent = 'Err(NotQuiescent)';
-      ui.mR.textContent = 'YIELD + offload ✓';
-      ui.capL.textContent = 'Hitting fuel returns OutOfFuel and aborts; calling IBS0 snapshot with active frames returns Err(NotQuiescent) and falls back to ReplayBundle.';
-      ui.capR.textContent = 'Exact fuel pauses on YIELD with bytecode PC intact; ta_tinyscript_session_offload saves the paused stack and resumes on the next slice.';
-    } else {
-      ui.mL.textContent = 'Err(NotQuiescent)';
-      ui.mR.textContent = 'EFFECT + offload ✓';
-      ui.capL.textContent = 'Pending promise blocks IBS0 snapshot (mid-frame durable suspension is deferred); restarts replay events from ReplayBundle.';
-      ui.capR.textContent = 'Session pauses on a CBOR EFFECT frame while awaiting the tool, offloads to 0 B RAM and reloads when the host reply arrives.';
-    }
-  };
-
-  phaseBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.phase = btn.dataset.phase;
-      state.snapStart = performance.now();
-      phaseBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      sync();
-    });
-  });
-  snapBtn.addEventListener('click', () => {
-    state.snapStart = performance.now();
-  });
-  sync();
-
-  const drawBox = (ctx, x, y, w, h, title, lines, border, accent) => {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1.2;
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-    ctx.fillStyle = accent;
-    ctx.font = '700 8.5px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(title, x + 8, y + 15);
-    ctx.fillStyle = '#e8dcc8';
-    ctx.font = '600 9.5px ui-monospace, monospace';
-    lines.forEach((line, idx) => {
-      ctx.fillText(line, x + 8, y + 32 + idx * 14);
-    });
-  };
-
-  const frame = (time) => {
-    const cycle = reduced ? 0.65 : (state.snapStart > 0 && time - state.snapStart < 1400
-      ? (time - state.snapStart) / 1400
-      : ((time * 0.00045) % 1));
-
-    // Left canvas: Ibex VM state -> IBS0 snapshot gate
-    const { ctx, W, H } = prepCanvas(ui.cL);
-    drawGrid(ctx, W, H);
-    const leftW = Math.min(176, W * 0.44);
-    const rightW = Math.min(162, W * 0.4);
-    const rx = W - rightW - 16;
-    const midX = (16 + leftW + rx) * 0.5;
-    const quiescent = state.phase === 'idle';
-
-    const leftLines = state.phase === 'idle'
-      ? ['Frames:   0 (empty)', 'Promises: 0 pending', 'Fuel:     ready']
-      : state.phase === 'loop'
-        ? ['Frame: priceOrder()', 'PC: 0x1A4 (active)', 'Fuel: OutOfFuel ✕']
-        : ['Frame: await tool()', 'Promise: PENDING', 'Timers:  waiting'];
-
-    drawBox(
-      ctx, 16, 36, leftW, 74,
-      'IBEX VM STATE',
-      leftLines,
-      quiescent ? 'rgba(155, 160, 255, 0.5)' : 'rgba(232, 108, 108, 0.6)',
-      quiescent ? '#a8adff' : '#ff9494',
-    );
-
-    const outLines = quiescent
-      ? ['IBS0 bytes written', 'Checkpoint / fork', 'OK (~20 µs reset)']
-      : ['Err(NotQuiescent)', 'Stack not saved', 'Use ReplayBundle'];
-
-    drawBox(
-      ctx, rx, 36, rightW, 74,
-      quiescent ? 'IBS0 SNAPSHOT ✓' : 'SNAPSHOT REFUSED ✕',
-      outLines,
-      quiescent ? 'rgba(123, 227, 176, 0.55)' : 'rgba(232, 108, 108, 0.65)',
-      quiescent ? '#7be3b0' : '#ff9494',
-    );
-
-    // Arrow / bounce packet
-    ctx.strokeStyle = quiescent ? 'rgba(123, 227, 176, 0.45)' : 'rgba(232, 108, 108, 0.45)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(16 + leftW + 4, 73);
-    ctx.lineTo(rx - 4, 73);
-    ctx.stroke();
-
-    if (quiescent) {
-      const px = 16 + leftW + 8 + easeInOut(cycle) * Math.max(10, rx - (16 + leftW) - 16);
-      drawPacketDot(ctx, px, 73, 3.0, '#7be3b0', 1);
-    } else {
-      const gateX = midX;
-      const bounced = cycle > 0.5;
-      const t = bounced ? 1 - (cycle - 0.5) * 2 : cycle * 2;
-      const px = 16 + leftW + 8 + easeInOut(t) * Math.max(8, gateX - (16 + leftW) - 10);
-      drawPacketDot(ctx, px, 73, 3.0, '#ff7b7b', 1);
-      ctx.strokeStyle = '#ff7b7b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(gateX - 5, 65); ctx.lineTo(gateX + 5, 81);
-      ctx.moveTo(gateX + 5, 65); ctx.lineTo(gateX - 5, 81);
-      ctx.stroke();
-    }
-
-    // Bottom status bar showing durability path
-    ctx.fillStyle = quiescent ? 'rgba(123, 227, 176, 0.1)' : 'rgba(232, 108, 108, 0.1)';
-    ctx.strokeStyle = quiescent ? 'rgba(123, 227, 176, 0.35)' : 'rgba(232, 108, 108, 0.35)';
-    ctx.fillRect(16, 132, W - 32, 62);
-    ctx.strokeRect(16, 132, W - 32, 62);
-    ctx.fillStyle = quiescent ? '#7be3b0' : '#ff9494';
-    ctx.font = '700 9px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(quiescent ? 'DURABILITY PATH: QUIESCENT IBS0 SNAPSHOT' : 'DURABILITY PATH: REPLAYBUNDLE EVENT LOG', 26, 150);
-    ctx.fillStyle = '#cbbba2';
-    ctx.font = '600 9px ui-monospace, monospace';
-    ctx.fillText(
-      quiescent
-        ? 'Empty stack lets Ibex serialize heap directly for fast fork/reset.'
-        : 'Must re-execute deterministic events from turn 0 after restart.',
-      26, 172,
-    );
-
-    ctx.fillStyle = '#a8adff';
-    ctx.font = '700 9.5px ui-monospace, monospace';
-    ctx.fillText(quiescent ? 'IBEX · QUIESCENT CHECKPOINT' : 'IBEX · MID-FRAME SUSPEND DEFERRED', 14, 16);
-
-    // Right canvas: tinyscript session -> CBOR values (idle) or session_offload (mid-loop / await)
-    const r = prepCanvas(ui.cR);
-    drawGrid(r.ctx, r.W, r.H);
-    const rLeftW = Math.min(176, r.W * 0.44);
-    const rRightW = Math.min(162, r.W * 0.4);
-    const rRx = r.W - rRightW - 16;
-
-    const tsLines = state.phase === 'idle'
-      ? [`Idle realm: ${tsIdle}`, 'Frames: 0 (quiescent)', 'Shared base: static']
-      : state.phase === 'loop'
-        ? ['Frame: priceOrder()', 'PC: 0x1A4 (paused)', 'Fuel: YIELD ✓']
-        : ['Frame: await tool()', 'CBOR: EFFECT req #7', 'Status: suspended'];
-
-    drawBox(
-      r.ctx, 16, 36, rLeftW, 74,
-      'TINYSCRIPT SESSION',
-      tsLines,
-      'rgba(240, 219, 79, 0.55)',
-      '#f0db4f',
-    );
-
-    const tsOutTitle = state.phase === 'idle' ? 'CBOR VALUES ✓' : 'SESSION OFFLOAD ✓';
-    const tsOutLines = state.phase === 'idle'
-      ? ['Pure CBOR globals', '0 B RAM when idle', 'Upgrade-safe format']
-      : state.phase === 'loop'
-        ? ['Stack + regs saved', '0 B RAM while paused', 'Resume at PC 0x1A4']
-        : ['Async frame saved', '0 B RAM while waiting', 'Deliver CBOR reply'];
-
-    drawBox(
-      r.ctx, rRx, 36, rRightW, 74,
-      tsOutTitle,
-      tsOutLines,
-      'rgba(123, 227, 176, 0.6)',
-      '#7be3b0',
-    );
-
-    r.ctx.strokeStyle = 'rgba(240, 219, 79, 0.55)';
-    r.ctx.lineWidth = 1.5;
-    r.ctx.beginPath();
-    r.ctx.moveTo(16 + rLeftW + 4, 73);
-    r.ctx.lineTo(rRx - 4, 73);
-    r.ctx.stroke();
-
-    const rPx = 16 + rLeftW + 8 + easeInOut(cycle) * Math.max(10, rRx - (16 + rLeftW) - 16);
-    drawPacketDot(r.ctx, rPx, 73, 3.0, '#f0db4f', 1);
-
-    r.ctx.fillStyle = 'rgba(240, 219, 79, 0.08)';
-    r.ctx.strokeStyle = 'rgba(240, 219, 79, 0.35)';
-    r.ctx.fillRect(16, 132, r.W - 32, 62);
-    r.ctx.strokeRect(16, 132, r.W - 32, 62);
-    r.ctx.fillStyle = '#f0db4f';
-    r.ctx.font = '700 9px ui-monospace, monospace';
-    r.ctx.textAlign = 'left';
-    r.ctx.fillText(
-      state.phase === 'idle'
-        ? 'HIBERNATION: UPGRADE-SAFE CBOR SNAPSHOT'
-        : 'RESUME: DIRECT RELOAD AT SAVED INSTRUCTION',
-      26, 150,
-    );
-    r.ctx.fillStyle = '#cbbba2';
-    r.ctx.font = '600 9px ui-monospace, monospace';
-    r.ctx.fillText(
-      state.phase === 'idle'
-        ? 'Globals reload across code upgrades with zero engine RAM held.'
-        : 'No event-log replay needed; reload blob and pass next fuel/reply.',
-      26, 172,
-    );
-
-    r.ctx.fillStyle = '#f0db4f';
-    r.ctx.font = '700 9.5px ui-monospace, monospace';
-    r.ctx.fillText('TINYSCRIPT · RESUMABLE FUEL & OFFLOAD', 14, 16);
-
-    if (!reduced) requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
+  window.addEventListener('resize', draw);
+  draw();
 }
 
 // 2. V8 ISOLATES: Isolate floor & multi-tier JIT warmup vs zero-JIT tinyscript sessions
@@ -1403,19 +1511,103 @@ function mountDjsActiveMemory(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
-// 2c. DJS: Pure switching-speed obelisk + interactive slow-motion zoom cutaway
-// 100% XML-driven from examples/round-robin/results.xml (eventsPerSec).
-// Overview: two rings rotating at the exact measured 8.3x speed ratio.
+// 2c. ROUND-ROBIN SWITCHING: 3D obelisk + interactive slow-motion zoom cutaway
+// 100% XML-driven from examples/round-robin/results.xml (djs, tinyscript) and examples/ibex-memory/round-robin.xml (ibex).
+// Overview: two rings rotating at the exact measured speed ratio.
 // Clicking either ring (or the zoom buttons) smoothly zooms the SAME canvas into a
-// slow-motion cutaway of one single session swap on the exact same 0..28 us clock.
-function mountDjsSwitching(el, { reduced, facts }) {
+// slow-motion cutaway of one single session swap on the exact same 0..maxUs clock.
+function mountSwitchingObelisk(el, { reduced, facts, competitor }) {
   const tsRR = facts.rr('tinyscript');
-  const djsRR = facts.rr('djs');
   const tsUs = 1e6 / tsRR.eventsPerSec;
-  const djsUs = 1e6 / djsRR.eventsPerSec;
-  const speedRatio = tsRR.eventsPerSec / djsRR.eventsPerSec;
 
-  const title = el.dataset.title || 'Session switching speed: tinyscript vs djs';
+  const isIbex = competitor === 'ibex';
+  const compData = isIbex ? (() => {
+    const m = facts.ibexBench().memory;
+    const us = m.rrUsPerEvent;
+    const eps = m.rrEventsPerSec;
+    return {
+      id: 'ibex',
+      name: 'Ibex',
+      us,
+      eps,
+      usFmt: us.toFixed(2),
+      statClass: '',
+      statLblStyle: ' style="color:#a8adff"',
+      stroke: '#8d93ff',
+      top: '#c9ccff',
+      left: '#6e74f5',
+      right: '#4247b0',
+      gate: '#8d93ff',
+      text: '#a8adff',
+      pillStroke: 'rgba(141, 147, 255, 0.65)',
+      hostTitle: 'RUST HOST (in-process)',
+      wallLabel: 'IN-PROCESS CALL (NO WASM BOUNDARY)',
+      vmLabel: (n) => `Ibex VM #${n}`,
+      vmLine1: `Own heap (~${Math.round(m.rrBytesPerInstance / 1024)} KiB RSS)`,
+      vmLine2: 'C computed-goto dispatch',
+      stepCompact: (dur, ratio) => [
+        '1. LEAVE VM #41',
+        '2. CALL INTO VM #42',
+        `DONE in ${dur} µs (${ratio}× faster)`,
+        '3. RUN IN IBEX VM',
+      ],
+      stepWide: (dur, ratio, maxUs) => [
+        '1. LEAVE VM #41 · finish turn in Rust host',
+        '2. ENTER VM #42 · direct in-process call, no WASM hop',
+        `DONE in ${dur} µs (${ratio}× faster) · waiting for tinyscript (${maxUs} µs)`,
+        '3. RUN EVENT · computed-goto loop on VM #42 heap',
+      ],
+      footComp: (maxUs) => `Slow motion (shared 0–${maxUs} µs clock): each Ibex session is a separate Rust-hosted VM (~${Math.round(m.rrBytesPerInstance / 1024)} KiB RSS). With no WebAssembly boundary and a fast C dispatch loop, one turn finishes in ${us.toFixed(2)} µs.`,
+    };
+  })() : (() => {
+    const djsRR = facts.rr('djs');
+    const us = 1e6 / djsRR.eventsPerSec;
+    const eps = djsRR.eventsPerSec;
+    return {
+      id: 'djs',
+      name: 'djs',
+      us,
+      eps,
+      usFmt: us.toFixed(1),
+      statClass: ' compare-lab__stat--djs',
+      statLblStyle: '',
+      stroke: '#e89d6b',
+      top: '#ffcaa4',
+      left: '#cf6e38',
+      right: '#8f4219',
+      gate: '#e89d6b',
+      text: '#f2b891',
+      pillStroke: 'rgba(232, 157, 107, 0.65)',
+      hostTitle: 'JS HOST (Node.js / V8)',
+      wallLabel: 'JS ↔ WEBASSEMBLY BOUNDARY',
+      vmLabel: (n) => `WASM Sandbox #${n}`,
+      vmLine1: 'Own WASM VM + linear mem',
+      vmLine2: 'Own interpreter + heap',
+      stepCompact: (dur, ratio) => [
+        '1. LEAVE WASM #41',
+        '2. CROSS JS ↔ WASM → #42',
+        `DONE in ${dur} µs (${ratio}× slower)`,
+        '3. RUN IN WASM & YIELD',
+      ],
+      stepWide: (dur, ratio) => [
+        '1. LEAVE WASM #41 · async yield back to JS host',
+        '2. CROSS BOUNDARY → #42 · settle value & enter WASM',
+        `DONE in ${dur} µs (${ratio}× slower)`,
+        '3. INTERPRET & YIELD · run in WASM, return to JS host',
+      ],
+      footComp: (maxUs) => `Slow motion (shared 0–${maxUs} µs clock): every djs session is its own separate WebAssembly VM. Each turn crosses the JS-to-WebAssembly boundary, settles the event in linear memory, interprets inside WASM and yields back in ${us.toFixed(1)} µs.`,
+    };
+  })();
+
+  const compUs = compData.us;
+  const maxUs = Math.max(tsUs, compUs);
+  const minUs = Math.min(tsUs, compUs);
+  const tsFaster = tsUs <= compUs;
+  const fasterRatio = maxUs / minUs;
+  const maxUsFmt = maxUs >= 10 ? maxUs.toFixed(0) : maxUs.toFixed(2);
+  const baseOmega = 2.65;
+
+  const title = el.dataset.title || `Session switching speed: tinyscript vs ${compData.name}`;
   el.innerHTML = `
     <div class="compare-lab__bar">
       <div class="compare-lab__title"><strong>${title}</strong></div>
@@ -1423,7 +1615,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
         <div class="ta-seg compare-lab__presets compare-lab__presets--3" role="group" aria-label="Camera view">
           <button type="button" class="compare-lab__preset" data-view="overview" aria-pressed="true">Overview</button>
           <button type="button" class="compare-lab__preset" data-view="tinyscript" aria-pressed="false">tinyscript</button>
-          <button type="button" class="compare-lab__preset" data-view="djs" aria-pressed="false">djs</button>
+          <button type="button" class="compare-lab__preset" data-view="${compData.id}" aria-pressed="false">${compData.name}</button>
         </div>
         <button class="compare-lab__toggle" type="button" aria-pressed="${reduced ? 'true' : 'false'}">${reduced ? 'Play' : 'Pause'}</button>
       </div>
@@ -1434,19 +1626,19 @@ function mountDjsSwitching(el, { reduced, facts }) {
         <strong class="compare-lab__stat-val">${tsUs.toFixed(2)} µs / event</strong>
         <span class="compare-lab__stat-sub">${Math.round(tsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="ts">0 turns</span></span>
       </div>
-      <div class="compare-lab__stat compare-lab__stat--djs">
-        <span class="compare-lab__stat-lbl">djs switch</span>
-        <strong class="compare-lab__stat-val">${djsUs.toFixed(1)} µs / event</strong>
-        <span class="compare-lab__stat-sub">${Math.round(djsRR.eventsPerSec).toLocaleString()} events/s · <span data-ticks="djs">0 turns</span></span>
+      <div class="compare-lab__stat${compData.statClass}">
+        <span class="compare-lab__stat-lbl"${compData.statLblStyle}>${compData.name} switch</span>
+        <strong class="compare-lab__stat-val">${compData.usFmt} µs / event</strong>
+        <span class="compare-lab__stat-sub">${Math.round(compData.eps).toLocaleString()} events/s · <span data-ticks="comp">0 turns</span></span>
       </div>
       <div class="compare-lab__stat compare-lab__stat--verdict">
         <span class="compare-lab__stat-lbl">Rotation speed</span>
-        <strong class="compare-lab__stat-val" data-tone="ts">tinyscript (${speedRatio.toFixed(1)}× faster)</strong>
+        <strong class="compare-lab__stat-val" ${tsFaster ? 'data-tone="ts"' : 'style="color:#a8adff"'}>${tsFaster ? `tinyscript (${fasterRatio.toFixed(1)}× faster)` : `${compData.name} (${fasterRatio.toFixed(1)}× faster)`}</strong>
         <span class="compare-lab__stat-sub" data-view-hint>Click either ring to zoom in</span>
       </div>
     </div>
     <div class="compare-lab__chart-wrap">
-      <canvas class="compare-lab__canvas compare-lab__canvas--obelisk" aria-label="Interactive 3D obelisk comparing tinyscript and djs session switching speed; click either ring to zoom in on a slow-motion swap"></canvas>
+      <canvas class="compare-lab__canvas compare-lab__canvas--obelisk" aria-label="Interactive 3D obelisk comparing tinyscript and ${compData.name} session switching speed; click either ring to zoom in on a slow-motion swap"></canvas>
     </div>
     <p class="compare-lab__foot-note" data-foot-note>
       Each cube is one user's isolated script waiting for its turn. Every time a cube crosses the diamond in front, the runtime swaps it in, runs one event and moves to the next. Click either ring to zoom in and watch one swap in slow motion.
@@ -1457,14 +1649,14 @@ function mountDjsSwitching(el, { reduced, facts }) {
   const toggleBtn = el.querySelector('.compare-lab__toggle');
   const viewBtns = [...el.querySelectorAll('[data-view]')];
   const tsTicksEl = el.querySelector('[data-ticks="ts"]');
-  const djsTicksEl = el.querySelector('[data-ticks="djs"]');
+  const compTicksEl = el.querySelector('[data-ticks="comp"]');
   const hintEl = el.querySelector('[data-view-hint]');
   const footEl = el.querySelector('[data-foot-note]');
 
   const footNotes = {
-    overview: 'Each cube is one user\'s isolated script waiting for its turn. Every time a cube crosses the diamond in front, the runtime swaps it in, runs one event and moves to the next. Click either ring to zoom in and watch one swap in slow motion.',
-    tinyscript: `Slow motion (shared 0–${djsUs.toFixed(0)} µs clock): tinyscript keeps one shared engine and compiled bytecode hot in the same process. Swapping sessions only moves a heap pointer, finishing one event in ${tsUs.toFixed(2)} µs.`,
-    djs: `Slow motion (shared 0–${djsUs.toFixed(0)} µs clock): every djs session is its own separate WebAssembly VM. Each turn crosses the JS-to-WebAssembly boundary, settles the event in linear memory, interprets inside WASM and yields back in ${djsUs.toFixed(1)} µs.`,
+    overview: `Each cube is one user's isolated script waiting for its turn. Every time a cube crosses the diamond in front, the runtime swaps it in, runs one event and moves to the next. Click either ring to zoom in and watch one swap in slow motion.`,
+    tinyscript: `Slow motion (shared 0–${maxUsFmt} µs clock): tinyscript keeps one shared engine and compiled bytecode hot in the same process. Swapping sessions only moves a heap pointer, finishing one event in ${tsUs.toFixed(2)} µs.`,
+    [compData.id]: compData.footComp(maxUsFmt),
   };
 
   const rings = [
@@ -1480,7 +1672,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
       radiusScale: 0.78,
       boxes: 14,
       yFrac: 0.36,
-      omega: 2.65,
+      omega: tsFaster ? baseOmega : baseOmega / fasterRatio,
       angle: 0.25,
       angleAccum: 0,
       gateFlash: 0,
@@ -1488,33 +1680,33 @@ function mountDjsSwitching(el, { reduced, facts }) {
       el: tsTicksEl,
     },
     {
-      id: 'djs',
-      label: `djs · ${djsUs.toFixed(1)} µs`,
-      stroke: '#e89d6b',
-      top: '#ffcaa4',
-      left: '#cf6e38',
-      right: '#8f4219',
-      gate: '#e89d6b',
-      text: '#f2b891',
+      id: compData.id,
+      label: `${compData.name} · ${compData.usFmt} µs`,
+      stroke: compData.stroke,
+      top: compData.top,
+      left: compData.left,
+      right: compData.right,
+      gate: compData.gate,
+      text: compData.text,
       radiusScale: 1.0,
       boxes: 14,
       yFrac: 0.67,
-      omega: 2.65 / speedRatio,
+      omega: tsFaster ? baseOmega / fasterRatio : baseOmega,
       angle: 0.25,
       angleAccum: 0,
       gateFlash: 0,
       ticks: 0,
-      el: djsTicksEl,
+      el: compTicksEl,
     },
   ];
 
   let playing = !reduced;
   let lastT = 0;
-  let viewMode = 'overview'; // 'overview' | 'tinyscript' | 'djs'
+  let viewMode = 'overview'; // 'overview' | 'tinyscript' | compData.id
   let activeZoomTarget = 'tinyscript';
   let zoomProgress = 0; // 0 = overview, 1 = zoomed cutaway
   let hoveredRing = null;
-  let slowClockUs = 0; // shared 0..djsUs slow-mo clock (1 us = 115 ms real time)
+  let slowClockUs = 0; // shared 0..maxUs slow-mo clock
   let hitTargets = []; // updated each frame for canvas click/hover hit-testing
   let backBtnBox = null;
   let switchBtnBox = null;
@@ -1528,7 +1720,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
     viewBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === viewMode)));
     hintEl.textContent = viewMode === 'overview'
       ? 'Click either ring to zoom in'
-      : `Slow-mo swap · click canvas to zoom out`;
+      : 'Slow-mo swap · click canvas to zoom out';
     footEl.textContent = footNotes[viewMode];
     if (!playing) requestAnimationFrame(frame);
   };
@@ -1587,12 +1779,10 @@ function mountDjsSwitching(el, { reduced, facts }) {
     if (viewMode === 'overview') {
       const hit = findRingAt(x, y);
       if (hit) setView(hit);
+    } else if (pointInBox(x, y, switchBtnBox)) {
+      setView(activeZoomTarget === 'tinyscript' ? compData.id : 'tinyscript');
     } else {
-      if (pointInBox(x, y, switchBtnBox)) {
-        setView(activeZoomTarget === 'tinyscript' ? 'djs' : 'tinyscript');
-      } else {
-        setView('overview');
-      }
+      setView('overview');
     }
   });
 
@@ -1720,9 +1910,9 @@ function mountDjsSwitching(el, { reduced, facts }) {
   const drawZoomCutaway = (ctx, W, H, alpha) => {
     const isTs = activeZoomTarget === 'tinyscript';
     const compact = W < 470;
-    const cycleUs = djsUs + 4.5; // shared clock: 0..28 us + brief pause before repeat
-    const tUs = reduced ? (isTs ? tsUs * 0.75 : djsUs * 0.62) : (slowClockUs % cycleUs);
-    const engineDur = isTs ? tsUs : djsUs;
+    const cycleUs = maxUs * 1.16; // shared 0..maxUs clock + brief pause before repeat
+    const tUs = reduced ? (isTs ? tsUs * 0.75 : compUs * 0.62) : (slowClockUs % cycleUs);
+    const engineDur = isTs ? tsUs : compUs;
     const stageP = Math.min(1, tUs / engineDur);
     const finished = tUs >= engineDur;
 
@@ -1732,7 +1922,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
     // Top HUD buttons inside canvas: Back to overview + Switch engine
     ctx.font = '700 9.5px ui-monospace, monospace';
     const backLbl = '← Overview';
-    const switchLbl = isTs ? 'Inspect djs →' : 'Inspect tinyscript →';
+    const switchLbl = isTs ? `Inspect ${compData.name} →` : 'Inspect tinyscript →';
     const bw = ctx.measureText(backLbl).width + 16;
     const sw = ctx.measureText(switchLbl).width + 16;
     backBtnBox = { x: 14, y: 12, w: bw, h: 22 };
@@ -1752,7 +1942,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.fillText(txt, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
     };
     drawCanvasBtn(backBtnBox, backLbl, 'rgba(241, 230, 210, 0.3)', '#f1e6d2');
-    drawCanvasBtn(switchBtnBox, switchLbl, isTs ? 'rgba(232, 157, 107, 0.65)' : 'rgba(240, 219, 79, 0.65)', isTs ? '#f2b891' : '#f0db4f');
+    drawCanvasBtn(switchBtnBox, switchLbl, isTs ? compData.pillStroke : 'rgba(240, 219, 79, 0.65)', isTs ? compData.text : '#f0db4f');
 
     const cx = W * 0.5;
     const phaseIdx = finished ? 2 : (stageP < 0.28 ? 0 : (stageP < 0.62 ? 1 : 2));
@@ -1777,17 +1967,13 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.font = '500 9px ui-monospace, monospace';
       ctx.fillText('Stays hot in C11 · never copied', cx, engY + 10);
 
-      // Session track below: #41 slides left, #42 slides into gate
       const trackY = 196;
-      const slideP = phaseIdx === 0
-        ? easeInOut(stageP / 0.28)
-        : 1;
+      const slideP = phaseIdx === 0 ? easeInOut(stageP / 0.28) : 1;
       const span = compact ? 112 : 168;
       const x41 = cx - slideP * span;
       const x42 = cx + (1 - slideP) * span;
       const x43 = cx + (2 - slideP) * span;
 
-      // Subtle track rail
       ctx.strokeStyle = 'rgba(240, 219, 79, 0.14)';
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1;
@@ -1797,7 +1983,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw session heap cards (#41 leaving, #42 active, #43 waiting)
       const drawHeap = (x, label, active) => {
         if (x < 34 || x > W - 34) return;
         const glow = active && phaseIdx === 2;
@@ -1822,7 +2007,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       drawHeap(x42, 'Session #42', true);
       drawHeap(x43, 'Session #43', false);
 
-      // Pointer tether from shared engine down to active heap
       const attachTargetX = phaseIdx === 0 ? x41 : x42;
       const tetherAlpha = phaseIdx === 0 ? Math.max(0.15, 1 - slideP * 1.1) : 1;
       ctx.save();
@@ -1844,7 +2028,9 @@ function mountDjsSwitching(el, { reduced, facts }) {
       }
       ctx.restore();
 
-      // Step pill caption with clean dark backing so vertical tether never cuts through text
+      const doneWide = tsFaster
+        ? `DONE in ${tsUs.toFixed(2)} µs · waiting for ${compData.name} clock (${maxUsFmt} µs)`
+        : `DONE in ${tsUs.toFixed(2)} µs (${fasterRatio.toFixed(1)}× slower than ${compData.name})`;
       const stepLabels = compact
         ? [
           '1. DETACH #41 (pointer)',
@@ -1854,7 +2040,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
         : [
           '1. DETACH #41 · unhook heap pointer (zero copy)',
           '2. ATTACH #42 · point shared engine at #42 heap',
-          finished ? `DONE in ${tsUs.toFixed(2)} µs · waiting for djs clock (${djsUs.toFixed(0)} µs)` : '3. RUN EVENT · execute bytecode directly in C11',
+          finished ? doneWide : '3. RUN EVENT · execute bytecode directly in C11',
         ];
       const lbl = stepLabels[phaseIdx];
       ctx.font = compact ? '700 9px ui-monospace, monospace' : '700 10px ui-monospace, monospace';
@@ -1868,7 +2054,7 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.textBaseline = 'middle';
       ctx.fillText(lbl, cx, 146);
     } else {
-      // DJS CUTAWAY: JS Host above + dashed JS <-> WASM boundary + separate standalone WASM VMs below
+      // COMPETITOR CUTAWAY: Host above + call boundary + separate standalone VMs below
       const hostY = 74;
       const hostW = compact ? 180 : 226;
       const hostH = 34;
@@ -1882,13 +2068,12 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.fillStyle = '#faf6ee';
       ctx.font = '700 10px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('JS HOST (Node.js / V8)', cx, hostY + 1);
+      ctx.fillText(compData.hostTitle, cx, hostY + 1);
 
-      // Dashed JS <-> WASM boundary wall line (drawn behind crossing line; label pill drawn on top)
       const wallY = 126;
       ctx.save();
       ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = 'rgba(232, 157, 107, 0.65)';
+      ctx.strokeStyle = compData.pillStroke;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(26, wallY);
@@ -1897,7 +2082,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Separate standalone WASM VM cards below the boundary
       const vmY = 194;
       const slideP = phaseIdx === 0 ? easeInOut(stageP / 0.28) : 1;
       const span = compact ? 148 : 210;
@@ -1910,116 +2094,106 @@ function mountDjsSwitching(el, { reduced, facts }) {
         const bh2 = 54;
         ctx.save();
         ctx.globalAlpha = active ? 1 : 0.45;
-        ctx.fillStyle = active ? 'rgba(232, 157, 107, 0.14)' : 'rgba(232, 157, 107, 0.05)';
-        ctx.strokeStyle = active ? '#e89d6b' : 'rgba(232, 157, 107, 0.35)';
+        ctx.fillStyle = active
+          ? (isIbex ? 'rgba(141, 147, 255, 0.14)' : 'rgba(232, 157, 107, 0.14)')
+          : (isIbex ? 'rgba(141, 147, 255, 0.05)' : 'rgba(232, 157, 107, 0.05)');
+        ctx.strokeStyle = active ? compData.stroke : compData.pillStroke;
         ctx.lineWidth = active ? 1.6 : 1;
         ctx.beginPath();
         ctx.roundRect(x - bw2 / 2, vmY - bh2 / 2, bw2, bh2, 7);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#f2b891';
+        ctx.fillStyle = compData.text;
         ctx.font = '700 9.5px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(label, x, vmY - 10);
         ctx.fillStyle = '#cbbba2';
         ctx.font = '500 8.5px ui-monospace, monospace';
-        ctx.fillText('Own WASM VM + linear mem', x, vmY + 5);
-        ctx.fillText('Own interpreter + heap', x, vmY + 18);
+        ctx.fillText(compData.vmLine1, x, vmY + 5);
+        ctx.fillText(compData.vmLine2, x, vmY + 18);
         ctx.restore();
       };
-      drawSandboxVM(x41, 'WASM Sandbox #41', false);
-      drawSandboxVM(x42, 'WASM Sandbox #42', true);
+      drawSandboxVM(x41, compData.vmLabel(41), false);
+      drawSandboxVM(x42, compData.vmLabel(42), true);
 
-      // Crossing packets across JS <-> WASM boundary (drawn behind wall & step pills)
       if (phaseIdx === 1) {
         const p = easeInOut((stageP - 0.28) / 0.34);
-        ctx.strokeStyle = 'rgba(232, 157, 107, 0.6)';
+        ctx.strokeStyle = compData.pillStroke;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx, hostY + hostH / 2 + 2);
         ctx.lineTo(cx, vmY - 28);
         ctx.stroke();
         const py = (hostY + hostH / 2 + 2) + (vmY - 28 - (hostY + hostH / 2 + 2)) * p;
-        drawPacketDot(ctx, cx, py, 4.0, '#e89d6b', 1);
+        drawPacketDot(ctx, cx, py, 4.0, compData.stroke, 1);
       } else if (phaseIdx === 2) {
         const p = Math.min(1, (stageP - 0.62) / 0.38);
-        ctx.strokeStyle = 'rgba(242, 184, 145, 0.6)';
+        ctx.strokeStyle = compData.pillStroke;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx, vmY - 28);
         ctx.lineTo(cx, hostY + hostH / 2 + 2);
         ctx.stroke();
         const py = (vmY - 28) - (vmY - 28 - (hostY + hostH / 2 + 2)) * p;
-        drawPacketDot(ctx, cx, py, 4.0, '#f2b891', 1);
+        drawPacketDot(ctx, cx, py, 4.0, compData.text, 1);
       }
 
-      // Boundary pill on top of crossing line so text stays crisp
-      const wallLbl = 'JS ↔ WEBASSEMBLY BOUNDARY';
+      const wallLbl = compData.wallLabel;
       ctx.font = '700 9px ui-monospace, monospace';
       const wlw = ctx.measureText(wallLbl).width + 14;
       ctx.fillStyle = 'rgba(24, 18, 13, 0.96)';
       ctx.beginPath();
       ctx.roundRect(cx - wlw / 2, wallY - 8, wlw, 16, 4);
       ctx.fill();
-      ctx.fillStyle = '#f2b891';
+      ctx.fillStyle = compData.text;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(wallLbl, cx, wallY + 0.5);
 
-      const stepLabels = compact
-        ? [
-          '1. LEAVE WASM #41',
-          '2. CROSS JS ↔ WASM → #42',
-          finished ? `DONE in ${djsUs.toFixed(1)} µs (${speedRatio.toFixed(1)}× slower)` : '3. RUN IN WASM & YIELD',
-        ]
-        : [
-          '1. LEAVE WASM #41 · async yield back to JS host',
-          '2. CROSS BOUNDARY → #42 · settle value & enter WASM',
-          finished ? `DONE in ${djsUs.toFixed(1)} µs (${speedRatio.toFixed(1)}× slower)` : '3. INTERPRET & YIELD · run in WASM, return to JS host',
-        ];
-      const lbl = stepLabels[phaseIdx];
+      const sArr = compact
+        ? compData.stepCompact(compData.usFmt, fasterRatio.toFixed(1))
+        : compData.stepWide(compData.usFmt, fasterRatio.toFixed(1), maxUsFmt);
+      const lbl = phaseIdx === 2 ? (finished ? sArr[2] : sArr[3]) : sArr[phaseIdx];
       ctx.font = compact ? '700 9px ui-monospace, monospace' : '700 10px ui-monospace, monospace';
       const lw = ctx.measureText(lbl).width + 16;
       ctx.fillStyle = 'rgba(20, 15, 11, 0.94)';
       ctx.beginPath();
       ctx.roundRect(cx - lw / 2, 142, lw, 19, 4);
       ctx.fill();
-      ctx.fillStyle = '#f2b891';
+      ctx.fillStyle = compData.text;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(lbl, cx, 152);
     }
 
-    // Shared 0..28 us slow-motion time bar at bottom of canvas
+    // Shared 0..maxUs slow-motion time bar at bottom of canvas
     const barL = compact ? 22 : 68;
     const barW = W - barL * 2;
     const barY = H - 36;
     const barH = 8;
-    const clockFrac = Math.min(1, tUs / djsUs);
-    const doneFrac = Math.min(1, engineDur / djsUs);
+    const clockFrac = Math.min(1, tUs / maxUs);
+    const doneFrac = Math.min(1, engineDur / maxUs);
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     ctx.beginPath();
     ctx.roundRect(barL, barY, barW, barH, 4);
     ctx.fill();
 
-    // Fill up to min(clock, engineDur)
     const fillFrac = Math.min(clockFrac, doneFrac);
-    ctx.fillStyle = isTs ? '#4ad695' : '#e89d6b';
+    ctx.fillStyle = isTs ? '#4ad695' : compData.stroke;
     ctx.beginPath();
     ctx.roundRect(barL, barY, Math.max(4, barW * fillFrac), barH, 4);
     ctx.fill();
 
-    // Marker tick at 3.38 us on BOTH views so scale comparison is undeniable!
-    const tsMarkX = barL + barW * (tsUs / djsUs);
-    ctx.strokeStyle = '#f0db4f';
+    // Marker tick at the faster engine's completion time on BOTH views
+    const minMarkX = barL + barW * (minUs / maxUs);
+    ctx.strokeStyle = tsFaster ? '#f0db4f' : compData.stroke;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(tsMarkX, barY - 4);
-    ctx.lineTo(tsMarkX, barY + barH + 4);
+    ctx.moveTo(minMarkX, barY - 4);
+    ctx.lineTo(minMarkX, barY + barH + 4);
     ctx.stroke();
 
-    // Clock playhead needle
     const headX = barL + barW * clockFrac;
     ctx.fillStyle = '#faf6ee';
     ctx.beginPath();
@@ -2030,12 +2204,14 @@ function mountDjsSwitching(el, { reduced, facts }) {
     ctx.fillStyle = '#a99b88';
     ctx.textAlign = 'left';
     ctx.fillText('0 µs', barL, barY + 21);
-    ctx.fillStyle = '#f0db4f';
+    ctx.fillStyle = tsFaster ? '#f0db4f' : compData.text;
     ctx.textAlign = 'center';
-    ctx.fillText(`tinyscript ${tsUs.toFixed(2)} µs`, Math.max(barL + 58, tsMarkX), barY - 8);
-    ctx.fillStyle = '#f2b891';
+    const minLabel = tsFaster ? `tinyscript ${tsUs.toFixed(2)} µs` : `${compData.name} ${compData.usFmt} µs`;
+    ctx.fillText(minLabel, Math.max(barL + 58, Math.min(barL + barW - 58, minMarkX)), barY - 8);
+    ctx.fillStyle = tsFaster ? compData.text : '#f0db4f';
     ctx.textAlign = 'right';
-    ctx.fillText(`djs ${djsUs.toFixed(1)} µs`, barL + barW, barY + 21);
+    const maxLabel = tsFaster ? `${compData.name} ${compData.usFmt} µs` : `tinyscript ${tsUs.toFixed(2)} µs`;
+    ctx.fillText(maxLabel, barL + barW, barY + 21);
 
     ctx.restore();
   };
@@ -2044,7 +2220,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
     const dt = lastT ? Math.min(0.05, Math.max(0, (time - lastT) / 1000)) : 0.016;
     lastT = time;
 
-    // Smooth camera zoom tween between 0 (overview) and 1 (slow-mo cutaway)
     const zoomTarget = viewMode === 'overview' ? 0 : 1;
     if (reduced) {
       zoomProgress = zoomTarget;
@@ -2054,8 +2229,8 @@ function mountDjsSwitching(el, { reduced, facts }) {
     }
 
     if (playing && zoomProgress > 0.1) {
-      // 1 microsecond = 115 ms in slow motion -> 3.38 us takes ~0.39s, 28.0 us takes ~3.22s
-      slowClockUs += dt / 0.115;
+      // Scale slow-motion clock so one full 0..maxUs sweep takes ~3.2 s
+      slowClockUs += dt * (maxUs / 3.2);
     }
 
     const { ctx, W, H } = prepCanvas(canvas);
@@ -2067,7 +2242,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
     const yBase = H - 30;
     const baseR = Math.min(W * (compact ? 0.37 : 0.28), 210);
 
-    // Advance ring rotation and gate turn counts
     const computed = rings.map((r) => {
       if (playing) {
         const dA = r.omega * dt;
@@ -2119,7 +2293,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       return { r, cy, rx, ry, backBoxes, frontBoxes };
     });
 
-    // Draw overview obelisk (zooming toward clicked ring's front gate as zoomProgress -> 1)
     if (zoomProgress < 0.99) {
       const ovAlpha = Math.max(0, 1 - zoomProgress * 1.45);
       const focusRing = computed.find((f) => f.r.id === activeZoomTarget) || computed[0];
@@ -2134,7 +2307,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
 
       hitTargets = [];
 
-      // PASS 1: Back arcs + back cubes behind obelisk
       for (const f of computed) {
         const isHov = hoveredRing === f.r.id;
         drawRingArc(ctx, cx, f.cy, f.rx, f.ry, Math.PI, Math.PI * 2, f.r.stroke, isHov ? 2.4 : (f.r.id === 'tinyscript' ? 1.8 : 1.3), isHov ? 0.55 : 0.34);
@@ -2143,7 +2315,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
         }
       }
 
-      // PASS 2: Central 3D obelisk
       drawStoneObelisk(
         ctx,
         cx,
@@ -2154,7 +2325,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
         computed.map((f) => ({ y: f.cy, color: f.r.stroke, isOurs: f.r.id === 'tinyscript' })),
       );
 
-      // Front execution gate axis
       ctx.save();
       ctx.setLineDash([2, 4]);
       ctx.strokeStyle = 'rgba(240, 219, 79, 0.22)';
@@ -2165,7 +2335,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.stroke();
       ctx.restore();
 
-      // PASS 3: Front arcs, front cubes, glowing gate diamonds, and clickable pills
       for (const f of computed) {
         const isHov = hoveredRing === f.r.id;
         drawRingArc(ctx, cx, f.cy, f.rx, f.ry, 0, Math.PI, f.r.stroke, isHov ? 2.8 : (f.r.id === 'tinyscript' ? 2.1 : 1.5), isHov ? 1 : 0.85);
@@ -2247,7 +2416,6 @@ function mountDjsSwitching(el, { reduced, facts }) {
       ctx.restore();
     }
 
-    // Draw slow-motion single-swap cutaway as zoomProgress rises
     if (zoomProgress > 0.25) {
       const cutAlpha = Math.min(1, (zoomProgress - 0.25) / 0.75);
       drawZoomCutaway(ctx, W, H, easeInOut(cutAlpha));
@@ -2258,6 +2426,14 @@ function mountDjsSwitching(el, { reduced, facts }) {
     }
   };
   requestAnimationFrame(frame);
+}
+
+function mountDjsSwitching(el, opts) {
+  return mountSwitchingObelisk(el, { ...opts, competitor: 'djs' });
+}
+
+function mountIbexSwitching(el, opts) {
+  return mountSwitchingObelisk(el, { ...opts, competitor: 'ibex' });
 }
 
 // 3. QUICKJS-WASI: Per-instance WASI module & ambient syscalls vs single message boundary
@@ -2447,8 +2623,9 @@ export function mountExhibit(el, opts) {
   const fullOpts = { ...opts, facts };
   const kind = el.dataset.exhibit;
   if (kind === 'hermes-heaps') return mountHermes(el, fullOpts);
-  if (kind === 'ibex-density') return mountIbexDensity(el, fullOpts);
-  if (kind === 'ibex-suspension') return mountIbexSuspension(el, fullOpts);
+  if (kind === 'ibex-crossover') return mountIbexCrossover(el, fullOpts);
+  if (kind === 'ibex-switching') return mountIbexSwitching(el, fullOpts);
+  if (kind === 'ibex-memory') return mountIbexMemory(el, fullOpts);
   if (kind === 'isolates-coldstart') return mountIsolates(el, fullOpts);
   if (kind === 'djs-switching') return mountDjsSwitching(el, fullOpts);
   if (kind === 'djs-active-memory' || kind === 'djs-fuel' || kind === 'djs-density') return mountDjsActiveMemory(el, fullOpts);

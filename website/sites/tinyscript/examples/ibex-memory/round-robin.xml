@@ -1,0 +1,27 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<round-robin xmlns='https://tinyscript.tinyactors.dev/ns/round-robin' commit='59ad00ab' measured-on='2026-12-12' host-ram-gb='8'>
+  <about>
+    Measured on 2026-12-12 against expo/ibex standalone-v0.1.1 (59ad00ab) on
+    Linux x64 running examples/round-robin/workload.js with identical checksums
+    (336068 on rr-100, 7689957 on rr-1k). Live bytes measure actual Linux
+    Private_Dirty physical RAM across 1,000 live isolated Ibex VMs
+    (max_heap_bytes=4 MiB demand-paged mmap cage).
+  </about>
+  <workload file='examples/round-robin/workload.js'>
+    Per-realm customer order session with prototype inheritance, dynamic
+    strings, a 3-slot recent-amounts array, and a nested record replaced on
+    every tick(amount).
+  </workload>
+  <engines>
+    <engine id='ibex' name='Ibex' isolation='isolated Ibex Vm per instance (demand-paged 4 MiB mmap cage)' version='standalone-v0.1.1'>
+      <model base-bytes='0' bytes-per-instance='211873.79' us-per-event='1.3920' events-per-sec='718400' measured-max-instances='1000' projected-at-1m='true'/>
+      <note>
+        Measured natively in Rust at 1,000 live isolated Ibex VMs;
+        1,000,000-instance RAM projected linearly because 1M live VMs exceed 8
+        GB host RAM.
+      </note>
+      <run scenario='rr-100' sessions='100' sweeps='10' events='1000' checksum='336068' base-bytes='0' live-bytes='23158784' elapsed-ns='839864' us-per-event='0.8399'/>
+      <run scenario='rr-1k' sessions='1000' sweeps='20' events='20000' checksum='7689957' base-bytes='0' live-bytes='211873792' elapsed-ns='27839653' us-per-event='1.3920'/>
+    </engine>
+  </engines>
+</round-robin>

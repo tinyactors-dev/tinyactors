@@ -224,7 +224,7 @@ island_pages.each do |page|
     island_count += 1
     begin
       parsed = JSON.parse(m[1])
-      %w[facts sessionMemory wasmHost].each do |k|
+      %w[facts sessionMemory wasmHost ibexBench].each do |k|
         failures << "#{rel}: data-exhibit-facts JSON missing #{k.inspect}" unless parsed[k].is_a?(Hash) && !parsed[k].empty?
       end
       %w[tinyscript quickjs-wasi djs quickjs-ng isolates].each do |eng|

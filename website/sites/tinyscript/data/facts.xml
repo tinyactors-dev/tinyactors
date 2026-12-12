@@ -69,6 +69,16 @@
   <fact id="bench.ibex.cold.ibex-run" value="9.72 ms" raw="9.72" unit="ms" source="data/cold-boot-ibex.xml">Ibex CLI (ibex run) cold process startup from .js source</fact>
   <fact id="bench.ibex.cold.node" value="31.32 ms" raw="31.32" unit="ms" source="data/cold-boot-ibex.xml">Node.js cold process startup from .js source</fact>
   <fact id="bench.ibex.cold.ratio" value="4.9×" raw="4.88" unit="×" source="data/cold-boot-ibex.xml">tinyscript .tsb cold CLI startup speedup over Ibex standalone .ibc</fact>
+  <fact id="memory.ibex.idle" value="255 KiB" raw="261243" unit="B" source="examples/ibex-memory/session-memory.xml">Measured Ibex idle physical RAM (Private_Dirty) per isolated VM after major GC</fact>
+  <fact id="memory.ibex.idle-ratio" value="525×" raw="525" unit="×" source="examples/ibex-memory/session-memory.xml">Idle physical RAM ratio of Ibex per VM over tinyscript per realm</fact>
+  <fact id="memory.ibex.snapshot-idle-raw" value="70 KiB" raw="72059" unit="B" source="examples/ibex-memory/session-memory.xml">Measured uncompressed Ibex IBS0 snapshot size for an idle VM</fact>
+  <fact id="memory.ibex.snapshot-idle-gz" value="23 KiB" raw="24044" unit="B" source="examples/ibex-memory/session-memory.xml">Measured gzipped Ibex IBS0 snapshot size for an idle VM</fact>
+  <fact id="round-robin.ibex.kib" value="207 KiB" raw="211874" unit="B" source="examples/ibex-memory/round-robin.xml">Measured Ibex active physical RAM per VM across 1,000 live round-robin sessions</fact>
+  <fact id="round-robin.ibex.ram-1m" value="212 GB" raw="211873790000" unit="B" source="examples/ibex-memory/round-robin.xml">Projected Ibex physical RAM at 1,000,000 live sessions (from 1,000 measured)</fact>
+  <fact id="round-robin.ibex.ratio" value="89×" raw="89" unit="×" source="examples/ibex-memory/round-robin.xml">Active session RAM ratio of Ibex over tinyscript</fact>
+  <fact id="round-robin.ibex.us" value="1.39 µs" raw="1.3920" unit="µs" source="examples/ibex-memory/round-robin.xml">Measured Ibex round-robin switch latency across 1,000 live VMs</fact>
+  <fact id="round-robin.ibex.eps" value="718k/s" raw="718400" unit="events/s" source="examples/ibex-memory/round-robin.xml">Measured Ibex round-robin throughput across 1,000 live VMs</fact>
+  <fact id="round-robin.ibex.max-8gb" value="40,542" raw="40542" source="examples/ibex-memory/round-robin.xml">Estimated live active Ibex VMs fitting in 8 GB physical RAM (from 1,000 measured)</fact>
   <!-- Runtime workspace sizing and binary footprints -->
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>
   <fact id="memory.engine.min-kib" value="~148 KiB" raw="151240" unit="B" source="tinyscript C11 engine workspace minimum">Minimum fixed engine.workspace buffer size</fact>
