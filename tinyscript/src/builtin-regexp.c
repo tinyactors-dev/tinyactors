@@ -63,7 +63,7 @@ static uint32_t ta_descriptor_word(const ta_tinyscript_executor *state, uint32_t
 
 static const uint64_t *ta_regexp_entry(const ta_tinyscript_executor *state, uint32_t regexp)
 {
-    return ta_array_at(state, regexp & ~TA_REGEXP_RUNTIME)->elements.values;
+    return ta_array_slots(ta_array_at(state, regexp & ~TA_REGEXP_RUNTIME));
 }
 
 uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, enum ta_regexp_fact fact)
@@ -229,8 +229,7 @@ static bool ta_regexp_array(ta_tinyscript_executor *state, uint32_t count)
     uint64_t *values = count ? ta_allocate(ta_heap_arena(state), (size_t)count * sizeof *values, _Alignof(uint64_t)) : NULL;
     if (!array || (count && !values)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t index = 0; index < count; ++index) values[index] = ta_pack_value(TA_VOID, 0).bits;
-    *array = (ta_array){.length = count, .elements = {.dense = true, .mapped = true,
-        .used = count, .size = count, .capacity = count, .values = values}};
+    *array = (ta_array){.length = count, .count = count, .capacity = count, .values = values};
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
@@ -242,7 +241,7 @@ static bool ta_regexp_match_array(ta_tinyscript_executor *state, uint32_t count,
     ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *array = (ta_array){.length = count};
-    if (!ta_map_prepare_indexed(&array->elements, (ta_indexed_table_spec){count, extra}, ta_heap_arena(state)))
+    if (!ta_array_prepare_indexed(array, (ta_indexed_table_spec){count, extra}, ta_heap_arena(state)))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
@@ -346,7 +345,7 @@ static ta_array *ta_regexp_legacy_array(ta_tinyscript_executor *state)
     uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
     const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
     if (!slots || slots->length <= TA_REGEXP_CACHE_SLOTS) return NULL; /* A cache from before it. */
-    ta_binary64 legacy = {.bits = slots->elements.values[TA_REGEXP_CACHE_SLOTS]};
+    ta_binary64 legacy = {.bits = ta_array_slots(slots)[TA_REGEXP_CACHE_SLOTS]};
     if (ta_tag_kind(legacy.bits) != TA_ARRAY) return NULL;
     return ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(legacy)), ta_unpack_scalar(legacy));
 }
@@ -359,12 +358,12 @@ static bool ta_regexp_legacy_ready(ta_tinyscript_executor *state)
     if (!ta_regexp_cache(state, &cache)) return false;
     if (ta_array_at(state, cache)->length <= TA_REGEXP_CACHE_SLOTS) return true;
     if (!ta_regexp_array(state, TA_LEGACY_FIELDS)) return false;
-    uint64_t *fields = ta_regexp_array_at(state, 0)->elements.values;
+    uint64_t *fields = ta_array_slots(ta_regexp_array_at(state, 0));
     for (uint32_t field = TA_LEGACY_GROUPS; field < TA_LEGACY_FIELDS; ++field)
         fields[field] = ta_pack_value(TA_NUMBER, TA_REGEXP_UNSET).bits;
     ta_array *slots = ta_writable_array(state, ta_array_at(state, cache), cache);
     if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    slots->elements.values[TA_REGEXP_CACHE_SLOTS] = ta_pop_slot(state).bits;
+    ta_array_slots(slots)[TA_REGEXP_CACHE_SLOTS] = ta_pop_slot(state).bits;
     return true;
 }
 
@@ -390,7 +389,7 @@ static bool ta_regexp_entry_of(ta_tinyscript_executor *state, const ta_regexp_ke
     ta_string_view text;
     if (!ta_string_view_at(state, ta_unpack_scalar(source), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t slot = ta_regexp_cache_slot(text.units, key->set), cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
-    uint64_t found = cache ? ta_array_at(state, cache)->elements.values[slot] : ta_pack_value(TA_VOID, 0).bits;
+    uint64_t found = cache ? ta_array_slots(ta_array_at(state, cache))[slot] : ta_pack_value(TA_VOID, 0).bits;
     if (ta_tag_kind(found) == TA_ARRAY) {
         uint32_t entry = TA_REGEXP_RUNTIME | (uint32_t)ta_unpack_scalar((ta_binary64){.bits = found});
         ta_string_view cached;
@@ -410,7 +409,7 @@ static bool ta_regexp_entry_of(ta_tinyscript_executor *state, const ta_regexp_ke
         !ta_ascii_value(state, (ta_bytes){(const uint8_t *)letters, count}) || !ta_regexp_array(state, TA_REGEXP_ENTRY_FIELDS))
         return false;
     ta_binary64 entry = *ta_peek(state, 0);
-    uint64_t *fields = ta_regexp_array_at(state, 0)->elements.values;
+    uint64_t *fields = ta_array_slots(ta_regexp_array_at(state, 0));
     fields[TA_REGEXP_FACT_SOURCE] = source.bits;
     fields[TA_REGEXP_FACT_FLAGS] = ta_peek(state, 1)->bits;
     fields[TA_REGEXP_FACT_SET] = ta_pack_value(TA_NUMBER, key->set).bits;
@@ -418,7 +417,7 @@ static bool ta_regexp_entry_of(ta_tinyscript_executor *state, const ta_regexp_ke
     if (!ta_regexp_cache(state, &cache)) return false;
     ta_array *slots = ta_writable_array(state, ta_array_at(state, cache), cache);
     if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    slots->elements.values[slot] = entry.bits;
+    ta_array_slots(slots)[slot] = entry.bits;
     ta_drop(state, 4);
     *regexp = TA_REGEXP_RUNTIME | (uint32_t)ta_unpack_scalar(entry);
     return true;
@@ -613,12 +612,12 @@ bool ta_regexp_legacy(ta_tinyscript_executor *state, const ta_method_call *call)
         if (!ta_push_slot(state, text) || !ta_regexp_legacy_ready(state)) return false; /* The text stays rooted while it allocates. */
         ta_drop(state, 1);
         ta_array *legacy = ta_regexp_legacy_array(state);
-        if (legacy) legacy->elements.values[TA_LEGACY_INPUT] = text.bits;
+        if (legacy) ta_array_slots(legacy)[TA_LEGACY_INPUT] = text.bits;
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     }
     const ta_array *legacy = ta_regexp_legacy_array(state);
     if (!legacy) return ta_push_slot(state, empty);
-    const uint64_t *fields = legacy->elements.values;
+    const uint64_t *fields = ta_array_slots(legacy);
     if (call->id == TA_NATIVE_GET_REGEXP_INPUT)
         return ta_push_slot(state, ta_tag_kind(fields[TA_LEGACY_INPUT]) == TA_STRING ? (ta_binary64){.bits = fields[TA_LEGACY_INPUT]} : empty);
     ta_binary64 subject = {.bits = fields[TA_LEGACY_SUBJECT]};
@@ -647,8 +646,8 @@ static bool ta_regexp_pair(ta_tinyscript_executor *state, const ta_regexp_found 
     if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (!ta_regexp_array(state, 2)) return false;
     ta_array *pair = ta_regexp_array_at(state, 0);
-    pair->elements.values[0] = ta_pack_value(TA_NUMBER, start).bits;
-    pair->elements.values[1] = ta_pack_value(TA_NUMBER, end).bits;
+    ta_array_slots(pair)[0] = ta_pack_value(TA_NUMBER, start).bits;
+    ta_array_slots(pair)[1] = ta_pack_value(TA_NUMBER, end).bits;
     return true;
 }
 
@@ -660,7 +659,7 @@ static bool ta_regexp_elements(ta_tinyscript_executor *state, const ta_regexp_fo
     for (uint32_t group = 0; group < found->program.captures; ++group) {
         if (!make(state, found, group)) return false;
         uint64_t value = ta_pop_slot(state).bits;
-        ta_regexp_array_at(state, 0)->elements.values[group] = value;
+        ta_array_slots(ta_regexp_array_at(state, 0))[group] = value;
     }
     return true;
 }
@@ -743,7 +742,7 @@ static void ta_regexp_legacy_note(ta_tinyscript_executor *state, const ta_regexp
 {
     ta_array *legacy = ta_regexp_legacy_array(state);
     if (!legacy) return;
-    uint64_t *fields = legacy->elements.values;
+    uint64_t *fields = ta_array_slots(legacy);
     const uint32_t *slots = attempt->engine->slots;
     uint32_t captures = attempt->engine->program.captures;
     fields[TA_LEGACY_INPUT] = fields[TA_LEGACY_SUBJECT] = ta_pack_value(TA_STRING, attempt->input).bits;
@@ -803,7 +802,7 @@ static bool ta_regexp_pause(ta_tinyscript_executor *state, const ta_regexp_state
         ta_write(&builder.writer, (ta_bytes){(const uint8_t *)paused->stack, paused->stack_count * sizeof *paused->stack});
     } while (ta_text_again(state, &builder));
     if (!ta_end_text(state, &builder) || !ta_regexp_array(state, TA_PENDING_FIELDS)) return false;
-    uint64_t *fields = ta_regexp_array_at(state, 0)->elements.values;
+    uint64_t *fields = ta_array_slots(ta_regexp_array_at(state, 0));
     fields[TA_PENDING_KIND] = ta_pack_value(TA_NUMBER, TA_PENDING_REGEXP).bits;
     fields[TA_PENDING_ASIDE] = journal->aside;
     fields[TA_PENDING_LOG] = ta_peek(state, 2)->bits;
@@ -816,7 +815,7 @@ static bool ta_regexp_pause(ta_tinyscript_executor *state, const ta_regexp_state
 
 bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *call)
 {
-    uint64_t *fields = ta_new_array_at(state, ta_hot(state)->pending)->elements.values;
+    uint64_t *fields = ta_array_slots(ta_new_array_at(state, ta_hot(state)->pending));
     fields[TA_PENDING_NATIVE] = ta_pack_value(TA_NUMBER, call->call.id).bits;
     fields[TA_PENDING_RECEIVER] = call->call.receiver.bits;
     fields[TA_PENDING_ARGUMENT] = call->call.argument.bits;
@@ -828,7 +827,7 @@ bool ta_pending_record(ta_tinyscript_executor *state, const ta_pending_call *cal
 
 bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call)
 {
-    const uint64_t *fields = ta_array_at(state, ta_hot(state)->pending)->elements.values;
+    const uint64_t *fields = ta_array_slots(ta_array_at(state, ta_hot(state)->pending));
     ta_native_journal *journal = ta_native_journal_of(state);
     ta_string_view log;
     uint32_t words;
@@ -853,7 +852,7 @@ bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call)
 /* The paused run's registers, slots and stack back in the engine's workspace. */
 static bool ta_regexp_resume(ta_tinyscript_executor *state, ta_regexp_state *resumed, uint32_t slot_count)
 {
-    const uint64_t *fields = ta_array_at(state, ta_hot(state)->pending)->elements.values;
+    const uint64_t *fields = ta_array_slots(ta_array_at(state, ta_hot(state)->pending));
     ta_string_view paused;
     uint32_t header[TA_PAUSED_HEADER];
     if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = fields[TA_PENDING_PAUSED]}), &paused) ||
@@ -1094,15 +1093,15 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_re
     ta_array *array = ta_allocate(arena, sizeof *array, _Alignof(ta_array));
     if (!array) return false;
     *array = (ta_array){.length = captures};
-    if (!ta_map_prepare_indexed(&array->elements, (ta_indexed_table_spec){captures, 3u}, arena)) return false;
+    if (!ta_array_prepare_indexed(array, (ta_indexed_table_spec){captures, 3u}, arena)) return false;
     for (uint32_t group = 0; group < captures; ++group) {
         uint32_t from = engine.slots[2u * group], to = engine.slots[2u * group + 1u];
         if (from == TA_REGEXP_UNSET || to == TA_REGEXP_UNSET) {
-            array->elements.values[group] = ta_tag_prefix(TA_VOID);
+            ta_array_slots(array)[group] = ta_tag_prefix(TA_VOID);
         } else if (to <= from) {
-            array->elements.values[group] = ta_pack_value(TA_STRING, INT32_MIN).bits;
+            ta_array_slots(array)[group] = ta_pack_value(TA_STRING, INT32_MIN).bits;
         } else if (from == 0 && to == view.units.length / 2u) {
-            array->elements.values[group] = op->right.bits;
+            ta_array_slots(array)[group] = op->right.bits;
         } else {
             size_t bytes = 2u * (size_t)(to - from);
             uint8_t *data = ta_allocate(arena, bytes, 1);
@@ -1110,15 +1109,15 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_re
             ta_copy(data, view.units.data + 2u * (size_t)from, bytes);
             if (!ta_store_object(state, ta_flat_string(data, (uint32_t)bytes)))
                 return false;
-            array->elements.values[group] = ta_pack_value(TA_STRING, ta_pop(state)).bits;
+            ta_array_slots(array)[group] = ta_pack_value(TA_STRING, ta_pop(state)).bits;
         }
     }
     ta_map_pair index_pair = {.key = ta_fixed_key(TA_FIELD_INDEX), .value = ta_pack_value(TA_NUMBER, engine.slots[0]).bits};
     ta_map_pair input_pair = {.key = ta_fixed_key(TA_FIELD_INPUT), .value = op->right.bits};
     ta_map_pair groups_pair = {.key = ta_fixed_key(TA_FIELD_GROUPS), .value = ta_tag_prefix(TA_VOID)};
-    if (!ta_map_put(&array->elements, &index_pair, arena) ||
-        !ta_map_put(&array->elements, &input_pair, arena) ||
-        !ta_map_put(&array->elements, &groups_pair, arena)) return false;
+    if (!ta_array_store(array, &index_pair, (ta_store_mode){arena, false}) ||
+        !ta_array_store(array, &input_pair, (ta_store_mode){arena, false}) ||
+        !ta_array_store(array, &groups_pair, (ta_store_mode){arena, false})) return false;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
     op->result = ta_pack_value(TA_ARRAY, ta_pop(state));
     return true;
@@ -1308,7 +1307,7 @@ static bool ta_regexp_match_method(ta_tinyscript_executor *state, ta_binary64 re
         if (!matched) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_regexp_capture(state, &found, 0)) return false;
         uint64_t value = ta_pop_slot(state).bits;
-        ta_regexp_array_at(state, 0)->elements.values[index] = value;
+        ta_array_slots(ta_regexp_array_at(state, 0))[index] = value;
     }
     ta_binary64 result = ta_pop_slot(state);
     ta_drop(state, 1);
@@ -1590,7 +1589,7 @@ static void ta_regexp_split_put(ta_tinyscript_executor *state, ta_regexp_splitte
 {
     if (splitter->fill) {
         uint64_t value = ta_pop_slot(state).bits;
-        ta_regexp_array_at(state, 0)->elements.values[splitter->count] = value;
+        ta_array_slots(ta_regexp_array_at(state, 0))[splitter->count] = value;
     }
     ++splitter->count;
 }
@@ -1783,8 +1782,8 @@ static bool ta_regexp_noted(ta_tinyscript_executor *state, ta_regexp_fact_note n
     uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
     const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
     return note.prototype && slots && slots->length >= TA_REGEXP_CACHE_LENGTH &&
-           slots->elements.values[note.slot] == ta_pack_value(TA_NUMBER, note.prototype).bits &&
-           slots->elements.values[note.slot + 1] == ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
+           ta_array_slots(slots)[note.slot] == ta_pack_value(TA_NUMBER, note.prototype).bits &&
+           ta_array_slots(slots)[note.slot + 1] == ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
 }
 
 static void ta_regexp_note(ta_tinyscript_executor *state, ta_regexp_fact_note note)
@@ -1794,8 +1793,8 @@ static void ta_regexp_note(ta_tinyscript_executor *state, ta_regexp_fact_note no
     if (!note.prototype || !slots || slots->length < TA_REGEXP_CACHE_LENGTH) return;
     ta_array *writable = ta_writable_array(state, slots, cache);
     if (!writable) return;
-    writable->elements.values[note.slot] = ta_pack_value(TA_NUMBER, note.prototype).bits;
-    writable->elements.values[note.slot + 1] = ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
+    ta_array_slots(writable)[note.slot] = ta_pack_value(TA_NUMBER, note.prototype).bits;
+    ta_array_slots(writable)[note.slot + 1] = ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
 }
 
 /* An entry's program checked as an image's are, or with no scratch, the scratch its check needs
@@ -1804,8 +1803,8 @@ static ta_tinyscript_status ta_regexp_entry_check(ta_tinyscript_executor *state,
 {
     const ta_array *array = ta_array_at(state, entry);
     ta_string_view program;
-    if (!array || !array->elements.dense || array->elements.size < TA_REGEXP_ENTRY_FIELDS ||
-        !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = array->elements.values[TA_REGEXP_ENTRY_PROGRAM]}), &program))
+    if (!array || array->sparse || array->count < TA_REGEXP_ENTRY_FIELDS ||
+        !ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(array)[TA_REGEXP_ENTRY_PROGRAM]}), &program))
         return TA_TINYSCRIPT_INVALID;
     size_t room = program.units.length / 8 + 1;
     if (!reload->scratch.capacity) {
@@ -1820,7 +1819,7 @@ static ta_tinyscript_status ta_regexp_entry_check(ta_tinyscript_executor *state,
 static const ta_array *ta_regexp_reload_cache(const ta_tinyscript_executor *state, uint32_t cache)
 {
     const ta_array *slots = ta_array_at(state, cache);
-    return slots && slots->elements.dense && slots->elements.size >= TA_REGEXP_CACHE_LENGTH ? slots : NULL;
+    return slots && !slots->sparse && slots->count >= TA_REGEXP_CACHE_LENGTH ? slots : NULL;
 }
 
 ta_tinyscript_status ta_regexp_reload_programs(ta_tinyscript_executor *state, ta_regexp_reload *reload)
@@ -1830,8 +1829,8 @@ ta_tinyscript_status ta_regexp_reload_programs(ta_tinyscript_executor *state, ta
         const ta_array *slots = ta_regexp_reload_cache(state, reload->cache);
         if (!slots) return TA_TINYSCRIPT_INVALID;
         for (uint32_t slot = 0; slot < TA_REGEXP_CACHE_SLOTS && status == TA_TINYSCRIPT_OK; ++slot)
-            if (ta_tag_kind(slots->elements.values[slot]) == TA_ARRAY)
-                status = ta_regexp_entry_check(state, (uint32_t)ta_unpack_scalar((ta_binary64){.bits = slots->elements.values[slot]}), reload);
+            if (ta_tag_kind(ta_array_slots(slots)[slot]) == TA_ARRAY)
+                status = ta_regexp_entry_check(state, (uint32_t)ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(slots)[slot]}), reload);
         return status;
     }
     const ta_hot_state *hot = ta_hot_view(state);
@@ -1849,7 +1848,7 @@ ta_tinyscript_status ta_regexp_reload_notes(ta_tinyscript_executor *state, uint3
     ta_array *writable = slots ? ta_writable_array(state, slots, cache) : NULL;
     if (!writable) return slots ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_INVALID;
     for (uint32_t slot = TA_REGEXP_PLAIN_PROTOTYPE; slot <= TA_REGEXP_BUILTIN_EPOCH; ++slot)
-        writable->elements.values[slot] = ta_pack_value(TA_VOID, 0).bits;
+        ta_array_slots(writable)[slot] = ta_pack_value(TA_VOID, 0).bits;
     return TA_TINYSCRIPT_OK;
 }
 
@@ -2070,7 +2069,7 @@ bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator)
     }
     ta_string_view text;
     if (!(bits & TA_REGEXP_STRING_GLOBAL)) iterator->table.hint |= TA_REGEXP_STRING_LAST;
-    else if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_regexp_array_at(state, 0)->elements.values[0]}), &text))
+    else if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(ta_regexp_array_at(state, 0))[0]}), &text))
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     else if (!text.units.length) {
         /* An empty match: lastIndex advances past it, by a code point under u or v. */

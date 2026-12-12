@@ -170,7 +170,17 @@ __attribute__((noinline)) ta_array *ta_writable_image_array(ta_tinyscript_execut
     ta_array *copy = ta_allocate(arena, sizeof *copy, _Alignof(ta_array));
     if (!copy) return NULL;
     *copy = *array;
-    if (!ta_copy_table(&copy->elements, arena)) return NULL;
+    if (copy->capacity) {
+        copy->values = ta_allocate(arena, (size_t)copy->capacity * sizeof *copy->values, _Alignof(uint64_t));
+        if (!copy->values) return NULL;
+        ta_copy(copy->values, array->values, (size_t)copy->count * sizeof *copy->values);
+    }
+    if (array->sparse) {
+        copy->sparse = ta_allocate(arena, sizeof *copy->sparse, _Alignof(ta_ordered_table));
+        if (!copy->sparse) return NULL;
+        *copy->sparse = *array->sparse;
+        if (!ta_copy_table(copy->sparse, arena)) return NULL;
+    }
     ta_object entry = *image;
     entry.value.array = copy;
     return ta_bind_copy(state, entry, ref) ? copy : NULL;

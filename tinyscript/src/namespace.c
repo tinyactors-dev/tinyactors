@@ -186,8 +186,7 @@ bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receive
         output[used++] = key.bits;
     }
     if (symbols) output[used++] = ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_TOSTRINGTAG).bits;
-    *array = (ta_array){.length = used, .elements = {.dense = true, .mapped = true,
-        .used = used, .size = used, .capacity = used, .values = output}};
+    *array = (ta_array){.length = used, .count = used, .capacity = used, .values = output};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 

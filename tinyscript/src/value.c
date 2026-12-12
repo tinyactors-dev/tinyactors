@@ -165,7 +165,7 @@ static bool ta_conversion_methods(const ta_tinyscript_executor *state, ta_binary
         const ta_array *held = ta_array_at(state, ta_unpack_scalar(holder));
         if (!held || held->has_own_accessors) return false;
     }
-    if (elements && elements->elements.dense && !elements->elements.properties && hot->array_methods.epoch == hot->field_epoch &&
+    if (elements && !elements->sparse && hot->array_methods.epoch == hot->field_epoch &&
         hot->array_methods.parent == ta_array_parent(state, elements))
         return hint == TA_HINT_STRING ? hot->array_methods.string : hot->array_methods.other;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
@@ -194,8 +194,8 @@ bool ta_text_guest(const ta_tinyscript_executor *state, ta_binary64 value)
     if (kind == TA_ARRAY || ta_callable(value)) {
         if (!ta_conversion_methods(state, value, TA_HINT_STRING)) return true;
         const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
-        for (uint32_t i = 0; array && array->elements.dense && i < array->elements.size && i < array->length; ++i)
-            if (ta_object_type(ta_tag_kind(array->elements.values[i]))) return true;
+        for (uint32_t i = 0; array && !array->sparse && i < array->count && i < array->length; ++i)
+            if (ta_object_type(ta_tag_kind(array->values[i]))) return true;
         return false;
     }
     return ta_chain_guest(state, value, ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE)) ||
@@ -204,9 +204,9 @@ bool ta_text_guest(const ta_tinyscript_executor *state, ta_binary64 value)
 
 bool ta_elements_text_guest(const ta_tinyscript_executor *state, const ta_array *array)
 {
-    if (!array || !array->elements.dense) return false;
-    const uint64_t *values = array->elements.values;
-    uint32_t count = array->elements.size < array->length ? array->elements.size : array->length;
+    if (!array || array->sparse) return false;
+    const uint64_t *values = array->values;
+    uint32_t count = array->count < array->length ? array->count : array->length;
     for (uint32_t i = 0; i < count; ++i) {
         uint8_t kind = ta_tag_kind(values[i]);
         if (kind != TA_STRING && kind != TA_NUMBER && ta_text_guest(state, (ta_binary64){.bits = values[i]})) return true;
@@ -251,8 +251,8 @@ static bool ta_primitive_replayed(ta_tinyscript_executor *state, const ta_replay
     if (replay->cursor < replay->logged) {
         const ta_array *journal = ta_array_at(state, replay->journal);
         uint32_t at = replay->first + 2u * replay->cursor++;
-        if (journal == NULL || journal->elements.values[at] != object.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        result->bits = journal->elements.values[at + 1];
+        if (journal == NULL || journal->values[at] != object.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        result->bits = journal->values[at + 1];
         return true;
     }
     if (replay->closed) return ta_unsupported(state, reason);
@@ -269,7 +269,7 @@ static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 *va
 {
     const ta_array *array = ta_tag_kind(value->bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(*value)) : NULL;
     ta_hot_state *hot = ta_hot(state);
-    if (array && array->elements.dense && !array->elements.properties && !ta_proxy_object(state, *value) &&
+    if (array && !array->sparse && !ta_proxy_object(state, *value) &&
         (hot->array_methods.epoch != hot->field_epoch || hot->array_methods.parent != ta_array_parent(state, array))) {
         /* Its prototype's conversion methods, remembered for the arrays that inherit from it. */
         hot->array_methods.epoch = 0;

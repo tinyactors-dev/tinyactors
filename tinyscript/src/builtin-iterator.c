@@ -84,8 +84,7 @@ bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t valu
     if (!array || !elements) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     elements[0] = key;
     elements[1] = value;
-    *array = (ta_array){.length = 2,
-        .elements = {.mapped = true, .dense = true, .size = 2, .used = 2, .capacity = 2, .values = elements}};
+    *array = (ta_array){.length = 2, .count = 2, .capacity = 2, .values = elements};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
@@ -155,10 +154,9 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
             key = (ta_binary64){.number = (double)it->index}.bits;
             /* A dense element is its value unless the array was given an accessor (defineProperty);
              * a hole reads the prototype chain, where a getter may answer. */
-            const ta_ordered_table *elements = &array->elements;
             if (it->mode == TA_ITER_KEYS) {}
-            else if (__builtin_expect(elements->dense && it->index < elements->size && !array->has_own_accessors, 1))
-                value = elements->values[it->index];
+            else if (__builtin_expect(!array->sparse && it->index < array->count && !array->has_own_accessors, 1))
+                value = array->values[it->index];
             else {
                 value = ta_array_element(state, array, (double)it->index);
                 if (ta_tag_kind(value) == TA_ACCESSOR) return ta_iterator_meets_getter(it, value);
@@ -494,8 +492,8 @@ uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 va
     if (!object || object->value.ordinary.brand != TA_BRAND_ITERATOR_HELPER) return NULL;
     ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
     ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(list)), ta_unpack_scalar(list));
-    if (!array || !array->elements.dense || array->elements.size != TA_HELPER_SLOTS) return NULL;
-    return array->elements.values;
+    if (!array || array->sparse || array->count != TA_HELPER_SLOTS) return NULL;
+    return array->values;
 }
 
 /* The leaves of builtins/iterator.ts's zip helper: iter_helper_make(kind, record) makes a helper of

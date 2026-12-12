@@ -890,7 +890,7 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
         const ta_array *array = ta_array_at(ta_host.executor, ta_unpack_scalar(value));
         /* An array's length is a data property no definition can replace. */
         if (array && name == TA_FIELD_LENGTH) return (int64_t)ta_pack_value(TA_NUMBER, (double)array->length).bits;
-        if (array && array->elements.dense && array->prototype.bits == 0 && (name >= 0 || name < TA_ERROR_NAME_REFERENCE))
+        if (array && !array->sparse && array->prototype.bits == 0 && (name >= 0 || name < TA_ERROR_NAME_REFERENCE))
             return ta_host_array_field(receiver, name);
     }
     return ta_general_value_read_field(receiver, name);
@@ -912,18 +912,18 @@ __attribute__((export_name("array_write"))) int64_t ta_direct_array_write(int32_
 {
     ta_tinyscript_engine *state = ta_host.executor;
     const ta_array *existing = state->hot.has_guest_accessors || state->hot.has_read_only_index ? NULL : ta_array_at(state, reference);
-    ta_array *array = existing && existing->elements.dense && index >= 0 && (double)(uint32_t)index == index ?
+    ta_array *array = existing && !existing->sparse && index >= 0 && (double)(uint32_t)index == index ?
         ta_writable_array(state, existing, (uint32_t)reference) : NULL;
     if (!array) return ta_general_array_write(reference, index, value);
     uint32_t position = (uint32_t)index;
-    if (position < array->elements.size) {
-        array->elements.values[position] = (uint64_t)value;
+    if (position < array->count) {
+        array->values[position] = (uint64_t)value;
         return value;
     }
-    if (position == array->elements.size && position < array->elements.capacity && array->length == position &&
+    if (position == array->count && position < array->capacity && array->length == position &&
         !array->nonextensible && !array->length_read_only && !array->has_own_accessors) {
-        array->elements.values[position] = (uint64_t)value;
-        array->elements.used = array->elements.size = ++array->length;
+        array->values[position] = (uint64_t)value;
+        array->count = ++array->length;
         return value;
     }
     return ta_general_array_write(reference, index, value);

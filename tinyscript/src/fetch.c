@@ -36,7 +36,7 @@ static const ta_array *ta_fetch_fields(const ta_tinyscript_executor *state, cons
 
 static ta_binary64 ta_field(const ta_array *fields, unsigned index)
 {
-    return (ta_binary64){.bits = fields->elements.values[index]};
+    return (ta_binary64){.bits = ta_array_slots(fields)[index]};
 }
 
 /* An ASCII text as a string value. */
@@ -307,7 +307,7 @@ static bool ta_consume_body(ta_tinyscript_executor *state, const ta_body_read *r
         } else {
             ta_array *writable = ta_writable_array(state, fields, read->ref);
             if (!writable) return false;
-            writable->elements.values[read->used] = ta_pack_value(TA_BOOLEAN, true).bits;
+            ta_array_slots(writable)[read->used] = ta_pack_value(TA_BOOLEAN, true).bits;
         }
         if (read->as >= TA_BODY_ARRAYBUFFER) {
             if (!ta_body_bytes(state, body, read->as == TA_BODY_BYTES)) return false;
@@ -504,7 +504,7 @@ static bool ta_request_construct(ta_tinyscript_executor *state, const ta_web_cal
         /* The input's body moves to the new Request: the input's reads as used (step 41). */
         ta_array *writable = ta_writable_array(state, ta_array_at(state, source_ref), source_ref);
         if (!writable) return false;
-        writable->elements.values[TA_REQUEST_USED] = ta_pack_value(TA_BOOLEAN, true).bits;
+        ta_array_slots(writable)[TA_REQUEST_USED] = ta_pack_value(TA_BOOLEAN, true).bits;
     }
     fields[TA_REQUEST_USED] = ta_pack_value(TA_BOOLEAN, false);
     return ta_fetch_new(state, &(ta_fetch_creation){fields, TA_REQUEST_WIDTH, call->receiver, TA_NATIVE_GLOBAL_REQUEST, TA_BRAND_REQUEST});

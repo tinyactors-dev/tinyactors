@@ -37,7 +37,7 @@ typedef struct {
 static bool ta_overflow_list(ta_tinyscript_executor *state, const ta_wide_list *wide)
 {
     const ta_array *array = ta_tag_kind(wide->list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(wide->list)) : NULL;
-    if (!array || !array->elements.dense || array->elements.size < array->length || array->has_own_accessors ||
+    if (!array || array->sparse || array->count < array->length || array->has_own_accessors ||
         !(wide->length <= (double)TA_VALUE_DEPTH)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t count = (uint32_t)wide->length, extra = count - wide->width, base = state->hot.value_count;
     if (base + 1u + extra > TA_VALUE_DEPTH || !ta_push_slot(state, wide->list)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -991,11 +991,11 @@ static bool ta_overflow_window(ta_tinyscript_executor *state, const ta_overflow_
     uint32_t extra = window->count - window->width, handle = state->call_overflow;
     const ta_array *array = handle ? ta_array_at(state, handle) : NULL;
     state->call_overflow = 0;
-    if (!array || array->length != extra || array->elements.size != extra || !array->elements.dense)
+    if (!array || array->length != extra || array->count != extra || array->sparse)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if ((size_t)(window->frame - state->hot.values) + 2u + window->count > TA_VALUE_DEPTH)
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    for (uint32_t i = 0; i < extra; ++i) window->frame[2 + window->width + i].bits = array->elements.values[i];
+    for (uint32_t i = 0; i < extra; ++i) window->frame[2 + window->width + i].bits = ta_array_slots(array)[i];
     ta_cover_window(state, window->frame + 2 + window->count);
     return true;
 }
@@ -1028,7 +1028,7 @@ enum { TA_WIDE_APPLY_RUN = 1024 }; /* Elements a native is given at a time. */
 static bool ta_apply_list_fits(const ta_tinyscript_executor *state, ta_binary64 list, uint64_t length)
 {
     const ta_array *array = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
-    return array && length <= UINT32_MAX && array->elements.size >= length;
+    return array && length <= UINT32_MAX && array->count >= length;
 }
 
 /* Whether apply gives a callee a long list in runs: a native whose arguments split into runs. */
@@ -1116,10 +1116,10 @@ static bool ta_replay_resume(ta_tinyscript_executor *state, ta_replay *replay, u
 {
     const ta_frame *driver = ta_frame_top(state);
     const ta_array *window = ta_replay_window(state, driver);
-    if (window == NULL || window->elements.used < 3u + count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    uint32_t stored = (uint32_t)((ta_binary64){.bits = window->elements.values[2u + count]}).number;
-    if (stored > TA_REPLAY_SNAPSHOTS || window->elements.used < 3u + count + stored) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    for (uint32_t i = 0; i < stored; ++i) replay->snapshots[i] = ((ta_binary64){.bits = window->elements.values[3u + count + i]}).number;
+    if (window == NULL || window->count < 3u + count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t stored = (uint32_t)((ta_binary64){.bits = ta_array_slots(window)[2u + count]}).number;
+    if (stored > TA_REPLAY_SNAPSHOTS || window->count < 3u + count + stored) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t i = 0; i < stored; ++i) replay->snapshots[i] = ((ta_binary64){.bits = ta_array_slots(window)[3u + count + i]}).number;
     replay->snapshot_count = replay->snapshot_stored = (uint8_t)stored;
     replay->journal = (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits;
     replay->first = 3u + count + stored;
@@ -1134,8 +1134,8 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
     if (replay->cursor < replay->logged) {
         const ta_array *journal = ta_array_at(state, replay->journal);
         uint32_t at = replay->first + 2u * replay->cursor++;
-        if (journal == NULL || journal->elements.values[at] != call->callee.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        value->bits = journal->elements.values[at + 1];
+        if (journal == NULL || ta_array_slots(journal)[at] != call->callee.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        value->bits = ta_array_slots(journal)[at + 1];
         return true;
     }
     if (replay->closed) return ta_unsupported(state, call->reason);
@@ -1156,7 +1156,7 @@ bool ta_replay_logged(const ta_tinyscript_executor *state, ta_binary64 object)
     const ta_replay *replay = state->replay;
     if (replay == NULL || replay->cursor >= replay->logged) return false;
     const ta_array *journal = ta_array_at(state, replay->journal);
-    return journal != NULL && journal->elements.values[replay->first + 2u * replay->cursor] == object.bits;
+    return journal != NULL && ta_array_slots(journal)[replay->first + 2u * replay->cursor] == object.bits;
 }
 
 bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value)
@@ -1226,11 +1226,11 @@ static bool ta_replay_store_snapshots(ta_tinyscript_executor *state, ta_frame *d
     uint32_t count = ta_replay_local(driver, TA_REPLAY_COUNT), base = state->hot.value_count;
     if (window == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     for (uint32_t i = 0; i < 2u + count; ++i)
-        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(window)[i]})) return false;
     if (!ta_replay_push_snapshots(state, replay)) return false;
     window = ta_replay_window(state, driver);
-    for (uint32_t i = 3u + count + replay->snapshot_stored; i < window->elements.used; ++i)
-        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+    for (uint32_t i = 3u + count + replay->snapshot_stored; i < window->count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(window)[i]})) return false;
     if (!ta_array_from_arguments(state, (ta_native_arguments){state->hot.values + base, state->hot.value_count - base}, false)) return false;
     driver->locals[TA_REPLAY_WINDOW] = ta_pop_slot(state);
     state->hot.value_count = base;
@@ -1247,7 +1247,7 @@ static bool ta_replay_call(ta_tinyscript_executor *state, ta_frame *driver)
     ta_driver_await(driver, TA_REPLAY_FINISHED);
     if (construct && !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return false;
     for (uint32_t i = 0; i < 2u + count; ++i)
-        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(window)[i]})) return false;
     return ta_push(state, count) && ta_call_native(state, (ta_native_frame){.width = count, .counted = true,
         .construct = construct, .has_receiver = construct, .replayed = true});
 }
@@ -1257,9 +1257,9 @@ static bool ta_replay_log(ta_tinyscript_executor *state, ta_frame *driver, ta_bi
 {
     const ta_array *window = ta_replay_window(state, driver);
     if (window == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    uint32_t used = window->elements.used, base = state->hot.value_count;
+    uint32_t used = window->count, base = state->hot.value_count;
     for (uint32_t i = 0; i < used; ++i)
-        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]}))
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(window)[i]}))
             return false;
     if (!ta_push_slot(state, driver->locals[TA_REPLAY_OBJECT]) || !ta_push_slot(state, primitive) ||
         !ta_array_from_arguments(state, (ta_native_arguments){state->hot.values + base, used + 2u}, false)) return false;
@@ -2407,7 +2407,7 @@ invoke:;
         if (!ta_array_from_arguments(state, args, false)) return false;
         ta_binary64 list = state->hot.values[--state->hot.value_count];
         uint32_t handle = (uint32_t)list.bits;
-        ta_array_at(state, handle)->elements.values[0] = target.bits;
+        ta_array_slots(ta_array_at(state, handle))[0] = target.bits;
         state->hot.value_count = base;
         return ta_push_slot(state, result) && ta_start_own_driver(state, (ta_own_visit){list, TA_VISIT_ASSIGN_SOURCES, handle}, handle);
     }
@@ -2752,12 +2752,12 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         ta_binary64 label = ta_pop_slot(state), list = ta_pop_slot(state), prototype = ta_pop_slot(state), target = ta_pop_slot(state);
         const ta_array *made = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
         const ta_array *pair = ta_tag_kind(label.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(label)) : NULL;
-        if (!made || !pair || !made->elements.dense || !pair->elements.dense || pair->elements.size != 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_binary64 length = {.bits = pair->elements.values[0]}, name = {.bits = pair->elements.values[1]};
+        if (!made || !pair || made->sparse || pair->sparse || pair->count != 2) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_binary64 length = {.bits = ta_array_slots(pair)[0]}, name = {.bits = ta_array_slots(pair)[1]};
         /* The list stays on the stack, rooted, while the bound function is made. */
         if (!ta_push_slot(state, list) || !ta_push_slot(state, label)) return false;
         bool bound = ta_bound_create(state, &(ta_bound_spec){target, prototype, length.number, name,
-            {(const ta_binary64 *)made->elements.values, made->elements.size}});
+            {(const ta_binary64 *)made->values, made->count}});
         if (!bound) return false;
         ta_binary64 result = ta_pop_slot(state);
         ta_drop(state, 2);

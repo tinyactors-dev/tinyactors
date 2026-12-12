@@ -23,6 +23,17 @@ void ta_record_own_source(const ta_record *record, ta_own_source *source)
     }
 }
 
+void ta_array_own_source(const ta_array *array, ta_own_source *source)
+{
+    if (array->sparse) {
+        source->table = array->sparse;
+        source->slots = array->sparse->used;
+    } else {
+        source->dense = array;
+        source->slots = array->count;
+    }
+}
+
 bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source)
 {
     if (!ta_function_properties(state, &receiver)) return false;
@@ -49,7 +60,7 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
         case TA_ARRAY: {
             const ta_array *array = ta_array_at(state, ref);
             if (!array) return false;
-            source->table = &array->elements;
+            ta_array_own_source(array, source);
             source->fixed[source->named++] = ta_fixed_property(TA_FIELD_LENGTH, ta_pack_value(TA_NUMBER, array->length).bits);
             break;
         }
@@ -89,8 +100,8 @@ static inline const ta_key *ta_own_slot_key(const ta_own_source *s, uint32_t slo
     if (i < s->indices) return *index = i, NULL;
     i -= s->indices;
     if (s->compact) return &s->compact->compact.shape->keys[i];
+    if (s->dense) return *index = i, NULL;
     if (!s->table) return &none;
-    if (s->table->dense) return *index = i, NULL;
     return &s->table->entries[i].key;
 }
 
@@ -112,10 +123,8 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
             ta_unit_value(s->string.units, i).bits};
     i -= s->indices;
     if (s->compact) return (ta_map_pair){s->compact->compact.shape->keys[i], ta_field_value(s->compact, i)};
-    if (s->table) {
-        ta_key key = s->table->dense ? ta_index_key(i) : s->table->entries[i].key;
-        return (ta_map_pair){.key = key, .value = s->table->values[i]};
-    }
+    if (s->dense) return (ta_map_pair){.key = ta_index_key(i), .value = s->dense->values[i]};
+    if (s->table) return (ta_map_pair){.key = s->table->entries[i].key, .value = s->table->values[i]};
     return (ta_map_pair){0};
 }
 
@@ -160,7 +169,7 @@ static bool ta_spread_namespace(ta_tinyscript_executor *state, ta_binary64 sourc
         if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (i >= list->length) break;
         ta_map_pair property = {0};
-        if (!ta_property_key(state, (ta_binary64){.bits = list->elements.values[i]}, &property.key) ||
+        if (!ta_property_key(state, (ta_binary64){.bits = list->values[i]}, &property.key) ||
             !ta_module_namespace_get(state, (ta_key_query){source, &property.key})) return false;
         property.value = ta_pop_slot(state).bits;
         const ta_record *existing = ta_record_at(state, target);
@@ -208,8 +217,8 @@ bool ta_object_spread(ta_tinyscript_executor *state)
 bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
 {
     const ta_array *list = ta_tag_kind(call->list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(call->list)) : NULL;
-    if (!list || !list->elements.dense || list->length == 0 || list->elements.size < list->length) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 source = {.bits = list->elements.values[0]};
+    if (!list || list->sparse || list->length == 0 || list->count < list->length) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 source = {.bits = list->values[0]};
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot destructure 'undefined' or 'null'");
     /* The list is the pattern's own: its excluded keys become property keys in place (a number literal's
@@ -217,16 +226,16 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
     double ref = ta_unpack_scalar(call->list);
     ta_array *keys = ta_writable_array(state, list, ref);
     if (!keys) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    keys->elements.values[0] = ta_pack_value(TA_VOID, 0).bits;
+    keys->values[0] = ta_pack_value(TA_VOID, 0).bits;
     uint32_t length = keys->length;
     for (uint32_t i = 1; i < length; ++i) {
-        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->elements.values[i]};
+        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->values[i]};
         uint8_t type = ta_tag_kind(excluded.bits);
         if (type == TA_STRING || type == TA_SYMBOL) continue;
         if (type != TA_NUMBER && type != TA_BIGINT) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_value_string(state, excluded)) return false;
         double text = ta_pop(state);
-        ta_writable_array(state, ta_array_at(state, ref), ref)->elements.values[i] = ta_pack_value(TA_STRING, text).bits;
+        ta_writable_array(state, ta_array_at(state, ref), ref)->values[i] = ta_pack_value(TA_STRING, text).bits;
     }
     if (!ta_ensure_root(state) || !ta_new_record(state, state->hot.root, NULL)) return false;
     ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
@@ -240,7 +249,7 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
     if (!ta_push(state, ta_unpack_scalar(target)) || !ta_push_slot(state, source) || !ta_object_spread(state)) return false;
     ta_pop(state);
     for (uint32_t i = 1; i < length; ++i) {
-        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->elements.values[i]};
+        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->values[i]};
         if (!ta_delete_property(state, (ta_property_query){target, excluded}, false)) return false;
         ta_pop(state);
     }
@@ -302,7 +311,7 @@ bool ta_concat_item(ta_tinyscript_executor *state)
     if (out->concat_high) return ta_push(state, destination);
     if (!spread) {
         ta_map_pair pair = {.key = ta_index_key((double)base), .value = item.bits};
-        if (!ta_map_put(&out->elements, &pair, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_store(out, &pair, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         return ta_push(state, destination);
     }
     bool inherited = false;
@@ -314,8 +323,8 @@ bool ta_concat_item(ta_tinyscript_executor *state)
             if (!ta_own_slot_value(state, (ta_own_position){&source, i}, &p)) return false;
             if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= (double)length) continue;
             p.key = ta_index_key((double)base + p.key.value);
-            if (inherited && ta_set_has(&out->elements, &p.key)) continue;
-            if (!ta_map_put(&out->elements, &p, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (inherited && ta_array_has(out, &p.key)) continue;
+            if (!ta_array_store(out, &p, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
         item = ta_parent_ref(state, item);
         while (!(uint32_t)item.bits && ta_tag_kind(item.bits) != TA_NULL) item = ta_parent_ref(state, item);
@@ -346,7 +355,7 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
     uint32_t counts[4] = {0}, limit = source->named + source->slots;
     /* Each slot's group, from the count to the placing, when the object has few slots. */
     uint8_t groups[TA_OWN_GROUPS_KEPT];
-    bool sequential = source->table ? source->table->dense && !source->indices : !source->compact && source->slots != 0;
+    bool sequential = source->dense ? !source->indices : !source->table && !source->compact && source->slots != 0;
     /* An ordinary numeric key can follow a string wrapper's virtual prefix. */
     for (uint32_t i = 0; sequential && i < source->named; ++i)
         if (ta_own_group(&source->fixed[i].key, op) == TA_INDEX_KEY) sequential = false;
@@ -448,8 +457,7 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
         }
         output[i] = key.bits;
     }
-    *array = (ta_array){.length = count, .elements = {.dense = true, .mapped = true,
-        .used = count, .size = count, .capacity = count, .values = output}};
+    *array = (ta_array){.length = count, .count = count, .capacity = count, .values = output};
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
@@ -556,8 +564,8 @@ ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_k
             flags->read_only = array->length_read_only;
             return TA_PROPERTY_HIDDEN;
         }
-        if (array->elements.dense) return ta_set_has(&array->elements, key) ? TA_PROPERTY_ENUMERABLE : TA_PROPERTY_ABSENT;
-        stored = ta_stored_key(&array->elements, key);
+        if (!array->sparse) return ta_array_has(array, key) ? TA_PROPERTY_ENUMERABLE : TA_PROPERTY_ABSENT;
+        stored = ta_array_stored_key(array, key);
     } else if (kind == TA_STRING) {
         flags->read_only = flags->permanent = true;
         ta_string_view text;
@@ -585,7 +593,16 @@ ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_k
  * entry has been copied in its original order. */
 bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, const ta_key *key)
 {
-    if (record->field_count == TA_RECORD_SHAPED) {
+    if (record->field_count == TA_RECORD_SHAPED && record->compact.shape->count <= TA_INLINE_FIELDS + 1) {
+        /* What is left fits the pairs a small record holds. */
+        const ta_record_shape *shape = record->compact.shape;
+        ta_map_pair kept[TA_INLINE_FIELDS + 1];
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < shape->count; ++i)
+            if (!ta_same_property(&shape->keys[i], key)) kept[count++] = (ta_map_pair){shape->keys[i], ta_field_value(record, i)};
+        if (count <= TA_INLINE_FIELDS && !ta_record_take_pairs(record, (ta_map_pairs){kept, count}, &state->hot.managed))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;
         ta_ordered_table table = {.mapped = true};
         for (uint32_t i = 0; i < shape->count; ++i) {
@@ -630,7 +647,7 @@ bool ta_delete_own(ta_tinyscript_executor *state, ta_key_query query, bool *dele
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(receiver)), ta_unpack_scalar(receiver));
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        if (ta_map_delete(&array->elements, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (ta_array_delete(array, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_invalidate_fields(state);
         return true;
     }

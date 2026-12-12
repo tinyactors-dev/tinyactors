@@ -1408,13 +1408,13 @@ static __attribute__((noinline)) bool ta_sparse_element_write(ta_tinyscript_exec
     const ta_binary64 *top = &invocation->hot.values[invocation->hot.value_count - 3];
     if (ta_tag_kind(top[0].bits) != TA_ARRAY || ta_tag_kind(top[1].bits) != TA_NUMBER) return false;
     const ta_object *obj = ta_session_object_at(invocation, (uint32_t)top[0].bits, TA_OBJECT_ARRAY);
-    if (obj == NULL || obj->value.array->elements.dense) return false;
+    if (obj == NULL || !obj->value.array->sparse) return false;
     ta_array *array = ta_writable_array(invocation, obj->value.array, (double)(uint32_t)top[0].bits);
     if (array == NULL) return false;
     ta_key key = ta_index_key(top[1].number);
-    const ta_key *stored = ta_stored_key(&array->elements, &key);
+    const ta_key *stored = ta_array_stored_key(array, &key);
     if (stored == NULL || stored->read_only || stored->host_owned) return false;
-    uint64_t *slot = &array->elements.values[(const ta_key_entry *)(const void *)stored - array->elements.entries];
+    uint64_t *slot = &array->sparse->values[(const ta_key_entry *)(const void *)stored - array->sparse->entries];
     if (ta_tag_kind(*slot) == TA_ACCESSOR) return false;
     ta_binary64 value = top[2];
     *slot = value.bits;
@@ -2655,7 +2655,7 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
             invocation->hot.array_fields[slot].epoch = invocation->hot.field_epoch;
             invocation->hot.array_fields[slot].name = name;
             invocation->hot.array_fields[slot].value = TA_ARRAY_LENGTH_MARK;
-        } else if (array->elements.dense && array->prototype.bits == 0 &&
+        } else if (!array->sparse && array->prototype.bits == 0 &&
                    ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
             uint32_t array_proto = ta_implicit_array_prototype(invocation);
             if (array_proto != 0 && ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_ARRAY, (double)array_proto)))
@@ -3034,10 +3034,11 @@ static __attribute__((noinline)) int ta_bc_record_has(ta_tinyscript_executor *in
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         const ta_array *array = kind == TA_NUMBER ? ta_array_at(invocation, (double)(uint32_t)receiver.bits) : NULL;
         double d = key_value.number;
-        if (array == NULL || !(d >= 0 && d < (double)array->elements.used)) return -1;
+        const ta_ordered_table *sparse = array ? array->sparse : NULL;
+        if (array == NULL || !(d >= 0 && d < (double)(sparse ? sparse->used : array->count))) return -1;
         uint32_t index = (uint32_t)d;
-        return (double)index == d && (array->elements.dense ? index < array->elements.size :
-            (array->elements.entries[index].key.type == TA_NUMBER && array->elements.entries[index].key.value == d)) ? 1 : -1;
+        return (double)index == d && (!sparse ||
+            (sparse->entries[index].key.type == TA_NUMBER && sparse->entries[index].key.value == d)) ? 1 : -1;
     }
     if ((kind != TA_STRING && kind != TA_SYMBOL) || invocation->hot.has_proxies) return -1;
     const ta_record *record = ta_record_at(invocation, (double)(uint32_t)receiver.bits);
@@ -3407,17 +3408,17 @@ static __attribute__((noinline)) bool ta_bc_string_to_uint(const ta_tinyscript_e
 static __attribute__((noinline)) bool ta_bc_array_push_grow(ta_tinyscript_executor *invocation, ta_array *array, uint64_t value)
 {
     ta_arena *arena = &invocation->hot.managed;
-    if (array->elements.capacity > UINT32_MAX / 2) return false;
-    uint32_t capacity = array->elements.capacity ? array->elements.capacity * 2u : 8u;
-    if (capacity > ta_arena_room(arena) / sizeof *array->elements.values) return false;
+    if (array->capacity > UINT32_MAX / 2) return false;
+    uint32_t capacity = array->capacity ? array->capacity * 2u : 8u;
+    if (capacity > ta_arena_room(arena) / sizeof *array->values) return false;
     uint64_t *values = ta_allocate(arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t));
     if (values == NULL) return false;
-    if (array->elements.size != 0)
-        ta_copy(values, array->elements.values, (size_t)array->elements.size * sizeof *values);
-    array->elements.values = values;
-    array->elements.capacity = capacity;
+    if (array->count != 0)
+        ta_copy(values, array->values, (size_t)array->count * sizeof *values);
+    array->values = values;
+    array->capacity = capacity;
     values[array->length] = value;
-    array->elements.used = array->elements.size = ++array->length;
+    array->count = ++array->length;
     return true;
 }
 
@@ -3498,8 +3499,7 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
     }
     ta_array *array = ta_allocate(&hot->managed, sizeof *array, _Alignof(ta_array));
     if (array == NULL) { hot->managed.used = saved_used; return false; }
-    *array = (ta_array){.length = count,
-        .elements = {.mapped = true, .dense = true, .size = count, .used = count, .capacity = max_count, .values = values}};
+    *array = (ta_array){.length = count, .count = count, .capacity = max_count, .values = values};
     if (__builtin_expect(invocation->guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
     uint32_t id = hot->free_head;
     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
@@ -4597,7 +4597,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 ++ip;
                                 continue;
                             }
-                            if (array->elements.dense && array->prototype.bits == 0) {
+                            if (!array->sparse && array->prototype.bits == 0) {
                                 locals[ip->dst].bits = cached_value;
                                 remaining -= cost;
                                 ++ip;
@@ -4866,15 +4866,14 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_ARRAY);
                         if (obj != NULL) {
                             const ta_array *array = obj->value.array;
+                            const ta_ordered_table *sparse = array->sparse;
                             double d = key.number;
-                            if (d >= 0 && d < (double)array->elements.used) {
+                            if (d >= 0 && d < (double)(sparse ? sparse->used : array->count)) {
                                 uint32_t element_index = (uint32_t)d;
                                 if ((double)element_index == d &&
-                                    (array->elements.dense
-                                        ? element_index < array->elements.size
-                                        : (array->elements.entries[element_index].key.type == TA_NUMBER &&
-                                           array->elements.entries[element_index].key.value == d))) {
-                                    uint64_t val = array->elements.values[element_index];
+                                    (!sparse || (sparse->entries[element_index].key.type == TA_NUMBER &&
+                                                 sparse->entries[element_index].key.value == d))) {
+                                    uint64_t val = (sparse ? sparse->values : array->values)[element_index];
                                     if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
                                         locals[ip->dst].bits = val;
                                         remaining -= cost;
@@ -4916,7 +4915,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     ++ip;
                                     continue;
                                 }
-                                if (array->elements.dense && array->prototype.bits == 0) {
+                                if (!array->sparse && array->prototype.bits == 0) {
                                     locals[ip->dst].bits = cached_value;
                                     remaining -= cost;
                                     ++ip;
@@ -5290,7 +5289,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     size_t pad = (_Alignof(ta_array) - (addr & (_Alignof(ta_array) - 1u))) & (_Alignof(ta_array) - 1u);
                     ta_array *array = (ta_array *)(void *)(hot->managed.data + hot->managed.used + pad);
                     hot->managed.used += pad + sizeof(ta_array);
-                    *array = (ta_array){.elements = {.mapped = true, .dense = true}};
+                    *array = (ta_array){0};
                     if (__builtin_expect(invocation->guest_realm != 0, 0)) ta_realm_array_prototype(invocation, array);
                     uint32_t id = hot->free_head;
                     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
@@ -5310,12 +5309,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     const ta_object *obj = invocation->hot.objects - ref;
                     if (obj->kind == TA_OBJECT_ARRAY) {
                         ta_array *array = obj->value.array;
-                        if (array->elements.dense && array->length == array->elements.size &&
+                        if (!array->sparse && array->length == array->count &&
                             !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
                             !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
-                            if (array->length < array->elements.capacity) {
-                                array->elements.values[array->length] = locals[ip->b].bits;
-                                array->elements.used = array->elements.size = ++array->length;
+                            if (array->length < array->capacity) {
+                                array->values[array->length] = locals[ip->b].bits;
+                                array->count = ++array->length;
                                 locals[ip->dst] = locals[ip->a];
                                 remaining -= cost;
                                 ++ip;
@@ -5336,8 +5335,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 const ta_array *array = ta_array_at(invocation, locals[ip->a].number);
                 if (array != NULL) {
                     double index = locals[ip->b].number;
-                    uint64_t val = (array->elements.dense && index >= 0 && index < (double)array->elements.size && (uint32_t)index == index)
-                        ? array->elements.values[(uint32_t)index]
+                    uint64_t val = (!array->sparse && index >= 0 && index < (double)array->count && (uint32_t)index == index)
+                        ? array->values[(uint32_t)index]
                         : ta_array_element(invocation, array, index);
                     if (ta_tag_kind(val) != TA_ACCESSOR) {
                         locals[ip->dst].bits = val;
@@ -5362,23 +5361,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 double handle = locals[ip->a].number, index = locals[ip->b].number;
                 const ta_array *existing = ta_array_at(invocation, handle);
                 ta_array *array = existing != NULL ? ta_writable_array(invocation, existing, handle) : NULL;
-                if (array != NULL && array->elements.dense && index >= 0 && (double)(uint32_t)index == index) {
+                if (array != NULL && !array->sparse && index >= 0 && (double)(uint32_t)index == index) {
                     uint32_t pos = (uint32_t)index;
-                    if (pos < array->elements.size) {
+                    if (pos < array->count) {
                         ta_binary64 val = locals[ip->c];
-                        array->elements.values[pos] = val.bits;
+                        array->values[pos] = val.bits;
                         locals[ip->dst] = val;
                         remaining -= cost;
                         ++ip;
                         continue;
                     }
-                    if (pos == array->elements.size && array->length == array->elements.size &&
+                    if (pos == array->count && array->length == array->count &&
                         !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
                         !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
                         ta_binary64 val = locals[ip->c];
-                        if (pos < array->elements.capacity) {
-                            array->elements.values[pos] = val.bits;
-                            array->elements.used = array->elements.size = ++array->length;
+                        if (pos < array->capacity) {
+                            array->values[pos] = val.bits;
+                            array->count = ++array->length;
                             locals[ip->dst] = val;
                             remaining -= cost;
                             ++ip;
@@ -5424,9 +5423,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 uint32_t count = (uint32_t)ip->a - 1u;
                 uint32_t descriptor = (uint32_t)(int32_t)locals[regs[0]].number;
                 ta_hot_state *hot = &invocation->hot;
-                /* Two pairs, or values past the inline ones, take a block right after the record. */
-                size_t extra = count == TA_INLINE_FIELDS ? TA_INLINE_FIELDS * sizeof(ta_map_pair) :
-                    count > TA_SHAPE_INLINE ? ta_overflow_capacity(count) * sizeof(uint64_t) : 0;
+                /* Values past the inline ones take a block right after the record. */
+                size_t extra = count > TA_SHAPE_INLINE ? ta_overflow_capacity(count) * sizeof(uint64_t) : 0;
                 if (__builtin_expect(count <= TA_SHAPE_FIELDS && descriptor < invocation->module->layout_count &&
                     hot->root != NULL && !hot->importing_data &&
                     hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + extra + sizeof(ta_object) + 16u &&
@@ -5441,12 +5439,10 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         record->prototype = ta_record_ref(hot->root);
                         record->indices = TA_INDICES_NONE;
                         record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
-                        if (count <= TA_INLINE_FIELDS) {
-                            ta_map_pair *pairs = count == TA_INLINE_FIELDS ? block : &record->pair;
-                            if (count == TA_INLINE_FIELDS) record->pairs = pairs;
-                            for (uint32_t k = 0; k < count; ++k)
-                                pairs[k] = (ta_map_pair){.key = shape->keys[k], .value = locals[regs[1u + k]].bits};
-                            record->field_count = (uint8_t)count;
+                        /* One field fits the record's inline pair; more take the literal's layout. */
+                        if (count == 1) {
+                            record->pair = (ta_map_pair){.key = shape->keys[0], .value = locals[regs[1]].bits};
+                            record->field_count = 1;
                         } else {
                             record->compact.shape = shape;
                             record->compact.overflow = count > TA_SHAPE_INLINE ? block : NULL;
@@ -5736,11 +5732,11 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 const ta_object *obj = invocation->hot.objects - ref;
                                 if (obj->kind == TA_OBJECT_ARRAY) {
                                     ta_array *array = obj->value.array;
-                                    if (array->elements.dense && !array->nonextensible && !array->length_read_only &&
-                                        !array->has_own_accessors && array->length == array->elements.size) {
-                                        if (array->length < array->elements.capacity) {
-                                            array->elements.values[array->length] = locals[regs[2]].bits;
-                                            array->elements.used = array->elements.size = ++array->length;
+                                    if (!array->sparse && !array->nonextensible && !array->length_read_only &&
+                                        !array->has_own_accessors && array->length == array->count) {
+                                        if (array->length < array->capacity) {
+                                            array->values[array->length] = locals[regs[2]].bits;
+                                            array->count = ++array->length;
                                             locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
                                             remaining -= cost;
                                             ++ip;

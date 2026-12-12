@@ -543,11 +543,11 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
         if (ta_native_method_at(id)->owner != TA_ARRAY) continue;
         ta_map_pair field = {.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id).bits};
         field.key.hidden = true;
-        if (!ta_map_put(&array->elements, &field, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_store(array, &field, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     ta_map_pair iterator = {.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits};
     iterator.key.hidden = true;
-    if (!ta_map_put(&array->elements, &iterator, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_array_store(array, &iterator, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* Array.prototype[@@unscopables] (ECMA-262 23.1.3.41): a record with a null prototype naming,
      * each true, the methods a with statement does not bind; read-only, hidden, configurable. */
     static const uint8_t unscopable[] = {TA_NATIVE_ARRAY_AT, TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_ARRAY_ENTRIES,
@@ -565,10 +565,10 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
     ta_map_pair unscopables = {.key = ta_protocol_key(TA_WELL_KNOWN_UNSCOPABLES), .value = ta_pack_value(TA_RECORD, names).bits};
     unscopables.key.hidden = unscopables.key.read_only = true;
     ta_note_read_only_key(state, &unscopables.key);
-    if (!ta_map_put(&array->elements, &unscopables, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_array_store(array, &unscopables, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits};
     constructor.key.hidden = true;
-    if (!ta_map_put(&array->elements, &constructor, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_array_store(array, &constructor, (ta_store_mode){&state->hot.managed, false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     array->prototype = ta_record_ref(state->hot.root);
     state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE] = handle;
     return ta_push(state, handle);
@@ -681,7 +681,7 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
     if (ta_tag_kind(holder.bits) == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, (uint32_t)holder.bits);
         if (key->type == TA_STRING && ta_equals_ascii(key->tail, ta_text("length"))) return array->length_read_only;
-        const ta_key *stored = ta_stored_key(&array->elements, key);
+        const ta_key *stored = ta_array_stored_key(array, key);
         return stored && stored->read_only;
     }
     const ta_key *stored;
@@ -772,7 +772,7 @@ static bool ta_private_own(ta_tinyscript_executor *state, ta_private_lookup *loo
     if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, ref);
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        lookup->present = ta_map_get(&array->elements, lookup->key, &lookup->value);
+        lookup->present = ta_array_get(array, lookup->key, &lookup->value);
         return true;
     }
     lookup->present = false; /* No other built-in object holds private elements (ta_private_store). */
@@ -800,7 +800,7 @@ static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write wri
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (define && writable->nonextensible)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a non-extensible object");
-        return ta_map_put(&writable->elements, element, &state->hot.managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        return ta_array_store(writable, element, (ta_store_mode){&state->hot.managed, false}) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     const ta_record *record = ta_tag_kind(holder.bits) == TA_RECORD ? ta_record_at(state, ref) : NULL;
     if (!record) return ta_unsupported(state, "a private element of a built-in object that is neither ordinary nor an array");

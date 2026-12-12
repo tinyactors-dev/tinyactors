@@ -353,18 +353,18 @@ bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call)
         (const ta_boxed_record *)object->value.ordinary.record : NULL;
     double ref = box ? ta_unpack_scalar(box->primitive) : 0;
     const ta_array *slots = box ? ta_array_at(state, ref) : NULL;
-    ta_binary64 target = {.bits = slots ? slots->elements.values[TA_PAIRS_TARGET] : 0};
+    ta_binary64 target = {.bits = slots ? ta_array_slots(slots)[TA_PAIRS_TARGET] : 0};
     if (!slots || (ta_headers_at(state, target) != NULL) != headers)
         return ta_language_error(state, TA_ERROR_TYPEERROR, headers ? "Illegal invocation: not a Headers Iterator" :
             "Illegal invocation: not a URLSearchParams Iterator");
-    unsigned kind = (unsigned)(ta_binary64){.bits = slots->elements.values[TA_PAIRS_KIND]}.number;
-    ta_params_pair entry = {.index = (uint32_t)(ta_binary64){.bits = slots->elements.values[TA_PAIRS_INDEX]}.number};
+    unsigned kind = (unsigned)(ta_binary64){.bits = ta_array_slots(slots)[TA_PAIRS_KIND]}.number;
+    ta_params_pair entry = {.index = (uint32_t)(ta_binary64){.bits = ta_array_slots(slots)[TA_PAIRS_INDEX]}.number};
     if (!(headers ? ta_headers_pair(state, target, &entry) : ta_params_entry(state, target, &entry))) return false;
     ta_binary64 value = ta_pack_value(TA_VOID, 0);
     if (entry.present) {
         ta_array *writable = ta_writable_array(state, ta_array_at(state, ref), ref);
         if (!writable) return false;
-        writable->elements.values[TA_PAIRS_INDEX] = ta_pack_value(TA_NUMBER, entry.index + 1).bits;
+        ta_array_slots(writable)[TA_PAIRS_INDEX] = ta_pack_value(TA_NUMBER, entry.index + 1).bits;
         value = kind == TA_ITER_KEYS ? entry.name : entry.value;
         if (kind == TA_ITER_ENTRIES) {
             if (!ta_iterator_pair(state, entry.name.bits, entry.value.bits)) return false;

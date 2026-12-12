@@ -136,7 +136,7 @@ bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 s
     } else {
         if (ta_tag_kind(source.bits) != TA_ARRAY || method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES).bits) return false;
         const ta_array *array = ta_array_at(state, ta_unpack_scalar(source));
-        if (!array || !array->elements.dense || array->length != array->elements.size) return false;
+        if (!array || array->sparse || array->length != array->count) return false;
     }
     uint32_t species = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES);
     if (!species) return true;
@@ -198,7 +198,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_visit_loop *loop, bo
     const ta_prepared_function *fn = ta_visit_fast_function(state, callback);
     if (!fn) return true;
     const ta_array *array = typed ? NULL : ta_array_at(state, ta_unpack_scalar(list));
-    if (!typed && (!array || !array->elements.dense)) return true;
+    if (!typed && (!array || array->sparse)) return true;
     bool reverse = ta_visit_reverse(mode), reduces = ta_visit_reduces(mode);
     double length = loop->length;
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -207,15 +207,15 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_visit_loop *loop, bo
         if (reverse ? k < 0 : k >= length) return ta_visit_end(state, loop, finished);
         if (state->native.journal.fuel < 4) return true;
         if (__builtin_expect(state->external_call != NULL, 0)) { /* The last callback may have changed the list. */
-            if (typed ? ta_detached_view(state, list) : !(array = ta_array_at(state, ta_unpack_scalar(list))) || !array->elements.dense)
+            if (typed ? ta_detached_view(state, list) : !(array = ta_array_at(state, ta_unpack_scalar(list))) || array->sparse)
                 return true;
         }
         ta_binary64 element;
         if (typed) {
             if (!ta_typed_read(state, &(ta_typed_slot){.array = list, .index = k}, &element)) return false;
         } else {
-            if (k < 0 || k >= array->elements.size) return true;
-            element.bits = array->elements.values[(uint32_t)k];
+            if (k < 0 || k >= array->count) return true;
+            element.bits = array->values[(uint32_t)k];
             if (ta_tag_kind(element.bits) == TA_ACCESSOR) return true;
         }
         if (reduces && !loop->accumulated) {
@@ -256,7 +256,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_visit_loop *loop, bo
                 !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
             ta_drop(state, 1);
             array = ta_array_at(state, ta_unpack_scalar(list));
-            if (!array || !array->elements.dense) {
+            if (!array || array->sparse) {
                 loop->index += reverse ? -1 : 1;
                 return true;
             }
@@ -271,7 +271,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_visit_loop *loop, bo
                         !ta_push_slot(state, element) || !ta_define_array_result(state)) return false;
                     ta_drop(state, 1);
                     array = typed ? NULL : ta_array_at(state, ta_unpack_scalar(list));
-                    if (!typed && (!array || !array->elements.dense)) {
+                    if (!typed && (!array || array->sparse)) {
                         loop->index += reverse ? -1 : 1;
                         return true;
                     }
@@ -502,11 +502,12 @@ static bool ta_sort_guest(ta_tinyscript_executor *state, ta_binary64 receiver)
     if (kind != TA_ARRAY) return true;
     const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
     if (!array || array->length_read_only || array->has_own_accessors) return true;
-    ta_own_source own = {.table = &array->elements, .slots = array->elements.size};
+    ta_own_source own = {0};
+    ta_array_own_source(array, &own);
     if (ta_sort_slot_guest((ta_sort_slots){&own, true})) return true;
-    bool holes = array->elements.size < array->length;
-    for (uint32_t i = 0; !holes && array->elements.dense && i < array->elements.size; ++i)
-        holes = ta_tag_kind(array->elements.values[i]) == 0;
+    bool holes = array->count < array->length;
+    for (uint32_t i = 0; !holes && !array->sparse && i < array->count; ++i)
+        holes = ta_tag_kind(array->values[i]) == 0;
     if (!holes) return false;
     for (ta_binary64 owner = ta_parent_ref(state, receiver); ta_tag_kind(owner.bits) != TA_NULL; owner = ta_parent_ref(state, owner)) {
         if (!(uint32_t)owner.bits) continue; /* An intrinsic prototype not made yet holds no index. */

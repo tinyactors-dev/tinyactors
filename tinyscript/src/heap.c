@@ -213,7 +213,8 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         case TA_OBJECT_ARRAY:
             ta_mark_word(trace, object->value.array->prototype.bits);
-            ta_mark_table(trace, &object->value.array->elements);
+            if (object->value.array->sparse) ta_mark_table(trace, object->value.array->sparse);
+            else for (uint32_t i = 0; i < object->value.array->count; ++i) ta_mark_word(trace, object->value.array->values[i]);
             break;
         case TA_OBJECT_ITERATOR: {
             const ta_iterator *it = object->value.iterator;
@@ -335,7 +336,10 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
              obj->value.ordinary.record->compact.shape->count <= TA_SHAPE_INLINE ||
              ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record->compact.overflow, .bytes = ta_overflow_capacity(obj->value.ordinary.record->compact.shape->count) * sizeof(uint64_t), .align = _Alignof(uint64_t)}));
         case TA_OBJECT_ARRAY: return ta_span(p, (ta_heap_span){.data = obj->value.array, .bytes = sizeof(ta_array), .align = _Alignof(ta_array)}) &&
-            ta_table_spans(p, &obj->value.array->elements);
+            ta_span(p, (ta_heap_span){.data = obj->value.array->values, .bytes = obj->value.array->capacity * sizeof(uint64_t), .align = _Alignof(uint64_t)}) &&
+            (!obj->value.array->sparse ||
+             (ta_span(p, (ta_heap_span){.data = obj->value.array->sparse, .bytes = sizeof(ta_ordered_table), .align = _Alignof(ta_ordered_table)}) &&
+              ta_table_spans(p, obj->value.array->sparse)));
         case TA_OBJECT_TABLE: return ta_span(p, (ta_heap_span){.data = obj->value.table, .bytes = sizeof(ta_ordered_table), .align = _Alignof(ta_ordered_table)}) &&
             ta_table_spans(p, obj->value.table);
         case TA_OBJECT_BOUND_FUNCTION: {
@@ -434,7 +438,11 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
         case TA_OBJECT_ITERATOR: o->value.iterator = ta_moved(p, o->value.iterator); break;
         case TA_OBJECT_ARRAY:
             o->value.array = ta_moved(p, o->value.array);
-            ta_fix_table(p, &o->value.array->elements);
+            o->value.array->values = ta_moved(p, o->value.array->values);
+            if (o->value.array->sparse) {
+                o->value.array->sparse = ta_moved(p, o->value.array->sparse);
+                ta_fix_table(p, o->value.array->sparse);
+            }
             break;
         case TA_OBJECT_TABLE:
             o->value.table = ta_moved(p, o->value.table);
@@ -630,7 +638,10 @@ static size_t ta_object_bound(size_t used, const ta_object *obj)
         }
         case TA_OBJECT_ARRAY:
             used = ta_align_size(used, (ta_copy_span){sizeof(ta_array), _Alignof(ta_array)});
-            return ta_table_bound(used, &obj->value.array->elements);
+            if (obj->value.array->values) used = ta_align_size(used, (ta_copy_span){obj->value.array->capacity * sizeof(uint64_t), _Alignof(uint64_t)});
+            if (!obj->value.array->sparse) return used;
+            used = ta_align_size(used, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+            return ta_table_bound(used, obj->value.array->sparse);
         case TA_OBJECT_TABLE:
             used = ta_align_size(used, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
             return ta_table_bound(used, obj->value.table);
@@ -768,7 +779,14 @@ static void ta_copy_live_object(ta_copy_cursor *cursor, ta_object *o)
         case TA_OBJECT_ARRAY: {
             ta_copy_slot slot = ta_copy_bump(cursor, o->value.array, (ta_copy_span){sizeof(ta_array), _Alignof(ta_array)});
             o->value.array = slot.target;
-            ta_copy_table_buffers(cursor, &((ta_array *)slot.write)->elements);
+            ta_array *array = slot.write;
+            if (array->values)
+                array->values = ta_copy_bump(cursor, array->values, (ta_copy_span){array->capacity * sizeof(uint64_t), _Alignof(uint64_t)}).target;
+            if (array->sparse) {
+                ta_copy_slot table = ta_copy_bump(cursor, array->sparse, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+                array->sparse = table.target;
+                ta_copy_table_buffers(cursor, table.write);
+            }
             break;
         }
         case TA_OBJECT_TABLE: {
@@ -856,8 +874,11 @@ static void ta_relocate_object(const ta_relocate_state *state, ta_object *o)
     const ta_heap *heap = state->heap;
     switch (o->kind) {
         case TA_OBJECT_ARRAY:
-            ta_relocate_table(state, &((ta_array *)ta_staged_ptr(state, o->value.array))->elements);
+        {
+            const ta_array *array = ta_staged_ptr(state, o->value.array);
+            if (array->sparse) ta_relocate_table(state, ta_staged_ptr(state, array->sparse));
             break;
+        }
         case TA_OBJECT_TABLE:
             ta_relocate_table(state, ta_staged_ptr(state, o->value.table));
             break;

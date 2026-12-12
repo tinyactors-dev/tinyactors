@@ -24,8 +24,8 @@ static bool ta_shadow_realm_of(ta_tinyscript_executor *state, ta_binary64 receiv
 uint32_t ta_wrapped_function_realm(const ta_tinyscript_executor *state, ta_binary64 slots)
 {
     const ta_array *array = ta_tag_kind(slots.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(slots)) : NULL;
-    if (!array || !array->elements.dense || array->elements.size != TA_WRAPPED_WIDTH) return 0;
-    return (uint32_t)((ta_binary64){.bits = array->elements.values[TA_WRAPPED_REALM]}).number;
+    if (!array || array->sparse || array->count != TA_WRAPPED_WIDTH) return 0;
+    return (uint32_t)((ta_binary64){.bits = ta_array_slots(array)[TA_WRAPPED_REALM]}).number;
 }
 
 bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
@@ -138,7 +138,7 @@ bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_meth
     uint32_t id, count;
     if (call->id == TA_NATIVE_WRAPPED_FUNCTION_CALL) { /* Its receiver is its state, [target, realm]. */
         const ta_array *slots = ta_tag_kind(call->frame[0].bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(call->frame[0])) : NULL;
-        if (!slots || !slots->elements.dense || slots->elements.size != TA_WRAPPED_WIDTH) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!slots || slots->sparse || slots->count != TA_WRAPPED_WIDTH) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count}, false)) return false;
         operands[1] = ta_pop_slot(state);
         operands[0] = call->frame[0];
@@ -188,7 +188,7 @@ static bool ta_shadow_eval_intrinsic(ta_tinyscript_executor *state)
     if (state->hot.pending_error == TA_ERROR_PAUSED || state->frame_count != frames) return false;
     const ta_array *list = ta_tag_kind(failed.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(failed)) : NULL;
     ta_array *marked = list ? ta_writable_array(state, list, ta_unpack_scalar(failed)) : NULL;
-    if (marked && marked->elements.dense && marked->elements.size) marked->elements.values[0] = ta_pack_value(TA_BOOLEAN, 1).bits;
+    if (marked && !marked->sparse && marked->count) ta_array_slots(marked)[0] = ta_pack_value(TA_BOOLEAN, 1).bits;
     return false;
 }
 

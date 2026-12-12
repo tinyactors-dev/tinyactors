@@ -54,17 +54,17 @@ static const ta_array *ta_zone_table(const ta_tinyscript_executor *state)
 static const ta_array *ta_zone_entry(const ta_tinyscript_executor *state, ta_time_zone zone)
 {
     const ta_array *table = zone.kind == TA_ZONE_NAMED ? ta_zone_table(state) : NULL;
-    if (!table || zone.minutes < 0 || (uint32_t)zone.minutes >= table->elements.size) return NULL;
-    const ta_array *entry = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = table->elements.values[zone.minutes]}));
-    return entry && entry->elements.size >= TA_ZONE_TRANSITIONS ? entry : NULL;
+    if (!table || zone.minutes < 0 || (uint32_t)zone.minutes >= table->count) return NULL;
+    const ta_array *entry = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(table)[zone.minutes]}));
+    return entry && entry->count >= TA_ZONE_TRANSITIONS ? entry : NULL;
 }
 
 static double ta_zone_number(const ta_array *entry, uint32_t index)
 {
-    return ta_unpack_scalar((ta_binary64){.bits = entry->elements.values[index]});
+    return ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(entry)[index]});
 }
 
-static uint32_t ta_zone_count(const ta_array *entry) { return (entry->elements.size - TA_ZONE_TRANSITIONS) / 2; }
+static uint32_t ta_zone_count(const ta_array *entry) { return (entry->count - TA_ZONE_TRANSITIONS) / 2; }
 
 static ta_wide ta_zone_instant(const ta_array *entry, uint32_t transition)
 {
@@ -225,8 +225,8 @@ bool ta_zone_equal(const ta_tinyscript_executor *state, ta_time_zone one, ta_tim
     const ta_array *first = ta_zone_entry(state, one), *second = ta_zone_entry(state, two);
     if (!first || !second) return false;
     ta_temporal_text left = {.length = 0}, right = {.length = 0};
-    ta_zone_field_text(state, first->elements.values[TA_ZONE_PRIMARY], &left);
-    ta_zone_field_text(state, second->elements.values[TA_ZONE_PRIMARY], &right);
+    ta_zone_field_text(state, ta_array_slots(first)[TA_ZONE_PRIMARY], &left);
+    ta_zone_field_text(state, ta_array_slots(second)[TA_ZONE_PRIMARY], &right);
     return ta_zone_same_name((ta_bytes){(const uint8_t *)left.characters, left.length}, (ta_bytes){(const uint8_t *)right.characters, right.length});
 }
 
@@ -238,7 +238,7 @@ void ta_format_zone(const ta_tinyscript_executor *state, ta_temporal_text *text,
         ta_text_put(text, ta_utc_names[zone.minutes >= 0 && (uint32_t)zone.minutes < names ? zone.minutes : 0]);
     } else if (zone.kind == TA_ZONE_NAMED) {
         const ta_array *entry = ta_zone_entry(state, zone);
-        if (entry) ta_zone_field_text(state, entry->elements.values[TA_ZONE_ID], text);
+        if (entry) ta_zone_field_text(state, ta_array_slots(entry)[TA_ZONE_ID], text);
     } else if (zone.kind == TA_ZONE_ETC) {
         ta_text_put(text, zone.minutes > 0 ? "Etc/GMT-" : "Etc/GMT+");
         ta_text_digits(text, (zone.minutes > 0 ? zone.minutes : -zone.minutes) / 60, 1);
@@ -259,12 +259,12 @@ static bool ta_zone_register(ta_tinyscript_executor *state, ta_binary64 rules, t
     ta_intl_text name = ta_intl_new_text(state);
     if (!ta_intl_ascii(state, (ta_binary64){.bits = id}, &name)) return false;
     const ta_array *table = ta_zone_table(state);
-    uint32_t count = table ? table->elements.size : 0;
+    uint32_t count = table ? table->count : 0;
     for (uint32_t index = 0; index < count; ++index) {
         ta_time_zone known = {TA_ZONE_NAMED, (int32_t)index};
         const ta_array *entry = ta_zone_entry(state, known);
         ta_temporal_text text = {.length = 0};
-        if (entry) ta_zone_field_text(state, entry->elements.values[TA_ZONE_ID], &text);
+        if (entry) ta_zone_field_text(state, ta_array_slots(entry)[TA_ZONE_ID], &text);
         if (ta_equal((ta_bytes){(const uint8_t *)text.characters, text.length}, ta_intl_bytes(&name))) {
             *zone = known;
             return true;
@@ -277,20 +277,20 @@ static bool ta_zone_register(ta_tinyscript_executor *state, ta_binary64 rules, t
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_tag_kind(initial) == TA_NUMBER ? ta_unpack_scalar((ta_binary64){.bits = initial}) : 0)))
         return false;
     const ta_array *list = ta_tag_kind(transitions) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = transitions})) : NULL;
-    uint32_t pairs = list && list->elements.dense ? list->elements.size : 0;
+    uint32_t pairs = list && !list->sparse ? list->count : 0;
     for (uint32_t index = 0; index < pairs; ++index) {
-        ta_binary64 pair = {.bits = list->elements.values[index]};
+        ta_binary64 pair = {.bits = ta_array_slots(list)[index]};
         const ta_array *values = ta_tag_kind(pair.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(pair)) : NULL;
-        if (!values || !values->elements.dense || values->elements.size < 2 || ta_tag_kind(values->elements.values[0]) != TA_NUMBER ||
-            ta_tag_kind(values->elements.values[1]) != TA_NUMBER) break;
-        if (!ta_push_slot(state, (ta_binary64){.bits = values->elements.values[0]}) || !ta_push_slot(state, (ta_binary64){.bits = values->elements.values[1]}))
+        if (!values || values->sparse || values->count < 2 || ta_tag_kind(ta_array_slots(values)[0]) != TA_NUMBER ||
+            ta_tag_kind(ta_array_slots(values)[1]) != TA_NUMBER) break;
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(values)[0]}) || !ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(values)[1]}))
             return false;
     }
     /* Pushing allocates nothing, so the arrays stay where they are while their values are copied. */
     if (!ta_intl_array_of(state, ta_stack_depth(state) - base)) return false;
     ta_binary64 entry = *ta_stack_at(state, base);
     for (uint32_t index = 0; index < count; ++index)
-        if (!ta_push_slot(state, (ta_binary64){.bits = ta_zone_table(state)->elements.values[index]})) return false;
+        if (!ta_push_slot(state, (ta_binary64){.bits = ta_array_slots(ta_zone_table(state))[index]})) return false;
     if (!ta_push_slot(state, entry) || !ta_intl_array_of(state, count + 1)) return false;
     /* The new table, and under it the entry, which it now keeps. */
     ta_binary64 grown = ta_pop_slot(state);

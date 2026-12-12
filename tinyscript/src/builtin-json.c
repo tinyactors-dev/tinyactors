@@ -275,9 +275,9 @@ static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_bina
         ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return TA_JSON_FAILED;
     }
-    if (!array->elements.dense || array->length > array->elements.size) return TA_JSON_GUEST;
+    if (array->sparse || array->length > array->count) return TA_JSON_GUEST;
     for (uint32_t i = 0; i < array->length; ++i) {
-        ta_binary64 item = {.bits = array->elements.values[i]};
+        ta_binary64 item = {.bits = ta_array_slots(array)[i]};
         uint8_t kind = ta_tag_kind(item.bits);
         if (ta_object_type(kind) || kind == TA_ACCESSOR) return TA_JSON_GUEST;
         if (kind != TA_NUMBER && kind != TA_STRING) continue;

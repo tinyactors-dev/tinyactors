@@ -76,6 +76,15 @@ typedef struct {
 
 typedef struct { ta_key key; uint64_t value; } ta_map_pair;
 
+/* The index a key names in a dense table of limit values, limit itself for the next one, or
+ * UINT32_MAX when it names none of them. */
+static inline uint32_t ta_dense_index(const ta_key *key, uint32_t limit)
+{
+    if (key->type != TA_NUMBER || !(key->value >= 0 && key->value <= limit)) return UINT32_MAX;
+    uint32_t index = (uint32_t)key->value;
+    return (double)index == key->value ? index : UINT32_MAX;
+}
+
 typedef struct { uint64_t after; uint32_t hint; } ta_table_cursor;
 
 typedef struct { uint32_t indexed, extra; } ta_indexed_table_spec;

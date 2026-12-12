@@ -420,17 +420,17 @@ uint32_t ta_guest_realm_count(const ta_tinyscript_executor *state)
 {
     uint32_t table = ta_guest_realm_table(state);
     const ta_array *realms = table ? ta_array_at(state, table) : NULL;
-    return realms && realms->elements.dense ? realms->elements.size : 0;
+    return realms && !realms->sparse ? realms->count : 0;
 }
 
 /* The handle of a realm's record; 0 for one the table lacks. */
 static uint32_t ta_guest_realm_handle(const ta_tinyscript_executor *state, ta_guest_realm_query query)
 {
     const ta_array *table = query.id ? ta_array_at(state, query.id) : NULL;
-    if (!table || !table->elements.dense || query.realm >= table->elements.size) return 0;
-    uint32_t handle = (uint32_t)table->elements.values[query.realm];
+    if (!table || table->sparse || query.realm >= table->count) return 0;
+    uint32_t handle = (uint32_t)ta_array_slots(table)[query.realm];
     const ta_array *record = ta_array_at(state, handle);
-    return record && record->elements.dense && record->elements.size == TA_GUEST_REALM_WORDS ? handle : 0;
+    return record && !record->sparse && record->count == TA_GUEST_REALM_WORDS ? handle : 0;
 }
 
 /* The record of a realm, writable (a session array is never copied); NULL for one the table lacks. */
@@ -446,20 +446,20 @@ uint32_t ta_program_well_known(const ta_tinyscript_executor *state, uint32_t id)
     /* The program realm's record holds its ids as they were when another realm became current, and
      * only the running realm makes intrinsics, so they are its ids still. */
     uint32_t handle = ta_guest_realm_handle(state, (ta_guest_realm_query){0, ta_guest_realm_table(state)});
-    return handle ? (uint32_t)ta_array_at(state, handle)->elements.values[id] : 0;
+    return handle ? (uint32_t)ta_array_slots(ta_array_at(state, handle))[id] : 0;
 }
 
 static void ta_guest_realm_save(const ta_tinyscript_executor *state, ta_array *record)
 {
     for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i)
-        record->elements.values[i] = ta_pack_value(TA_RECORD, state->hot.well_known[i]).bits;
-    record->elements.values[TA_GUEST_REALM_ROOT] = ta_record_ref(state->hot.root).bits;
+        ta_array_slots(record)[i] = ta_pack_value(TA_RECORD, state->hot.well_known[i]).bits;
+    ta_array_slots(record)[TA_GUEST_REALM_ROOT] = ta_record_ref(state->hot.root).bits;
 }
 
 static void ta_guest_realm_load(ta_tinyscript_executor *state, const ta_array *record)
 {
-    for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i) state->hot.well_known[i] = (uint32_t)record->elements.values[i];
-    uint64_t root = record->elements.values[TA_GUEST_REALM_ROOT];
+    for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i) state->hot.well_known[i] = (uint32_t)ta_array_slots(record)[i];
+    uint64_t root = ta_array_slots(record)[TA_GUEST_REALM_ROOT];
     state->hot.root = ta_tag_kind(root) == TA_RECORD ? ta_record_at(state, (uint32_t)root) : NULL;
     ta_clear_caches(state, true);
     ta_zero(state->native_fields, sizeof state->native_fields); /* A native's record is its realm's. */
@@ -476,7 +476,7 @@ bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target)
     ta_guest_realm_load(state, to);
     /* The program realm's Array.prototype stays an implicit prototype's while another realm runs. */
     if (!target) state->hot.program_array_prototype = 0;
-    else if (!state->guest_realm) state->hot.program_array_prototype = (uint32_t)from->elements.values[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
+    else if (!state->guest_realm) state->hot.program_array_prototype = (uint32_t)ta_array_slots(from)[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
     state->guest_realm = (uint16_t)target;
     state->hot.guest_intrinsics = target != 0;
     return true;
@@ -486,7 +486,7 @@ uint32_t ta_guest_realm_well_known(ta_tinyscript_executor *state, ta_guest_realm
 {
     if (query.realm == state->guest_realm) return query.id < TA_WELL_KNOWN_COUNT ? state->hot.well_known[query.id] : 0;
     const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){query.realm, ta_guest_realm_table(state)});
-    return record && query.id < TA_WELL_KNOWN_COUNT ? (uint32_t)record->elements.values[query.id] : 0;
+    return record && query.id < TA_WELL_KNOWN_COUNT ? (uint32_t)ta_array_slots(record)[query.id] : 0;
 }
 
 uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 constructor)
@@ -494,7 +494,7 @@ uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 co
     uint32_t realm = state->linked ? ta_function_realm(state, constructor) : state->guest_realm;
     if (realm == state->guest_realm) return 0;
     const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, ta_guest_realm_table(state)});
-    return record ? (uint32_t)record->elements.values[TA_GUEST_REALM_ROOT] : 0;
+    return record ? (uint32_t)ta_array_slots(record)[TA_GUEST_REALM_ROOT] : 0;
 }
 
 uint32_t ta_running_realm(const ta_tinyscript_executor *state)
@@ -546,10 +546,10 @@ ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, u
     ta_binary64 shared = ta_pack_value(TA_NATIVE, native);
     if (__builtin_expect(!realm, 1)) return shared;
     const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, ta_guest_realm_table(state)});
-    uint64_t list = record ? record->elements.values[TA_GUEST_REALM_NATIVES] : 0;
+    uint64_t list = record ? ta_array_slots(record)[TA_GUEST_REALM_NATIVES] : 0;
     const ta_array *natives = ta_tag_kind(list) == TA_ARRAY ? ta_array_at(state, (uint32_t)list) : NULL;
-    if (!natives || !natives->elements.dense || native >= natives->elements.size) return shared;
-    uint64_t word = natives->elements.values[native];
+    if (!natives || natives->sparse || native >= natives->count) return shared;
+    uint64_t word = ta_array_slots(natives)[native];
     return ta_tag_kind(word) == TA_FUNCTION ? (ta_binary64){.bits = word} : shared;
 }
 
@@ -559,13 +559,13 @@ bool ta_push_realm_native(ta_tinyscript_executor *state, uint32_t native)
     ta_binary64 held = ta_realm_intrinsic(state, native, realm);
     if (!realm || ta_tag_kind(held.bits) == TA_FUNCTION) return ta_push_slot(state, held);
     ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, ta_guest_realm_table(state)});
-    uint64_t list = record ? record->elements.values[TA_GUEST_REALM_NATIVES] : 0;
+    uint64_t list = record ? ta_array_slots(record)[TA_GUEST_REALM_NATIVES] : 0;
     if (ta_tag_kind(list) != TA_ARRAY) return ta_push_slot(state, held);
     if (!ta_make_realm_native(state, native, realm)) return false;
     /* Read again: making the function object may have moved the array. */
     ta_array *natives = ta_writable_array(state, ta_array_at(state, (uint32_t)list), (uint32_t)list);
-    if (!natives || !natives->elements.dense || native >= natives->elements.size) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    natives->elements.values[native] = ta_peek(state, 0)->bits;
+    if (!natives || natives->sparse || native >= natives->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_array_slots(natives)[native] = ta_peek(state, 0)->bits;
     /* Its record's [[Prototype]], a native (%Function%, %Error%, %Function.prototype%), is the realm's
      * function object for it, as the realm's build left those it walked (ta_realm_natives_own). */
     const ta_bound_function *made = ta_bound_at(state, *ta_peek(state, 0));
@@ -585,10 +585,10 @@ uint32_t ta_well_known_realm(ta_tinyscript_executor *state, uint32_t id, uint32_
     if (handle && id < TA_WELL_KNOWN_COUNT && state->hot.well_known[id] == handle) return state->guest_realm;
     uint32_t table = ta_guest_realm_table(state);
     const ta_array *realms = handle && id < TA_WELL_KNOWN_COUNT && table ? ta_array_at(state, table) : NULL;
-    for (uint32_t realm = 0; realms && realms->elements.dense && realm < realms->elements.size; ++realm) {
+    for (uint32_t realm = 0; realms && !realms->sparse && realm < realms->count; ++realm) {
         if (realm == state->guest_realm) continue;
         const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, table});
-        if (record && (uint32_t)record->elements.values[id] == handle) return realm;
+        if (record && (uint32_t)ta_array_slots(record)[id] == handle) return realm;
     }
     return state->guest_realm;
 }
@@ -623,10 +623,10 @@ static bool ta_guest_realm_enrol(ta_tinyscript_executor *state, uint32_t *table,
         *table = (uint32_t)ta_pop_slot(state).bits;
     } else {
         ta_array *realms = ta_writable_array(state, ta_array_at(state, *table), *table);
-        if (!realms || realms->elements.size >= UINT16_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_map_pair entry = {.key = ta_index_key(realms->elements.size), .value = record.bits};
+        if (!realms || realms->count >= UINT16_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_map_pair entry = {.key = ta_index_key(realms->count), .value = record.bits};
         if (!ta_array_put(state, realms, &entry)) return false;
-        realms->length = realms->elements.size;
+        realms->length = realms->count;
     }
     ta_record *registry = ta_get_function_registry(state);
     ta_map_pair entry = {.key = ta_guest_realms_key(), .value = ta_pack_value(TA_ARRAY, *table).bits};
@@ -709,7 +709,11 @@ static bool ta_realm_natives_own(ta_tinyscript_executor *state, ta_realm_natives
         if (object->kind == TA_OBJECT_RECORD) {
             if (!ta_realm_native_record(state, natives, object->value.ordinary.record)) return false;
         } else if (object->kind == TA_OBJECT_ARRAY) { /* Array.prototype is an array. */
-            if (!ta_realm_native_table(state, natives, &object->value.array->elements)) return false;
+            ta_array *array = object->value.array;
+            if (array->sparse) {
+                if (!ta_realm_native_table(state, natives, array->sparse)) return false;
+            } else for (uint32_t i = 0; i < array->count; ++i)
+                if (!ta_realm_native_value(state, natives, &ta_array_slots(object->value.array)[i])) return false;
         } else if (object->kind == TA_OBJECT_ACCESSOR) {
             ta_accessor_descriptor accessor = object->value.accessor;
             if (!ta_realm_native_word(state, natives, &accessor.get.bits) || !ta_realm_native_word(state, natives, &accessor.set.bits))
@@ -737,13 +741,13 @@ bool ta_guest_realm_create(ta_tinyscript_executor *state, uint32_t *realm)
     ta_zero(state->native_fields, sizeof state->native_fields);
     uint32_t depth = state->hot.value_count, free_head = state->hot.free_head;
     state->hot.free_head = 0; /* The build's handles follow the last one, for the walk. */
-    ta_realm_natives natives = {state->hot.object_count + 1, ta_array_at(state, table)->elements.size, NULL, false};
+    ta_realm_natives natives = {state->hot.object_count + 1, ta_array_at(state, table)->count, NULL, false};
     bool built = ta_build_intrinsics(state) && ta_global_object(state) && state->hot.value_count == depth + 1;
     state->hot.value_count = depth;
     built = built && ta_realm_natives_own(state, &natives);
     state->hot.free_head = free_head;
     built = built && ta_guest_realm_enrol(state, &table, ta_pop_slot(state));
-    *realm = built ? ta_array_at(state, table)->elements.size - 1 : 0;
+    *realm = built ? ta_array_at(state, table)->count - 1 : 0;
     const ta_array *back = ta_guest_realm_record(state, (ta_guest_realm_query){caller, table});
     if (!back) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_guest_realm_load(state, back);
@@ -2053,7 +2057,7 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_expor
             if (frame->array) {
                 ta_key key = ta_index_key(i);
                 value = ta_pack_value(TA_VOID, 0);
-                ta_map_get(&frame->array->elements, &key, &value.bits);
+                ta_array_get(frame->array, &key, &value.bits);
             } else {
                 ta_map_pair p = ta_own_slot(&frame->fields, i);
                 if (!p.key.type || p.key.hidden) continue;
@@ -3298,7 +3302,7 @@ static ta_tinyscript_status ta_compile_vet_reply(ta_tinyscript_executor *state, 
     uint32_t failed = state->compile_vet_failed;
     const ta_array *list = failed ? ta_array_at(state, (int32_t)failed) : NULL;
     ta_array *marked = list ? ta_writable_array(state, list, (int32_t)failed) : NULL;
-    if (marked && marked->elements.dense && marked->elements.size) marked->elements.values[0] = ta_pack_value(TA_BOOLEAN, 1).bits;
+    if (marked && !marked->sparse && marked->count) ta_array_slots(marked)[0] = ta_pack_value(TA_BOOLEAN, 1).bits;
     state->hot.value_count -= ta_compile_vet_operands(state);
     state->compile_vet = TA_VET_NONE;
     state->compile_vet_failed = 0;

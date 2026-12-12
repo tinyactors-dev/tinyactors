@@ -182,10 +182,17 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
     if ((source_record && !(record = ta_writable_record(state, source_record))) ||
         (source_array && !(array = ta_writable_array(state, source_array, (uint32_t)target.bits))))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* The walk reads the slots as they were: a definition can turn a shaped record into a table, or
+     * a dense array sparse, and the old storage stays until the next collection. */
     ta_record previous;
+    ta_array previous_array;
     if (source.compact && modify) {
         previous = *source.compact;
         source.compact = &previous;
+    }
+    if (source.dense && modify) {
+        previous_array = *source.dense;
+        source.dense = &previous_array;
     }
     for (uint32_t i = 0; i < source.slots + source.named; ++i) {
         ta_map_pair pair = ta_own_slot(&source, i);
@@ -204,7 +211,7 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
             if (!ta_record_define(record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else if (array) {
             if (i < source.named) array->length_read_only = true;
-            else if (!ta_map_define(&array->elements, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            else if (!ta_array_store(array, &pair, (ta_store_mode){ta_heap_arena(state), true})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
         if (record) ta_invalidate_record_fields(state, record);
@@ -538,7 +545,7 @@ static bool ta_namespace_descriptors(ta_tinyscript_executor *state, ta_binary64 
         if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (i >= list->length) break;
         ta_key key;
-        if (!ta_property_key(state, (ta_binary64){.bits = list->elements.values[i]}, &key) ||
+        if (!ta_property_key(state, (ta_binary64){.bits = ta_array_slots(list)[i]}, &key) ||
             !ta_descriptor_for(state, receiver, &key)) return false;
         ta_map_pair field = {.key = key, .value = ta_pop_slot(state).bits};
         field.key.hidden = field.key.read_only = field.key.permanent = field.key.host_owned = false;
@@ -828,7 +835,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     if (writable_array) {
         bool extend = ta_array_index(&key) && key.value >= writable_array->length;
         if (extend && writable_array->length_read_only) return ta_definition_result(state, (ta_definition_answer){method, target, false});
-        if (!ta_map_define(&writable_array->elements, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_store(writable_array, &pair, (ta_store_mode){ta_heap_arena(state), true})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (extend) writable_array->length = (uint32_t)key.value + 1;
     } else if (!ta_record_define(writable_record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
@@ -844,7 +851,7 @@ bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 l
     if (ta_tag_kind(list.bits) != TA_ARRAY) return true;
     const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
     if (!array) return false;
-    if (array->elements.dense && !array->prototype.bits && !ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE)) return true;
+    if (!array->sparse && !array->prototype.bits && !ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE)) return true;
     ta_key constructor = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
     uint64_t value;
     if (!ta_array_lookup(state, (ta_array_key){array, &constructor}, &value) || value == ta_pack_value(TA_VOID, 0).bits) return true;
@@ -866,7 +873,7 @@ bool ta_define_array_result(ta_tinyscript_executor *state)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_key key = ta_index_key(k.number);
     const ta_array *a = ta_tag_kind(target.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(target)) : NULL;
-    if (a && ta_array_index(&key) && (a->elements.dense || !ta_set_has(&a->elements, &key))) {
+    if (a && ta_array_index(&key) && (!a->sparse || !ta_array_has(a, &key))) {
         ta_array *writable = ta_writable_array(state, a, ta_unpack_scalar(target));
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_array_put(state, writable, &(ta_map_pair){.key = key, .value = v.bits})) return false;
@@ -973,7 +980,7 @@ static bool ta_stage_descriptor(ta_tinyscript_executor *state, ta_own_definition
     const ta_key *key = definition.key;
     const ta_descriptor_input *input = definition.input;
     const ta_array *staged = ta_tag_kind(target.bits) == TA_ARRAY ? ta_array_at(state, (uint32_t)target.bits) : NULL;
-    if (!staged || !staged->descriptor_log || !staged->elements.dense || staged->length != staged->elements.size)
+    if (!staged || !staged->descriptor_log || staged->sparse || staged->length != staged->count)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_array *log = ta_writable_array(state, staged, (uint32_t)target.bits);
     if (!log || log->length > UINT32_MAX - TA_DESCRIPTOR_ROW) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -983,7 +990,7 @@ static bool ta_stage_descriptor(ta_tinyscript_executor *state, ta_own_definition
         else if (i == 1) value = ta_pack_value(TA_NUMBER, input->fields);
         else value = ta_desc_has(input, i - 2) ? input->values[i - 2] : ta_pack_value(TA_VOID, 0);
         ta_map_pair item = {.key = ta_index_key(log->length), .value = value.bits};
-        if (!ta_map_put(&log->elements, &item, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_store(log, &item, (ta_store_mode){ta_heap_arena(state), false})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ++log->length;
     }
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
@@ -993,13 +1000,13 @@ bool ta_apply_staged_properties(ta_tinyscript_executor *state)
 {
     double log_ref = ta_pop(state);
     const ta_array *log = ta_array_at(state, log_ref);
-    if (!log || !log->descriptor_log || !log->elements.dense || !log->length || log->length != log->elements.size ||
+    if (!log || !log->descriptor_log || log->sparse || !log->length || log->length != log->count ||
         (log->length - 1) % TA_DESCRIPTOR_ROW) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 target = {.bits = log->elements.values[0]};
+    ta_binary64 target = {.bits = ta_array_slots(log)[0]};
     if (!ta_object_type(ta_tag_kind(target.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
     uint32_t length = log->length;
     for (uint32_t row = 1; row < length; row += TA_DESCRIPTOR_ROW) {
-        const uint64_t *cells = log->elements.values + row;
+        const uint64_t *cells = ta_array_slots(log) + row;
         ta_binary64 mask = {.bits = cells[1]};
         if (!(mask.number >= 0 && mask.number < (1u << TA_DESC_COUNT)) || (unsigned)mask.number != mask.number)
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

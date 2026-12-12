@@ -793,8 +793,7 @@ static bool ta_text_array(ta_tinyscript_executor *state, uint32_t count)
     uint64_t *values = count ? ta_allocate(ta_heap_arena(state), (size_t)count * sizeof *values, _Alignof(uint64_t)) : NULL;
     if (!array || (count && !values)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t i = 0; i < count; ++i) values[i] = ta_pack_value(TA_STRING, INT32_MIN).bits;
-    *array = (ta_array){.length = count, .elements = {.dense = true, .mapped = true,
-        .used = count, .size = count, .capacity = count, .values = values}};
+    *array = (ta_array){.length = count, .count = count, .capacity = count, .values = values};
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
@@ -805,7 +804,7 @@ static void ta_set_text_element(ta_tinyscript_executor *state, uint32_t index)
 {
     double piece = ta_pop(state);
     ta_array *array = ta_new_array_at(state, ta_unpack_scalar(*ta_peek(state, 0)));
-    array->elements.values[index] = ta_pack_value(TA_STRING, piece).bits;
+    ta_array_slots(array)[index] = ta_pack_value(TA_STRING, piece).bits;
 }
 
 typedef struct { double text, separator; uint32_t limit; } ta_split_input;

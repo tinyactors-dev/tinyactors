@@ -78,13 +78,20 @@ typedef struct {
 
 _Static_assert(sizeof(ta_string_prefix) == 8 + sizeof(void *), "ta_string_prefix stays 16 bytes on a 64-bit target");
 
+/* An Array's own properties but its length. Dense, elements 0..count-1 are values, in room for
+ * capacity, and sparse is NULL. Its first hole, other key or element with attributes of its own
+ * moves every one of them to sparse, a mapped table of the array's own (ta_array_store), and
+ * values, count and capacity are zero from then on. */
 typedef struct {
-    ta_ordered_table elements;
+    uint64_t *values;
+    ta_ordered_table *sparse;
     ta_binary64 prototype; /* Zero uses the realm's intrinsic Array.prototype. */
+    uint32_t count, capacity;
     uint32_t length;
-    bool nonextensible, length_read_only, has_own_accessors, descriptor_log;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
+    bool nonextensible, length_read_only, has_own_accessors, descriptor_log;
 } ta_array;
+_Static_assert(sizeof(void *) != 8 || sizeof(ta_array) == 48, "a dense array's header is 48 bytes");
 
 /* array_like: the iterator reads its receiver through Get, an array-like's, or a RegExp String
  * Iterator's matcher (source TA_REGEXPSTRING), so the steps of arrays, strings, maps and sets test
@@ -834,6 +841,7 @@ enum { TA_TRAP_CHECKED = 0x80 };
  * destination array itself, so there is no second key list to allocate. */
 typedef struct {
     const ta_ordered_table *table;
+    const ta_array *dense; /* A dense array's elements: slot i is index i. */
     const ta_record *compact;
     ta_string_view string;
     uint32_t slots, named, indices;
@@ -987,6 +995,10 @@ typedef struct { ta_arena *arena; bool define; } ta_store_mode;
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage);
 /* Makes a record of a table of its properties, the table's struct out of line in arena. */
 bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena *arena);
+/* Some pairs in a row. */
+typedef struct { const ta_map_pair *items; uint32_t count; } ta_map_pairs;
+/* Makes a record of at most TA_INLINE_FIELDS pairs of its properties: inline, or a block of two. */
+bool ta_record_take_pairs(ta_record *r, ta_map_pairs pairs, ta_arena *arena);
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 /* The layout a record of this layout takes when it adds the key, as hot.shape_steps remembers it,
  * or NULL. A step names a layout whose parent is this one and whose last key is this key, so a
@@ -994,7 +1006,6 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
 const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, const ta_record_shape *shape, const ta_key *key);
 ta_binary64 ta_function_proto_ref(void);
 ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 object);
-bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value);
 /* A property key of an object (receiver). */
 typedef struct { ta_binary64 receiver; const ta_key *key; } ta_key_query;
 /* A property key of a record or an array, by its storage. */
@@ -1007,6 +1018,41 @@ bool ta_chain_holder(const ta_tinyscript_executor *state, ta_key_query query, ta
 bool ta_array_lookup(const ta_tinyscript_executor *state, ta_array_key query, uint64_t *value);
 uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *array, double index);
 bool ta_array_index(const ta_key *key);
+/* An array's own element or other key but length: its value, into value; false when absent. */
+static inline bool ta_array_get(const ta_array *array, const ta_key *key, uint64_t *value)
+{
+    if (array->sparse) return ta_map_get(array->sparse, key, value);
+    uint32_t index = ta_dense_index(key, array->count);
+    if (index >= array->count) return false;
+    *value = array->values[index];
+    return true;
+}
+/* The words of elements 0..n-1 of an array that holds every one of them, dense or sparse: a sparse
+ * table keeps the elements it was made with (ta_array_spread, ta_array_prepare_indexed) at their
+ * index's slot. */
+static inline uint64_t *ta_array_slots(const ta_array *array)
+{
+    return array->sparse ? array->sparse->values : array->values;
+}
+static inline bool ta_array_has(const ta_array *array, const ta_key *key)
+{
+    return array->sparse ? ta_set_has(array->sparse, key) : ta_dense_index(key, array->count) < array->count;
+}
+/* The key as the array holds it, with its attributes; NULL when absent or while dense, whose
+ * elements have none of their own. */
+static inline const ta_key *ta_array_stored_key(const ta_array *array, const ta_key *key)
+{
+    return array->sparse ? ta_stored_key(array->sparse, key) : NULL;
+}
+/* Stores a key as ta_record_store does a record's. A dense array stays dense while the key is an
+ * element it holds or its next one, without attributes of its own; any other key makes it sparse. */
+bool ta_array_store(ta_array *array, const ta_map_pair *pair, ta_store_mode storage);
+/* -1 on allocation failure, otherwise the deletion result: a dense array's last element goes,
+ * any other makes it sparse first. */
+int ta_array_delete(ta_array *array, const ta_key *key, ta_arena *arena);
+/* Makes an empty array sparse at once, its table holding elements 0..spec.indexed-1 (undefined)
+ * with room for spec.extra more keys (ta_map_prepare_indexed). */
+bool ta_array_prepare_indexed(ta_array *array, ta_indexed_table_spec spec, ta_arena *arena);
 bool ta_array_put(ta_tinyscript_executor *state, ta_array *array, const ta_map_pair *pair);
 bool ta_array_resize(ta_array *array, uint32_t requested);
 bool ta_array_length_number(double value);
@@ -1058,6 +1104,7 @@ bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* own-property.c */
 bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source);
 void ta_record_own_source(const ta_record *record, ta_own_source *source);
+void ta_array_own_source(const ta_array *array, ta_own_source *source);
 /* An own slot's key and value; a BigInt typed array's element reads as undefined here, since its
  * BigInt allocates: a caller that uses values reads them with ta_own_slot_value. */
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
@@ -3009,6 +3056,18 @@ static inline ta_key ta_fixed_key(int32_t reference)
     unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
     return (ta_key){.type = TA_STRING, .value = reference,
         .tail = {ta_field_names[i].units, ta_field_names[i].length}, .hash = ta_field_names[i].hash};
+}
+
+/* An array's own data property: an element, or its length. */
+static inline __attribute__((always_inline)) bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value)
+{
+    if (ta_array_get(array, key, value)) return true;
+    ta_key length = ta_fixed_key(TA_FIELD_LENGTH);
+    if (key->type == TA_STRING && ta_same_property(key, &length)) {
+        *value = ta_pack_value(TA_NUMBER, array->length).bits;
+        return true;
+    }
+    return false;
 }
 
 /* Literal string references name immutable UTF-16 records in the image.

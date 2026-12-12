@@ -35,8 +35,8 @@ uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value, ta_int
     if (!object || object->value.ordinary.brand != TA_BRAND_INTL) return NULL;
     ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
     const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
-    if (!array || !array->elements.dense || !array->elements.size) return NULL;
-    uint64_t *slots = array->elements.values;
+    if (!array || array->sparse || !array->count) return NULL;
+    uint64_t *slots = ta_array_slots(array);
     return ta_unpack_scalar((ta_binary64){.bits = slots[TA_INTL_SLOT_KIND]}) == (double)kind ? slots : NULL;
 }
 
@@ -535,9 +535,9 @@ static bool ta_intl_whole(uint64_t bits, ta_intl_bounds bounds)
 static bool ta_intl_calendar_years(const ta_tinyscript_executor *state, uint64_t years)
 {
     const ta_array *list = ta_tag_kind(years) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = years})) : NULL;
-    if (!list || !list->elements.dense) return false;
-    for (uint32_t i = 0; i < list->elements.size; ++i)
-        if (!ta_intl_whole(list->elements.values[i], (ta_intl_bounds){0, 0x1p17 - 1})) return false;
+    if (!list || list->sparse) return false;
+    for (uint32_t i = 0; i < list->count; ++i)
+        if (!ta_intl_whole(ta_array_slots(list)[i], (ta_intl_bounds){0, 0x1p17 - 1})) return false;
     return true;
 }
 
@@ -582,11 +582,11 @@ ta_calendar ta_calendar_rules(const ta_tinyscript_executor *state, uint8_t calen
     if (!ta_record_lookup(state, (ta_record_key){cache, &key}, &bits) || ta_tag_kind(bits) != TA_ARRAY) return rules;
     const ta_array *table = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = bits}));
     /* The program never sees the cache, so its arrays keep what the load checked. */
-    const ta_array *years = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = table->elements.values[2]}));
-    rules.first_year = (int64_t)ta_unpack_scalar((ta_binary64){.bits = table->elements.values[0]});
-    rules.first_day = (int64_t)ta_unpack_scalar((ta_binary64){.bits = table->elements.values[1]});
-    rules.years = years->elements.values;
-    rules.count = years->elements.size;
+    const ta_array *years = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(table)[2]}));
+    rules.first_year = (int64_t)ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(table)[0]});
+    rules.first_day = (int64_t)ta_unpack_scalar((ta_binary64){.bits = ta_array_slots(table)[1]});
+    rules.years = years->values;
+    rules.count = years->count;
     return rules;
 }
 
@@ -619,11 +619,11 @@ bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
     ta_binary64 parked;
     if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_text("")}, &parked.bits)) return false;
     const ta_array *call = ta_tag_kind(parked.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(parked)) : NULL;
-    if (!call || !call->elements.dense || call->elements.size < 5) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!call || call->sparse || call->count < 5) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     /* On the stack, it stays rooted once the cache lets it go. */
     if (!ta_push_slot(state, parked)) return false;
     ta_intl_text tag = ta_intl_new_text(state);
-    if (!ta_intl_ascii(state, (ta_binary64){.bits = call->elements.values[3]}, &tag)) return false;
+    if (!ta_intl_ascii(state, (ta_binary64){.bits = ta_array_slots(call)[3]}, &tag)) return false;
     if (ta_tag_kind(data.bits) != TA_RECORD) data = ta_pack_value(TA_NULL, 0);
     return ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pack_value(TA_VOID, 0)) &&
         ta_intl_field_set(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, data);

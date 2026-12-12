@@ -1834,8 +1834,7 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
                 if (!ta_url_push_units(state, list.pairs[i].value)) return false;
                 values[at++] = ta_pop_slot(state).bits;
             }
-            *array = (ta_array){.length = count,
-                .elements = {.mapped = true, .dense = true, .size = count, .used = count, .capacity = count ? count : 1, .values = values}};
+            *array = (ta_array){.length = count, .count = count, .capacity = count ? count : 1, .values = values};
             if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
             return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
         }

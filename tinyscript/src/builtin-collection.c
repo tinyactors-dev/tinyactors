@@ -88,8 +88,17 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta
         uint32_t ref = (uint32_t)parent.bits;
         if (!ref) continue; /* Virtual intrinsic prototypes have no indexed properties. */
         const ta_ordered_table *table;
-        if (ta_tag_kind(parent.bits) == TA_ARRAY) table = &ta_array_at(state, ref)->elements;
-        else {
+        if (ta_tag_kind(parent.bits) == TA_ARRAY) {
+            const ta_array *held = ta_array_at(state, ref);
+            if (!held->sparse) {
+                for (uint32_t i = first; i < held->count && i < array->length; ++i) {
+                    if (indices) indices[count] = i;
+                    ++count;
+                }
+                continue;
+            }
+            table = held->sparse;
+        } else {
             const ta_record *record = ta_record_at(state, ref);
             /* Shared shapes contain only named string keys. */
             if (record->field_count == TA_RECORD_SHAPED) continue;
@@ -105,9 +114,9 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta
             table = record->table;
         }
         for (uint32_t i = 0; i < table->used; ++i) {
-            ta_key key = table->dense ? ta_index_key(i) : table->entries[i].key;
-            if (!ta_array_index_in_span(&key, first, array->length)) continue;
-            if (indices) indices[count] = (uint32_t)key.value;
+            const ta_key *key = &table->entries[i].key;
+            if (!ta_array_index_in_span(key, first, array->length)) continue;
+            if (indices) indices[count] = (uint32_t)key->value;
             ++count;
         }
     }
@@ -118,17 +127,17 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta
  * gap contributes one undefined Set key (or fails as a Map entry). */
 static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table *table, const ta_array *array)
 {
-    const ta_ordered_table *elements = &array->elements;
+    const ta_ordered_table *elements = array->sparse;
     ta_binary64 hole = {.bits = ta_tag_prefix(TA_VOID)};
     uint32_t first = 0;
-    if (elements->dense) {
-        for (; first < elements->size; ++first)
-            if (!ta_table_consume(state, table, (ta_binary64){.bits = elements->values[first]})) return false;
+    if (!elements) {
+        for (; first < array->count; ++first)
+            if (!ta_table_consume(state, table, (ta_binary64){.bits = array->values[first]})) return false;
         if (first == array->length) return true;
     }
     size_t inherited = ta_inherited_array_indices(state, (ta_inherited_scan){array, first}, NULL);
-    if (elements->dense && !inherited) return ta_table_consume(state, table, hole);
-    size_t own = elements->dense ? 0 : elements->size;
+    if (!elements && !inherited) return ta_table_consume(state, table, hole);
+    size_t own = elements ? elements->size : 0;
     /* Borrow scratch space at the far end of the invocation arena. */
     ta_arena *arena = ta_heap_arena(state);
     size_t capacity = arena->capacity;
@@ -148,7 +157,7 @@ static bool ta_array_into_table(ta_tinyscript_executor *state, ta_ordered_table 
         if (!indices) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     uint32_t count = inherited ? (uint32_t)ta_inherited_array_indices(state, (ta_inherited_scan){array, first}, indices) : 0;
-    if (!elements->dense) for (uint32_t i = 0; i < elements->used; ++i) {
+    if (elements) for (uint32_t i = 0; i < elements->used; ++i) {
         const ta_key *key = &elements->entries[i].key;
         if (ta_array_index_in_span(key, first, array->length)) indices[count++] = (uint32_t)key->value;
     }

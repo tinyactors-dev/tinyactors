@@ -45,8 +45,8 @@ static bool ta_intl_call_again(ta_tinyscript_executor *state)
 {
     ta_binary64 parked = state->hot.values[--state->hot.value_count];
     const ta_array *call = ta_array_at(state, ta_unpack_scalar(parked));
-    const uint64_t *values = call->elements.values;
-    uint32_t count = call->elements.size - 5;
+    const uint64_t *values = ta_array_slots(call);
+    uint32_t count = call->count - 5;
     bool construct = ta_tag_kind(values[2]) == TA_BOOLEAN && (uint32_t)values[2];
     bool replayed = ta_tag_kind(values[4]) == TA_BOOLEAN && (uint32_t)values[4];
     /* Pushing allocates nothing, so the array stays where it is while its values are copied. */

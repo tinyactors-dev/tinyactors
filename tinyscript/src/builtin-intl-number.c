@@ -974,7 +974,7 @@ bool ta_intl_number_method(ta_tinyscript_executor *state, const ta_native_invoca
             ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
             ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(list)), ta_unpack_scalar(list));
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            array->elements.values[TA_NF_BOUND_FORMAT] = ta_stack_at(state, ta_stack_depth(state) - 1)->bits;
+            ta_array_slots(array)[TA_NF_BOUND_FORMAT] = ta_stack_at(state, ta_stack_depth(state) - 1)->bits;
             return true;
         }
         case TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT: return ta_nf_format(state, &(ta_nf_request){&format, args, false});

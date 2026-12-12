@@ -123,7 +123,7 @@ static bool ta_elements_join_guest(ta_tinyscript_executor *state, ta_binary64 re
     if (!ta_elements_accessors(state, (ta_elements_on){TA_ELEMENTS_JOIN, receiver}, guest)) return false;
     if (*guest) return true;
     const ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
-    if (array && array->elements.dense) {
+    if (array && !array->sparse) {
         *guest = ta_elements_text_guest(state, array);
         return true;
     }

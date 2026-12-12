@@ -564,7 +564,17 @@ static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
             ta_put_u8(offload, (uint64_t)array->nonextensible | (uint64_t)array->length_read_only << 1 |
                 (uint64_t)array->has_own_accessors << 2 | (uint64_t)array->descriptor_log << 3);
             ta_put_vu32(offload, array->concat_high);
-            ta_put_table(offload, &array->elements);
+            /* A dense array as the dense mapped table it is (ta_put_table's encoding). */
+            if (array->sparse) ta_put_table(offload, array->sparse);
+            else {
+                ta_put_u8(offload, 1 | 1 << 2);
+                ta_put_vu32(offload, 0);
+                ta_put_vu32(offload, array->capacity);
+                ta_put_vu32(offload, array->count);
+                ta_put_vu32(offload, array->count);
+                ta_put_vu64(offload, 0);
+                for (uint32_t i = 0; i < array->count; ++i) ta_put_value(offload, array->values[i]);
+            }
             break;
         }
         case TA_OBJECT_ITERATOR: {
@@ -1561,7 +1571,15 @@ static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
             array->has_own_accessors = flags >> 2 & 1;
             array->descriptor_log = flags >> 3 & 1;
             array->concat_high = ta_get_vu32(reload);
-            ta_get_table(reload, &array->elements);
+            ta_ordered_table elements;
+            ta_get_table(reload, &elements);
+            if (elements.dense) {
+                array->values = elements.values;
+                array->count = array->capacity = elements.size;
+            } else {
+                array->sparse = ta_get_room(reload, (ta_room_span){sizeof *array->sparse, _Alignof(ta_ordered_table)});
+                if (array->sparse) *array->sparse = elements;
+            }
             object.value.array = array;
             break;
         }

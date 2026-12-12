@@ -129,7 +129,7 @@ static bool ta_seg_next(ta_tinyscript_executor *state, ta_binary64 receiver, con
         ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
         ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(list)), ta_unpack_scalar(list));
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        array->elements.values[TA_SEG_POSITION] = ta_pack_value(TA_NUMBER, end).bits;
+        ta_array_slots(array)[TA_SEG_POSITION] = ta_pack_value(TA_NUMBER, end).bits;
         if (!ta_seg_data(state, &(ta_seg_segment){&subject, start, end})) return false;
     }
     return ta_intl_put_top(state, result, "value") && ta_push_slot(state, ta_pack_value(TA_BOOLEAN, done)) &&

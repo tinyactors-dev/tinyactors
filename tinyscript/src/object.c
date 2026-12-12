@@ -236,6 +236,19 @@ bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena 
     return true;
 }
 
+bool ta_record_take_pairs(ta_record *r, ta_map_pairs pairs, ta_arena *arena)
+{
+    if (pairs.count == TA_INLINE_FIELDS) {
+        ta_map_pair *block = ta_allocate(arena, TA_INLINE_FIELDS * sizeof *block, _Alignof(ta_map_pair));
+        if (!block) return false;
+        block[0] = pairs.items[0];
+        block[1] = pairs.items[1];
+        r->pairs = block;
+    } else if (pairs.count) r->pair = pairs.items[0];
+    r->field_count = (uint8_t)pairs.count;
+    return true;
+}
+
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage)
 {
     ta_arena *arena = storage.arena;
@@ -246,6 +259,14 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storag
         if (i < shape->count && (!define || (ta_same_attributes(&shape->keys[i], &pair->key) && ta_tag_kind(pair->value) != TA_ACCESSOR))) {
             *ta_field_address(r, i) = pair->value;
             return true;
+        }
+        /* A small record leaves its layout for pairs, as it held them before it learned one. */
+        uint32_t count = shape->count + (i == shape->count);
+        if (count <= TA_INLINE_FIELDS) {
+            ta_map_pair pairs[TA_INLINE_FIELDS];
+            for (uint32_t k = 0; k < shape->count; ++k) pairs[k] = (ta_map_pair){shape->keys[k], ta_field_value(r, k)};
+            pairs[i] = *pair;
+            return ta_record_take_pairs(r, (ta_map_pairs){pairs, count}, arena);
         }
         ta_ordered_table table = {.mapped = true};
         for (i = 0; i < shape->count; ++i) {
@@ -304,8 +325,44 @@ const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, con
     return last->type == key->type && last->value == key->value && ta_same_attributes(last, key) ? held->value.shape : NULL;
 }
 
-/* Inline records already have room for two properties. Learn a shared
- * layout at the point where a third key would require a hash table. */
+/* Whether a layout's key is this key, its attributes with it. */
+static bool ta_same_layout_key(const ta_key *held, const ta_key *key)
+{
+    return held->type == key->type && held->value == key->value && ta_same_attributes(held, key);
+}
+
+/* The layout of one key, through the step the empty layout (identity 0) takes on it, which it
+ * remembers: a record whose inline pair takes a layout at its second field finds it here. */
+static const ta_record_shape *ta_first_shape(ta_tinyscript_executor *state, const ta_key *key)
+{
+    ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(0, (int32_t)key->value)];
+    if (step->from == 0 && step->name == (int32_t)key->value) {
+        const ta_object *held = ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT);
+        const ta_record_shape *shape = held ? held->value.shape : NULL;
+        if (shape && shape->parent == 0 && shape->count == 1 && ta_same_layout_key(&shape->keys[0], key)) return shape;
+    }
+    const ta_record_shape *shape = ta_extend_shape(state, NULL, key);
+    if (shape) *step = (ta_shape_step){0, shape->identity, (int32_t)key->value};
+    return shape;
+}
+
+/* The layout of first then second through the two steps remembered for them, or NULL when either
+ * is not: a record's promotion from its inline pair, with one layout looked up. */
+static const ta_record_shape *ta_remembered_pair_shape(const ta_tinyscript_executor *state, const ta_key *first, const ta_key *second)
+{
+    const ta_shape_step *root = &state->hot.shape_steps[ta_layout_cache_index(0, (int32_t)first->value)];
+    if (root->from != 0 || root->name != (int32_t)first->value) return NULL;
+    const ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(root->to, (int32_t)second->value)];
+    if (step->from != root->to || step->name != (int32_t)second->value) return NULL;
+    const ta_object *held = ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT);
+    const ta_record_shape *shape = held ? held->value.shape : NULL;
+    return shape && shape->parent == root->to && shape->count == 2 && ta_same_layout_key(&shape->keys[0], first) &&
+        ta_same_layout_key(&shape->keys[1], second) ? shape : NULL;
+}
+
+/* A record's first field fits its inline pair; it takes a shared layout at its second layout key,
+ * so its reads take the shaped path and it needs no block of two pairs. One that holds two pairs
+ * (a key no layout holds came first) learns a layout at its third. */
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair)
 {
     if (__builtin_expect((record->indices | record->nonextensible) != 0, 0)) { /* One test for both. */
@@ -322,6 +379,21 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
             next = ta_shape_step_to(state, shape, &pair->key);
             uint32_t i = next ? shape->count : ta_shape_find(shape, &pair->key);
             if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
+        } else if (record->field_count == 1 && ta_layout_field(&record->pair.key) && !ta_same_property(&record->pair.key, &pair->key)) {
+            next = ta_remembered_pair_shape(state, &record->pair.key, &pair->key);
+            if (next) { /* Both values fit the record's words (TA_SHAPE_INLINE), the inline pair's read first. */
+                uint64_t first = record->pair.value;
+                record->compact.values[0] = first;
+                record->compact.values[1] = pair->value;
+                record->compact.overflow = NULL;
+                record->compact.shape = next;
+                record->field_count = TA_RECORD_SHAPED;
+                return true;
+            }
+            shape = ta_first_shape(state, &record->pair.key);
+            if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)pair->key.value)];
+            next = ta_shape_step_to(state, shape, &pair->key);
         } else if (record->field_count == TA_INLINE_FIELDS &&
                    ta_layout_field(&ta_record_pairs(record)[0].key) && ta_layout_field(&ta_record_pairs(record)[1].key) &&
                    !ta_own_key(record, &pair->key)) {
@@ -336,7 +408,12 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
             if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (step) *step = (ta_shape_step){shape->identity, next->identity, (int32_t)pair->key.value};
         }
-        if (record->field_count == TA_INLINE_FIELDS) {
+        if (record->field_count == 1) {
+            /* The inline pair shares the record's words with the values: its value is read first. */
+            uint64_t first = record->pair.value;
+            record->compact.values[0] = first;
+            record->compact.overflow = NULL;
+        } else if (record->field_count == TA_INLINE_FIELDS) {
             uint64_t first = ta_record_pairs(record)[0].value, second = ta_record_pairs(record)[1].value;
             record->compact.values[0] = first;
             record->compact.values[1] = second;
@@ -421,15 +498,76 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
     return ta_pack_value(TA_RECORD, state->hot.root ? state->hot.root->identity : 0);
 }
 
-bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value)
+/* A dense array made sparse: a table of its own holds elements 0..count-1, in order, with room
+ * for the key that made it sparse, and the array keeps only the table. */
+static bool ta_array_spread(ta_array *array, ta_arena *arena)
 {
-    if (ta_map_get(&array->elements, key, value)) return true;
-    ta_key length = ta_fixed_key(TA_FIELD_LENGTH);
-    if (key->type == TA_STRING && ta_same_property(key, &length)) {
-        *value = ta_pack_value(TA_NUMBER, array->length).bits;
-        return true;
+    ta_ordered_table *table = ta_allocate(arena, sizeof *table, _Alignof(ta_ordered_table));
+    if (!table) return false;
+    *table = (ta_ordered_table){.mapped = true};
+    if (array->count) {
+        if (!ta_map_prepare_indexed(table, (ta_indexed_table_spec){array->count, 1}, arena)) return false;
+        ta_copy(table->values, array->values, (size_t)array->count * sizeof *table->values);
     }
-    return false;
+    array->sparse = table;
+    array->values = NULL;
+    array->count = array->capacity = 0;
+    return true;
+}
+
+bool ta_array_prepare_indexed(ta_array *array, ta_indexed_table_spec spec, ta_arena *arena)
+{
+    ta_ordered_table *table = ta_allocate(arena, sizeof *table, _Alignof(ta_ordered_table));
+    if (!table || !ta_map_prepare_indexed(table, spec, arena)) return false;
+    array->sparse = table;
+    array->values = NULL;
+    array->count = array->capacity = 0;
+    return true;
+}
+
+bool ta_array_store(ta_array *array, const ta_map_pair *pair, ta_store_mode storage)
+{
+    if (!array->sparse) {
+        uint32_t index = ta_dense_index(&pair->key, array->count);
+        /* A put keeps an element's attributes, and a dense one has none; a definition with any
+         * makes the array sparse. */
+        bool plain = !storage.define || (!pair->key.hidden && !pair->key.read_only && !pair->key.permanent &&
+            ta_tag_kind(pair->value) != TA_ACCESSOR);
+        if (index < array->count && plain) {
+            array->values[index] = pair->value;
+            return true;
+        }
+        if (index == array->count && plain && index < UINT32_MAX) {
+            if (array->count == array->capacity) {
+                if (array->capacity > UINT32_MAX / 2) return false;
+                uint32_t capacity = array->capacity ? array->capacity * 2 : 8;
+                if (capacity > ta_arena_room(storage.arena) / sizeof *array->values) return false;
+                uint64_t *values = ta_allocate(storage.arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t));
+                if (!values) return false;
+                if (array->count) ta_copy(values, array->values, (size_t)array->count * sizeof *values);
+                array->values = values;
+                array->capacity = capacity;
+            }
+            array->values[array->count++] = pair->value;
+            return true;
+        }
+        if (!ta_array_spread(array, storage.arena)) return false;
+    }
+    return storage.define ? ta_map_define(array->sparse, pair, storage.arena) : ta_map_put(array->sparse, pair, storage.arena);
+}
+
+int ta_array_delete(ta_array *array, const ta_key *key, ta_arena *arena)
+{
+    if (!array->sparse) {
+        uint32_t index = ta_dense_index(key, array->count);
+        if (index >= array->count) return 0;
+        if (index == array->count - 1) {
+            --array->count;
+            return 1;
+        }
+        if (!ta_array_spread(array, arena)) return -1;
+    }
+    return ta_map_delete(array->sparse, key, arena);
 }
 
 /* Where a lookup writes the value it finds, and the object on the chain that holds it (or NULL). */
@@ -518,8 +656,8 @@ uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *a
 {
     /* Consecutive own indices occupy the value vector directly. Only a
      * missing own element needs a property key and prototype traversal. */
-    if (array->elements.dense && index >= 0 && index < array->elements.size &&
-        (uint32_t)index == index) return array->elements.values[(uint32_t)index];
+    if (!array->sparse && index >= 0 && index < array->count &&
+        (uint32_t)index == index) return array->values[(uint32_t)index];
     uint64_t word = ta_tag_prefix(TA_VOID);
     ta_key key = ta_index_key(index);
     ta_array_lookup(state, (ta_array_key){array, &key}, &word);
@@ -536,14 +674,12 @@ bool ta_array_put(ta_tinyscript_executor *state, ta_array *array, const ta_map_p
 {
     if (array->length_read_only && ta_array_index(&pair->key) && pair->key.value >= array->length)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot extend an array with read-only length");
-    if (array->nonextensible && !ta_set_has(&array->elements, &pair->key))
+    if (array->nonextensible && !ta_array_has(array, &pair->key))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible array");
-    if (!array->elements.dense) {
-        const ta_key *stored = ta_stored_key(&array->elements, &pair->key);
-        if (stored && stored->read_only)
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
-    }
-    return ta_map_put(&array->elements, pair, &state->hot.managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    const ta_key *stored = ta_array_stored_key(array, &pair->key);
+    if (stored && stored->read_only)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
+    return ta_array_store(array, pair, (ta_store_mode){&state->hot.managed, false}) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
 /* ArraySetLength deletes from the highest index down. The highest permanent
@@ -551,10 +687,10 @@ bool ta_array_put(ta_tinyscript_executor *state, ta_array *array, const ta_map_p
 bool ta_array_resize(ta_array *array, uint32_t requested)
 {
     uint32_t length = requested;
-    ta_ordered_table *elements = &array->elements;
+    ta_ordered_table *elements = array->sparse;
     if (length < array->length) {
-        if (elements->dense) {
-            if (elements->size > length) elements->used = elements->size = length;
+        if (!elements) {
+            if (array->count > length) array->count = length;
         } else {
             for (uint32_t i = 0; i < elements->used; ++i) {
                 const ta_key *key = &elements->entries[i].key;
@@ -798,16 +934,9 @@ bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count)
     if (!ta_ensure_root(state)) return false;
     ta_record *record = ta_record_storage(state, state->hot.root);
     if (!record) return false;
-    if (count <= TA_INLINE_FIELDS) {
-        ta_map_pair *pairs = &record->pair;
-        if (count == TA_INLINE_FIELDS) {
-            pairs = ta_allocate(&state->hot.managed, TA_INLINE_FIELDS * sizeof *pairs, _Alignof(ta_map_pair));
-            if (!pairs) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            record->pairs = pairs;
-        }
-        for (unsigned i = 0; i < count; ++i)
-            pairs[i] = (ta_map_pair){.key = shape->keys[i], .value = state->hot.values[base + 1 + i].bits};
-        record->field_count = (uint8_t)count;
+    if (count == 1) { /* One field fits the record's inline pair; more take the literal's layout. */
+        record->pair = (ta_map_pair){.key = shape->keys[0], .value = state->hot.values[base + 1].bits};
+        record->field_count = 1;
     } else {
         if (count > TA_SHAPE_INLINE) {
             size_t bytes = ta_overflow_capacity(count) * sizeof(uint64_t);

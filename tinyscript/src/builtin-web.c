@@ -581,7 +581,7 @@ static bool ta_clone_value(ta_tinyscript_executor *state, ta_clone *clone, ta_bi
         const ta_array *source_array = ta_array_at(state, ta_unpack_scalar(value));
         ta_array *array = source_array ? ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array)) : NULL;
         if (!array) return source_array ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        *array = (ta_array){.length = source_array->length, .elements = {.dense = true, .mapped = true}};
+        *array = (ta_array){.length = source_array->length};
         ok = ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array}) &&
             ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state))) && ta_clone_note(state, clone, value) &&
             ta_clone_properties(state, clone, value);

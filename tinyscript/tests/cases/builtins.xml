@@ -776,6 +776,10 @@ warnerrorlog
   <description>tests/array-reorder.js runs and prints what it should.</description>
   <command args="run tests/array-reorder.js"><stdout>0</stdout></command>
   </case>
+  <case id="array-sparse">
+  <description>tests/array-sparse.js: a dense array made sparse while freeze or seal walks it, by a hole, a named key, a delete or an element with attributes, and a RegExp's match array, read by built-ins; small records move from an inline pair to a layout and back to pairs.</description>
+  <command args="run tests/array-sparse.js"><stdout>0</stdout></command>
+  </case>
   <case id="array-splice">
   <description>tests/array-splice.js runs and prints what it should.</description>
   <command args="run tests/array-splice.js"><stdout>0</stdout></command>

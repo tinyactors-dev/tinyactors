@@ -507,20 +507,20 @@ static bool ta_dtf_offset(ta_tinyscript_executor *state, const ta_dtf_instant *i
     if (ta_tag_kind(initial) == TA_NUMBER) *offset = ((ta_binary64){.bits = initial}).number;
     if (ta_tag_kind(transitions) != TA_ARRAY) return true;
     const ta_array *list = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = transitions}));
-    if (!list || !list->elements.dense) return true;
-    uint32_t low = 0, high = list->elements.size;
+    if (!list || list->sparse) return true;
+    uint32_t low = 0, high = list->count;
     while (low < high) { /* The first transition after the time. */
         uint32_t middle = low + (high - low) / 2;
-        ta_binary64 pair = {.bits = list->elements.values[middle]};
+        ta_binary64 pair = {.bits = ta_array_slots(list)[middle]};
         const ta_array *entry = ta_tag_kind(pair.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(pair)) : NULL;
-        if (!entry || !entry->elements.dense || entry->elements.size < 2) return true;
-        ta_binary64 at = {.bits = entry->elements.values[0]};
+        if (!entry || entry->sparse || entry->count < 2) return true;
+        ta_binary64 at = {.bits = ta_array_slots(entry)[0]};
         if (ta_tag_kind(at.bits) == TA_NUMBER && at.number <= instant->time) low = middle + 1;
         else high = middle;
     }
     if (low) {
-        ta_binary64 pair = {.bits = list->elements.values[low - 1]};
-        ta_binary64 value = {.bits = ta_array_at(state, ta_unpack_scalar(pair))->elements.values[1]};
+        ta_binary64 pair = {.bits = ta_array_slots(list)[low - 1]};
+        ta_binary64 value = {.bits = ta_array_slots(ta_array_at(state, ta_unpack_scalar(pair)))[1]};
         if (ta_tag_kind(value.bits) == TA_NUMBER) *offset = value.number;
     }
     return true;
@@ -906,15 +906,15 @@ static bool ta_dtf_zone_name(ta_tinyscript_executor *state, const ta_dtf_zone_fi
     uint64_t list_bits;
     if (!ta_intl_field_get(state, &(ta_intl_field){ta_unpack_scalar(context->zone), ta_text("metazones")}, &list_bits)) return false;
     const ta_array *list = ta_tag_kind(list_bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = list_bits})) : NULL;
-    if (!list || !list->elements.dense) return true;
+    if (!list || list->sparse) return true;
     ta_binary64 metazone = ta_pack_value(TA_VOID, 0);
-    for (uint32_t i = 0; i < list->elements.size; ++i) {
-        ta_binary64 pair = {.bits = list->elements.values[i]};
+    for (uint32_t i = 0; i < list->count; ++i) {
+        ta_binary64 pair = {.bits = ta_array_slots(list)[i]};
         const ta_array *entry = ta_tag_kind(pair.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(pair)) : NULL;
-        if (!entry || !entry->elements.dense || entry->elements.size < 2) return true;
-        ta_binary64 at = {.bits = entry->elements.values[0]};
+        if (!entry || entry->sparse || entry->count < 2) return true;
+        ta_binary64 at = {.bits = ta_array_slots(entry)[0]};
         if (ta_tag_kind(at.bits) != TA_NUMBER || at.number > context->time->instant) break;
-        metazone.bits = entry->elements.values[1];
+        metazone.bits = ta_array_slots(entry)[1];
     }
     if (ta_tag_kind(metazone.bits) != TA_STRING) return true;
     ta_intl_text metazone_text = ta_intl_new_text(state), zone_text = ta_intl_new_text(state);
@@ -2080,7 +2080,7 @@ bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocati
             ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
             ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(list)), ta_unpack_scalar(list));
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            array->elements.values[TA_DTF_BOUND_FORMAT] = ta_stack_at(state, ta_stack_depth(state) - 1)->bits;
+            ta_array_slots(array)[TA_DTF_BOUND_FORMAT] = ta_stack_at(state, ta_stack_depth(state) - 1)->bits;
             return true;
         }
         case TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT: return ta_dtf_format(state, &(ta_dtf_request){&format, args, false});

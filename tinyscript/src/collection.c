@@ -116,13 +116,6 @@ static uint32_t ta_key_slot(ta_ordered_table *set, const ta_key *key, ta_arena *
 
 /* A dense Map has the same iteration order as an array of its values.
  * Materialize the hash index once a key breaks that invariant. */
-static uint32_t ta_dense_index(const ta_key *key, uint32_t limit)
-{
-    if (key->type != TA_NUMBER || !(key->value >= 0 && key->value <= limit)) return UINT32_MAX;
-    uint32_t index = (uint32_t)key->value;
-    return (double)index == key->value ? index : UINT32_MAX;
-}
-
 static bool ta_materialize(ta_ordered_table *map, ta_arena *arena)
 {
     ta_ordered_table next = {.mapped = map->mapped, .properties = map->properties};
