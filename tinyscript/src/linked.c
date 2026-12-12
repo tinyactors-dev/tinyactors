@@ -1730,6 +1730,8 @@ static void ta_linked_drop(ta_tinyscript_executor *state, uint32_t index)
     while (*at != instance) at = &(*at)->next;
     *at = instance->next;
     ta_zero(state->hot.namespace_reads, sizeof state->hot.namespace_reads);
+    /* The program's answers may name its module and its code's sites, which another instance's take. */
+    ta_new_program_epoch(state);
     ta_linked_release(state, instance, sizeof *instance);
 }
 

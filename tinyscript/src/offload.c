@@ -1836,6 +1836,7 @@ static void ta_get_state(ta_reload *reload)
     hot->builtins_patched = flags >> 3 & 1;
     hot->has_proxies = flags >> 4 & 1;
     hot->has_prototype_proxies = flags >> 5 & 1;
+    ta_refresh_shared_epoch(state);
     state->host_globals = flags >> 6 & 1;
     state->started = flags >> 7 & 1;
     state->fresh = flags >> 8 & 1;

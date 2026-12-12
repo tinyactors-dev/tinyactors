@@ -79,6 +79,7 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
     ta_map_pair pair = {.key = ta_index_key(id), .value = copy.bits};
     if (!ta_map_put(ta_handle_slot(state, state->overrides)->value.table, &pair, arena)) return false;
     state->hot.override_mask |= UINT64_C(1) << (id & 63u);
+    ta_refresh_shared_epoch(state);
     uint32_t slot = ta_override_slot(id);
     if (state->image_overrides[slot].image == id) state->image_overrides[slot].epoch = 0;
     return true;
@@ -88,10 +89,12 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
 void ta_load_override_mask(ta_tinyscript_executor *state)
 {
     state->hot.override_mask = 0;
-    if (!state->overrides) return;
-    const ta_ordered_table *map = ta_handle_slot(state, state->overrides)->value.table;
-    for (uint32_t i = 0; i < map->used; ++i)
-        state->hot.override_mask |= UINT64_C(1) << ((uint32_t)map->entries[i].key.value & 63u);
+    if (state->overrides) {
+        const ta_ordered_table *map = ta_handle_slot(state, state->overrides)->value.table;
+        for (uint32_t i = 0; i < map->used; ++i)
+            state->hot.override_mask |= UINT64_C(1) << ((uint32_t)map->entries[i].key.value & 63u);
+    }
+    ta_refresh_shared_epoch(state);
 }
 
 /* A copy of a table's storage in the session's heap: the collector moves only what lies there. */

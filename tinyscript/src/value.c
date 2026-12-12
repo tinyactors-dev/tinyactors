@@ -165,7 +165,7 @@ static bool ta_conversion_methods(const ta_tinyscript_executor *state, ta_binary
         const ta_array *held = ta_array_at(state, ta_unpack_scalar(holder));
         if (!held || held->has_own_accessors) return false;
     }
-    if (elements && !elements->sparse && hot->array_methods.epoch == hot->field_epoch &&
+    if (elements && !elements->sparse && ta_cache_epoch_valid(hot, hot->array_methods.epoch) &&
         hot->array_methods.parent == ta_array_parent(state, elements))
         return hint == TA_HINT_STRING ? hot->array_methods.string : hot->array_methods.other;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
@@ -270,14 +270,14 @@ static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 *va
     const ta_array *array = ta_tag_kind(value->bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(*value)) : NULL;
     ta_hot_state *hot = ta_hot(state);
     if (array && !array->sparse && !ta_proxy_object(state, *value) &&
-        (hot->array_methods.epoch != hot->field_epoch || hot->array_methods.parent != ta_array_parent(state, array))) {
+        (!ta_cache_epoch_valid(hot, hot->array_methods.epoch) || hot->array_methods.parent != ta_array_parent(state, array))) {
         /* Its prototype's conversion methods, remembered for the arrays that inherit from it. */
         hot->array_methods.epoch = 0;
         bool string = ta_conversion_methods(state, *value, TA_HINT_STRING), other = ta_conversion_methods(state, *value, TA_HINT_DEFAULT);
         hot->array_methods.string = string;
         hot->array_methods.other = other;
         hot->array_methods.parent = ta_array_parent(state, array);
-        hot->array_methods.epoch = hot->field_epoch;
+        hot->array_methods.epoch = ta_chain_epoch(hot, (uint32_t)hot->array_methods.parent);
     }
     if (ta_conversion_builtin(state, *value, hint)) return true;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);

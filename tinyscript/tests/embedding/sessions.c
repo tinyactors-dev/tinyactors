@@ -155,6 +155,125 @@ static int image_isolation(regions memory)
     return ok;
 }
 
+/* The executor keeps the answers of reads whose chain is the image's (Array.prototype's includes,
+ * String.prototype's at) across swaps between sessions of a program, while each sees the image as
+ * built. Two sessions take turns: each reads, at the same sites, an inherited field of a prototype
+ * of its own (the same literal layout and, in each heap, the same handle, with another value), and
+ * two built-ins. Once session b patches Array.prototype.includes, b reads its own and a still reads
+ * the built-in, whichever ran last. */
+static int shared_answers(regions memory)
+{
+    static const char source[] =
+        "const defaults = { currency: 'USD', tier: 'standard' };\n"
+        "let order = null;\n"
+        "function setup(tier) { order = Object.create(defaults); order.n = tier.length; defaults.tier = tier; return 0; }\n"
+        "export function setupA() { return setup('a'); }\n"
+        "export function setupB() { return setup('bbb'); }\n"
+        "export function read() {\n"
+        "    let sum = 0;\n"
+        "    for (let i = 0; i < 20; ++i) {\n"
+        "        sum += order.tier.length;\n"
+        "        const found = [1, 2, 3].includes(2);\n"
+        "        sum += found === true ? 10 : found === 'patched' ? 1000 : 0;\n"
+        "        sum += 'ab'.at(0) === 'a' ? 100000 : 0;\n"
+        "    }\n"
+        "    return sum;\n"
+        "}\n"
+        "export function patch() { Array.prototype.includes = function () { return 'patched'; }; return 0; }\n";
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("shared-answers.js"), {(const uint8_t *)source, sizeof source - 1}});
+    if (!module) return check(0, "shared answers: prepare");
+    ta_tinyscript_session *a, *b;
+    ta_tinyscript_step out;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    static const double A_CLEAN = 20 * (1 + 10 + 100000), B_CLEAN = 20 * (3 + 10 + 100000), B_PATCHED = 20 * (3 + 1000 + 100000);
+    int ok = ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = first, .slot_count = 0}, &a) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module, .workspace = second, .slot_count = 0}, &b) == TA_TINYSCRIPT_OK &&
+        run_export(a, (export_call){.name = "setupA"}, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(b, (export_call){.name = "setupB"}, &out) == TA_TINYSCRIPT_DONE;
+    for (int round = 0; round < 2 && ok; ++round)
+        ok = run_export(a, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == A_CLEAN &&
+            run_export(b, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == B_CLEAN;
+    ok = ok && run_export(b, (export_call){.name = "patch"}, &out) == TA_TINYSCRIPT_DONE;
+    for (int round = 0; round < 2 && ok; ++round)
+        ok = run_export(b, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == B_PATCHED &&
+            run_export(a, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == A_CLEAN;
+    return check(ok, "sessions of a program share the image's answers, but not a session's own prototypes or patches");
+}
+
+/* A program closed with its last session, and another prepared where it was (prepare_source makes
+ * each in the same memory): the executor keeps none of the first program's answers for the
+ * second's. The two differ only in their data, so the same read sites (total's: it makes an array,
+ * so the run loop runs it) find an inherited field of the image's prototype with another value,
+ * and count in another slot of a literal layout (nine fields: a shaped record). */
+static int program_at_same_address(regions memory)
+{
+    static const char *const sources[] = {
+        "const base = { kind: 1, size: 1 };\n"
+        "function total(order, line) { return order.kind + line.count + [0].indexOf(0); }\n"
+        "export function read() {\n"
+        "    const order = { __proto__: base, n: 1 };\n"
+        "    const line = { price: 10, count: 2, a1: 0, a2: 0, a3: 0, a4: 0, a5: 0, a6: 0, a7: 0 };\n"
+        "    let sum = 0;\n"
+        "    for (let i = 0; i < 20; ++i) sum += total(order, line);\n"
+        "    return sum;\n"
+        "}\n",
+        "const base = { kind: 5, size: 1 };\n"
+        "function total(order, line) { return order.kind + line.count + [0].indexOf(0); }\n"
+        "export function read() {\n"
+        "    const order = { __proto__: base, n: 1 };\n"
+        "    const line = { count: 2, price: 10, a1: 0, a2: 0, a3: 0, a4: 0, a5: 0, a6: 0, a7: 0 };\n"
+        "    let sum = 0;\n"
+        "    for (let i = 0; i < 20; ++i) sum += total(order, line);\n"
+        "    return sum;\n"
+        "}\n",
+    };
+    static const double expected[] = {20 * (1 + 2), 20 * (5 + 2)};
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0};
+    ta_tinyscript_step out;
+    const ta_tinyscript_program *first = NULL;
+    int ok = 1;
+    for (int round = 0; round < 2 && ok; ++round) {
+        const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("order.js"), ta_text(sources[round])});
+        if (round == 0) first = program;
+        ta_tinyscript_session *session = NULL;
+        ok = program && program == first &&
+            ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program, .workspace = workspace}, &session) == TA_TINYSCRIPT_OK &&
+            run_export(session, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == expected[round];
+        if (session) ta_tinyscript_session_close(session);
+    }
+    return check(ok, "a program prepared where a closed one was reads none of its answers");
+}
+
+/* A session that patched a built-in, reloaded on an executor where a clean session of its program
+ * just ran: it reads its own method, not the answer the clean session left for the program's
+ * sessions; and the clean session still reads the built-in. */
+static int reloaded_patch(regions memory)
+{
+    static const char source[] =
+        "export function read() { const found = [1, 2, 3].includes(2); return found === true ? 1 : found === 'patched' ? 2 : 0; }\n"
+        "export function patch() { Array.prototype.includes = function () { return 'patched'; }; return 0; }\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("reloaded-patch.js"), ta_text(source)});
+    static uint8_t blob[1 << 20];
+    ta_tinyscript_buffer image = {blob, sizeof blob, 0};
+    ta_tinyscript_session *patched = NULL, *clean = NULL, *back = NULL;
+    ta_tinyscript_step out;
+    ta_buffer first = {memory.frames, RUN_BYTES, 0}, second = {memory.other_frames, RUN_BYTES, 0};
+    int ok = program && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program, .workspace = first}, &patched) == TA_TINYSCRIPT_OK &&
+        run_export(patched, (export_call){.name = "patch"}, &out) == TA_TINYSCRIPT_DONE &&
+        ta_tinyscript_session_offload(patched, NULL, &image) == TA_TINYSCRIPT_OK;
+    if (patched) ta_tinyscript_session_close(patched);
+    ok = ok && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = program, .workspace = second}, &clean) == TA_TINYSCRIPT_OK &&
+        run_export(clean, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == 1 &&
+        ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = executor(),
+            .workspace = first, .image = {blob, image.length}}, &back, NULL) == TA_TINYSCRIPT_OK;
+    for (int round = 0; round < 2 && ok; ++round)
+        ok = run_export(back, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == 2 &&
+            run_export(clean, (export_call){.name = "read"}, &out) == TA_TINYSCRIPT_DONE && out.number == 1;
+    if (back) ta_tinyscript_session_close(back);
+    if (clean) ta_tinyscript_session_close(clean);
+    return check(ok, "a reloaded session that patched a built-in reads its own, beside a clean one");
+}
+
 static bool image_imports(ta_buffer image, const char *name)
 {
     ta_bytes needle = ta_text(name);

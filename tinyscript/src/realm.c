@@ -378,12 +378,15 @@ static void ta_clear_session_layouts(ta_tinyscript_executor *executor)
     }
 }
 
+/* The session's answers go (field_epoch); the program's (program_epoch) stay while the same
+ * program's sessions take turns, and are the next session's too when it sees the image as built. */
 static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
 {
     ta_invalidate_fields(executor);
     if (same_module) {
         ta_clear_session_layouts(executor);
     } else {
+        ta_new_program_epoch(executor);
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->image_overrides, sizeof executor->image_overrides);
@@ -479,6 +482,7 @@ bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target)
     else if (!state->guest_realm) state->hot.program_array_prototype = (uint32_t)ta_array_slots(from)[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
     state->guest_realm = (uint16_t)target;
     state->hot.guest_intrinsics = target != 0;
+    ta_refresh_shared_epoch(state);
     return true;
 }
 
@@ -813,20 +817,12 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         ta_zero(executor->hot.fields, sizeof executor->hot.fields);
         ta_zero(executor->hot.cached_records, sizeof executor->hot.cached_records);
         executor->hot.cached_sets = 0;
-        ta_zero(executor->hot.array_fields, sizeof executor->hot.array_fields);
-        ta_zero(executor->hot.string_fields, sizeof executor->hot.string_fields);
-        ta_zero(executor->hot.has_fields, sizeof executor->hot.has_fields);
         ta_load_native_routes(executor);
-        ta_zero(executor->hot.typed_lengths, sizeof executor->hot.typed_lengths);
-        executor->hot.keyless.prototype = 0;
-        executor->hot.regexp_exec_epoch = 0;
-        executor->hot.collection_plain[0] = executor->hot.collection_plain[1] = 0;
-        executor->hot.plain_chain.parent = 0;
-        executor->hot.array_methods.parent = 0;
-        ta_zero(executor->hot.inherited, sizeof executor->hot.inherited);
-        ta_zero(executor->hot.plain_adds, sizeof executor->hot.plain_adds);
+        ta_zero_epoch_caches(&executor->hot);
         ta_zero(executor->hot.namespace_reads, sizeof executor->hot.namespace_reads);
         executor->hot.field_epoch = 1;
+        executor->hot.program_epoch = ta_program_epoch_first;
+        executor->hot.shared_epoch = executor->hot.field_epoch; /* No session yet: ta_clear_caches sets it. */
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
         ta_zero(executor->image_overrides, sizeof executor->image_overrides);
@@ -1032,6 +1028,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
     session->time_zone = request->time_zone;
     session->spill = (ta_arena_spill){0};
     if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
+    const ta_tinyscript_module *previous = state->program;
     ta_zero(state, offsetof(ta_tinyscript_executor, hot.values));
     ta_zero((uint8_t *)state + sizeof state->hot, offsetof(ta_tinyscript_executor, current) - sizeof state->hot);
     /* The caches' entries are empty now; epoch 0 is the one an invalidated entry carries. */
@@ -1054,6 +1051,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_session_request *r
     ta_bytes input = setup.input;
     state->cli_arguments = setup.cli_arguments;
     state->module = state->program = module;
+    /* A new session's handles and layouts are none of the last one's, as at a swap. */
+    ta_clear_caches(state, previous != NULL && previous == module);
     ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
     state->hot.root = module->image.root;
     state->hot.has_guest_accessors = module->image.has_guest_accessors;
@@ -1275,6 +1274,12 @@ ta_tinyscript_status ta_tinyscript_session_close(ta_tinyscript_session *realm)
     } else if (realm->parked) {
         ta_copy(&overflow, realm->parked_at + TA_SESSION_HOT_BYTES +
             (offsetof(ta_tinyscript_executor, overflow) - TA_SESSION_REST_START), sizeof overflow);
+    }
+    /* With no session current, the program the executor names may be closed and another made at its
+     * address: the next session's program is then not the last one's, nor are its answers. */
+    if (!executor->current) {
+        executor->module = executor->program = NULL;
+        ta_new_program_epoch(executor);
     }
     if (!realm->record_bytes) return TA_TINYSCRIPT_OK;
     ta_arena_spill spill = realm->spill;

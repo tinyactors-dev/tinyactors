@@ -4,6 +4,9 @@
   <test function="closed_while_current"/>
   <test function="global_environment"/>
   <test function="image_isolation"/>
+  <test function="shared_answers"/>
+  <test function="program_at_same_address"/>
+  <test function="reloaded_patch"/>
   <test function="supplied_layouts"/>
   <test name="retained_sessions" function="retained_session_records">
     <argument>sessions</argument>

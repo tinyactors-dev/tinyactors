@@ -138,7 +138,10 @@ ta_record *ta_writable_namespace(ta_tinyscript_executor *state, const ta_record 
 {
     bool kept = !ta_hot_view(state)->builtins_patched && !ta_binding_key(state, record, key);
     ta_record *writable = ta_writable_record(state, record);
-    if (kept) ta_hot(state)->builtins_patched = false;
+    if (kept) {
+        ta_hot(state)->builtins_patched = false;
+        ta_refresh_shared_epoch(state);
+    }
     return writable;
 }
 
@@ -192,7 +195,10 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
             ta_record *made = ta_new_record_at(state, ta_pop(state));
             made->builtin_namespace = true;
             ta_set_well_known(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT, made->identity);
-            if (mode >= TA_ENV_CREATE_LET && ta_binding_key(state, made, &entry.key)) ta_hot(state)->builtins_patched = true;
+            if (mode >= TA_ENV_CREATE_LET && ta_binding_key(state, made, &entry.key)) {
+                ta_hot(state)->builtins_patched = true;
+                ta_refresh_shared_epoch(state);
+            }
         } else {
             ta_record *writable = ta_writable_record_key(state, env, &entry.key);
             if (!writable || !ta_record_put(writable, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

@@ -68,7 +68,7 @@ static bool ta_elements_chain_of(ta_tinyscript_executor *state, ta_binary64 pare
 {
     *chain = (ta_elements_chain){false, false};
     ta_hot_state *hot = ta_hot(state);
-    if (hot->plain_chain.parent == parent.bits && hot->plain_chain.epoch == hot->field_epoch) return true;
+    if (hot->plain_chain.parent == parent.bits && ta_cache_epoch_valid(hot, hot->plain_chain.epoch)) return true;
     for (ta_binary64 object = parent; ta_tag_kind(object.bits) != TA_NULL && !chain->proxy; object = ta_parent_ref(state, object)) {
         uint8_t holder = ta_tag_kind(object.bits);
         chain->proxy = ta_proxy_object(state, object) != NULL;
@@ -77,7 +77,7 @@ static bool ta_elements_chain_of(ta_tinyscript_executor *state, ta_binary64 pare
     }
     if (!chain->accessor && !chain->proxy) {
         hot->plain_chain.parent = parent.bits;
-        hot->plain_chain.epoch = hot->field_epoch;
+        hot->plain_chain.epoch = ta_chain_epoch(hot, (uint32_t)parent.bits);
     }
     return true;
 }

@@ -631,15 +631,31 @@ typedef struct { uint32_t prototype, epoch; int32_t name; } ta_plain_add;
 typedef struct { uint32_t from, to; int32_t name; } ta_shape_step;
 /* An export a named read of a module namespace found: by its descriptor and the read's static name. */
 typedef struct { const void *descriptor; int32_t name; uint32_t export_index; } ta_namespace_read;
-/* A record read at site (its instruction) of key (the read's key word): for records of layout, its
- * own field's slot when parent is 0, else value, found on the chain of a record whose prototype is
- * parent; valid in field_epoch's epoch. */
-typedef struct { const void *site; uint64_t key, value; uint32_t layout, parent, epoch, slot; } ta_site_read;
+/* One answer of a site's read (ta_site_read) for records of layout: its own field's slot when parent
+ * is 0, else value, found on the chain of a record whose prototype is parent; valid in its epoch
+ * (ta_cache_epoch_valid). A way whose epoch is 0 is empty. */
+typedef struct { uint32_t layout, parent, slot, epoch; uint64_t value; } ta_site_way;
+enum { TA_SITE_WAYS = 2 };
+/* A record read at site (its instruction) of key (the read's key word): an answer for each of up to
+ * TA_SITE_WAYS layouts, the latest first. One cache line. */
+typedef struct { const void *site; uint64_t key; ta_site_way ways[TA_SITE_WAYS]; } ta_site_read;
 enum { TA_SITE_CACHE_SIZE = 512 };
 /* A site's entry: instructions are eight bytes, so a function's sites take consecutive entries. */
 static inline uint32_t ta_site_read_at(const void *site)
 {
     return (uint32_t)((uintptr_t)site >> 3) & (TA_SITE_CACHE_SIZE - 1u);
+}
+/* What a dispatched call at site (its instruction) of callee (the callee's word) resolved to: for a
+ * closure, its function (target, a ta_prepared_function of the site's module), valid while its
+ * handle is the session's (field_epoch); for a native, no target and a route: the module's hook for
+ * RegExp.prototype.test (TA_CALL_HOOKED), the interpreter's inline answers (TA_CALL_INLINE), or
+ * straight to the general path (TA_CALL_GENERAL), the program's (program_epoch). A function's own
+ * slot is looked up at once, as cheap as this entry. */
+typedef struct { const void *site; uint64_t callee; const void *target; uint32_t epoch; uint8_t route; } ta_call_site;
+enum { TA_CALL_SITE_CACHE_SIZE = 512, TA_CALL_GENERAL = 0, TA_CALL_INLINE = 1, TA_CALL_HOOKED = 2 };
+static inline uint32_t ta_call_site_at(const void *site)
+{
+    return (uint32_t)((uintptr_t)site >> 3) & (TA_CALL_SITE_CACHE_SIZE - 1u);
 }
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
     TA_ARRAY_CACHE_SIZE = 64, TA_COLLECTION_CACHE_SIZE = 16, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
@@ -687,7 +703,17 @@ typedef struct {
     /* From here on, initialized by live range or cache sentinel. */
     ta_binary64 values[TA_VALUE_DEPTH];
     struct { int32_t name; ta_key key; } image_keys[TA_IMAGE_KEY_CACHE];
+    /* The running session's epoch for the caches below: moved by a prototype's write, a collection
+     * and every swap of sessions; below ta_program_epoch_first. */
     uint32_t field_epoch;
+    /* The program's epoch, ta_program_epoch_first and above: moved only when another program's
+     * session comes in (ta_new_program_epoch). An answer that holds in every session of the program
+     * that sees its image as built (ta_answer_epoch) carries it, and survives swaps between them. */
+    uint32_t program_epoch;
+    /* What such an answer carries and is checked against now: program_epoch while the session sees
+     * its image as built (ta_session_clean), else field_epoch, so that the session neither uses nor
+     * makes an answer another session could read. ta_refresh_shared_epoch keeps it. */
+    uint32_t shared_epoch;
     struct { uint32_t epoch; int32_t name; uint64_t value; } array_fields[TA_ARRAY_CACHE_SIZE];
     /* A method a string primitive reads by name from String.prototype's chain, while no prototype has been
      * written since (epoch, field_epoch). */
@@ -720,7 +746,8 @@ typedef struct {
      * (field_epoch): ta_conversion_methods reads it, ta_builtin_conversion fills it. */
     struct { uint64_t parent; uint32_t epoch; bool string, other; } array_methods;
     /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
-     * holds no such key), while no prototype has been written since (field_epoch). */
+     * holds no such key), while no prototype has been written since (field_epoch, or shared_epoch):
+     * two ways a set, the fallback of a site whose ways another layout took. */
     ta_inherited_read inherited[TA_INHERITED_CACHE_SIZE];
     /* Names records of a prototype add as plain fields, while no prototype has been written since
      * (field_epoch). */
@@ -737,14 +764,17 @@ typedef struct {
     /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
      * layouts are collected and their handles reused. */
     ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
-    /* A record read's answer by its site (an instruction of a loaded module, ta_site_read_at) for
-     * records of one layout: its own field's slot, or the value an inherited read found on its
-     * prototype's chain, while no prototype has been written and nothing collected since
-     * (field_epoch, which a swap of sessions moves too). The executor's, as the caches above. */
+    /* A record read's answers by its site (an instruction of a loaded module, ta_site_read_at), the
+     * interpreter's inline cache for up to TA_SITE_WAYS layouts: its own field's slot, or the value an
+     * inherited read found on its prototype's chain, while no prototype has been written and nothing
+     * collected since (field_epoch, which a swap of sessions moves too), or across the program's
+     * sessions (shared_epoch). The executor's, as the caches above. */
     ta_site_read site_reads[TA_SITE_CACHE_SIZE];
     /* Exports found by name (ta_bc_namespace_read); cleared when a linked image is dropped or a
      * session of another module comes in. */
     ta_namespace_read namespace_reads[TA_NAMESPACE_CACHE_SIZE];
+    /* A dispatched call's callee by its site (ta_call_site_at), the interpreter's inline cache. */
+    ta_call_site call_sites[TA_CALL_SITE_CACHE_SIZE];
     /* By native id, four bits: where ta_call_window sends it when called (ta_invoke_native at once, its
      * one route's test, or every test), made when the executor opens (ta_load_native_routes). */
     uint8_t native_entries[(TA_NATIVE_COUNT + 1) / 2];
@@ -758,6 +788,30 @@ static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)
 static inline const ta_hot_state *ta_hot_view(const ta_tinyscript_executor *invocation)
 {
     return (const ta_hot_state *)(const void *)invocation;
+}
+
+/* The first program epoch: field epochs stay below it, so an answer's epoch says whose it is. */
+static const uint32_t ta_program_epoch_first = UINT32_C(0x80000000);
+
+/* Whether the running session sees its program's image heap as built: no built-in patched, no
+ * image object copied (override_mask), and no guest realm's intrinsics swapped in. A read whose
+ * chain is the image's then answers what it answers in every such session of the program. Whoever
+ * sets one of these flags calls ta_refresh_shared_epoch. */
+static inline bool ta_session_clean(const ta_hot_state *hot)
+{
+    return !hot->builtins_patched && hot->override_mask == 0 && !hot->guest_intrinsics;
+}
+
+static inline void ta_refresh_shared_epoch(ta_tinyscript_executor *state)
+{
+    ta_hot_state *hot = ta_hot(state);
+    hot->shared_epoch = ta_session_clean(hot) && hot->program_epoch >= ta_program_epoch_first ? hot->program_epoch : hot->field_epoch;
+}
+
+/* Whether a cache's answer of the epoch holds now: the session's, or the program's (shared_epoch). */
+static inline bool ta_cache_epoch_valid(const ta_hot_state *hot, uint32_t epoch)
+{
+    return epoch == hot->field_epoch || epoch == hot->shared_epoch;
 }
 
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
@@ -2629,7 +2683,10 @@ __attribute__((cold)) ta_array *ta_writable_image_array(ta_tinyscript_executor *
 
 static inline ta_record *ta_writable_record(ta_tinyscript_executor *state, const ta_record *record)
 {
-    if (__builtin_expect(record && record->builtin_namespace, 0)) ta_hot(state)->builtins_patched = true;
+    if (__builtin_expect(record && record->builtin_namespace, 0)) {
+        ta_hot(state)->builtins_patched = true;
+        ta_refresh_shared_epoch(state);
+    }
     if (__builtin_expect(record && record->identity > TA_IMAGE_BASE, 0)) return ta_writable_image_record(state, record);
     return (ta_record *)(uintptr_t)record;
 }
@@ -2920,6 +2977,63 @@ static inline uint32_t ta_has_cache_index(uint32_t object, int32_t name)
     return ta_object_cache_set(object, TA_HAS_CACHE_SIZE) + (((uint32_t)name * UINT32_C(2246822519)) >> (32 - TA_FIELD_CACHE_WAY_BITS));
 }
 
+/* An object of the image heap, which no session makes: not a linked instance's either. */
+static inline bool ta_image_handle(uint32_t id)
+{
+    return id > TA_IMAGE_BASE && id < TA_LINKED_BASE;
+}
+
+/* Whether a value names the same thing in every session of a program: a primitive, a built-in, a
+ * static string, a well-known symbol, a function of the program's table or an image object. */
+static inline bool ta_shared_value(uint64_t bits)
+{
+    uint32_t raw = (uint32_t)bits;
+    switch (ta_tag_kind(bits)) {
+        case TA_NUMBER: case TA_BOOLEAN: case TA_NULL: case TA_VOID: case TA_NATIVE: return true;
+        case TA_STRING: return (int32_t)raw >= 0;
+        case TA_SYMBOL: return (int32_t)raw < 0;
+        case TA_FUNCTION: return (int32_t)raw >= 0 || ta_image_handle(0u - raw); /* A slot, or a closure's handle. */
+        case TA_RECORD: case TA_ARRAY: return ta_image_handle(raw);
+        default: return false;
+    }
+}
+
+/* The epoch an answer about the chain from parent (an object's handle) carries: the program's when
+ * the chain is the image's, every object on it an image object, so that the answer survives swaps
+ * between the program's sessions; else the session's. */
+static inline uint32_t ta_chain_epoch(const ta_hot_state *hot, uint32_t parent)
+{
+    return ta_image_handle(parent) ? hot->shared_epoch : hot->field_epoch;
+}
+
+/* The epoch a value read from the chain from parent carries: the chain's, when the value is
+ * every session's too. */
+static inline uint32_t ta_answer_epoch(const ta_hot_state *hot, uint32_t parent, uint64_t value)
+{
+    return ta_shared_value(value) ? ta_chain_epoch(hot, parent) : hot->field_epoch;
+}
+
+/* Empties every cache whose entries carry an epoch: when an epoch counter wraps. */
+static inline void ta_zero_epoch_caches(ta_hot_state *hot)
+{
+    ta_zero(hot->array_fields, sizeof hot->array_fields);
+    ta_zero(hot->string_fields, sizeof hot->string_fields);
+    ta_zero(hot->has_fields, sizeof hot->has_fields);
+    ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
+    ta_zero(hot->inherited, sizeof hot->inherited);
+    ta_zero(hot->plain_adds, sizeof hot->plain_adds);
+    ta_zero(hot->collection_fields, sizeof hot->collection_fields);
+    ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
+    ta_zero(hot->site_reads, sizeof hot->site_reads);
+    ta_zero(hot->call_sites, sizeof hot->call_sites);
+    hot->keyless.prototype = 0;
+    hot->descriptor_root.root = 0;
+    hot->regexp_exec_epoch = hot->regexp_match_epoch = 0;
+    hot->collection_plain[0] = hot->collection_plain[1] = 0;
+    hot->plain_chain.parent = 0;
+    hot->array_methods.parent = 0;
+}
+
 static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
@@ -2934,24 +3048,22 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         hot->cached_sets = 0;
         ta_zero(hot->cached_records, sizeof hot->cached_records);
     }
-    if (++hot->field_epoch == 0) {
-        ta_zero(hot->array_fields, sizeof hot->array_fields);
-        ta_zero(hot->string_fields, sizeof hot->string_fields);
-        ta_zero(hot->has_fields, sizeof hot->has_fields);
-        ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
-        ta_zero(hot->inherited, sizeof hot->inherited);
-        ta_zero(hot->plain_adds, sizeof hot->plain_adds);
-        ta_zero(hot->collection_fields, sizeof hot->collection_fields);
-        ta_zero(hot->function_prototypes, sizeof hot->function_prototypes);
-        ta_zero(hot->site_reads, sizeof hot->site_reads);
-        hot->keyless.prototype = 0;
-        hot->descriptor_root.root = 0;
-        hot->regexp_exec_epoch = hot->regexp_match_epoch = 0;
-        hot->collection_plain[0] = hot->collection_plain[1] = 0;
-        hot->plain_chain.parent = 0;
-        hot->array_methods.parent = 0;
+    if (++hot->field_epoch == ta_program_epoch_first) {
+        ta_zero_epoch_caches(hot);
         hot->field_epoch = 1;
     }
+    ta_refresh_shared_epoch(state);
+}
+
+/* Another program's sessions run from here: no answer of the last program's holds. */
+static inline void ta_new_program_epoch(ta_tinyscript_executor *state)
+{
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->program_epoch < ta_program_epoch_first || ++hot->program_epoch == 0) {
+        ta_zero_epoch_caches(hot);
+        hot->program_epoch = ta_program_epoch_first;
+    }
+    ta_refresh_shared_epoch(state);
 }
 
 /* Notes that fields or has_fields now holds an entry of the record id. */
@@ -2996,7 +3108,7 @@ static inline bool ta_elements_plain(const ta_tinyscript_executor *state, ta_bin
     if (ta_tag_kind(receiver.bits) != TA_ARRAY) return false;
     const ta_hot_state *hot = ta_hot_view(state);
     const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
-    return array && !array->has_own_accessors && hot->plain_chain.epoch == hot->field_epoch &&
+    return array && !array->has_own_accessors && ta_cache_epoch_valid(hot, hot->plain_chain.epoch) &&
         hot->plain_chain.parent == ta_array_parent(state, array);
 }
 
