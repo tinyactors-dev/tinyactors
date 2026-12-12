@@ -26,6 +26,13 @@ module Soak
   SRC = "#{HOME}/soak/src"
   # The published packages of the release stream (tools/soak/update.mjs).
   RELEASE_PACKAGES = "#{HOME}/soak/published/current"
+  # The public watch page's feed (tools/soak/lib/publish.mjs): where to push
+  # and the key, written by `soak:watch-key`; the presence server keeps the
+  # same key in PRESENCE_WATCH_ENV.
+  WATCH_ENV = "#{HOME}/soak/watch.env"
+  WATCH_URL = 'https://ants.www.tinyactors.dev/soak/push'
+  PRESENCE_VM = 'ta-presence'
+  PRESENCE_WATCH_ENV = "#{HOME}/presence/soak.env"
   PORT = 8000
   REPOSITORY = 'https://github.com/tinyactors-dev/tinyactors.git'
 
@@ -65,8 +72,8 @@ module Soak
     response.body
   end
 
-  def vm(script, timeout: 300)
-    exe("ssh #{VM} echo #{Base64.strict_encode64(script)} | base64 -d | bash", timeout: timeout)
+  def vm(script, timeout: 300, on: VM)
+    exe("ssh #{on} echo #{Base64.strict_encode64(script)} | base64 -d | bash", timeout: timeout)
   end
 
   def upload(base64, remote_path)
@@ -175,6 +182,7 @@ module Soak
       Environment=PORT=#{PORT}
       Environment=SOAK_DATA_DIR=#{HOME}/soak/data
       Environment=SOAK_RELEASE_DIR=#{RELEASE_PACKAGES}
+      EnvironmentFile=-#{WATCH_ENV}
       Environment=SOAK_DURATION=#{duration}
       Environment=SOAK_INTERVAL=#{interval}
       ExecStart=/opt/node/bin/node tools/soak/server.mjs

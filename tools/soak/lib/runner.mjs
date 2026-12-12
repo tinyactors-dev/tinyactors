@@ -23,6 +23,7 @@ export class SoakScheduler {
     intervalSec = DEFAULT_INTERVAL_SEC,
     otlpEndpoint = '',
     release = () => null,
+    onEvent = () => {},
   }) {
     this.runScript = runScript;
     this.sha = sha;
@@ -33,6 +34,9 @@ export class SoakScheduler {
     this.intervalSec = Math.max(this.durationSec + 5, intervalSec);
     this.otlpEndpoint = otlpEndpoint;
     this.release = release;
+    // start, sample, end and abort of each run, and status when the
+    // schedule changes: what tools/soak/lib/publish.mjs sends to viewers.
+    this.onEvent = onEvent;
 
     this.startedAt = new Date().toISOString();
     this.paused = false;
@@ -61,6 +65,7 @@ export class SoakScheduler {
   pause() {
     this.paused = true;
     this.#clearTimer();
+    this.onEvent({ t: 'status' });
   }
 
   resume() {
@@ -161,6 +166,7 @@ export class SoakScheduler {
       this.nextRunAt = null;
       this.#launch();
     }, clamped);
+    this.onEvent({ t: 'status' });
   }
 
   #launch(override = null) {
@@ -225,6 +231,7 @@ export class SoakScheduler {
 
     const child = spawn(process.execPath, nodeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
+    this.onEvent({ t: 'start', run });
 
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       if (!line.trim()) return;
@@ -232,6 +239,7 @@ export class SoakScheduler {
         const msg = JSON.parse(line);
         if (msg.type === 'sample') {
           run.samples.push(msg);
+          this.onEvent({ t: 'sample', id: run.id, sample: msg });
           if (run.samples.length > MAX_LIVE_SAMPLES) {
             run.samples = downsample(run.samples, Math.floor(MAX_LIVE_SAMPLES * 0.75));
           }
@@ -268,6 +276,9 @@ export class SoakScheduler {
         };
         delete record.type;
         this.history.record(record, run.samples, run.logs);
+        this.onEvent({ t: 'end', record, samples: run.samples });
+      } else {
+        this.onEvent({ t: 'abort', id: run.id });
       }
       this.active = null;
 

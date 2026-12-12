@@ -259,6 +259,10 @@ module Kit
     def after_live(_vendored); end
     # Content-Type and Cache-Control rules of the site's own for _headers.
     def extra_headers = ''
+    # Directories of the build that are not pages of the site (an
+    # application of their own): robots.txt disallows them, and they have
+    # no Markdown for agents.
+    def hidden_paths = config['copywriter'] ? ['/copywriter/'] : []
 
     # ----------------------------------------------------- the build
 
@@ -432,7 +436,7 @@ module Kit
       FileUtils.mkdir_p(assets.join('platforms'))
       ROOT.glob('icons/platforms/*.svg').each { |file| FileUtils.cp(file, assets.join('platforms')) }
       config['brand'].each { |file| FileUtils.cp((file['from'] == 'site' ? root : DESIGN).join(file['src']), assets.join('brand', file['name'])) }
-      hidden = config['copywriter'] ? "Disallow: /copywriter/\n" : ''
+      hidden = hidden_paths.map { |path| "Disallow: #{path}\n" }.join
       out.join('robots.txt').write("User-agent: *\nAllow: /\n#{hidden}\nSitemap: #{origin}/sitemap.xml\n")
       # Only the fonts are cached long: their names never change content.
       # Everything else keeps Cloudflare's default (revalidated by its

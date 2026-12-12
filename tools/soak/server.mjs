@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RunHistory } from './lib/history.mjs';
 import { DEFAULT_DURATION_SEC, DEFAULT_INTERVAL_SEC, resolveProfiles } from './lib/profiles.mjs';
+import { Publisher } from './lib/publish.mjs';
 import { SoakScheduler } from './lib/runner.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -125,7 +126,19 @@ const scheduler = new SoakScheduler({
   intervalSec: INTERVAL_SEC,
   otlpEndpoint: (process.env.OTLP_ENDPOINT || '').trim(),
   release,
+  onEvent: (event) => publisher?.event(event),
 });
+// The public watch page's feed (lib/publish.mjs): on when both are set
+// (~/soak/watch.env, written by `mise run soak:watch-key`).
+const publisher = process.env.SOAK_WATCH_URL && process.env.SOAK_WATCH_KEY
+  ? new Publisher({
+      url: process.env.SOAK_WATCH_URL,
+      key: process.env.SOAK_WATCH_KEY,
+      scheduler,
+      history,
+      host: { hostname: os.hostname(), cpus: os.cpus().length, totalMemMB: Math.round(os.totalmem() / 1048576) },
+    })
+  : null;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -162,6 +175,7 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, {
         ...scheduler.snapshot(),
         update: readUpdateState(),
+        watch: publisher?.snapshot() ?? null,
         host: {
           hostname: os.hostname(),
           cpus: os.cpus().length,
@@ -221,4 +235,9 @@ server.listen(PORT, HOST, () => {
     `duration=${DURATION_SEC}s, interval=${INTERVAL_SEC}s)\n`,
   );
   scheduler.start();
+  if (publisher) {
+    publisher.event({ t: 'status' });
+    // a heartbeat while idle, so a relay that restarted asks for the state again
+    setInterval(() => publisher.event({ t: 'status' }), 60_000).unref();
+  }
 });

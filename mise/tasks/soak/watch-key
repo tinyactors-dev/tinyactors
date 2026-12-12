@@ -1,0 +1,27 @@
+#!/usr/bin/env ruby
+#MISE description="Set a new key for the soak's public feed: ta-soak signs its pushes with it, the presence server on ta-presence checks them (tinyactors.dev/watch/)"
+# vim:ft=ruby
+
+# ta-soak pushes its progress to the presence server
+# (tools/soak/lib/publish.mjs, website/presence/soak.mjs), which relays it to
+# tinyactors.dev/watch/. Both hold one random key, kept nowhere else:
+# running this again rotates it. Each VM's service restarts to read it; the
+# soak's restart keeps its cadence (it does not start a run early).
+
+require 'securerandom'
+require_relative '../../lib/soak'
+
+Soak.secrets!
+key = SecureRandom.hex(32)
+write = lambda do |file, lines, service|
+  <<~BASH
+    set -euo pipefail
+    umask 077
+    mkdir -p $(dirname #{file})
+    printf '#{lines.map { |line| "#{line}\\n" }.join}' > #{file}
+    if systemctl is-enabled --quiet #{service} 2>/dev/null; then sudo systemctl restart #{service}; fi
+    echo "#{service}: watch key set"
+  BASH
+end
+puts Soak.vm(write.call(Soak::PRESENCE_WATCH_ENV, ["SOAK_WATCH_KEY=#{key}"], 'presence'), on: Soak::PRESENCE_VM)
+puts Soak.vm(write.call(Soak::WATCH_ENV, ["SOAK_WATCH_URL=#{Soak::WATCH_URL}", "SOAK_WATCH_KEY=#{key}"], 'ta-soak'))

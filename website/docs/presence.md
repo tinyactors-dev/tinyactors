@@ -151,6 +151,38 @@ canvas layer: ant.mjs (planted feet), Path2D of the rig
 - **Failure:** the page works the same without the server. The layer
   fades in once joined.
 
+## Watching the soak
+
+The presence server also relays the soak VM's live progress to
+https://tinyactors.dev/watch/, a read-only copy of the soak dashboard
+(`tools/soak/web`, which the build copies to `/watch/` with `data-watch`
+set). It is not a page of the site: no sitemap entry, no Markdown,
+`Disallow: /watch/` in robots.txt, and `noindex` in its head and headers.
+
+```
+ta-soak (tools/soak)                    ta-presence (presence/server.mjs)      browser tab /watch/
+server.mjs, lib/publish.mjs ──POST /soak/push (HMAC)──▶ soak.mjs: check, keep ──WebSocket /soak──▶ app.js
+```
+
+- **Nothing reaches the soak VM.** It POSTs each event (run start, each
+  1 s sample, run end, schedule changes, a heartbeat each minute), signed
+  with HMAC-SHA-256 over the time and the body under `SOAK_WATCH_KEY`. Viewers
+  never cost it anything, so they do not disturb its measurements.
+- **The relay checks every push:** the signature, a time within 2 minutes
+  and newer than the last, a body under 2 MB, and every field against the
+  feed's shape (numbers, ids and names by pattern, labels without control
+  characters). Logs, the host's load and the updater's state never leave
+  the soak VM. A push the relay cannot apply (it restarted) is answered
+  `{fresh: true}`, and the soak sends its whole state.
+- **Viewers only read.** `/soak` takes the site's origins, 4 sockets per
+  address and 1000 in all; a viewer may ask for a completed run's curves
+  twice a second, from the last 60 runs the relay saw finish. The page
+  renders every value escaped.
+- **The key:** `mise run soak:watch-key` at the repository root writes one
+  random key to `~/presence/soak.env` here and `~/soak/watch.env` on
+  ta-soak, and restarts both services. Run it again to rotate it. Without
+  it the soak routes answer 503 and ta-soak pushes nothing.
+
 ## Where things are
 
 | Path | What |
@@ -160,6 +192,7 @@ canvas layer: ant.mjs (planted feet), Path2D of the rig
 | `presence/world.mjs` | the field: trips, pheromones, food, greetings (takes the tinyactors package as an argument, so it runs under Node and in tests) |
 | `presence/protocol.mjs` | the messages both sides send |
 | `presence/ticket.mjs` | signing and checking tickets (WebCrypto: Worker, Node.js, browser) |
+| `presence/soak.mjs` | the soak's feed: checking a push and keeping what viewers start from |
 | `presence/server.mjs`, `package.json` | the server the VM runs |
 | `presence/client.mjs`, `layer.mjs`, `ant.mjs` | the browser side |
 | `worker.mjs` | the site's Worker: `/presence/ticket`, everything else static assets |

@@ -623,7 +623,7 @@ body {
   color: var(--parchment-300);
   white-space: nowrap;
 }
-.plot-tip[hidden] { display: none; }
+.control-bar[hidden], .log-drawer[hidden], .plot-tip[hidden] { display: none; }
 .plot-tip__time { color: var(--parchment-500); }
 .plot-tip__row { display: grid; grid-template-columns: 7px auto 1fr; align-items: center; gap: 6px; }
 .plot-tip__row i { width: 7px; height: 7px; border-radius: 1px; }

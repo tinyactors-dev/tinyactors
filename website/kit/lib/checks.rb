@@ -87,10 +87,11 @@ module Kit
     # llms-full.txt and the Markdown resolves to a file of the build, and
     # its #anchor to an id there (a Markdown file's ids are its <a id>
     # anchors); and each page's Markdown holds a fence for every code block
-    # and prompt of its content. /copywriter/ is the copywriter's own page,
-    # not indexed: no Markdown.
+    # and prompt of its content. The site's hidden paths (/copywriter/,
+    # the copywriter's own page) are not indexed: no Markdown.
     def agents!
-      markdown = pages.keys.reject { |file| file.basename.to_s == '404.html' || file.dirname.basename.to_s == 'copywriter' }.to_h { |file| [file, file.sub_ext('.md')] }
+      hidden = ->(file) { site.hidden_paths.any? { |path| "/#{file.relative_path_from(out)}".start_with?(path) } }
+      markdown = pages.keys.reject { |file| file.basename.to_s == '404.html' || hidden.call(file) }.to_h { |file| [file, file.sub_ext('.md')] }
       llms = out.join('llms.txt').read
       markdown.each do |html, md|
         name = md.relative_path_from(out)

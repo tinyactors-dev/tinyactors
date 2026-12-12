@@ -17,7 +17,7 @@ module Presence
   DIR = Website::ROOT.join('presence')
   # What the VM runs: the server and what it imports. node_modules is
   # installed there from the lockfile.
-  FILES = %w[server.mjs world.mjs ticket.mjs visitor.scxml package.json package-lock.json].freeze
+  FILES = %w[server.mjs world.mjs ticket.mjs soak.mjs visitor.scxml package.json package-lock.json].freeze
   # Pages of both hosts connect: a tab opened on www before its redirect too.
   ORIGINS = [Website::ORIGIN, Website::ALIAS].join(',')
   HOME = '/home/exedev'
@@ -92,6 +92,7 @@ module Presence
       User=exedev
       WorkingDirectory=#{HOME}/presence/current
       EnvironmentFile=#{HOME}/presence/env
+      EnvironmentFile=-#{HOME}/presence/soak.env
       Environment=PORT=#{PORT}
       ExecStart=/opt/node/bin/node server.mjs
       Restart=always

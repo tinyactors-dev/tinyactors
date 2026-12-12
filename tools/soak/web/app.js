@@ -1,6 +1,11 @@
 // Client logic for the tinyactors soak fuel-gauge console.
 
 const MB = (bytes) => (bytes || 0) / 1048576;
+// The public watch page (tinyactors.dev/watch/) sets data-watch to the
+// relay's WebSocket: read-only, fed by events instead of polling.
+const WATCH = document.documentElement.dataset.watch || null;
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ESCAPES[c]);
 const fmt = (n) => Math.round(n || 0).toLocaleString();
 
 const state = {
@@ -287,8 +292,8 @@ function renderChecks(run) {
   verdict.textContent = `${passed} / ${run.checks.length} passed`;
   grid.innerHTML = run.checks.map((c) => `
     <div class="check-item ${c.ok ? '' : 'check-item--fail'}">
-      <span>${c.name}</span>
-      <span class="check-item__detail">${c.detail}</span>
+      <span>${esc(c.name)}</span>
+      <span class="check-item__detail">${esc(c.detail)}</span>
     </div>
   `).join('');
 }
@@ -304,8 +309,8 @@ function renderProfiles(profiles) {
   state.profilesBound = true;
   const seg = document.getElementById('profile-seg');
   seg.innerHTML = profiles.map((p) => `
-    <button type="button" data-profile="${p.id}" aria-pressed="${p.id === state.selectedProfile}">
-      ${p.shortLabel || p.id}
+    <button type="button" data-profile="${esc(p.id)}" aria-pressed="${p.id === state.selectedProfile}">
+      ${esc(p.shortLabel || p.id)}
     </button>
   `).join('');
   seg.addEventListener('click', (ev) => {
@@ -327,9 +332,11 @@ function render() {
   const next = slot(d.nextProfile, d.nextStream);
   const running = d.active ? slot(d.active.profile, d.active.stream) : '';
   document.getElementById('sha-chip').textContent = d.release ? `sha ${d.sha} · release v${d.release}` : `sha ${d.sha}`;
-  document.getElementById('totals-chip').textContent = `${d.totals.passed} pass · ${d.totals.failed} fail`;
-  document.getElementById('host-meta').textContent =
-    `${d.host.hostname} · ${d.host.cpus} CPU (load ${d.host.load1m}) · ${d.host.freeMemMB}/${d.host.totalMemMB} MB free`;
+  document.getElementById('totals-chip').textContent = `${d.totals?.passed ?? 0} pass · ${d.totals?.failed ?? 0} fail`;
+  const host = d.host || {};
+  document.getElementById('host-meta').textContent = host.freeMemMB === undefined
+    ? `${host.hostname ?? '…'} · ${host.cpus ?? '?'} CPU · ${fmt(host.totalMemMB)} MB`
+    : `${host.hostname} · ${host.cpus} CPU (load ${host.load1m}) · ${host.freeMemMB}/${host.totalMemMB} MB free`;
   const nextNote = d.active
     ? `running ${running}`
     : d.paused
@@ -418,17 +425,17 @@ function render() {
     tbody.innerHTML = '<tr><td colspan="11" class="ledger__empty">No completed runs yet — first run is in progress.</td></tr>';
   } else {
     tbody.innerHTML = d.runs.map((r) => `
-      <tr class="clickable ${state.selectedRunID === r.id ? 'selected' : ''}" data-id="${r.id}">
+      <tr class="clickable ${state.selectedRunID === r.id ? 'selected' : ''}" data-id="${esc(r.id)}">
         <td><span class="verdict-pill ${r.ok ? 'verdict-pill--pass' : 'verdict-pill--fail'}">${r.ok ? 'PASS' : 'FAIL'}</span></td>
-        <td>${r.shortLabel || r.profile}</td>
-        <td class="mono">${r.sha}</td>
-        <td class="mono">${r.duration}s</td>
-        <td class="mono">${r.lifetimes}x (${fmt(r.spawned)})</td>
-        <td class="mono">${r.regionMB} MB</td>
-        <td class="mono">${r.jsHeapMB} MB</td>
-        <td class="mono">${r.rssMB} MB</td>
-        <td class="mono">${r.earlySpawnUs} → ${r.lateSpawnUs}</td>
-        <td class="mono">${r.earlyMissUs} → ${r.lateMissUs}</td>
+        <td>${esc(r.shortLabel || r.profile)}</td>
+        <td class="mono">${esc(r.sha)}</td>
+        <td class="mono">${esc(r.duration)}s</td>
+        <td class="mono">${esc(r.lifetimes)}x (${fmt(r.spawned)})</td>
+        <td class="mono">${esc(r.regionMB)} MB</td>
+        <td class="mono">${esc(r.jsHeapMB)} MB</td>
+        <td class="mono">${esc(r.rssMB)} MB</td>
+        <td class="mono">${esc(r.earlySpawnUs)} → ${esc(r.lateSpawnUs)}</td>
+        <td class="mono">${esc(r.earlyMissUs)} → ${esc(r.lateMissUs)}</td>
         <td class="mono">${new Date(r.finishedAt).toLocaleTimeString()}</td>
       </tr>
     `).join('');
@@ -454,6 +461,10 @@ async function poll() {
 }
 
 function bindControls() {
+  if (WATCH) {
+    for (const selector of ['.control-bar', '.log-drawer']) document.querySelector(selector).hidden = true;
+    document.querySelector('.brand__sub').textContent = 'watch';
+  }
   const durSeg = document.getElementById('duration-seg');
   durSeg.addEventListener('click', (ev) => {
     const btn = ev.target.closest('button[data-duration]');
@@ -490,6 +501,7 @@ function bindControls() {
   document.getElementById('runs-body').addEventListener('click', async (ev) => {
     const tr = ev.target.closest('tr[data-id]');
     if (!tr) return;
+    if (WATCH) return watch.open(tr.dataset.id);
     const res = await fetch(`/api/runs/${encodeURIComponent(tr.dataset.id)}`);
     if (res.ok) {
       state.selectedRunID = tr.dataset.id;
@@ -511,7 +523,95 @@ function bindControls() {
   });
 }
 
+// The watch page's feed: the relay's state, then each event as it happens.
+// A lost connection comes back after 1 s, doubling to 60 s.
+const watch = {
+  status: null,
+  runs: [],
+  active: null,
+  series: new Map(),
+  wanted: null,
+  socket: null,
+  delay: 1000,
+
+  connect() {
+    const socket = new WebSocket(WATCH);
+    this.socket = socket;
+    socket.addEventListener('open', () => { this.delay = 1000; });
+    socket.addEventListener('message', (ev) => {
+      try { this.receive(JSON.parse(ev.data)); } catch { /* a frame we cannot read */ }
+    });
+    socket.addEventListener('close', () => {
+      document.getElementById('status-text').textContent = 'reconnecting';
+      setTimeout(() => this.connect(), this.delay);
+      this.delay = Math.min(60_000, this.delay * 2);
+    });
+  },
+
+  receive(m) {
+    if (m.t === 'waiting') {
+      document.getElementById('status-text').textContent = 'waiting for the soak';
+      return;
+    }
+    if (m.t === 'state') {
+      this.status = m.status;
+      this.runs = m.runs;
+      this.active = m.active;
+      if (m.latest) this.finished(m.latest.run, m.latest.samples);
+    } else if (m.t === 'status') {
+      this.status = m.status;
+    } else if (m.t === 'start') {
+      this.active = { run: m.run, samples: [] };
+    } else if (m.t === 'sample') {
+      if (this.active?.run.id === m.id) this.active.samples.push(m.s);
+    } else if (m.t === 'end') {
+      this.runs = [m.run, ...this.runs.filter((r) => r.id !== m.run.id)].slice(0, 50);
+      this.active = null;
+      this.finished(m.run, m.samples);
+    } else if (m.t === 'abort') {
+      if (this.active?.run.id === m.id) this.active = null;
+    } else if (m.t === 'series') {
+      if (!m.missing) this.series.set(m.id, { run: m.run, samples: m.samples, logs: [] });
+      if (m.id === this.wanted) this.show(m.id);
+    }
+    if (!this.status) return;
+    const active = this.active;
+    state.status = {
+      ...this.status,
+      runs: this.runs,
+      active: active ? { ...active.run, samples: active.samples, latest: active.samples.at(-1) || null, logs: [] } : null,
+    };
+    render();
+  },
+
+  finished(run, samples) {
+    const payload = { run, samples, logs: [] };
+    this.series.set(run.id, payload);
+    state.latestLoadedID = run.id;
+    state.latestPayload = payload;
+  },
+
+  open(id) {
+    this.wanted = id;
+    if (this.series.has(id)) return this.show(id);
+    if (this.socket?.readyState === 1) this.socket.send(JSON.stringify({ t: 'series', id }));
+  },
+
+  show(id) {
+    const payload = this.series.get(id);
+    if (!payload) return;
+    state.selectedRunID = id;
+    state.selectedPayload = payload;
+    render();
+  },
+};
+
 bindPlots();
 bindControls();
-poll();
-setInterval(poll, 1500);
+if (WATCH) {
+  watch.connect();
+  setInterval(() => state.status && render(), 1000); // countdowns
+} else {
+  poll();
+  setInterval(poll, 1500);
+}

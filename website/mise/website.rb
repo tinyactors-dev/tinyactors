@@ -39,6 +39,9 @@ module Website
                       ROOT.join('.agents/skills/ant-animation/scripts/rig.mjs')].freeze
   # The home page's motion, served at /assets/homepage/.
   MOTION = ROOT.join('demos/homepage-motion')
+  # The soak's dashboard (tools/soak/web), served read-only at /watch/ and
+  # fed by the presence server (docs/presence.md, "Watching the soak").
+  SOAK_WEB = REPO.join('tools/soak/web')
 
   # The kit's site, with tinyactors.dev's hooks.
   class Site < Kit::Site
@@ -73,6 +76,31 @@ module Website
     def extra_assets(assets)
       FileUtils.mkdir_p(assets.join('homepage'))
       FileUtils.cp(MOTION.glob('*.{mjs,css,json,scxml,svg,webp,woff2}'), assets.join('homepage'))
+      watch!
+    end
+
+    # /watch/ is the soak's live view, not a page of the site: no sitemap,
+    # no Markdown, disallowed in robots.txt and marked noindex.
+    def hidden_paths = [*super, '/watch/']
+    def extra_headers = "/watch/*\n  X-Robots-Tag: noindex\n"
+
+    # The soak dashboard into /watch/, its paths the site's, its data-watch
+    # the presence server's /soak WebSocket (content/site.xml, <presence>).
+    def watch!
+      server = site_xml.read[/<presence server="([^"]+)"/, 1] or fail!('/watch/ needs <presence server> in site.xml')
+      dir = out.join('watch')
+      FileUtils.mkdir_p(dir)
+      html = SOAK_WEB.join('index.html').read
+      { '<html lang="en">' => %(<html lang="en" data-watch="#{server}/soak">),
+        '<meta charset="utf-8">' => %(<meta charset="utf-8">\n  <meta name="robots" content="noindex">),
+        'href="/favicon.svg"' => 'href="/assets/brand/favicon.svg"',
+        'src="/assets/logo-mark.svg"' => 'src="/assets/brand/logo-mark.svg"',
+        '<title>tinyactors · soak fuel gauges</title>' => '<title>tinyactors · watch the soak</title>' }.each do |from, to|
+        html.include?(from) or fail!("tools/soak/web/index.html: no #{from}")
+        html = html.sub(from, to)
+      end
+      dir.join('index.html').write(html.gsub('"/web/', '"/watch/'))
+      FileUtils.cp([SOAK_WEB.join('app.js'), SOAK_WEB.join('style.css')], dir)
     end
 
     # Presence's browser side into assets/presence/, beside the
