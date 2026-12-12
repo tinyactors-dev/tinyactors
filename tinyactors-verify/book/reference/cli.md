@@ -15,7 +15,7 @@ ta-verify compare CHECKPOINT --left FILE --right FILE --view FILE
 ta-verify observe FILE --feed URI
 ```
 
-`init support` writes the [course project](../examples/support/README.md) into a new or empty directory. `run` executes episodes. `inspect` reads a run directory without starting the application. `resume` starts at a consistent checkpoint. `compare` forks the checkpoint, runs the two compatible scenarios with a common choice source and applies the view module to each branch. `observe` consumes a live observation feed with all driver and investigator I/O disabled by default. See [production monitoring](../guides/production.md).
+`init support` writes the [course project](../examples/support/README.md) into a new or empty directory. `run` executes episodes. `inspect` reads a run directory without starting the application. `resume` starts at a consistent checkpoint. `compare` forks the checkpoint, runs the two compatible scenarios with a common choice source and applies the view module to each branch. `observe` consumes an observation feed with all driver and investigator I/O disabled. See [production monitoring](../guides/production.md).
 
 ## Run options
 

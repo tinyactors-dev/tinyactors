@@ -61,7 +61,7 @@ This minimal adapter supports direct calls and one observation. A driver that se
 |---|---|
 | `open(env)` | Fresh isolated instance. `env.now()` reads milliseconds. `env.observe(name,data)` publishes one fact. `env.process(port,event,data,delegate)` applies matching rules around a zero-argument delegate |
 | `call({request,role,tool,args})` | One structured result. Adapter publishes its domain observations exactly once |
-| `send({type,event,data,role,request}, reply)` | Dispatch a driver send. Return after scheduling. Use `reply(name,data)` at most once on this channel. A child investigator gets a separate role. Route failures as defined by the port |
+| `send({type,event,data,role,request}, reply)` | Dispatch a driver send. In virtual time return after scheduling. In real time the method may await the operation. Use `reply(name,data)` at most once on this channel. A child investigator gets a separate role. Route failures as defined by the port |
 | `world(event,data)` | Change an external dependency, for targets with `world` |
 | `settle()` | Drain current work and park effects awaiting future input. Required for virtual time |
 | `now()`, `nextDeadline()`, `advanceTo(ms)` | Absolute logical milliseconds. Return `undefined` for no deadline. The scheduler visits every deadline in order |

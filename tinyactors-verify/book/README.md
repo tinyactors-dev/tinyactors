@@ -40,6 +40,8 @@ Work through these chapters in order. Keep the same course directory. Each exper
 - [Generate related inputs from what people know](guides/data.md)
 - [Model a dependency that stays down](guides/outages.md)
 - [Partition a monitor and handle concurrent answers](guides/monitors.md)
+- [Turn a passive monitor into an investigator](guides/investigate.md)
+- [Exercise overlapping requests under load](guides/load.md)
 - [Test a deadline on both sides of the boundary](guides/time.md)
 - [Show that a property had a chance to fail](guides/coverage.md)
 
@@ -48,6 +50,7 @@ Work through these chapters in order. Keep the same course directory. Each exper
 - [Turn a failure into a regression test](guides/reproduce.md)
 - [Compare an upgrade from a shared checkpoint](guides/recovery.md)
 - [Operate a world for weeks](guides/soak.md)
+- [Bring a reader back with a stale link](guides/returning.md)
 - [Observe a service without driving it](guides/production.md)
 
 ## Concepts · Understand the design

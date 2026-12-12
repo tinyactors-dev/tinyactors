@@ -10,6 +10,8 @@ In virtual mode Verify starts at zero and advances explicitly. On `advance` it d
 
 The interpreter selects transitions, handles eventless and internal events and orders its own timers. Verify never interleaves choices inside a macrostep. At equal times it orders independently deliverable external inputs by recorded choice, preserving each source's order. It cannot reorder work already handed to a host. A scripted action **after** `await t.advance('14d')` sees work due at that instant already drained. For a strict deadline compare timestamps. For an inclusive deadline close the observation window after settling the boundary, or check at the following tick with a saved deadline.
 
+Inside `parallel` each call to `advance` registers a branch wake-up relative to the current instant. The scheduler first drains all runnable branches, then advances to the earliest requested wake-up or intervening deadline. Time is shared. Two branches waking one and four seconds from the same instant move the world forward four seconds in total. A waiting client with no runnable branch advancing time can exhaust the wall budget. See [overlapping requests](../guides/load.md).
+
 ## Bounds
 
 | `limits` key | Default per episode | Counts |
