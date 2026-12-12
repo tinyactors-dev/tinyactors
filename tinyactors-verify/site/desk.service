@@ -1,0 +1,17 @@
+[Unit]
+Description=TinyActors Verify continuous support simulation
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/verify/app
+ExecStart=/home/exedev/verify/runtime/bin/node tinyactors-verify/site/desk.mjs
+StateDirectory=ta-verify
+Environment=VERIFY_DATA=/var/lib/ta-verify
+Restart=always
+RestartSec=4
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=800M
+[Install]
+WantedBy=multi-user.target

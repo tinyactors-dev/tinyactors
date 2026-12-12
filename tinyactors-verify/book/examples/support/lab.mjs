@@ -9,7 +9,9 @@ import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const matrix = args.includes('--matrix');
-const directory = args.find(arg => arg !== '--matrix');
+const web = args[0] === '--web';
+if (web) args.shift();
+const directory = web ? null : args.find(arg => arg !== '--matrix');
 const root = directory ? pathToFileURL(resolve(directory) + '/') :
   new URL('../../../../tinyactors-support/', import.meta.url);
 const load = path => import(new URL(path, root));
@@ -43,6 +45,16 @@ const examples = [
 ];
 
 async function exercise(plan) {
+  const trace = [];
+  function record(event, data = {}) {
+    if (!web) return;
+    const fields = {};
+    for (const field of ['person','request','id','title','minutes','count','state','sha','seq','expected','observed','reports','lastCommit','outcome']) {
+      if (data?.[field] != null) fields[field] = data[field];
+    }
+    if (data?.workaround?.text) fields.advice = data.workaround.text;
+    trace.push({event, ...fields});
+  }
   const catalog = new Catalog(), github = new FakeGitHub(), jev = new FakeJev();
   const write = catalog.processor, decide = jev.processor;
   let rejected = false, request = 0, issue, publication;
@@ -52,8 +64,11 @@ async function exercise(plan) {
     const tool = send.event;
     if (!person) {
       assert.ok(['get_issue', 'known_issues'].includes(tool));
-      if (plan.silent) return;
+      record('probe.' + tool, send.data);
+      if (plan.silent) { record('fault.silent'); return; }
       const result = await service.tool(null, tool, send.data);
+      if (tool === 'known_issues') record('probe.list', {count: result.issues?.length, id: result.issues?.find(i => i.id === issue)?.id});
+      else record('probe.' + (result.answer ?? 'unavailable'), result);
       send.answer(result.error || result.answer === 'refused' ? 'unavailable' :
         tool === 'get_issue' ? 'detail' : 'list', result);
       return;
@@ -76,15 +91,17 @@ async function exercise(plan) {
     ioProcessors: {
       'urn:support': clients,
       'urn:findings': { receive(send) {
+        record(send.event, send.data);
         const { expected, observed } = send.data ?? {};
         events.push(send.event === 'wrongCount' ? 'wrongCount(' + expected + ',' + observed + ')' : send.event);
       }}
     },
-    onDone(_actor, data) { if (data?.outcome) events.push(data.outcome); }
+    onDone(_actor, data) { if (data?.outcome) { events.push(data.outcome); record('done.publication',data); } }
   });
   // Broadcast to two permanent charts. SCXML discards unmatched observations.
   const receipts = host.spawn('receipts'), repeat = host.spawn('repeat');
   function publish(event, data) {
+    record(event,data);
     receipts.send(event, data);
     repeat.send(event, data);
     if (publication && data.id === issue && data.sha === sha) publication.send(event, data);
@@ -93,9 +110,11 @@ async function exercise(plan) {
     if (event !== 'ledger.append') return write(event, data);
     if (!rejected && data.kind === plan.reject) {
       rejected = true;
+      record('fault.refuse.' + data.kind, {id: data.key});
       return null; // before SQL, the processor answers error.communication
     }
     const result = write(event, data);
+    if (plan.hide && data.kind === 'fixed') record('fault.omit.commit.fixed');
     if (result?.event === 'ledger.written' && !(plan.hide && data.kind === 'fixed'))
       publish('commit.' + data.kind, { id: data.key, minutes: data.record.minutes ?? 0,
         sha: data.record.sha ?? null, seq: result.data.seq });
@@ -142,6 +161,7 @@ async function exercise(plan) {
       else await act(bob, 'accept');
       await act(bob, 'share', { text: advice });
       if (plan.mode && plan.mode !== 'live') {
+        record('service.' + plan.mode);
         assert.deepEqual(service.faults, []);
         await service.support.close();
         service = await stack({ data, shared, rebuild: plan.mode === 'rebuild' });
@@ -155,7 +175,8 @@ async function exercise(plan) {
     }
     assert.equal(rejected, Boolean(plan.reject));
     assert.deepEqual(service.faults, []);
-    console.log(plan.name.padEnd(matrix ? 40 : 18), events.join(' '));
+    if (web) console.log(JSON.stringify({plan, events, trace}));
+    else console.log(plan.name.padEnd(matrix ? 40 : 18), events.join(' '));
     return events;
   } finally {
     await host.close();
@@ -164,19 +185,24 @@ async function exercise(plan) {
   }
 }
 
-if (matrix) {
+if (matrix || args[0] === 'variant') {
   const results = [];
   for (const rename of [false, true]) for (const link of [false, true]) {
     for (const mode of ['live', 'restart', 'rebuild']) for (const offline of [false, true]) {
       const name = [rename ? 'rename' : 'accept', link ? 'link' : 'describe',
                     mode, offline ? 'unavailable' : 'pass'].join(' ');
+      if (!matrix && name !== args[1]) continue;
       results.push(await exercise({ name, rename, link, mode, offline }));
     }
   }
-  const count = event => results.filter(events => events.includes(event)).length;
-  console.log({ histories: results.length, comparisons: count('repeatChecked'),
-    consulted: count('classifierConsulted'), wrongIssue: count('wrongIssue'),
-    missingAdvice: count('missingAdvice') });
+  if (!web) {
+    const count = event => results.filter(events => events.includes(event)).length;
+    console.log({ histories: results.length, comparisons: count('repeatChecked'),
+      consulted: count('classifierConsulted'), wrongIssue: count('wrongIssue'),
+      missingAdvice: count('missingAdvice') });
+  }
+} else if (web) {
+  await exercise(examples[Number(args[0])]);
 } else {
   for (const plan of examples) await exercise(plan);
 }

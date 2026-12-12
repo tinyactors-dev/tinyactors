@@ -1,0 +1,24 @@
+<h1>Support lab</h1>
+<p>Ann and Cy have run into the same problem. Try <a href="/lab?case=0">an ordinary report</a> first. Then let a write fail and see what happens when Cy tries again.</p>
+<p class="hint">Each run starts with an empty tracker. To follow one issue over many visits, <a href="/live">watch the live desk</a>.</p>
+<section class="work">
+<label>Experiment<select id="case">
+<optgroup label="Report and retry">
+<option value="0">Ordinary repeat report</option><option value="1" selected>Refuse a write, then retry</option></optgroup>
+<optgroup label="Title lookup">
+<option value="2">Rename with classifier offline</option><option value="3">Use the direct link instead</option>
+<option value="variant">Choose a recovery path</option><option value="matrix">Compare all 24 histories</option></optgroup>
+<optgroup label="Fix notification">
+<option value="4">Save the fix</option><option value="5">Refuse the fix write</option>
+<option value="6">Hide a successful write</option><option value="7">Silence the investigator</option></optgroup></select></label>
+<div id="variants" hidden>
+<label>Maintainer<select><option>rename</option><option>accept</option></select></label>
+<label>Reporter<select><option>describe</option><option>link</option></select></label>
+<label>Recovery<select><option>live</option><option>restart</option><option>rebuild</option></select></label>
+<label>Classifier<select><option>unavailable</option><option>pass</option></select></label>
+</div>
+<p id="question"></p>
+<div class="actions"><button id="run" class="action">▷ &nbsp; Run experiment</button><a id="read">Read the chapter →</a></div>
+</section>
+<div id="output" aria-live="polite"></div>
+<p class="links"><a href="/lab/notes">Lab notes &amp; source files</a> · <a href="/examples/support/monitor.scxml">Publication monitor</a> · <a href="/examples/support/investigator.scxml">Investigator</a></p>

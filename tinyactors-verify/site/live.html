@@ -1,0 +1,21 @@
+<script defer src="/live.js"></script>
+<h1>Live support desk</h1>
+<p>Ann’s agent keeps reporting the same build problem. Every other visit, the lab refuses one or two attempts to save a report. Can you spot what happens when the agent tries again?</p>
+<section id="desk">
+<div class="status"><b role="status" id="health">Connecting…</b><button id="pause">Pause view</button></div>
+<div class="totals">
+<div><b id="reports">–</b>Reports saved</div><div><b id="checks">–</b>Checks made</div><div><b id="incidents">–</b>Visits with errors</div>
+</div>
+<div id="age"></div>
+<div id="incident"></div>
+<div class="status"><h2 id="visit">Current visit</h2><button id="follow" hidden>Follow live</button></div>
+<div id="activity"></div>
+<h2>Recent visits</h2>
+<p>Choose a visit to read the events in order. The desk keeps running while you look around.</p>
+<div id="visits"></div>
+</section>
+<h2>Where do the numbers come from?</h2>
+<p>Two statecharts are at work. The <a href="/examples/support/reporter.scxml">reporter</a> reads the issue, sends a report and saves its wording in case it needs to retry. The <a href="/examples/support/receipts.scxml">monitor</a> adds one to its count each time the database confirms a write. It compares that count with the number on the receipt and on the issue page.</p>
+<p>A refused write is part of the experiment. A wrong count is a bug in the tracker. After a mismatch the lab rebuilds the tracker from the same stored reports. Watch the next visit to see whether the numbers agree again.</p>
+<p>This is a private test installation. The data and the interruptions are simulated. The tracker, database and statecharts run on this server even when nobody is watching.</p>
+<p><a href="/tutorial/01-first">Read the story from the beginning</a> · <a href="/lab?case=1">Try one retry in the lab</a></p>

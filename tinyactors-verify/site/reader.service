@@ -1,0 +1,19 @@
+[Unit]
+Description=TinyActors Verify book and lab
+After=network.target
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/verify/app
+ExecStart=/home/exedev/verify/runtime/bin/node tinyactors-verify/site/server.mjs
+Environment=VERIFY_DATA=/var/lib/ta-verify
+Environment=BIND_ADDRESS=0.0.0.0
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=1200M
+TasksMax=100
+[Install]
+WantedBy=multi-user.target

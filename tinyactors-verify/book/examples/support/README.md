@@ -1,6 +1,10 @@
 # Support lab
 
-Two reporters, one maintainer and a local copy of [tinyactors-support](../../../../tinyactors-support/). Six SCXML documents exercise the same flows as the [tutorial](../../tutorial/01-first.md). The lab uses the application's pinned Node binding directly. The files named `*.verify.mjs` are the complete Verify scenarios for the book.
+Start with [an ordinary report](https://ta-verify.exe.xyz/lab?case=0). Press **Run experiment**. Two people report the same problem. Find the receipt near the end of the list. Does it say two? Now try [a failed write and a retry](https://ta-verify.exe.xyz/lab?case=1). The receipt changes even though the same number of reports were saved.
+
+Each press of Run gives you a new tracker. To see what happens when people return to yesterday's issue, open the [live desk](https://ta-verify.exe.xyz/live). It runs continuously. You can pause the view and read one visit at a time.
+
+Both use the charts from [the tutorial](../../tutorial/01-first.md). If you'd like to follow the code, start with the reporter and the receipts monitor in the table below. The `*.verify.mjs` files show how to describe similar experiments with the Verify API.
 
 ## Run the charts directly
 
@@ -28,7 +32,7 @@ lost observation   suspect corroborated
 silent probe       suspect inconclusive
 ```
 
-`checked` means a comparison ran, even when it found a mismatch. `wrongCount(2,3)` means two commits and a reply claiming three. `classifierConsulted` is a diagnostic. The lab exits successfully when the experiments execute their checks, including cases that demonstrate a product defect. The tutorial explains the stricter exit policy for verification runs.
+`checked` means a comparison ran. `wrongCount(2,3)` means the database saved two reports and the receipt said three. `classifierConsulted` tells us the tracker asked for help matching titles. The lab exits successfully when the experiments execute their checks, including cases that demonstrate a product defect. The [Verify command line](../../reference/cli.md) uses a different exit code for a failed property.
 
 ## Reproduce the recovery table
 

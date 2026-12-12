@@ -1,13 +1,55 @@
 # TinyActors Verify
 
-[Read the book](book/README.md) · [Run the support lab](book/examples/support/README.md) · [Start with the investigation](book/tutorial/09-investigate.md)
+[Read the book](book/README.md) · [Watch the live desk](https://ta-verify.exe.xyz/live) · [Run an experiment](https://ta-verify.exe.xyz/lab)
 
-This subproject begins with its user manual. **The book specifies the complete product in the present tense.** The Verify package, adapters and command line described there are design targets. This checkout contains the book, ordinary SCXML charts and an executable Node.js lab. Use the lab to run the examples today. Leave the book's package installation commands for the implementation.
+What happens when someone clicks “Try again” and the tracker counts their report twice? The [first chapter](book/tutorial/01-first.md) walks through one example. You can follow the whole tutorial without installing anything.
 
-Verify serves application developers asking whether customers can rely on a promise across failures, retries and releases. The [support tests](../tinyactors-support/test/) already simulate GitHub and the passage of time. The book shows how to reuse that work, vary the environment and check each observation as it arrives. Operators get evidence to investigate. The cost falls on the verification process, its stored worlds and any observation feeds an operator enables. The runtime, language bindings and [conformance suite](../tinyactors-test/) are unchanged.
+The hosted reader is private to its exe account. To run your own copy, follow the steps below.
 
-## Check this checkout
+## What runs today
 
-From this directory, `mise run test` checks local links, XML well-formedness, JavaScript syntax and the book's embedded examples. The [lab instructions](book/examples/support/README.md) cover the separate integration run using the support server's dependencies. It exercises all six charts on TinyActors with no Verify dependency. Run it again with `--matrix` for the 24 recovery histories.
+The book describes the full Verify toolkit in the present tense. The `@tinyactors/verify` package, its general adapters and the `ta-verify` commands are designs. The browser lab and live desk work today using the [support application](../tinyactors-support/), its test services and ordinary SCXML charts on TinyActors.
 
-A change to the book's API belongs in the worked example, the explanation that teaches it and the reference that defines it. Keep observations from running the lab distinct from examples of Verify output. Keep implementation status on this page, outside the reader's path through the book.
+The **lab** starts fresh for each experiment. The **live desk** keeps one issue in a local SQLite database. Ann's agent keeps coming back. On alternate visits the lab interrupts a write once or twice. The monitor checks the receipt against successful saves. A refusal is intentional. Any mismatch comes from comparing what the real application said with what it stored.
+
+## Run the reader and live desk locally
+
+From the monorepo root, with Node.js 24 and npm, install the dependencies once.
+
+```sh
+(cd tinyactors-support && npm ci --omit=dev --ignore-scripts)
+(cd tinyactors-verify/site && npm ci --ignore-scripts)
+```
+
+In one terminal, start a single worker. It runs independently of the website. Keep one worker per data directory.
+
+```sh
+cd tinyactors-verify
+node site/desk.mjs
+```
+
+In another terminal, from the monorepo root, start the reader.
+
+```sh
+cd tinyactors-verify
+node site/server.mjs
+```
+
+Open [the book](http://127.0.0.1:8000/), [the live desk](http://127.0.0.1:8000/live) or [the lab](http://127.0.0.1:8000/lab). For a different port set `PORT` on the reader. Use `VERIFY_DATA` on both processes to point at the same private directory. The default is `desk-data` under the working directory. These examples use simulated accounts and no production credentials. Keep the reader behind authentication if you bind it beyond localhost.
+
+## What persists
+
+| Part | What survives |
+|---|---|
+| Browser | Pausing holds the displayed visit in this tab. The worker keeps running. |
+| Tracker | The worker rebuilds the application from the same database after a discrepancy. Only one request runs at a time. |
+| Monitor | The monitor keeps its tally through a tracker rebuild. On worker startup it reads saved report events from the ledger to recover the count. |
+| History | The page keeps the last 20 visits, latest mismatch and cumulative statistics. Interrupted visits are marked. This is a short history for reading, with no general replay guarantee. |
+
+The worker uses real pauses between actions. The support test clock stays fixed. The SQLite ledger grows with each saved report, and reads of a very old issue can take longer. Check disk use and response time on a long installation. The sample systemd units under `site/` use the layout on `ta-verify` and keep the reader separate from the worker.
+
+## Check the examples
+
+From this directory, `mise run test` checks local links, embedded samples, JavaScript syntax and XML well-formedness. With the support dependencies installed, run `node --test site/desk.test.mjs` for an accelerated restart test. The [lab instructions](book/examples/support/README.md) cover the eight examples and the 24 recovery histories.
+
+The application, runtime and [conformance suite](../tinyactors-test/) need no changes. The reader and worker pay the cost of hosting the charts, observing the requests and storing the evidence.

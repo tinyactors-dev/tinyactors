@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Check the Verify book's links, SCXML documents and JavaScript examples"
-#MISE sources=["README.md", "book/**/*", "mise/**/*", "mise.toml"]
+#MISE sources=["README.md", "book/**/*", "site/*.js", "site/*.mjs", "site/*.html", "mise/**/*", "mise.toml"]
 
 require 'json'
 require 'open3'
@@ -25,5 +25,5 @@ Dir.chdir(File.expand_path('../..', __dir__)) do
   end
   puts "Checked Markdown links and #{examples.length} embedded examples"
   Dir['book/**/*.scxml'].sort.each { |path| system('sxml', 'check', path, exception: true) }
-  Dir['book/**/*.mjs'].sort.each { |path| system('node', '--check', path, exception: true) }
+  Dir['book/**/*.mjs', 'site/*.{mjs,js}'].sort.each { |path| system('node', '--check', path, exception: true) }
 end
