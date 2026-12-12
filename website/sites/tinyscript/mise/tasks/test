@@ -203,7 +203,7 @@ end
 # Verify exhibit JS modules carry no hardcoded benchmark/memory numbers or fallbacks,
 # and every build-time JSON island in build/site parses with required keys.
 exhibit_forbidden = [
-  'fallbackEngines', '461 B', '564 KiB', '576 KiB', '49,697', '79.3%',
+  'fallbackEngines', '461 B', '497 B', '564 KiB', '576 KiB', '49,697', '79.3%',
   'kibPerSession: 1344', 'kibPerSession: 576', 'kibPerSession: 3072', 'kibPerSession: 182',
   'wasmMs: 0.22', 'wasiMs: 20.2', 'nativeMs: 2.27', 'qjsMs: 15.1',
 ].freeze

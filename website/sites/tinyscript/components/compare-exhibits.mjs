@@ -472,7 +472,7 @@ function mountIbexDensity(el, { reduced, facts }) {
   const tsIdle = facts.fact('memory.session.idle');
   const tsMem = facts.mem('tinyscript');
   const ui = buildShell(el, {
-    title: el.dataset.title || `4 MiB pooled cages vs ${tsIdle} resident realms`,
+    title: `4 MiB pooled cages vs ${tsIdle} resident realms`,
     leftName: 'Ibex',
     leftCaption: 'Heap::compute_layout floors every VM at 4 MiB (512 KiB nursery + two 2 MiB semi-spaces) with 44 GiB VA guard cages.',
     rightCaption: `One ${tsBase} shared base serves every session at ${tsIdle} idle; idle sessions serialize into your database.`,

@@ -1494,6 +1494,8 @@ module Tinyscript
         "--param=compat-uri=file://#{compatibility_file.expand_path}",
         "--param=memory-uri=file://#{session_memory_file.expand_path}",
         "--param=round-robin-uri=file://#{round_robin_file.expand_path}",
+        "--param=real-libs-ibex-uri=file://#{root.join('data/real-libraries-ibex.xml').expand_path}",
+        "--param=cold-boot-ibex-uri=file://#{root.join('data/cold-boot-ibex.xml').expand_path}",
         "--param=spec-uri=file://#{spec_file.expand_path}",
         "--param=api-uri=file://#{api_file.expand_path}",
         "--param=protocol-uri=file://#{protocol_file.expand_path}",
@@ -1528,7 +1530,7 @@ module Tinyscript
     end
 
     def version_inputs
-      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_file, api_file, cli_file, session_memory_file, round_robin_file, facts_file]
+      [root.join('render/site.xsl'), research_file, psychoscript_support_file, compatibility_file, language_support_file, protocol_file, api_file, cli_file, session_memory_file, round_robin_file, root.join('data/real-libraries-ibex.xml'), root.join('data/cold-boot-ibex.xml'), facts_file]
     end
 
     # Competitor logos (research/logos/), served at /assets/logos/,

@@ -276,6 +276,7 @@ selected_libs.each do |lib|
   results << row
 end
 
+cold_results = []
 if options[:cold_boot]
   puts "\n=== Cold process startup (console.log(42), median of 15 runs) ==="
   boot_js = BUNDLES.join('boot42.js')
@@ -285,19 +286,23 @@ if options[:cold_boot]
     boot_tsb = BUNDLES.join('boot42.tsb')
     run_cmd!(ts_bin, 'build', '-o', boot_tsb, boot_js)
     cmds << ['tinyscript (.tsb)', [ts_bin.to_s, boot_tsb.to_s]]
-    cmds << ['tinyscript (.js)', [ts_bin.to_s, boot_js.to_s]]
   end
   if ibex_bin
     boot_ibex = BUNDLES.join('boot42-ibex')
     stub = ibex_bin.dirname.join('ibex-stub-cli')
     run_cmd!(ibex_bin, 'build', '--stub', stub, '-o', boot_ibex, boot_js) if stub.file?
-    cmds << ['ibex (standalone .ibc)', [boot_ibex.to_s]] if boot_ibex.executable?
-    cmds << ['ibex run (.js)', [ibex_bin.to_s, 'run', boot_js.to_s]]
+    cmds << ['Ibex (standalone .ibc)', [boot_ibex.to_s]] if boot_ibex.executable?
+  end
+  if options[:engines].include?('tinyscript')
+    cmds << ['tinyscript (.js)', [ts_bin.to_s, boot_js.to_s]]
+  end
+  if ibex_bin
+    cmds << ['Ibex (ibex run)', [ibex_bin.to_s, 'run', boot_js.to_s]]
   end
   if hermes_bin
-    cmds << ['hermes (.js)', [hermes_bin.to_s, boot_js.to_s]]
+    cmds << ['Hermes (.js)', [hermes_bin.to_s, boot_js.to_s]]
   end
-  cmds << ['node (.js)', [node, boot_js.to_s]]
+  cmds << ['Node.js (.js)', [node, boot_js.to_s]]
   cmds.each do |label, cmd|
     times = []
     17.times do |i|
@@ -308,6 +313,7 @@ if options[:cold_boot]
       times << dt if i >= 2
     end
     times.sort!
+    cold_results << { label: label, median: times[7], min: times[0] }
     puts format('  %-24s median=%5.2f ms  min=%5.2f ms', label, times[7], times[0])
   end
 end
@@ -316,6 +322,36 @@ end
 if options[:engines].size < 2
   puts "\nreal-libraries: skipping bars.xsd XML output (needs at least 2 engines to form a comparison)"
   exit 0
+end
+
+def write_bars_xml!(path, about:, competitors:, rows:, sxml:)
+  doc = REXML::Document.new
+  doc.context[:attribute_quote] = :quote
+  doc << REXML::XMLDecl.new('1.0', 'UTF-8')
+  root = doc.add_element('comparison', {
+    'xmlns' => 'https://www.tinyactors.dev/ns/bars',
+    'better' => 'lower',
+    'measure' => 'time',
+  })
+  root.add_element('about').text = about
+  competitors.each { |name| root.add_element('competitor').text = name }
+  rows.each do |row|
+    attrs = { 'id' => row[:id], 'label' => row[:label] }
+    attrs['source'] = row[:source] if row[:source]
+    el = root.add_element('row', attrs)
+    row[:values].each do |v|
+      el.add_element('value').text = format('%.2f', v).sub(/\.00\z/, '').sub(/(\.\d)0\z/, '\1')
+    end
+  end
+  FileUtils.mkdir_p(path.dirname)
+  formatter = REXML::Formatters::Pretty.new(2)
+  formatter.compact = true
+  formatter.width = 10_000
+  buf = +''
+  formatter.write(doc, buf)
+  path.write("#{buf}\n")
+  run_cmd!(sxml, 'validate', "--schema=#{SCHEMA}", path)
+  puts "\nreal-libraries: wrote and validated #{path.relative_path_from(REPO)}"
 end
 
 hw = Toolchain::Host.current.hardware
@@ -336,35 +372,32 @@ engine_desc = options[:engines].map do |eng|
   end
 end.join(', ')
 
-doc = REXML::Document.new
-doc.context[:attribute_quote] = :quote
-doc << REXML::XMLDecl.new('1.0', 'UTF-8')
-root = doc.add_element('comparison', {
-  'xmlns' => 'https://www.tinyactors.dev/ns/bars',
-  'better' => 'lower',
-  'measure' => 'time',
-})
-root.add_element('about').text =
-  "Warm call median in ms (11 runs after 2 warmups, verified identical outputs against Node.js) on 9 unmodified popular npm libraries (Zod 4.6.7, React 19.3.1 + react-dom/server.edge, XState 6.0.0-beta.8, jsdiff 8.0.4, Valibot 1.6.0, Preact 11.3.0 + preact-render-to-string 6.8.3, Marked 18.4.0, Semver 7.8.6, YAML 2.9.1), measured back-to-back on #{date_str} on #{hw['cores']}-core #{hw['cpu']} (#{hw['arch']}) across #{engine_desc}. Shorter is faster."
+write_bars_xml!(
+  out_path,
+  about: "Warm call median in ms (11 runs after 2 warmups, verified identical outputs against Node.js) on #{selected_libs.size} unmodified popular npm libraries (Zod 4.6.7, React 19.3.1 + react-dom/server.edge, XState 6.0.0-beta.8, jsdiff 8.0.4, Valibot 1.6.0, Preact 11.3.0 + preact-render-to-string 6.8.3, Marked 18.4.0, Semver 7.8.6, YAML 2.9.1), measured back-to-back on #{date_str} on #{hw['cores']}-core #{hw['cpu']} (#{hw['arch']}) across #{engine_desc}. Shorter is faster.",
+  competitors: options[:engines].map { |eng| ENGINE_LABELS.fetch(eng) },
+  rows: results.map { |row| { id: row[:id], label: row[:label], source: row[:source], values: options[:engines].map { |eng| row[:values][eng] } } },
+  sxml: sxml,
+)
 
-options[:engines].each do |eng|
-  root.add_element('competitor').text = ENGINE_LABELS.fetch(eng)
+cold_out_path = nil
+if cold_results.size >= 2
+  cold_out_path = if options[:engines] == %w[tinyscript ibex] && options[:libs].nil?
+                    SITE.join('data/cold-boot-ibex.xml')
+                  else
+                    BUILD.join("cold-boot-#{options[:engines].join('-')}.xml")
+                  end
+  write_bars_xml!(
+    cold_out_path,
+    about: "Cold CLI process startup running console.log(42) (median of 15 runs after 2 warmups, ms), measured back-to-back on #{date_str} on #{hw['cores']}-core #{hw['cpu']} (#{hw['arch']}) across #{engine_desc} and Node.js #{capture_stdout!(node, '-v').strip}. Shorter is faster.",
+    competitors: cold_results.map { |c| c[:label] },
+    rows: [{ id: 'cold-boot', label: 'Cold CLI startup (console.log(42))', values: cold_results.map { |c| c[:median] } }],
+    sxml: sxml,
+  )
 end
 
-results.each do |row|
-  el = root.add_element('row', { 'id' => row[:id], 'label' => row[:label], 'source' => row[:source] })
-  options[:engines].each do |eng|
-    el.add_element('value').text = format('%.2f', row[:values][eng]).sub(/\.00\z/, '').sub(/(\.\d)0\z/, '\1')
-  end
+data_dir = SITE.join('data')
+if out_path.dirname == data_dir || (cold_out_path && cold_out_path.dirname == data_dir)
+  run_cmd!(RbConfig.ruby, SITE.join('mise/tasks/facts'), chdir: SITE)
+  puts 'real-libraries: refreshed data/facts.xml from updated measurements'
 end
-
-FileUtils.mkdir_p(out_path.dirname)
-formatter = REXML::Formatters::Pretty.new(2)
-formatter.compact = true
-formatter.width = 10_000
-buf = +''
-formatter.write(doc, buf)
-out_path.write("#{buf}\n")
-
-run_cmd!(sxml, 'validate', "--schema=#{SCHEMA}", out_path)
-puts "\nreal-libraries: wrote and validated #{out_path.relative_path_from(REPO)}"

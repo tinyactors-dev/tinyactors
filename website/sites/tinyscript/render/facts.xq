@@ -17,6 +17,8 @@ declare variable $test262-djs-uri as xs:string external;
 declare variable $compat-uri as xs:string external;
 declare variable $memory-uri as xs:string external;
 declare variable $round-robin-uri as xs:string external;
+declare variable $real-libs-ibex-uri as xs:string external;
+declare variable $cold-boot-ibex-uri as xs:string external;
 declare variable $spec-uri as xs:string external;
 declare variable $api-uri as xs:string external;
 declare variable $protocol-uri as xs:string external;
@@ -28,6 +30,8 @@ let $djs := doc($test262-djs-uri)/b:progress
 let $compat := doc($compat-uri)/c:compatibility
 let $mem := doc($memory-uri)/sm:session-memory
 let $rr := doc($round-robin-uri)/rr:round-robin
+let $ibex-libs := doc($real-libs-ibex-uri)/b:comparison
+let $ibex-cold := doc($cold-boot-ibex-uri)/b:comparison
 let $spec := doc($spec-uri)/tinyscript
 let $api := doc($api-uri)/a:api
 let $proto := doc($protocol-uri)/p:host-protocol
@@ -88,6 +92,32 @@ let $fmt-us := function($us as xs:double) as xs:string {
 let $fmt-eps := function($eps as xs:double) as xs:string {
   if ($eps ge 1000000.0) then format-number($eps div 1000000.0, '0.00') || 'M/s'
   else format-number(round($eps div 1000.0), '#,##0') || 'k/s'
+}
+
+let $ibex-rows := $ibex-libs/b:row
+let $ibex-ratios := for $r in $ibex-rows return xs:double($r/b:value[1]) div xs:double($r/b:value[2])
+let $ibex-ratio-min := min($ibex-ratios)
+let $ibex-ratio-max := max($ibex-ratios)
+let $ibex-wins := count($ibex-rows[xs:double(b:value[2]) lt xs:double(b:value[1])])
+let $ibex-zod := $ibex-rows[@id = 'zod']
+let $ibex-react := $ibex-rows[@id = 'react']
+let $ibex-xstate := $ibex-rows[@id = 'xstate']
+let $ibex-yaml := $ibex-rows[@id = 'yaml']
+let $cold-row := $ibex-cold/b:row[@id = 'cold-boot']
+let $cold-ts-tsb := xs:double($cold-row/b:value[1])
+let $cold-ibex-standalone := xs:double($cold-row/b:value[2])
+let $cold-ts-js := xs:double($cold-row/b:value[3])
+let $cold-ibex-run := xs:double($cold-row/b:value[4])
+let $cold-node := xs:double($cold-row/b:value[5])
+let $cold-ratio := $cold-ibex-standalone div $cold-ts-tsb
+let $fmt-ms := function($ms as xs:double) as xs:string {
+  format-number($ms, '0.00') || ' ms'
+}
+let $fmt-x := function($x as xs:double) as xs:string {
+  format-number($x, '0.0') || '×'
+}
+let $fmt-x2 := function($x as xs:double) as xs:string {
+  format-number($x, '0.00') || '×'
 }
 
 let $spec-features := count($spec//feature)
@@ -159,6 +189,27 @@ return
   <fact id="round-robin.quickjs-wasi.us" value="{$fmt-us(xs:double($rr-wasi/@us-per-event))}" raw="{string($rr-wasi/@us-per-event)}" unit="µs" source="examples/round-robin/results.xml">Measured quickjs-wasi isolated round-robin latency at 100 instances</fact>
   <fact id="round-robin.host-ram" value="{string($rr/@host-ram-gb)} GB" raw="{string($rr/@host-ram-gb)}" unit="GB" source="examples/round-robin/results.xml">Reference host RAM ceiling on the benchmark machine</fact>
 
+  <!-- Measured head-to-head real-library and cold-boot benchmarks vs Ibex (data/real-libraries-ibex.xml, data/cold-boot-ibex.xml) -->
+  <fact id="bench.ibex.libs.count" value="{count($ibex-rows)}" raw="{count($ibex-rows)}" source="data/real-libraries-ibex.xml">Number of unmodified npm libraries benchmarked against Ibex</fact>
+  <fact id="bench.ibex.wins" value="{$ibex-wins}" raw="{$ibex-wins}" source="data/real-libraries-ibex.xml">Real-library warm-call workloads won by Ibex over tinyscript native C11</fact>
+  <fact id="bench.ibex.ratio.min" value="{$fmt-x2($ibex-ratio-min)}" raw="{format-number($ibex-ratio-min, '0.00')}" unit="×" source="data/real-libraries-ibex.xml">Minimum Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.ratio.max" value="{$fmt-x2($ibex-ratio-max)}" raw="{format-number($ibex-ratio-max, '0.00')}" unit="×" source="data/real-libraries-ibex.xml">Maximum Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.ratio.range" value="{$fmt-x($ibex-ratio-min)} to {$fmt-x($ibex-ratio-max)}" raw="{format-number($ibex-ratio-max, '0.00')}" unit="×" source="data/real-libraries-ibex.xml">Range of Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.zod.ts" value="{$fmt-ms(xs:double($ibex-zod/b:value[1]))}" raw="{string($ibex-zod/b:value[1])}" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on Zod v4</fact>
+  <fact id="bench.ibex.zod.ibex" value="{$fmt-ms(xs:double($ibex-zod/b:value[2]))}" raw="{string($ibex-zod/b:value[2])}" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on Zod v4</fact>
+  <fact id="bench.ibex.react.ts" value="{$fmt-ms(xs:double($ibex-react/b:value[1]))}" raw="{string($ibex-react/b:value[1])}" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on React 19 (server.edge)</fact>
+  <fact id="bench.ibex.react.ibex" value="{$fmt-ms(xs:double($ibex-react/b:value[2]))}" raw="{string($ibex-react/b:value[2])}" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on React 19 (server.edge)</fact>
+  <fact id="bench.ibex.xstate.ts" value="{$fmt-ms(xs:double($ibex-xstate/b:value[1]))}" raw="{string($ibex-xstate/b:value[1])}" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on XState v6</fact>
+  <fact id="bench.ibex.xstate.ibex" value="{$fmt-ms(xs:double($ibex-xstate/b:value[2]))}" raw="{string($ibex-xstate/b:value[2])}" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on XState v6</fact>
+  <fact id="bench.ibex.yaml.ts" value="{$fmt-ms(xs:double($ibex-yaml/b:value[1]))}" raw="{string($ibex-yaml/b:value[1])}" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on YAML</fact>
+  <fact id="bench.ibex.yaml.ibex" value="{$fmt-ms(xs:double($ibex-yaml/b:value[2]))}" raw="{string($ibex-yaml/b:value[2])}" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on YAML</fact>
+  <fact id="bench.ibex.cold.ts-tsb" value="{$fmt-ms($cold-ts-tsb)}" raw="{string($cold-row/b:value[1])}" unit="ms" source="data/cold-boot-ibex.xml">tinyscript CLI cold process startup from precompiled .tsb bytecode</fact>
+  <fact id="bench.ibex.cold.ibex-standalone" value="{$fmt-ms($cold-ibex-standalone)}" raw="{string($cold-row/b:value[2])}" unit="ms" source="data/cold-boot-ibex.xml">Ibex standalone .ibc binary cold process startup</fact>
+  <fact id="bench.ibex.cold.ts-js" value="{$fmt-ms($cold-ts-js)}" raw="{string($cold-row/b:value[3])}" unit="ms" source="data/cold-boot-ibex.xml">tinyscript CLI cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.ibex-run" value="{$fmt-ms($cold-ibex-run)}" raw="{string($cold-row/b:value[4])}" unit="ms" source="data/cold-boot-ibex.xml">Ibex CLI (ibex run) cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.node" value="{$fmt-ms($cold-node)}" raw="{string($cold-row/b:value[5])}" unit="ms" source="data/cold-boot-ibex.xml">Node.js cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.ratio" value="{$fmt-x($cold-ratio)}" raw="{format-number($cold-ratio, '0.00')}" unit="×" source="data/cold-boot-ibex.xml">tinyscript .tsb cold CLI startup speedup over Ibex standalone .ibc</fact>
+
   <!-- Runtime workspace sizing and binary footprints -->
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>
   <fact id="memory.engine.min-kib" value="~148 KiB" raw="151240" unit="B" source="tinyscript C11 engine workspace minimum">Minimum fixed engine.workspace buffer size</fact>
@@ -178,3 +229,4 @@ return
   <fact id="api.operations.count" value="{$int($api-operations)}" raw="{$api-operations}" source="tinyscript/spec/api.xml">Public C11 API operations in spec/api.xml</fact>
   <fact id="cli.commands.count" value="{$int($cli-commands)}" raw="{$cli-commands}" source="tinyscript/spec/cli.xml">CLI subcommands defined in spec/cli.xml</fact>
 </facts>
+

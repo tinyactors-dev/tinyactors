@@ -49,6 +49,26 @@
   <fact id="round-robin.quickjs-wasi.ram-1m" value="1.38 TB" raw="1376256000000" unit="B" source="examples/round-robin/results.xml">Projected quickjs-wasi isolated WASI RAM at 1,000,000 instances (from 100 measured)</fact>
   <fact id="round-robin.quickjs-wasi.us" value="8.04 µs" raw="8.0436" unit="µs" source="examples/round-robin/results.xml">Measured quickjs-wasi isolated round-robin latency at 100 instances</fact>
   <fact id="round-robin.host-ram" value="8 GB" raw="8" unit="GB" source="examples/round-robin/results.xml">Reference host RAM ceiling on the benchmark machine</fact>
+  <!-- Measured head-to-head real-library and cold-boot benchmarks vs Ibex (data/real-libraries-ibex.xml, data/cold-boot-ibex.xml) -->
+  <fact id="bench.ibex.libs.count" value="9" raw="9" source="data/real-libraries-ibex.xml">Number of unmodified npm libraries benchmarked against Ibex</fact>
+  <fact id="bench.ibex.wins" value="9" raw="9" source="data/real-libraries-ibex.xml">Real-library warm-call workloads won by Ibex over tinyscript native C11</fact>
+  <fact id="bench.ibex.ratio.min" value="1.06×" raw="1.06" unit="×" source="data/real-libraries-ibex.xml">Minimum Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.ratio.max" value="2.88×" raw="2.88" unit="×" source="data/real-libraries-ibex.xml">Maximum Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.ratio.range" value="1.1× to 2.9×" raw="2.88" unit="×" source="data/real-libraries-ibex.xml">Range of Ibex warm-call speedup over tinyscript native C11 across the benchmarked npm libraries</fact>
+  <fact id="bench.ibex.zod.ts" value="3.27 ms" raw="3.27" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on Zod v4</fact>
+  <fact id="bench.ibex.zod.ibex" value="2.16 ms" raw="2.16" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on Zod v4</fact>
+  <fact id="bench.ibex.react.ts" value="10.06 ms" raw="10.06" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on React 19 (server.edge)</fact>
+  <fact id="bench.ibex.react.ibex" value="3.49 ms" raw="3.49" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on React 19 (server.edge)</fact>
+  <fact id="bench.ibex.xstate.ts" value="27.12 ms" raw="27.12" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on XState v6</fact>
+  <fact id="bench.ibex.xstate.ibex" value="13.41 ms" raw="13.41" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on XState v6</fact>
+  <fact id="bench.ibex.yaml.ts" value="53.72 ms" raw="53.72" unit="ms" source="data/real-libraries-ibex.xml">tinyscript native C11 warm-call median on YAML</fact>
+  <fact id="bench.ibex.yaml.ibex" value="50.87 ms" raw="50.87" unit="ms" source="data/real-libraries-ibex.xml">Ibex interpreter warm-call median on YAML</fact>
+  <fact id="bench.ibex.cold.ts-tsb" value="1.82 ms" raw="1.82" unit="ms" source="data/cold-boot-ibex.xml">tinyscript CLI cold process startup from precompiled .tsb bytecode</fact>
+  <fact id="bench.ibex.cold.ibex-standalone" value="8.89 ms" raw="8.89" unit="ms" source="data/cold-boot-ibex.xml">Ibex standalone .ibc binary cold process startup</fact>
+  <fact id="bench.ibex.cold.ts-js" value="2.16 ms" raw="2.16" unit="ms" source="data/cold-boot-ibex.xml">tinyscript CLI cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.ibex-run" value="9.72 ms" raw="9.72" unit="ms" source="data/cold-boot-ibex.xml">Ibex CLI (ibex run) cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.node" value="31.32 ms" raw="31.32" unit="ms" source="data/cold-boot-ibex.xml">Node.js cold process startup from .js source</fact>
+  <fact id="bench.ibex.cold.ratio" value="4.9×" raw="4.88" unit="×" source="data/cold-boot-ibex.xml">tinyscript .tsb cold CLI startup speedup over Ibex standalone .ibc</fact>
   <!-- Runtime workspace sizing and binary footprints -->
   <fact id="memory.program.baseline" value="~37 KiB" raw="37888" unit="B" source="tinyscript runtime shared intrinsics baseline">Shared Program intrinsics baseline before decoded bytecode</fact>
   <fact id="memory.engine.min-kib" value="~148 KiB" raw="151240" unit="B" source="tinyscript C11 engine workspace minimum">Minimum fixed engine.workspace buffer size</fact>

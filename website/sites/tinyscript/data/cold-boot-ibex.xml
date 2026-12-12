@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
+  <about>Cold CLI process startup running console.log(42) (median of 15 runs after 2 warmups, ms), measured back-to-back on 2026-12-12 on 4-core Intel(R) Xeon(R) Processor @ 2.60GHz (x86_64) across tinyscript native C11 (ca4a8236a), Ibex standalone-v0.1.1 (ibex 0.1.0 (ibc v2)) and Node.js v22.24.0. Shorter is faster.</about>
+  <competitor>tinyscript (.tsb)</competitor>
+  <competitor>Ibex (standalone .ibc)</competitor>
+  <competitor>tinyscript (.js)</competitor>
+  <competitor>Ibex (ibex run)</competitor>
+  <competitor>Node.js (.js)</competitor>
+  <row id="cold-boot" label="Cold CLI startup (console.log(42))">
+    <value>1.82</value>
+    <value>8.89</value>
+    <value>2.16</value>
+    <value>9.72</value>
+    <value>31.32</value>
+  </row>
+</comparison>
