@@ -1,0 +1,23 @@
+# session.module names the currently executing module: the user program, a
+# linked image (eval / Function), or the static built-ins module (builtins/*.ts).
+# Program-wide fields (the shared image heap, globals, module namespaces, debug
+# sources, session variables, compiled regexps, fingerprints, and intrinsic
+# family metadata) live on session.program; reading them via session.module
+# sees zeroed fields whenever linked or built-in bytecode runs.
+id: no-program-field-on-active-module
+language: c
+severity: error
+message: "read program-wide fields from session.program, not session.module (which may be a linked image or the built-ins module)"
+files:
+  - src/**/*.c
+  - src/**/*.h
+rule:
+  kind: field_expression
+  all:
+    - has:
+        field: argument
+        pattern: $SESSION.module
+    - has:
+        field: field
+        kind: field_identifier
+        regex: "^(image|globals|global_count|mutable_globals|namespaces|namespace_count|namespace_records|memory_writable|maximum_pages|source_text|session_variable_records|module_texts|regexp_records|regexp_offsets|regexp_count|unbuilt_families|families_known|program_hash|image_digest)$"

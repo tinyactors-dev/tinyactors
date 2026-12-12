@@ -1642,7 +1642,7 @@ static bool ta_shared_buffer_over(ta_tinyscript_executor *state, uint32_t store,
     const ta_tinyscript_shared_block *block = ta_shared_store(state, store);
     uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)ta_shared_length(block), prototype});
     if (!made) return false;
-    ta_buffer_box *buffer = (ta_buffer_box *)ta_record_at(state, made);
+    ta_buffer_box *buffer = (ta_buffer_box *)ta_new_record_at(state, made);
     buffer->shared = true;
     buffer->resizable = block->growable != 0;
     buffer->max_length = (uint32_t)block->max_length;

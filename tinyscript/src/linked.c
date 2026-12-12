@@ -1481,11 +1481,11 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length + variables.length;
     ta_linked_cache *cache = ta_linked_open(state);
     if (!cache) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (state->session.module->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE) {
+    const ta_tinyscript_module *program = state->session.program;
+    if (program->image.count >= TA_LINKED_BASE - TA_IMAGE_BASE) {
         state->hot.value_count -= operands;
         return ta_unsupported(state, "compiling at run time beside an image heap that reaches the linked range");
     }
-    const ta_tinyscript_module *program = state->session.program;
     bool debug = program->source_text != NULL;
     /* The program calls with its dispatch's width; the function takes as many arguments. */
     uint32_t arity = program->dispatch ? program->functions[program->dispatch - 1].type->count - 3u : 0;

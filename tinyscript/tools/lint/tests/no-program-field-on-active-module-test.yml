@@ -1,0 +1,28 @@
+id: no-program-field-on-active-module
+valid:
+  - |
+    static uint32_t read_program_image(const ta_tinyscript_executor *state)
+    {
+        return state->session.program->image.count;
+    }
+  - |
+    static uint32_t read_active_module_functions(const ta_tinyscript_executor *state)
+    {
+        return state->session.module->function_count;
+    }
+invalid:
+  - |
+    static uint32_t bad_image_count(const ta_tinyscript_executor *state)
+    {
+        return state->session.module->image.count;
+    }
+  - |
+    static const void *bad_globals(const ta_tinyscript_executor *state)
+    {
+        return state->session.module->globals;
+    }
+  - |
+    static const void *bad_source_text(const ta_tinyscript_executor *executor)
+    {
+        return executor->session.module->source_text;
+    }

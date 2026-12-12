@@ -27,3 +27,17 @@ invalid:
             if (!ta_replay_invoke(state, call, out)) return false;
         } while (0);
     }
+  - |
+    static bool bad_getter_for(ta_tinyscript_executor *state, const ta_getter_read *read, ta_binary64 *out)
+    {
+        for (int i = 0; i < 4; ++i) {
+            if (!ta_replay_getter(state, read, out)) return false;
+        }
+    }
+  - |
+    static bool bad_trap_while(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *out)
+    {
+        while (1) {
+            if (!ta_replay_trap_get(state, read, out)) return false;
+        }
+    }

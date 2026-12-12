@@ -90,6 +90,15 @@ static ta_binary64 ta_error_field(const ta_tinyscript_executor *state, const ta_
     return field;
 }
 
+/* Whether an error's name or message resolves to a guest accessor (not a DOMException native
+ * accessor, which ta_error_field already answers in C). */
+static bool ta_error_has_accessor(const ta_tinyscript_executor *state, const ta_record *record)
+{
+    if (!state->hot.has_guest_accessors) return false;
+    return ta_tag_kind(ta_error_field(state, record, (ta_error_part){TA_FIELD_NAME, INT32_MIN}).bits) == TA_ACCESSOR ||
+        ta_tag_kind(ta_error_field(state, record, (ta_error_part){TA_FIELD_MESSAGE, INT32_MIN}).bits) == TA_ACCESSOR;
+}
+
 const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_binary64 receiver)
 {
     if (ta_tag_kind(receiver.bits) != TA_RECORD) return NULL;
@@ -341,7 +350,11 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
                 return true;
             }
             case TA_NATIVE_VALUEOF: break; /* The receiver is still an object. */
-            case TA_NATIVE_ERROR_TOSTRING: *result = ta_pack_value(TA_ERROR_TEXT, record->identity); return true;
+            case TA_NATIVE_ERROR_TOSTRING:
+                if (__builtin_expect(ta_error_has_accessor(state, record), 0))
+                    return ta_primitive_replayed(state, &(ta_replayed_conversion){ta_pack_value(TA_RECORD, record->identity), hint, false}, result);
+                *result = ta_pack_value(TA_ERROR_TEXT, record->identity);
+                return true;
             case TA_NATIVE_TOSTRING: *result = ta_pack_value(TA_OBJECT_TAG_TEXT, record->identity); return true;
             case TA_NATIVE_PROTO_REGEXP_TOSTRING: return ta_regexp_record_text(state, record, result);
             case TA_NATIVE_PROTO_DATE_TOSTRING: case TA_NATIVE_PROTO_DATE_VALUEOF:
@@ -773,15 +786,9 @@ again:;
                 if (storage->length > frame->start) ta_write_ascii_units(&writer, ta_text(": "));
                 value = ta_error_field(state, frame->error, (ta_error_part){TA_FIELD_MESSAGE, INT32_MIN});
             }
-            if (ta_tag_kind(value.bits) == TA_ACCESSOR) { /* A getter of the program's (20.5.3.4 steps 3, 5), journaled. */
-                ta_binary64 got;
-                if (!ta_replay_getter(state, &(ta_getter_read){value.bits, ta_pack_value(TA_RECORD, frame->error->identity),
-                        "an error's name or message getter (a native calls no guest code)"}, &got)) {
-                    arena->used = before;
-                    return false;
-                }
-                value = ta_tag_kind(got.bits) != TA_VOID ? got :
-                    ta_pack_value(TA_STRING, frame->next == 1 ? TA_ERROR_NAME_REFERENCE + TA_ERROR_ERROR : INT32_MIN);
+            if (ta_tag_kind(value.bits) == TA_ACCESSOR) {
+                arena->used = before;
+                return ta_unsupported(state, "an error's name or message getter (a native calls no guest code)");
             }
         } else {
             if (frame->next) ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});

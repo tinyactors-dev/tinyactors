@@ -856,27 +856,25 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
         bool untrapped = false;
         /* A replay reads the trap's answer from the journal: the trap may have revoked the proxy. */
         if (!ta_replay_logged(state, new_target) && !ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
-        if (!untrapped) {
-            if (!ta_ascii_value(state, ta_text("prototype")) ||
-                !ta_replay_trap_get(state, &(ta_trap_read){new_target, ta_pop_slot(state), reason}, prototype)) return false;
-            ta_binary64 backing = *prototype;
-            if (!ta_function_properties(state, &backing)) return false;
-            ta_mark_prototype(state, *prototype);
-            /* No object: the default comes from GetFunctionRealm(newTarget), a TypeError once the
-             * trap has revoked a Proxy on the way (GetPrototypeFromConstructor step 4.a). */
-            return ta_object_type(ta_tag_kind(prototype->bits)) || ta_function_realm_live(state, receiver);
-        }
+        if (!untrapped) break;
         new_target = ta_proxy_object(state, new_target)->value.proxy.target;
     }
-    if (!ta_function_properties(state, &new_target)) return false;
-    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
-    ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &prototype->bits);
-    if (ta_tag_kind(prototype->bits) == TA_ACCESSOR &&
-        !ta_replay_getter(state, &(ta_getter_read){prototype->bits, receiver, reason}, prototype))
-        return false;
+    if (proxy != NULL) {
+        if (!ta_ascii_value(state, ta_text("prototype")) ||
+            !ta_replay_trap_get(state, &(ta_trap_read){new_target, ta_pop_slot(state), reason}, prototype)) return false;
+    } else {
+        if (!ta_function_properties(state, &new_target)) return false;
+        ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+        ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &prototype->bits);
+        if (ta_tag_kind(prototype->bits) == TA_ACCESSOR &&
+            !ta_replay_getter(state, &(ta_getter_read){prototype->bits, receiver, reason}, prototype))
+            return false;
+    }
     ta_binary64 backing = *prototype;
     if (!ta_function_properties(state, &backing)) return false;
     ta_mark_prototype(state, *prototype);
+    /* No object: the default comes from GetFunctionRealm(newTarget), a TypeError once the
+     * trap has revoked a Proxy on the way (GetPrototypeFromConstructor step 4.a). */
     return ta_object_type(ta_tag_kind(prototype->bits)) || ta_function_realm_live(state, receiver);
 }
 

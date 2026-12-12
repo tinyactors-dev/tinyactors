@@ -1,0 +1,38 @@
+id: no-const-cast-of-heap-view
+valid:
+  - |
+    static const ta_buffer_box *read_box(const ta_tinyscript_executor *state, double id)
+    {
+        return (const ta_buffer_box *)ta_record_at(state, id);
+    }
+  - |
+    static ta_buffer_box *fill_new_box(ta_tinyscript_executor *state, uint32_t id)
+    {
+        return (ta_buffer_box *)ta_new_record_at(state, id);
+    }
+  - |
+    static ta_array *mutate_array(ta_tinyscript_executor *state, double id)
+    {
+        return ta_writable_array(state, ta_array_at(state, id), id);
+    }
+invalid:
+  - |
+    static ta_buffer_box *bad_record_cast(ta_tinyscript_executor *state, uint32_t id)
+    {
+        return (ta_buffer_box *)ta_record_at(state, id);
+    }
+  - |
+    static ta_array *bad_uintptr_cast(ta_tinyscript_executor *state, double id)
+    {
+        return (ta_array *)(uintptr_t)ta_array_at(state, id);
+    }
+  - |
+    static uintptr_t bad_uintptr_escape(ta_tinyscript_executor *state, double id)
+    {
+        return (uintptr_t)ta_record_at(state, id);
+    }
+  - |
+    static ta_record *bad_proto_cast(ta_tinyscript_executor *state)
+    {
+        return (ta_record *)ta_object_prototype(state);
+    }

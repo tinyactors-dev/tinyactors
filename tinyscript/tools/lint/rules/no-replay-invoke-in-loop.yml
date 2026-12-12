@@ -1,12 +1,13 @@
 # TA_DRIVER_REPLAY (d-native-coercion-replay) restarts the native from scratch
-# and copies the replay journal on every miss. Calling ta_replay_invoke inside
-# a loop causes O(N^2) restarts and managed-heap allocations (and breaks
-# IteratorClose exception precedence). Run loops that invoke guest code as a
-# bytecode built-in (builtins/, ta_call_builtin_bc) instead.
+# and copies the replay journal on every miss. Calling ta_replay_invoke (or its
+# thin wrappers ta_replay_getter and ta_replay_trap_get) inside a loop causes
+# O(N^2) restarts and managed-heap allocations (and breaks IteratorClose
+# exception precedence). Run loops that invoke guest code as a bytecode built-in
+# (builtins/, ta_call_builtin_bc) instead.
 id: no-replay-invoke-in-loop
 language: c
 severity: error
-message: "ta_replay_invoke inside a loop causes O(N^2) restarts; run the loop as a bytecode built-in (builtins/) instead"
+message: "ta_replay_invoke / ta_replay_getter / ta_replay_trap_get inside a loop causes O(N^2) restarts; run the loop as a bytecode built-in (builtins/) instead"
 files:
   - src/**/*.c
   - src/**/*.h
@@ -15,7 +16,7 @@ rule:
   has:
     field: function
     kind: identifier
-    regex: "^ta_replay_invoke$"
+    regex: "^(ta_replay_invoke|ta_replay_getter|ta_replay_trap_get)$"
   inside:
     any:
       - kind: for_statement

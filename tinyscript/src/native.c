@@ -1807,11 +1807,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_replay journal;
             ta_apply_journal open;
             open.journal = NULL; /* Only this: the rest is set when it opens. */
-            /* A list that is no array, or a new target that is a Proxy (its prototype read by its get
-             * trap), on the first forward: a journal, which a retry of its window reads on from. */
+            /* A list that is a Proxy (or has one on its chain) runs in bytecode; a non-array list
+             * or Proxy newTarget reached through a value also journals in bytecode. */
+            bool list_proxy = state->hot.has_proxies && (ta_proxy_object(state, list) != NULL || ta_chain_has_proxy(state, list));
             bool journals = ta_tag_kind(list.bits) != TA_ARRAY || ta_proxy_object(state, new_target);
-            if (__builtin_expect(journals && (forwards != 1 || count > 3) && state->replay == NULL && !constructed, 0)) {
-                /* Reached through a value, its window is not Reflect.construct's: a direct call in bytecode journals instead. */
+            if (__builtin_expect((list_proxy || (journals && (forwards != 1 || count > 3))) && state->replay == NULL && !constructed, 0)) {
                 const ta_binary64 operands[] = {target, list, new_target};
                 state->hot.value_count = base;
                 return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_REFLECT_CONSTRUCT, operands, 3, truth_result, TA_RETURN_PLAIN});
@@ -1835,11 +1835,16 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             count = (uint32_t)length;
             ta_cover_window(state, frame + 3 + count);
             for (uint32_t i = count; i-- > 0;) {
-                ta_binary64 *slot = &frame[2 + i];
-                if (!ta_array_like_index(state, (ta_index_read){frame[2], i, open.journal != NULL}, &slot->bits) ||
-                    (ta_tag_kind(slot->bits) == TA_ACCESSOR &&
-                        !ta_replay_getter(state, &(ta_getter_read){slot->bits, frame[2], "a built-in reading an index getter"}, slot)))
+                uint64_t bits = 0;
+                if (!ta_array_like_index(state, (ta_index_read){frame[2], i, true}, &bits))
                     return ta_apply_close(state, &open, false);
+                if (__builtin_expect(ta_tag_kind(bits) == TA_ACCESSOR, 0)) {
+                    const ta_binary64 operands[] = {frame[1], frame[2], frame[0], {.number = (double)count}};
+                    if (!ta_apply_close(state, &open, true)) return false;
+                    state->hot.value_count = base;
+                    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_CONSTRUCT_ARRAY_LIKE, operands, 4, truth_result, TA_RETURN_PLAIN});
+                }
+                frame[2 + i].bits = bits;
             }
             if (!count) frame[2] = undef;
             /* The receiver's prototype is the last read the journal logs. */
@@ -1887,6 +1892,12 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_binary64 list = count > 1 ? frame[3] : undef;
             uint8_t kind = ta_tag_kind(list.bits);
             uint64_t length = 0;
+            if (__builtin_expect(state->hot.has_proxies && ta_object_type(kind) &&
+                    (ta_proxy_object(state, list) != NULL || ta_chain_has_proxy(state, list)) && state->replay == NULL, 0)) {
+                const ta_binary64 operands[] = {target, frame[0], list};
+                state->hot.value_count = base;
+                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_REFLECT_APPLY, operands, 3, truth_result, TA_RETURN_PLAIN});
+            }
             /* The first forward's list: a retry of its window reads on from the journal. */
             ta_replay journal;
             ta_apply_journal open;
@@ -1919,11 +1930,16 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             for (uint32_t i = width; i < count; ++i) frame[2 + i] = undef;
             ta_cover_window(state, frame + 2 + count);
             for (uint32_t i = 0; i < count; ++i) {
-                ta_binary64 *slot = &frame[2 + i];
-                if (!ta_array_like_index(state, (ta_index_read){list, i, open.journal != NULL}, &slot->bits) ||
-                    (ta_tag_kind(slot->bits) == TA_ACCESSOR &&
-                        !ta_replay_getter(state, &(ta_getter_read){slot->bits, list, "a built-in reading an index getter"}, slot)))
+                uint64_t bits = 0;
+                if (!ta_array_like_index(state, (ta_index_read){list, i, true}, &bits))
                     return ta_apply_close(state, &open, false);
+                if (__builtin_expect(ta_tag_kind(bits) == TA_ACCESSOR, 0)) {
+                    const ta_binary64 operands[] = {frame[1], frame[0], list, {.number = (double)count}};
+                    if (!ta_apply_close(state, &open, true)) return false;
+                    state->hot.value_count = base;
+                    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_PROXY_APPLY_ARRAY_LIKE, operands, 4, truth_result, TA_RETURN_PLAIN});
+                }
+                frame[2 + i].bits = bits;
             }
             if (!ta_apply_close(state, &open, true)) return false;
         }
@@ -2333,12 +2349,22 @@ invoke:;
         if (!ta_iterator_ignoring_set(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
     }
-    /* Error.prototype.toString of an object with no record of its own (a function, an array) reads its
-     * name and message as any Get does, in builtins/object.ts. */
+    /* Error.prototype.toString of a non-record (a function, an array), or when guest accessors
+     * exist (name/message getters), runs in builtins/object.ts; Error.prototype.stack on an Error
+     * record with guest accessors does too. */
     if (!construct && id == TA_NATIVE_ERROR_TOSTRING && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        ta_object_type(ta_tag_kind(frame[0].bits)) && ta_tag_kind(frame[0].bits) != TA_RECORD) {
+        ta_object_type(ta_tag_kind(frame[0].bits)) &&
+        (ta_tag_kind(frame[0].bits) != TA_RECORD || state->hot.has_guest_accessors)) {
         int row = ta_builtin_route(id);
         return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+    }
+    if (!construct && id == TA_NATIVE_GET_ERROR_STACK && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        state->hot.has_guest_accessors && ta_tag_kind(frame[0].bits) == TA_RECORD) {
+        const ta_object *object = ta_object_at(state, ta_unpack_scalar(frame[0]), TA_OBJECT_RECORD);
+        if (object && object->value.ordinary.error) {
+            int row = ta_builtin_route(TA_NATIVE_ERROR_TOSTRING);
+            return ta_route_builtin(state, &(ta_route_call){(uint32_t)row, &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
+        }
     }
     /* An Object or Reflect native that meets a Proxy runs in builtins/object.ts; OrdinaryHasInstance
      * of a bound function asks its target's instanceof, as the native does. */

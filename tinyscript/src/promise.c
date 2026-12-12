@@ -301,7 +301,8 @@ bool ta_promise_next(ta_tinyscript_executor *state, bool room)
 {
     if (!room || (state->session.promise_draining && state->drain_heap_limit && state->hot.managed.used >= state->drain_heap_limit))
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    ta_array *queue = (ta_array *)(uintptr_t)ta_array_at(state, (int32_t)state->session.promise_jobs);
+    double jobs = (int32_t)state->session.promise_jobs;
+    ta_array *queue = ta_writable_array(state, ta_array_at(state, jobs), jobs);
     uint32_t at = state->session.promise_head++;
     if (queue && !queue->sparse && at < queue->count) {
         ta_binary64 job = {.bits = ta_array_slots(queue)[at]};

@@ -293,11 +293,37 @@ export function proxyConstruct(proxy: unknown, list: unknown, newTarget: unknown
     return result;
 }
 
-// Reflect.construct(target, list, newTarget) reached through a value (Function.prototype.call or apply)
-// whose list or Proxy new target needs guest code to read (native.c, ta_call_window): called here
-// directly, its reads journaled as a direct call's are.
+// CreateListFromArrayLike(obj) (ECMA-262 7.3.19) once length is known, running index getters and
+// Proxy traps in forward order without restarting the call window O(N^2) times.
+function createListWithLength(list: unknown, length: number): unknown[] {
+    const args: unknown[] = [];
+    for (let i = 0; i < length; i += 1) defineResult(args, i, objGet(list, `${i}`, list));
+    return args;
+}
+
+// Reflect.construct(target, list, newTarget) whose list is a Proxy, or reached through a value
+// (Function.prototype.call or apply) with a Proxy new target (native.c, ta_call_window).
 export function proxyReflectConstruct(target: unknown, list: unknown, newTarget: unknown): unknown {
-    return Reflect.construct(target as any, list as any, newTarget as any);
+    const length = objToLength(objGet(list, "length", list));
+    return Reflect.construct(target as any, createListWithLength(list, length), newTarget as any);
+}
+
+// Reflect.construct(target, list, newTarget) whose length was already read and whose elements hit
+// an index getter (native.c, ta_call_window).
+export function proxyConstructArrayLike(target: unknown, list: unknown, newTarget: unknown, length: unknown): unknown {
+    return Reflect.construct(target as any, createListWithLength(list, length as number), newTarget as any);
+}
+
+// Function.prototype.apply / Reflect.apply whose list is a Proxy (native.c, ta_call_window).
+export function proxyReflectApply(target: unknown, self: unknown, list: unknown): unknown {
+    const length = objToLength(objGet(list, "length", list));
+    return Reflect.apply(target as any, self, createListWithLength(list, length));
+}
+
+// Function.prototype.apply / Reflect.apply whose length was already read and whose elements hit
+// an index getter (native.c, ta_call_window).
+export function proxyApplyArrayLike(target: unknown, self: unknown, list: unknown, length: unknown): unknown {
+    return Reflect.apply(target as any, self, createListWithLength(list, length as number));
 }
 
 // A base constructor's this, OrdinaryCreateFromConstructor(newTarget, "%Object.prototype%"), when

@@ -1,0 +1,49 @@
+# ta_record_at, ta_array_at, and ta_object_prototype return const pointers to
+# protect the shared read-only image heap (copy-on-write, src/builtin.h).
+# Casting away const (directly or via uintptr_t) bypasses ta_writable_record /
+# ta_writable_array and risks mutating shared image state across sessions.
+# Use ta_writable_record / ta_writable_array for existing objects, or
+# ta_new_record_at / ta_new_array_at for objects created in the current step.
+id: no-const-cast-of-heap-view
+language: c
+severity: error
+message: "do not cast away const from ta_record_at / ta_array_at / ta_object_prototype; use ta_writable_record, ta_writable_array, ta_new_record_at, or ta_new_array_at"
+files:
+  - src/**/*.c
+  - src/**/*.h
+ignores:
+  - src/builtin.h
+rule:
+  kind: cast_expression
+  all:
+    - any:
+        - has:
+            field: type
+            kind: type_descriptor
+            all:
+              - has:
+                  kind: abstract_pointer_declarator
+              - not:
+                  has:
+                    kind: type_qualifier
+                    regex: "^const$"
+        - has:
+            field: type
+            kind: type_descriptor
+            regex: "^u?intptr_t$"
+    - has:
+        field: value
+        any:
+          - kind: call_expression
+            has:
+              field: function
+              kind: identifier
+              regex: "^(ta_record_at|ta_array_at|ta_object_prototype)$"
+          - kind: cast_expression
+            has:
+              field: value
+              kind: call_expression
+              has:
+                field: function
+                kind: identifier
+                regex: "^(ta_record_at|ta_array_at|ta_object_prototype)$"
