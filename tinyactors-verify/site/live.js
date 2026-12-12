@@ -4,13 +4,14 @@ const roles = {
   ann: ['Ann','Reporter','/visitor.scxml'],
   bob: ['Bob','Maintainer','/editor.scxml'],
   cy: ['Cy','Reporter','/visitor.scxml'],
-  support: ['Issue #1','Support tracker'],
+  support: ['Issue tracker','Last seen by the team'],
   ledger: ['Ledger','I/O processor'],
-  monitor: ['Monitor','Statechart','/examples/support/receipts.scxml'],
+  monitor: ['Monitor','Statechart','/audit.scxml'],
   classifier: ['Classifier','I/O processor']
 }
 const paths = {
-  encounter:'First filing', review:'Workaround', link:'Direct link',
+  encounter:'First filing', review:'Triage', link:'Direct link',
+  search:'Search for help', direct:'Report directly', bookmark:'Saved link', follow:'Follow up', resume:'Resume draft', patch:'Ship a fix',
   describe:'Exact title', paraphrase:'Similar title'
 }
 const icons = {
@@ -23,19 +24,44 @@ const icons = {
   classifier:'<circle cx="5" cy="12" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path d="M8 12h4V5h4M12 12v7h4"/>'
 }
 let frozen=false, snapshot, selected, focus='ann'
+const ticket=id=>id?'#'+id.split(':').at(-1):''
+const clock=m=>'Day '+(1+Math.floor(m/1440))+' · '+[Math.floor(m/60)%24,m%60].map(i=>String(i).padStart(2,'0')).join(':')
+const phase=value=>typeof value==='object' ? value.working : value
+const plan=p=>p.next?.handoff?'Reproduce':p.next?.notice?'Retest fix':({patch:'Prepare a patch',draft:'Resume a draft',follow:'Check for updates'}[p.next?.kind]||'Return to work')
+function finding(f){
+  const issue=ticket(f.id)
+  if(f.event==='unpublishedFix')return `${issue} · The tracker announced fix ${f.observed.slice(0,8)} even though its write failed on visit ${f.from}.`
+  const unit={wrongCount:'reports',wrongMinutes:'minutes',wrongState:'state',wrongAdvice:'workaround'}[f.event]
+  return `${issue} · Expected ${unit} · ${f.expected??'none'}. The tracker returned ${f.observed??'none'}.`
+}
 const who = v => roles[v.person || 'ann'][0]
 function describe(r){
   const person = who(r)
   switch(r.event){
-    case 'call.get_issue':return person+' opens the issue.'
+    case 'decision':return r.text
+    case 'probe.issue':return 'An independent reader sees '+ticket(r.id)+' as '+r.state+'.'
+    case 'renewed':return person+' refreshes an expired session.'
+    case 'release':return 'Dependencies changed on main at '+r.sha.slice(0,8)+'.'
+    case 'push':return 'A patch lands on main for '+ticket(r.id)+'.'
+    case 'call.known_issues':return person+(r.component?' searches in '+r.component+'.':' checks the open queue.')
+    case 'reply.list':return r.issues.length+' matching issues.'
+    case 'notice.fixed':case 'notice.workaround':case 'notice.regressed':return person+' receives an update on '+ticket(r.id)+' · '+r.state+'.'
+    case 'call.get_issue':return person+' opens '+ticket(r.id)+'.'
+    case 'call.mark_fixed':return 'Bob links '+r.commit.slice(0,8)+' to '+ticket(r.id)+'.'
+    case 'reply.fixed':return r.advice||'The tracker confirms a fix for '+ticket(r.id)+'.'
+    case 'reply.refused':return r.reason
+    case 'reply.regressed':return 'The tracker reopens '+ticket(r.id)+'.'
+    case 'commit.fixed':return 'The ledger records the fix for '+ticket(r.id)+'.'
+    case 'commit.regressed':return 'The ledger records a regression on '+ticket(r.id)+'.'
+    case 'commit.closed':return 'The ledger records the closure of '+ticket(r.id)+'.'
     case 'call.report_issue':return `${person} reports ${r.minutes} minutes lost.`
     case 'call.triage':return 'Bob accepts the issue for review.'
     case 'reply.triaged':return 'The tracker confirms Bob’s review.'
-    case 'call.attach_workaround':return 'Bob suggests “'+r.text+'”.'
+    case 'call.attach_workaround':return person+' suggests “'+r.text+'”'
     case 'reply.noted':return 'The tracker confirms the new advice.'
     case 'decided':return `The classifier chose ${r.choice} at ${(r.confidence*100).toFixed(1)}% confidence.`
     case 'refused':return 'The lab refuses a write before it reaches the database.'
-    case 'reply.failed':return person+' hears that the report could not be saved.'
+    case 'reply.failed':return person+' hears that the change could not be saved.'
     case 'retry':return person+' tries the same report again.'
     case 'commit.filed':return 'The ledger records the first report.'
     case 'commit.counted':return `The ledger adds one report for ${r.minutes} minutes.`
@@ -45,7 +71,8 @@ function describe(r){
     case 'reply.filed':return 'The tracker returns a link to the new issue.'
     case 'reply.counted':return `The receipt says ${r.count} reports.`
     case 'reply.issue':return `The issue page shows ${r.count} ${r.count===1?'report':'reports'} and ${r.minutes} minutes.`
-    case 'checked':return `The monitor compares the ${r.reply==='reply.issue'?'page':'receipt'} with its count of ${r.reports}.`
+    case 'checked':return `The monitor checks ${ticket(r.id)} against ${r.reports} saved reports.`
+    case 'wrongAdvice':case 'wrongState':case 'unpublishedFix':return finding(r)
     case 'wrongCount':return `Count mismatch. Expected ${r.expected}, saw ${r.observed}.`
     case 'wrongMinutes':return `Time mismatch. Expected ${r.expected}, saw ${r.observed}.`
     case 'rebuilt':return 'The lab rebuilds the tracker from saved reports.'
@@ -87,7 +114,7 @@ function renderPanels(v){
   const p=v.panels
   const active=v.completed||v.interrupted?null:v.active
   const states={
-    support:p?.support?.title||'Awaiting first read',
+    support:p?.board?Object.keys(p.board).length+' issues seen':p?.support?.title||'Awaiting first read',
     ledger:p?.ledger?.entries.length?'Write #'+p.ledger.entries[0].seq:'Waiting',
     classifier:p?.classifier?.calls?p.classifier.calls+' calls':'Waiting',
     monitor:p?.monitor?.context?.reports+' reports'
@@ -96,7 +123,9 @@ function renderPanels(v){
     const card=el('card-'+key)
     card.setAttribute('aria-pressed',String(key===focus))
     card.classList.toggle('busy',key===active)
-    card.querySelector('em').textContent=p?(states[key]||p[key]?.state||'Idle'):'No snapshot'
+    const phaseName=phase(p?.[key]?.state)
+    const waiting=p?.people?.[key]?.next && phaseName==='available'
+    card.querySelector('em').textContent=p?(states[key]||(waiting?plan(p.people[key]):phaseName)||'Idle'):'No snapshot'
   }
   for(const path of document.querySelectorAll('[data-line]')){
     path.classList.toggle('flow',path.dataset.line===active)
@@ -106,7 +135,7 @@ function renderPanels(v){
   el('name').textContent=name
   el('kind').textContent=role+(data?.session?' · Actor '+data.session:'')
   el('source').hidden=!source
-  if(source) el('source').href=source
+  if(source) el('source').href=focus==='monitor'&&!p?.people?'/examples/support/receipts.scxml':source
   const contents=el('contents')
   contents.replaceChildren()
   const field=(key,value)=>{
@@ -116,14 +145,23 @@ function renderPanels(v){
     contents.append(entry)
   }
   const tip=text=>contents.append(node('p',text,'hint'))
-  if(!data) tip(p?'Waiting for the first issue page.':'This older visit predates the actor inspector. The event history is still available.')
+  if(focus==='support' && p?.board){
+    tip('The latest page or search result seen for each issue. Select a title to revisit the team’s last interaction with it.')
+    for(const item of Object.values(p.board)){
+      const target=snapshot.recent.find(x=>x.id===item.id && x.number<=v.number)
+      const label=ticket(item.id)+' · '+item.title
+      if(target)contents.append(button(label,()=>inspect(target)))
+      else contents.append(node('strong',label))
+      field(item.state,item.count+' reports · '+item.minutes+' min')
+    }
+  }else if(!data) tip(p?'Waiting for the first issue page.':'This older visit predates the actor inspector. The event history is still available.')
   else if(focus==='ledger'){
     field('Refused writes',data.refused)
     field('Recording since','Visit '+snapshot.inspectedFrom)
     if(data.lastRefusal)field('Last refusal','Visit '+data.lastRefusal.visit+' · '+who(data.lastRefusal))
     tip('Latest saved changes, newest first')
     for(const row of data.entries){
-      field('#'+row.seq+' · '+row.kind,[row.by,row.minutes!=null?row.minutes+' min':row.text||row.title||row.id].filter(Boolean).join(' · '))
+      field(row.seq+' · '+row.kind,[row.kind==='decided'?'':ticket(row.id),row.by,row.minutes!=null?row.minutes+' min':row.text||row.title||row.sha?.slice(0,8)].filter(Boolean).join(' · '))
     }
   }else if(focus==='classifier'){
     const last=data.decisions[0]
@@ -149,15 +187,25 @@ function renderPanels(v){
     field('Time lost',data.minutes+' minutes');field('Workaround',data.workaround||'None yet')
   }else{
     const ctx=data.context
-    field('Current state',data.state)
+    field('Current state',phase(data.state))
     if(focus==='monitor'){
-      field('Issue',ctx.id);field('Saved reports',ctx.reports);field('Minutes lost',ctx.minutes)
+      field('Saved reports',ctx.reports);field('Minutes lost',ctx.minutes)
       field('Last report write','#'+ctx.seq)
       field('Checks this visit',v.checks)
-      for(const f of v.findings)field(f.event,'Expected '+f.expected+', received '+f.observed)
-      tip('Counts only confirmed report writes. A refusal adds nothing.')
+      for(const f of v.findings)tip(finding(f))
+      for(const [id,t] of Object.entries(ctx.tickets||{}))field(ticket(id)+' · '+t.state,t.count+' reports · '+t.minutes+' min')
+      tip('The monitor counts confirmed writes for each issue and checks the replies people receive.')
     }else{
-      if(!ctx.issue&&!ctx.report)tip('This actor has not opened an issue since the worker started.')
+      const person=p.people?.[focus]
+      if(person){
+        tip(person.role)
+        field('Goal',person.goal)
+        field('Checkout',person.checkout?.slice(0,8))
+        if(person.news)field('Latest news',ticket(person.news.id)+' · '+person.news.state)
+        if(person.due>=v.minute && (v.person!==focus||v.completed))field('Next',plan(person)+' · '+clock(person.due))
+        if(person.next?.draft)field('Saved draft',person.next.draft.title)
+        field('Last outcome',person.last)
+      }
       if(ctx.issue){
         field('Last read',ctx.issue.title)
         field('Count at read',ctx.issue.count)
@@ -173,8 +221,9 @@ function renderPanels(v){
       if(ctx.receipt)field('Last receipt',ctx.receipt.answer+(ctx.receipt.count?' · '+ctx.receipt.count+' reports':''))
     }
   }
-  el('raw').hidden=!data
-  el('raw').querySelector('pre').textContent=JSON.stringify(data,null,2)
+  const raw=focus==='support'&&p?.board?p.board:p?.people?.[focus]?{...data,notebook:p.people[focus]}:data
+  el('raw').hidden=!raw
+  el('raw').querySelector('pre').textContent=JSON.stringify(raw,null,2)
 }
 function paint(){
   if(!snapshot)return
@@ -191,23 +240,32 @@ function paint(){
   if(last){
     const first=last.findings[0]
     const label=node('b','Latest mismatch · Visit '+last.number+' · '+stamp(last.started))
-    const unit=first.event==='wrongCount'?'reports':'minutes'
-    const detail=node('p',`The monitor counted ${first.expected} ${unit}. The tracker said ${first.observed}.`)
+    const detail=node('p',finding(first))
     el('incident').replaceChildren(label,detail,button('Inspect this visit →',()=>inspect(last)))
   }
-  const caption='Visit '+v.number+' · '+who(v)+' · '+(paths[v.route]||'Retry test')
+  const caption='Visit '+v.number+' · '+who(v)+' · '+(paths[v.route]||'Retry test')+' '+ticket(v.id)
+  el('goal').textContent=v.goal||'Follow the report'
+  el('day').textContent=v.minute!=null?'Simulated time · '+clock(v.minute):''
   el('visit').textContent=caption
   el('events').textContent='Events · '+v.number
   el('now').textContent=v.interrupted?'Interrupted':v.completed?
-    (v.findings.length?'Mismatch detected':'Checks agree'):describe(v.trace.at(-1))
+    (v.findings.length?finding(v.findings[0]):v.outcome||'Checks agree'):describe(v.trace.at(-1))
+  const origin=v.findings.find(f=>f.from)?.from??v.from
+  const earlier=s.recent.find(x=>x.number===origin)||(s.cause?.number===origin?s.cause:null)
+  el('previous').hidden=!earlier
+  if(earlier){
+    el('previous').textContent='← Visit '+origin+' · '+who(earlier)+' · '+paths[earlier.route]
+    el('previous').onclick=()=>inspect(earlier)
+  }
   el('activity').replaceChildren(...v.trace.map(row=>{
-    const p=node('div','','step '+(row.event.startsWith('wrong')?'alert':row.event==='refused'?'fault':''))
+    const p=node('div','','step '+(row.event.startsWith('wrong')||row.event==='unpublishedFix'?'alert':row.event==='refused'?'fault':''))
     p.append(node('time',stamp(row.at)),node('span',describe(row)),node('code',row.event))
     return p
   }))
   el('visits').replaceChildren(...s.recent.map(item=>{
-    const outcome=item.findings.length?'Mismatch':item.interrupted?'Interrupted':item.completed?'Agreed':'Running'
-    const b=button(`#${item.number} · ${who(item)} · ${stamp(item.started)} · ${outcome}`,()=>inspect(item))
+    const outcome=item.findings.length?'Mismatch':item.interrupted?'Interrupted':item.completed?'':'Running'
+    const b=button([`${item.number} · ${who(item)}`,paths[item.route]||stamp(item.started),ticket(item.id),outcome].filter(Boolean).join(' · '),()=>inspect(item))
+    if(item.outcome)b.append(node('small',item.outcome))
     if(item.findings.length)b.className='bad'
     return b
   }))

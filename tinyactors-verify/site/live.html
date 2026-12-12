@@ -21,7 +21,9 @@
         <path data-line="classifier" d="M300 0 V10 Q300 22 314 22 H492 Q504 22 504 31 V40"/>
       </svg>
       <div id="services" class="nodes"></div>
-      <div class="pulse"><span id="visit"></span><strong id="now"></strong></div>
+      <div class="pulse"><span id="visit"></span><strong id="goal"></strong><div id="now"></div>
+        <span id="day"></span><button id="previous" hidden></button>
+      </div>
     </div>
     <section id="inspector" aria-label="Inspector">
       <div class="inspectHead"><span class="eyebrow" id="kind">Inspector</span><a id="source">Chart ↗</a></div>
@@ -43,9 +45,10 @@
     <section><h2>Recent visits</h2><p>Choose a visit to freeze its view.</p><div id="visits"></div></section>
   </div>
   <details class="explainer"><summary>How does the experiment work?</summary>
-    <p>Ann and Cy report the same build problem. They can use a link, copy the title or describe it in their own words. When the tracker needs help matching titles, it asks the classifier. Bob reviews the issue and updates the workaround.</p>
-    <p>The ledger records saved changes. Each attempt to add a repeat report has a 23% chance of being refused, with at most two refusals per visit. The monitor counts successful writes. A refusal is intentional. A receipt that disagrees with those writes is a bug. After a mismatch, the lab rebuilds the tracker from the same database.</p>
-    <p>These people are running statecharts. The ledger and classifier are I/O processors. The inspector shows their latest activity, with a short history for each processor. Your browser can pause while the server keeps working. The page keeps 20 visits and the latest mismatch.</p>
+    <p>Ann works through guides and examples. Cy looks after the build. Their tasks involve five problems, from a missing sample to a timeout on a busy runner. They remember links, checkouts and unfinished drafts. Bob checks the open queue, offers advice and returns later with a patch. Other visits can happen while he works.</p>
+    <p>Each visit uses the support application. Its clock advances to the next appointment. The people, builds and local test outcomes are simulated. A search can end with a workaround, an old checkout may just need an update, and a failure on a later build can reopen a fixed issue.</p>
+    <p>The lab sometimes refuses a write before it reaches the database. The chances are 23% for a repeat report and 12% for a fix. The monitor checks each issue against the ledger and watches for announcements of unsaved fixes. A refusal alone is expected. After a mismatch the lab rebuilds the tracker from the same database.</p>
+    <p>Tap a person for their chart and notebook. Tap the issue tracker for the pages and search results people have seen. Pausing holds your view while the server continues. You can revisit the last 20 visits and the latest mismatch.</p>
     <p><a href="/tutorial/01-first">Read the story from the beginning</a> · <a href="/lab?case=1">Repeat a single case</a></p>
   </details>
 </section>

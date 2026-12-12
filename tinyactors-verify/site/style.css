@@ -134,6 +134,14 @@ select{display:block;width:100%;margin-top:6px;padding:12px 10px;font:16px var(-
 .pulse{margin:19px 0 0;display:grid;gap:4px;padding:10px 14px;border-left:3px solid var(--green);background:#ffffffc9;border-radius:0 8px 8px 0}
 .pulse span{font-size:13px;color:var(--muted)}
 .pulse strong{font-size:15px;font-weight:600}
+#now{font-size:14px;overflow-wrap:anywhere}
+#desk #previous{justify-self:start;margin-top:6px}
+#contents button{width:100%;text-align:left;margin:6px 0;border:0}
+#contents strong{font-size:14px}
+#visits small{display:block;font-weight:400;line-height:1.4;margin-top:4px}
+.field span{overflow-wrap:anywhere}
+#contents .hint{overflow-wrap:anywhere}
+#contents .hint:first-child{margin-top:0}
 #inspector{background:#fff;min-height:100%}
 .inspectHead{display:flex;justify-content:space-between;font-size:13px;align-items:center}
 #inspector h2{margin:10px 0 18px;font-size:25px}

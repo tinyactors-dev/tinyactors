@@ -4,27 +4,33 @@
 
 So far you’ve been able to press Run and start with an empty tracker. That makes a bug easy to repeat. Some questions only become interesting when a person comes back to the same installation.
 
-Open the [live support desk](https://ta-verify.exe.xyz/live). Find the number of saved reports. Take a minute to read the next paragraph, then look at the number again.
+Open the [live support desk](https://ta-verify.exe.xyz/live). Tap **Ann**. What is she trying to do? She might be running her first example or trying to follow a link in the guide. Now tap **Cy**. Cy often works on a shared build machine. A trick that works on Ann's laptop can be useless there.
 
-The desk runs on the server. Ann and Cy keep running into the same problem. Sometimes they have a link to the original issue. Sometimes they describe it a little differently and the tracker asks a classifier whether the titles match. Bob, the maintainer, updates the advice for the next person who comes along.
+The two reporters run the same chart. Each keeps a notebook with links, unfinished work and the version of the code they're using. When Ann sends Cy an issue to reproduce, she passes the link. Cy tries the steps in a different environment.
 
-Did the number change while you were reading? It keeps changing when you close the page too. Tap **Ann** and **Cy** in turn. They run the same chart, but each remembers a different visit. Compare the advice they saw with the advice **Bob** last offered.
+## Follow a piece of work
 
-## Take your time with one visit
+Choose a completed visit in **Recent visits**. The view pauses while the desk keeps running. Look for one of these stories.
 
-Choose a completed visit by Ann or Cy under **Recent visits**. You're holding a copy of what the desk saw at the end of that visit. The test carries on in the background.
+* **Resume draft.** Follow the link beneath the goal to the visit where the reporter stopped. Compare the draft with the final report. Did Bob publish a fix in between? The reporter still needs to tell the tracker which version failed.
+* **Ship a fix.** Tap **Bob**. Look back at the visit where he chose the work. How many minutes had the issue cost? A problem that has come back gets his attention first.
+* **Follow up.** Read the outcome. If the workaround helped or the new build passed, nobody needed to file a report. The saved report count can stay still through several busy visits.
 
-1. Find the first answer from the issue page. Write down the count.
-2. Tap **Ledger**. Find the saved report marked `counted`. A refused attempt leaves no such entry. Each attempt has a fresh 23% chance of refusal until two attempts have failed. The next attempt can then go through.
-3. Add one to the starting count. Tap the reporter to check the receipt, **Issue #1** to see the final page and **Monitor** to see the count it expected.
+## Investigate a mismatch
 
-The monitor has been doing the same arithmetic since the first filing. It only needs the saved reports and the answers the tracker gave. A visit marked **Mismatch** means at least one comparison failed. After a mismatch the desk rebuilds the tracker from the saved reports. The monitor keeps its own count. Look at the first read on a later visit to see whether the mistake carried over.
+Tap **Inspect this visit** under the latest mismatch. Look for the issue number in the finding. One visit can involve several issues.
+
+A receipt can give a higher count than the **Monitor**. Tap **Ledger** and find the `counted` entry for that issue. A refused write adds nothing to the count, even when the person tries again.
+
+Another possibility is a message saying a fix is ready. Suppose Bob's attempt to record the fix failed. The next time Ann searches for help, the tracker tells her about that fix anyway. The monitor recognizes the commit from the failed attempt. A separate reader opens the issue to see what everyone else can see. Look for `probe.issue` in the events.
+
+After a mismatch the desk rebuilds the tracker from the saved changes. The monitor keeps its own count for each issue.
 
 Press **Resume live** when you're ready. The page keeps the twenty most recent visits and the latest mismatch. If the worker itself restarts, it recovers the saved reports from the database. A visit interrupted in the middle stays marked as interrupted.
 
 ## What if a day passes between visits?
 
-The live desk uses real pauses between actions. Its simulated application clock stays still. To explore a calendar instead, we can make one visit per simulated day. In Verify, each trip through a test function is called an **episode**. Several episodes can share one installation.
+The live desk moves the simulated clock forward to the next person's appointment. A simpler way to start is to make one visit per simulated day. In Verify, each trip through a test function is called an **episode**. Several episodes can share one installation.
 
 Here’s the daily routine. `problem` is the same twenty-minute report each day.
 

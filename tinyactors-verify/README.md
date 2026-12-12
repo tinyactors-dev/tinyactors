@@ -10,9 +10,14 @@ The hosted reader is private to its exe account. To run your own copy, follow th
 
 The book describes the full Verify toolkit in the present tense. The `@tinyactors/verify` package, its general adapters and the `ta-verify` commands are designs. The browser lab and live desk work today using the [support application](../tinyactors-support/), its test services and ordinary SCXML charts on TinyActors.
 
-The **lab** starts fresh for each experiment. The **live desk** keeps one issue in a local SQLite database. Ann and Cy report the same problem by link, exact title or a description in their own words. Bob reviews it and updates the workaround. Tap any of them to inspect the running chart and its data. Tap the ledger to see saved changes or the local classifier to see how it matched a report to the issue.
+The **lab** starts fresh for each experiment. The **live desk** keeps working when the browser closes. Ann is following the guides and building examples. Cy is trying to keep the build green. Bob, the maintainer, reads the open queue and prioritizes regressions and time lost. Tap a person to see their goal, current chart state, saved links and next appointment.
 
-Each attempt to save a repeat report has a 23% chance of refusal until two attempts have failed on that visit. The monitor compares successful saves with receipts and issue pages. Only those observations determine a mismatch. The participants’ private memories help explain what you see and start empty when the worker restarts.
+The [workload](site/journeys.mjs) follows the [support reporting guide](../tinyactors-support/skills/reporting-tinyactors-issues/SKILL.md). A working workaround ends a visit. A failed one can lead to a report, a request for a teammate to reproduce the problem or a draft that gets sent after Bob ships a fix. The tracker decides whether the reporter needs an update or the issue has come back. An update about one ticket can arrive during a call about another.
+
+The [reporters](site/visitor.scxml) and [maintainer](site/editor.scxml) call the support gateway with simulated accounts. The server runs its actual issue charts and SQLite catalog. GitHub, the classifier, local builds and their outcomes are simulated. The workload uses five recurring problems in one repository. The choice weights describe a test scenario and have no calibration against real users.
+
+The lab refuses 23% of repeat report writes and 12% of fix writes in expectation. The [monitor](site/audit.scxml) tracks each issue independently. It compares saves with receipts, search results and issue pages. If a refused fix appears in a notice or reply, an independent reader fetches the issue before recovery. Only observations at the application boundary determine findings.
+
 
 ## Run the reader and live desk locally
 
@@ -45,10 +50,13 @@ Open [the book](http://127.0.0.1:8000/), [the live desk](http://127.0.0.1:8000/l
 |---|---|
 | Browser | Pausing holds the displayed visit in this tab. The worker keeps running. |
 | Tracker | The worker rebuilds the application from the same database after a discrepancy. Only one request runs at a time. |
-| Monitor | The monitor keeps its tally through a tracker rebuild. On worker startup it reads saved report events from the ledger to recover the count. |
+| People | The worker saves appointments, drafts, checkouts, test results and links. A restart signs in again and replays the simulated commit history. |
+| Monitor | The monitor keeps its tally through a tracker rebuild. On worker startup it reconstructs each issue from the ledger. Refused attempts leave no ledger entry. |
 | History | The page keeps the last 20 visits, latest mismatch and cumulative statistics. Interrupted visits are marked. This is a short history for reading, with no general replay guarantee. |
 
-The worker uses real pauses between actions. The support test clock stays fixed. The SQLite ledger grows with each saved report, and reads of a very old issue can take longer. Check disk use and response time on a long installation. The sample systemd units under `site/` use the layout on `ta-verify` and keep the reader separate from the worker.
+The worker advances the support clock to the next appointment between visits and refreshes expiring sessions. Tracker rebuilds can lose pending notifications and restart the automatic closure timer. The ledger and simulated commit history grow over time. Check disk use and response time on a long installation. The sample systemd units under `site/` use the layout on `ta-verify` and keep the reader separate from the worker.
+
+For a repeatable run, start with an empty `VERIFY_DATA` directory and set `VERIFY_SEED=11 VERIFY_VISITS=20 VERIFY_BEAT_MS=1` on the worker. These settings choose the same workload, stop after twenty visits and shorten the pauses between calls.
 
 ## Check the examples
 

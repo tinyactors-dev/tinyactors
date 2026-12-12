@@ -32,11 +32,11 @@ We can test this explanation by making a prediction. If every failed attempt lea
 | 1 | 2 | 3 | 2 |
 | 2 | 2 | 4 | 2 |
 
-## Watch for a difference of two
+## Watch for a retry
 
-Open the [live desk](https://ta-verify.exe.xyz/live). The same issue has been collecting reports, so its numbers can be much higher than two. Choose a visit marked **Mismatch**. Count the refused writes and compare that with the difference between the receipt and the saved total.
+Open the [live desk](https://ta-verify.exe.xyz/live). If you see a count mismatch, choose that visit. Tap **Monitor** and find the count for the issue in the finding. Compare it with the receipt. A different kind of mismatch can appear here too, so you can always use the [retry experiment](https://ta-verify.exe.xyz/lab?case=1) to see the counting bug.
 
-Tap the reporter, Ann or Cy, to see how many attempts it took. One refusal means two attempts. Two refusals mean three. Either way, only one report made it into the ledger. The number counts reports, even when the same person comes back.
+Ann and Cy sometimes retry immediately. Sometimes they save a draft and come back later. In the second case, look for **Resume draft** and follow the link back to the first attempt. Only a saved report should increase the count.
 
 You've followed a bug all the way from the user's experience to a testable explanation. Next we'll meet an example where the monitor can't decide what happened from the first few events.
 

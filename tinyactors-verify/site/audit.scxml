@@ -1,0 +1,78 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="audit" initial="tracking">
+  <datamodel>
+    <data id="tickets" expr="({})"/>
+    <data id="id" expr="''"/>
+    <data id="reports" expr="0"/>
+    <data id="minutes" expr="0"/>
+    <data id="seq" expr="0"/>
+  </datamodel>
+  <state id="tracking">
+    <transition event="refused.fixed" cond="!!tickets[_event.data.id]">
+      <assign location="tickets[_event.data.id].unsaved" expr="_event.data.sha"/>
+      <assign location="tickets[_event.data.id].refusedAt" expr="_event.data.visit"/>
+    </transition>
+    <transition event="notice.fixed reply.fixed" cond="!!tickets[_event.data.id] &amp;&amp; !!_event.data.sha &amp;&amp; tickets[_event.data.id].unsaved === _event.data.sha">
+      <send type="urn:findings" event="unpublishedFix">
+        <param name="id" expr="_event.data.id"/><param name="expected" expr="'no announcement'"/>
+        <param name="observed" expr="_event.data.sha"/><param name="source" expr="_event.name"/>
+        <param name="from" expr="tickets[_event.data.id].refusedAt"/>
+      </send>
+    </transition>
+    <transition event="commit.filed commit.counted commit.regressed">
+      <assign location="id" expr="_event.data.id"/>
+      <if cond="_event.name === 'commit.filed'">
+        <assign location="tickets[id]" expr="({title:_event.data.title, count:0, minutes:0, state:'new', workaround:null})"/>
+      </if>
+      <if cond="_event.name === 'commit.regressed'"><assign location="tickets[id].state" expr="'regressed'"/></if>
+      <assign location="tickets[id].count" expr="tickets[id].count + 1"/>
+      <assign location="tickets[id].minutes" expr="tickets[id].minutes + _event.data.minutes"/>
+      <assign location="reports" expr="reports + 1"/>
+      <assign location="minutes" expr="minutes + _event.data.minutes"/>
+      <assign location="seq" expr="_event.data.seq"/>
+    </transition>
+    <transition event="commit.fixed commit.triaged commit.closed commit.workaround">
+      <assign location="id" expr="_event.data.id"/>
+      <if cond="_event.name === 'commit.fixed'">
+        <assign location="tickets[id].unsaved" expr="null"/>
+      </if>
+      <if cond="_event.name === 'commit.workaround'">
+        <assign location="tickets[id].workaround" expr="_event.data.text"/>
+        <else/><assign location="tickets[id].state" expr="_event.data.kind"/>
+      </if>
+    </transition>
+    <transition event="reply.issue reply.counted reply.listing" cond="!!tickets[_event.data.id]">
+      <assign location="id" expr="_event.data.id"/>
+      <if cond="_event.data.count !== tickets[id].count">
+        <send type="urn:findings" event="wrongCount">
+          <param name="id" expr="id"/><param name="expected" expr="tickets[id].count"/>
+          <param name="observed" expr="_event.data.count"/>
+        </send>
+      </if>
+      <if cond="_event.name !== 'reply.counted'">
+        <if cond="_event.data.minutes !== tickets[id].minutes">
+          <send type="urn:findings" event="wrongMinutes">
+            <param name="id" expr="id"/><param name="expected" expr="tickets[id].minutes"/>
+            <param name="observed" expr="_event.data.minutes"/>
+          </send>
+        </if>
+        <if cond="_event.data.state !== tickets[id].state">
+          <send type="urn:findings" event="wrongState">
+            <param name="id" expr="id"/><param name="expected" expr="tickets[id].state"/>
+            <param name="observed" expr="_event.data.state"/>
+          </send>
+        </if>
+        <if cond="(_event.data.workaround || null) !== tickets[id].workaround">
+          <send type="urn:findings" event="wrongAdvice">
+            <param name="id" expr="id"/><param name="expected" expr="tickets[id].workaround"/>
+            <param name="observed" expr="_event.data.workaround || null"/>
+          </send>
+        </if>
+      </if>
+      <send type="urn:findings" event="checked">
+        <param name="id" expr="id"/><param name="reply" expr="_event.name"/>
+        <param name="reports" expr="tickets[id].count"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

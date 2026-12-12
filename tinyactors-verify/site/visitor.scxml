@@ -5,43 +5,65 @@
     <data id="report" expr="null"/>
     <data id="receipt" expr="null"/>
     <data id="attempt" expr="0"/>
+    <data id="matches" expr="[]"/>
+    <data id="advice" expr="null"/>
   </datamodel>
   <state id="available">
-    <transition event="encounter" target="submitting">
-      <assign location="report" expr="_event.data"/>
-    </transition>
-    <transition event="open" target="opening">
-      <assign location="attempt" expr="0"/>
-      <assign location="report" expr="null"/>
+    <transition event="begin" target="working">
+      <assign location="issue" expr="null"/>
+      <assign location="advice" expr="null"/>
       <assign location="receipt" expr="null"/>
-      <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+      <assign location="matches" expr="[]"/>
+      <assign location="report" expr="_event.data.draft"/>
+      <assign location="attempt" expr="_event.data.attempt"/>
     </transition>
   </state>
-  <state id="opening">
-    <transition event="issue" target="reading">
-      <assign location="issue" expr="_event.data"/>
-    </transition>
-  </state>
-  <state id="reading">
-    <transition event="describe link paraphrase" target="submitting">
-      <assign location="report" expr="({repo: issue.repo, component: issue.component,
-        title: _event.data.title || issue.title, kind: issue.kind, minutes: _event.data.minutes})"/>
-      <if cond="_event.name === 'link'"><assign location="report.id" expr="issue.id"/></if>
-    </transition>
-  </state>
-  <state id="submitting">
-    <onentry>
-      <assign location="attempt" expr="attempt + 1"/>
-      <send type="urn:support" event="report_issue"><content expr="report"/></send>
-    </onentry>
-    <transition event="failed" target="deciding"/>
-    <transition event="filed counted" target="checking">
-      <assign location="receipt" expr="_event.data"/>
-      <send type="urn:support" event="get_issue"><param name="id" expr="receipt.id"/></send>
-    </transition>
-  </state>
-  <state id="deciding"><transition event="retry" target="submitting"/></state>
-  <state id="checking">
-    <transition event="issue" target="available"><assign location="issue" expr="_event.data"/></transition>
+  <state id="working" initial="planning">
+    <transition event="leave" target="available"/>
+    <state id="planning">
+      <transition event="prepare"><assign location="report" expr="_event.data.draft"/></transition>
+      <transition event="search" target="searching">
+        <send type="urn:support" event="known_issues"><content expr="_event.data"/></send>
+      </transition>
+      <transition event="open" target="opening">
+        <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+      </transition>
+      <transition event="submit" target="submitting" cond="report !== null"/>
+      <transition event="share" target="sharing" cond="issue !== null">
+        <assign location="advice" expr="_event.data.text"/>
+        <send type="urn:support" event="attach_workaround">
+          <param name="id" expr="issue.id"/><param name="text" expr="advice"/>
+        </send>
+      </transition>
+      <transition event="try" target="testing" cond="issue !== null"/>
+    </state>
+    <state id="testing">
+      <transition event="blocked resolved" target="planning"/>
+    </state>
+    <state id="searching">
+      <transition event="list" target="planning"><assign location="matches" expr="_event.data.issues"/></transition>
+    </state>
+    <state id="opening">
+      <transition event="issue" target="planning"><assign location="issue" expr="_event.data"/></transition>
+    </state>
+    <state id="submitting">
+      <onentry>
+        <assign location="attempt" expr="attempt + 1"/>
+        <send type="urn:support" event="report_issue"><content expr="report"/></send>
+      </onentry>
+      <transition event="failed refused" target="deciding"><assign location="receipt" expr="_event.data"/></transition>
+      <transition event="filed counted fixed regressed" target="planning">
+        <assign location="receipt" expr="_event.data"/>
+      </transition>
+    </state>
+    <state id="deciding">
+      <transition event="correct" target="submitting" cond="receipt.answer === 'refused'">
+        <assign location="report.component" expr="_event.data.component"/>
+      </transition>
+      <transition event="retry" target="submitting" cond="receipt.answer === 'failed'"/>
+    </state>
+    <state id="sharing">
+      <transition event="noted failed refused" target="planning"><assign location="receipt" expr="_event.data"/></transition>
+    </state>
   </state>
 </scxml>

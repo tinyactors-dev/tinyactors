@@ -61,7 +61,7 @@ function page(file,body){
 for(const file of pageMap.keys())routes.set(route(file),page(file,render(file)))
 routes.set('/lab',page('lab',read('lab.html','utf8')))
 routes.set('/live',page('live',read('live.html','utf8')))
-for(const name of ['editor','visitor']){
+for(const name of ['editor','visitor','audit']){
   const file=name+'.scxml'
   names.set(file,file)
   pageMap.set(file,read(file,'utf8'))
@@ -96,6 +96,7 @@ createServer(async(req,res)=>{
    res.setHeader('Cache-Control','no-store')
    try{
      const state=JSON.parse(read(desk,'utf8'))
+     delete state.commits
      state.age=Date.now()-state.updated
      if(req.headers['x-desk-update']===String(state.updated)){
        return send(200,JSON.stringify({age:state.age,updated:state.updated}),'application/json')

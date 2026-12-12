@@ -4,30 +4,53 @@
     <data id="issue" expr="null"/>
     <data id="advice" expr="null"/>
     <data id="receipt" expr="null"/>
+    <data id="backlog" expr="[]"/>
   </datamodel>
   <state id="available">
-    <transition event="review" target="opening">
-      <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+    <transition event="begin" target="working">
+      <assign location="advice" expr="null"/>
+      <assign location="receipt" expr="null"/>
+      <assign location="issue" expr="null"/>
+      <assign location="backlog" expr="[]"/>
     </transition>
   </state>
-  <state id="opening">
-    <transition event="issue" target="reviewing"><assign location="issue" expr="_event.data"/></transition>
-  </state>
-  <state id="reviewing">
-    <transition event="accept" cond="issue.state === 'new'" target="saving">
-      <send type="urn:support" event="triage"><param name="id" expr="issue.id"/></send>
-    </transition>
-    <transition event="share" target="sharing">
-      <assign location="advice" expr="_event.data.text"/>
-      <send type="urn:support" event="attach_workaround">
-        <param name="id" expr="issue.id"/><param name="text" expr="advice"/>
-      </send>
-    </transition>
-  </state>
-  <state id="saving">
-    <transition event="triaged" target="reviewing"><assign location="receipt" expr="_event.data"/></transition>
-  </state>
-  <state id="sharing">
-    <transition event="noted" target="available"><assign location="receipt" expr="_event.data"/></transition>
+  <state id="working" initial="planning">
+    <transition event="leave" target="available"/>
+    <state id="planning">
+      <transition event="search" target="prioritizing">
+        <send type="urn:support" event="known_issues"><content expr="_event.data"/></send>
+      </transition>
+      <transition event="open" target="opening">
+        <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+      </transition>
+    </state>
+    <state id="prioritizing">
+      <transition event="list" target="planning"><assign location="backlog" expr="_event.data.issues"/></transition>
+    </state>
+    <state id="opening">
+      <transition event="issue" target="reviewing"><assign location="issue" expr="_event.data"/></transition>
+    </state>
+    <state id="reviewing">
+      <transition event="accept" cond="issue.state === 'new'" target="saving">
+        <send type="urn:support" event="triage"><param name="id" expr="issue.id"/></send>
+      </transition>
+      <transition event="share" cond="!issue.workaround" target="saving">
+        <assign location="advice" expr="_event.data.text"/>
+        <send type="urn:support" event="attach_workaround">
+          <param name="id" expr="issue.id"/><param name="text" expr="advice"/>
+        </send>
+      </transition>
+      <transition event="publish" cond="issue.state === 'triaged' || issue.state === 'regressed'" target="saving">
+        <send type="urn:support" event="mark_fixed">
+          <param name="id" expr="issue.id"/><param name="repo" expr="issue.repo"/>
+          <param name="commit" expr="_event.data.commit"/>
+        </send>
+      </transition>
+    </state>
+    <state id="saving">
+      <transition event="triaged noted fixed refused failed" target="reviewing">
+        <assign location="receipt" expr="_event.data"/>
+      </transition>
+    </state>
   </state>
 </scxml>
