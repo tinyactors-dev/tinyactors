@@ -17,6 +17,8 @@ node site/server.mjs
 
 Open [the local reader](http://127.0.0.1:8000/). The hosted copy is private to its exe account.
 
+The [scheduling walkthrough](book/tutorial/13-postpone.md) uses a running SCXML monitor with both a model and a small HTTP service. [Run it in the browser](https://ta-verify.exe.xyz/postpone) or [configure test accounts](book/reference/accounts.md). The service captures all five outputs locally, including email and push. The hosted HTTP experiments need the Node binding from the support workspace as well as the reader dependencies.
+
 ## Separate example · Support desk
 
 [Support lab](https://ta-verify.exe.xyz/support-lab) · [Live desk](https://ta-verify.exe.xyz/live) · [Support contract](book/reference/support.md)

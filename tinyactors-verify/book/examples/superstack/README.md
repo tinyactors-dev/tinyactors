@@ -22,3 +22,15 @@ The simulation uses JavaScript for the campaign and gateway. It processes jobs i
 In a local copy of the model, change the key on every attempt by appending a fresh sequence number. Predict which test will fail before running the harness. Then try keeping the key and shortening the provider's retention window.
 
 [timeout.verify.mjs](timeout.verify.mjs) expresses a one-reader version using the designed Verify API. See the [fixture contract](../../reference/superstack.md) for names and defaults. The browser and Node checks work independently of that package.
+
+## Verify a scheduling feature
+
+[Chapters 13–15](../../tutorial/13-postpone.md) share one [monitor](embargo.scxml) between a [model](embargo.mjs) and an [authenticated HTTP client](verify.mjs). Try [the browser experiment](https://ta-verify.exe.xyz/postpone) or use the commands below from the monorepo root after installing the Node binding.
+
+```sh
+cd tinyactors-verify/book/examples/superstack
+node --test embargo.test.mjs
+node verify.mjs
+```
+
+Run the failure control separately with `node verify.mjs --stale`. Expect exit 1 and an early email. The [reference server](reference.mjs) creates private test accounts. The [account guide](../../reference/accounts.md) covers a persistent deployment and using your own compatible service.

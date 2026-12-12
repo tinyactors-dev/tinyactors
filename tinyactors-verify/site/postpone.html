@@ -1,0 +1,26 @@
+<h1>Can Alice still postpone?</h1>
+<p>Alice moves a members-only post from 09:00 to noon. A worker still has the old schedule. Can Charlie see the post before Alice’s new deadline?</p>
+<section class="work">
+  <label>Experiment<select id="experiment">
+    <optgroup label="Before shipping · simulated time">
+      <option value="old">Old worker sends at 09:00</option>
+      <option value="fixed">Fixed worker checks the version</option>
+      <option value="promise">Provider already committed · accept the edit</option>
+      <option value="refuse">Provider already committed · refuse the edit</option>
+      <option value="silent">Cancel everything, including the noon send</option>
+      <option value="preview">Only a link preview leaks</option>
+      <option value="gap">Lose part of the observation feed</option>
+    </optgroup>
+    <optgroup label="Separate HTTP service · four test accounts">
+      <option value="stale">Test the old email worker</option>
+      <option value="accounts">Test the fixed worker</option>
+    </optgroup>
+  </select></label>
+  <p id="aim"></p>
+  <div class="actions"><button class="action" id="verify">Run verification</button><a id="lessonLink" href="/tutorial/13-postpone">Read the walkthrough →</a></div>
+</section>
+<div aria-live="polite" id="verdict"></div>
+<div id="evidence"></div>
+<p class="hint">The HTTP runs create a private SQLite installation and disposable test accounts. Mail and push messages stay in local capture records. No external provider is involved.</p>
+<p class="links"><a href="/examples/superstack/embargo.scxml">Monitor chart</a> · <a href="/tutorial/15-accounts">Configure test accounts</a> · <a href="/lab">Retry lab</a></p>
+<script defer src="/postpone.js"></script>

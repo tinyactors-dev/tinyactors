@@ -14,6 +14,8 @@ Superstack is the fictional service used throughout the book. Two related exampl
 
 ## Interactive model
 
+The [postponement exercise](../tutorial/13-postpone.md) adds a scheduled state before publication. Preparation creates provisional work. A confirmed time change moves the audience cutoff and the delivery deadline. Membership at actual publication determines eligibility. Withdrawing before any submission still stops pending mail. The [test account reference](accounts.md) describes the separate HTTP implementation and its shorter test clock.
+
 [`campaign(options)`](../examples/superstack/mail.mjs) starts a fresh world. The browser calls it once for each loss mode. Times are integer minutes after 09:00. The 09:20 audit includes arrivals at minute 20.
 
 | Option | Values and default |

@@ -194,3 +194,5 @@ select{display:block;width:100%;margin-top:6px;padding:12px 10px;font:16px var(-
 .moment time{color:var(--green)}
 #details summary{color:var(--green);font:600 15px var(--sans)}
 @media(max-width:680px){.mail-options,#pair{grid-template-columns:1fr}.mail-options .switch{padding:0}.letters{min-height:0;margin-bottom:14px}.inbox,.mail-options{padding:14px}}
+
+.moment.experiment-row{grid-template-columns:90px 1fr;gap:10px}

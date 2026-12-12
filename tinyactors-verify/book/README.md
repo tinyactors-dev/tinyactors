@@ -41,6 +41,16 @@ The publisher, gateway and test inboxes are separate. That lets us ask a questio
 11. [How long does a delivery key last?](tutorial/11-repair.md)
 12. [When everyone retries at once](tutorial/12-long.md)
 
+### Build a feature and verify it
+
+Alice needs to postpone a post after the workers have prepared it. Start with what the button promises, then run the same check against four authenticated test accounts.
+
+13. [Can Alice still postpone?](tutorial/13-postpone.md)
+14. [Verify a fix before shipping](tutorial/14-guard.md)
+15. [Connect the verifier to test accounts](tutorial/15-accounts.md)
+
+[Try the scheduling lab](https://ta-verify.exe.xyz/postpone) · [Run the HTTP test](https://ta-verify.exe.xyz/postpone?case=accounts)
+
 ## Guides
 
 Choose the problem closest to one in your own application.
@@ -83,6 +93,7 @@ Choose the problem closest to one in your own application.
 | When you need to… | Read |
 |---|---|
 | Check the product assumptions and event names | [Superstack contract](reference/superstack.md) |
+| Connect a staging service and configure test accounts | [Account and observation contract](reference/accounts.md) |
 | Read the runnable examples | [Lab files](examples/superstack/README.md) |
 | Bind a chart to the world | [Scenarios and drivers](reference/scenarios.md) |
 | Choose inputs that belong together | [Generators](reference/generators.md) |

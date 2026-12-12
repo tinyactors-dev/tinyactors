@@ -1,0 +1,48 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" name="embargo"
+       version="1.0" initial="waiting" datamodel="ecmascript">
+  <datamodel>
+    <data id="release" expr="0"/>
+    <data id="reader" expr="''"/>
+    <data id="seen" expr="({})"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="scheduled" target="watching">
+      <assign location="release" expr="_event.data.at"/>
+      <assign location="reader" expr="_event.data.reader"/>
+    </transition>
+  </state>
+  <state id="watching">
+    <transition event="confirmed">
+      <assign location="release" expr="_event.data.requested"/>
+      <if cond="_event.data.promised !== release">
+        <send type="urn:findings" event="wrongPromise"/>
+      </if>
+    </transition>
+    <!-- A refusal leaves the original release in force. -->
+    <transition event="refused"/>
+    <transition event="visible">
+      <if cond="_event.data.at &lt; release">
+        <send type="urn:findings" event="early">
+          <param name="reader" expr="reader"/>
+          <param name="channel" expr="_event.data.channel"/>
+          <param name="at" expr="_event.data.at"/>
+          <param name="release" expr="release"/>
+        </send>
+      </if>
+      <if cond="_event.data.channel === 'email' &amp;&amp; seen.email">
+        <send type="urn:findings" event="duplicate"/>
+      </if>
+      <assign location="seen[_event.data.channel]" expr="true"/>
+    </transition>
+    <transition event="deadline" target="finished">
+      <foreach array="_event.data.channels" item="channel">
+        <if cond="_event.data.eligible &amp;&amp; !seen[channel]">
+          <send type="urn:findings" event="missing"><param name="channel" expr="channel"/></send>
+        <elseif cond="!_event.data.eligible &amp;&amp; seen[channel]"/>
+          <send type="urn:findings" event="unwanted"><param name="channel" expr="channel"/></send>
+        </if>
+      </foreach>
+    </transition>
+  </state>
+  <final id="finished"/>
+</scxml>

@@ -37,4 +37,4 @@ That's enough for a first experiment.
 
 ---
 
-[Choose a guide](../README.md)
+[Next · Can Alice still postpone?](13-postpone.md)
