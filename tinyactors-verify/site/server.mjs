@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { readFileSync as read, readdirSync as list } from 'node:fs'
@@ -49,7 +50,7 @@ function page(file,body){
   const chapter=file.startsWith('tutorial/')?Number(basename(file).slice(0,2)):0
   const related=chapter===10||chapter===11?'matrix':chapter>=7&&chapter<=9?'5':chapter>0&&chapter<4?'0':chapter===12?null:chapter?'1':null
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${html(title)} · TinyActors Verify</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="data:,"><script defer src="/client.js"></script></head>
-  <body><header><div><button id="menu" aria-label="Contents" aria-controls="nav" aria-expanded="false">☰</button>${logo}<a class="top" href="/">Book</a><a class="action" href="/live">● &nbsp;Live desk</a><a class="labLink" href="/lab">Lab</a></div></header>
+  <body class="${live?'watch':''}"><header><div><button id="menu" aria-label="Contents" aria-controls="nav" aria-expanded="false">☰</button>${logo}<a class="top" href="/">Book</a><a class="action" href="/live">● &nbsp;Live desk</a><a class="labLink" href="/lab">Lab</a></div></header>
   <div class="layout"><aside id="nav"><a class="toc" href="/">Table of contents</a>${groups}<a class="toc" href="/about">About this edition</a></aside>
   <main><div class="eyebrow">${lab?'Interactive · Private installation':home?'The book &nbsp; / &nbsp; Support desk edition':chapter?'Tutorial &nbsp; / &nbsp; Chapter '+chapter+' of 12':file.includes('examples/')?'Support lab':file.startsWith('..')?'Project':file.split('/')[0]}</div>
   ${home?'<div class="edition"><a href="/live">Watch the desk catch a counting error</a> or <a href="/lab">try a case yourself</a>. Both run here. The Verify commands in the book describe the planned toolkit.</div>':file.startsWith('reference/')||file.startsWith('guides/')?'<div class="edition">The Verify API and commands describe the planned toolkit. You can <a href="/lab">run the support examples</a> in your browser.</div>':''}
@@ -60,6 +61,12 @@ function page(file,body){
 for(const file of pageMap.keys())routes.set(route(file),page(file,render(file)))
 routes.set('/lab',page('lab',read('lab.html','utf8')))
 routes.set('/live',page('live',read('live.html','utf8')))
+for(const name of ['editor','visitor']){
+  const file=name+'.scxml'
+  names.set(file,file)
+  pageMap.set(file,read(file,'utf8'))
+  routes.set('/'+file,page(file,render(file)))
+}
 const assets=new Map([['/style.css','style.css'],['/client.js','client.js'],['/live.js','live.js'],['/mermaid.js','node_modules/mermaid/dist/mermaid.min.js']].map(([url,path])=>[url,read(path)]))
 let running=0
 const run=promisify(execFile)
@@ -90,6 +97,13 @@ createServer(async(req,res)=>{
    try{
      const state=JSON.parse(read(desk,'utf8'))
      state.age=Date.now()-state.updated
+     if(req.headers['x-desk-update']===String(state.updated)){
+       return send(200,JSON.stringify({age:state.age,updated:state.updated}),'application/json')
+     }
+     if(req.headers['accept-encoding']?.includes('gzip')){
+       res.setHeader('Content-Encoding','gzip')
+       return send(200,gzipSync(JSON.stringify(state)),'application/json')
+     }
      return send(200,JSON.stringify(state),'application/json')
    }catch{return send(503,'Waiting for desk worker')}
  }

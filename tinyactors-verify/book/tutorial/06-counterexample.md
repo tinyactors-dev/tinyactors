@@ -36,7 +36,7 @@ We can test this explanation by making a prediction. If every failed attempt lea
 
 Open the [live desk](https://ta-verify.exe.xyz/live). The same issue has been collecting reports, so its numbers can be much higher than two. Choose a visit marked **Mismatch**. Count the refused writes and compare that with the difference between the receipt and the saved total.
 
-If there's only one refusal, look at another visit. The lab varies how many times the write fails. The live desk uses Ann's agent for the repeat visits. This is a useful reminder that the number counts reports, even when the same person comes back.
+Tap the reporter, Ann or Cy, to see how many attempts it took. One refusal means two attempts. Two refusals mean three. Either way, only one report made it into the ledger. The number counts reports, even when the same person comes back.
 
 You've followed a bug all the way from the user's experience to a testable explanation. Next we'll meet an example where the monitor can't decide what happened from the first few events.
 

@@ -10,7 +10,9 @@ The hosted reader is private to its exe account. To run your own copy, follow th
 
 The book describes the full Verify toolkit in the present tense. The `@tinyactors/verify` package, its general adapters and the `ta-verify` commands are designs. The browser lab and live desk work today using the [support application](../tinyactors-support/), its test services and ordinary SCXML charts on TinyActors.
 
-The **lab** starts fresh for each experiment. The **live desk** keeps one issue in a local SQLite database. Ann's agent keeps coming back. On alternate visits the lab interrupts a write once or twice. The monitor checks the receipt against successful saves. A refusal is intentional. Any mismatch comes from comparing what the real application said with what it stored.
+The **lab** starts fresh for each experiment. The **live desk** keeps one issue in a local SQLite database. Ann and Cy report the same problem by link, exact title or a description in their own words. Bob reviews it and updates the workaround. Tap any of them to inspect the running chart and its data. Tap the ledger to see saved changes or the local classifier to see how it matched a report to the issue.
+
+Each attempt to save a repeat report has a 23% chance of refusal until two attempts have failed on that visit. The monitor compares successful saves with receipts and issue pages. Only those observations determine a mismatch. The participants’ private memories help explain what you see and start empty when the worker restarts.
 
 ## Run the reader and live desk locally
 

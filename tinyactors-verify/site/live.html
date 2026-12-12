@@ -1,21 +1,51 @@
 <script defer src="/live.js"></script>
-<h1>Live support desk</h1>
-<p>Ann’s agent keeps reporting the same build problem. Every other visit, the lab refuses one or two attempts to save a report. Can you spot what happens when the agent tries again?</p>
 <section id="desk">
-<div class="status"><b role="status" id="health">Connecting…</b><button id="pause">Pause view</button></div>
-<div class="totals">
-<div><b id="reports">–</b>Reports saved</div><div><b id="checks">–</b>Checks made</div><div><b id="incidents">–</b>Visits with errors</div>
-</div>
-<div id="age"></div>
-<div id="incident"></div>
-<div class="status"><h2 id="visit">Current visit</h2><button id="follow" hidden>Follow live</button></div>
-<div id="activity"></div>
-<h2>Recent visits</h2>
-<p>Choose a visit to read the events in order. The desk keeps running while you look around.</p>
-<div id="visits"></div>
+  <div class="status toolbar">
+    <h1>Live support desk</h1>
+    <b role="status" id="health">Connecting…</b>
+    <button id="pause">Pause view</button>
+  </div>
+  <p class="subtitle">Tap a person to see what they remember, or a service to inspect its work.</p>
+  <div class="workspace">
+    <div class="network">
+      <div id="people" class="nodes"></div>
+      <svg class="wire" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">
+        <path data-line="ann" d="M96 0 V9 Q96 18 108 18 H286 Q300 18 300 30 V40"/>
+        <path data-line="bob" d="M300 0 V40"/>
+        <path data-line="cy" d="M504 0 V9 Q504 18 492 18 H314 Q300 18 300 30 V40"/>
+      </svg>
+      <div id="tracker"></div>
+      <svg class="wire" viewBox="0 0 600 40" preserveAspectRatio="none" aria-hidden="true">
+        <path data-line="ledger" d="M300 0 V10 Q300 22 286 22 H108 Q96 22 96 31 V40"/>
+        <path data-line="monitor" d="M300 0 V40"/>
+        <path data-line="classifier" d="M300 0 V10 Q300 22 314 22 H492 Q504 22 504 31 V40"/>
+      </svg>
+      <div id="services" class="nodes"></div>
+      <div class="pulse"><span id="visit"></span><strong id="now"></strong></div>
+    </div>
+    <section id="inspector" aria-label="Inspector">
+      <div class="inspectHead"><span class="eyebrow" id="kind">Inspector</span><a id="source">Chart ↗</a></div>
+      <h2 id="name"></h2>
+      <div id="contents"></div>
+      <details id="raw"><summary>View data</summary><pre></pre></details>
+    </section>
+  </div>
+  <div class="totals">
+    <div><b id="reports">–</b>Reports saved</div>
+    <div><b id="checks">–</b>Checks made</div>
+    <div><b id="incidents">–</b>Visits with errors</div>
+  </div>
+  <div id="age"></div>
+  <div id="incident"></div>
+  <div class="history">
+    <section><div class="status"><h2 id="events">Visit events</h2><button id="follow" hidden>Follow live</button></div>
+      <div id="activity"></div></section>
+    <section><h2>Recent visits</h2><p>Choose a visit to freeze its view.</p><div id="visits"></div></section>
+  </div>
+  <details class="explainer"><summary>How does the experiment work?</summary>
+    <p>Ann and Cy report the same build problem. They can use a link, copy the title or describe it in their own words. When the tracker needs help matching titles, it asks the classifier. Bob reviews the issue and updates the workaround.</p>
+    <p>The ledger records saved changes. Each attempt to add a repeat report has a 23% chance of being refused, with at most two refusals per visit. The monitor counts successful writes. A refusal is intentional. A receipt that disagrees with those writes is a bug. After a mismatch, the lab rebuilds the tracker from the same database.</p>
+    <p>These people are running statecharts. The ledger and classifier are I/O processors. The inspector shows their latest activity, with a short history for each processor. Your browser can pause while the server keeps working. The page keeps 20 visits and the latest mismatch.</p>
+    <p><a href="/tutorial/01-first">Read the story from the beginning</a> · <a href="/lab?case=1">Repeat a single case</a></p>
+  </details>
 </section>
-<h2>Where do the numbers come from?</h2>
-<p>Two statecharts are at work. The <a href="/examples/support/reporter.scxml">reporter</a> reads the issue, sends a report and saves its wording in case it needs to retry. The <a href="/examples/support/receipts.scxml">monitor</a> adds one to its count each time the database confirms a write. It compares that count with the number on the receipt and on the issue page.</p>
-<p>A refused write is part of the experiment. A wrong count is a bug in the tracker. After a mismatch the lab rebuilds the tracker from the same stored reports. Watch the next visit to see whether the numbers agree again.</p>
-<p>This is a private test installation. The data and the interruptions are simulated. The tracker, database and statecharts run on this server even when nobody is watching.</p>
-<p><a href="/tutorial/01-first">Read the story from the beginning</a> · <a href="/lab?case=1">Try one retry in the lab</a></p>

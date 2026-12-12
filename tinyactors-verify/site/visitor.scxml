@@ -1,0 +1,47 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="visitor" initial="available">
+  <datamodel>
+    <data id="issue" expr="null"/>
+    <data id="report" expr="null"/>
+    <data id="receipt" expr="null"/>
+    <data id="attempt" expr="0"/>
+  </datamodel>
+  <state id="available">
+    <transition event="encounter" target="submitting">
+      <assign location="report" expr="_event.data"/>
+    </transition>
+    <transition event="open" target="opening">
+      <assign location="attempt" expr="0"/>
+      <assign location="report" expr="null"/>
+      <assign location="receipt" expr="null"/>
+      <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+    </transition>
+  </state>
+  <state id="opening">
+    <transition event="issue" target="reading">
+      <assign location="issue" expr="_event.data"/>
+    </transition>
+  </state>
+  <state id="reading">
+    <transition event="describe link paraphrase" target="submitting">
+      <assign location="report" expr="({repo: issue.repo, component: issue.component,
+        title: _event.data.title || issue.title, kind: issue.kind, minutes: _event.data.minutes})"/>
+      <if cond="_event.name === 'link'"><assign location="report.id" expr="issue.id"/></if>
+    </transition>
+  </state>
+  <state id="submitting">
+    <onentry>
+      <assign location="attempt" expr="attempt + 1"/>
+      <send type="urn:support" event="report_issue"><content expr="report"/></send>
+    </onentry>
+    <transition event="failed" target="deciding"/>
+    <transition event="filed counted" target="checking">
+      <assign location="receipt" expr="_event.data"/>
+      <send type="urn:support" event="get_issue"><param name="id" expr="receipt.id"/></send>
+    </transition>
+  </state>
+  <state id="deciding"><transition event="retry" target="submitting"/></state>
+  <state id="checking">
+    <transition event="issue" target="available"><assign location="issue" expr="_event.data"/></transition>
+  </state>
+</scxml>

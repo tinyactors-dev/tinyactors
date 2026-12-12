@@ -6,19 +6,19 @@ So far you’ve been able to press Run and start with an empty tracker. That mak
 
 Open the [live support desk](https://ta-verify.exe.xyz/live). Find the number of saved reports. Take a minute to read the next paragraph, then look at the number again.
 
-The desk runs on the server. Ann's agent visits the same issue every few seconds, reads its current count and sends a report. On every other visit, the lab refuses one or two attempts to save it. Ann's agent retries. A monitor follows the successful writes across **all** of these visits.
+The desk runs on the server. Ann and Cy keep running into the same problem. Sometimes they have a link to the original issue. Sometimes they describe it a little differently and the tracker asks a classifier whether the titles match. Bob, the maintainer, updates the advice for the next person who comes along.
 
-Did the number change while you were reading? It keeps changing when you close the page too.
+Did the number change while you were reading? It keeps changing when you close the page too. Tap **Ann** and **Cy** in turn. They run the same chart, but each remembers a different visit. Compare the advice they saw with the advice **Bob** last offered.
 
 ## Take your time with one visit
 
-Press **Pause view** or choose an earlier visit. You're holding a copy of what the desk saw. The test carries on in the background.
+Choose a completed visit by Ann or Cy under **Recent visits**. You're holding a copy of what the desk saw at the end of that visit. The test carries on in the background.
 
 1. Find the first answer from the issue page. Write down the count.
-2. Count the saved reports during this visit. Leave out any refused attempts.
-3. Add those two numbers. Compare the result with the receipt and the final issue page.
+2. Tap **Ledger**. Find the saved report marked `counted`. A refused attempt leaves no such entry. Each attempt has a fresh 23% chance of refusal until two attempts have failed. The next attempt can then go through.
+3. Add one to the starting count. Tap the reporter to check the receipt, **Issue #1** to see the final page and **Monitor** to see the count it expected.
 
-The monitor has been doing the same arithmetic since the first filing. A visit marked **Mismatch** means at least one comparison failed. After a mismatch the desk rebuilds the tracker from the saved reports. The monitor keeps its own count. Choose the following ordinary visit to see whether the mistake carried over.
+The monitor has been doing the same arithmetic since the first filing. It only needs the saved reports and the answers the tracker gave. A visit marked **Mismatch** means at least one comparison failed. After a mismatch the desk rebuilds the tracker from the saved reports. The monitor keeps its own count. Look at the first read on a later visit to see whether the mistake carried over.
 
 Press **Resume live** when you're ready. The page keeps the twenty most recent visits and the latest mismatch. If the worker itself restarts, it recovers the saved reports from the database. A visit interrupted in the middle stays marked as interrupted.
 
