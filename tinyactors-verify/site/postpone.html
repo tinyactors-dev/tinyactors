@@ -11,9 +11,13 @@
       <option value="preview">Only a link preview leaks</option>
       <option value="gap">Lose part of the observation feed</option>
     </optgroup>
-    <optgroup label="Separate HTTP service · four test accounts">
+    <optgroup label="Disposable installation · force a restart">
       <option value="stale">Test the old email worker</option>
       <option value="accounts">Test the fixed worker</option>
+    </optgroup>
+    <optgroup label="Already running · connect with test accounts">
+      <option value="running-old">Superstack · old build</option>
+      <option value="running">Superstack · fixed build</option>
     </optgroup>
   </select></label>
   <p id="aim"></p>
@@ -21,6 +25,6 @@
 </section>
 <div aria-live="polite" id="verdict"></div>
 <div id="evidence"></div>
-<p class="hint">The HTTP runs create a private SQLite installation and disposable test accounts. Mail and push messages stay in local capture records. No external provider is involved.</p>
-<p class="links"><a href="/examples/superstack/embargo.scxml">Monitor chart</a> · <a href="/tutorial/15-accounts">Configure test accounts</a> · <a href="/lab">Retry lab</a></p>
+<p class="hint">The running installations keep their test accounts between visits. Each run gets a private publication. Email and push stay in local capture records. The restart experiments use disposable installations.</p>
+<p class="links"><a href="/examples/superstack/postpone.mjs">Episode</a> · <a href="/examples/superstack/postponing.scxml">Alice’s driver</a> · <a href="/examples/superstack/embargo.scxml">Monitor</a> · <a href="/reference/accounts">Test accounts</a></p>
 <script defer src="/postpone.js"></script>

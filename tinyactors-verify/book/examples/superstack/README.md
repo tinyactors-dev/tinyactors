@@ -33,4 +33,6 @@ node --test embargo.test.mjs
 node verify.mjs
 ```
 
+To [check a service that’s already running](../../tutorial/15-accounts.md), use `node verify.mjs --config "$SUPERSTACK_CONFIG" --events`. The [episode](postpone.mjs) runs [Alice’s driver](postponing.scxml) through its [I/O processor](author.mjs). The [scenario module](running.verify.mjs) shows the same episode with the proposed command interface.
+
 Run the failure control separately with `node verify.mjs --stale`. Expect exit 1 and an early email. The [reference server](reference.mjs) creates private test accounts. The [account guide](../../reference/accounts.md) covers a persistent deployment and using your own compatible service.

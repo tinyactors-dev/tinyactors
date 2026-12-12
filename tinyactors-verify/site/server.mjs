@@ -1,6 +1,8 @@
 import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { readFileSync as read, readdirSync as list } from 'node:fs'
 import { resolve, relative, dirname, basename } from 'node:path'
@@ -55,7 +57,7 @@ function page(file,body){
   <main><div class="eyebrow">${lab?'Interactive · Private installation':home?'The book &nbsp; / &nbsp; Superstack edition':chapter?'Tutorial &nbsp; / &nbsp; Chapter '+chapter+' of 15':support?'Support desk':file.includes('examples/')?'Superstack lab':file.startsWith('..')?'Project':file.split('/')[0]}</div>
   ${home?'<div class="edition"><a href="/lab?size=3">Compare two inboxes</a> or start with the story below.</div>':(file.startsWith('reference/')||file.startsWith('guides/'))&&!support?'<div class="edition">The Verify API and commands describe the planned toolkit. You can <a href="/lab">try the Superstack model</a> in your browser.</div>':''}
   ${related?'<a class="related" href="/lab?'+related+'">Try this experiment →</a>':''}
-  ${chapter>=13?'<a class="related" href="/postpone'+(chapter===15?'?case=accounts':'')+'">Run the postponement check →</a>':''}
+  ${chapter>=13?'<a class="related" href="/postpone'+(chapter===15?'?case=running-old':'')+'">Run the postponement check →</a>':''}
   ${body}
   <footer>${support?'Support desk':'Superstack edition'} &nbsp; · &nbsp; <a href="/about">Implementation status</a> &nbsp; · &nbsp; <a href="${repo}tinyactors-verify">Source</a></footer></main></div></body></html>`
 }
@@ -83,11 +85,30 @@ createServer(async(req,res)=>{
  const send=(status,data,type='text/plain')=>{res.writeHead(status,{'Content-Type':type+'; charset=utf-8'});res.end(data)}
  if(req.method==='POST'&&path.startsWith('/run/')){
    const id=path.slice(5)
-   if(['postpone','accounts','stale'].includes(id)){
+   if(['running','running-old','postpone','accounts','stale'].includes(id)){
      if(req.headers['x-verify-lab']!=='1')return send(400,'Invalid experiment')
      if(running>=2)return send(429,'Two experiments are running. Try again shortly.')
      running++
      try{
+       if(id==='running'||id==='running-old'){
+         const file=id==='running'?process.env.SUPERSTACK_CONFIG:process.env.SUPERSTACK_OLD_CONFIG
+         if(!file)return send(503,'No running test installation configured.')
+         // Let the client finish cleanup even if the browser disconnects.
+         const child=spawn(process.execPath,['../book/examples/superstack/verify.mjs','--config',file,'--events'],{
+           env:{PATH:'/usr/bin:/bin',NODE_NO_WARNINGS:'1'},stdio:['ignore','pipe','ignore'],timeout:30000
+         })
+         res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store','X-Accel-Buffering':'no'})
+         await Promise.all([
+           once(child,'close'),
+           (async()=>{
+             for await(const line of createInterface({input:child.stdout})){
+               if(!res.destroyed)res.write(line+'\n')
+             }
+           })()
+         ])
+         res.end()
+         return
+       }
        const script=id==='postpone'?'embargo.mjs':'verify.mjs'
        const args=['../book/examples/superstack/'+script]
        if(id==='stale')args.push('--stale')
@@ -98,7 +119,7 @@ createServer(async(req,res)=>{
            throw error
          })
        send(200,JSON.stringify(JSON.parse(result.stdout)),'application/json')
-     }catch{send(500,'Could not finish the isolated test.')}
+     }catch{if(res.headersSent)res.end();else send(500,'Could not finish the test.')}
      finally{running--}
      return
    }

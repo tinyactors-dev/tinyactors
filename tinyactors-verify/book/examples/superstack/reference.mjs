@@ -8,6 +8,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 process.umask(0o077)
+const instance=randomBytes(4).toString('hex')
+const started=Date.now()
 const stale=process.argv.includes('--stale')
 const dir=process.env.SUPERSTACK_TEST_DIR||mkdtempSync(join(tmpdir(),'superstack-'))
 if(statSync(dir).mode & 0o077)throw Error('Use a private directory')
@@ -79,7 +81,7 @@ const server=createServer(async(req,res)=>{
     const body=JSON.parse(raw||'{}')
     const method=req.method
     const author=user.role==='author'
-    if(req.url==='/me' && method==='GET')return send(200,{...user,tenant:'book-test',delivery:'capture',now:Date.now()})
+    if(req.url==='/me' && method==='GET')return send(200,{...user,tenant:'book-test',delivery:'capture',instance,started,now:Date.now()})
     if(req.url==='/publications' && method==='POST'){
       if(!author)return send(403)
       const id=randomUUID()

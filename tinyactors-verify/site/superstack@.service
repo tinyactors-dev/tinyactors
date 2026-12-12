@@ -1,0 +1,22 @@
+[Unit]
+Description=Superstack scheduling lab (%i)
+After=network.target
+
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/verify/app
+StateDirectory=ta-superstack-%i
+StateDirectoryMode=0700
+Environment=SUPERSTACK_TEST_DIR=/var/lib/ta-superstack-%i
+ExecStart=/home/exedev/verify/runtime/bin/node tinyactors-verify/book/examples/superstack/reference.mjs --%i
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+MemoryMax=256M
+TasksMax=40
+
+[Install]
+WantedBy=multi-user.target

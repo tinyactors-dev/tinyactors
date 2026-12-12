@@ -58,4 +58,4 @@ These checks tell us what the policy should do. The next question is whether the
 
 ---
 
-[Next · Connect the verifier to test accounts](15-accounts.md)
+[Next · Verify a running Superstack](15-accounts.md)

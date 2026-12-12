@@ -6,12 +6,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { verify } from './embargo.mjs'
+import { channels, watch } from './embargo.mjs'
+import { author } from './author.mjs'
+import { postpone } from './postpone.mjs'
 
 const args=process.argv.slice(2)
 const readers=['Charlie','Dana','Eli']
 const names=['Alice',...readers]
-const trace=[]
+const trace=[], findings=[]
+const stream=args.at(-1)==='--events'
+if(stream)args.pop()
+function note(label,detail){
+  const row=[label,detail]
+  trace.push(row)
+  if(stream)console.log(JSON.stringify({row}))
+}
 let step='Configuration'
 function requireEvidence(condition){
   if(!condition)throw Error('Insufficient evidence')
@@ -38,91 +47,125 @@ function config(file){
 
 async function run(file,reboot){
   let call=config(file)
+  let instance
   for(const name of names){
     const me=await call(name,'/me')
+    if(name==='Alice' && /^[0-9a-f]{8}$/.test(me.instance) && Number.isSafeInteger(me.started)){
+      instance=me.instance
+      note('Connected','Superstack '+instance+' · running since '+new Date(me.started).toISOString())
+    }
     requireEvidence(me.name===name && me.tenant==='book-test' && me.delivery==='capture' &&
       me.role===(name==='Alice'?'author':'subscriber'))
   }
-  trace.push(['Accounts','Authenticated Alice, Charlie, Dana and Eli in a capture-only tenant.'])
+  note('Accounts','Authenticated Alice, Charlie, Dana and Eli in a capture-only tenant.')
   const {id}=await call('Alice','/publications','POST',{})
   requireEvidence(typeof id==='string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id))
   const pub='/publications/'+id
   const title='Tides '+randomUUID()
-  const member=async(name,active)=>{
-    const result=await call(name,pub+'/membership','PUT',{active})
-    requireEvidence(result.active===active && Number.isSafeInteger(result.at))
-    return result.at
+  const members=new Set()
+  const seen=new Map(readers.map(name=>[name,new Map()]))
+  let start,original,requested,post
+  const now=async()=>{
+    const me=await call('Alice','/me')
+    requireEvidence(Number.isSafeInteger(me.now))
+    return me.now
   }
-  let result
-  try{
-    await member('Charlie',true)
-    await member('Dana',true)
-    const now=async()=>{
-      const me=await call('Alice','/me')
-      requireEvidence(Number.isSafeInteger(me.now))
-      return me.now
+  const monitor=watch(f=>{
+    findings.push(f)
+    note('Finding',[f.reader,f.event,f.channel].filter(Boolean).join(' · '))
+  })
+  const alice=author(async(tool,args)=>{
+    if(tool==='schedule'){
+      original=args.due
+      const scheduled=await call('Alice',pub+'/schedule','POST',{title,due:original})
+      post=scheduled.post
+      requireEvidence(typeof post==='string' && post && scheduled.due===original)
+      for(const reader of readers)await monitor.send(reader,'scheduled',{post,at:original})
+      note('Scheduled','Alice scheduled a post for +'+(original-start)+' ms. Three monitors are watching.')
+      return scheduled
     }
-    const waitUntil=async time=>{
-      const remaining=time-await now()
-      requireEvidence(remaining<30000)
-      if(remaining>0)await sleep(remaining+50)
-      requireEvidence(await now()>=time)
-    }
-    const start=await now()
-    const original=start+3000, requested=start+6000, deadline=requested+1000
-    const scheduled=await call('Alice',pub+'/schedule','POST',{title,due:original})
-    const post=scheduled.post
-    requireEvidence(typeof post==='string' && post && scheduled.due===original)
-    const reply=await call('Alice',pub+'/postpone','POST',{post,due:requested})
+    requireEvidence(tool==='postpone' && args.post===post)
+    requested=args.due
+    const reply=await call('Alice',pub+'/postpone','POST',args)
     requireEvidence(reply.decision==='confirmed' && Number.isSafeInteger(reply.due) && await now()<original)
-    trace.push(['+0 s','Alice requested a move from +3 s to +6 s. The service confirmed.'])
+    note('Confirmed','Alice asked for +'+(requested-start)+' ms. Superstack promised +'+(reply.due-start)+' ms.')
+    for(const reader of readers)await monitor.send(reader,'confirmed',{post,requested,promised:reply.due})
     if(reboot){
       await reboot()
       call=config(file)
       requireEvidence(await now()<original)
-      trace.push(['Restart','Replaced the server process before the old timer fired.'])
+      note('Restart','Replaced the server process before the old timer fired.')
     }
-    const observations=async reader=>{
-      const log=await call(reader,pub+'/observations')
-      requireEvidence(log.reader===reader && log.complete===true && Number.isSafeInteger(log.through) && Array.isArray(log.entries))
-      for(const e of log.entries){
-        requireEvidence(e.post===post && e.name===reader && e.title===title && typeof e.id==='string' &&
-          Number.isSafeInteger(e.at) && e.at>=start && e.at<=log.through)
-      }
-      return log
-    }
-    await waitUntil(original+250)
-    const early=new Map()
-    for(const reader of readers)early.set(reader,(await observations(reader)).entries)
-    const count=[...early.values()].flat().length
-    trace.push(['+3 s',count?count+' early insertions observed.':'No reader saw the post at the original cutoff.'])
-    const left=await member('Dana',false)
-    const joined=await member('Eli',true)
-    requireEvidence(left>original && left<requested && joined>original && joined<requested)
-    trace.push(['Audience','Dana left and Eli joined between the two scheduled times.'])
-    await waitUntil(deadline)
-    const evidence=[]
+    return reply
+  })
+  let finished=false
+  async function collect({through,final}){
+    const remaining=through-await now()
+    requireEvidence(remaining<30000)
+    if(remaining>0)await sleep(remaining+50)
+    requireEvidence(await now()>=through)
     for(const reader of readers){
-      const {entries,through}=await observations(reader)
-      requireEvidence(through>=deadline)
-      const byID=new Map(entries.map(e=>[e.id,e]))
-      requireEvidence(byID.size===entries.length && early.get(reader).every(e=>{
-        const final=byID.get(e.id)
-        return final && final.at===e.at && final.channel===e.channel
-      }))
-      const observed=entries.filter(e=>e.at<=deadline)
-      evidence.push({reader,eligible:reader!=='Dana',entries:observed})
-      trace.push([reader,observed.map(e=>e.channel+' +'+(e.at-start)+' ms').join(' · ')||'No copies through the deadline.'])
+      const log=await call(reader,pub+'/observations')
+      requireEvidence(log.reader===reader && log.complete===true && Number.isSafeInteger(log.through) &&
+        log.through>=through && Array.isArray(log.entries))
+      const prior=seen.get(reader)
+      const byID=new Map()
+      for(const e of log.entries){
+        requireEvidence(e.post===post && e.name===reader && e.title===title && typeof e.id==='string' && e.id &&
+          channels.includes(e.channel) && !byID.has(e.id) && Number.isSafeInteger(e.at) && e.at>=start && e.at<=log.through)
+        byID.set(e.id,e)
+      }
+      for(const [id,e] of prior){
+        const current=byID.get(id)
+        requireEvidence(current?.at===e.at && current.channel===e.channel)
+      }
+      const fresh=log.entries.filter(e=>!prior.has(e.id) && e.at<=through)
+      note(reader,fresh.map(e=>e.channel+' +'+(e.at-start)+' ms').join(' · ')||'No new copies through +'+(through-start)+' ms.')
+      for(const entry of fresh){
+        prior.set(entry.id,entry)
+        await monitor.send(reader,'visible',entry)
+      }
+      if(final)await monitor.send(reader,'deadline',{post,eligible:members.has(reader),channels})
     }
-    result=await verify({original,requested,decision:reply.decision,promised:reply.due,readers:evidence})
+    if(final){
+      finished=true
+      note('Monitors','All three readers checked through +'+(through-start)+' ms.')
+    }
+  }
+  async function visit(name,tool,args){
+    if(name==='Alice' && tool==='clock'){
+      start=await now()
+      return {now:start}
+    }
+    if(name==='observer' && tool==='collect')return collect(args)
+    requireEvidence(readers.includes(name) && ['subscribe','unsubscribe'].includes(tool))
+    const active=tool==='subscribe'
+    const result=await call(name,pub+'/membership','PUT',{active})
+    requireEvidence(result.active===active && Number.isSafeInteger(result.at))
+    if(requested)requireEvidence(result.at>original && result.at<requested)
+    if(active)members.add(name)
+    else members.delete(name)
+    note(name,(active?'Subscribed':'Unsubscribed')+(start?' at +'+(result.at-start)+' ms.':'.'))
+    return result
+  }
+  try{
+    note('Publication','Created a private publication for this run · '+id.slice(0,8))
+    await postpone({act:alice.act,call:visit})
+    requireEvidence(finished)
+    if(instance && !reboot){
+      const me=await call('Alice','/me')
+      note('Service',me.instance===instance?'Still connected to Superstack '+instance+'.':'The service instance changed during this run.')
+    }
   }finally{
     const prior=step
-    const cleanup=await call('Alice',pub,'DELETE')
-    requireEvidence(cleanup.removed===true)
-    trace.push(['Cleanup','Removed this run’s publication and captured messages.'])
-    step=prior
+    try{
+      const cleanup=await call('Alice',pub,'DELETE')
+      requireEvidence(cleanup.removed===true)
+      note('Cleanup','Removed this run’s publication and captured messages.')
+      step=prior
+    }finally{await Promise.all([alice.close(),monitor.close()])}
   }
-  return {...result,trace}
+  return {verdict:findings.length?'failed':'passed',findings,trace}
 }
 
 async function demo(stale){
@@ -162,7 +205,7 @@ try{
   console.log(JSON.stringify(result))
   process.exitCode=result.verdict==='passed'?0:result.verdict==='failed'?1:3
 }catch{
-  trace.push(['Stopped',step+' did not supply the evidence required for this run.'])
-  console.log(JSON.stringify({verdict:'inconclusive',trace,findings:[]}))
-  process.exitCode=3
+  note('Stopped',step+' did not supply the evidence required for this run.')
+  console.log(JSON.stringify({verdict:findings.length?'failed':'inconclusive',trace,findings}))
+  process.exitCode=findings.length?1:3
 }

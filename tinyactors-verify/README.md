@@ -19,6 +19,8 @@ Open [the local reader](http://127.0.0.1:8000/). The hosted copy is private to i
 
 The [scheduling walkthrough](book/tutorial/13-postpone.md) uses a running SCXML monitor with both a model and a small HTTP service. [Run it in the browser](https://ta-verify.exe.xyz/postpone) or [configure test accounts](book/reference/accounts.md). The service captures all five outputs locally, including email and push. The hosted HTTP experiments need the Node binding from the support workspace as well as the reader dependencies.
 
+For the [running service experiment](https://ta-verify.exe.xyz/postpone?case=running-old), start two independent [test installations](book/reference/accounts.md#run-the-service-locally). Set `SUPERSTACK_CONFIG` and `SUPERSTACK_OLD_CONFIG` on the reader to the absolute paths of the guarded and stale account files. The hosted reader uses [two service instances](site/superstack@.service), `superstack@guarded` and `superstack@stale`. The reader can run the episode against these preconfigured targets. It accepts no credentials or target addresses from the browser.
+
 ## Separate example · Support desk
 
 [Support lab](https://ta-verify.exe.xyz/support-lab) · [Live desk](https://ta-verify.exe.xyz/live) · [Support contract](book/reference/support.md)

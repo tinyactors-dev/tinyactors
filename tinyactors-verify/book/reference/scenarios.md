@@ -29,7 +29,7 @@ Export one default scenario per file. Each process running tests loads that file
 
 | Field | Meaning | Default |
 |---|---|---|
-| `target` | A function that connects Verify to a fresh copy of the application for each world | Required |
+| `target` | An adapter that supplies the application for a world. It can create a fixture or [connect to a running service](../tutorial/15-accounts.md) | Required |
 | `drivers` | Map from stable role names to `driver` specifications | Empty |
 | `monitors` | Map from stable names to `monitor` specifications | Empty |
 | `require` | Minimum number of times each named observation, finding or monitor completion must occur per episode | Empty |

@@ -6,6 +6,8 @@ User=exedev
 WorkingDirectory=/home/exedev/verify/app
 ExecStart=/home/exedev/verify/runtime/bin/node tinyactors-verify/site/server.mjs
 Environment=VERIFY_DATA=/var/lib/ta-verify
+Environment=SUPERSTACK_CONFIG=/var/lib/ta-superstack-guarded/accounts.json
+Environment=SUPERSTACK_OLD_CONFIG=/var/lib/ta-superstack-stale/accounts.json
 Environment=BIND_ADDRESS=0.0.0.0
 Restart=on-failure
 RestartSec=3

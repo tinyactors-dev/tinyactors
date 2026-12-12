@@ -47,9 +47,9 @@ Alice needs to postpone a post after the workers have prepared it. Start with wh
 
 13. [Can Alice still postpone?](tutorial/13-postpone.md)
 14. [Verify a fix before shipping](tutorial/14-guard.md)
-15. [Connect the verifier to test accounts](tutorial/15-accounts.md)
+15. [Verify a running Superstack](tutorial/15-accounts.md)
 
-[Try the scheduling lab](https://ta-verify.exe.xyz/postpone) · [Run the HTTP test](https://ta-verify.exe.xyz/postpone?case=accounts)
+[Try the scheduling lab](https://ta-verify.exe.xyz/postpone) · [Verify the running service](https://ta-verify.exe.xyz/postpone?case=running-old)
 
 ## Guides
 

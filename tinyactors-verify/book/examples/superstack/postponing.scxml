@@ -1,0 +1,24 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="postponing" initial="draft" datamodel="ecmascript">
+  <datamodel><data id="post" expr="null"/></datamodel>
+  <state id="draft">
+    <transition event="schedule" target="saving">
+      <send type="urn:superstack" event="schedule"><content expr="_event.data"/></send>
+    </transition>
+  </state>
+  <state id="saving">
+    <transition event="scheduled" target="pending">
+      <assign location="post" expr="_event.data.post"/>
+    </transition>
+  </state>
+  <state id="pending">
+    <transition event="postpone" target="changing">
+      <send type="urn:superstack" event="postpone">
+        <param name="post" expr="post"/>
+        <param name="due" expr="_event.data.due"/>
+      </send>
+    </transition>
+  </state>
+  <state id="changing"><transition event="confirmed refused" target="done"/></state>
+  <final id="done"/>
+</scxml>

@@ -7,37 +7,49 @@ const {Host,compileCharts,SimulatedClock}=await import(load.resolve('@tinyactors
 const charts=compileCharts([{name:'embargo.scxml',text:readFileSync(new URL('embargo.scxml',import.meta.url),'utf8')}],{warningsAsErrors:true})
 export const channels=['email','web','rss','push','preview']
 
-export async function verify({original,requested,decision,promised,readers,complete=true}){
-  const findings=[]
-  let reader
-  const host=new Host(charts,{system:'embargo',clock:new SimulatedClock(),ioProcessors:{
+// Drain one reader at a time so each finding retains its causal reader.
+export function watch(report){
+  let reader,completed=0
+  const host=new Host(charts,{system:'embargo',clock:new SimulatedClock(),onDone(){completed++},ioProcessors:{
     'urn:findings':{receive(send){
-      findings.push({reader,event:send.event,...structuredClone(send.data??{})})
+      report({reader,event:send.event,...structuredClone(send.data??{})})
     }}
   }})
+  const actors=new Map()
+  return {
+    async send(name,event,data){
+      reader=name
+      if(event==='scheduled')actors.set(name,host.spawn('embargo'))
+      const actor=actors.get(name)
+      const before=completed
+      actor.send(event,{...data,reader})
+      await host.idle()
+      if(event==='deadline' && completed!==before+1)throw Error('Monitor did not finish')
+      if(event==='scheduled' && (await actor.state()).value!=='watching')throw Error('Monitor did not start')
+    },
+    close:()=>host.close()
+  }
+}
+
+export async function verify({original,requested,decision,promised,readers,complete=true}){
+  const findings=[]
+  const monitor=watch(f=>findings.push(f))
   try{
     if(!['confirmed','refused'].includes(decision)||!readers.length)throw Error('No definite decision or audience')
-    for(const account of readers){
-      reader=account.reader
-      const actor=host.spawn('embargo')
-      actor.send('scheduled',{reader,at:original})
-      actor.send(decision,{requested,promised})
+    for(const {reader,entries,eligible} of readers){
+      await monitor.send(reader,'scheduled',{at:original})
+      await monitor.send(reader,decision,{requested,promised})
       const ids=new Set()
-      for(const entry of account.entries){
+      for(const entry of entries){
         if(!channels.includes(entry.channel)||!Number.isSafeInteger(entry.at)||!entry.id)throw Error('Invalid observation')
         if(ids.has(entry.id))continue
         ids.add(entry.id)
-        actor.send('visible',entry)
+        await monitor.send(reader,'visible',entry)
       }
-      await host.idle()
-      if((await actor.state()).value!=='watching')throw Error('Monitor did not start')
-      if(complete){
-        actor.send('deadline',{eligible:account.eligible,channels})
-        await host.idle()
-      }
+      if(complete)await monitor.send(reader,'deadline',{eligible,channels})
     }
     return {verdict:findings.length?'failed':complete?'passed':'inconclusive',findings}
-  }finally{ await host.close() }
+  }finally{ await monitor.close() }
 }
 
 // Deliberately small model of the two possible orders between a claim and a postponement.
