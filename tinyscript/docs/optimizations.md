@@ -109,3 +109,41 @@ Every optimization in Tinyscript must preserve these invariants:
 - **Per-VM private `Pic4` arrays:** Rejected. Violates `g-memory` and `d-session-kept`; all inline caches in Tinyscript must live on `ta_tinyscript_executor`.
 - **32-bit `SmallValue` heap compression:** Rejected. Coupled to a contiguous 32-bit cage and heap-boxes non-SMI doubles, adding allocation and pack/unpack churn across the interpreter and TSOF; Track 4 captures major heap density gains without touching `ta_binary64`.
 - **`ibex-aot` (C11 codegen + clang):** Rejected. Outside Tinyscript's zero-JIT freestanding design (Tinyscript already has Backend B `--target wasm` and `src/wasm-merge.c`), and Ibex's measured 1.06×–2.88× lead comes from its pure bytecode interpreter without `--aot`.
+
+---
+
+## Implemented results (Tracks 1–4 integrated on `main`)
+
+All four adopted tracks landed as independent commits on `main` above `996af7855`:
+
+1. **Track 4 — Lean `ta_array` and 2-field shaped records:** Shrunk `ta_array` from 88 B to 48 B (`values`, `sparse`, `prototype`, `count`, `capacity`, `length`, `concat_high`, flags), allocating `ta_ordered_table *sparse` lazily only for sparse arrays or non-index properties, and fixed two pre-existing sparse-array bugs (`Object.freeze` on sparse arrays and regexp capture group reads; regression suite in `tests/array-sparse.js`). Kept 1-field records in `record->pair` (saving 0 B to shape and avoiding `ta_extend_shape` churn) while promoting at 2 fields via `hot.shape_steps` (saving 96 B/object on `{ a, b }`).
+2. **Track 2 — Inline 2-way `site_reads[512]`, `call_sites[512]`, and narrowed `program_epoch`:** Added executor-owned inline 2-way polymorphic read caches (probed after `layout_fields`, which outperformed site-first probing by 0.5%–2.9% Ir across all 9 libraries) and a 512-entry call-site IC, plus `program_epoch` / `shared_epoch` sharing across clean same-program session switches. Review caught and fixed two soundness bugs with regression tests in `tests/embedding/sessions.c`: clearing `executor->module` / `executor->program` and bumping `program_epoch` when the last session closes (preventing ABA reuse when a new program is prepared at the same address), and refreshing `shared_epoch` in `offload.c` immediately after restoring `builtins_patched`.
+3. **Track 1 — Shape-preserving spread/rest/assign, `for..in`, `call`/`apply`, and guarded Array callback loops:** Preserved shapes in object spread/rest (`ta_take_layout`, `ta_copy_data_properties`) and plain `Object.assign` (`ta_assign_data_properties`), added `for..in` (`ta_bc_own_answer`) and guest `call`/`apply` (`ta_bc_forward_guest`) fast paths, and lowered inline-callback `Array.prototype.{forEach,map,filter,some,every,reduce}` calls in `ta_ir` to a guarded loop gated by `TA_INTRINSIC_ARRAY_PLAIN_VISIT` (id 640). Profiled and skipped `Object.assign` / `for..in` caches (negligible Ir share vs. GC-rooting complexity). Review caught and fixed a mid-loop Proxy `has`-trap omission by routing `TA_INTRINSIC_ARRAY_HAS` through `TA_INTRINSIC_PROPERTY_HAS` when `has_prototype_proxies` is set (regression check in `tests/cases/builtins.xml`).
+4. **Track 3 — Computed-goto threaded dispatch in `ta_run_bc`:** Single-sourced all 93 handlers with `TA_BC_CASE` / `TA_BC_NEXT` under `__GNUC__ && !__wasm__` (keeping the portable `switch` fallback on `wasm32-freestanding`), with an empty `__asm__ volatile("")` barrier before `goto *handlers[ip->opcode]` so Clang preserves distinct indirect jumps per handler and a single threaded entry into the handler table, narrowed to `-Wgnu-label-as-value` on Clang.
+
+### Combined measurements (`996af7855` → integrated `main`, Linux x64, Clang 22 `-O2`)
+
+**Nine real npm libraries** (interleaved median of 7 rounds, each median of 11 warm calls; Callgrind Ir over 13 full calls; exact Node.js checksum parity):
+
+| Library | `996af7855` (ms) | Combined (ms) | Wall Δ | Speedup | Callgrind Ir Δ |
+|---|---:|---:|---:|---:|---:|
+| Semver | 25.266 | 22.023 | −12.84% | 1.147× | −8.96% |
+| Zod v4 | 3.304 | 2.880 | −12.83% | 1.147× | −7.24% |
+| Preact 11 | 15.843 | 14.239 | −10.12% | 1.113× | −9.47% |
+| React 19 | 9.869 | 9.035 | −8.45% | 1.092× | −8.01% |
+| Valibot | 1.278 | 1.194 | −6.57% | 1.070× | −7.40% |
+| XState v6 | 26.875 | 25.256 | −6.02% | 1.064× | −12.16% |
+| YAML | 53.095 | 50.793 | −4.34% | 1.045× | −5.67% |
+| Diff | 25.250 | 24.232 | −4.03% | 1.042× | −7.76% |
+| Marked | 16.003 | 15.864 | −0.87% | 1.009× | −5.47% |
+| **Geomean** | — | — | **−7.42%** | **1.080×** | **−8.0%** |
+
+**Microbenchmarks (`Build::BENCHMARKS`, Callgrind Ir):** all 18/18 workloads improved with zero regressions (`calls` / `scalar` −26.37%, `reconnect` −24.11%, `checksum` −21.98%, `dispatch` −19.80%, `recent` −15.38%, `policy` −12.67%, `deadline` −12.62%, `backlog` −9.97%, `closures` −9.53%, `callbacks` −8.90%, `requests` −8.86%, `offsets` −7.25%, `deduplicate` −6.65%, `collector` −5.89%, `fragments` −5.03%, `telemetry` −2.75%, `reduction` −0.28%).
+
+**Multi-session round-robin (`website/sites/tinyscript/examples/round-robin/native.c`):**
+
+- `rr-100`: `2.73 → 2.56 µs/event` (−6.3%), live heap `235.6 → 231.6 KB` (−40 B/session).
+- `rr-100k`: `3.33 → 3.03 µs/event` (−9.0%), live heap `234.3 → 230.3 MB` (−4.0 MB), RSS `247.2 → 243.4 MB`.
+- `rr-1m` (1,000,000 live sessions): `3.29 → 3.16 µs/event` (−4.1%), live heap `2,343.9 → 2,303.9 MB` (−40.0 MB), RSS `2,401.2 → 2,357.4 MB` (−43.8 MB).
+
+**Verification:** `tinyscript` `mise run test` (1,117/1,117 CLI cases, 1,674 embedding checks, 616 regexp vectors, 0 lint warnings), `wasm-host:test` (20/20), full ASan+UBSan (`-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined`, 0 reports across all 1,117 CLI cases and test binaries), `tinyscript-napi` `mise run test` (109/109 Node, 108/108 Bun, 4 native cross-compilation targets + `wasm32` + Chromium browser smoke), and `mise run check-acronyms`.
