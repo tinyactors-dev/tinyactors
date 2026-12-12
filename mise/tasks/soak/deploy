@@ -14,8 +14,8 @@ interval = 1800 if interval <= 0
 addon, wasm = Soak.build_artifacts!
 release = Soak.release_name
 puts "soak: deploying #{release} to #{Soak::VM} (#{duration}s every #{interval}s)"
-puts Soak.upload(Soak.bundle(addon, wasm), '/tmp/soak-bundle.tar.gz')
-out = Soak.vm(Soak.deploy_script(release, duration: duration, interval: interval), timeout: 600)
+puts Soak.upload(Base64.strict_encode64(Soak.bundle(addon, wasm)), '/tmp/soak-bundle.tar.gz')
+out = Soak.vm(Soak.deploy_script(release, '/tmp/soak-bundle.tar.gz', duration: duration, interval: interval), timeout: 600)
 puts out
 Soak.fail!('the soak server did not answer its health check') unless out.include?('"ok":true')
 puts "soak: #{Soak::VM} runs #{release} -> https://#{Soak::VM}.exe.xyz"

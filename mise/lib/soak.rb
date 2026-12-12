@@ -11,8 +11,10 @@ require_relative 'toolchain'
 
 # Continuous soak host (ta-soak on exe.dev): builds the portable x86_64-linux
 # @tinyactors/node addon and @tinyactors/wasm module, packs tools/soak/ with
-# them, uploads over exe's HTTP API, and runs tools/soak/server.mjs under
-# systemd behind exe's private HTTPS proxy on port 8000.
+# them, and runs tools/soak/server.mjs under systemd behind exe's private
+# HTTPS proxy on port 8000. `soak:deploy` builds here and uploads over exe's
+# HTTP API; on the VM, ta-soak-update.timer runs tools/soak/update.mjs, which
+# builds origin/main in ~/soak/src and installs it with `soak:install`.
 module Soak
   REPO = Pathname.new(__dir__).join('../..').expand_path
   TOOLS = REPO.join('tools/soak')
@@ -21,7 +23,9 @@ module Soak
   DESIGN_ASSETS = REPO.join('.agents/skills/tinyactors-design/assets')
   VM = 'ta-soak'
   HOME = '/home/exedev'
+  SRC = "#{HOME}/soak/src"
   PORT = 8000
+  REPOSITORY = 'https://github.com/tinyactors-dev/tinyactors.git'
 
   BRAND_FILES = %w[
     logo-mark.svg
@@ -97,7 +101,7 @@ module Soak
       napi_dir = File.join(dir, 'tinyactors-napi')
       FileUtils.mkdir_p([charts_dir, assets_dir, File.join(napi_dir, 'build'), File.join(napi_dir, 'wasm')])
 
-      %w[run-js.mjs server.mjs].each do |file|
+      %w[run-js.mjs server.mjs update.mjs].each do |file|
         FileUtils.cp(TOOLS.join(file), File.join(soak_dir, file))
       end
       FileUtils.cp_r(TOOLS.join('lib'), File.join(soak_dir, 'lib'))
@@ -128,13 +132,19 @@ module Soak
       fail!("tar failed: #{error}") unless status.success?
       gzipped, error, status = Toolchain::Tool[:gzip].capture('-n', stdin: tar, binary: true)
       fail!("gzip failed: #{error}") unless status.success?
-      Base64.strict_encode64(gzipped)
+      gzipped
     end
   end
 
-  def deploy_script(release, duration: 300, interval: 1800)
+  # Installs the release from the bundle at `bundle` on the VM, keeping the
+  # run history in ~/soak/data. The previous release stays current
+  # unless the new one unpacks and its server answers its health check.
+  def deploy_script(release, bundle, duration: 300, interval: 1800)
     <<~BASH
       set -euo pipefail
+      mkdir -p #{HOME}/soak
+      exec 9>#{HOME}/soak/.deploy.lock
+      flock 9
       if ! /opt/node/bin/node --version 2>/dev/null | grep -q '^v22\\.'; then
         base=https://nodejs.org/dist/latest-v22.x
         name=$(curl -fsSL $base/SHASUMS256.txt | awk '/linux-x64.tar.xz$/ {print $2}')
@@ -144,10 +154,13 @@ module Soak
         sudo rm -rf /opt/node && sudo mkdir -p /opt/node
         sudo tar xJf /tmp/node.tar.xz -C /opt/node --strip-components=1 && rm /tmp/node.tar.xz
       fi
+      if [ ! -x #{HOME}/.local/bin/mise ]; then curl -fsSL https://mise.run | sh >/dev/null; fi
+      if [ ! -d #{SRC}/.git ]; then git clone --quiet #{REPOSITORY} #{SRC}; fi
       dir=#{HOME}/soak/releases/#{release}
       mkdir -p $dir #{HOME}/soak/data
-      tar xzf /tmp/soak-bundle.tar.gz -C $dir
-      rm -f /tmp/soak-bundle.tar.gz
+      tar xzf #{bundle} -C $dir
+      rm -f #{bundle}
+      previous=$(readlink #{HOME}/soak/current || true)
       ln -sfn $dir #{HOME}/soak/current
       sudo tee /etc/systemd/system/ta-soak.service >/dev/null <<'UNIT'
       [Unit]
@@ -168,10 +181,43 @@ module Soak
       [Install]
       WantedBy=multi-user.target
       UNIT
+      sudo tee /etc/systemd/system/ta-soak-update.service >/dev/null <<'UNIT'
+      [Unit]
+      Description=Build and install origin/main on ta-soak when it changes the soak build
+      After=network-online.target ta-soak.service
+
+      [Service]
+      Type=oneshot
+      User=exedev
+      Nice=10
+      TimeoutStartSec=45min
+      Environment=PORT=#{PORT}
+      Environment=SOAK_DATA_DIR=#{HOME}/soak/data
+      Environment=MISE_YES=1
+      Environment=MISE_TRUSTED_CONFIG_PATHS=#{SRC}
+      ExecStart=/opt/node/bin/node #{HOME}/soak/current/tools/soak/update.mjs
+      UNIT
+      sudo tee /etc/systemd/system/ta-soak-update.timer >/dev/null <<'UNIT'
+      [Unit]
+      Description=Check origin/main for ta-soak every ten minutes
+
+      [Timer]
+      OnCalendar=*:0/10
+      RandomizedDelaySec=60
+
+      [Install]
+      WantedBy=timers.target
+      UNIT
       sudo systemctl daemon-reload
       sudo systemctl enable --quiet ta-soak
+      sudo systemctl enable --quiet --now ta-soak-update.timer
       sudo systemctl restart ta-soak
-      for i in $(seq 1 20); do curl -fsS localhost:#{PORT}/health && break; sleep 0.5; done
+      healthy() { for i in $(seq 1 20); do curl -fsS localhost:#{PORT}/health && return; sleep 0.5; done; return 1; }
+      if ! healthy; then
+        echo "soak: #{release} did not answer its health check; back to ${previous:-nothing}"
+        if [ -n "$previous" ]; then ln -sfn "$previous" #{HOME}/soak/current; sudo systemctl restart ta-soak; fi
+        exit 1
+      fi
       echo
       ls -1dt #{HOME}/soak/releases/* | tail -n +6 | xargs -r rm -rf
     BASH

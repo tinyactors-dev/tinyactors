@@ -16,6 +16,10 @@ if (active = data['active'])
 elsif data['nextRunAt']
   puts "  idle: next #{data['nextProfile']} at #{data['nextRunAt']}"
 end
+if (update = data['update'])
+  puts "  update: #{update['state']} (origin/main #{update['origin'].to_s[0, 9]}, handled #{update['handled'].to_s[0, 9]}, " \
+       "checked #{update['checkedAt']})#{": #{update['error']}" if update['error']}"
+end
 data['runs'].first(10).each do |r|
   status = r['ok'] ? 'PASS' : 'FAIL'
   puts format('  %-4s %-24s sha=%-9s %4ss  %5.1fx  region=%4.2fMB  js=%4.2fMB  rss=%5.1fMB  spawn=%4.1f->%4.1fus  miss=%3.1f->%3.1fus',

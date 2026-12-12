@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+// Keeps ta-soak on the latest origin/main (ta-soak-update.timer runs it every
+// ten minutes). It fetches into the VM's checkout and, when a new commit
+// changes what the soak bundle is built from, builds and installs it with
+// `mise run soak:install` from that commit, which switches releases only
+// after the build succeeds and the new server answers its health check.
+// It waits for the scheduler to be idle and holds it paused while it builds,
+// so a build never runs beside a soak run. A commit that fails to build is
+// left alone until main moves on, or for RETRY_FAILED_MS.
+//
+// The timer runs the copy in the current release, so a deploy updates the
+// updater too.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.join(os.homedir(), 'soak/src');
+const MISE = path.join(os.homedir(), '.local/bin/mise');
+const DATA_DIR = path.resolve(process.env.SOAK_DATA_DIR || path.join(os.homedir(), 'soak/data'));
+const STATE_FILE = path.join(DATA_DIR, 'update.json');
+const PORT = Number(process.env.PORT || 8000);
+const RETRY_FAILED_MS = 6 * 3600 * 1000;
+
+// What Soak.build_artifacts! and Soak.bundle (mise/lib/soak.rb) read: a
+// commit that changes none of these builds the same release.
+const SOURCES = [
+  'tools/soak',
+  'tinyactors-core',
+  'tinyactors-napi',
+  'tinyxml',
+  '.agents/skills/tinyactors-design/assets',
+  'mise',
+  'mise.toml',
+];
+
+const git = (...args) => execFileSync('git', args, { cwd: SRC, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+
+function commit(rev) {
+  try {
+    return rev ? git('rev-parse', '--verify', '--quiet', `${rev}^{commit}`) : null;
+  } catch {
+    return null;
+  }
+}
+
+function changed(from, to) {
+  try {
+    execFileSync('git', ['diff', '--quiet', from, to, '--', ...SOURCES], { cwd: SRC, stdio: 'ignore' });
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+async function api(method, route) {
+  const response = await fetch(`http://127.0.0.1:${PORT}${route}`, { method });
+  if (!response.ok) throw new Error(`${method} ${route}: ${response.status}`);
+  return response.json();
+}
+
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+const state = readState();
+
+function save(fields) {
+  Object.assign(state, fields, { checkedAt: new Date().toISOString() });
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(`${STATE_FILE}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
+  process.stdout.write(`soak-update: ${state.state} (origin ${state.origin?.slice(0, 9)}, handled ${state.handled?.slice(0, 9)})` +
+    `${state.state === 'error' || state.state === 'failed' ? `: ${state.error}` : ''}\n`);
+}
+
+async function update() {
+  git('fetch', '--quiet', 'origin', 'main');
+  const origin = commit('origin/main');
+  const deployed = commit(fs.readFileSync(path.join(HERE, 'RELEASE_SHA'), 'utf8').trim());
+  const handled = commit(state.handled) || deployed;
+
+  if (handled === origin) return save({ state: 'current', origin, handled, error: null });
+  if (handled && !changed(handled, origin)) return save({ state: 'unchanged', origin, handled: origin, error: null });
+  if (state.failed === origin && Date.now() - Date.parse(state.failedAt) < RETRY_FAILED_MS) {
+    return save({ state: 'failed', origin });
+  }
+
+  const status = await api('GET', '/api/status');
+  if (status.paused) return save({ state: 'paused', origin, error: null });
+  if (status.active) return save({ state: 'waiting', origin, error: null });
+
+  await api('POST', '/api/pause');
+  try {
+    git('checkout', '--quiet', '--force', '--detach', origin);
+    git('clean', '-fdq');
+    execFileSync(MISE, ['run', 'soak:install', '--duration', String(status.durationSec), '--interval', String(status.intervalSec)],
+      { cwd: SRC, stdio: ['ignore', 'inherit', 'inherit'] });
+  } catch (error) {
+    await api('POST', '/api/resume').catch(() => {});
+    process.exitCode = 1;
+    return save({ state: 'failed', origin, failed: origin, failedAt: new Date().toISOString(), error: error.message.split('\n')[0] });
+  }
+  return save({ state: 'deployed', origin, handled: origin, deployedAt: new Date().toISOString(), failed: null, error: null });
+}
+
+try {
+  await update();
+} catch (error) {
+  process.exitCode = 1;
+  save({ state: 'error', error: error.message.split('\n')[0] });
+}

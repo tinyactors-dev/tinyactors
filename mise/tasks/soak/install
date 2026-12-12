@@ -1,0 +1,21 @@
+#!/usr/bin/env ruby
+#MISE description="On ta-soak: build this checkout and install it as the soak runner's release (tools/soak/update.mjs runs it for each new origin/main)"
+#USAGE flag "--duration <seconds>" help="Duration per soak profile (default 300)"
+#USAGE flag "--interval <seconds>" help="Seconds between scheduled run starts (default 1800)"
+# vim:ft=ruby
+
+require_relative '../../lib/soak'
+
+Soak.fail!("soak:install runs on #{Soak::VM}; use soak:deploy from elsewhere") unless Dir.home == Soak::HOME
+duration = ENV['usage_duration'].to_i
+duration = 300 if duration <= 0
+interval = ENV['usage_interval'].to_i
+interval = 1800 if interval <= 0
+addon, wasm = Soak.build_artifacts!
+release = Soak.release_name
+bundle = "/tmp/soak-bundle-#{release}.tar.gz"
+File.binwrite(bundle, Soak.bundle(addon, wasm))
+puts "soak: installing #{release} (#{duration}s every #{interval}s)"
+system('bash', '-c', Soak.deploy_script(release, bundle, duration: duration, interval: interval)) or
+  Soak.fail!("#{release} was not installed")
+puts "soak: #{Soak::VM} runs #{release}"

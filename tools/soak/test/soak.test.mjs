@@ -5,6 +5,8 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { evaluateChecks, median, pushWindow } from '../lib/checks.mjs';
 import { downsample, RunHistory } from '../lib/history.mjs';
+import { resolveProfiles } from '../lib/profiles.mjs';
+import { SoakScheduler } from '../lib/runner.mjs';
 import { CountedStore, SQLiteStore } from '../lib/store.mjs';
 
 describe('checks', () => {
@@ -155,6 +157,24 @@ describe('RunHistory', () => {
       assert.equal(downsample(samples, 5).length, 5);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('SoakScheduler', () => {
+  it('keeps the cadence and the rotation across a restart', () => {
+    const profiles = resolveProfiles({});
+    const startedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const history = { recent: () => [{ profile: profiles[1].id, startedAt }], totals: () => ({}) };
+    const scheduler = new SoakScheduler({ runScript: '/nonexistent', sha: 'test', profiles, history, durationSec: 300, intervalSec: 1800 });
+    try {
+      scheduler.start();
+      const snapshot = scheduler.snapshot();
+      assert.equal(snapshot.active, null);
+      assert.equal(snapshot.nextProfile, profiles[2].id);
+      assert.ok(Math.abs(Date.parse(snapshot.nextRunAt) - (Date.parse(startedAt) + 1800 * 1000)) < 1000);
+    } finally {
+      scheduler.stop();
     }
   });
 });

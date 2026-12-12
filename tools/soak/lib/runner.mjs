@@ -37,11 +37,18 @@ export class SoakScheduler {
     this.pendingTrigger = null;
   }
 
-  start({ immediate = true } = {}) {
-    if (immediate) {
-      this.#launch();
+  // A restart (a deploy or an automatic update) keeps the cadence and the
+  // rotation: the next run is the profile after the last recorded one, one
+  // interval after that run started, or now if that time has passed.
+  start() {
+    const last = this.history.recent(1)[0];
+    const index = last ? this.profiles.findIndex((profile) => profile.id === last.profile) : -1;
+    this.profileIndex = (index + 1) % this.profiles.length;
+    const delayMs = this.#dueInMs();
+    if (delayMs > 0) {
+      this.#scheduleNext(delayMs);
     } else {
-      this.#scheduleNext(this.intervalSec * 1000);
+      this.#launch();
     }
   }
 
@@ -53,7 +60,7 @@ export class SoakScheduler {
   resume() {
     this.paused = false;
     if (!this.child && !this.timer) {
-      this.#scheduleNext(5000);
+      this.#scheduleNext(Math.max(5000, this.#dueInMs()));
     }
   }
 
@@ -112,6 +119,11 @@ export class SoakScheduler {
         : null,
       runs: this.history.recent(50),
     };
+  }
+
+  #dueInMs() {
+    const started = Date.parse(this.history.recent(1)[0]?.startedAt);
+    return Number.isFinite(started) ? started + this.intervalSec * 1000 - Date.now() : 0;
   }
 
   #clearTimer() {

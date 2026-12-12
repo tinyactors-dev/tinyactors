@@ -40,6 +40,15 @@ function detectSHA() {
   }
 }
 
+// What tools/soak/update.mjs last did, or null before its first run.
+function readUpdateState() {
+  try {
+    return JSON.parse(fs.readFileSync(UPDATE_STATE, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 function readJSONBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -90,7 +99,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.SOAK_DATA_DIR || path.join(HERE, 'data'));
 const DURATION_SEC = Math.max(10, Number(process.env.SOAK_DURATION || DEFAULT_DURATION_SEC));
 const INTERVAL_SEC = Math.max(DURATION_SEC + 5, Number(process.env.SOAK_INTERVAL || DEFAULT_INTERVAL_SEC));
-const RUN_ON_START = process.env.SOAK_RUN_ON_START !== '0';
+const UPDATE_STATE = path.join(DATA_DIR, 'update.json');
 
 const history = new RunHistory(DATA_DIR);
 const scheduler = new SoakScheduler({
@@ -137,6 +146,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/status') {
       return sendJSON(res, 200, {
         ...scheduler.snapshot(),
+        update: readUpdateState(),
         host: {
           hostname: os.hostname(),
           cpus: os.cpus().length,
@@ -194,5 +204,5 @@ server.listen(PORT, HOST, () => {
     `ta-soak listening on http://${HOST}:${PORT} (sha=${scheduler.sha}, ` +
     `duration=${DURATION_SEC}s, interval=${INTERVAL_SEC}s)\n`,
   );
-  scheduler.start({ immediate: RUN_ON_START });
+  scheduler.start();
 });
