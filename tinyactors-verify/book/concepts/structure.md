@@ -1,23 +1,29 @@
-# What the charts tell the runner
+# What can we learn from the shape of a chart?
 
 [Book](../README.md) / Concepts
 
-The same SCXML document answers different questions for different jobs. Consider the [reporter](../examples/support/reporter.scxml). Seeing `event="describe link"` on a transition tells Verify which bound choices could make progress while Cy is reading. Seeing `event="filed counted"` tells it what a receipt can look like. The document alone cannot establish which party may produce any of those events.
+If you've drawn Cy's chart on paper, you can probably tell me which two things Cy might do next while reading an issue. Just look at the arrows leaving `reading`. Verify can use that same information.
 
-## Three uses of structure
+There are three different jobs for a diagram in this book.
 
-**Driver choice.** Intersect the concrete external bindings with descriptors in the active states and their ancestors. A single event can activate multiple parallel regions. Deliver one event and let the interpreter select the transitions. A payload-dependent guard may reject it. Count that separately from an edge taken.
+## 1. Help a driver choose
 
-**Monitor routing.** Index the descriptors in the whole monitor document against the adapter's available observations. A monitor moving from `waiting` to `pending` can change what it consumes without altering its contract. Route once per instance, even when both a parent and a child mention the event. The interpreter handles competing transitions. A child invoked from another document owns its own reply channel.
+Look at [the reporter chart](../examples/support/reporter.scxml). It mentions `describe`, `link` and `counted`. Cy can choose the first two. Only the tracker can say the report was counted. A diagram by itself can't tell us who owns each choice.
 
-**Application exploration.** Inspect the [project chart](../../../tinyactors-support/charts/project.scxml). Intake and synchronization can progress independently. A ten-minute poll, the classifier timeout and recovery present opportunities to schedule an external action. Which pairs of edges have never appeared in the same history? A guided run can spend more effort there. An observer at the gateway can still judge the outcome if you remove all application labels.
+We supply a menu of choices from outside the chart. Verify looks for items on that menu that match the current state's arrows. If a parent state also handles an event, its arrows matter too. When a choice arrives, the statechart library still decides whether the conditions on an arrow allow the move.
 
-## Where inference stops
+## 2. Help a monitor listen
 
-An expression computing a send target may depend on a value that only exists during execution. A guard can consult application policy. An exported graph can omit actions. Exact title equivalence may be a customer requirement with no corresponding declaration in any chart.
+A monitor might need `reply.issue` only after it has seen `commit.filed`. Verify can read both names from the chart file before the test begins. That lets it arrange delivery without asking us to maintain a second list.
 
-A useful structural hint is cheap to lose. Removing it might make a symptom harder to find. Removing an essential observation changes what you are entitled to conclude. Keep those dependencies visible in the [adapter capabilities](../reference/processors.md).
+What happens if a reply arrives too early? The chart handles it according to the state it's in. A message with no matching transition is normally discarded. If the early arrival matters, draw an arrow for it.
 
-This also explains why generators and properties bind outside the application. There is no testing namespace to preserve through export. A driver can be exercised by hand, and a monitor can consume a recorded feed without loading the service that produced it.
+## 3. Help us find a test we haven't tried
+
+The tracker's [project chart](../../../tinyactors-support/charts/project.scxml) has one part dealing with people and another looking for new code. Both can be active at once. That's a clue. What happens if Cy reports a problem just as the tracker learns Bob fixed it?
+
+An adapter can tell Verify which arrows have been taken. That information helps it try less familiar paths. You can also connect a service where you never see the application chart. You'll have fewer hints about what to try, but you can still ask whether Cy got the right receipt.
+
+[Connect XState](../guides/xstate.md) or [try the tracker through MCP](../guides/mcp.md).
 
 [Back to the book](../README.md)

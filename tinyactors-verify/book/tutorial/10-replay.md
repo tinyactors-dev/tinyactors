@@ -1,42 +1,46 @@
-# 10. Explain why a rebuild repairs an issue
+# 10. Find out why a workaround disappeared
 
-[Book](../README.md) / Tutorial · [Previous · Send an investigator](09-investigate.md)
+[Book](../README.md) / Tutorial · [Previous · Ask a second reader to check](09-investigate.md)
 
-Bob makes the title more helpful and supplies a workaround. Cy opens Ann's link, copies the title and files a second occurrence. Support creates a fresh issue with no advice. Someone rebuilds the service from its catalog. Now the same steps work.
+Bob has found a way to run the examples. He gives the issue a clearer title and adds a **workaround**, a short piece of advice people can use while they wait for a proper fix.
 
-Treat recovery as an experiment. Open [title.verify.mjs](../examples/support/title.verify.mjs) and run it.
+> Run `mise run build` first.
 
-```sh
-ta-verify run title.verify.mjs --strategy enumerate --out titles
-ta-verify inspect titles
-```
+Cy opens Ann's issue, reads Bob's new title and uses that exact title to report the problem again. We expect Cy's report to join the original issue. The receipt should include Bob's advice.
 
-Bob can accept or rename. Cy can describe or link. The service can keep running, restart from its snapshot or rebuild from the catalog. The classifier can help or be unavailable. That gives **24** histories. The classifier setting is drawn even where the tracker never calls it. This lets us count the controls.
+## Make the bug appear
 
-The episode checks Cy's view against Bob's actions before proceeding. A lost title or workaround would invalidate the experiment. [The repeat monitor](../examples/support/repeat.scxml) watches for a report matching what the reader saw. It remembers the request number and compares the receipt to the issue and advice.
+Open [Choose a recovery path](https://ta-verify.exe.xyz/lab?case=variant). These four controls let you change one part of the story at a time.
 
-| After a rename, reporting by displayed title | Classifier helps | Classifier unavailable |
+| Control | Choose | Meaning |
 |---|---|---|
-| Live | Counted, consulted | Split, consulted |
-| Restart | Counted, consulted | Split, consulted |
-| Rebuild | Counted directly | Counted directly |
+| Maintainer | `rename` | Bob changes the title. |
+| Reporter | `describe` | Cy copies the title without the issue number. |
+| Recovery | `live` | The application keeps running. |
+| Classifier | `unavailable` | The service that compares similar titles is offline. |
 
-The other 18 histories pass. In two failing worlds a maintainer sees costs of 20 and 50 minutes on separate issues. In two passing worlds the classifier concealed a dependency. Its consultation is a diagnostic signal. The lost link and missing advice are the business failures.
+Press **Run experiment**. Look for `wrongIssue` and `missingAdvice`. Instead of adding a report to #1, the tracker has opened #2. Cy misses the workaround. Bob sees two small problems costing 20 and 50 minutes instead of one costing 70.
 
-```sh
-ta-verify replay titles/failures/1.journal
-ta-verify shrink titles/failures/1.journal --out short.journal
-ta-verify replay short.journal
-```
+Change only `describe` to `link` and try again. It works. Interesting. The tracker can still find the right issue if you give it the number.
 
-Keep the full table too. A small failing run tells an engineer how to see the symptom. The neighboring successes tell them where to look.
+## Try two ways of starting over
 
-You can also [run the table directly on TinyActors](../examples/support/README.md#reproduce-the-recovery-table) to compare another checkout of the service.
+Switch back to `describe`. Change **Recovery** to `restart`. Imagine closing a book with a bookmark in it. The application saves its working state and picks up where it left off. The problem survives.
 
-## Form a prediction
+Now try `rebuild`. This time the application reconstructs its working state from the records in the database. The problem disappears.
 
-A restart keeps a bad answer alive. Reconstruction from the same business data restores it. Direct links work throughout. A lookup table derived from titles explains all three facts. If the service updates it after triage, the two splits **and all four classifier calls** should disappear. Test both predictions.
+What information might differ between those two ways of starting again? Keep a guess in mind.
+
+## Compare the rest of the possibilities
+
+Choose [Compare all 24 histories](https://ta-verify.exe.xyz/lab?case=matrix) and run it. Each row is one trip through the story. There are two choices for Bob, two for Cy, three for recovery and two for the classifier. Multiplying them gives 24.
+
+Find the six rows where Bob renamed the issue and Cy used the title. The tracker asked the classifier for help in four. In two of those the classifier found the original issue, hiding the problem. In the other two it was unavailable.
+
+An exact title match should be easy. Why did the tracker need help at all?
+
+The [test file](../examples/support/title.verify.mjs) checks that Cy really saw the new title and advice before trying the report. That rules out a simpler explanation. The changes were there to read. Something went wrong while looking up where to put the new report.
 
 ---
 
-[Next · Make the correction earn its keep](11-repair.md)
+[Next · Test an explanation](11-repair.md)

@@ -2,7 +2,25 @@
 
 [Book](../README.md) / Reference · [Tutorial](../tutorial/01-first.md)
 
-Install `@tinyactors/verify` in the project and use the local `ta-verify` executable. Commands take a scenario file unless indicated. Quote paths containing spaces. Relative output paths resolve from the working directory. The default output root is `.verify/`. Keep it out of version control. It can contain private evidence.
+If you're following the story, [the lab](../examples/support/README.md) runs the charts directly. This page describes the commands used in the Verify code examples.
+
+## Course project
+
+Start in a new working directory with Node.js 24 and npm. These shell commands put the local command on your path for the current terminal. The last two lines create a project with the charts and examples used throughout the book and move into it.
+
+```sh
+npm init -y
+npm install --save-dev @tinyactors/verify
+export PATH="$PWD/node_modules/.bin:$PATH"
+ta-verify init support desk
+cd desk
+```
+
+Try `ta-verify run count.verify.mjs --strategy enumerate --events`. You should see the two visits from [chapter 4](../tutorial/04-world.md), including the counting mistake. An exit code of 1 means the test found a failure. If you want a first example that passes, save the [one-report scenario](scenarios.md) as `first.verify.mjs` and run `ta-verify run first.verify.mjs`.
+
+## Commands
+
+Quote paths containing spaces. Relative output paths start from your working directory. Verify saves results in `.verify/` by default. Keep that directory out of version control because it can contain private evidence.
 
 ```text
 ta-verify init support DIR

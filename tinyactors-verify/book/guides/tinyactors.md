@@ -1,12 +1,14 @@
-# Connect a TinyActors application at its I/O processors
+# Watch a TinyActors application save a report
 
 [Book](../README.md) / Guides
 
-Use the application's normal host factory. In support the [test stack](../../../tinyactors-support/test/stack.mjs) already owns a catalog, simulated clock, stand-ins and a tool gateway. [The lab](../examples/support/lab.mjs) creates a second host for the people and monitors. Keeping that host alive during a service restart lets Cy remember yesterday's link.
+Begin with one question. When the application says it has saved a report, where could someone else see that the save succeeded?
 
-## Observe one fact
+In support, a chart sends a message to the catalog processor. A processor is the part of the application that turns a message into work outside the chart. Here it writes to SQLite. The answer `ledger.written` tells the chart that the write succeeded.
 
-Start with the catalog processor. The following wrapper fits the synchronous stand-in used by support. Install it on a private catalog before building the stack.
+## Listen at that point
+
+The [support tests](../../../tinyactors-support/test/stack.mjs) already know how to make a private catalog. We can put a function around the operation they use. This example assumes the same synchronous database operation as the test catalog.
 
 ```js
 function observeCatalog(catalog, env) {
@@ -24,16 +26,20 @@ function observeCatalog(catalog, env) {
 }
 ```
 
-Declare each emitted name in the [adapter dictionary](../reference/processors.md), or restrict the wrapper to the declared kinds. Install it once per catalog. A second wrapper after restart would double every occurrence.
+The function keeps the original operation in `write`. It calls that operation once. If the answer confirms a save, it sends a copy of the important fields to Verify with `env.observe`. Then it returns the original answer to the application.
 
-To support fault injection, put the **observed delegate** inside `env.process('catalog', event, data, delegate)` in the asynchronous transport. Only apply it to append requests. The ordering matters. If a successful answer is lost, the commit must already have been observed. Translate delivery and failure into the application's normal processor protocol. A synchronous stand-in cannot implement a parked asynchronous answer on its own.
+Install the wrapper once, before creating the application. If you wrap the same catalog again each time you restart the application, the monitor will count the same save twice. Add the names you publish to [the adapter's list of observations](../reference/processors.md).
 
-## Connect the other direction
+## Follow the other side of the conversation
 
-On the driver host, `urn:support` looks up the sender's role, invokes the normal tool and replies on that send. Publish participant observations before delivering the answer. The `urn:findings` processor collects monitor emissions. Keep invoked readers on their own channels. The lab's `ioProcessors` object shows both directions using the pinned Node binding.
+Open [lab.mjs](../examples/support/lab.mjs) and find `ioProcessors`. A **host** runs a group of actors. The lab gives the people and monitors a host of their own. When the reporter sends to `urn:support`, the lab looks up the person's login, calls the tool and returns the answer. When the monitor sends to `urn:findings`, the lab records what it found.
 
-Verify the wiring before exploring. A normal filing should yield one call, one commit and one receipt. A refused write should lose only the commit and change the answer. A lost successful reply should preserve the commit. Check that the application still runs its own timers.
+Keeping the hosts separate matters. If the application restarts while Cy is reading an issue, Cy should still remember the title.
 
-Only then advertise virtual time, recovery or structure. A list of transition labels can improve exploration. An application variable in a monitor predicate ties the promise to an implementation detail and can make a broken service agree with itself.
+## Check your connection
+
+File one issue. You should see one request, one save and one receipt. Next, refuse the write. The save should disappear. Finally, let a write succeed and lose its reply. The monitor must still see the save.
+
+For that last experiment, wrap the observed operation with `env.process('catalog', event, data, delegate)` at the point where the application can wait for an answer. The processor can then delay a reply after the database operation has finished. Simply making a synchronous database function wait would hold up everything else too.
 
 [Back to the book](../README.md)

@@ -2,13 +2,19 @@
 
 [Book](../README.md) / Reference · [Replay a failure](../guides/reproduce.md)
 
+Two clocks matter in a test. **Virtual time** is what the application thinks the time is. **Wall time** is how long you have waited at your keyboard. In [chapter 7](../tutorial/07-time.md) the tracker waits ten virtual minutes for a check that may take only a fraction of a second at your keyboard.
+
 ## Time
 
 An instant is a nonnegative integer number of milliseconds since the start of the world. A duration is a nonnegative integer millisecond count or an integer followed by `ms`, `s`, `m`, `h` or `d`. A day is 86,400,000 ms. Logical time is independent of local time zones and daylight saving.
 
-In virtual mode Verify starts at zero and advances explicitly. On `advance` it drains current work, visits the earliest known deadline at or before the destination, drains again and repeats. Work includes runnable actors, ready I/O completions, newly published observations and invoked investigators. A pending operation held by the simulated environment is parked outside that drain. An unresolved host promise can prevent idleness. Return from a processor after scheduling a future reply.
+The virtual clock starts at zero. Suppose you ask for a ten-minute advance and there's a timer due in three minutes. Verify first lets the actors and monitors finish the work they can do now. It moves to minute three, runs the timer and lets everyone respond. It keeps doing that for each deadline on the way to minute ten.
 
-The interpreter selects transitions, handles eventless and internal events and orders its own timers. Verify never interleaves choices inside a macrostep. At equal times it orders independently deliverable external inputs by recorded choice, preserving each source's order. It cannot reorder work already handed to a host. A scripted action **after** `await t.advance('14d')` sees work due at that instant already drained. For a strict deadline compare timestamps. For an inclusive deadline close the observation window after settling the boundary, or check at the following tick with a saved deadline.
+This also applies to replies from processors and questions from investigators. If you're writing an adapter, schedule a future answer and return control. Waiting inside a processor for the clock to move can leave the clock waiting for the processor.
+
+One message can cause several moves inside a chart before it waits for the next message. That whole reaction is called a **macrostep**. Verify lets the chart finish it. The statechart engine handles the transitions, internal events and its own timers.
+
+When two outside messages are ready together, Verify can choose and record their delivery order. It keeps the order from each individual source and cannot reorder messages already handed over. A line after `await t.advance('14d')` runs after the timers due at that instant. See [testing deadlines](../guides/time.md) if a reply exactly on time should count.
 
 Inside `parallel` each call to `advance` registers a branch wake-up relative to the current instant. The scheduler first drains all runnable branches, then advances to the earliest requested wake-up or intervening deadline. Time is shared. Two branches waking one and four seconds from the same instant move the world forward four seconds in total. A waiting client with no runnable branch advancing time can exhaust the wall budget. See [overlapping requests](../guides/load.md).
 
@@ -35,13 +41,15 @@ Limits end the affected episode as inconclusive, preserving earlier findings. Se
 
 A completed enumeration covers choices exposed by the scenario and adapter under the stated bounds. Internal host schedules, values omitted from a domain and alternate implementations are outside that claim. A run hitting its step or time limit leaves a frontier. A nonempty frontier is incomplete even if every visited leaf passed.
 
-An independent run starts with fresh state. A persistent world continues application, driver, environment and monitor state across episodes. Sampling in that world is path dependent. Enumeration always branches from the same starting cut. Guided coverage is a search heuristic. Equal coverage never justifies discarding a world as equivalent.
+An independent run starts fresh. In a persistent world, today's actions can depend on yesterday's reports. The application, people, services and monitors keep their state between episodes. Enumeration compares alternatives from a common starting point. Guided search uses the arrows taken so far as clues about what to try next. Two worlds that took the same arrows can still have different data.
 
 ## Recovery and checkpoints
 
 `restart('restart')` restores the target's normal snapshot and store. `restart('rebuild')` reconstructs from the application's durable business data. The adapter owns those operations and their documented differences. Neither rolls back the observer, so a promise made before recovery remains outstanding.
 
-A verification checkpoint freezes a whole world at a settled cut. It includes the target, pending external effects, clocks, driver memories, live monitor partitions and children, observations awaiting delivery, deduplication cursors, journal position, seeded generator state and version manifest. The manifest names the target build, adapter version, fixture, scenario, chart and generator digests. Raw application snapshots alone cannot restore a verification world.
+A **checkpoint** saves the whole experiment at a moment when everyone has finished the work they can do now. Imagine Cy has a retry waiting. To pick up later you need Cy's saved report, the monitor's count and any reply still on its way, as well as the tracker itself.
+
+Verify saves the application, outside services, clocks, pending work, drivers, monitors and their children. It also records which observations are still waiting, which messages have already been delivered, where to continue in the journal and how to continue generating choices. A version list called the **manifest** identifies the build, adapter, fixture, scenario, charts and generators.
 
 Resume fails on incompatible manifests. A deliberate upgrade uses the comparison workflow, with an adapter that can migrate that checkpoint. A missing external component, unrecorded side effect or live socket prevents a reproducible fork. Each fork owns an isolated writable copy of all effects.
 

@@ -1,12 +1,16 @@
-# Drive a service through MCP alone
+# Test through the same tools an agent uses
 
 [Book](../README.md) / Guides
 
-Use an isolated endpoint with a fresh store. Supply a factory that returns a connected MCP client per identity, including a separate anonymous client. Test the transport using the same protocol version and authentication flow an agent uses. Keep access tokens in the client.
+Sometimes all you have is a running application and permission to use its tools. You can still test a promise like “when I report the issue I just read, I get the same issue back.”
 
-## Normalize at the edge
+The **Model Context Protocol**, or MCP, is one way an agent can discover tools and ask a service to run them. A tool call has a name like `get_issue` and arguments like `{ id: ... }`. The service returns an answer a program can read.
 
-This small adapter supports the title experiment's participant observations. `openClients` supplies `forRole(role)` and `close()`. The result of `callTool` is an MCP response. Extend the dictionary to cover every answer reachable in your scenario.
+## Connect one client per person
+
+Start with an isolated test installation. Give Ann, Bob and Cy separate clients so reading one person's updates won't consume someone else's. Keep login tokens inside the clients.
+
+Below, `openClients` is a function you supply. It returns an object with `forRole(role)` to select the right client and `close()` to release them. Follow the two calls to `env.observe`. They're the facts the monitor gets to see.
 
 ```js
 import { adapter } from '@tinyactors/verify'
@@ -45,10 +49,14 @@ export function tracker(openClients) {
 }
 ```
 
-Use `--clock real` and remove the recovery and classifier choices in a copy of [the scenario](../examples/support/title.verify.mjs). Use `--strategy sample`. This synchronous round trip suits one outstanding operation. Bound client timeouts and validate structured content against the advertised schema. The [support test stack](../../../tinyactors-support/test/stack.mjs) includes client-side validation and HTTP examples.
+The first observation copies the request. The second copies the structured answer. Both carry the same request number so the monitor can pair them up. If a tool can give an answer missing from the list above, add its event name before running that test. The [support tests](../../../tinyactors-support/test/stack.mjs) also show how to validate a response against the tool's advertised format.
 
-You can still catch a wrong issue or missing advice. You cannot locate the exact write that split the issue. If the remote read is eventually consistent, choose and document a visibility window. Never compensate by granting the reader a database connection.
+## Start with the title example
 
-A remote target shared between runs breaks independence. Provision one disposable installation per run or explicitly treat the session as one continuing experiment. Keep the [passive mode](production.md) for observing a live installation.
+In a copy of [the title test](../examples/support/title.verify.mjs), set the target to `tracker(openClients)`. Remove the lines that choose how to restart the service and how the classifier responds. Those controls aren't available through this connection. Use `--clock real --strategy sample`.
+
+You can see a wrong issue number or a missing workaround. You can't see which database write caused the mistake. That's still enough evidence to give a maintainer a useful example.
+
+This simple adapter waits for each reply. Set a timeout in the client so a dropped connection doesn't leave a test waiting indefinitely. Use a fresh installation for each independent run. If you're observing real customers, see [how to listen without making requests](production.md).
 
 [Back to the book](../README.md)

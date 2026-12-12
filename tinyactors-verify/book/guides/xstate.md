@@ -1,12 +1,40 @@
-# Use an XState target or another SCXML interpreter
+# Use a chart you wrote in XState
 
 [Book](../README.md) / Guides
 
-Keep the customer story constant while changing the application engine. Take the participant-side promise from [the repeat experiment](../examples/support/repeat.scxml). It needs a read, a matching report and its answer. The split-at-commit diagnostic is available only on a target exposing the write boundary.
+Suppose your application already runs in XState. You can keep it there. All the reporter needs is a way to ask a question, and all the monitor needs is a trustworthy copy of the question and the answer.
 
-## Run the installed machine
+## Get your bearings
 
-Suppose an XState v5 service accepts `tool.call` and uses an injected action to publish a final `tool.reply` with `request` and `result`. Wrap that contract. Here `makeMachine` takes the completion callback and returns the application's machine. The machine supplies the action that calls it.
+If [Cy's chart](../examples/support/reporter.scxml) is your first encounter with SCXML, compare this small piece of XState v5 with [chapter 2](../tutorial/02-people.md).
+
+```js
+import { createMachine, assign } from 'xstate'
+
+const reader = createMachine({
+  initial: 'opening',
+  context: { issue: null },
+  states: {
+    opening: {
+      on: {
+        issue: {
+          target: 'reading',
+          actions: assign({ issue: ({ event }) => event.data })
+        }
+      }
+    },
+    reading: {}
+  }
+})
+```
+
+An event like `{ type: 'issue', data: { id: 7 } }` moves the reader from `opening` to `reading`. The action puts the answer in `context.issue`. In the book's SCXML you'll see `event="issue"`, `target="reading"` and `<assign>` in the corresponding places. Both versions can remember the same answer.
+
+## Pass a request to your application
+
+An **adapter** is the small piece of code that translates between the test and your application. Start by writing down how your own machine accepts a request and where it returns an answer.
+
+For this example, assume you have a function `makeMachine`. It takes a callback for completed requests. Our application accepts `tool.call` events and calls back with `{ request, result }` when done. Those names belong to this example. Use the message names your own application understands.
 
 ```js
 import { createActor } from 'xstate'
@@ -36,12 +64,14 @@ function connect(makeMachine) {
 }
 ```
 
-Create this bridge in `open`. Pass each adapter call through it, then publish the normalized observations from the [transport guide](mcp.md). Use real time until every timer and promise is under control. A bridge for production workloads must also handle actor error, cancellation, duplicate completions and client deadlines. Test a reply emitted synchronously on receipt. The pending entry must exist first.
+Think of `pending` as a stack of numbered claim tickets. When the answer arrives, the number tells us who was waiting. We put the ticket in the map before calling `send` because the machine might answer immediately.
 
-## Use an exported chart
+Create the connection inside the adapter's `open` function. Publish one observation for the request and another for the reply, as in [the MCP example](mcp.md). Start with `--clock real`. Before using this small example in a busy service, handle errors, missing replies, cancellation and timeouts too.
 
-If your toolchain produces SCXML, load the exported artifact in the intended interpreter. Check event names, data expressions, raised events, history, invocation and delayed cancellation against the original engine. Run the same sequence of public requests in both and compare ordered effects and answers. An export that omits a JavaScript action can preserve a graph while losing the behavior that matters.
+## If you have an SCXML export
 
-For a different interpreter, implement the same [adapter operations](../reference/processors.md). Supply stable labels for reached edges where available. Verify can use them for guidance. Keep guards, priority and conflict resolution with the interpreter. The drivers and monitors can stay on TinyActors throughout. You can also use a portable exported SCXML **driver** with `driver(path, bindings)` once its data model and sends run on that host.
+Try the same requests against the original machine and the exported one. Do both send the same messages and give the same answers? Check a delayed action that gets cancelled and an action that runs JavaScript. An export can keep the arrows but lose what an action did.
+
+If the export is a driver, you can use `driver(path, bindings)` once its expressions and messages work in the chosen interpreter. For a whole application, use the [adapter interface](../reference/processors.md). The same approach works with other statechart libraries.
 
 [Back to the book](../README.md)

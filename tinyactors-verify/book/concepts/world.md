@@ -2,42 +2,41 @@
 
 [Book](../README.md) / Concepts
 
-Ann can report a problem. Bob can rename it. GitHub can return a commit. The catalog can refuse a write. The support application decides whether any of this adds up to a fixed issue.
+Say we're testing whether the tracker tells Ann about a new fix. We could start by sending the tracker a message saying “issue fixed.” That's convenient. It's also a little like testing a doorbell by walking inside and telling someone there's a visitor.
 
-This division of authority is the starting point for a verification scenario. Draw it before writing a generator.
+Where does the news usually come from? Bob pushes code. The tracker looks at GitHub. A message on a commit mentions Ann's issue. The tracker asks its database to save a change. Ann visits. Any of those steps might explain why Ann missed the news.
+
+## Where to start a test
+
+Choose a point in the story that gives the application a chance to make the mistake you're looking for. If the question is about spotting a fix in GitHub, give GitHub the commit and let the tracker look for it. If the question is simply how Ann's agent displays a notification, a saved sample notification might be enough.
+
+The **world** is the part of the story surrounding the application. It includes people, services and a clock. Here's how the pieces fit together.
 
 ```mermaid
 flowchart LR
-  G[Generated decisions] --> P[People]
-  P -->|tool calls| A[Support]
-  A -->|answers| P
-  A <-->|processor requests and replies| W[Catalog, GitHub, classifier]
-  G -->|conditions| W
-  P -.->|calls and receipts| O[Observations]
-  W -.->|effects| O
-  O --> M[Monitors]
+  P[People] -->|ask| S[Support]
+  S -->|answer| P
+  S <-->|read and write| D[Database]
+  S <-->|check for changes| G[GitHub]
+  P -.->|requests and replies| M[Monitor]
+  D -.->|saved changes| M
+  M -->|needs more evidence| I[Extra reader]
+  I -->|look up issue| S
   M --> F[Findings]
-  M -->|invoke| I[Investigator]
-  I -->|public read| A
-  A -->|private answer| I
-  I -->|completion| M
 ```
 
-A **world** is one continuing set of participants, dependencies and clocks surrounding an application. A verification checkpoint includes both the world and the application. A **scenario** describes how to set them up and what an episode does. An episode can end while a person is still waiting for an answer.
+The dotted arrows give the monitor a copy of something that happened. The monitor can't make a write succeed by wishing for it. That independence makes its count useful.
 
-| Owner | Retains | Lifetime |
+## What should survive a restart?
+
+| Who remembers? | What they keep | When they can forget |
 |---|---|---|
-| Reporter | Last issue read, saved report | Until the person finishes or leaves |
-| Adapter | Sessions, effect channels, dependency state | Across application restarts as the deployment allows |
-| Application | Its business state | Governed by its own recovery policy |
-| Monitor | Evidence needed for the next comparison | Until completion, expiry or world end |
-| Investigator | Temporary observations for one suspicion | Until completion or parent exit |
-| Runner | Decisions, coverage and evidence | According to run retention |
+| Cy | A link, title and report to retry | When Cy finishes or leaves |
+| Tracker | Issues and changes | According to its own storage policy |
+| Monitor | The figures needed for its next comparison | When the promise ends or its state is saved safely |
+| Investigator | Answers to one short inquiry | When it finishes or its parent stops it |
+| Test runner | Choices and evidence for explaining a failure | When the record is no longer needed |
 
-The separation buys a useful form of independence. A maintainer can rewrite the issue chart while keeping every participant and customer promise. A tester can replace the catalog with a faulting stand-in while keeping the application's handling of that fault. A service with no exposed chart can still participate through its public protocol.
-
-When an experiment seems impossibly convenient, ask who supplied the crucial fact. Generating an internal `ledger.written` notification bypasses the very fault a customer might encounter. Refusing the requested operation at its processor leaves the application's reaction open to discovery.
-
-See [connecting TinyActors](../guides/tinyactors.md) and [the observation contract](../reference/observations.md).
+If the tracker restarts while Cy is reading, Cy still has the link. That's a good reason to run the test's people and monitors separately from the tracker. [The recovery exercise](../guides/recovery.md) uses that separation to compare two versions of the same product.
 
 [Back to the book](../README.md)

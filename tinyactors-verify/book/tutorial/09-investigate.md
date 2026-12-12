@@ -1,44 +1,49 @@
-# 9. Send an investigator
+# 9. Ask a second reader to check
 
-[Book](../README.md) / Tutorial · [Previous · Tell a refused write from a missed observation](08-notice.md)
+[Book](../README.md) / Tutorial · [Previous · What does a missing event mean?](08-notice.md)
 
-An agent has just told Ann to try the new version. An engineer looking at the run sees no evidence of a fix in the catalog. What could Ann check without administrative access?
+If a friend said “My issue says fixed, but I’m not sure,” what would you do? I'd open the link. If the issue still looked new, I'd check whether it was on the list of open issues too.
 
-Open [the publication monitor](../examples/support/monitor.scxml). Its first move is to preserve the reason for investigating. Its second is to lend the issue ID to a short-lived driver.
+We already know how to write a chart that opens a link. Let's give a small chart that job whenever the monitor needs help. We’ll call it an **investigator**.
+
+## Watch the investigator work
+
+Run [Refuse the fix write](https://ta-verify.exe.xyz/lab?case=5) again. This time start at `suspect` and read down. The lines that begin with `probe` are questions and answers from our extra reader.
+
+| Event | What the reader learns |
+|---|---|
+| `probe.get_issue` | The reader asks for Ann's issue. |
+| `probe.issue` | The issue still says `new`. |
+| `probe.known_issues` | The reader asks for the open issues in that project. |
+| `probe.list` | Ann's issue is on the list. |
+
+The reader can do this anonymously. That's a small but important choice. A visit using Ann's account might mark her updates as read and change what she sees next.
+
+## How one chart asks another for help
+
+In SCXML, `invoke` starts a child actor when the parent enters a state. Here's the line in [the monitor](../examples/support/monitor.scxml) that starts [the reader](../examples/support/investigator.scxml).
 
 ```xml
-<state id="investigating">
-  <onentry>
-    <send type="urn:findings" event="suspect" namelist="id sha"/>
-    <send event="deadline" delay="5s" id="limit"/>
-  </onentry>
-  <onexit><cancel sendid="limit"/></onexit>
-  <invoke id="probe" type="scxml" src="investigator.scxml" namelist="id"/>
-  <!-- The transitions in monitor.scxml interpret the answer. -->
-</state>
+<invoke id="probe" type="scxml" src="investigator.scxml" namelist="id"/>
 ```
 
-Read [the child](../examples/support/investigator.scxml) from the top. It asks for detail anonymously and checks the ID. A detail that says `new` prompts a second question. Does the issue also appear on the repository's open list? The child learns the repository from detail. The parent keeps the expected SHA to itself. The child returns what it actually found through `donedata`.
+The parent gives the child a name, `probe`, and sends along the issue ID. The child opens the issue and decides whether it needs the list. When it finishes, the parent gets an event called `done.invoke.probe` carrying the answers. If you've used `invoke` and `onDone` in XState, this is the same basic conversation.
 
-## Decide what the evidence warrants
+The parent also sets a five-second timer. Leaving the state cancels the timer and stops the child if it’s still working.
 
-Inspect `ta-verify inspect notices`. Follow each `suspect` to the matching completion.
+## Try to change the monitor's mind
 
-| Case | Probe observations | Outcome |
-|---|---|---|
-| saved | No probe | consistent |
-| refused | Detail says new, open list contains ID | confirmed, with `noticeContradicted` |
-| hidden | Detail says fixed by that SHA | corroborated |
-| silent | No detail within five seconds | inconclusive |
+| Run this case | Why the monitor reaches its answer |
+|---|---|
+| [Save the fix](https://ta-verify.exe.xyz/lab?case=4) | The saved change matches the notice. No extra reader is needed. |
+| [Refuse the write](https://ta-verify.exe.xyz/lab?case=5) | Both screens still show an open problem. The monitor confirms a contradiction. |
+| [Hide the write](https://ta-verify.exe.xyz/lab?case=6) | The reader finds the very fix Ann heard about. This supports her notice. |
+| [Silence the reader](https://ta-verify.exe.xyz/lab?case=7) | Five seconds pass without an answer. The monitor says it can't decide. |
 
-The two public reads share a catalog. They establish a contradiction between user experiences in a quiet world. They do not independently establish the storage fault. You know where the fault was injected because you control this experiment. In a busy world check for an intervening regression before accusing the service.
+In the third case the lab uses the word **corroborated**. It means another observation supports what Ann saw. It tells us the issue is fixed now. It can't tell us exactly when it was saved.
 
-The third row gives you confidence in what Ann can read **now**. It cannot tell you whether the write preceded her notification. Keep the suspicion in the record.
-
-## Try taking the clock away
-
-Remove the final `advance('5s')` in a copy. The silent child's parent remains in `investigating`. The required completion is missing. Restore the advance. Now the chart explicitly decides it has insufficient evidence. Both runs are inconclusive, for different reasons. The latter leaves no live child.
+Our desk was quiet while the reader checked. In a busy project someone might have reopened the issue in between. Before using this monitor there, we'd need to account for that possibility.
 
 ---
 
-[Next · Explain why a rebuild repairs an issue](10-replay.md)
+[Next · Find out why a workaround disappeared](10-replay.md)

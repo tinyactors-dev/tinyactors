@@ -1,12 +1,14 @@
-# Compare an upgrade from a shared checkpoint
+# Compare two versions using the same first week
 
 [Book](../README.md) / Guides
 
-A customer has been filing reports for months. You need to know whether the new service interprets their existing data differently. A clean install misses the migration. Two independent copies of the same seed can miss the customer's history.
+Imagine Bob installs an update on Sunday night. On Monday Ann reports the problem again. How can we tell whether the update changed what she sees?
 
-## Choose where to split
+The [weekly exercise](soak.md) saved a checkpoint at the end of day seven. Make two copies of that moment. Give one the update and leave the other alone. Ann can now live through Monday twice.
 
-Use the checkpoint from [chapter 12](../tutorial/12-long.md). First compare a build to itself. Save `view.mjs` next to `week.verify.mjs`.
+## Pick the facts Ann can compare
+
+Save this as `view.mjs` beside `week.verify.mjs`. It takes the list of events, keeps the answers to requests for issue details and picks out the fields a reader cares about.
 
 ```js
 export default function view(events) {
@@ -18,21 +20,21 @@ export default function view(events) {
 }
 ```
 
+## First compare a version with itself
+
 ```sh
 ta-verify compare week/checkpoints/7 --left week.verify.mjs \
   --right week.verify.mjs --view view.mjs
 ```
 
-You should see matching eighth-day reads with eight reports and 160 minutes. If the comparison fails, look for an unrecorded clock, nondeterministic stand-in, shared directory or missing observation. Two empty views on this scenario also mean the experiment is broken. Keep the requirement for a read.
+Both copies should show eight reports and 160 minutes. If they differ already, check for a clock outside your control, a shared data directory or a missing answer. Two empty lists would also be worrying. That's why the weekly exercise requires a read.
 
-## Introduce the change
+## Now change one side
 
-Copy the scenario to `upgrade.verify.mjs`. Select the reindexed edition there. Repeat the command with `--right upgrade.verify.mjs`. The course editions accept the same checkpoint for this unedited issue. The migration restores the component using the catalog row. A failed migration stops that branch. Starting a fresh world would discard the test.
+Copy the scenario to `upgrade.verify.mjs`. Choose the [reindexed edition](../tutorial/11-repair.md) in the copy. Repeat the command with `--right upgrade.verify.mjs`. The course editions can read the same saved issue. If your own upgrade has to convert the stored data and that step fails, keep the failure. Starting over with an empty installation would lose the very condition we wanted to test.
 
-A matching result is valuable but narrow. Exercise an edit **after** the fork too. Put identical new episode code in the two comparison modules. Read the issue, retitle it and use Cy's title-only route with the classifier offline. Keep the observation and role contracts compatible. Compare the receipt's relationship to the original issue and the advice, in addition to the next detail read. A newly filed second issue can leave the first one looking entirely healthy.
+Next let Bob edit the title on Monday, then let Cy report it by title. Make the same change to Monday's actions on both sides. Compare the receipt and the workaround as well as the issue page. Opening a second issue can leave the first one looking perfectly healthy.
 
-## Keep evidence comparable
-
-Project generated IDs to relationships like “same as the link.” Preserve repository identity, costs and text that matter to customers. If a changed reply leads one participant down a new path, identify the first differing observation. A later unmatched decision makes a paired continuation inconclusive. The two individual runs can still be useful. See [comparison rules](../reference/cli.md).
+Two independent installations can assign different numbers. If the question is whether Cy received **the same issue Ann shared**, compare that relationship within each installation. See [how Verify compares results](../reference/cli.md).
 
 [Back to the book](../README.md)

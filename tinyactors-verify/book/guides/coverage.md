@@ -1,33 +1,33 @@
-# Show that a property had a chance to fail
+# Check that your test could have failed
 
 [Book](../README.md) / Guides
 
-Run [the title scenario](../examples/support/title.verify.mjs) with `--strategy enumerate`. An issue was filed in every run. That tells you almost nothing about the branch you came here to test.
+Cy opens an issue. The page looks fine. The test ends. A green checkmark appears.
 
-## Count opportunities and outcomes separately
+Did we test whether Cy got the workaround when reporting the problem? Cy never sent the report. A test can finish without ever asking the question it was written to answer.
 
-| Question | Expected in a complete course run |
+## Ask for evidence that the comparison ran
+
+In [the title test](../examples/support/title.verify.mjs), the monitor sends `repeatChecked` after comparing Cy's receipt with the issue Cy saw. The line `require: { repeatChecked: 1 }` asks for at least one such comparison in each story.
+
+Try removing Cy's final action in a copy. The result should be **inconclusive**. That's the word Verify uses when it can't give a reliable yes or no. Restore the action, then deliberately give the monitor the wrong expected issue number. Even a direct link should now fail. Restore the monitor before continuing.
+
+## Count the interesting cases
+
+Open [the table of 24 histories](https://ta-verify.exe.xyz/lab?case=matrix). This is one way to measure **coverage**, which means keeping track of the situations your tests actually reached.
+
+| Question | Answer for this version |
 |---|---:|
-| Did Cy reach the matching report comparison? | 24 checks |
-| Was the issue retitled and then described without an ID? | 6 histories |
-| Did the model receive a request? | 4 histories |
-| Did users lose the issue link? | 2 histories |
-| Did those same users lose the advice? | 2 histories |
+| How many stories reached the receipt comparison? | 24 |
+| How many included both a rename and a report by title? | 6 |
+| In how many did the tracker ask the classifier for help? | 4 |
+| In how many did Cy receive a different issue? | 2 |
+| In how many did Cy lose the advice? | 2 |
 
-Do not sum the last two rows as independent incidents. Group them by run and request. Keep `require: { repeatChecked: 1 }` per episode. Requiring a classifier call per episode would condemn all direct hits and every run of the corrected build.
+The last two rows describe the same two visits. And you wouldn't want to *require* a classifier call in every visit. A direct link ought to work without one.
 
-## Try three ways of fooling yourself
+Remove the offline choice and you can make both failures disappear. The smaller table is a clue that the risk is still there. When you get a passing result, ask which choices were available and whether the test had time to try them.
 
-1. Omit Cy's last action. The scenario must go inconclusive. The check had no subject.
-2. Give the monitor a constant wrong expected ID. An ordinary direct link should now fail. If it passes, check that the finding level is a failure and the transition actually ran.
-3. Remove the unavailable-model alternative. The title split disappears and the table shrinks. Keep an explicit expectation for the scenario's size or its named combinations when the risk depends on that branch.
-
-Run `ta-verify run title.verify.mjs --strategy enumerate --runs 1`. The first healthy history cannot clear the remaining frontier. Check for exit 3. For larger workloads, sample ordinary behavior and use guided search to reach missing edges. Revisit rare combinations with a small finite scenario.
-
-## Make the check match the question
-
-A branch can execute without proving a property. A chart can cover every transition while always using the same reporter. For “each reporter gets their own update,” require distinct recipients, a visit for each and a control visitor who never reported. Measure obligations opened, resolved and expired per recipient. Monitor names alone cannot express that distinction.
-
-Keep the budget, fixture version and unexplored choices with every coverage claim. [Search and evidence](../concepts/search.md) explains the difference between finishing a tree and proving a general theorem.
+See [what a passing run establishes](../concepts/search.md) for how to describe the limits of the result.
 
 [Back to the book](../README.md)

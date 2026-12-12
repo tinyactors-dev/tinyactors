@@ -2,9 +2,11 @@
 
 [Book](../README.md) / Reference · [Application source](../../../tinyactors-support/README.md)
 
-`support()` from `@tinyactors/verify/examples/support` opens a private, resettable instance of the issue tracker based on the support application at `f6eeb4f3e`. Its teaching fixtures preserve the defects used in the exercises. Each world owns a local gateway, SQLite catalog, actors, storage, GitHub stand-in, classifier stand-in and clock. No request goes to the hosted tracker. The [lab](../examples/support/README.md) uses the version in your checkout.
+A **fixture** is the starting setup for a test. In the examples, `support()` from `@tinyactors/verify/examples/support` gives you a private issue tracker with three people, a database and a clock. A local copy of GitHub supplies commits. A second local service, the classifier, helps decide when two titles describe the same problem.
 
-`support({ edition: 'reindexed' })` selects the serial intervention from [chapter 11](../tutorial/11-repair.md). On filing or reconstruction the issue keeps its component. When its triage write succeeds it sends the owning project the issue number, component and current title. The project removes fingerprints pointing to that number and records the new one if the issue is indexed. The original edition is the default. Both editions use the same fixture and events.
+The course uses the application at revision `f6eeb4f3e` so you can study the bugs in that version. The [lab](../examples/support/README.md) runs the version in your checkout. Neither sends requests to the hosted tracker.
+
+`support({ edition: 'reindexed' })` selects the experiment from [chapter 11](../tutorial/11-repair.md). This edition remembers the component when it creates or restores an issue. After a successful edit it tells the project the number, component and title. For an indexed issue the project removes the old lookup entries pointing to that number and adds the current one. This exercise assumes one edit at a time.
 
 ## Participants and facts
 

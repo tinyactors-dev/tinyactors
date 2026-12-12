@@ -2,7 +2,7 @@
 
 [Book](../README.md) / Reference · [Complete example](../examples/support/count.verify.mjs)
 
-A `*.verify.mjs` file exports one default scenario. Verify loads the module once per worker and creates a fresh target and driver instances for each independent run. Keep mutable state inside the run or its actors. Module globals survive between runs.
+A **scenario** is one test file describing who takes part, which application they use, what you want to check and the steps of the story. The file ends in `.verify.mjs`. Here is a complete example for [Ann's first report](../tutorial/01-first.md).
 
 ```js
 import { scenario, driver, monitor } from '@tinyactors/verify'
@@ -22,14 +22,20 @@ export default scenario({
 })
 ```
 
+Read the block from `target` to `require` first. The application is support. Ann uses the reporter chart. The receipts chart checks the numbers. We need to see at least one comparison. Now read the two actions at the bottom. Ann encounters the problem, and a reader opens the issue using the ID from her answer.
+
+The function starting with `async t` describes one **episode**, a visit or sequence of visits we might want to repeat. `await` gives each action a chance to finish before the next one starts. To see why `require` matters, remove the final call. Nobody reads the count, so the monitor never gets to compare it. The result becomes inconclusive.
+
 ## `scenario(options, episode)`
+
+Export one default scenario per file. Each process running tests loads that file once and can use it many times. Put changing values inside the episode or in actors so one run can't accidentally change the next.
 
 | Field | Meaning | Default |
 |---|---|---|
-| `target` | Adapter factory. One fresh target per world | Required |
+| `target` | A function that connects Verify to a fresh copy of the application for each world | Required |
 | `drivers` | Map from stable role names to `driver` specifications | Empty |
 | `monitors` | Map from stable names to `monitor` specifications | Empty |
-| `require` | Map from exact delivered observation, finding event or monitor completion name to minimum occurrences per episode | Empty |
+| `require` | Minimum number of times each named observation, finding or monitor completion must occur per episode | Empty |
 | `limits` | Partial bounds from [execution](execution.md) | Default bounds |
 
 Paths in specifications resolve beside the scenario file. Relative `invoke` sources resolve beside the invoking chart. Names must be unique within their map. The support fixture reserves `public` for an anonymous reader. An episode is an async function that returns after its last intended action. Use the supplied operations for choices, delays and I/O. Unrecorded randomness or file reads break replay.

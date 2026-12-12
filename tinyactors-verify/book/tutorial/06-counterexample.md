@@ -1,52 +1,45 @@
-# 6. Read the first counterexample
+# 6. Explain the extra report
 
-[Book](../README.md) / Tutorial · [Previous · Keep an independent count](05-monitor.md)
+[Book](../README.md) / Tutorial · [Previous · Teach a chart to keep count](05-monitor.md)
 
-Run the two cases again in a fresh output directory.
+Imagine you're writing to the person who maintains the tracker. Which of these would you send?
 
-```sh
-ta-verify run count.verify.mjs --strategy enumerate --out counts
-ta-verify inspect counts
-```
+> The tracker saved Cy's report twice.
 
-In the summary find the first confirmed event. It carries the name `wrongCount` and the pair `expected=2 observed=3`. The journal is `counts/failures/1.journal`. Keep it.
+> After Cy retried, the receipt said three reports. Opening the issue showed two.
 
-## What would you tell Cy?
+I'd send the second one. We have evidence for every word. The first one is a reasonable guess, but we saw the database save Cy's report only once.
 
-> Your retry succeeded. The receipt says three people reported the problem. The tracker has only two reports totaling seventy minutes.
+## Read the evidence together
 
-There's already a mistake in that explanation. A report is an occurrence. One person can report a problem twice. Change “three people” to “three reports” before filing the bug. Properties often get more precise when you try to explain the consequence to a user.
+In [the retry experiment](https://ta-verify.exe.xyz/lab?case=1), expand `wrongCount`. You'll see `expected` and `observed`. The monitor expected 2 from the saved reports. Cy observed 3 on the receipt. Look just below for the answer to `get_issue`. It says 2 and 70 minutes.
 
-We know the customer saw an incorrect answer. We know the stored row agrees with the two successful writes. We do not yet know *why*. Only now open the application's [issue chart](../../../tinyactors-support/charts/issue.scxml). Find the `report` transition on the compound state `open`. It increments the actor's count and adds the reporter before it sends the append. A refused write leads to a failed answer. The next report can inherit the earlier increment.
+This little history is a **counterexample**. We said every count should agree with the saved reports. Here is one occasion when it didn't. One is enough to show the rule can be broken.
 
-The chart suggests a prediction. Two refusals before a success should produce four on the receipt and two on the read.
+The extra `checked` lines sometimes puzzle people. A check means a comparison took place. If you mark somebody's homework and find a mistake, you've still marked it. The monitor sends both `wrongCount` and `checked` for that comparison.
 
-## Test the prediction
+## Now look inside the application
 
-Copy `count.verify.mjs`. Replace the interception and the last two lines of the episode with this fragment.
+You don't need to read the application's source to discover this bug. Once you have a good example, though, the [issue chart](../../../tinyactors-support/charts/issue.scxml) can help explain it.
 
-```js
-t.intercept({
-  port: 'catalog', event: 'ledger.append',
-  when: d => d.kind === 'counted'
-}, 'refuse', { times: 2 })
+The tracker keeps a number in memory that it uses to prepare answers. While handling a report, it increases that number before asking the database to save the change. If the write fails, the number in memory can stay one ahead. The issue page gets its count from the database. That explains how two answers given seconds apart can disagree.
 
-let r = await t.act('cy', 'describe')
-for (let i = 0; i < 2 && r.answer === 'failed'; i++) {
-  r = await t.act('cy', 'retry')
-}
-```
+We can test this explanation by making a prediction. If every failed attempt leaves one extra mark in memory, what will two failures do?
 
-| Refusals | Expected reports | Receipt in the teaching tracker | Read after the receipt |
+| Failed attempts before success | Saved reports including Ann's | Receipt | Issue page |
 |---:|---:|---:|---:|
 | 0 | 2 | 2 | 2 |
 | 1 | 2 | 3 | 2 |
 | 2 | 2 | 4 | 2 |
 
-You now have a dose-dependent failure, a control case and a small reproducer. A useful bug report includes the definite pre-commit failure, the successful retry and the final read. Without the final read an engineer might spend the afternoon looking for a duplicate row.
+## Watch for a difference of two
 
-Keep the monitor when the application is repaired. It is independent of where a future implementation stores its provisional count.
+Open the [live desk](https://ta-verify.exe.xyz/live). The same issue has been collecting reports, so its numbers can be much higher than two. Choose a visit marked **Mismatch**. Count the refused writes and compare that with the difference between the receipt and the saved total.
+
+If there's only one refusal, look at another visit. The lab varies how many times the write fails. The live desk uses Ann's agent for the repeat visits. This is a useful reminder that the number counts reports, even when the same person comes back.
+
+You've followed a bug all the way from the user's experience to a testable explanation. Next we'll meet an example where the monitor can't decide what happened from the first few events.
 
 ---
 
-[Next · Follow a commit across ten minutes](07-time.md)
+[Next · Wait for a fix to arrive](07-time.md)

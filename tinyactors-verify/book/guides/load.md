@@ -1,12 +1,14 @@
-# Exercise overlapping requests under load
+# Try overlapping requests
 
 [Book](../README.md) / Guides
 
-Two people can ask about the same issue before either has received an answer. Start by making that overlap visible. A thousand sequential calls exercise a different contract.
+Ann has pressed Send. The database has saved her report but its reply is slow. What if Cy submits another report while Ann is still waiting?
 
-## Establish that overlap occurred
+To make this easy to repeat, we can delay the reply by three seconds and give Cy a turn after one second.
 
-After a successful filing, delay the first counted acknowledgement. Give Cy the link while Ann's second request is waiting. Use direct calls to expose the order of requests and replies.
+## Set up two people and a clock
+
+Use the version of the [count monitor](monitors.md) that checks the final issue page. Let Ann make the first report. Save the arguments as `problem` and the issue number as `id`. Then run this part of the test.
 
 ```js
 t.intercept({
@@ -26,16 +28,18 @@ await t.parallel({
 await t.call('public', 'get_issue', { id })
 ```
 
-For concurrent advances, each branch registers a wake-up relative to its current instant. Verify drains runnable work before moving to the earliest requested instant. This schedule gives Cy a turn while the first acknowledgement is delayed. Verify the actual overlap in the event trace. A tool queue can serialize handling downstream even with overlapping client calls.
+The first line of work inside `parallel` starts Ann's second request. The next gives Cy a wake-up time. The last makes sure time keeps moving even while both people are waiting. All three use the same clock.
 
-Use the [settled total monitor](monitors.md). With three successful reports at twenty minutes each, the final read should show three and sixty. A receipt accuracy check needs stronger correlation.
+Look for Cy's request between Ann's request and her receipt. It's worth checking the order. Some applications put incoming messages in a queue and finish one before starting the next. Two people can be waiting at the same time even when the server handles their reports one by one.
 
-## Vary one dimension at a time
+If all three reports cost twenty minutes each and all succeed, expect three reports and sixty minutes on the final page. For this exercise you can leave the accuracy of the individual receipts to the simpler test.
 
-Hold the total request count fixed. First concentrate requests on one issue, then distribute them over separate issues. Compare mismatches, completed requests, timeouts and unresolved probes. For each error keep its first causal request and the next settled read.
+## Add more people slowly
 
-For capacity measurements use real time on an isolated deployment. Record intended arrivals, actual starts, completions and rejects separately. A closed loop that sends the next request only after the last one finishes reduces its offered load just as the service slows down. Include time spent waiting for a client slot.
+Keep the number of requests fixed. First have everyone write to the same issue. Then spread the same requests across several issues. Record how many finish, how many time out and how often the final page disagrees.
 
-Measure the same workload with and without expensive probes. If a monitor falls behind, preserve the gap and mark the interval incomplete. A simulator's wall-clock throughput includes verification overhead and cannot predict customer latency.
+To find out how many real people an installation can serve, run a separate test with a real clock. Record when each person wanted to send, when they got a chance to send and when the answer arrived. If you always wait for one reply before sending the next request, a slow server will quietly reduce the number of requests you send it.
+
+Run once with extra investigative reads and once without them. That tells you how much work the investigation itself creates.
 
 [Back to the book](../README.md)

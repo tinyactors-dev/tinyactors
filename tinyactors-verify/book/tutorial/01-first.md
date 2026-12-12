@@ -1,75 +1,47 @@
-# 1. Count the reports
+# 1. Can we trust the number on a receipt?
 
 [Book](../README.md) / Tutorial
 
-Ann's agent loses twenty minutes getting the examples to run. It files a report. Cy's agent loses fifty minutes on the same problem. It reports the problem too.
+Ann is following a programming tutorial. The first example won't start. She spends twenty minutes trying to find out why. Eventually she asks her coding agent to report the problem.
 
-A maintainer deciding what to fix sees a list sorted by cost. The useful answer is **one issue, two reports, seventy minutes**. You can test that promise before you know how the tracker stores a report.
+The agent files an issue called *Examples fail on first run*. The tracker gives it a number, **#1**. Now someone else can refer to the same problem without having to describe it all over again.
 
-## Set up the desk
+Later, Cy loses fifty minutes to the same problem. Ann sends Cy the link to #1. Cy opens it and asks their own agent to add a report.
 
-Use Node.js 24, npm and a new working directory. The shell examples use a local installation.
+Before you read on, try filling in the two blanks.
 
-```sh
-mkdir tracker-workshop
-cd tracker-workshop
-npm init -y
-npm install --save-dev @tinyactors/verify
-export PATH="$PWD/node_modules/.bin:$PATH"
-ta-verify init support desk
-cd desk
-```
+> Issue #1 · ___ reports · ___ minutes lost
 
-You now have the [support examples](../examples/support/README.md). The bundled tracker speaks the Model Context Protocol (MCP), the interface agents use to discover and call tools. The course adapter runs the tool gateway in process. It supplies a private GitHub installation, three signed-in identities and an empty catalog. Leave the hosted service out of this exercise.
+If you got **2 reports and 70 minutes**, you already know enough about this product to write a useful test. Bob, who maintains the examples, uses these numbers to decide what needs attention.
 
-In a real session an agent may choose a tool from a description. Here you choose a particular tool so you can repeat the interaction exactly. Save this file as `first.verify.mjs` beside `reporter.scxml`.
+## Watch it happen
 
-```js
-import { scenario, driver, monitor } from '@tinyactors/verify'
-import { support } from '@tinyactors/verify/examples/support'
+Open the [support lab](https://ta-verify.exe.xyz/lab?case=0) and press **Run experiment**. If you're reading offline, the table below has everything you'll need.
 
-export default scenario({
-  target: support(),
-  drivers: { ann: driver('reporter.scxml') },
-  monitors: { receipts: monitor('receipts.scxml') },
-  require: { checked: 1 }
-}, async t => {
-  const filed = await t.act('ann', 'encounter', {
-    repo: 'tinyactors-dev/tinyactors-napi',
-    component: 'examples',
-    kind: 'tooling',
-    title: 'Examples fail on first run',
-    minutes: 20
-  })
-  await t.call('public', 'get_issue', { id: filed.id })
-})
-```
+You'll see a list of events. Each line records something that happened during the test. For now, skip the lines about Bob editing the issue. Look for these three events around Cy's report.
 
-Run it once.
+| Event | What happened |
+|---|---|
+| `call.report_issue` | Cy's agent asked the tracker to add a report. |
+| `commit.counted` | The database confirmed that it saved the report. |
+| `reply.counted` | The tracker told Cy how many reports it had counted. |
 
-```sh
-ta-verify run first.verify.mjs --events
-```
+We’ll call the tracker's answer a **receipt**. Expand the receipt and look for `count`. It should say 2. Near the end, find `reply.issue`. That's what Cy sees on opening the issue again. It should show the same count and 70 minutes.
 
-Read the relevant lines in order. The book abbreviates issue IDs to their final number in transcripts.
+Why go to the trouble of looking twice? Imagine that a shop printed the wrong total on a receipt but charged your card the right amount. You could miss the mistake entirely if you only checked your bank statement.
 
-```text
-ann     call.report_issue     20 min
-catalog commit.filed          #1
-ann     reply.filed           #1
-public  reply.issue           #1   count 1   minutes 20
-receipts checked              #1
-PASS
-```
+## From one example to a rule
 
-Three things happened before the comparison. Ann asked, the catalog committed, and Ann received her receipt. Each can happen without the next. Keep them separate. A later chapter depends on losing just one of them.
+Our first test could simply ask, “Does the receipt say 2?” Let's make it useful tomorrow, when somebody else might have reported the issue in the meantime.
 
-## Make a passing run unconvincing
+> Whenever the tracker gives someone a count, it should agree with the number of reports the database has saved for that issue.
 
-Temporarily remove the `get_issue` line and repeat the command. The verdict is now **inconclusive**. Ann still filed the issue. Nobody asked the server to show its count, so the monitor had nothing to compare. `require` caught that omission.
+A rule we expect to hold across many examples is called a **property**. Testing the rule with different inputs and sequences of events is **property testing**.
 
-Restore the line. Keep the requirement. You have just tested the test's ability to complain when it did no work.
+For the first few chapters we'll let one person finish before another starts. That gives “the number saved” a clear meaning when a receipt arrives. Later we'll see [why two people typing at once makes this harder](../guides/monitors.md).
+
+In the next chapter, we'll give Cy just enough memory to follow Ann's link.
 
 ---
 
-[Next · Give Ann and Cy a memory](02-people.md)
+[Next · Give a reader a memory](02-people.md)

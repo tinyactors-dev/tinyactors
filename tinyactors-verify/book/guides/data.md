@@ -1,12 +1,26 @@
-# Generate related inputs from what people know
+# Choose values that belong together
 
 [Book](../README.md) / Guides
 
-Start with a sentence you expect to stay true when the data changes. “The same person reporting the same symptom twice contributes two occurrences.” Then ask which values make those two reports the same.
+Imagine giving Cy a link to issue 19 in a project that has only one issue. We could learn something about broken links, but we won't learn whether Cy can report Ann's problem again.
 
-## Bind the smallest independent choice
+When two pieces of information belong together, ask where someone would get the second one. Usually it comes from something they picked or something they were told.
 
-In [chapter 3](../tutorial/03-data.md), both reports need a repository and component that belong together. The person chooses a workspace first. Use `flatMap` to choose a valid location inside it.
+## Use a previous answer
+
+Let Ann file the issue. Give Cy the ID from her receipt. Then let Cy read the title from the issue page.
+
+```js
+const filed = await t.act('ann', 'encounter')
+await t.act('cy', 'open', { id: filed.id })
+await t.act('cy', 'link', { minutes: 50 })
+```
+
+The [reporter chart](../examples/support/reporter.scxml) remembers the reply to `open`. If the tracker starts assigning IDs differently tomorrow, this test will still use the one Ann got today.
+
+## Make a choice in two stages
+
+What about Ann's first report? Say she works in one of two repositories. Each repository has its own list of components. We want a person who picked the Node repository to be able to pick `examples` or `lib`. The other repository offers `tinyactors-napi`.
 
 ```js
 import { pick, record, integer, frequency } from '@tinyactors/verify'
@@ -22,13 +36,13 @@ const encounter = workspace.flatMap(({ repo, parts }) => record({
 }))
 ```
 
-Use `driver('reporter.scxml', { encounter })` for Ann. Use `t.act('cy', 'open', { id })` to pass on her receipt. Cy reads the actual location and displayed title. Reusing the domain for Cy would draw a second workspace. Sharing a domain is different from sharing a value.
+Read `flatMap` as “once you've picked a workspace, here's what you may pick next.” The function gets the chosen repository and its parts together. `record` builds a report using that particular list. The weights in `frequency` make shorter costs more common when sampling.
 
-To model a list selection, bind `open: ({ last }) => pick(last?.issues ?? []).map(({ id }) => ({ id }))` after a listing by the same participant. An empty listing offers no choice. Give the driver another action or require a populated listing as part of setup.
+Bind this to Ann with `driver('reporter.scxml', { encounter })`. Drawing from the same generator for Cy would give Cy a new choice. Passing the chosen ID keeps the people connected.
 
-## Challenge the opposite promise
+## Check the opposite mistake
 
-Could different problems accidentally merge? Hold the component fixed and take these four pairs, with the classifier unavailable. Choose a row as a unit. The expected relationship comes from the meaning of the symptoms.
+Two reports about different problems should stay separate. Pick a row from the table as a unit. With the classifier unavailable, file the two titles in the same component and read the issue list.
 
 | First title | Second title | Expected issues |
 |---|---|---:|
@@ -37,8 +51,8 @@ Could different problems accidentally merge? Hold the component fixed and take t
 | 示例无法编译 | 示例无法编译 | 1 |
 | 示例无法编译 | 运行时内存泄漏 | 2 |
 
-Send independent reports of 20 and 50 minutes. Read `known_issues`. Require one issue with 70 minutes or two with 20 and 50. In the course tracker the last pair collapses into one. Inspect the exact-match path before blaming the model. A monitor that copied the application's title normalization would agree with the bug.
+The last pair means “Example fails to compile” and “Memory leak at runtime.” The course tracker combines them. A test that copied the tracker's spelling rules could miss the mistake. We know these are different problems because we chose the examples for their meaning.
 
-Shrink a failing pair within its labeled class. If removing characters makes both titles empty or changes the meaning, discard that reduction. See [generator semantics](../reference/generators.md).
+See the [generator reference](../reference/generators.md) for more ways to make related choices.
 
 [Back to the book](../README.md)

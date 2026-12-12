@@ -1,8 +1,31 @@
-# 5. Keep an independent count
+# 5. Teach a chart to keep count
 
-[Book](../README.md) / Tutorial · [Previous · Put a fault in the world](04-world.md)
+[Book](../README.md) / Tutorial · [Previous · What if the database says no?](04-world.md)
 
-Look at the [receipts monitor](../examples/support/receipts.scxml). It starts with an empty desk. The first committed filing gives it an ID, the first cost and a sequence number. Each committed occurrence for the same issue adds one report and its cost.
+How many marks did you make for Cy? I made one. The first attempt failed before the write. Only the retry added a report.
+
+We can turn that pencil-and-paper exercise into a little statechart. Its job is to listen to events and say when the numbers disagree. We'll call it a **monitor**.
+
+## Decide what to remember
+
+Start with an empty desk. Before anyone files an issue we have nothing to follow. Call this state `waiting`. When the first report is saved, write down its issue number, one report and twenty minutes. Now we're `tracking`.
+
+Try covering the last column of this table with your hand. Work out the two numbers after each event, then check your work.
+
+| Event | What the monitor heard | Reports and minutes |
+|---|---|---|
+| `commit.filed` | Ann's first report was saved | 1 and 20 |
+| `reply.issue` | Cy read the issue | 1 and 20 |
+| `reply.failed` | Cy's attempt failed | 1 and 20 |
+| `commit.counted` | Cy's retry was saved | 2 and 70 |
+| `reply.counted` | The receipt says **3 reports** | 2 and 70 |
+| `reply.issue` | Cy read the issue again | 2 and 70 |
+
+Did you feel the urge to change your count when the receipt said three? That's just where we want the chart to speak up.
+
+## Read the monitor
+
+Here is a transition from [receipts.scxml](../examples/support/receipts.scxml). Focus on the line with `reports + 1`.
 
 ```xml
 <transition event="commit.counted commit.regressed"
@@ -13,44 +36,20 @@ Look at the [receipts monitor](../examples/support/receipts.scxml). It starts wi
 </transition>
 ```
 
-Where is the transition for a failed write? There isn't one. The monitor's count is a sum of committed occurrences. It needs no compensation for an attempt.
+The two names on the first line mean either event can trigger this transition. The second kind is a report that a previously fixed problem came back. Both add an occurrence. The `cond` is a **guard**. It checks that the event concerns the issue we're following. Finally, `seq` remembers where the database recorded the change so we can find it later.
 
-At each relevant receipt or read, the monitor compares the count. A discrepancy sends a finding to an I/O processor.
+There's no `target`. The chart can update its numbers while staying in `tracking`. It doesn't need to read the whole table again.
 
-```xml
-<if cond="_event.data.count !== reports">
-  <send type="urn:findings" event="wrongCount">
-    <param name="id" expr="id"/>
-    <param name="expected" expr="reports"/>
-    <param name="observed" expr="_event.data.count"/>
-    <param name="lastCommit" expr="seq"/>
-  </send>
-</if>
-```
+## Where do the events come from?
 
-The comparison leaves the chart in `tracking`. A later correct read can show that the customer received two inconsistent answers. It cannot erase the earlier finding.
+The lab listens at the database processor and at the place where answers reach a person. It gives the monitor a copy of each relevant fact. We call that copy an **observation**.
 
-## Walk the stream by hand
+In Verify we register the chart with `monitor('receipts.scxml')`. Verify can read the event names in its transitions. That's how it knows the chart cares about `commit.counted`. We don't have to type out another list of events to subscribe to.
 
-Cover the last column. For each incoming observation ask which assignment fires. You should be able to throw away each row as soon as you process it.
+On each receipt, the chart compares its count with the tracker's. Look for `wrongCount` in the lab. That's a message the monitor sent about a disagreement. We call such a message a **finding**.
 
-| Observation | Payload, abbreviated | Reports, minutes |
-|---|---|---|
-| `commit.filed` | #1, 20 | 1, 20 |
-| `reply.issue` | #1, count 1 | 1, 20 |
-| `reply.failed` | change could not be written | 1, 20 |
-| `commit.counted` | #1, 50 | 2, 70 |
-| `reply.counted` | #1, count 3 | 2, 70 |
-| `reply.issue` | #1, count 2 | 2, 70 |
-
-The external registration is just `monitor('receipts.scxml')`. Verify reads the event descriptors from the chart and routes matching observations. The adapter knows where a commit becomes observable. The chart knows which facts to remember. Neither has to repeat the other's vocabulary in a subscription list.
-
-## Break the monitor on purpose
-
-In a copy of the monitor change `reports + 1` to `reports + 2`. Point the scenario at the copy. Even the ordinary successful case must now fail. Restore the original. If the mutation had passed, I would check the observation wiring and the activation count before trusting any result.
-
-This property assumes a single writer at a time. A receipt for an earlier commit can legitimately arrive after a later writer has committed. The [concurrency guide](../guides/monitors.md) shows where to move the comparison.
+There's one more thing to notice. The monitor keeps listening after it finds the error. The last line in our table might be the most useful clue.
 
 ---
 
-[Next · Read the first counterexample](06-counterexample.md)
+[Next · Explain the extra report](06-counterexample.md)

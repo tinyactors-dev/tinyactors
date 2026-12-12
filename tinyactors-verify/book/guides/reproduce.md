@@ -1,34 +1,40 @@
-# Turn a failure into a regression test
+# Save a bug so you can test the fix
 
 [Book](../README.md) / Guides
 
-A seed is a good handle while editing a scenario. A durable regression also needs the world it started in, the decisions it consumed and the symptom that must survive simplification.
+Suppose a colleague has ten minutes to look at the [extra report](../tutorial/06-counterexample.md). You want to give them a test they can repeat, along with a short explanation of why the result is wrong.
 
-## Choose a witness
+## Keep the starting point
+
+A **seed** is a number that lets a generator repeat a sequence of choices. It's useful while you're editing a test. Once the application or the list of choices changes, the same number can lead somewhere else.
+
+For a bug report, keep the **journal**. It's a record of the choices, timing and outside answers that led to a failure. Keep the matching application version and any checkpoint the journal starts from.
 
 ```sh
 ta-verify run count.verify.mjs --strategy enumerate --out retry
 ta-verify inspect retry
 ta-verify replay retry/failures/1.journal
+```
+
+In the course example the replay reports `wrongCount` and exits with code 1. That's the result we wanted at this stage. A colleague can see the same mistake.
+
+## Find a shorter story
+
+```sh
 ta-verify shrink retry/failures/1.journal --out retry-small.journal
 ta-verify replay retry-small.journal
 ```
 
-The two replays should exit 1 on the teaching build. Check the first failing event. For `wrongCount`, retain the issue's origin in Ann's filing, the refused pre-commit write, the successful retry and the receipt. A timeout is a different failure, even if a test runner also colors it red.
+**Shrinking** means trying simpler versions of the test and keeping those that still show the same mistake. It might remove a visit, reduce a number or shorten a delay. A timeout in a different part of the test doesn't count as reproducing the wrong receipt.
 
-The shrinker can try removing the public read after the bad answer. Keep that read in the engineering report. It distinguishes a wrong receipt from a corrupt total. The most informative example sometimes has one more step than the smallest failing one.
+Keep the read after the receipt in your explanation, even if the shorter test leaves it out. That extra answer is how we know the database still has the right total.
 
-## Read a divergence
+## Try the candidate fix
 
-If the report says the decision labeled `classifier` changed, compare the offered values before investigating application behavior. A different branch order, a renamed role or a removed domain member changes the meaning of a recording. Restore the matching module and fixture, then change one dependency at a time.
+Use `ta-verify replay retry-small.journal --scenario corrected.verify.mjs` with your corrected version. Look for a completed comparison and a correct receipt. Run the ordinary case as well.
 
-Never force a replay to succeed by feeding a recorded application reply into the monitor. Replay the external answer from a dependency when it was controlled, then let the application produce a fresh response. If its behavior changes which decision comes next, the original recording may no longer apply. Run the scenario afresh and compare the observable results.
+If Verify reports **divergence**, it couldn't follow the recording. Look at the first decision it couldn't make. Did someone rename a person or remove a choice? Run the old version to establish the starting behavior, then test the changed version directly. A recording that no longer fits can't tell you whether the bug was fixed.
 
-## Keep two tests
-
-1. Pin a reviewed, sanitized witness and its compatible starting image. Replay with `--scenario` against the candidate. Require exit 0 and a completed comparison on the corrected build.
-2. Keep a source scenario with both ordinary and refused writes. Enumerate it on every change. Require the intended branches to complete even when the old journal diverges.
-
-A journal from the middle of a long installation may depend on yesterday's checkpoint. Keep its content digest and retention policy together with the witness. Reconstruct sensitive cases using synthetic data before sharing them. See [run files and statuses](../reference/cli.md).
+Before sharing a journal, check it for private information. A small example with invented names and data is often the easiest one for a colleague to keep as a permanent test.
 
 [Back to the book](../README.md)

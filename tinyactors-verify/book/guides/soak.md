@@ -1,39 +1,54 @@
-# Operate a world for weeks
+# Keep an experiment running for weeks
 
 [Book](../README.md) / Guides
 
-A good installation changes while you watch. New projects enroll, fixes age, former maintainers lose permissions and agents come back carrying stale links. Decide which memories should survive each interval before choosing the interval length.
+[The live desk](https://ta-verify.exe.xyz/live) lets you watch a single issue collect reports at a steady pace. You can run it on your own machine too. See [the project instructions](../../README.md). Use it to study what happens when the process runs for a long time.
 
-## Start from a known workload
+Sometimes the question is about the passage of time **inside** the application. What will Ann see a week from now? For that question we can move the test clock ahead by a day after each visit.
 
-Use the daily report in [chapter 12](../tutorial/12-long.md) as a canary. Give the long run its own output directory.
+## Make one day predictable
 
-```sh
-ta-verify run week.verify.mjs --world office --episodes 90 \
-  --checkpoint 7 --strategy guided --seed 811 --out quarter
-ta-verify inspect quarter
+In the [Verify course project](../reference/cli.md), save this as `week.verify.mjs`. We’re using the report and the independent count from [chapter 1](../tutorial/01-first.md). Each visit costs Ann twenty minutes. Nobody fixes the issue during this exercise.
+
+```js
+import { scenario, monitor } from '@tinyactors/verify'
+import { support } from '@tinyactors/verify/examples/support'
+
+const problem = {
+  repo: 'tinyactors-dev/tinyactors-napi', component: 'examples',
+  title: 'Examples fail on first run', kind: 'tooling', minutes: 20
+}
+
+export default scenario({
+  target: support(),
+  limits: { steps: 20000, choices: 20000 },
+  monitors: { receipts: monitor('receipts.scxml') },
+  require: { checked: 1, 'reply.issue': 1 }
+}, async t => {
+  const result = await t.call('ann', 'report_issue', problem)
+  await t.call('public', 'get_issue', { id: result.id })
+  await t.advance('1d')
+})
 ```
 
-Here ninety days are simulated. To exercise process longevity, run a paced real-time client against an isolated deployment in a separate experiment. Remove virtual advances and use an external arrival schedule. A fast virtual quarter gives little evidence about memory growth per hour of real traffic.
+Most of the steps happen while Ann is away. Remember the ten-minute check for new code? That's 144 opportunities to wake up in one day. We allow plenty of room for those background messages.
 
-## Set an operating budget
+## Save the whole desk
 
-| Inspect at each checkpoint | Investigate when |
-|---|---|
-| Completed episodes, virtual date and wall duration | Time stops moving or a daily step approaches its limit |
-| Live monitor keys, oldest open obligation and child count | Births keep exceeding retirements after traffic stops |
-| Distinct participants and issue ages | Every visit still uses a fresh issue |
-| Bytes per checkpoint, journal growth and restore duration | A witness may outlive the image it depends on |
-| Completed checks by property | A change quietly removes a whole population of checks |
+```sh
+ta-verify run week.verify.mjs --world desk --episodes 7 --checkpoint 1 --out week
+ta-verify inspect week
+ta-verify resume week/checkpoints/7 --episodes 7
+```
 
-Pause after the first week and rehearse restoration. Preserve the preceding cut until its successor has restored successfully. Pin images referenced by unresolved findings. Separate disposable run data from reviewed regression fixtures.
+The name `desk` tells Verify to keep one installation. The first command gives it seven days. A **checkpoint** saves the application, the people, the clock, the outside services and the monitors together. Here we save one at the end of each day.
 
-## Give people things to remember
+Check that day seven ends with seven reports and 140 minutes. After resuming for another week, look for fourteen and 280. Fewer reports could mean that the application lost data. A monitor expecting only seven at the end of week two might have lost its own memory. Check both sides before blaming the application.
 
-Keep a reader in `reading` overnight. Retitle the issue during another role's turn. Let the reader choose tomorrow between using the saved link and pasting the old description. A monitor requiring an exact **current** title must now account for that intervening edit. Run the old promise only when its preconditions still hold.
+## Before leaving it overnight
 
-Mix high-volume ordinary days with specific maintenance days. During a simulated dependency outage, cap the number of simultaneous probes so the investigation cannot dominate the workload. Inspect the cap as an inconclusive outcome. Keep the daily control in a separate world so it retains its simple count.
+Try restoring a checkpoint while you're still there to see the result. Check the size of the saved files, how long each day takes and how many checks actually run. Keep the checkpoints needed by unresolved bugs. If the desk is still busy but the number of completed checks stops growing, find out which answer a monitor is waiting for.
 
-When a new symptom appears, restore the last clean cut into a private fork and [shorten the continuation](reproduce.md). Preserve the original run to learn what happens after the failure.
+When that routine is working, try [leaving a reader away for three months](returning.md) or [comparing an upgrade](recovery.md).
 
 [Back to the book](../README.md)

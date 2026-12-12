@@ -1,30 +1,33 @@
-# What a passing run establishes
+# What does a passing run establish?
 
 [Book](../README.md) / Concepts
 
-A counterexample needs one feasible history and a promise that history violates. A universal claim needs every relevant history and a reason to believe the model includes them.
+Imagine I tell Bob, “It passed.” His first question is likely to be “What did you try?”
 
-In the title experiment, the table has a useful finite size.
+For the workaround story we have an unusually clear answer. We tried both of Bob's edits, both ways of sending the report, three ways of recovering the tracker and two settings for the classifier.
 
 ```text
-2 maintainer choices × 2 reporting routes × 3 recovery paths × 2 model settings
-= 24 histories
+2 × 2 × 3 × 2 = 24 stories
 ```
 
-This calculation assumes a serial script and no other exposed alternatives. The model setting is chosen before it is needed. If instead a generator runs only when the classifier is called, several pairs of identical histories collapse into a single leaf. The business question may be unchanged while the leaf count changes.
+If we try all 24 and see the right issue and advice every time, we've learned something useful. We can say exactly which choices worked together. We haven't tried two maintainers changing the same title at once. We also haven't learned how frequently any of these situations happen to customers.
 
-## Three meanings of “we tried it”
+## How to choose stories
 
-A sampled run gives one history under a selection policy. A guided run biases choices toward work the runner has seen less often. An exhausted finite enumeration gives a conditional guarantee for that tree, provided the adapter reconstructs each prefix faithfully. A budget that stops exploration early leaves a frontier. See [execution bounds](../reference/execution.md).
+**Sampling** is like drawing a card from a pack, putting it back and drawing again. Some stories will come up more than once. Others might never appear.
 
-Completing 24 runs on the reindexed edition establishes a specific claim. Under the course assumptions, every listed journey reached the comparison and received the same issue and advice. It says little about two simultaneous renames, colliding normalized titles, process crashes during triage or an implementation using a different classifier. Two failures out of 24 on the original edition give no estimate of the percentage of customers affected.
+**Guided search** gives extra attention to things the test has rarely seen, like a timeout or an arrow nobody has followed yet. It's useful for finding surprises. It changes how often each story comes up.
 
-## Why a graph alone cannot prove equivalence
+**Enumeration** tries every choice in a finite test. If we stop after ten of the 24 stories, there are still fourteen left to explore. Verify calls the choices still waiting to be explored the *frontier*.
 
-Two installations may occupy the same active state in every chart. One has an obsolete title mapping. The other has a corrected one. A future title-only report distinguishes them. Even if the application snapshots were identical, a pending external answer or a reporter's saved link could distinguish their futures.
+Even a complete enumeration relies on the choices we made available. A clock, network or scheduler we didn't control can introduce possibilities outside that list.
 
-A search that merged those worlds merely because the same edges had fired would lose evidence. Verify uses structural coverage to prioritize work. Equivalence requires a separate argument covering the data, pending effects, environment and property being checked.
+## Why visiting every state isn't enough
 
-When reporting success, include the promise, population, limits, observation assumptions and unfinished work. [Coverage controls](../guides/coverage.md) help establish that passing histories actually asked the question.
+Two copies of the tracker can both be waiting for a report. In one, a title change reached the lookup table. In the other, the table still has yesterday's title. The same next report produces different answers.
+
+So keep track of which arrows the test has tried, but also ask which people, saved data and outside conditions were present when it tried them. [The coverage guide](../guides/coverage.md) shows how to check that the important comparison actually happened.
+
+A helpful result for Bob might read “We tried all 24 combinations on the updated tracker. Every receipt referred to the original issue and included the workaround. We allowed one edit at a time.”
 
 [Back to the book](../README.md)

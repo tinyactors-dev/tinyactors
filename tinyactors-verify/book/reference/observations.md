@@ -2,27 +2,31 @@
 
 [Book](../README.md) / Reference · [How to partition a monitor](../guides/monitors.md)
 
-An observation is a name and immutable data. The runner assigns a world ID, sequence number, logical time and source. The chart receives the payload in `_event.data`. A source's sequence is preserved. A recorded order between independent sources does not establish causality. Use a request, issue, commit or upload identifier to establish the relationship.
+An **observation** is a named copy of something that happened. For instance, `reply.issue` carries the answer a reader saw. The chart can read that answer in `_event.data`. It can't change the original.
+
+Verify records the world, source, time on the test clock and sequence number. It keeps events from each source in order. If you need to know whether a particular request caused a particular answer, match their request IDs. Two events from different sources can appear together just by chance.
 
 ## `monitor(source, options = {})`
 
 | Option | Default | Meaning |
 |---|---|---|
-| `by` | None | Ordered list of top-level payload fields forming a typed tuple |
-| `start` | First routable observation for keyed monitors | Exact name that may open a new partition |
+| `by` | None | Fields to use together as a key, such as `['id', 'sha']` |
+| `start` | First matching observation for a key | Name of the event allowed to start a new copy |
 | `ttl` | Unbounded | Maximum lifetime since creation, in logical time |
 | `limit` | 10,000 | Maximum live partitions for this specification |
 | `levels` | Event defaults below | Map of emitted names to `check`, `info`, `suspect` or `failure` |
 
-Without `by` the monitor starts once when the world starts. With `by`, the first eligible matching observation creates an instance, initializes data variables named by the key fields, then delivers that same event. Keys use strings or safe integers. A missing key is a routing error. Filter or normalize unrelated payloads at the adapter. Use `start` with `by` only. Events for unopened keys before `start` increment an unmatched counter.
+Without `by`, Verify starts one monitor when the world starts. With `by: ['id']`, each issue gets a separate copy, called a **partition**. Verify sets the chart's `id` variable before giving it the first event. With two fields, each distinct pair gets its own copy.
+
+Each field must be a string or a safe integer. A numeric 7 and the string `"7"` are different keys. Missing fields cause an error. Use `start` only with `by`. Until the start event arrives for a key, Verify counts earlier messages for it as unmatched.
 
 Top-level completion publishes `done.<name>` with the key fields and the chart's `donedata`, then retires the instance. A later start can create a new instance. If duplicates can arrive, use an occurrence identifier and an explicit deduplication policy. A live partition hitting its lifetime or capacity bound makes the affected check inconclusive. Expiry is never evidence of fulfillment.
 
-## Subscription inference
+## How Verify knows what to listen for
 
 Verify indexes the event descriptors in each monitor's own transitions, including nested and parallel states. The invoked child's document belongs to the child. Descriptors match the SCXML event name or dot-delimited descendants. `commit` matches `commit.fixed`, never `commitment`. `*` receives all permitted observations. Multiple matching descriptors on one chart deliver a single event per partition.
 
-The adapter declares the available external names. Internal raises, private deadlines, invocation completion and execution errors remain interpreter events. The router never fabricates them. Static interests are an upper bound. The SCXML interpreter evaluates the active configuration, conditions and priorities. An event discarded in the current state is consumed, never saved for a later state.
+The adapter lists the events it can publish. A chart's own timers, internal messages, errors and child completions still come from the statechart engine. When an event arrives, the engine decides whether an arrow in the current state can handle it. If the chart discards the event, it won't get another chance at it in a later state.
 
 ## Output
 
@@ -39,6 +43,6 @@ These conventional names are the support profile's defaults. Generic profiles de
 
 ## Accounting for checks
 
-`require` counts distinct delivered observations before fan-out, collector emissions and monitor completions. Use distinct names across these channels. Missing a minimum is inconclusive. Extra notifications cannot satisfy a requirement for a completed check unless the chart actually emits one. A confirmed failure takes precedence over incomplete coverage in the run verdict. Both are reported.
+`require` counts each observation once even if several monitors hear it. It also counts findings and monitor completions. Give these different names. If you require `checked`, receiving ten notifications won't help until the monitor actually makes a comparison. A missing minimum makes the result inconclusive. If the same run found a confirmed failure, Verify reports both and marks the run failed.
 
 [Next · Execution](execution.md)

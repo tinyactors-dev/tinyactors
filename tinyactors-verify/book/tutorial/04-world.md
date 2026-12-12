@@ -1,56 +1,61 @@
-# 4. Put a fault in the world
+# 4. What if the database says no?
 
-[Book](../README.md) / Tutorial · [Previous · Choose what a person can supply](03-data.md)
+[Book](../README.md) / Tutorial · [Previous · Let the reader choose what to do](03-data.md)
 
-Open [count.verify.mjs](../examples/support/count.verify.mjs). From here on use the supplied files so your edits in the previous exercise stay available for comparison.
+It's easy to imagine a test that says “Click Try again.” Getting the button to appear is the interesting part. Something has to go wrong first.
 
-You are going to refuse a single catalog write. Which one?
+Return to the lab and choose [Refuse a write, then retry](https://ta-verify.exe.xyz/lab?case=1). Run the experiment. Find `fault.refuse.counted` and read one line above it and one line below it.
 
-If you fail the first write after boot, the catalog may still be recording repository inventory. If you fail the next report unconditionally, Ann may never get an ID. Pick a point in the protocol where the application has told you what it is trying to do.
+Cy asked to add a report. The database didn't save it. The tracker told Cy the request had failed. So far, the tracker has told the truth.
+
+## Where did we put the fault?
+
+The tracker asks another piece of software to save each report. A chart can make this request by sending a message to an **I/O processor**. You can think of the processor as the part that knows how to do the actual work, such as writing a row to a database.
+
+In our private installation we put a small rule at that boundary. On one particular request, the rule returns an error before the database gets a chance to write anything.
+
+```mermaid
+sequenceDiagram
+    participant C as Cy
+    participant S as Tracker
+    participant P as Processor
+    participant D as Database
+    C->>S: Add my report
+    S->>P: Save it
+    P-->>S: Could not save
+    S-->>C: Failed
+    C->>S: Try again
+    S->>P: Save it
+    P->>D: Write the report
+    D-->>P: Saved
+    P-->>S: Saved
+    S-->>C: Receipt
+```
+
+The application, people, clock and services involved in one experiment form its **world**. We can change the world around a chart and let the chart decide how to respond.
+
+## How to pick the right write
+
+The tracker calls its database the `catalog` and its list of saved changes the `ledger`. Adding an entry is called `ledger.append`. An entry of kind `counted` means someone has reported an existing issue.
 
 ```js
 t.intercept({
   port: 'catalog',
   event: 'ledger.append',
-  when: d => d.kind === 'counted'
-}, oneOf('pass', 'refuse'))
+  when: data => data.kind === 'counted'
+}, 'refuse')
 ```
 
-The runner installs the rule after Cy opens the issue. No request has been selected yet. When the issue chart sends an append of kind `counted`, the processor has the real issue ID, person and cost in hand. The only remaining choice is whether this write goes through.
+Read the rule from the inside out. Look for a repeat report, on its way into the history, at the database processor. Refuse it once. That last detail gives Cy a chance to succeed on the second attempt. Ann's original filing has a different kind, `filed`, so the rule leaves it alone.
 
-```mermaid
-sequenceDiagram
-    participant C as Cy
-    participant S as Support
-    participant P as Catalog processor
-    participant D as SQLite
-    C->>S: report_issue
-    S->>P: ledger.append(counted)
-    alt pass
-        P->>D: append and project
-        D-->>P: committed
-        P-->>S: ledger.written
-    else refuse
-        P-->>S: error.communication
-    end
-    S-->>C: receipt or failure
-```
+In [the full example](../examples/support/count.verify.mjs), `oneOf('pass', 'refuse')` also gives us a visit where everything works. That ordinary visit helps us tell what difference the interruption made.
 
-Try both branches with `ta-verify run count.verify.mjs --strategy enumerate --events`. Expect a nonzero exit. Keep the failing output. In the refusal branch you should see `reply.failed` before another `call.report_issue`. The rule has one use. The second write passes.
+## Make a prediction
 
-The chart retains the report after failure. The episode chooses to retry once.
+Cy's chart saves the original report while waiting. When the error arrives it can send the same report again. Imagine you're keeping count with a pencil. How many marks should you make for those two attempts?
 
-```js
-const answer = await t.act('cy', 'describe')
-if (answer.answer === 'failed') await t.act('cy', 'retry')
-```
-
-On success the reporter proceeds to a read. On failure it waits for a decision, so the failed tool reply is the last result of the turn. The call site works in both cases.
-
-## A fault worth keeping separate
-
-Try sketching the expected count if the database commits the record and only the acknowledgement disappears. The service might time out and Cy might send another request. Now there could be *two* legitimate inserts under the protocol. You would need an operation identity and a retry policy to call that a duplicate. Refusing before SQL gives us a sharper claim. Exactly one of Cy's writes can have contributed to the count.
+Keep your answer handy. We're about to teach a statechart to do the same job.
 
 ---
 
-[Next · Keep an independent count](05-monitor.md)
+[Next · Teach a chart to keep count](05-monitor.md)

@@ -1,75 +1,63 @@
-# 2. Give Ann and Cy a memory
+# 2. Give a reader a memory
 
-[Book](../README.md) / Tutorial · [Previous · Count the reports](01-first.md)
+[Book](../README.md) / Tutorial · [Previous · Can we trust the number on a receipt?](01-first.md)
 
-Cy can learn about the issue from Ann. The server assigns the ID. Ann gives Cy the link. Cy opens it and uses the displayed title in a new report.
+Suppose you want Cy to try two ways of reporting the problem. In one test Cy quotes the title of the issue. In the other Cy includes the issue number too.
 
-Open [reporter.scxml](../examples/support/reporter.scxml). You run this same document twice. Give each instance a separate identity.
+Where does Cy get the title? You could type the same string into the test twice. That would work until Bob changed the title between Ann's report and Cy's visit. A person opening the link would see the new title. Our imaginary Cy should see it too.
+
+## Draw the part we care about
 
 ```mermaid
 stateDiagram-v2
     [*] --> available
-    available --> submitting: encounter
     available --> opening: open
     opening --> reading: issue
-    reading --> submitting: describe or link
-    submitting --> deciding: failed
-    deciding --> submitting: retry
-    deciding --> finished: leave
-    submitting --> checking: receipt after reading
-    submitting --> finished: first filing
+    reading --> submitting: describe
+    reading --> submitting: link
+    submitting --> checking: counted
     checking --> finished: issue
     finished --> [*]
 ```
 
-The chart declares two pieces of data. `issue` is what the person read. `report` is what they decided to send. The distinction matters on retry. Suppose Bob edits the title while Cy is waiting. Rebuilding the payload from a fresh query would silently change Cy's request.
+Put a finger on `available`. Ann passes Cy a link. Follow the arrow marked `open` to `opening`. Cy is waiting for the tracker to answer. Only when the answer arrives can you follow `issue` to `reading`.
 
-This transition captures what Cy actually saw.
+The boxes tell you **what Cy is doing**. The labels on the arrows tell you **what just happened**. We still need somewhere to remember **what Cy read**.
 
-```xml
-<transition event="issue" target="reading">
-  <assign location="issue" expr="_event.data"/>
-</transition>
-```
+If you use XState, you may have put a value like that in the machine's `context`. In the files for this book the chart has a *data model*, a small collection of named values. One of Cy's values is called `issue`.
 
-When Cy chooses `describe`, the chart constructs a report using that response. Only the minutes come from Cy. When Cy chooses `link`, it includes the issue ID too. Both paths enter the same state.
+## Read five lines of a chart
+
+Open [reporter.scxml](../examples/support/reporter.scxml). SCXML stands for State Chart XML. It's a way to write a statechart in a text file. For now, look at just this part.
 
 ```xml
-<state id="submitting">
-  <onentry>
-    <send type="urn:support" event="report_issue">
-      <content expr="report"/>
-    </send>
-  </onentry>
-  <transition event="failed" target="deciding"/>
-  <transition event="filed counted" cond="issue !== null" target="checking"/>
-  <transition event="filed counted" target="finished"/>
+<state id="opening">
+  <transition event="issue" target="reading">
+    <assign location="issue" expr="_event.data"/>
+  </transition>
 </state>
 ```
 
-The chart accepts either receipt. A new issue is a perfectly intelligible answer to a human. Whether that answer is correct depends on what happened to other participants. Leave that judgment with the monitor.
+Read it aloud. “While opening the link, when an issue arrives, save the answer and move to reading.”
 
-## Hand over the link
+The word `issue` does two jobs here. In `event="issue"` it's the name of the incoming message. In `location="issue"` it's the name of the place to store the answer. The expression `_event.data` means the contents of the message that just arrived.
 
-In `first.verify.mjs` add `cy: driver('reporter.scxml')` to `drivers`. Replace the public read with these lines.
+## Give the chart a job
+
+A chart that acts like a person using our application is called a **driver**. Ann and Cy each get a separate copy of the reporter chart. A running copy is often called an **actor**. They can be in different states and remember different things.
+
+Here's how we pass Ann's link across in a Verify test. Each `await` lets the current action finish its immediate work before we ask for the next one.
 
 ```js
+const filed = await t.act('ann', 'encounter', problem)
 await t.act('cy', 'open', { id: filed.id })
 await t.act('cy', 'describe', { minutes: 50 })
 ```
 
-Set `require` to `{ checked: 3 }` and run again. Look for three comparisons.
+`t` is the object Verify gives the test to interact with the experiment. Each call to `act` names a person, an event for their chart and the data to go with it. Cy supplies the minutes. The chart gets the title from the answer it saved.
 
-| When | Count | Minutes known to the monitor |
-|---|---:|---:|
-| Cy opens the link | 1 | 20 |
-| Cy gets a receipt | 2 | 70 |
-| Cy rereads the issue | 2 | 70 |
-
-The receipt gives a count. The last read gives both count and minutes. The input to `describe` causes two calls because a person can check their work. `t.act` returns the last result. The observation stream includes both.
-
-Try using `link` instead. The output should still agree. Later, these two paths separate a routing defect from a problem saving data.
+Try following the diagram again. This time take the `link` arrow. Both arrows lead to `submitting`. The difference is in the report Cy sends along the way.
 
 ---
 
-[Next · Choose what a person can supply](03-data.md)
+[Next · Let the reader choose what to do](03-data.md)

@@ -1,14 +1,14 @@
-# Test a deadline on both sides of the boundary
+# Test just before and after a deadline
 
 [Book](../README.md) / Guides
 
-Support closes a fixed issue after fourteen quiet days. A customer running a commit containing the fix reports the same problem. Does the maintainer see it again?
+The tracker closes a fixed issue after fourteen days without a new report. Suppose Ann installs a version that includes the fix. The problem comes back. Will Bob see it in his list of open issues?
 
-First agree whether an automatic closure ends the promise to reopen. Write down both possibilities before inspecting the result. The product's [public description](../../../tinyactors-support/README.md) makes this a useful question.
+Try writing down what you think should happen just before the fourteen days are up. Now try just after. If you aren't sure whether your answers should differ, you've found a good question for the person who owns the [product promise](../../../tinyactors-support/README.md).
 
-## Control the ancestry and the clock
+## Make a version we know contains the fix
 
-Start with a fresh filing as in [chapter 1](../tutorial/01-first.md). Retain its arguments as `problem` and its returned `id`. Import `around` and raise `limits.steps` and `limits.choices` to 200000 to accommodate the intervening polls. Use the issue's own repository for both commits.
+Use the [first example](../reference/scenarios.md). Save the initial report as `problem` and the issue number as `id`. Import `around` from the Verify package. Set `limits.steps` and `limits.choices` to 200000 so the project has time to check for changes every ten minutes.
 
 ```js
 const fix = 'a'.repeat(40)
@@ -23,14 +23,20 @@ await t.call('public', 'get_issue', { id })
 await t.call('public', 'known_issues', {})
 ```
 
-Require `reply.fixed` from Bob and two detail reads. Enumerate with `--events`. The healthy fixture processes the close timer at the exact boundary before the scripted report. Immediately before closure, the report regresses the issue. Immediately after closure, the course tracker can count the occurrence while leaving it closed. Inspect membership in the open list too. A maintainer can miss a report that received a successful receipt.
+The two long strings stand in for Git commit IDs. The test repository has a simple history. We add the fix first, then a later build on the same branch. In a real repository you would also need to check the second build contains the fix.
 
-If the agreed promise extends beyond closure, arm a monitor on the witnessed fix, match the later request and check the next detail and list. Keep a control with an older build. Merely seeing a different SHA establishes no ancestry in a general Git graph.
+`around('14d')` gives us three choices. We can try a millisecond before the deadline, the deadline itself and a millisecond after. Use `--strategy enumerate --events` to see all three. Make sure Bob's fix was accepted and that both issue reads ran.
 
-## Put a deadline in a monitor
+## Look at the page Bob actually uses
 
-For “a promised reply arrives within five seconds,” retain the request key and deadline. Schedule a private wake-up and cancel it on exit as in [the publication chart](../examples/support/monitor.scxml). For an inclusive bound, compare the arrival timestamp to the saved deadline and finalize after the boundary drains. Treat a gap in the observation feed as missing evidence. A timeout in a completely observed world can establish lateness.
+Just before closure the tracker marks the problem `regressed`, meaning it has come back. After closure it can add a report and still leave the issue closed. Check the list from `known_issues`. Bob can miss the report even though Cy got a successful receipt.
 
-The investigation's own five-second patience is a separate operational decision. It establishes when to stop asking. It sets no promise for customers.
+At exactly fourteen days, `advance` lets the scheduled closure run before the next line of the test. If the real question is what happens when two events arrive together, you'll need to test their possible orders separately.
+
+## When the deadline belongs to the test
+
+For “reply within five seconds,” remember which request is waiting and when its five seconds are up. If an answer exactly on time counts, let all answers at that instant arrive before declaring it late. Cancel the timer when you're done. [The publication monitor](../examples/support/monitor.scxml) shows how to keep a timer inside one state.
+
+A timeout tells you what you observed. If part of the event feed was missing, you might have missed an on-time reply.
 
 [Back to the book](../README.md)

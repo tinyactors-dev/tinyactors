@@ -2,26 +2,28 @@
 
 [Book](../README.md) / Concepts
 
-A receipt arrives with a count of three. What must you remember to judge it?
+Imagine you're keeping the tally in [chapter 5](../tutorial/05-monitor.md). You've just counted the hundredth report. Someone asks how many there are. Would you start counting again from the first row?
 
-For one issue with serial writers and a complete commit stream, you need a count. If you also check total cost, keep a sum. Save the issue ID to avoid mixing customers' data and a commit position to help explain a mismatch. That is the entire data model of [the receipts chart](../examples/support/receipts.scxml).
+You probably wrote down “100” as soon as you heard about the last save. That's what the monitor does too. It remembers a small summary and updates it as each message arrives. If you've used JavaScript's `reduce` on a list, imagine doing one step at a time as new entries appear.
 
-In functional terms a monitor is a streaming reduction. Each observation transforms the current summary and may emit findings. SCXML also gives the summary a control state. Before the first filing the number zero means “no baseline.” After the first filing, a count is meaningful. A chart can express that difference with two states.
+## Let the question decide
 
-| Promise | Minimal useful memory under the stated assumptions |
+| If someone asks… | The monitor needs to keep… |
 |---|---|
-| A serial receipt matches accepted reports | Count per issue |
-| A retry preserves the request | Initial payload or canonical digest per pending operation |
-| A reader gets the workaround they just saw | Reader, issue, displayed advice and matching request |
-| Each reporter hears about a fix | Recipients still owed a notice per fix occurrence |
-| No operation ID is ever used twice | An exact set or an equivalent durable uniqueness service |
+| Does the receipt have the right count? | A running count, assuming one request at a time |
+| Did the retry change the wording? | The original report until the retry comes |
+| Did the reader get the advice they saw? | The issue, the advice and which request to check |
+| Has everyone heard about the fix? | The people still waiting for news of that fix |
+| Have we ever seen this operation number before? | A way to look up every number we've seen |
 
-The last row matters. Statecharts give you a place to keep memory. They do not bound the number of outstanding promises. A rule with “ever” in it can require an unbounded set. Shortening retention changes the rule. A probabilistic membership test can be useful for suspicion, but a false positive cannot establish a violation.
+That last question might need a lot of storage. Keeping only the last week would change the meaning of “ever.” A statechart gives a useful shape to the work, but it doesn't make all memories small.
 
-## Three different records
+## Why save a history at all?
 
-The **monitor state** answers the next question cheaply. A **journal** records decisions and external outcomes needed to reconstruct the experiment. A **finding** preserves evidence for a person. One cannot generally replace another. A counter cannot reconstruct the refused request. A complete journal is expensive to scan on every answer. A lone screenshot of a receipt says little about which writes committed.
+Suppose the monitor tells you “expected 2, saw 3.” That's enough to know something went wrong. To help a colleague reproduce it, you also want to remember the earlier failed write, the retry and the answer on the issue page.
 
-Keep the summary small, make the important facts visible on a failure and give the journal a storage budget. [Partitioning](../guides/monitors.md) shows when one scalar stops being enough.
+This is why there are different records in Verify. **Monitor state** lets you check the next answer. A **finding** tells a person about a specific problem. A **journal** keeps the decisions and outside events needed to repeat an experiment.
+
+The live desk keeps a shorter record for reading in the browser. It has recent visits and the latest mismatch. Its database holds the saved reports, so the worker can rebuild the tally if it restarts. You can watch a new visit without waiting for the whole history to scroll past.
 
 [Back to the book](../README.md)

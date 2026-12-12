@@ -1,36 +1,31 @@
-# 8. Tell a refused write from a missed observation
+# 8. What does a missing event mean?
 
-[Book](../README.md) / Tutorial · [Previous · Follow a commit across ten minutes](07-time.md)
+[Book](../README.md) / Tutorial · [Previous · Wait for a fix to arrive](07-time.md)
 
-Run the unedited notice scenario.
+Ann's screen says “Fixed.” Your monitor has no record of the database saving the fix. Is the tracker wrong?
 
-```sh
-ta-verify run notice.verify.mjs --strategy enumerate --events --out notices
-```
+Before you answer, imagine that you were on a phone call with Bob. You asked him to save the fix. The line went quiet for a moment. You didn't hear him say “Done.” Perhaps he didn't save it. Perhaps you missed his answer.
 
-There are four worlds. In all four, the application tells Ann the issue is fixed. In only one does the catalog reject the write. In two others the verifier deliberately misses a successful observation.
+The same distinction matters when we test software.
 
-| Variation | Real effect in the fixture | What reaches the monitor before the notice |
-|---|---|---|
-| `saved` | Write commits | `commit.fixed` |
-| `refused` | Write never reaches SQLite | Nothing |
-| `hidden` | Write commits | Nothing |
-| `silent` | Write commits, inquiry gets no reply | Nothing |
+## Try two experiments
 
-The second and third rows look identical to a passive monitor. That is the most important fact in this exercise. A monitor that convicts on a missing observation would file a false incident.
+1. Run [Refuse the fix write](https://ta-verify.exe.xyz/lab?case=5). The lab turns down the database request. No fix is saved.
+2. Run [Hide a successful write](https://ta-verify.exe.xyz/lab?case=6). The database saves the fix normally. The lab leaves one event out of the copy it sends to the monitor.
 
-## Place the fault precisely
+In both runs, find `notice.fixed`. Look back for `commit.fixed`. You won't find it in either run.
+
+The lab labels what it did for your benefit. The monitor doesn't receive those labels. From where it sits, the two stories look identical so far. A monitor that reported a bug right now would accuse a healthy tracker in the second experiment.
+
+## Give the monitor a small memory
+
+A commit has an identifier, often called a SHA. We want to remember whether we saw this particular change saved for this particular issue. Verify can keep a separate copy of the monitor for each pair.
 
 ```js
-t.intercept({
-  port: 'catalog', event: 'ledger.append',
-  when: d => d.kind === 'fixed'
-}, 'refuse')
+const publication = monitor('monitor.scxml', { by: ['id', 'sha'] })
 ```
 
-This changes what the application experiences. The handler returns a communication failure and skips SQL. For the third world use `t.omit('commit.fixed')` instead. The database and application exchange their normal messages. Only the verifier misses one.
-
-The monitor has an independent memory of the write. The runner opens a partition for each pair of issue ID and fixing SHA. Its first input can be a notice when the commit was never observed.
+Inside each copy, a single yes-or-no value called `saved` is enough. It starts as `false`. Here are the first few lines of [the chart](../examples/support/monitor.scxml).
 
 ```xml
 <state id="watching">
@@ -42,10 +37,12 @@ The monitor has an independent memory of the write. The runner opens a partition
 </state>
 ```
 
-The first transition on `notice.fixed` has priority when its condition holds. SCXML chooses it deterministically. The only choice we generated was in the surrounding world.
+Two arrows answer to `notice.fixed`. Read them from top to bottom. If `saved` is true, the first applies and the chart goes to `consistent`. Otherwise it takes the second and goes to `investigating`.
 
-This monitor has a narrow job. It asks whether an observed announcement calls for investigation. It cannot detect a notification that never arrives. The scenario separately requires a notice and a completed monitor. A general service-level promise about notification delay needs an [obligation with a deadline](../guides/time.md).
+That last state gives us room to say something useful and honest. “We saw a notice that needs checking.”
+
+What if the notice never comes? This chart waits. To test whether people get news on time we'd also need to say when we expected it. That's a [different property](../guides/time.md). For now, let's look at the information an ordinary reader could gather about the notice Ann did receive.
 
 ---
 
-[Next · Send an investigator](09-investigate.md)
+[Next · Ask a second reader to check](09-investigate.md)

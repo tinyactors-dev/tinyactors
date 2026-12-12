@@ -1,10 +1,12 @@
-# Generator algebra
+# Choosing actions and values
 
 [Book](../README.md) / Reference · [Recipe for dependent payloads](../guides/data.md)
 
-The following functions are named exports of `@tinyactors/verify`. A domain describes choices. Constructing one consumes no randomness. Selection occurs at an input binding, `t.draw` or a matching processor request. Values crossing an adapter must be serializable and accepted by its contract.
+`integer(1, 3)` describes three possible values. We call the set of choices a **domain**. Writing down the domain doesn't pick one yet. Verify chooses when a driver needs an input, when you call `t.draw`, or when a processor receives a matching request.
 
-| Expression | Values | Reduction preference |
+Import these functions by name from `@tinyactors/verify`. The last column tells you which simpler values Verify tries first when [shortening a failing example](../guides/reproduce.md). Choose values you can send as data to your application.
+
+| Expression | Values | What Verify tries first when shrinking |
 |---|---|---|
 | `constant(x)` or literal `x` | One value | Keep it |
 | `integer(lo, hi)` | Every safe integer in the inclusive interval | Zero if possible, then nearer bounds and smaller magnitude |
@@ -37,10 +39,12 @@ There are eight combinations. There is no generated pairing of `lib` and the mon
 
 A driver binding can compute a domain from `({ role, last, now })`. `last` is that participant's most recent structured reply, initially `undefined`. `now` is the current logical millisecond. The context is immutable. For longer memories use declared chart data and actual messages. Functions must be deterministic for the same context. They cannot inspect the target.
 
-Use a named draw for a shared decision like outage duration. A local variable selected once and reused encodes correlation. Two evaluations of the same domain describe two choices. During enumeration weights affect traversal preference only. A run count is a probability sample only under a stated sampling policy.
+To give two people the same outage duration, draw once and store the result in a variable. If you draw twice, the people can get different answers. Weights affect how often a choice comes up in a sample. During enumeration they can change which branch is tried first, but Verify still tries them all.
 
 ## Choice identity
 
-A decision record carries the episode, branch, role or processor, label, occurrence, selected alternative and a digest of its domain. Preserve semantic labels across refactors. Replay stops at a changed domain. A shrink trial may intentionally regenerate dependent choices and discard an invalid trial. Identity supplied by the target flows through replies again. A server-assigned ID is never a random integer merely because it contains digits.
+The recording identifies each choice by episode, branch, person or processor, label and occurrence. It stores the answer and a fingerprint of the available choices. Keep labels stable when you reorganize test code. Replay stops if the choices have changed.
+
+When shrinking, Verify can deliberately change an earlier choice and try the later choices again. For example, changing Ann's repository gives her a new list of components. If the shorter story no longer makes sense, Verify discards it. When the tracker assigns an ID, take it from the new reply each time.
 
 [Next · Processors and adapters](processors.md)

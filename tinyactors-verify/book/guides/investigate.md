@@ -1,38 +1,36 @@
-# Turn a passive monitor into an investigator
+# Ask for more evidence
 
 [Book](../README.md) / Guides
 
-You already know how to spot an announcement without a matching write. You want a single public inquiry even when a hundred copies of the same message arrive.
+Start with the situation in [chapter 9](../tutorial/09-investigate.md). Ann heard about a fix. We missed the database event. An extra reader can check the public issue.
 
-## Design the question first
+Before writing the reader, make a list of things that would change your mind.
 
-Write a table before choosing a tool. Include at least one answer that changes your mind.
-
-| Observation after the notice | What the parent may conclude in a quiet fixture |
+| If the reader sees… | We can say… |
 |---|---|
-| Same issue fixed by the announced commit | Corroborated |
-| Same issue new and on the open list | Contradicted |
-| Fixed by a different commit | Need the intervening history |
-| Different issue returned, no access, timeout | Insufficient evidence for this notice |
+| The same issue fixed by the announced change | The page now supports the notice. |
+| A new issue that still appears on the open list | The two screens disagree with the notice, assuming nobody edited the issue in between. |
+| A fix with a different commit ID | We need to know what happened between the two fixes. |
+| A different issue, a refusal or no reply | We still need evidence about Ann's issue. |
 
-The third row is easy to get wrong. “Fixed” can be true while the claim about **this** commit remains unverified. Keep a mismatched-SHA case in the investigator's tests.
+The third row is worth keeping. “Fixed” can be true while the claim about **this** fix is still uncertain.
 
-## Give each party a small interface
+## Decide who asks and who judges
 
-Use [the monitor](../examples/support/monitor.scxml) as a template. Partition on the issue and fix occurrence. On entry to the investigating state, emit the suspicion, arm a private deadline and invoke a child once. A repeated notice while the parent stays in that state cannot initiate a second invocation. After completion, a new partition can start. Deduplicate repeat deliveries upstream if they can arrive that late.
+Give [the reader](../examples/support/investigator.scxml) an issue number and permission to use two read-only tools. It returns what it found in `donedata`, the information a child sends back when it finishes.
 
-Give [the child](../examples/support/investigator.scxml) the ID and a read-only identity. Permit exactly the tools the evidence table requires. Pass facts back in `donedata`. Leave the decision to the parent. This lets a different contract use the same reader.
+Let [the parent](../examples/support/monitor.scxml) remember the expected commit ID. It starts the reader on entering `investigating`. Another copy of the same notice while it waits won't start another reader. If copies can arrive after the investigation ends, filter repeated deliveries before opening another investigation.
 
-## Test the inquiry itself
+## Make the second question fail
 
-In a copy of [the notice scenario](../examples/support/notice.verify.mjs), choose `'refused'` and install this additional rule before the push.
+In a copy of [the notice test](../examples/support/notice.verify.mjs), choose `'refused'` and add this rule before Bob pushes the fix.
 
 ```js
 t.intercept({ port: 'probe', event: 'known_issues' }, 'silent')
 ```
 
-The detail read succeeds. The list never answers. After five seconds the outcome must be inconclusive, with no `noticeContradicted`. Change the probe event to `get_issue` and check that the second read is never attempted. Then remove the rule and set `limits: { probes: 1 }`. A resource limit must also stop short of confirmation.
+The issue page answers, but the list stays silent. After five seconds the result should be inconclusive. The evidence table asked for both answers. One isn't enough.
 
-In a shared world, check for changes between the notice and both reads. A later legitimate regression invalidates this experiment's quiet-world premise. Retain the evidence and open a different question about ordering.
+Try making the first tool, `get_issue`, stay silent instead. There should be no request for the list. Finally, try `limits: { probes: 1 }` without a silence rule. The test has only enough resources to ask one question. Running out of resources can't establish that the service broke its promise.
 
 [Back to the book](../README.md)

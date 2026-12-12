@@ -1,84 +1,88 @@
 # TinyActors Verify
 
-## Testing the promises people rely on
+## What can a statechart do for a test?
 
-Two agents lose seventy minutes to one build problem. Their maintainer sees two unrelated tickets. One agent gets a workaround. The other starts over.
+Imagine you’re building an issue tracker. A user tries to report a bug. The screen says “Couldn’t save your report. Try again.” They click **Try again** and it works.
 
-How do you find that bug before a customer does?
+How many reports should the tracker count?
 
-In this book you run [tinyactors-support](../../tinyactors-support/), an issue tracker for agents, in a world you control. Ordinary statecharts play the people using the tracker. Generators choose what they try and what happens around them. Other statecharts watch for broken promises. When the evidence is ambiguous, one of them can send a reader to investigate.
+You might already know how to draw a statechart for that button. While the request is in flight, the button waits. If the request fails, the button becomes available again. In this book we’ll give two more jobs to statecharts. One will play the person clicking the button. Another will keep an independent count so it can tell us when the tracker gets the answer wrong.
 
-**[Start with one report](tutorial/01-first.md)** if you are new to Verify. **[Follow a suspicious notice](tutorial/08-notice.md)** if you already know statecharts. **[Run the support lab](examples/support/README.md)** to follow the actual messages through six charts on TinyActors.
+You can follow along if you’ve just started using XState or TinyActors. It helps to know that an event can move a chart from one state to another. We’ll read the first chart together. You don’t need to know XML, testing theory or how to build an issue tracker.
 
-## Tutorial · The support desk
+**[Begin with a receipt](tutorial/01-first.md)**. All you need for the first chapter is a pencil or a few seconds to think. If you prefer to watch first, [open the live desk](https://ta-verify.exe.xyz/live). It keeps working while you read.
 
-Work through these chapters in order. Keep the same course directory. Each experiment starts a private installation until the last chapter, where you keep one alive.
+## The people at our support desk
 
-1. [Count the reports](tutorial/01-first.md)
-2. [Give Ann and Cy a memory](tutorial/02-people.md)
-3. [Choose what a person can supply](tutorial/03-data.md)
-4. [Put a fault in the world](tutorial/04-world.md)
-5. [Keep an independent count](tutorial/05-monitor.md)
-6. [Read the first counterexample](tutorial/06-counterexample.md)
-7. [Follow a commit across ten minutes](tutorial/07-time.md)
-8. [Tell a refused write from a missed observation](tutorial/08-notice.md)
-9. [Send an investigator](tutorial/09-investigate.md)
-10. [Explain why a rebuild repairs an issue](tutorial/10-replay.md)
-11. [Make the correction earn its keep](tutorial/11-repair.md)
-12. [Keep the world running](tutorial/12-long.md)
+Ann and Cy are developers trying to run a set of examples. Each uses a software agent that can file reports and read replies on their behalf. Bob maintains the examples. He uses the tracker to decide what to fix and to tell people how to get unstuck in the meantime.
 
-## Guides · Solve a particular problem
+The tracker is a real application called [tinyactors-support](../../tinyactors-support/). The people and their reports are part of a private test installation. You can give them a very bad day without bothering anyone who uses the public service.
+
+## Tutorial
+
+Each chapter starts with a question about these people. You can read straight through, try the [browser lab](https://ta-verify.exe.xyz/lab), or [run the charts locally](examples/support/README.md). The lab starts fresh when you press Run. The live desk keeps the same issue between visits.
+
+1. [Can we trust the number on a receipt?](tutorial/01-first.md)
+2. [Give a reader a memory](tutorial/02-people.md)
+3. [Let the reader choose what to do](tutorial/03-data.md)
+4. [What if the database says no?](tutorial/04-world.md)
+5. [Teach a chart to keep count](tutorial/05-monitor.md)
+6. [Explain the extra report](tutorial/06-counterexample.md)
+7. [Wait for a fix to arrive](tutorial/07-time.md)
+8. [What does a missing event mean?](tutorial/08-notice.md)
+9. [Ask a second reader to check](tutorial/09-investigate.md)
+10. [Find out why a workaround disappeared](tutorial/10-replay.md)
+11. [Test an explanation](tutorial/11-repair.md)
+12. [Keep the desk open](tutorial/12-long.md)
+
+## Guides
+
+Choose a guide when you have a task in mind. For a first experiment of your own, start with the choices a person can make and the answers they can see.
+
+### Design a test
+
+- [Choose values that belong together](guides/data.md)
+- [Give a dependency an outage](guides/outages.md)
+- [Follow more than one issue at a time](guides/monitors.md)
+- [Ask for more evidence](guides/investigate.md)
+- [Try overlapping requests](guides/load.md)
+- [Test just before and after a deadline](guides/time.md)
+- [Check that your test could have failed](guides/coverage.md)
 
 ### Bring your own application
 
-- [Connect a TinyActors application at its I/O processors](guides/tinyactors.md)
-- [Use an XState target or another SCXML interpreter](guides/xstate.md)
-- [Drive a service through MCP alone](guides/mcp.md)
+- [Connect a TinyActors application](guides/tinyactors.md)
+- [Connect XState or another statechart library](guides/xstate.md)
+- [Use only the tools an agent can call](guides/mcp.md)
 
-### Design the experiment
+### Work with a running system
 
-- [Generate related inputs from what people know](guides/data.md)
-- [Model a dependency that stays down](guides/outages.md)
-- [Partition a monitor and handle concurrent answers](guides/monitors.md)
-- [Turn a passive monitor into an investigator](guides/investigate.md)
-- [Exercise overlapping requests under load](guides/load.md)
-- [Test a deadline on both sides of the boundary](guides/time.md)
-- [Show that a property had a chance to fail](guides/coverage.md)
-
-### Keep the evidence useful
-
-- [Turn a failure into a regression test](guides/reproduce.md)
-- [Compare an upgrade from a shared checkpoint](guides/recovery.md)
+- [Save a bug so you can test the fix](guides/reproduce.md)
+- [Compare an upgrade with the previous version](guides/recovery.md)
 - [Operate a world for weeks](guides/soak.md)
 - [Bring a reader back with a stale link](guides/returning.md)
-- [Observe a service without driving it](guides/production.md)
+- [Observe a service without sending it requests](guides/production.md)
 
-## Concepts · Understand the design
+## Why it works
 
 - [Who gets to change the world?](concepts/world.md)
-- [What the charts tell the runner](concepts/structure.md)
+- [What can we learn from the shape of a chart?](concepts/structure.md)
 - [How much history does a property need?](concepts/memory.md)
-- [When a suspicion deserves an investigation](concepts/evidence.md)
-- [What a passing run establishes](concepts/search.md)
+- [When is it worth investigating?](concepts/evidence.md)
+- [What does a passing run establish?](concepts/search.md)
 
-## Reference · Look up a contract
+## Reference
 
-| Page | What belongs here |
+The examples use JavaScript to describe a test and SCXML to write down the charts. Come back here when you need an exact spelling, default or rule.
+
+| I want to… | Look here |
 |---|---|
-| [Scenario modules](reference/scenarios.md) | Drivers, roles, inputs, episodes and operations |
-| [Generator algebra](reference/generators.md) | Domains, correlation, weights and shrinking |
-| [Processors and adapters](reference/processors.md) | Fault semantics, methods and capabilities |
-| [Observations and findings](reference/observations.md) | Subscription inference, routing, verdicts and check counts |
-| [Time, search and recovery](reference/execution.md) | Scheduling, bounds, recovery and checkpoint contents |
-| [Command line and run files](reference/cli.md) | Commands, options, comparisons, feeds, files and exit statuses |
-| [Support fixture](reference/support.md) | Identities, tools, event dictionary and controlled dependencies |
-
-## Three complete experiments
-
-| Start from | Change | Watch for |
-|---|---|---|
-| [Count](examples/support/count.verify.mjs) | Refuse the write before retry | A receipt disagrees with the committed count |
-| [Notice](examples/support/notice.verify.mjs) | Lose a write, an observation or a probe reply | The monitor distinguishes contradictory and insufficient evidence |
-| [Title](examples/support/title.verify.mjs) | Retitle, recover and vary the classifier | A lost workaround that only some customers see |
+| Write my first test file | [Scenarios and drivers](reference/scenarios.md) |
+| Generate a few possible inputs | [Generators](reference/generators.md) |
+| Connect a service or interrupt a write | [Processors and adapters](reference/processors.md) |
+| Check what a monitor receives and reports | [Observations and findings](reference/observations.md) |
+| Control time, search or recovery | [Running experiments](reference/execution.md) |
+| Look up a command or read a saved result | [Command line](reference/cli.md) |
+| Look up the tracker's people, tools and events | [Support fixture](reference/support.md) |
 
 [Project home](../README.md)

@@ -1,12 +1,14 @@
-# Observe a service without driving it
+# Listen to a service without sending it requests
 
 [Book](../README.md) / Guides
 
-Begin with a shadow feed in a private environment. You need a stream of facts and a statement of what that stream can miss. You do not need an account that can file reports.
+You can run a monitor on a recording of real events. For your first recording, choose a question you can answer from one conversation. “When I ask for issue 2 and the request succeeds, do I get issue 2?”
 
-## Use a passive contract
+All we need is a request number to match the two messages, and the issue number on each. We can leave the private text of the issue out of the recording.
 
-Choose a promise visible at one boundary. For example, an issue detail requested by ID must return that ID when it succeeds. Record `call.get_issue` and `reply.issue` with a unique request key and an issue ID on both sides. Keep a new monitor per request.
+## Save the question, then compare the answer
+
+Save this as `identity.scxml`. The first transition remembers the requested ID in `expected`. The second compares it with the answer. Look for the message that says a comparison took place, even on a good day when every ID agrees.
 
 ```xml
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
@@ -29,9 +31,12 @@ Choose a promise visible at one boundary. For example, an issue detail requested
 </scxml>
 ```
 
-Save as `identity.scxml`. Use the support imports from [chapter 1](../tutorial/01-first.md) for `identity.verify.mjs`.
+Create `identity.verify.mjs`. Give each request its own copy of the chart. The one-minute limit prevents unanswered requests from accumulating forever. For this first exercise, a request that never receives a successful detail answer ends up inconclusive.
 
 ```js
+import { scenario, monitor } from '@tinyactors/verify'
+import { support } from '@tinyactors/verify/examples/support'
+
 export default scenario({
   target: support(),
   monitors: { identity: monitor('identity.scxml', {
@@ -41,16 +46,22 @@ export default scenario({
 }, async () => {})
 ```
 
-Feed successful pairs, then a deliberately mismatched pair, using the [feed format](../reference/cli.md). In this exercise unsuccessful requests expire as inconclusive. In a complete feed, handle refusals and errors explicitly.
+## Check a two-line recording
+
+Copy [the sample feed](../reference/cli.md#observation-feeds) into `/tmp/detail.jsonl`. Each line describes one observation. Run it once, then change only the issue ID on the second line.
 
 ```sh
 ta-verify observe identity.verify.mjs --feed file:///tmp/detail.jsonl
 ```
 
-## Move to continuing observation
+The original pair agrees. The edited pair should produce `wrongDetail`. If you change the request number instead, the monitor can't match the answer to its question. That's a different problem.
 
-Use stable pseudonyms across related messages. Exclude credentials, attachment content, signed links and unrelated fields at collection time. Record transport drops and lag. A late reply after a gap cannot prove a timeout. Terminate the affected observation interval as incomplete and reestablish a known starting point.
+## Before connecting a continuing feed
 
-Track completed comparisons per minute alongside violations. Alert on missing traffic separately. In observe mode, driver sends are disabled. If the publication monitor invokes its investigator, the unanswered probe leaves insufficient evidence. Export a sanitized incident and investigate inside an isolated copy. Even a read with a real person's login can change their next visit.
+Keep credentials, attachment contents and signed links out of the feed. If you replace real IDs with invented ones, give the same ID the same replacement wherever it appears.
+
+Count completed checks alongside errors. When an event goes missing, mark the affected time interval incomplete. A quiet monitor might simply have lost its connection.
+
+In this mode Verify sends no requests to the service. If a question needs an investigator, take a suitably anonymized copy into a private test installation. Even a read with someone's login can change which messages they'll see later.
 
 [Back to the book](../README.md)

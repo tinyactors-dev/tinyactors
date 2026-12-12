@@ -2,11 +2,13 @@
 
 [Book](../README.md) / Reference · [Support contract](support.md)
 
-An adapter gives a target a place in the world. A processor handles one class of I/O. A driver may call an application that itself consults several processors before it answers.
+When Ann files a report, the tracker may ask another service to compare titles and a database to save the result. Each has its own **processor**, the code that carries out a particular kind of request. An **adapter** connects the whole application to Verify. It translates the messages a test sends and reports what happened.
+
+To change the outcome of one write, start with the rule below. To connect your own application, skip to [the adapter interface](#adapter-interface).
 
 ## Interception
 
-`t.intercept({ port, event, when }, action, { times = 1 } = {})` installs an episode-local rule. `port` and `event` are exact strings. The optional pure predicate `when(data)` sees a copy of the request payload. Match rules in installation order. Only the first matching rule runs. Consume one use when the request arrives, even if the operation later fails. Expired rules are removed. Unmatched calls pass through unchanged. No matching request means no generated decision.
+`t.intercept({ port, event, when }, action, { times = 1 } = {})` changes a matching request for this episode. This example refuses two attempts to add a report to an existing issue.
 
 ```js
 t.intercept({
@@ -15,7 +17,9 @@ t.intercept({
 }, 'refuse', { times: 2 })
 ```
 
-The action can be a domain. Resolve it after matching and before invoking the delegate. A rule must use an action supported by the port.
+`port` and `event` must match exactly. The optional function `when(data)` gets a copy of the request. It should answer yes or no without changing anything. Verify tries rules in the order you installed them. The first match uses up one turn even if the operation later fails. Unmatched calls go through as usual.
+
+An action can itself be a choice. Verify draws it only when the rule matches. In the table, **delegate** means the original operation, such as the database write. Each processor supports its own subset of actions.
 
 | Action | Delegate | What the caller sees |
 |---|---|---|

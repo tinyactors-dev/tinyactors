@@ -1,33 +1,45 @@
-# 11. Make the correction earn its keep
+# 11. Test an explanation
 
-[Book](../README.md) / Tutorial · [Previous · Explain why a rebuild repairs an issue](10-replay.md)
+[Book](../README.md) / Tutorial · [Previous · Find out why a workaround disappeared](10-replay.md)
 
-Follow the edits through [issue.scxml](../../../tinyactors-support/charts/issue.scxml) and [project.scxml](../../../tinyactors-support/charts/project.scxml). The issue knows its new title. The project has a shortcut from component and normalized title to issue number. Its ordinary `issue.changed` update maintains state. Reconstruction populates the shortcut using the current title.
+A useful way to think about the last experiment is to imagine a library.
 
-Now make one intervention. Copy `title.verify.mjs` to `reindexed.verify.mjs` and replace the target line.
+A librarian corrects a book's title on the book itself. You can still find it by its shelf number. But if nobody updates the alphabetical index, looking up the new title may lead nowhere. Building a fresh index from the books would make the problem disappear.
 
-```text
-target: support({ edition: 'reindexed' }),
-```
+That explanation fits all three clues from Cy's report. The new title was visible. The number worked. Rebuilding helped.
 
-The [reindexed edition](../reference/support.md) retains the component and sends the owning project a reindex request when the catalog acknowledges triage. The project removes the old mapping for this issue and installs the current one. This is an experiment under serial access.
+## Look for an index
+
+The tracker divides the work between two charts. The [issue chart](../../../tinyactors-support/charts/issue.scxml) handles edits to one issue. The [project chart](../../../tinyactors-support/charts/project.scxml) helps place incoming reports. It keeps a shortcut from a component and title to an issue number.
+
+In the version we're studying, a title edit can leave that shortcut pointing from the old title. Rebuilding creates it again from the current title. The classifier is a second way to find a match when the shortcut misses.
+
+## Predict two changes
+
+Imagine updating the shortcut as soon as Bob's title edit is safely stored. What would you expect to see in our table?
+
+1. Both histories that opened a second issue should now add a report to the original.
+2. All four requests for help from the classifier should disappear. Even the successful ones.
+
+The second prediction is particularly useful. A better classifier could make the first prediction come true while leaving the broken shortcut in place.
+
+## Compare with the teaching change
+
+The browser lab shows the original application. The Verify course also describes a second edition for testing this idea. If you're following the code, copy [the title scenario](../examples/support/title.verify.mjs) to `reindexed.verify.mjs`. Change its target to `support({ edition: 'reindexed' })` and leave the people and checks alone.
 
 ```sh
-ta-verify replay short.journal --scenario reindexed.verify.mjs
 ta-verify run reindexed.verify.mjs --strategy enumerate --out repaired
 ta-verify inspect repaired
 ```
 
-Read the receipt. Cy should receive the original issue number and workaround. Read the checks. There should be 24 completed comparisons, zero splits and zero `classifierConsulted` emissions. Run one more control. Change the target the same way in a copy of `count.verify.mjs` and enumerate. The failed-write retry still produces an inflated receipt. The intervention accounts for a particular failure.
+In this small experiment all 24 comparisons agree and the classifier gets no calls. The [fixture reference](../reference/support.md) describes exactly what changed. You can understand the result without running those commands.
 
-## Write the engineering handoff
+## What would you tell Bob?
 
-> When a maintainer renames an open issue, a report using its displayed title can lose the issue's workaround during a classifier outage. Following the issue link avoids the split. Rebuilding from the catalog restores title lookup. Updating lookup after successful triage removes the split in all affected course cases.
+“The tracker sometimes loses the link between a title and its issue when you rename it. Until that's fixed, please share the issue number with the workaround.”
 
-Include the journals, the comparison table and the scope. A production change still needs decisions. What if two open issues acquire the same title? Can a second report reach the project before the update? What happens to an old snapshot missing the component? A fix that removes an index entry owned by another issue could introduce a worse bug.
-
-Keep those questions as separate experiments with explicit answers agreed by the product owner. The small intervention gave you a reason to invest in the change. Shipping it requires a wider contract.
+That's already useful to a maintainer. Before shipping a repair, we still need to know what happens when two issues get the same title or someone sends a report during an edit. Each question deserves its own small experiment.
 
 ---
 
-[Next · Keep the world running](12-long.md)
+[Next · Keep the desk open](12-long.md)

@@ -1,29 +1,31 @@
-# When a suspicion deserves an investigation
+# When is it worth investigating?
 
 [Book](../README.md) / Concepts
 
-Consider two installations. In one, the database refuses a write and Ann still gets a fix notice. In the other, the write succeeds and an overloaded collector drops its observation. To the publication monitor both histories are initially the same.
+Two people can honestly tell you different things about one issue. Ann has a message saying it's fixed. Bob is looking at a page where it's still open. What would you ask them next?
 
-```text
-notice.fixed(issue, sha)
-```
+I'd start with “Are we looking at the same issue?” Then “Which fix?” Then “When did you open the page?”
 
-No function of that prefix can reliably distinguish the histories. More clever assertions over the same input cannot supply the missing bit. The useful next move is an **experiment**.
+## Why those questions help
 
-[The investigator](../examples/support/investigator.scxml) is a driver whose initial situation comes from the monitor. Its authority is that of an anonymous reader. The monitor asks it to look up the issue, and it returns observations to the parent. The parent evaluates those observations against the original suspicion.
+A title can change, so compare issue numbers. Bob might have tried two fixes, so compare commit IDs too. Someone else might have reported the problem again in the meantime. The order of events matters.
 
-## The strength of an answer
+A timestamp can help, but clocks on two machines needn't agree. A request number that appears on both a question and an answer gives you a stronger connection than two timestamps that happen to be close.
 
-A matching fixed detail corroborates the current state. It leaves the order of publication and persistence unknown. A new detail plus a matching open listing contradicts the notice in a quiet, immediately consistent world. A failed public read leaves an open question. The same observations warrant weaker conclusions on an eventually consistent replica.
+## What can a reader establish?
 
-Time and identity matter. A regression between the notice and the read can explain an open issue. Two fixes for the same issue need distinct occurrence keys. A single fix can generate several notices. A trace showing a write at one machine and a read at another cannot establish causality from their wall-clock timestamps alone.
+In [chapter 9](../tutorial/09-investigate.md), the tracker has just told Ann about a fix. A second reader sees the same fix on the issue page. That gives us a good reason to trust the current page. It doesn't tell us which came first, the database write or the message to Ann.
 
-## The cost of asking
+If the page still says `new` and the issue is also on the open list, we have a contradiction in our quiet test project. Both screens use the same database. Seeing both helps us describe what a user sees. It doesn't prove which line of code caused the mistake.
 
-A signed-in read can acknowledge a person's outstanding notifications. An anonymous read may still warm a cache. An investigation can alter the future it observes. Bound its authority, record its requests separately and cancel it when the parent leaves. Keep its outputs off the participant stream to prevent an inquiry from triggering itself.
+If the reader can't connect, the most useful answer may be “we still don't know.”
 
-For a costly question, fork a checkpoint before asking. Run one branch without the probe and compare the subsequent user actions. That can establish that an investigation changed the experiment. It cannot recover an unobserved past.
+## Can asking change the answer?
 
-Try [the four outcomes](../tutorial/09-investigate.md) and [passive observation](../guides/production.md).
+A visit signed in as Ann can consume her unseen updates. Even an anonymous read can make a later read faster by filling a cache. An investigator is another person interacting with the system.
+
+Give that person only the tools they need, limit how long they can wait and keep their answers separate from the messages that triggered the investigation. Otherwise a monitor can end up investigating its own investigation.
+
+For a particularly delicate question, start two copies of an experiment from [the same saved moment](../guides/recovery.md). Ask the extra question in only one. Then compare what happens on Ann's next visit.
 
 [Back to the book](../README.md)

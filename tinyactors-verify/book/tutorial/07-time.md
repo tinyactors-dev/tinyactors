@@ -1,53 +1,57 @@
-# 7. Follow a commit across ten minutes
+# 7. Wait for a fix to arrive
 
-[Book](../README.md) / Tutorial · [Previous · Read the first counterexample](06-counterexample.md)
+[Book](../README.md) / Tutorial · [Previous · Explain the extra report](06-counterexample.md)
 
-Ann has another question. “The maintainer pushed the fix. Why hasn't my agent heard anything?”
+Bob has fixed the build problem. He wants the tracker to tell Ann. Instead of opening the tracker himself, Bob includes the issue number in the message he sends with his code change.
 
-Open [notice.verify.mjs](../examples/support/notice.verify.mjs). Ann files the issue against the Node release repository. A maintainer pushes to the **monorepo**, where the source lives.
+In Git, a saved change is called a **commit**. This is a second use of the word. Until now we’ve been talking about the database committing a write. Here Bob is saving code in Git.
 
-```js
-await t.world('github.push', {
-  repoID: 1001,
-  sha: 'd'.repeat(40),
-  message: 'Build examples\n\nFixes-issue: ' + id
-})
+## Follow the news
+
+Bob adds this line to the bottom of his commit message.
+
+```text
+Fixes-issue: tinyactors:tinyactors-napi:1
 ```
 
-The fixture now has a commit. The application still knows exactly what it knew before the push.
+The long name identifies issue #1 in the project that ships the Node package. Bob's code lives in a different repository, where several packages are developed together. That's why including the project name helps.
 
-Read the [project chart](../../../tinyactors-support/charts/project.scxml). Intake and synchronization run in parallel. The synchronization region enters `idle` after a successful poll and schedules `sync.tick` in 600 seconds. On its next `commits.since` response it examines trailers. A trailer can name an issue in another repository. The tracker routes the mention to the owning project.
+The tracker checks GitHub for new commits every ten minutes when everything is healthy. After it learns about the change, it asks the database to mark the issue fixed. Ann gets her news the next time her agent calls a tool while signed in.
 
 ```mermaid
 sequenceDiagram
     participant G as GitHub
-    participant S as Support
-    participant C as Catalog
+    participant S as Tracker
+    participant C as Database
     participant A as Ann
-    Note over G: Commit exists
-    S->>G: commits.since
-    G-->>S: Fixes-issue trailer
-    S->>C: ledger.append fixed
-    A->>S: whoami
-    S-->>A: sinceYourLastVisit
+    Note over G: Bob pushes his change
+    S->>G: Any new commits?
+    G-->>S: Bob's message mentions issue 1
+    S->>C: Save the fix
+    C-->>S: Saved
+    A->>S: Who am I signed in as?
+    S-->>A: Ann, and your issue is fixed
 ```
 
-A single `t.advance('10m')` visits earlier deadlines on the way. Then `t.call('ann', 'whoami', {})` gives Ann a chance to receive her updates. No test sent an internal `fixed` event.
+## Try the ordinary case
 
-## Find the edge
+Run [Save the fix](https://ta-verify.exe.xyz/lab?case=4). Look for `commit.fixed` and `notice.fixed`. The first line says the database saved the fix. The second says Ann received the news. They're different events, even when they happen very close together.
 
-In a copy select `const variation = 'saved'` in place of the four-way draw. Replace the ten-minute advance with the following lines.
+Why does the agent ask who it's signed in as? The tracker can add updates to any signed-in answer. The `whoami` tool is a simple way to give Ann a visit without changing the issue.
+
+## Skip the wait
+
+Tests would get tedious if you had to wait ten minutes every time. We give the application a clock we can move. In [the notice example](../examples/support/notice.verify.mjs) we first put Bob's commit in a private imitation of GitHub. Then we do this.
 
 ```js
-await t.advance(599999)
-await t.call('public', 'get_issue', { id })
-await t.advance(1)
+await t.advance('10m')
+await t.call('ann', 'whoami', {})
 ```
 
-Keep Ann's visit and the final five-second advance. Run with `--events`. On a fresh course fixture with healthy initial polling, the public read sees `new`. One logical millisecond later the poll delivers the commit, and the subsequent visit carries the fix.
+Advancing the clock gives the tracker time to wake up and ask GitHub for changes. Its own chart decides how to interpret the answer. If you’ve used an `after` transition in XState, imagine moving the clock far enough for that transition to run.
 
-Why use an anonymous read? Any signed-in tool call can consume that person's unseen updates. Even an innocent diagnostic read by Ann can change what her next visit tells you. Remember that when you build the investigator.
+Here's a question to take into the next chapter. What should we think if Ann gets the news but the monitor never hears the database say “Saved”?
 
 ---
 
-[Next · Tell a refused write from a missed observation](08-notice.md)
+[Next · What does a missing event mean?](08-notice.md)
