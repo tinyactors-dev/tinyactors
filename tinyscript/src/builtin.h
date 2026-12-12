@@ -118,6 +118,15 @@ typedef struct {
     ta_key keys[];
 } ta_record_shape;
 
+/* A literal layout's identity carries TA_LITERAL_LAYOUT_FLAG: every session of the program shares
+ * its shape, whereas a session's own layouts take identities another session's take too. */
+static const uint32_t TA_LITERAL_LAYOUT_FLAG = UINT32_C(0x80000000);
+
+static inline bool ta_literal_layout(uint32_t identity)
+{
+    return (identity & TA_LITERAL_LAYOUT_FLAG) != 0;
+}
+
 /* A record's own properties, by field_count: one pair inline; two in a block of their own
  * (ta_record_pairs); TA_RECORD_SHAPED, a shared layout's values, past TA_SHAPE_INLINE in overflow;
  * TA_RECORD_TABLE, a table of its own. */
@@ -806,6 +815,12 @@ static inline void ta_refresh_shared_epoch(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
     hot->shared_epoch = ta_session_clean(hot) && hot->program_epoch >= ta_program_epoch_first ? hot->program_epoch : hot->field_epoch;
+}
+
+static inline void ta_note_builtins_patched(ta_tinyscript_executor *state)
+{
+    ta_hot(state)->builtins_patched = true;
+    ta_refresh_shared_epoch(state);
 }
 
 /* Whether a cache's answer of the epoch holds now: the session's, or the program's (shared_epoch). */
@@ -2485,6 +2500,22 @@ enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The r
 /* The built-ins' literals (builtins.c, d-bc-builtins) take the rest, up to INT32_MAX: no session ever
  * holds them alive, since the built-ins' module is static. */
 enum { TA_BUILTINS_LITERAL_BASE = TA_LINKED_RANGE_END };
+/* Which data section a non-negative literal reference names: the program's own module, code
+ * compiled at run time, or the static built-ins' module. */
+static inline bool ta_program_literal_ref(double reference)
+{
+    return reference >= 0 && reference < (double)TA_LINKED_BASE;
+}
+
+static inline bool ta_linked_literal_ref(double reference)
+{
+    return reference >= (double)TA_LINKED_BASE && reference < (double)TA_LINKED_RANGE_END;
+}
+
+static inline bool ta_builtins_literal_ref(double reference)
+{
+    return reference >= (double)TA_BUILTINS_LITERAL_BASE && reference <= (double)INT32_MAX;
+}
 /* The built-ins' data from reference on, and the UTF-16 units of the literal at reference; false for a
  * reference below TA_BUILTINS_LITERAL_BASE or past their data. */
 bool ta_builtins_data(uint32_t reference, ta_bytes *data);
@@ -2686,10 +2717,7 @@ __attribute__((cold)) ta_array *ta_writable_image_array(ta_tinyscript_executor *
 
 static inline ta_record *ta_writable_record(ta_tinyscript_executor *state, const ta_record *record)
 {
-    if (__builtin_expect(record && record->builtin_namespace, 0)) {
-        ta_hot(state)->builtins_patched = true;
-        ta_refresh_shared_epoch(state);
-    }
+    if (__builtin_expect(record && record->builtin_namespace, 0)) ta_note_builtins_patched(state);
     if (__builtin_expect(record && record->identity > TA_IMAGE_BASE, 0)) return ta_writable_image_record(state, record);
     return (ta_record *)(uintptr_t)record;
 }

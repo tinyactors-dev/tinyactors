@@ -740,7 +740,7 @@ bool ta_guest_realm_create(ta_tinyscript_executor *state, uint32_t *realm)
      * running realm's global (ta_read_intrinsic_binding), not the shared natives. */
     ta_zero(state->hot.well_known, sizeof state->hot.well_known);
     state->hot.root = NULL;
-    state->hot.builtins_patched = true;
+    ta_note_builtins_patched(state);
     ta_clear_caches(state, true);
     ta_zero(state->native_fields, sizeof state->native_fields);
     uint32_t depth = state->hot.value_count, free_head = state->hot.free_head;

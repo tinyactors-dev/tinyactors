@@ -797,7 +797,7 @@ static inline bool ta_layout_entry_valid(const ta_tinyscript_executor *state, ui
     (void)epoch;
     return false;
 #else
-    return (identity & UINT32_C(0x80000000)) != 0 || epoch == state->layout_epoch;
+    return ta_literal_layout(identity) || epoch == state->layout_epoch;
 #endif
 }
 

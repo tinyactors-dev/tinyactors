@@ -403,7 +403,7 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
         size_t bytes = sizeof(ta_record_shape) + count * sizeof(ta_key);
         ta_record_shape *shape = ta_allocate(arena, bytes, _Alignof(ta_record_shape));
         if (!shape) return false;
-        *shape = (ta_record_shape){.identity = UINT32_C(0x80000000) | --total};
+        *shape = (ta_record_shape){.identity = TA_LITERAL_LAYOUT_FLAG | --total};
         layouts[total] = shape;
         for (unsigned i = 0; i < count; ++i) {
             uint32_t ref = ta_unsigned(&input);

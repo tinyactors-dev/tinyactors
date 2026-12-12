@@ -41,22 +41,23 @@ bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value,
 {
     if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
     const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(value));
-    if (!closure || (closure->function & (TA_BUILTINS_FLAG | 0x80000000u)) != TA_BUILTINS_FLAG || closure->capacity < 1) return false;
+    if (!closure || (closure->function & (TA_BUILTINS_FLAG | TA_LINKED_FLAG)) != TA_BUILTINS_FLAG || closure->capacity < 1) return false;
     if (found) *found = (ta_builtins_closure_info){closure->function & ~TA_BUILTINS_FLAG, closure->cells[closure->capacity - 1]};
     return true;
 }
 
 bool ta_builtins_data(uint32_t reference, ta_bytes *data)
 {
+    if (!ta_builtins_literal_ref((double)reference)) return false;
     uint32_t offset = reference - TA_BUILTINS_LITERAL_BASE;
-    if (reference < TA_BUILTINS_LITERAL_BASE || offset >= ta_builtins_module.data.length) return false;
+    if (offset >= ta_builtins_module.data.length) return false;
     *data = (ta_bytes){ta_builtins_module.data.data + offset, ta_builtins_module.data.length - offset};
     return true;
 }
 
 bool ta_builtins_literal(uint32_t reference, ta_bytes *units)
 {
-    return reference >= TA_BUILTINS_LITERAL_BASE &&
+    return ta_builtins_literal_ref((double)reference) &&
         ta_literal_utf16_at(ta_builtins_module.data, reference - TA_BUILTINS_LITERAL_BASE, units);
 }
 

@@ -432,9 +432,9 @@ static void ta_put_shape(ta_offload *offload, const ta_record_shape *shape)
 {
     const ta_tinyscript_executor *state = offload->state;
     const ta_tinyscript_module *program = state->session.program;
-    uint32_t identity = shape->identity, literal = identity & ~UINT32_C(0x80000000);
+    uint32_t identity = shape->identity, literal = identity & ~TA_LITERAL_LAYOUT_FLAG;
     const ta_object *slot = NULL;
-    if (identity & UINT32_C(0x80000000)) {
+    if (ta_literal_layout(identity)) {
         if (literal < program->layout_count && program->literal_layouts[literal] == shape) {
             ta_put_vu64(offload, ((uint64_t)literal << 2) | TA_SHAPE_LITERAL);
             return;
@@ -1018,7 +1018,7 @@ static double ta_get_double(ta_reload *reload)
 /* A literal reference of a bundled image, moved to where its entry's literals start now. */
 static double ta_moved(const ta_reload *reload, double reference)
 {
-    if (!(reference >= (double)TA_LINKED_BASE && reference < (double)TA_LINKED_RANGE_END)) return reference;
+    if (!ta_linked_literal_ref(reference)) return reference;
     uint32_t at = (uint32_t)reference;
     if ((double)at != reference) return reference;
     for (uint32_t i = 0; i < reload->bundle_count; ++i) {
@@ -1105,7 +1105,7 @@ static uint8_t ta_lane_of(const ta_prepared_function *function, uint32_t slot)
 static uint64_t ta_lane(ta_reload *reload, uint64_t word, uint8_t lane)
 {
     if (!reload->bundle_count || ta_tag_kind(word) != TA_NUMBER) return word;
-    if (word >= TA_LINKED_BASE && word < TA_LINKED_RANGE_END) return (uint64_t)ta_moved(reload, (double)word);
+    if (word <= UINT32_MAX && ta_linked_literal_ref((double)word)) return (uint64_t)ta_moved(reload, (double)word);
     ta_binary64 value = {.bits = word};
     double moved = ta_moved(reload, value.number);
     if (lane == TA_LANE_VALUE || moved == value.number) return word;

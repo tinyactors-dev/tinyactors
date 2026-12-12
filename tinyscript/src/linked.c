@@ -615,7 +615,7 @@ bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary
 
 bool ta_linked_data(const ta_tinyscript_executor *state, uint32_t reference, ta_bytes *data)
 {
-    if (reference < TA_LINKED_BASE) return false;
+    if (!ta_linked_literal_ref((double)reference)) return false;
     for (const ta_linked_entry *entry = state->linked ? state->linked->entries : NULL; entry; entry = entry->next) {
         uint32_t offset = reference - entry->literal_base;
         if (reference >= entry->literal_base && offset < entry->module->data.length) {

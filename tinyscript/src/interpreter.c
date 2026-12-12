@@ -2664,7 +2664,7 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
     /* A method, or a well-known symbol Symbol holds (Symbol.replace, read by every replace). */
     if (receiver_kind == TA_NATIVE && !invocation->hot.builtins_patched &&
         (ta_tag_kind(outcome->result.bits) == TA_NATIVE || ta_tag_kind(outcome->result.bits) == TA_SYMBOL) &&
-        name >= 0 && (uint32_t)name < TA_LINKED_BASE) {
+        ta_program_literal_ref((double)name)) {
         uint32_t native_id = (uint32_t)receiver.bits;
         uint32_t slot = ((native_id * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
         invocation->native_fields[slot].native = native_id;
@@ -2914,19 +2914,12 @@ static __attribute__((noinline)) bool ta_bc_symbol_read(ta_tinyscript_executor *
  * lastIndex), an accessor or a Proxy's chain is not noted. */
 typedef struct { const ta_record *record; const ta_key *key; uint32_t slot; /* UINT32_MAX: not searched yet. */ } ta_bc_site_found;
 
-/* Whether a layout is one of the program's literal layouts, the same in every session; a session's
- * own layouts take identities another session's take too. */
-static inline bool ta_bc_literal_layout(uint32_t layout)
-{
-    return (layout & UINT32_C(0x80000000)) != 0;
-}
-
 /* The epoch of an inherited answer for records of layout (0: a record found to lack the name) whose
  * prototype is parent: the program's when the layout and the chain are every session's. */
 static inline uint32_t ta_bc_inherited_epoch(const ta_hot_state *hot, const ta_inherited_read *answer)
 {
-    return answer->layout == 0 || ta_bc_literal_layout(answer->layout) ? ta_answer_epoch(hot, answer->prototype, answer->value)
-                                                                         : hot->field_epoch;
+    return answer->layout == 0 || ta_literal_layout(answer->layout) ? ta_answer_epoch(hot, answer->prototype, answer->value)
+                                                                    : hot->field_epoch;
 }
 
 /* The inherited cache's set of two ways for a layout, a prototype and a name. */
@@ -2991,7 +2984,7 @@ static void ta_bc_site_note(ta_tinyscript_executor *invocation, const ta_bc_cach
     /* A literal layout's slot is every session's; an inherited value is too when its chain is the
      * image's. Anything else is the session's own. */
     const ta_hot_state *hot = &invocation->hot;
-    uint32_t epoch = !ta_bc_literal_layout(shape->identity) ? hot->field_epoch
+    uint32_t epoch = !ta_literal_layout(shape->identity) ? hot->field_epoch
                    : parent == 0 ? hot->shared_epoch : ta_answer_epoch(hot, parent, value);
     if (entry->site != read->site || entry->key != read->second.bits) {
         ta_zero(entry, sizeof *entry);
@@ -3472,7 +3465,7 @@ static inline __attribute__((always_inline)) bool ta_bc_string_units(const ta_ti
         view->units = (ta_bytes){ta_string_bytes(object), object->value.string.length};
         return true;
     }
-    if (ref >= 0 && ref < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)ref, &view->units);
+    if (ta_program_literal_ref(ref)) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)ref, &view->units);
     if (ref > (double)INT32_MIN && ref <= (double)INT32_MIN + 0x10000) {
         uint32_t unit = (uint32_t)(ref - (double)INT32_MIN) - 1u;
         view->single[0] = (uint8_t)unit;

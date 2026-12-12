@@ -15,7 +15,7 @@ static void ta_mark_id(ta_heap_trace *trace, double candidate)
  * built-ins' bytecode, which is static and never collected. */
 static __attribute__((noinline, cold)) void ta_mark_literal(ta_heap_trace *trace, double reference)
 {
-    if (reference >= (double)TA_BUILTINS_LITERAL_BASE) return;
+    if (!ta_linked_literal_ref(reference)) return;
     ta_heap_literal_range *ranges = trace->heap.literals;
     uint32_t low = 0, high = trace->heap.literal_count;
     while (low < high) {
@@ -28,8 +28,8 @@ static __attribute__((noinline, cold)) void ta_mark_literal(ta_heap_trace *trace
 
 static void ta_mark_typed(ta_heap_trace *trace, uint8_t kind, double scalar)
 {
-    if (kind == TA_STRING && scalar >= (double)TA_LINKED_BASE) {
-        if (trace->heap.literal_count) ta_mark_literal(trace, scalar);
+    if (kind == TA_STRING && scalar >= 0) {
+        if (trace->heap.literal_count && ta_linked_literal_ref(scalar)) ta_mark_literal(trace, scalar);
     } else if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
     else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT || kind == TA_ACCESSOR ||
              (ta_object_type(kind) && kind != TA_NATIVE)) ta_mark_id(trace, scalar);
@@ -58,7 +58,7 @@ void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
         if (word.bits <= UINT32_MAX) {
             uint32_t payload = (uint32_t)word.bits;
             ta_mark_id(trace, payload <= INT32_MAX ? payload : 0u - payload);
-            if (trace->heap.literal_count && payload >= TA_LINKED_BASE) ta_mark_literal(trace, payload);
+            if (trace->heap.literal_count && ta_linked_literal_ref((double)payload)) ta_mark_literal(trace, (double)payload);
         }
     } else ta_mark_word(trace, word.bits);
 }
@@ -238,7 +238,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             /* Its keys borrow their text: one from code compiled at run time keeps that code. */
             if (trace->heap.literal_count)
                 for (uint32_t i = 0; i < shape->count; ++i)
-                    if (shape->keys[i].type == TA_STRING && shape->keys[i].value >= (double)TA_LINKED_BASE)
+                    if (shape->keys[i].type == TA_STRING && ta_linked_literal_ref(shape->keys[i].value))
                         ta_mark_literal(trace, shape->keys[i].value);
             break;
         }

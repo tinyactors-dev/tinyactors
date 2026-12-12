@@ -85,9 +85,9 @@ bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double refe
         return true;
     }
     *view = (ta_string_view){0};
-    if (reference < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)reference, &view->units);
-    if (reference >= (double)TA_BUILTINS_LITERAL_BASE) return reference <= INT32_MAX && ta_builtins_literal((uint32_t)reference, &view->units);
-    return ta_linked_literal(invocation, (uint32_t)reference, &view->units);
+    if (ta_program_literal_ref(reference)) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)reference, &view->units);
+    if (ta_linked_literal_ref(reference)) return ta_linked_literal(invocation, (uint32_t)reference, &view->units);
+    return ta_builtins_literal_ref(reference) && ta_builtins_literal((uint32_t)reference, &view->units);
 }
 
 uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key)
