@@ -8,7 +8,7 @@
 bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
 {
     if (!state->host_packet.data) return true;
-    if (state->next_request == UINT64_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (state->session.next_request == UINT64_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     /* "tz:" and a name asks intl.timeZone for the zone; "tz:" alone, for the host's default zone.
      * "ca:" and a calendar's identifier asks intl.calendarData for its table of years. */
     bool zone = tag.length >= 3 && tag.data[0] == 't' && tag.data[1] == 'z' && tag.data[2] == ':';
@@ -18,7 +18,7 @@ bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
     ta_buffer packet = state->host_packet;
     packet.length = 0;
     ta_writer writer = {&packet, false};
-    ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->next_request});
+    ta_wire_prefix(&writer, &(ta_wire_head){4, TA_WIRE_REQUEST, state->session.next_request});
     ta_cbor_head(&writer, TA_CBOR_TEXT, method.length);
     ta_write(&writer, method);
     ta_cbor_head(&writer, TA_CBOR_ARRAY, 1);
@@ -28,9 +28,9 @@ bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
         ta_write(&writer, tag);
     }
     if (writer.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
-    state->effect_intl_result = true;
-    state->effect = (ta_tinyscript_outcome){.request = state->next_request++, .message = {packet.data, packet.length}};
+    state->session.pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
+    state->session.effect_intl_result = true;
+    state->session.effect = (ta_tinyscript_outcome){.request = state->session.next_request++, .message = {packet.data, packet.length}};
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
 }
 
@@ -60,8 +60,8 @@ static bool ta_intl_call_again(ta_tinyscript_executor *state)
 
 ta_tinyscript_status ta_intl_reply(ta_tinyscript_executor *invocation, ta_binary64 data)
 {
-    invocation->effect_intl_result = false;
-    invocation->effect = (ta_tinyscript_outcome){0};
+    invocation->session.effect_intl_result = false;
+    invocation->session.effect = (ta_tinyscript_outcome){0};
     invocation->hot.status = TA_TINYSCRIPT_YIELD;
     if (ta_intl_resume(invocation, data) && ta_intl_call_again(invocation)) return TA_TINYSCRIPT_OK;
     uint32_t status = invocation->hot.status;

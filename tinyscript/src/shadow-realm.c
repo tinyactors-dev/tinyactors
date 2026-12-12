@@ -88,7 +88,7 @@ static bool ta_shadow_module_text(ta_tinyscript_executor *state, ta_binary64 spe
     *found = false;
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(specifier), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_input input = {state->program->module_texts, 0, false};
+    ta_input input = {state->session.program->module_texts, 0, false};
     uint32_t count = input.bytes.data ? ta_unsigned(&input) : 0;
     ta_bytes text = {0};
     for (uint32_t i = 0; i < count && !input.failed && !*found; ++i) {
@@ -177,15 +177,15 @@ static uint32_t ta_shadow_realm_index(ta_binary64 value)
 static bool ta_shadow_eval_intrinsic(ta_tinyscript_executor *state)
 {
     ta_binary64 failed = ta_pop_slot(state), module = ta_pop_slot(state), realm = ta_pop_slot(state), source = ta_pop_slot(state);
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     if (ta_tag_kind(source.bits) != TA_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     /* A compiler.allow denial is the caller's error as it is, not a TypeError: failed is marked then. */
     if (__builtin_expect(state->vet_compile, 0) && ta_tag_kind(failed.bits) == TA_ARRAY)
-        state->compile_vet_failed = (uint32_t)(int32_t)ta_unpack_scalar(failed);
+        state->session.compile_vet_failed = (uint32_t)(int32_t)ta_unpack_scalar(failed);
     bool evaluated = ta_guest_realm_eval(state, &(ta_guest_eval){source, ta_shadow_realm_index(realm), module.bits == ta_pack_value(TA_BOOLEAN, 1).bits});
-    if (state->compile_vet != TA_VET_ASKED) state->compile_vet_failed = 0;
+    if (state->session.compile_vet != TA_VET_ASKED) state->session.compile_vet_failed = 0;
     if (evaluated) return true;
-    if (state->hot.pending_error == TA_ERROR_PAUSED || state->frame_count != frames) return false;
+    if (state->hot.pending_error == TA_ERROR_PAUSED || state->session.frame_count != frames) return false;
     const ta_array *list = ta_tag_kind(failed.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(failed)) : NULL;
     ta_array *marked = list ? ta_writable_array(state, list, ta_unpack_scalar(failed)) : NULL;
     if (marked && !marked->sparse && marked->count) ta_array_slots(marked)[0] = ta_pack_value(TA_BOOLEAN, 1).bits;

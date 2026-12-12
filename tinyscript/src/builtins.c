@@ -18,7 +18,7 @@ bool ta_call_builtin_bc(ta_tinyscript_executor *state, const ta_builtin_bc_call 
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    state->module = &ta_builtins_module;
+    state->session.module = &ta_builtins_module;
     return true;
 }
 
@@ -33,7 +33,7 @@ bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_cl
     ta_closure *closure = ta_allocate(ta_heap_arena(state), sizeof *closure + (spec->count + 1) * sizeof(uint32_t), _Alignof(ta_closure));
     if (!closure) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *closure = (ta_closure){.function = spec->slot | TA_BUILTINS_FLAG, .capacity = spec->count + 1};
-    closure->cells[spec->count] = state->guest_realm;
+    closure->cells[spec->count] = state->session.guest_realm;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_CLOSURE, .value.closure = closure});
 }
 

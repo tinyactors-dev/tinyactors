@@ -7,13 +7,13 @@
 static const ta_namespace_descriptor *ta_module_namespace_at(const ta_tinyscript_executor *state, ta_binary64 receiver)
 {
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_NAMESPACE);
-    return object ? &state->program->namespaces[object->value.namespace_index] : NULL;
+    return object ? &state->session.program->namespaces[object->value.namespace_index] : NULL;
 }
 
 bool ta_module_namespace_new(ta_tinyscript_executor *state)
 {
     double index = ta_pop(state);
-    if (!(index >= 0 && index < state->program->namespace_count)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!(index >= 0 && index < state->session.program->namespace_count)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_NAMESPACE, .nonextensible = true,
                                             .value.namespace_index = (uint32_t)index})) return false;
     return ta_push_slot(state, ta_pack_value(TA_NAMESPACE, ta_pop(state)));
@@ -91,13 +91,13 @@ bool ta_module_namespace_read(const ta_tinyscript_executor *state, const ta_name
         *value = ta_pack_value(TA_FUNCTION, entry->slot);
         return true;
     }
-    const ta_global *globals = state->program->globals;
+    const ta_global *globals = state->session.program->globals;
     if (entry->flag) {
         const ta_global *flag = &globals[entry->flag - 1];
-        if ((flag->slot ? state->globals[flag->slot - 1] : flag->initial).number == 0) return false;
+        if ((flag->slot ? state->session.globals[flag->slot - 1] : flag->initial).number == 0) return false;
     }
     const ta_global *global = &globals[entry->binding - 1];
-    ta_binary64 raw = global->slot ? state->globals[global->slot - 1] : global->initial;
+    ta_binary64 raw = global->slot ? state->session.globals[global->slot - 1] : global->initial;
     if (entry->type == TA_DYNAMIC) *value = raw;
     else if (entry->type == TA_VOID) *value = ta_pack_value(TA_VOID, 0);
     else *value = ta_pack_value(entry->type, raw.number);

@@ -167,16 +167,16 @@ static bool ta_rejections_report(ta_tinyscript_executor *state, ta_frame *driver
  * ends there: the rejections it left unhandled are reported first (ta_rejections_report). */
 static bool ta_promise_take(ta_tinyscript_executor *state, ta_frame *driver)
 {
-    const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
-    if (!queue || state->promise_head >= queue->length) {
-        state->promise_jobs = state->promise_head = 0;
-        if (__builtin_expect(state->rejections_queued, 0) && !ta_rejections_report(state, driver)) return false;
+    const ta_array *queue = state->session.promise_jobs ? ta_array_at(state, (int32_t)state->session.promise_jobs) : NULL;
+    if (!queue || state->session.promise_head >= queue->length) {
+        state->session.promise_jobs = state->session.promise_head = 0;
+        if (__builtin_expect(state->session.rejections_queued, 0) && !ta_rejections_report(state, driver)) return false;
         ta_binary64 body = driver->locals[TA_JOBS_BODY];
         if (ta_tag_kind(body.bits) != TA_VOID) return ta_promise_settled(state, body, driver);
         return ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
     }
     ta_driver_await(driver, TA_JOBS_TAKEN);
-    if (!state->promise_draining) return ta_promise_next(state, true); /* A module's end runs every job. */
+    if (!state->session.promise_draining) return ta_promise_next(state, true); /* A module's end runs every job. */
     state->hot.pending_error = TA_ERROR_JOB_TAKE;
     return false;
 }
@@ -299,34 +299,34 @@ static bool ta_promise_dense_push(ta_tinyscript_executor *state, uint32_t array_
 
 bool ta_promise_next(ta_tinyscript_executor *state, bool room)
 {
-    if (!room || (state->promise_draining && state->drain_heap_limit && state->hot.managed.used >= state->drain_heap_limit))
+    if (!room || (state->session.promise_draining && state->drain_heap_limit && state->hot.managed.used >= state->drain_heap_limit))
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    ta_array *queue = (ta_array *)(uintptr_t)ta_array_at(state, (int32_t)state->promise_jobs);
-    uint32_t at = state->promise_head++;
+    ta_array *queue = (ta_array *)(uintptr_t)ta_array_at(state, (int32_t)state->session.promise_jobs);
+    uint32_t at = state->session.promise_head++;
     if (queue && !queue->sparse && at < queue->count) {
         ta_binary64 job = {.bits = ta_array_slots(queue)[at]};
         ta_array_slots(queue)[at] = ta_tag_prefix(TA_VOID);
         return ta_push_slot(state, job);
     }
     ta_binary64 job = {.bits = ta_array_element(state, queue, at)};
-    return ta_push(state, (int32_t)state->promise_jobs) && ta_push(state, at) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) &&
+    return ta_push(state, (int32_t)state->session.promise_jobs) && ta_push(state, at) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) &&
         ta_array_instruction(state, TA_INTRINSIC_ARRAY_WRITE) && (ta_drop(state, 1), ta_push_slot(state, job));
 }
 
 static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
 {
-    if (!state->promise_jobs) {
+    if (!state->session.promise_jobs) {
         ta_array *queue = ta_allocate(ta_heap_arena(state), sizeof *queue, _Alignof(ta_array));
         uint64_t *values = ta_allocate(ta_heap_arena(state), 8 * sizeof *values, _Alignof(uint64_t));
         if (!queue || !values) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         values[0] = job.bits;
         *queue = (ta_array){.length = 1, .count = 1, .capacity = 8, .values = values};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = queue})) return false;
-        state->promise_jobs = (uint32_t)(int32_t)ta_pop(state);
-        state->promise_head = 0;
+        state->session.promise_jobs = (uint32_t)(int32_t)ta_pop(state);
+        state->session.promise_head = 0;
         return true;
     }
-    return ta_promise_dense_push(state, state->promise_jobs, job);
+    return ta_promise_dense_push(state, state->session.promise_jobs, job);
 }
 
 /* A reaction job (27.2.2.1), as the driver's job loop reads it: [0, capability, on fulfilled, on
@@ -379,14 +379,14 @@ static ta_key ta_rejections_key(void)
  * session keeps it (rejection_tracker), the registry holding it alive. */
 static uint32_t ta_rejections(ta_tinyscript_executor *state)
 {
-    if (state->rejection_tracker) return state->rejection_tracker;
+    if (state->session.rejection_tracker) return state->session.rejection_tracker;
     uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
     ta_key key = ta_rejections_key();
     uint64_t word;
     if (!registry || !ta_record_own(ta_record_at(state, registry), &key, &word) || ta_tag_kind(word) != TA_ARRAY) return 0;
     const ta_array *tracker = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = word}));
     if (!tracker || tracker->sparse || tracker->count != TA_TRACKER_WORDS) return 0;
-    return state->rejection_tracker = (uint32_t)(int32_t)ta_unpack_scalar((ta_binary64){.bits = word});
+    return state->session.rejection_tracker = (uint32_t)(int32_t)ta_unpack_scalar((ta_binary64){.bits = word});
 }
 
 /* One word of the tracker. */
@@ -411,12 +411,12 @@ static bool ta_rejections_make(ta_tinyscript_executor *state, uint32_t *tracker)
     if (!ta_promise_make_array(state, words, TA_TRACKER_WORDS)) return false;
     ta_binary64 made = ta_pop_slot(state);
     /* A guest realm runs only once the program realm made its registry, which holds the realms. */
-    if (!state->guest_realm && !ta_get_function_registry(state)) return false;
+    if (!state->session.guest_realm && !ta_get_function_registry(state)) return false;
     uint32_t registry = ta_program_well_known(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
     ta_record *record = registry ? ta_writable_record(state, ta_record_at(state, registry)) : NULL;
     ta_map_pair entry = {.key = ta_rejections_key(), .value = made.bits};
     if (!record || !ta_record_put(record, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *tracker = state->rejection_tracker = (uint32_t)(int32_t)ta_unpack_scalar(made);
+    *tracker = state->session.rejection_tracker = (uint32_t)(int32_t)ta_unpack_scalar(made);
     return true;
 }
 
@@ -434,7 +434,7 @@ static __attribute__((noinline, cold)) bool ta_rejection_reject(ta_tinyscript_ex
     if (!ta_rejections_make(state, &tracker)) return false;
     ta_binary64 pending = ta_tracker_word(state, tracker, TA_TRACKER_PENDING);
     if (!ta_promise_dense_push(state, (uint32_t)(int32_t)ta_unpack_scalar(pending), promise)) return false;
-    state->rejections_queued = true;
+    state->session.rejections_queued = true;
     return true;
 }
 
@@ -459,7 +459,7 @@ static __attribute__((noinline, cold)) bool ta_rejection_handle(ta_tinyscript_ex
         !ta_promise_dense_push(state, (uint32_t)(int32_t)ta_unpack_scalar(batch), ta_pop_slot(state))) return false;
     if (ta_map_delete(reported, &key, ta_heap_arena(state)) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_promise_record_at(state, value)->rejection_state = TA_REJECTION_HANDLED;
-    state->rejections_queued = true;
+    state->session.rejections_queued = true;
     return true;
 }
 
@@ -589,7 +589,7 @@ static bool ta_rejections_send(ta_tinyscript_executor *state, uint32_t batch)
     for (size_t i = 0; i < body.length; ++i) packet.data[prefix.length + i] = body.data[i]; /* Down: never overlaps ahead. */
     ta_copy(packet.data, head, prefix.length);
     ta_rejections_shift(state, batch, count);
-    state->effect = (ta_tinyscript_outcome){.message = {packet.data, prefix.length + body.length}};
+    state->session.effect = (ta_tinyscript_outcome){.message = {packet.data, prefix.length + body.length}};
     return ta_runtime_error(state, TA_TINYSCRIPT_NOTIFY);
 }
 
@@ -599,7 +599,7 @@ static bool ta_rejections_send(ta_tinyscript_executor *state, uint32_t batch)
  * packet takes, the driver taking its queue again after each. True once nothing is left to send. */
 static __attribute__((noinline, cold)) bool ta_rejections_report(ta_tinyscript_executor *state, ta_frame *driver)
 {
-    if (state->promise_draining && driver->value_base >= 2) {
+    if (state->session.promise_draining && driver->value_base >= 2) {
         unsigned kept = (unsigned)state->hot.values[driver->value_base - 1].number;
         if ((kept & TA_PROMISE_KEPT_RESULT) && !(kept & TA_PROMISE_KEPT_THROWN))
             ta_rejection_returned(state, state->hot.values[driver->value_base - 2], (uint8_t)(kept / TA_PROMISE_KEPT_LANE));
@@ -607,7 +607,7 @@ static __attribute__((noinline, cold)) bool ta_rejections_report(ta_tinyscript_e
     ta_rejection_returned(state, driver->locals[TA_JOBS_BODY], TA_DYNAMIC);
     uint32_t tracker = state->track_rejections ? ta_rejections(state) : 0;
     if (!tracker) {
-        state->rejections_queued = false;
+        state->session.rejections_queued = false;
         return true;
     }
     uint32_t pending = (uint32_t)(int32_t)ta_unpack_scalar(ta_tracker_word(state, tracker, TA_TRACKER_PENDING));
@@ -633,7 +633,7 @@ static __attribute__((noinline, cold)) bool ta_rejections_report(ta_tinyscript_e
     }
     ta_rejections_shift(state, pending, count);
     if (!ta_array_at(state, (int32_t)batch)->count) {
-        state->rejections_queued = false;
+        state->session.rejections_queued = false;
         return true;
     }
     ta_driver_continue(driver, TA_JOBS_TAKE); /* Past the notification, the queue is taken again. */
@@ -2067,7 +2067,7 @@ static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body, 
 {
     const ta_promise_record *promise = ta_promise_at(state, body);
     if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (promise->state == 0 && state->pending_requests) {
+    if (promise->state == 0 && state->session.pending_requests) {
         if (driver) {
             ta_driver_continue(driver, TA_JOBS_TAKE);
             return ta_runtime_error(state, TA_TINYSCRIPT_WAITING);
@@ -2146,7 +2146,7 @@ bool ta_promise_drain(ta_tinyscript_executor *state, const ta_promise_outcome *o
     ta_clear_frames(state);
     state->hot.value_count = 0;
     if (!ta_push_slot(state, outcome->value) || !ta_push(state, kept)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->promise_draining = true;
+    state->session.promise_draining = true;
     return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JOBS});
 }
 
@@ -2158,8 +2158,8 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
     outcome->has_result = kept & TA_PROMISE_KEPT_RESULT;
     outcome->thrown = (kept & TA_PROMISE_KEPT_THROWN) != 0;
     outcome->lane = (uint8_t)(kept / TA_PROMISE_KEPT_LANE);
-    state->promise_draining = false;
-    state->module = state->program; /* A driver of code compiled at run time ran it. */
+    state->session.promise_draining = false;
+    state->session.module = state->session.program; /* A driver of code compiled at run time ran it. */
     ta_guest_realm_home(state); /* And maybe in another guest realm (p4-realms). */
 }
 

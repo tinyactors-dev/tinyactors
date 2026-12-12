@@ -7,7 +7,7 @@
 /* The slot of an image handle, ignoring the session's copies; NULL for any other id. */
 static ta_object *ta_image_slot(const ta_tinyscript_executor *state, double id)
 {
-    const ta_image_heap *image = &state->program->image;
+    const ta_image_heap *image = &state->session.program->image;
     if (!(id > (double)TA_IMAGE_BASE && id <= (double)TA_IMAGE_BASE + image->count) || (uint32_t)id != id) return NULL;
     return (ta_object *)(uintptr_t)(image->top - ((uint32_t)id - TA_IMAGE_BASE));
 }
@@ -28,11 +28,11 @@ static uint32_t ta_override_slot(uint32_t id)
 
 static uint32_t ta_override_of(const ta_tinyscript_executor *state, uint32_t id)
 {
-    if (!state->overrides) return 0;
+    if (!state->session.overrides) return 0;
     uint32_t slot = ta_override_slot(id);
     if (state->image_overrides[slot].image == id && state->image_overrides[slot].epoch == state->layout_epoch)
         return state->image_overrides[slot].copy;
-    const ta_object *map = ta_handle_slot(state, state->overrides);
+    const ta_object *map = ta_handle_slot(state, state->session.overrides);
     ta_key key = ta_index_key(id);
     uint64_t value;
     uint32_t copy = ta_map_get(map->value.table, &key, &value) ? (uint32_t)value : 0;
@@ -55,13 +55,13 @@ ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta
 
 uint32_t ta_handle_bound(const ta_tinyscript_executor *state)
 {
-    return state->hot.object_count + 1 + state->program->image.count;
+    return state->hot.object_count + 1 + state->session.program->image.count;
 }
 
 /* Image handles first, so their indices stay put while the session makes handles. */
 uint32_t ta_handle_index(const ta_tinyscript_executor *state, double id)
 {
-    if (id >= 1 && id <= state->hot.object_count && (uint32_t)id == id) return state->program->image.count + (uint32_t)id;
+    if (id >= 1 && id <= state->hot.object_count && (uint32_t)id == id) return state->session.program->image.count + (uint32_t)id;
     return ta_image_slot(state, id) ? (uint32_t)id - TA_IMAGE_BASE : 0;
 }
 
@@ -69,15 +69,15 @@ uint32_t ta_handle_index(const ta_tinyscript_executor *state, double id)
 static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binary64 copy)
 {
     ta_arena *arena = &state->hot.managed;
-    if (!state->overrides) {
+    if (!state->session.overrides) {
         ta_ordered_table *map = ta_allocate(arena, sizeof *map, _Alignof(ta_ordered_table));
         if (!map) return false;
         *map = (ta_ordered_table){.mapped = true};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = map})) return false;
-        state->overrides = (uint32_t)ta_pop(state);
+        state->session.overrides = (uint32_t)ta_pop(state);
     }
     ta_map_pair pair = {.key = ta_index_key(id), .value = copy.bits};
-    if (!ta_map_put(ta_handle_slot(state, state->overrides)->value.table, &pair, arena)) return false;
+    if (!ta_map_put(ta_handle_slot(state, state->session.overrides)->value.table, &pair, arena)) return false;
     state->hot.override_mask |= UINT64_C(1) << (id & 63u);
     ta_refresh_shared_epoch(state);
     uint32_t slot = ta_override_slot(id);
@@ -89,8 +89,8 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
 void ta_load_override_mask(ta_tinyscript_executor *state)
 {
     state->hot.override_mask = 0;
-    if (state->overrides) {
-        const ta_ordered_table *map = ta_handle_slot(state, state->overrides)->value.table;
+    if (state->session.overrides) {
+        const ta_ordered_table *map = ta_handle_slot(state, state->session.overrides)->value.table;
         for (uint32_t i = 0; i < map->used; ++i)
             state->hot.override_mask |= UINT64_C(1) << ((uint32_t)map->entries[i].key.value & 63u);
     }
@@ -221,7 +221,7 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
 /* The families the session's program image left unbuilt, also while linked code runs beside it. */
 unsigned ta_unbuilt_families(const ta_tinyscript_executor *state)
 {
-    return state->program->unbuilt_families;
+    return state->session.program->unbuilt_families;
 }
 
 bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
@@ -234,7 +234,7 @@ bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
     ta_tinyscript_executor *state = (ta_tinyscript_executor *)at;
     ta_zero(state, executor_bytes);
     uintptr_t end = at & ~(uintptr_t)(_Alignof(ta_object) - 1);
-    state->module = state->program = module;
+    state->session.module = state->session.program = module;
     state->hot.managed = (ta_arena){(uint8_t *)start, end - start, 0, NULL};
     /* Slot k of the builder's heap, below end, is handle TA_IMAGE_BASE + k. */
     state->hot.objects = (ta_object *)(end + (uintptr_t)TA_IMAGE_BASE * sizeof(ta_object));

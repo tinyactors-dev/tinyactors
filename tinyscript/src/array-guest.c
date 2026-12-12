@@ -203,7 +203,7 @@ bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_r
 bool ta_array_joining(ta_tinyscript_executor *state, ta_binary64 list)
 {
     const ta_prepared_function *elements = &ta_builtins_module.functions[ta_builtins_entries[TA_BUILTIN_BC_ARR_ELEMENTS]];
-    for (uint32_t i = 0; i < state->frame_count; ++i) {
+    for (uint32_t i = 0; i < state->session.frame_count; ++i) {
         const ta_frame *frame = ta_frame_at(state, i);
         if (frame->function == elements && frame->locals[0].number == 12 && frame->locals[1].bits == list.bits) return true;
     }

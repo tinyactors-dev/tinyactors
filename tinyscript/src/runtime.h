@@ -416,15 +416,11 @@ typedef struct {
     bool slice_requested;
 } ta_replay;
 
-/* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
- * that share it take turns. Its first part is the running session's state, made from the session's
- * record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to hot.fields,
- * then the fields from module up to layout_fields. A session at rest keeps only ta_session_kept of
- * it; one parked mid-run keeps the whole part, with its live values and frames, in its own heap. The
- * rest (the field, key and layout caches, the value stack and the frames) is the executor's, lent
- * to whichever session runs. */
-struct ta_tinyscript_engine {
-    ta_hot_state hot;
+/* The part of a running session's state outside ta_hot_state: zeroed on open/unkeep and copied as
+ * one value when a session parks mid-run or swaps back in. Executor-owned fields (caches, host
+ * hooks, allocators, frame storage) live outside this struct so adding a field cannot silently
+ * inflate parked sessions or get rolled back on a swap. */
+typedef struct {
     /* The code running now: program, a linked instance beside it, or the built-ins' module. */
     const ta_tinyscript_module *module;
     /* The session's prepared program, whatever code runs: its image heap, globals, memory, literals,
@@ -494,24 +490,19 @@ struct ta_tinyscript_engine {
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     uint32_t fuel_credit; /* Partial fuel banked for an unsplit register instruction across runs. */
-    /* A host that runs the module's guest functions itself (the wasm-host runtime calling the user
-     * module's table), NULL in a native run. A native (a driver's callback, call, apply) that calls
-     * the module's function at index (into module->functions) asks it first, the generic entry's
-     * window laid out from the call's base: the receiver, the arguments, the callee, new.target and
-     * the count. False: the interpreter starts the function's frame. True: it ran, its result left
-     * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
-     * than YIELD). A construct or a Proxy trap's call never asks. */
-    bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
-    /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
-     * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
-     * realm opens; the wasm-host runtime's, which collects between its calls and at an intrinsic's
-     * entry, not inside a run of its own. */
-    size_t drain_heap_limit;
-    /* Words a host's collection roots beside the executor's own (the wasm-host runtime's shadow stack
-     * of the module's frames, docs/wasm-host.md), set only while it collects. */
-    const uint64_t *host_roots;
-    size_t host_root_count;
     ta_heap_overflow overflow;
+} ta_session_rest;
+
+/* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
+ * that share it take turns. Its first part is the running session's state, made from the session's
+ * record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to hot.fields,
+ * then the session sub-struct. A session at rest keeps only ta_session_kept of it; one parked
+ * mid-run keeps the whole part, with its live values and frames, in its own heap. The rest (the
+ * field, key and layout caches, host hooks, the value stack and the frames) is the executor's, lent
+ * to whichever session runs. */
+struct ta_tinyscript_engine {
+    ta_hot_state hot;
+    ta_session_rest session;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot, epoch; int32_t name; } layout_fields[TA_LAYOUT_CACHE_SIZE];
@@ -531,6 +522,23 @@ struct ta_tinyscript_engine {
     bool pressure; /* The collection is a running heap's whose gap is spent (ta_collect_under_pressure). */
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
     ta_replay *replay; /* A restartable native's journal during its C call, else NULL; never kept. */
+    /* A host that runs the module's guest functions itself (the wasm-host runtime calling the user
+     * module's table), NULL in a native run. A native (a driver's callback, call, apply) that calls
+     * the module's function at index (into module->functions) asks it first, the generic entry's
+     * window laid out from the call's base: the receiver, the arguments, the callee, new.target and
+     * the count. False: the interpreter starts the function's frame. True: it ran, its result left
+     * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
+     * than YIELD). A construct or a Proxy trap's call never asks. */
+    bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
+    /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
+     * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
+     * realm opens; the wasm-host runtime's, which collects between its calls and at an intrinsic's
+     * entry, not inside a run of its own. */
+    size_t drain_heap_limit;
+    /* Words a host's collection roots beside the executor's own (the wasm-host runtime's shadow stack
+     * of the module's frames, docs/wasm-host.md), set only while it collects. */
+    const uint64_t *host_roots;
+    size_t host_root_count;
     /* Where the last thrown value was first thrown, for ta_tinyscript_read_exception: the session
      * that threw it, the value's bits, and the top frame's function and instruction then. A rethrow
      * of the same value (a catch's, a finally's) keeps the first site. Not the session's: it is read
@@ -609,7 +617,7 @@ static inline ta_frame *ta_frame_at(ta_tinyscript_executor *state, uint32_t inde
 /* The running frame. */
 static inline ta_frame *ta_frame_top(ta_tinyscript_executor *state)
 {
-    return ta_frame_at(state, state->frame_count - 1);
+    return ta_frame_at(state, state->session.frame_count - 1);
 }
 
 /* A frame past the inline ones, in a chunk made from the allocator; NULL with a RangeError raised
@@ -624,18 +632,18 @@ ta_binary64 *ta_grow_locals(ta_tinyscript_executor *state, uint32_t width) __att
  * raised past the frame limit or the locals the executor can have. */
 static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state, uint32_t width)
 {
-    uint32_t index = state->frame_count;
+    uint32_t index = state->session.frame_count;
     ta_binary64 *locals = state->local_top;
     if (__builtin_expect(index >= TA_FRAME_INLINE || (size_t)(state->local_end - locals) < width, 0)) {
         if ((size_t)(state->local_end - locals) < width && (locals = ta_grow_locals(state, width)) == NULL) return NULL;
-        ta_frame *frame = index >= TA_FRAME_INLINE ? ta_grow_frames(state) : &state->frames[state->frame_count++];
+        ta_frame *frame = index >= TA_FRAME_INLINE ? ta_grow_frames(state) : &state->frames[state->session.frame_count++];
         if (frame == NULL) return NULL;
         frame->locals = locals;
         frame->segment_end = state->local_end;
         state->local_top = locals + width;
         return frame;
     }
-    state->frame_count = index + 1;
+    state->session.frame_count = index + 1;
     ta_frame *frame = &state->frames[index];
     frame->locals = locals;
     frame->segment_end = state->local_end;
@@ -646,7 +654,7 @@ static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state, uint32_t wi
 /* Leaves the top frame: its locals are the next frame's to take. */
 static inline const ta_frame *ta_pop_frame(ta_tinyscript_executor *state)
 {
-    const ta_frame *frame = ta_frame_at(state, --state->frame_count);
+    const ta_frame *frame = ta_frame_at(state, --state->session.frame_count);
     state->local_top = frame->locals;
     state->local_end = frame->segment_end;
     return frame;
@@ -655,17 +663,17 @@ static inline const ta_frame *ta_pop_frame(ta_tinyscript_executor *state)
 /* Leaves every frame from depth up (frame_count becomes depth). */
 static inline void ta_cut_frames(ta_tinyscript_executor *state, uint32_t depth)
 {
-    if (depth >= state->frame_count) return;
+    if (depth >= state->session.frame_count) return;
     const ta_frame *frame = ta_frame_at(state, depth);
     state->local_top = frame->locals;
     state->local_end = frame->segment_end;
-    state->frame_count = depth;
+    state->session.frame_count = depth;
 }
 
 /* No frames: the locals start at the inline segment again. */
 static inline void ta_clear_frames(ta_tinyscript_executor *state)
 {
-    state->frame_count = 0;
+    state->session.frame_count = 0;
     state->local_top = state->local_inline;
     state->local_end = state->local_inline + TA_LOCAL_INLINE;
 }
@@ -674,9 +682,11 @@ void ta_release_frames(ta_tinyscript_executor *state);
 
 enum {
     TA_SESSION_HOT_BYTES = offsetof(ta_hot_state, fields),
-    TA_SESSION_REST_START = offsetof(ta_tinyscript_executor, module),
-    TA_SESSION_REST_BYTES = offsetof(ta_tinyscript_executor, layout_fields) - TA_SESSION_REST_START,
 };
+_Static_assert(
+    offsetof(ta_hot_state, fields) >= offsetof(ta_hot_state, image_count) + sizeof(((ta_hot_state *)0)->image_count) &&
+    offsetof(ta_hot_state, fields) - (offsetof(ta_hot_state, image_count) + sizeof(((ta_hot_state *)0)->image_count)) < _Alignof(ta_field_read),
+    "TA_SESSION_HOT_BYTES expects image_count directly before fields");
 
 
 /* A heap from the host's allocator: its main block, and the overflow blocks allocations that did not
@@ -782,7 +792,7 @@ bool ta_heap_settle(ta_tinyscript_executor *state);
 static inline __attribute__((always_inline)) void ta_heap_safe_point(ta_tinyscript_executor *state)
 {
     if (__builtin_expect(state->hot.managed.spill != NULL, 0) &&
-        state->hot.managed.capacity - state->hot.managed.used < state->collect_below)
+        state->hot.managed.capacity - state->hot.managed.used < state->session.collect_below)
         ta_heap_settle(state);
 }
 
@@ -864,7 +874,7 @@ bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target);
 /* The program's realm again where frames are dropped without their bridges (a run's end, a trap). */
 static inline void ta_guest_realm_home(ta_tinyscript_executor *state)
 {
-    if (__builtin_expect(state->guest_realm != 0, 0)) ta_guest_realm_switch(state, 0);
+    if (__builtin_expect(state->session.guest_realm != 0, 0)) ta_guest_realm_switch(state, 0);
 }
 /* A new guest realm, its intrinsics built in the session's heap; *realm its index. */
 bool ta_guest_realm_create(ta_tinyscript_executor *state, uint32_t *realm);

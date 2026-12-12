@@ -85,7 +85,7 @@ bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double refe
         return true;
     }
     *view = (ta_string_view){0};
-    if (reference < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->program->data, (uint32_t)reference, &view->units);
+    if (reference < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->session.program->data, (uint32_t)reference, &view->units);
     if (reference >= (double)TA_BUILTINS_LITERAL_BASE) return reference <= INT32_MAX && ta_builtins_literal((uint32_t)reference, &view->units);
     return ta_linked_literal(invocation, (uint32_t)reference, &view->units);
 }
@@ -108,7 +108,7 @@ static void ta_index_layouts(ta_tinyscript_executor *state)
 {
     ta_zero(state->layout_buckets, sizeof state->layout_buckets);
     state->layouts_indexed = true;
-    for (uint32_t id = state->layout_head; id;) {
+    for (uint32_t id = state->session.layout_head; id;) {
         ta_record_shape *layout = state->hot.objects[-(ptrdiff_t)id].value.shape;
         uint32_t bucket = ta_layout_bucket(layout->parent, (uint32_t)(int32_t)layout->keys[layout->count - 1].value);
         layout->bucket_next = state->layout_buckets[bucket];
@@ -150,8 +150,8 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
     shape->keys[position] = *key;
     shape->bucket_next = state->layout_buckets[bucket];
     state->layout_buckets[bucket] = shape->identity;
-    shape->list_next = state->layout_head;
-    state->layout_head = shape->identity;
+    shape->list_next = state->session.layout_head;
+    state->session.layout_head = shape->identity;
     return shape;
 }
 
@@ -465,7 +465,7 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
     /* An iterator's or a collection's implicit parent is the program realm's intrinsic, whichever
      * realm runs: one a guest realm makes names its own (ta_realm_iterator, ta_realm_collection). */
     const uint32_t *well_known = state->hot.well_known;
-    bool guest = __builtin_expect(state->guest_realm != 0, 0);
+    bool guest = __builtin_expect(state->session.guest_realm != 0, 0);
     if (kind == TA_ITERATOR) {
         const ta_iterator *it = ta_iterator_object(state, ref)->value.iterator;
         if (it->properties) return ta_record_at(state, it->properties)->prototype;
@@ -928,8 +928,8 @@ bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count)
 {
     uint32_t base = state->hot.value_count - count - 1;
     uint32_t descriptor = (uint32_t)(int32_t)state->hot.values[base].number;
-    if (descriptor >= state->module->layout_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_record_shape *shape = state->module->literal_layouts[descriptor];
+    if (descriptor >= state->session.module->layout_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_record_shape *shape = state->session.module->literal_layouts[descriptor];
     if (shape->count != count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (!ta_ensure_root(state)) return false;
     ta_record *record = ta_record_storage(state, state->hot.root);
@@ -1002,23 +1002,23 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 
 ta_ordered_table *ta_symbol_registry(ta_tinyscript_executor *state)
 {
-    if (!state->symbols) {
-        state->symbols = ta_allocate(&state->hot.managed, sizeof *state->symbols, _Alignof(ta_ordered_table));
-        if (!state->symbols) {
+    if (!state->session.symbols) {
+        state->session.symbols = ta_allocate(&state->hot.managed, sizeof *state->session.symbols, _Alignof(ta_ordered_table));
+        if (!state->session.symbols) {
             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             return NULL;
         }
-        *state->symbols = (ta_ordered_table){.mapped = true};
+        *state->session.symbols = (ta_ordered_table){.mapped = true};
     }
-    return state->symbols;
+    return state->session.symbols;
 }
 
 /* A native function's [[Extensible]] (d-native-flags-sessions): a session holds a set of the ids it
  * made non-extensible, made at the first, so a session that never closes one pays a handle. */
 bool ta_native_extensible(const ta_tinyscript_executor *state, uint32_t native)
 {
-    if (!state->nonextensible_natives) return true;
-    const ta_object *set = ta_handle_slot(state, state->nonextensible_natives);
+    if (!state->session.nonextensible_natives) return true;
+    const ta_object *set = ta_handle_slot(state, state->session.nonextensible_natives);
     ta_key key = ta_index_key(native);
     uint64_t value;
     return !ta_map_get(set->value.table, &key, &value);
@@ -1027,21 +1027,21 @@ bool ta_native_extensible(const ta_tinyscript_executor *state, uint32_t native)
 bool ta_close_native(ta_tinyscript_executor *state, uint32_t native)
 {
     ta_arena *arena = &state->hot.managed;
-    if (!state->nonextensible_natives) {
+    if (!state->session.nonextensible_natives) {
         ta_ordered_table *set = ta_allocate(arena, sizeof *set, _Alignof(ta_ordered_table));
         if (!set) return false;
         *set = (ta_ordered_table){.mapped = true};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set})) return false;
-        state->nonextensible_natives = (uint32_t)ta_pop(state);
+        state->session.nonextensible_natives = (uint32_t)ta_pop(state);
     }
     ta_map_pair pair = {.key = ta_index_key(native), .value = ta_pack_value(TA_BOOLEAN, 1).bits};
-    return ta_map_put(ta_handle_slot(state, state->nonextensible_natives)->value.table, &pair, arena);
+    return ta_map_put(ta_handle_slot(state, state->session.nonextensible_natives)->value.table, &pair, arena);
 }
 
 /* The layout of { value, done }, made once and kept until a collection forgets it. */
 const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_executor *state)
 {
-    if (!state->iterator_result_layout) {
+    if (!state->session.iterator_result_layout) {
         ta_key value = ta_fixed_key(TA_FIELD_VALUE), done = ta_fixed_key(TA_FIELD_DONE);
         const ta_record_shape *shape = ta_extend_shape(state, NULL, &value);
         if (shape) shape = ta_extend_shape(state, shape, &done);
@@ -1049,7 +1049,7 @@ const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_executor *state)
             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             return NULL;
         }
-        state->iterator_result_layout = shape->identity;
+        state->session.iterator_result_layout = shape->identity;
     }
-    return ta_handle_slot(state, state->iterator_result_layout)->value.shape;
+    return ta_handle_slot(state, state->session.iterator_result_layout)->value.shape;
 }

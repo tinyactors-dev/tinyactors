@@ -13,8 +13,8 @@ bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request
     bool queued = request->method == TA_ATOMICS_WAITASYNC;
     /* waitAsync's async request takes the next id, its sync request the one after; an async id past
      * 2^32 - 1 has no key in the pending table. */
-    if (state->next_request >= (queued ? UINT32_MAX : UINT64_MAX)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    uint64_t async = state->next_request, id = queued ? async + 1 : async;
+    if (state->session.next_request >= (queued ? UINT32_MAX : UINT64_MAX)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    uint64_t async = state->session.next_request, id = queued ? async + 1 : async;
     ta_bytes method = ta_text(ta_atomics_methods[request->method]);
     ta_buffer packet = state->host_packet;
     packet.length = 0;
@@ -34,10 +34,10 @@ bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request
         if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
     }
     if (queued && !ta_pending_add(state, async, request->settle)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    state->next_request = id + 1;
-    state->pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
-    state->effect_atomics = request->method;
-    state->effect = (ta_tinyscript_outcome){.request = id, .message = {packet.data, packet.length}};
+    state->session.next_request = id + 1;
+    state->session.pending_intrinsic = TA_INTRINSIC_HOST_REQUEST;
+    state->session.effect_atomics = request->method;
+    state->session.effect = (ta_tinyscript_outcome){.request = id, .message = {packet.data, packet.length}};
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
 }
 
@@ -69,7 +69,7 @@ bool ta_atomics_result(ta_tinyscript_executor *state, bool queued, ta_binary64 *
 ta_tinyscript_status ta_atomics_reply(ta_tinyscript_executor *state, ta_binary64 *value)
 {
     static const char *const waited[3] = {"ok", "not-equal", "timed-out"}, *const queued[3] = {"async", "not-equal", "timed-out"};
-    uint8_t method = state->effect_atomics;
+    uint8_t method = state->session.effect_atomics;
     if (method == TA_ATOMICS_NOTIFY) {
         double woken = value->number;
         return ta_tag_kind(value->bits) == TA_NUMBER && woken >= 0 && woken <= 9007199254740991.0 && woken == (double)(uint64_t)woken ?
@@ -81,9 +81,9 @@ ta_tinyscript_status ta_atomics_reply(ta_tinyscript_executor *state, ta_binary64
     /* waitAsync: its async request's id is the one before the parked request's, and its entry in
      * pending_requests holds [resolve, reject, promise]. "async" gives the promise, which the async
      * reply fulfills; the others drop the async request. */
-    if (!state->pending_requests) return TA_TINYSCRIPT_INVALID;
-    ta_ordered_table *pending = ta_handle_slot(state, state->pending_requests)->value.table;
-    ta_key key = ta_index_key((double)(state->effect.request - 1));
+    if (!state->session.pending_requests) return TA_TINYSCRIPT_INVALID;
+    ta_ordered_table *pending = ta_handle_slot(state, state->session.pending_requests)->value.table;
+    ta_key key = ta_index_key((double)(state->session.effect.request - 1));
     uint64_t settle;
     if (!ta_map_get(pending, &key, &settle)) return TA_TINYSCRIPT_INVALID;
     if (answer == 0) {
@@ -98,7 +98,7 @@ ta_tinyscript_status ta_atomics_reply(ta_tinyscript_executor *state, ta_binary64
     }
     if (answer != 0) {
         if (ta_map_delete(pending, &key, &state->hot.managed) < 0) return TA_TINYSCRIPT_LIMIT;
-        if (pending->size == 0) state->pending_requests = 0;
+        if (pending->size == 0) state->session.pending_requests = 0;
     }
     return TA_TINYSCRIPT_OK;
 }

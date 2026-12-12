@@ -31,10 +31,10 @@ static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_ex
 {
     if (ta_tag_kind(callback.bits) != TA_FUNCTION) return NULL;
     uint32_t slot = ta_function_target(state, ta_unpack_scalar(callback));
-    if (slot < TA_FIRST_GUEST_SLOT || !state->module->table_count ||
-        slot >= state->module->tables[0].length || state->module->tables[0].slots[slot] == 0)
+    if (slot < TA_FIRST_GUEST_SLOT || !state->session.module->table_count ||
+        slot >= state->session.module->tables[0].length || state->session.module->tables[0].slots[slot] == 0)
         return NULL;
-    const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+    const ta_prepared_function *fn = &state->session.module->functions[state->session.module->tables[0].slots[slot] - 1];
     if (__builtin_expect(state->external_call != NULL, 0))
         return ta_bound_at(state, callback) || ta_proxy_object(state, callback) ? NULL : fn;
     return fn->fast_entry ? fn : NULL;
@@ -58,7 +58,7 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     state->hot.value_count = base + wanted + 1;
     if (!ta_push_slot(state, call->callee) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_push(state, count))
         return false;
-    if (!state->external_call(state, (uint32_t)(fn - state->module->functions))) {
+    if (!state->external_call(state, (uint32_t)(fn - state->session.module->functions))) {
         state->hot.value_count = base;
         return false;
     }

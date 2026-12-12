@@ -543,9 +543,9 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
 
 bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint32_t keys)
 {
-    if (!state->module->own_value_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (!state->session.module->own_value_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     return ta_push_slot(state, visit.source) && ta_push(state, visit.destination) && ta_push(state, keys) && ta_push(state, visit.op) &&
-        (ta_start_frame(state, &state->module->functions[state->module->own_value_driver - 1]) ||
+        (ta_start_frame(state, &state->session.module->functions[state->session.module->own_value_driver - 1]) ||
          ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 

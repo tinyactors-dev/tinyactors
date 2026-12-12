@@ -182,13 +182,13 @@ bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_acce
  * assigned, saved below the window; a native that starts a frame returns it from there. */
 static bool ta_native_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     if (call->setter && !ta_push_slot(state, call->result)) return false;
     if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target) ||
         !ta_push_slot(state, call->setter ? call->argument : ta_pack_value(TA_VOID, 0)) ||
         !ta_call_native(state, (ta_native_frame){1, false, false, false, false, false})) return false;
     if (!call->setter) return true;
-    if (state->frame_count == frames) --state->hot.value_count;
+    if (state->session.frame_count == frames) --state->hot.value_count;
     else ta_frame_top(state)->return_mode = TA_RETURN_SAVED;
     return true;
 }
@@ -197,16 +197,16 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
 {
     /* A linked image that calls nothing has no dispatch of its own (a Script of assignments): the
      * program's runs the accessor, under a bridge that gives the image back. */
-    if (!state->module->dispatch && state->module->linked && state->program->dispatch) {
+    if (!state->session.module->dispatch && state->session.module->linked && state->session.program->dispatch) {
         if (!ta_linked_bridge(state, state->hot.value_count, false)) return false;
-        state->module = state->program;
-    } else if (!state->module->dispatch)
+        state->session.module = state->session.program;
+    } else if (!state->session.module->dispatch)
         return ta_tag_kind(call->target.bits) == TA_NATIVE ? ta_native_accessor(state, call) : ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     /* The program's dispatch runs a program accessor in the program's guest realm, under a bridge that
      * gives the caller's back (p4-realms); a linked image's dispatch keeps its own. */
-    else if (__builtin_expect(state->guest_realm != 0, 0) && !state->module->linked &&
+    else if (__builtin_expect(state->session.guest_realm != 0, 0) && !state->session.module->linked &&
         (!ta_linked_bridge(state, state->hot.value_count, false) || !ta_guest_realm_switch(state, 0))) return false;
-    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    const ta_prepared_function *fn = &state->session.module->functions[state->session.module->dispatch - 1];
     unsigned width = fn->type->count - 3u;
     if (call->setter && !width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (call->setter && !ta_push_slot(state, call->result)) return false;
@@ -263,8 +263,8 @@ static bool ta_collection_live(ta_tinyscript_executor *state, const ta_collectio
     ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method);
     if (ta_tag_kind(method) == TA_ACCESSOR || method == ta_proxy_on_chain())
         return ta_unsupported(state, "a collection method that a getter or a Proxy gives");
-    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (!state->session.module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->session.module->functions[state->session.module->dispatch - 1];
     if (fn->type->count < 3u + row->arity) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
     if (!ta_push_slot(state, receiver) || !ta_push_slot(state, (ta_binary64){.bits = method})) return false;
     for (unsigned i = 0; i < fn->type->count - 3u; ++i)
@@ -278,7 +278,7 @@ bool ta_collection_call(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     bool map = intrinsic >= TA_INTRINSIC_MAP_NEW && intrinsic <= TA_INTRINSIC_MAP_CLEAR;
     /* The built-ins' own bodies use the collections' internal methods, never the live ones. */
-    if (state->module != &ta_builtins_module)
+    if (state->session.module != &ta_builtins_module)
         for (size_t row = 0; row < sizeof ta_collection_methods / sizeof ta_collection_methods[0]; ++row) {
             if (ta_collection_methods[row].intrinsic != intrinsic) continue;
             ta_binary64 handle = state->hot.values[state->hot.value_count - 1u - ta_collection_methods[row].arity];
@@ -301,8 +301,8 @@ bool ta_call_unary(ta_tinyscript_executor *state)
         !ta_object_type(ta_tag_kind(arg.bits)))
         return ta_push_slot(state, arg) && ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER) &&
             ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_pop(state)));
-    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (!state->session.module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->session.module->functions[state->session.module->dispatch - 1];
     if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
     ta_binary64 undef = ta_pack_value(TA_VOID, 0);
     if (!ta_push_slot(state, undef) || !ta_push_slot(state, target) || !ta_push_slot(state, arg)) return false;
@@ -322,8 +322,8 @@ bool ta_call_live_static(ta_tinyscript_executor *state, ta_static_call call)
         for (unsigned i = call.count; i > 0; --i) operands[1 + i] = state->hot.values[--state->hot.value_count];
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_JSON_CALL_LIVE, operands, 6, false, TA_RETURN_PLAIN});
     }
-    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    if (!state->session.module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    const ta_prepared_function *fn = &state->session.module->functions[state->session.module->dispatch - 1];
     if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);
     ta_binary64 arguments[3];
     unsigned count = call.count < 3 ? call.count : 3, width = fn->type->count - 3;
@@ -669,8 +669,8 @@ static bool ta_error_stack_key(const ta_tinyscript_executor *state, const ta_key
  * neither the session's mask nor the image's filter holds the name. */
 static bool ta_readonly_possible(const ta_tinyscript_executor *state, const ta_key *key)
 {
-    return state->host_globals || (state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) ||
-        ta_key_filter_may_hold(&state->program->image.read_only_keys, key);
+    return state->session.host_globals || (state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) ||
+        ta_key_filter_may_hold(&state->session.program->image.read_only_keys, key);
 }
 
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)

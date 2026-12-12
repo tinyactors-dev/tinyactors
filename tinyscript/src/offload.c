@@ -431,7 +431,7 @@ static void ta_put_box(ta_offload *offload, const ta_object *object)
 static void ta_put_shape(ta_offload *offload, const ta_record_shape *shape)
 {
     const ta_tinyscript_executor *state = offload->state;
-    const ta_tinyscript_module *program = state->program;
+    const ta_tinyscript_module *program = state->session.program;
     uint32_t identity = shape->identity, literal = identity & ~UINT32_C(0x80000000);
     const ta_object *slot = NULL;
     if (identity & UINT32_C(0x80000000)) {
@@ -676,7 +676,7 @@ static void ta_put_bundles(ta_offload *offload)
 
 static void ta_put_module(ta_offload *offload, const ta_tinyscript_module *module)
 {
-    if (module == offload->state->program) ta_put_u32(offload, TA_MODULE_PROGRAM);
+    if (module == offload->state->session.program) ta_put_u32(offload, TA_MODULE_PROGRAM);
     else if (module == &ta_builtins_module) ta_put_u32(offload, TA_MODULE_BUILTINS);
     else {
         for (uint32_t i = 0; ta_linked_module(offload, i); ++i)
@@ -696,7 +696,7 @@ static void ta_put_code(ta_offload *offload, const ta_prepared_function *functio
         ta_put_u8(offload, function == &ta_driver_function ? TA_CODE_DRIVER : TA_CODE_BRIDGE);
         return;
     }
-    const ta_tinyscript_module *modules[2] = {offload->state->program, &ta_builtins_module};
+    const ta_tinyscript_module *modules[2] = {offload->state->session.program, &ta_builtins_module};
     for (uint32_t i = 0; i < 2 || ta_linked_module(offload, i - 2); ++i) {
         const ta_tinyscript_module *module = i < 2 ? modules[i] : ta_linked_module(offload, i - 2);
         if (function >= module->functions && function < module->functions + module->function_count) {
@@ -726,28 +726,28 @@ static void ta_put_run(ta_offload *offload)
     ta_put_u8(offload, hot->importing_data);
     ta_put_u32(offload, hot->value_count);
     for (uint32_t i = 0; i < hot->value_count; ++i) ta_put_value(offload, hot->values[i].bits);
-    ta_put_module(offload, state->module);
-    ta_put_u64(offload, state->effect.request);
-    ta_put_u64(offload, state->effect.instructions);
-    ta_put_u32(offload, state->pending_intrinsic);
-    ta_put_u32(offload, state->linked_import);
-    ta_put_u32(offload, state->call_overflow);
-    ta_put_u8(offload, state->effect_truth_result);
-    ta_put_value(offload, state->effect_result);
-    ta_put_u8(offload, state->effect_date_result);
-    ta_put_u8(offload, state->effect_intl_result);
-    ta_put_u8(offload, state->effect_atomics);
-    ta_put_u32(offload, state->resume_kind);
-    ta_put_u32(offload, state->promise_jobs);
-    ta_put_u32(offload, state->promise_head);
-    ta_put_u32(offload, state->pending_requests);
-    ta_put_u8(offload, state->promise_draining);
-    ta_put_u8(offload, state->rejections_queued);
-    ta_put_u8(offload, state->compile_vet);
-    ta_put_u32(offload, state->compile_vet_failed);
-    ta_put_u32(offload, state->fuel_credit);
-    ta_put_u32(offload, state->frame_count);
-    for (uint32_t i = 0; i < state->frame_count; ++i) {
+    ta_put_module(offload, state->session.module);
+    ta_put_u64(offload, state->session.effect.request);
+    ta_put_u64(offload, state->session.effect.instructions);
+    ta_put_u32(offload, state->session.pending_intrinsic);
+    ta_put_u32(offload, state->session.linked_import);
+    ta_put_u32(offload, state->session.call_overflow);
+    ta_put_u8(offload, state->session.effect_truth_result);
+    ta_put_value(offload, state->session.effect_result);
+    ta_put_u8(offload, state->session.effect_date_result);
+    ta_put_u8(offload, state->session.effect_intl_result);
+    ta_put_u8(offload, state->session.effect_atomics);
+    ta_put_u32(offload, state->session.resume_kind);
+    ta_put_u32(offload, state->session.promise_jobs);
+    ta_put_u32(offload, state->session.promise_head);
+    ta_put_u32(offload, state->session.pending_requests);
+    ta_put_u8(offload, state->session.promise_draining);
+    ta_put_u8(offload, state->session.rejections_queued);
+    ta_put_u8(offload, state->session.compile_vet);
+    ta_put_u32(offload, state->session.compile_vet_failed);
+    ta_put_u32(offload, state->session.fuel_credit);
+    ta_put_u32(offload, state->session.frame_count);
+    for (uint32_t i = 0; i < state->session.frame_count; ++i) {
         const ta_frame *frame = ta_frame_at((ta_tinyscript_executor *)(uintptr_t)state, i);
         ta_put_code(offload, frame->function);
         ta_put_u32(offload, frame->position);
@@ -770,38 +770,38 @@ static void ta_put_run(ta_offload *offload)
 static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
 {
     ta_tinyscript_executor *state = offload->state;
-    const ta_tinyscript_module *program = state->program;
-    ta_put_u32(offload, state->slot_count);
+    const ta_tinyscript_module *program = state->session.program;
+    ta_put_u32(offload, state->session.slot_count);
     bool input = !ta_input_is_default(state);
     ta_put_u8(offload, input);
     if (input) {
-        ta_put_u32(offload, state->input.length);
-        ta_put(offload, state->input);
+        ta_put_u32(offload, state->session.input.length);
+        ta_put(offload, state->session.input);
     }
-    ta_put_u32(offload, state->cli_arguments.count);
-    for (uint32_t i = 0; i < state->cli_arguments.count; ++i) {
-        ta_put_u32(offload, state->cli_arguments.parts[i].length);
-        ta_put(offload, state->cli_arguments.parts[i]);
+    ta_put_u32(offload, state->session.cli_arguments.count);
+    for (uint32_t i = 0; i < state->session.cli_arguments.count; ++i) {
+        ta_put_u32(offload, state->session.cli_arguments.parts[i].length);
+        ta_put(offload, state->session.cli_arguments.parts[i]);
     }
     /* Before every value word, so that the reload knows where each bundle's literals moved. */
     ta_put_bundles(offload);
     const ta_hot_state *hot = &state->hot;
     ta_put_u8(offload, hot->status);
-    ta_put_u8(offload, state->result_type);
-    ta_put_u8(offload, state->effect.has_result);
-    ta_put_value(offload, state->result_bits);
-    ta_put_double(offload, state->effect.number);
-    ta_put_u64(offload, state->next_request);
+    ta_put_u8(offload, state->session.result_type);
+    ta_put_u8(offload, state->session.effect.has_result);
+    ta_put_value(offload, state->session.result_bits);
+    ta_put_double(offload, state->session.effect.number);
+    ta_put_u64(offload, state->session.next_request);
     ta_put_u32(offload, (uint64_t)hot->has_read_only_fields | (uint64_t)hot->has_read_only_index << 1 |
         (uint64_t)hot->has_guest_accessors << 2 | (uint64_t)hot->builtins_patched << 3 | (uint64_t)hot->has_proxies << 4 |
-        (uint64_t)hot->has_prototype_proxies << 5 | (uint64_t)state->host_globals << 6 | (uint64_t)state->started << 7 |
-        (uint64_t)state->fresh << 8);
+        (uint64_t)hot->has_prototype_proxies << 5 | (uint64_t)state->session.host_globals << 6 | (uint64_t)state->session.started << 7 |
+        (uint64_t)state->session.fresh << 8);
     ta_put_u32(offload, hot->read_only_mask);
-    ta_put_u32(offload, state->initializing);
-    ta_put_u32(offload, state->nonextensible_natives);
-    ta_put_u32(offload, state->overrides);
-    ta_put_u32(offload, state->layout_head);
-    ta_put_u32(offload, state->kept_head);
+    ta_put_u32(offload, state->session.initializing);
+    ta_put_u32(offload, state->session.nonextensible_natives);
+    ta_put_u32(offload, state->session.overrides);
+    ta_put_u32(offload, state->session.layout_head);
+    ta_put_u32(offload, state->session.kept_head);
     ta_put_word(offload, guest_realm, 2);
     /* Object.prototype: the image's (0), or the session's copy of it, by its handle. */
     uint32_t root = 0;
@@ -815,14 +815,14 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
     const ta_image_heap *image = &program->image;
     ta_put_vu32(offload, image->session_well_known_count);
     for (uint32_t i = 0; i < image->session_well_known_count; ++i) ta_put_vu32(offload, hot->well_known[image->session_well_known[i]]);
-    for (uint32_t i = 0; i < state->slot_count; ++i) ta_put_value(offload, state->slots[i].bits);
+    for (uint32_t i = 0; i < state->session.slot_count; ++i) ta_put_value(offload, state->session.slots[i].bits);
     ta_put_vu32(offload, program->mutable_globals);
-    for (uint32_t i = 0; i < program->mutable_globals; ++i) ta_put_value(offload, state->globals[i].bits);
+    for (uint32_t i = 0; i < program->mutable_globals; ++i) ta_put_value(offload, state->session.globals[i].bits);
     /* Linear memory, page by page in address order; a page of zeros as one byte. */
-    uint32_t pages = program->memory_writable ? state->pages : 0;
+    uint32_t pages = program->memory_writable ? state->session.pages : 0;
     ta_put_vu32(offload, pages);
     for (uint32_t page = 0; page < pages; ++page) {
-        const uint8_t *bytes = state->workspace_end - (size_t)(page + 1) * TA_PAGE_BYTES;
+        const uint8_t *bytes = state->session.workspace_end - (size_t)(page + 1) * TA_PAGE_BYTES;
         size_t at = 0;
         while (at < TA_PAGE_BYTES && !bytes[at]) ++at;
         ta_put_u8(offload, at < TA_PAGE_BYTES);
@@ -845,8 +845,8 @@ static void ta_put_session(ta_offload *offload, uint16_t guest_realm)
             }
         }
     }
-    ta_put_u8(offload, state->symbols != NULL);
-    if (state->symbols) ta_put_table(offload, state->symbols);
+    ta_put_u8(offload, state->session.symbols != NULL);
+    if (state->session.symbols) ta_put_table(offload, state->session.symbols);
     ta_put_run(offload);
 }
 
@@ -899,7 +899,7 @@ ta_tinyscript_status ta_tinyscript_session_offload(ta_tinyscript_session *sessio
     if (state->hot.status == TA_TINYSCRIPT_TRAP || ta_overlaps(room, state->host_packet.data, state->host_packet.capacity) ||
         ta_overlaps(room, state->host_scratch.data, state->host_scratch.capacity) || ta_overlaps(room, state, sizeof *state) ||
         ta_overlaps(room, state->rest_base, (size_t)(state->rest_end - state->rest_base)) ||
-        ta_overlaps(room, state->workspace_start, (size_t)(state->workspace_end - state->workspace_start)))
+        ta_overlaps(room, state->session.workspace_start, (size_t)(state->session.workspace_end - state->session.workspace_start)))
         return TA_TINYSCRIPT_INVALID;
     output->length = 0;
     if (!(request->flags & TA_TINYSCRIPT_OFFLOAD_NO_COLLECT)) {
@@ -909,18 +909,18 @@ ta_tinyscript_status ta_tinyscript_session_offload(ta_tinyscript_session *sessio
     }
     if (state->hot.status == TA_TINYSCRIPT_TRAP) return TA_TINYSCRIPT_INVALID;
     /* A session in another guest realm is written from the program's, as a park keeps it. */
-    uint16_t guest_realm = state->guest_realm;
+    uint16_t guest_realm = state->session.guest_realm;
     if (guest_realm && !ta_guest_realm_switch(state, 0)) return TA_TINYSCRIPT_INVALID;
     ta_offload offload = {output, state, 0, TA_TINYSCRIPT_OK};
     ta_digest abi;
-    ta_runtime_abi_hash(state->program, &abi);
+    ta_runtime_abi_hash(state->session.program, &abi);
     uint8_t check[TA_OFFLOAD_KEY_CHECK];
     ta_scope_check(request->scope_key, check);
     ta_put_u32(&offload, TA_OFFLOAD_MAGIC);
     ta_put_u32(&offload, TA_OFFLOAD_VERSION);
     ta_put_u32(&offload, request->scope_key ? TA_OFFLOAD_KEYED : 0);
     ta_put(&offload, (ta_bytes){abi.bytes, TA_DIGEST_BYTES});
-    ta_put(&offload, (ta_bytes){state->program->program_hash.bytes, TA_DIGEST_BYTES});
+    ta_put(&offload, (ta_bytes){state->session.program->program_hash.bytes, TA_DIGEST_BYTES});
     ta_put(&offload, (ta_bytes){check, sizeof check});
     ta_put_session(&offload, guest_realm);
     if (guest_realm && !ta_guest_realm_switch(state, guest_realm)) offload.status = TA_TINYSCRIPT_INVALID;
@@ -1123,7 +1123,7 @@ static uint64_t ta_get_lane(ta_reload *reload, uint8_t lane)
 static const ta_tinyscript_module *ta_get_module(ta_reload *reload)
 {
     uint32_t id = ta_get_u32(reload);
-    if (id == TA_MODULE_PROGRAM) return reload->state->program;
+    if (id == TA_MODULE_PROGRAM) return reload->state->session.program;
     if (id == TA_MODULE_BUILTINS) return &ta_builtins_module;
     if (id - TA_MODULE_LINKED < reload->bundle_count && id >= TA_MODULE_LINKED) return reload->bundles[id - TA_MODULE_LINKED].module;
     reload->failed = true;
@@ -1382,7 +1382,7 @@ static void ta_get_box(ta_reload *reload, ta_object *object)
 static const ta_record_shape *ta_get_shape(ta_reload *reload)
 {
     const ta_tinyscript_executor *state = reload->state;
-    const ta_tinyscript_module *program = state->program;
+    const ta_tinyscript_module *program = state->session.program;
     uint64_t code = ta_get_vu64(reload);
     uint8_t domain = (uint8_t)(code & 3u);
     uint64_t raw_index = code >> 2;
@@ -1759,27 +1759,27 @@ static void ta_get_run(ta_reload *reload)
     if (values > TA_VALUE_DEPTH) reload->failed = true;
     for (uint32_t i = 0; i < values && !reload->failed; ++i) hot->values[i].bits = ta_get_value(reload);
     hot->value_count = reload->failed ? 0 : values;
-    state->module = ta_get_module(reload);
-    state->effect.request = ta_get_u64(reload);
-    state->effect.instructions = ta_get_u64(reload);
-    state->pending_intrinsic = ta_get_u32(reload);
-    state->linked_import = ta_get_u32(reload);
-    state->call_overflow = ta_get_u32(reload);
-    state->effect_truth_result = ta_get_u8(reload);
-    state->effect_result = ta_get_value(reload);
-    state->effect_date_result = ta_get_u8(reload);
-    state->effect_intl_result = ta_get_u8(reload);
-    state->effect_atomics = ta_get_u8(reload);
-    state->resume_kind = ta_get_u32(reload);
-    state->promise_jobs = ta_get_u32(reload);
-    state->promise_head = ta_get_u32(reload);
-    state->pending_requests = ta_get_u32(reload);
-    state->promise_draining = ta_get_u8(reload);
+    state->session.module = ta_get_module(reload);
+    state->session.effect.request = ta_get_u64(reload);
+    state->session.effect.instructions = ta_get_u64(reload);
+    state->session.pending_intrinsic = ta_get_u32(reload);
+    state->session.linked_import = ta_get_u32(reload);
+    state->session.call_overflow = ta_get_u32(reload);
+    state->session.effect_truth_result = ta_get_u8(reload);
+    state->session.effect_result = ta_get_value(reload);
+    state->session.effect_date_result = ta_get_u8(reload);
+    state->session.effect_intl_result = ta_get_u8(reload);
+    state->session.effect_atomics = ta_get_u8(reload);
+    state->session.resume_kind = ta_get_u32(reload);
+    state->session.promise_jobs = ta_get_u32(reload);
+    state->session.promise_head = ta_get_u32(reload);
+    state->session.pending_requests = ta_get_u32(reload);
+    state->session.promise_draining = ta_get_u8(reload);
     /* On an engine that does not report rejections, none is queued: the tracker stays, unread. */
-    state->rejections_queued = ta_get_u8(reload) && state->track_rejections;
-    state->compile_vet = ta_get_u8(reload);
-    state->compile_vet_failed = ta_get_u32(reload);
-    state->fuel_credit = ta_get_u32(reload);
+    state->session.rejections_queued = ta_get_u8(reload) && state->track_rejections;
+    state->session.compile_vet = ta_get_u8(reload);
+    state->session.compile_vet_failed = ta_get_u32(reload);
+    state->session.fuel_credit = ta_get_u32(reload);
     uint32_t frames = ta_get_u32(reload);
     /* An engine that allows fewer frames than the run has does not fit it. */
     uint32_t limit = state->frame_limit ? state->frame_limit : TA_FRAME_DEFAULT_LIMIT;
@@ -1820,15 +1820,15 @@ static void ta_get_run(ta_reload *reload)
 static void ta_get_state(ta_reload *reload)
 {
     ta_tinyscript_executor *state = reload->state;
-    const ta_tinyscript_module *program = state->program;
+    const ta_tinyscript_module *program = state->session.program;
     ta_hot_state *hot = &state->hot;
     ta_get_bundles(reload);
     hot->status = ta_get_u8(reload);
-    state->result_type = ta_get_u8(reload);
-    state->effect.has_result = ta_get_u8(reload);
-    state->result_bits = ta_get_value(reload);
-    state->effect.number = ta_get_double(reload);
-    state->next_request = ta_get_u64(reload);
+    state->session.result_type = ta_get_u8(reload);
+    state->session.effect.has_result = ta_get_u8(reload);
+    state->session.result_bits = ta_get_value(reload);
+    state->session.effect.number = ta_get_double(reload);
+    state->session.next_request = ta_get_u64(reload);
     uint32_t flags = ta_get_u32(reload);
     hot->has_read_only_fields = flags & 1;
     hot->has_read_only_index = flags >> 1 & 1;
@@ -1837,15 +1837,15 @@ static void ta_get_state(ta_reload *reload)
     hot->has_proxies = flags >> 4 & 1;
     hot->has_prototype_proxies = flags >> 5 & 1;
     ta_refresh_shared_epoch(state);
-    state->host_globals = flags >> 6 & 1;
-    state->started = flags >> 7 & 1;
-    state->fresh = flags >> 8 & 1;
+    state->session.host_globals = flags >> 6 & 1;
+    state->session.started = flags >> 7 & 1;
+    state->session.fresh = flags >> 8 & 1;
     hot->read_only_mask = ta_get_u32(reload);
-    state->initializing = ta_get_u32(reload);
-    state->nonextensible_natives = ta_get_u32(reload);
-    state->overrides = ta_get_u32(reload);
-    state->layout_head = ta_get_u32(reload);
-    state->kept_head = ta_get_u32(reload);
+    state->session.initializing = ta_get_u32(reload);
+    state->session.nonextensible_natives = ta_get_u32(reload);
+    state->session.overrides = ta_get_u32(reload);
+    state->session.layout_head = ta_get_u32(reload);
+    state->session.kept_head = ta_get_u32(reload);
     uint16_t guest_realm = (uint16_t)ta_get_word(reload, 2);
     uint32_t root = ta_get_vu32(reload);
     const ta_image_heap *image = &program->image;
@@ -1854,20 +1854,20 @@ static void ta_get_state(ta_reload *reload)
     if (ta_get_vu32(reload) != image->session_well_known_count) reload->failed = true;
     for (uint32_t i = 0; i < image->session_well_known_count && !reload->failed; ++i)
         hot->well_known[image->session_well_known[i]] = ta_get_vu32(reload);
-    for (uint32_t i = 0; i < state->slot_count && !reload->failed; ++i) state->slots[i].bits = ta_get_value(reload);
+    for (uint32_t i = 0; i < state->session.slot_count && !reload->failed; ++i) state->session.slots[i].bits = ta_get_value(reload);
     if (ta_get_vu32(reload) != program->mutable_globals) reload->failed = true;
-    for (uint32_t i = 0; i < program->mutable_globals && !reload->failed; ++i) state->globals[i].bits = ta_get_value(reload);
+    for (uint32_t i = 0; i < program->mutable_globals && !reload->failed; ++i) state->session.globals[i].bits = ta_get_value(reload);
     uint32_t pages = ta_get_vu32(reload);
-    if (reload->failed || (pages && !program->memory_writable) || (program->memory_writable && pages < state->pages)) {
+    if (reload->failed || (pages && !program->memory_writable) || (program->memory_writable && pages < state->session.pages)) {
         reload->failed = true;
         return;
     }
-    if (pages > state->pages && !ta_grow_memory(state, pages - state->pages)) {
+    if (pages > state->session.pages && !ta_grow_memory(state, pages - state->session.pages)) {
         reload->failed = reload->full = true;
         return;
     }
     for (uint32_t page = 0; page < pages && !reload->failed; ++page) {
-        uint8_t *bytes = state->workspace_end - (size_t)(page + 1) * TA_PAGE_BYTES;
+        uint8_t *bytes = state->session.workspace_end - (size_t)(page + 1) * TA_PAGE_BYTES;
         if (ta_get_u8(reload)) {
             ta_bytes data = ta_get(reload, TA_PAGE_BYTES);
             if (!reload->failed) ta_copy(bytes, data.data, TA_PAGE_BYTES);
@@ -1906,8 +1906,8 @@ static void ta_get_state(ta_reload *reload)
         }
     }
     if (ta_get_u8(reload)) {
-        state->symbols = ta_get_room(reload, (ta_room_span){sizeof *state->symbols, _Alignof(ta_ordered_table)});
-        if (state->symbols) ta_get_table(reload, state->symbols);
+        state->session.symbols = ta_get_room(reload, (ta_room_span){sizeof *state->session.symbols, _Alignof(ta_ordered_table)});
+        if (state->session.symbols) ta_get_table(reload, state->session.symbols);
     }
     if (reload->failed) return;
     if (!root) hot->root = image->root;

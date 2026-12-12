@@ -31,9 +31,9 @@ static bool ta_timer_frame(ta_tinyscript_executor *state, const char *method, ta
 /* The effect a timer native ends with, its call's result result once the run goes on. */
 static bool ta_timer_effect(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary64 result)
 {
-    state->effect_result = result.bits;
+    state->session.effect_result = result.bits;
     if (ta_effect(state, intrinsic)) return true;
-    if (state->hot.status != TA_TINYSCRIPT_NOTIFY) state->effect_result = 0;
+    if (state->hot.status != TA_TINYSCRIPT_NOTIFY) state->session.effect_result = 0;
     return false;
 }
 
@@ -43,7 +43,7 @@ typedef struct { ta_binary64 handler; double delay; ta_binary64 result; } ta_tim
 
 static bool ta_timer_start(ta_tinyscript_executor *state, const ta_timer_spec *timer)
 {
-    if (state->next_request > UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (state->session.next_request > UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_push_slot(state, timer->handler)) return false; /* Held while the frame is made. */
     const ta_binary64 settle[TA_TIMER_WIDTH] = {timer->handler, ta_timer_undefined(), ta_pack_value(TA_BOOLEAN, 1)};
     if (!ta_timer_frame(state, "timer.set", ta_pack_value(TA_NUMBER, timer->delay)) ||
@@ -75,7 +75,7 @@ static bool ta_timer_set(ta_tinyscript_executor *state, ta_native_arguments args
         handler = ta_pop_slot(state);
         state->hot.value_count = base;
     }
-    return ta_timer_start(state, &(ta_timer_spec){handler, delay, ta_pack_value(TA_NUMBER, (double)state->next_request)});
+    return ta_timer_start(state, &(ta_timer_spec){handler, delay, ta_pack_value(TA_NUMBER, (double)state->session.next_request)});
 }
 
 /* clearTimeout(id): a pending timer's entry dropped and the host told; anything else is ignored. */
@@ -84,15 +84,15 @@ static bool ta_timer_clear(ta_tinyscript_executor *state, ta_native_arguments ar
     ta_binary64 handle = args.count ? args.values[0] : ta_timer_undefined();
     uint64_t settle = 0;
     ta_key key = ta_index_key(handle.number);
-    ta_ordered_table *pending = state->pending_requests && ta_tag_kind(handle.bits) == TA_NUMBER ?
-        ta_handle_slot(state, state->pending_requests)->value.table : NULL;
+    ta_ordered_table *pending = state->session.pending_requests && ta_tag_kind(handle.bits) == TA_NUMBER ?
+        ta_handle_slot(state, state->session.pending_requests)->value.table : NULL;
     const ta_array *entry = pending && ta_map_get(pending, &key, &settle) && ta_tag_kind(settle) == TA_ARRAY ?
         ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = settle})) : NULL;
     if (!entry || entry->length != TA_TIMER_WIDTH ||
         ta_array_element(state, entry, TA_TIMER_MARK) != ta_pack_value(TA_BOOLEAN, 1).bits)
         return ta_push_slot(state, ta_timer_undefined());
     if (ta_map_delete(pending, &key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (pending->size == 0) state->pending_requests = 0;
+    if (pending->size == 0) state->session.pending_requests = 0;
     return ta_timer_frame(state, "timer.cancel", handle) &&
         ta_timer_effect(state, TA_INTRINSIC_HOST_NOTIFY, ta_timer_undefined());
 }

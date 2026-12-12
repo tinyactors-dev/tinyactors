@@ -56,14 +56,14 @@ bool ta_boolean_result(ta_tinyscript_executor *state)
 bool ta_tagged_yield(const ta_tinyscript_executor *state)
 {
     return state->hot.status == TA_TINYSCRIPT_SUSPENDED &&
-        (state->pending_intrinsic == TA_INTRINSIC_YIELD_VALUE || state->pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE);
+        (state->session.pending_intrinsic == TA_INTRINSIC_YIELD_VALUE || state->session.pending_intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE);
 }
 
 ta_binary64 ta_terminal_value(const ta_tinyscript_executor *state)
 {
-    if (!state->effect.has_result) return (ta_binary64){.bits = ta_tag_prefix(TA_VOID)};
-    if (state->result_type == TA_DYNAMIC || ta_tagged_yield(state)) return (ta_binary64){.bits = state->result_bits};
-    return ta_pack_value(state->result_type == TA_F32 ? TA_NUMBER : state->result_type, state->effect.number);
+    if (!state->session.effect.has_result) return (ta_binary64){.bits = ta_tag_prefix(TA_VOID)};
+    if (state->session.result_type == TA_DYNAMIC || ta_tagged_yield(state)) return (ta_binary64){.bits = state->session.result_bits};
+    return ta_pack_value(state->session.result_type == TA_F32 ? TA_NUMBER : state->session.result_type, state->session.effect.number);
 }
 
 typedef struct ta_join_frame {

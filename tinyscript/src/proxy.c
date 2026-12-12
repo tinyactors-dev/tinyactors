@@ -332,8 +332,8 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
 
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
-    if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
-    const ta_tinyscript_module *module = state->module;
+    if (!state->session.module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
+    const ta_tinyscript_module *module = state->session.module;
     const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
     unsigned trap = call->trap & ~(unsigned)TA_TRAP_CHECKED;
     unsigned width = fn->type->count - 3u;
@@ -486,12 +486,12 @@ static bool ta_own_answer(ta_tinyscript_executor *state, uint8_t mode, ta_binary
 
 bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route)
 {
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
         !ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR)) ||
         !ta_push_slot(state, route->proxy) || !ta_push_slot(state, route->name) || !ta_push(state, 2) ||
         !ta_call_native(state, (ta_native_frame){.width = 2, .counted = true})) return false;
-    if (state->frame_count > frames) { /* The trap's frame answers when it returns. */
+    if (state->session.frame_count > frames) { /* The trap's frame answers when it returns. */
         ta_frame_at(state, frames)->return_mode = route->mode;
         return true;
     }

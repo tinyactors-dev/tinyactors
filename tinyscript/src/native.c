@@ -47,7 +47,7 @@ static bool ta_overflow_list(ta_tinyscript_executor *state, const ta_wide_list *
             !ta_push_slot(state, (ta_binary64){.bits = bits})) return false;
     }
     if (!ta_array_from_arguments(state, (ta_native_arguments){state->hot.values + base + 1, extra}, false)) return false;
-    state->call_overflow = (uint32_t)ta_pop_slot(state).bits;
+    state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits;
     state->hot.value_count = base;
     return ta_push(state, count);
 }
@@ -73,8 +73,8 @@ static bool ta_wide_arguments(ta_tinyscript_executor *state, const ta_wide_list 
 
 bool ta_take_overflow(ta_tinyscript_executor *state)
 {
-    uint32_t handle = state->call_overflow;
-    state->call_overflow = 0;
+    uint32_t handle = state->session.call_overflow;
+    state->session.call_overflow = 0;
     return handle ? ta_push(state, handle) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
@@ -188,10 +188,10 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
              * several are formatted into one message. The reply leaves the call's undefined result. */
             if (!args.count) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
             if (args.count == 1 ? !ta_push_slot(state, arg) : !ta_console_message(state, args)) return false;
-            state->effect_result = ta_pack_value(TA_VOID, 0).bits;
+            state->session.effect_result = ta_pack_value(TA_VOID, 0).bits;
             if (ta_effect(state, TA_INTRINSIC_LOG_VALUE)) return true;
             if (state->hot.status != TA_TINYSCRIPT_EFFECT && state->hot.status != TA_TINYSCRIPT_NOTIFY)
-                state->effect_result = 0;
+                state->session.effect_result = 0;
             return false;
         case TA_NATIVE_STATIC_REFLECT_SET: case TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY: case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS:
         case TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:
@@ -489,9 +489,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
 }
 bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
 {
-    state->effect_date_result = (uint8_t)form;
+    state->session.effect_date_result = (uint8_t)form;
     if (ta_effect(state, TA_INTRINSIC_CLOCK_NOW)) return true;
-    if (state->hot.status != TA_TINYSCRIPT_EFFECT) state->effect_date_result = 0;
+    if (state->hot.status != TA_TINYSCRIPT_EFFECT) state->session.effect_date_result = 0;
     return false;
 }
 
@@ -988,9 +988,9 @@ static void ta_cover_window(ta_tinyscript_executor *state, const ta_binary64 *en
  * the window. */
 static bool ta_overflow_window(ta_tinyscript_executor *state, const ta_overflow_frame *window)
 {
-    uint32_t extra = window->count - window->width, handle = state->call_overflow;
+    uint32_t extra = window->count - window->width, handle = state->session.call_overflow;
     const ta_array *array = handle ? ta_array_at(state, handle) : NULL;
-    state->call_overflow = 0;
+    state->session.call_overflow = 0;
     if (!array || array->length != extra || array->count != extra || array->sparse)
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if ((size_t)(window->frame - state->hot.values) + 2u + window->count > TA_VALUE_DEPTH)
@@ -1006,11 +1006,11 @@ bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *i
     uint8_t mode = entry ? (getter.result ? TA_RETURN_ENTRY_ITERATION : TA_RETURN_ENTRY) :
         getter.result ? TA_RETURN_ITERATION : TA_RETURN_PLAIN;
     if (entry && !ta_push_slot(state, (ta_binary64){.number = getter.index})) return false;
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     ta_accessor_call call = {0};
     if (!ta_push_slot(state, (ta_binary64){.bits = getter.accessor}) ||
         !ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) || !ta_complete_access(state, &call)) return false;
-    if (state->frame_count > frames) {
+    if (state->session.frame_count > frames) {
         ta_frame_top(state)->return_mode = mode;
         return true;
     }
@@ -1085,7 +1085,7 @@ static bool ta_wide_overflow(ta_tinyscript_executor *state, const ta_wide_apply 
             !ta_define_array_result(state)) return false;
         ta_drop(state, 1);
     }
-    state->call_overflow = (uint32_t)ta_pop_slot(state).bits;
+    state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits;
     return true;
 }
 
@@ -1472,7 +1472,7 @@ static bool ta_apply_close(ta_tinyscript_executor *state, ta_apply_journal *open
 static bool ta_realm_prototype_bridge(ta_tinyscript_executor *state, ta_binary64 new_target, uint32_t base)
 {
     uint32_t realm = ta_function_realm(state, new_target);
-    if (realm == state->guest_realm) return true;
+    if (realm == state->session.guest_realm) return true;
     ta_binary64 record = new_target;
     for (const ta_object *proxy; (proxy = ta_proxy_object(state, record)) != NULL; record = proxy->value.proxy.target) {
         bool untrapped; /* With no get trap, the target's property is read: a data property alike. */
@@ -1493,7 +1493,7 @@ static bool ta_realm_prototype_bridge(ta_tinyscript_executor *state, ta_binary64
  * the native, where any other bridge's is a box or undefined. */
 static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below)
 {
-    if (state->frame_count <= below) return false;
+    if (state->session.frame_count <= below) return false;
     const ta_frame *top = ta_frame_top(state);
     return top->function == &ta_bridge_function && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
 }
@@ -1555,7 +1555,7 @@ static bool ta_iterator_ignoring_set(ta_tinyscript_executor *state, const ta_pro
 
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     if (!ta_call_window(state, shape)) return false;
     /* A realm's built-in that answered at once: its bridges come off, and the caller's realm is
      * current again. One that started a frame leaves them, for that frame's return or throw. */
@@ -1724,7 +1724,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     uint8_t trap_mode = TA_TRAP_NONE; /* A Proxy's construct trap, called: its frame checks the result. */
     ta_wide_apply long_list = {0}; /* An apply's list too long for the value stack, to a guest function. */
     bool constructed = false; /* Reflect.construct called through a value: its receiver saved below the window. */
-    if (__builtin_expect(shape.held && state->guest_realm != 0, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+    if (__builtin_expect(shape.held && state->session.guest_realm != 0, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* A guest realm holds its own built-ins as function objects: a bare native it holds is the
          * program realm's, whose [[Call]] and [[Construct]] run in that realm (ECMA-262 10.3.1, 10.3.2),
          * under a bridge that gives the caller's back, as a realm native's does (ta_call_native). */
@@ -1742,7 +1742,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
              * object, so a getter that answers its this (Array[Symbol.species]) keeps the realm's. */
             if (construct && frame[0].bits == frame[1].bits) frame[0] = bound->target;
             frame[1] = bound->target;
-            if (realm != state->guest_realm) {
+            if (realm != state->session.guest_realm) {
                 if (++forwards > TA_FRAME_INLINE || !ta_linked_bridge(state, base, false)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 ta_frame_top(state)->locals[1] = frame[1]; /* A realm native's bridge (ta_realm_native_bridge). */
                 if (!ta_guest_realm_switch(state, realm)) return false;
@@ -1941,7 +1941,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             if (trap_mode != TA_TRAP_NONE) ta_frame_top(state)->return_mode = trap_mode;
             return true;
         }
-        const ta_prepared_function *fn = &state->program->functions[state->program->tables[0].slots[slot] - 1];
+        const ta_prepared_function *fn = &state->session.program->functions[state->session.program->tables[0].slots[slot] - 1];
         /* The program's width, or a linked image's wider window: a program function takes no more
          * arguments than its width, as the program's own apply with more is refused. */
         uint32_t wanted = fn->type->count - 4u;
@@ -1953,7 +1953,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             if (!ta_wide_overflow(state, &long_list, wanted)) return false;
             count = long_list.length;
             if (fn->argument_reach) {
-                state->call_overflow = 0;
+                state->session.call_overflow = 0;
                 if (fn->argument_reach - 1u > wanted) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 count = fn->argument_reach - 1u;
             }
@@ -1965,7 +1965,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (count > wanted && !fn->argument_reach && !long_list.length) {
             if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2 + wanted, count - wanted}, false)) return false;
             /* Rooted in the field from here; nothing runs before the new frame's prologue takes it. */
-            state->call_overflow = (uint32_t)ta_pop_slot(state).bits;
+            state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits;
         } else if (count > wanted && !long_list.length) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (base + wanted + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
@@ -1976,10 +1976,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         /* A program function called while another guest realm is current runs in the program's, under
          * a bridge that gives the caller's realm back (p4-realms); a host's call of it waits. */
-        bool realm_bridged = __builtin_expect(state->guest_realm != 0, 0);
+        bool realm_bridged = __builtin_expect(state->session.guest_realm != 0, 0);
         if (realm_bridged && (!ta_linked_bridge(state, base, truth_result) || !ta_guest_realm_switch(state, 0))) return false;
         if (__builtin_expect(state->external_call != NULL, 0) && !realm_bridged && !construct && trap_mode == TA_TRAP_NONE &&
-            state->external_call(state, (uint32_t)(fn - state->program->functions))) {
+            state->external_call(state, (uint32_t)(fn - state->session.program->functions))) {
             if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
             if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             ta_binary64 result = state->hot.values[state->hot.value_count - 1];
@@ -2096,7 +2096,7 @@ replace_route:
     }
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_callable(frame[0]) &&
         frame[0].bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits &&
-        (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && !state->guest_realm && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
+        (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && !state->session.guest_realm && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
          ta_typed_of_converts(frame + 2, count)))
         return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* iterator-guest.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
@@ -2435,7 +2435,7 @@ invoke:;
         state->hot.value_count = base;
         return ta_begin_values(state, source, (ta_values_request){ta_static_intrinsics[id], truth_result ? TA_VALUES_TRUE : TA_VALUES_ARRAY});
     }
-    if (!construct && state->hot.has_guest_accessors && state->module->definition_driver &&
+    if (!construct && state->hot.has_guest_accessors && state->session.module->definition_driver &&
         (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) &&
         ta_descriptor_reads_accessors(state, count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0))) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
@@ -2448,7 +2448,7 @@ invoke:;
         state->hot.value_count = base;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
             !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
-            !ta_start_frame(state, &state->module->functions[state->module->definition_driver - 1]))
+            !ta_start_frame(state, &state->session.module->functions[state->session.module->definition_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_frame_top(state)->truth_result = truth_result;
         return true;
@@ -2609,7 +2609,7 @@ invoke:;
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_INVOKE, operands, 2, truth_result, TA_RETURN_PLAIN});
     }
     /* The result, the value a native throws (ta_throw_pending), or a subclass's Date prototype, on top of the stack. */
-    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE || state->effect_date_result == TA_DATE_SUBCLASS ?
+    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE || state->session.effect_date_result == TA_DATE_SUBCLASS ?
         state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
     bool aggregate = id == TA_NATIVE_GLOBAL_AGGREGATEERROR;
     ta_binary64 absent = ta_pack_value(TA_VOID, 0), deferred = absent;
@@ -2619,9 +2619,9 @@ invoke:;
     state->hot.value_count = base;
     if (!ok) {
         if (state->hot.status == TA_TINYSCRIPT_EFFECT || state->hot.status == TA_TINYSCRIPT_NOTIFY) {
-            state->effect_truth_result = truth_result;
+            state->session.effect_truth_result = truth_result;
             /* A subclass's new Date() keeps its prototype under the clock's time (ta_date_construct). */
-            if (state->effect_date_result == TA_DATE_SUBCLASS) state->hot.values[state->hot.value_count++] = result;
+            if (state->session.effect_date_result == TA_DATE_SUBCLASS) state->hot.values[state->hot.value_count++] = result;
         } else if (__builtin_expect(state->hot.pending_error == TA_ERROR_THROW_VALUE, 0))
             state->hot.values[state->hot.value_count++] = result; /* Kept above the call for the unwind. */
         else if (__builtin_expect(state->hot.pending != 0, 0))
@@ -2632,7 +2632,7 @@ invoke:;
     if (ta_constructors[ta_constructor_slots[id]].error && id != TA_NATIVE_GLOBAL_SUPPRESSEDERROR &&
         !ta_error_cause(state, (ta_error_options){ta_new_record_at(state, ta_unpack_scalar(result)), options}, &deferred)) return false;
     if (aggregate || deferred.bits != absent.bits) {
-        if (!state->module->iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (!state->session.module->iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         double list = 0;
         if (aggregate) {
             if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
@@ -2640,7 +2640,7 @@ invoke:;
             if (!ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(result)), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_ERRORS), .value = ta_pack_value(TA_ARRAY, list)})) return false;
         }
         if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||
-            !ta_start_frame(state, &state->module->functions[state->module->iterable_driver - 1]))
+            !ta_start_frame(state, &state->session.module->functions[state->session.module->iterable_driver - 1]))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_frame_top(state)->truth_result = truth_result;
         return true;
@@ -2662,12 +2662,12 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
         TA_NATIVE_STATIC_OBJECT_VALUES : op == TA_INTRINSIC_OBJECT_ENTRIES ? TA_NATIVE_STATIC_OBJECT_ENTRIES : op == TA_INTRINSIC_OBJECT_NAMES ?
         TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES : op == TA_INTRINSIC_OBJECT_SYMBOLS ? TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS :
         TA_NATIVE_STATIC_REFLECT_OWNKEYS;
-    uint32_t frames = state->frame_count;
+    uint32_t frames = state->session.frame_count;
     if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_push_slot(state, ta_pack_value(TA_NATIVE, native)) ||
         !ta_push_slot(state, proxy) || !ta_push(state, 1) || !ta_call_native(state, (ta_native_frame){.width = 1, .counted = true}))
         return false;
     /* The intrinsic answers an array's handle, the guest body an array: the frame that returns here converts. */
-    if (state->frame_count > frames) {
+    if (state->session.frame_count > frames) {
         ta_frame_at(state, frames)->return_mode = TA_RETURN_HANDLE;
         return true;
     }
