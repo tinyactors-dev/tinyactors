@@ -1,14 +1,25 @@
 # TinyActors Verify
 
-[Read the book](book/README.md) · [Watch the live desk](https://ta-verify.exe.xyz/live) · [Run an experiment](https://ta-verify.exe.xyz/lab)
+[Read the book](book/README.md) · [Try the Superstack lab](https://ta-verify.exe.xyz/lab) · [Run the charts](book/examples/superstack/README.md)
 
-What happens when someone clicks “Try again” and the tracker counts their report twice? The [first chapter](book/tutorial/01-first.md) walks through one example. You can follow the whole tutorial without installing anything.
-
-The hosted reader is private to its exe account. To run your own copy, follow the steps below.
+Alice publishes to 10,000 subscribers. The gateway stops replying. Should Superstack try again? The [first chapter](book/tutorial/01-first.md) follows one subscriber through two possible histories. You can follow the whole tutorial without installing anything.
 
 ## What runs today
 
-The book describes the full Verify toolkit in the present tense. The `@tinyactors/verify` package, its general adapters and the `ta-verify` commands are designs. The browser lab and live desk work today using the [support application](../tinyactors-support/), its test services and ordinary SCXML charts on TinyActors.
+The book describes the full Verify toolkit in the present tense. The `@tinyactors/verify` package, general adapters and `ta-verify` commands are designs. The [Superstack campaign](book/examples/superstack/mail.mjs) runs locally in the browser. A [Node harness](book/examples/superstack/check.mjs) exercises real SCXML charts using the TinyActors binding. Superstack and its gateway are simulated. No real mail is sent.
+
+To run the reader only, install the site dependencies and start the server from this directory with Node.js 24.
+
+```sh
+(cd site && npm ci --ignore-scripts)
+node site/server.mjs
+```
+
+Open [the local reader](http://127.0.0.1:8000/). The hosted copy is private to its exe account.
+
+## Separate example · Support desk
+
+[Support lab](https://ta-verify.exe.xyz/support-lab) · [Live desk](https://ta-verify.exe.xyz/live) · [Support contract](book/reference/support.md)
 
 The **lab** starts fresh for each experiment. The **live desk** keeps working when the browser closes. Ann is following the guides and building examples. Cy is trying to keep the build green. Bob, the maintainer, reads the open queue and prioritizes regressions and time lost. Tap a person to see their goal, current chart state, saved links and next appointment.
 
@@ -42,7 +53,7 @@ cd tinyactors-verify
 node site/server.mjs
 ```
 
-Open [the book](http://127.0.0.1:8000/), [the live desk](http://127.0.0.1:8000/live) or [the lab](http://127.0.0.1:8000/lab). For a different port set `PORT` on the reader. Use `VERIFY_DATA` on both processes to point at the same private directory. The default is `desk-data` under the working directory. These examples use simulated accounts and no production credentials. Keep the reader behind authentication if you bind it beyond localhost.
+Open [the book](http://127.0.0.1:8000/), [the live desk](http://127.0.0.1:8000/live) or [the support lab](http://127.0.0.1:8000/support-lab). For a different port set `PORT` on the reader. Use `VERIFY_DATA` on both processes to point at the same private directory. The default is `desk-data` under the working directory. These examples use simulated accounts and no production credentials. Keep the reader behind authentication if you bind it beyond localhost.
 
 ## What persists
 
@@ -60,6 +71,6 @@ For a repeatable run, start with an empty `VERIFY_DATA` directory and set `VERIF
 
 ## Check the examples
 
-From this directory, `mise run test` checks local links, embedded samples, JavaScript syntax and XML well-formedness. With the support dependencies installed, run `node --test site/desk.test.mjs` for an accelerated restart test. The [lab instructions](book/examples/support/README.md) cover the eight examples and the 24 recovery histories.
+From this directory, `mise run test` checks local links, embedded samples, JavaScript syntax and XML well-formedness. With the support dependencies installed, run `node --test site/desk.test.mjs` for an accelerated restart test. The [support lab instructions](book/examples/support/README.md) cover the eight examples and the 24 recovery histories.
 
 The application, runtime and [conformance suite](../tinyactors-test/) need no changes. The reader and worker pay the cost of hosting the charts, observing the requests and storing the evidence.

@@ -4,9 +4,9 @@
 
 A **fixture** is the starting setup for a test. In the examples, `support()` from `@tinyactors/verify/examples/support` gives you a private issue tracker with three people, a database and a clock. A local copy of GitHub supplies commits. A second local service, the classifier, helps decide when two titles describe the same problem.
 
-The course uses the application at revision `f6eeb4f3e` so you can study the bugs in that version. The [lab](../examples/support/README.md) runs the version in your checkout. Neither sends requests to the hosted tracker.
+The separate support example uses the application at revision `f6eeb4f3e` so you can study the bugs in that version. The [lab](../examples/support/README.md) runs the version in your checkout. Neither sends requests to the hosted tracker.
 
-`support({ edition: 'reindexed' })` selects the experiment from [chapter 11](../tutorial/11-repair.md). This edition remembers the component when it creates or restores an issue. After a successful edit it tells the project the number, component and title. For an indexed issue the project removes the old lookup entries pointing to that number and adds the current one. This exercise assumes one edit at a time.
+`support({ edition: 'reindexed' })` selects a title lookup experiment. This edition remembers the component when it creates or restores an issue. After a successful edit it tells the project the number, component and title. For an indexed issue the project removes the old lookup entries pointing to that number and adds the current one. This exercise assumes one edit at a time.
 
 ## Participants and facts
 

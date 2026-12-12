@@ -1,40 +1,27 @@
-# Save a bug so you can test the fix
+# Save and shrink a failure
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Suppose a colleague has ten minutes to look at the [extra report](../tutorial/06-counterexample.md). You want to give them a test they can repeat, along with a short explanation of why the result is wrong.
+A report that says “sometimes after a deploy” is hard to act on. Save a run that identifies one subscriber, one post, the missing response and the first point where the mailbox violated the promise.
 
-## Keep the starting point
+## Record a baseline
 
-A **seed** is a number that lets a generator repeat a sequence of choices. It's useful while you're editing a test. Once the application or the list of choices changes, the same number can lead somewhere else.
+The [browser experiment](https://ta-verify.exe.xyz/lab?policy=rotate) updates its address as you change controls. Copy that address to share a deterministic example. A generated run needs more evidence, including the version of each chart, the generated choices, delivery order, virtual clock and dependency outcomes.
 
-For a bug report, keep the **journal**. It's a record of the choices, timing and outside answers that led to a failure. Keep the matching application version and any checkpoint the journal starts from.
-
-```sh
-ta-verify run count.verify.mjs --strategy enumerate --out retry
-ta-verify inspect retry
-ta-verify replay retry/failures/1.journal
-```
-
-In the course example the replay reports `wrongCount` and exits with code 1. That's the result we wanted at this stage. A colleague can see the same mistake.
-
-## Find a shorter story
+In the Verify command interface, use a fresh output directory for the first failure.
 
 ```sh
-ta-verify shrink retry/failures/1.journal --out retry-small.journal
-ta-verify replay retry-small.journal
+ta-verify run timeout.verify.mjs --strategy enumerate --out first
+ta-verify replay first/failures/1.journal
+ta-verify shrink first/failures/1.journal --out short.journal
 ```
 
-**Shrinking** means trying simpler versions of the test and keeping those that still show the same mistake. It might remove a visit, reduce a number or shorten a delay. A timeout in a different part of the test doesn't count as reproducing the wrong receipt.
+## Keep the same failure
 
-Keep the read after the receipt in your explanation, even if the shorter test leaves it out. That extra answer is how we know the database still has the right total.
+If the signature was a duplicate for one logical delivery, a shorter story that loses a message has changed the subject. Require the same monitor, finding and logical recipient. Regenerate assigned identifiers from the new replies.
 
-## Try the candidate fix
+Remove an unrelated publication. Remove the typo. Reduce the audience. Try removing the deployment last. A duplicate caused by a changed key should disappear when there is no upgrade. A duplicate caused by blind retry can survive.
 
-Use `ta-verify replay retry-small.journal --scenario corrected.verify.mjs` with your corrected version. Look for a completed comparison and a correct receipt. Run the ordinary case as well.
-
-If Verify reports **divergence**, it couldn't follow the recording. Look at the first decision it couldn't make. Did someone rename a person or remove a choice? Run the old version to establish the starting behavior, then test the changed version directly. A recording that no longer fits can't tell you whether the bug was fixed.
-
-Before sharing a journal, check it for private information. A small example with invented names and data is often the easiest one for a colleague to keep as a permanent test.
+Keep the smallest reproducible story you found, the original run and a healthy control. A random seed alone cannot reconstruct a different gateway's past responses. See [journal semantics](../reference/cli.md).
 
 [Back to the book](../README.md)

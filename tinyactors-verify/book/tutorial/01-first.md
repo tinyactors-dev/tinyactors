@@ -1,47 +1,46 @@
-# 1. Can we trust the number on a receipt?
+# 1. One timeout, two inboxes
 
 [Book](../README.md) / Tutorial
 
-Ann is following a programming tutorial. The first example won't start. She spends twenty minutes trying to find out why. Eventually she asks her coding agent to report the problem.
+At 09:00 Alice publishes *Spring tides* in her newsletter, *Field Notes*. Charlie subscribes. He expects one email.
 
-The agent files an issue called *Examples fail on first run*. The tracker gives it a number, **#1**. Now someone else can refer to the same problem without having to describe it all over again.
+At 09:02 the worker sending Charlie’s copy asks an email service to deliver it. We’ll call that service the **gateway**. The worker waits for a reply. None arrives.
 
-Later, Cy loses fifty minutes to the same problem. Ann sends Cy the link to #1. Cy opens it and asks their own agent to add a report.
+Imagine you’re on call. You have a button marked **Send again**. Would you press it?
 
-Before you read on, try filling in the two blanks.
+## Try both answers
 
-> Issue #1 · ___ reports · ___ minutes lost
+Open [the three-reader lab](https://ta-verify.exe.xyz/lab?size=3). You can also follow along with the table below. The lab runs two versions of the morning side by side.
 
-If you got **2 reports and 70 minutes**, you already know enough about this product to write a useful test. Bob, who maintains the examples, uses these numbers to decide what needs attention.
+In **A**, the gateway accepted the request. A message reached Charlie. Only the reply to the worker was lost.
 
-## Watch it happen
+In **B**, the request itself went missing. The gateway never heard from the worker.
 
-Open the [support lab](https://ta-verify.exe.xyz/lab?case=0) and press **Run experiment**. If you're reading offline, the table below has everything you'll need.
+| What the worker does after recovery | A · Reply lost | B · Request lost |
+|---|---|---|
+| Send again | Charlie gets two emails | Charlie gets one |
+| Stop on timeout | Charlie gets one | Charlie gets none |
 
-You'll see a list of events. Each line records something that happened during the test. For now, skip the lines about Bob editing the issue. Look for these three events around Cy's report.
+Try switching **On recovery** between these choices. Everything the worker could see before deciding was identical. You can see both inboxes because you're running the experiment.
 
-| Event | What happened |
-|---|---|
-| `call.report_issue` | Cy's agent asked the tracker to add a report. |
-| `commit.counted` | The database confirmed that it saved the report. |
-| `reply.counted` | The tracker told Cy how many reports it had counted. |
+This is the first useful habit of verification. Pick a person who would notice a mistake. Decide what evidence they would have.
 
-We’ll call the tracker's answer a **receipt**. Expand the receipt and look for `count`. It should say 2. Near the end, find `reply.issue`. That's what Cy sees on opening the issue again. It should show the same count and 70 minutes.
+## Turn a promise into a test
 
-Why go to the trouble of looking twice? Imagine that a shop printed the wrong total on a receipt but charged your card the right amount. You could miss the mistake entirely if you only checked your bank statement.
+For now assume Charlie stays subscribed and the mail service recovers in time.
 
-## From one example to a rule
+> By 09:20 Charlie should have one copy of *Spring tides*. A second copy is a failure whenever it arrives.
 
-Our first test could simply ask, “Does the receipt say 2?” Let's make it useful tomorrow, when somebody else might have reported the issue in the meantime.
+A rule we expect to hold across many possible histories is called a **property**. Property testing varies the history and checks the rule each time. A history that breaks the rule is a **counterexample**. You’ve just found one for each button.
 
-> Whenever the tracker gives someone a count, it should agree with the number of reports the database has saved for that issue.
+What if the worker could ask the gateway to recognize a request it has seen before? Try **Reuse the delivery key**. We’ll examine exactly what the gateway has to remember in chapter 11.
 
-A rule we expect to hold across many examples is called a **property**. Testing the rule with different inputs and sequences of events is **property testing**.
+## Where statecharts come in
 
-For the first few chapters we'll let one person finish before another starts. That gives “the number saved” a clear meaning when a receipt arrives. Later we'll see [why two people typing at once makes this harder](../guides/monitors.md).
+You may have used XState or TinyActors to make a button wait for a reply. We can give a chart two other jobs. One chart plays Alice. Another watches on Charlie’s behalf, remembering that a copy is due even while Superstack restarts.
 
-In the next chapter, we'll give Cy just enough memory to follow Ann's link.
+The [lab](../examples/superstack/README.md) is a small simulation. All the inboxes belong to the experiment. We'll start with the simplest chart in the story, the one that presses Publish.
 
 ---
 
-[Next · Give a reader a memory](02-people.md)
+[Next · Let Alice publish a post](02-people.md)

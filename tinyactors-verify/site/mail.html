@@ -1,0 +1,20 @@
+<h1>One timeout, two inboxes</h1>
+<p>Alice publishes <em>Spring tides</em>. Charlie’s delivery worker times out. It has to choose what to do without knowing which of these two things happened.</p>
+<section class="work mail-options">
+  <label>On recovery<select id="policy"></select></label>
+  <label>Audience<select id="audience">
+    <option value="snapshot">Original readers who stayed</option>
+    <option value="current">Everyone subscribed now</option>
+    <option value="frozen">Everyone at publication</option>
+  </select></label>
+  <label>Campaign<select id="size"><option value="10000">10,000 readers</option><option value="3">3 readers</option></select></label>
+  <label>Copy to send<select id="edit"><option value="no">Published edition</option><option value="yes">Latest edit</option></select></label>
+  <label class="switch"><input type="checkbox" id="redeploy" checked> Redeploy at 09:10</label>
+  <label>Gateway returns<select id="recover"><option value="11">09:11</option><option value="12">09:12</option><option value="13" selected>09:13</option></select></label>
+</section>
+<div id="pair" aria-live="polite"></div>
+<p id="lesson"></p>
+<p class="hint">Both histories use the same settings. Times are simulated. Each new gateway acceptance inserts one email. No real mail leaves this page.</p>
+<details id="details"><summary>Follow the campaign minute by minute</summary><div id="timeline"></div></details>
+<p class="links"><a href="/tutorial/01-first">Read chapter one</a> · <a href="/lab/notes">Model and source</a> · <a href="/reference/superstack">Delivery rules</a></p>
+<script type="module" src="/mail.js"></script>

@@ -2,7 +2,7 @@
 
 [Book](../README.md) / Reference · [Replay a failure](../guides/reproduce.md)
 
-Two clocks matter in a test. **Virtual time** is what the application thinks the time is. **Wall time** is how long you have waited at your keyboard. In [chapter 7](../tutorial/07-time.md) the tracker waits ten virtual minutes for a check that may take only a fraction of a second at your keyboard.
+Two clocks matter in a test. **Virtual time** is what the application thinks the time is. **Wall time** is how long you have waited at your keyboard. In [chapter 7](../tutorial/07-time.md) the campaign waits twenty virtual minutes for a check that may take only a fraction of a second at your keyboard.
 
 ## Time
 
@@ -41,13 +41,13 @@ Limits end the affected episode as inconclusive, preserving earlier findings. Se
 
 A completed enumeration covers choices exposed by the scenario and adapter under the stated bounds. Internal host schedules, values omitted from a domain and alternate implementations are outside that claim. A run hitting its step or time limit leaves a frontier. A nonempty frontier is incomplete even if every visited leaf passed.
 
-An independent run starts fresh. In a persistent world, today's actions can depend on yesterday's reports. The application, people, services and monitors keep their state between episodes. Enumeration compares alternatives from a common starting point. Guided search uses the arrows taken so far as clues about what to try next. Two worlds that took the same arrows can still have different data.
+An independent run starts fresh. In a persistent world, today's actions can depend on yesterday's pending sends. The application, people, services and monitors keep their state between episodes. Enumeration compares alternatives from a common starting point. Guided search uses the arrows taken so far as clues about what to try next. Two worlds that took the same arrows can still have different data.
 
 ## Recovery and checkpoints
 
 `restart('restart')` restores the target's normal snapshot and store. `restart('rebuild')` reconstructs from the application's durable business data. The adapter owns those operations and their documented differences. Neither rolls back the observer, so a promise made before recovery remains outstanding.
 
-A **checkpoint** saves the whole experiment at a moment when everyone has finished the work they can do now. Imagine Cy has a retry waiting. To pick up later you need Cy's saved report, the monitor's count and any reply still on its way, as well as the tracker itself.
+A **checkpoint** saves the whole experiment at a moment when everyone has finished the work they can do now. Imagine Charlie’s worker has a retry waiting. Preserve the original job, the gateway’s remembered keys, any undelivered replies, the mailbox and its monitor.
 
 Verify saves the application, outside services, clocks, pending work, drivers, monitors and their children. It also records which observations are still waiting, which messages have already been delivered, where to continue in the journal and how to continue generating choices. A version list called the **manifest** identifies the build, adapter, fixture, scenario, charts and generators.
 

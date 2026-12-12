@@ -1,45 +1,34 @@
-# Watch a TinyActors application save a report
+# Run ordinary SCXML with TinyActors
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Begin with one question. When the application says it has saved a report, where could someone else see that the save succeeded?
+The simplest way to use the charts today is to run the small Node harness. It uses the TinyActors binding pinned by the monorepo’s support project.
 
-In support, a chart sends a message to the catalog processor. A processor is the part of the application that turns a message into work outside the chart. Here it writes to SQLite. The answer `ledger.written` tells the chart that the write succeeded.
-
-## Listen at that point
-
-The [support tests](../../../tinyactors-support/test/stack.mjs) already know how to make a private catalog. We can put a function around the operation they use. This example assumes the same synchronous database operation as the test catalog.
-
-```js
-function observeCatalog(catalog, env) {
-  const write = catalog.processor
-  catalog.processor = (event, data) => {
-    const answer = write(event, data)
-    if (event === 'ledger.append' && answer?.event === 'ledger.written') {
-      env.observe('commit.' + data.kind, {
-        id: data.key, seq: answer.data.seq,
-        minutes: data.record.minutes ?? 0, sha: data.record.sha ?? null
-      })
-    }
-    return answer
-  }
-}
+```sh
+(cd tinyactors-support && npm ci --omit=dev --ignore-scripts)
+node tinyactors-verify/book/examples/superstack/check.mjs
 ```
 
-The function keeps the original operation in `write`. It calls that operation once. If the answer confirms a save, it sends a copy of the important fields to Verify with `env.observe`. Then it returns the original answer to the application.
+The check exercises Alice’s chart, then compares the JavaScript mailbox audit with the SCXML verdict for Charlie across 120 campaigns. Open [check.mjs](../examples/superstack/check.mjs) alongside [expectation.scxml](../examples/superstack/expectation.scxml).
 
-Install the wrapper once, before creating the application. If you wrap the same catalog again each time you restart the application, the monitor will count the same save twice. Add the names you publish to [the adapter's list of observations](../reference/processors.md).
+## Follow a message through the host
 
-## Follow the other side of the conversation
+The host compiles named documents with `compileCharts`. An instance of `author` sends a publishing request through `urn:superstack`. The harness records that request and supplies a `published` reply. Alice uses the returned post identifier when she corrects the text.
 
-Open [lab.mjs](../examples/support/lab.mjs) and find `ioProcessors`. A **host** runs a group of actors. The lab gives the people and monitors a host of their own. When the reporter sends to `urn:support`, the lab looks up the person's login, calls the tool and returns the answer. When the monitor sends to `urn:findings`, the lab records what it found.
+For each simulation, the harness then creates a fresh monitor. The essential loop looks like this.
 
-Keeping the hosts separate matters. If the application restarts while Cy is reading an issue, Cy should still remember the title.
+```js
+const actor = host.spawn('expectation')
+for (const {name, data} of observations) actor.send(name, data)
+await host.idle()
+```
 
-## Check your connection
+Only Charlie’s records enter this instance. The harness registers `urn:findings` when constructing the host. Capture any send data you need while the processor is handling it. Close the host in a `finally` block.
 
-File one issue. You should see one request, one save and one receipt. Next, refuse the write. The save should disappear. Finally, let a write succeed and lose its reply. The monitor must still see the save.
+## Replace one boundary
 
-For that last experiment, wrap the observed operation with `env.process('catalog', event, data, delegate)` at the point where the application can wait for an answer. The processor can then delay a reply after the database operation has finished. Simply making a synchronous database function wait would hold up everything else too.
+Keep the chart and change where the observations come from. For a real TinyActors application, observe the publishing request and the test mailbox processor. Supply subscription events independently. If the production application runs in another process, feed the observations over a recorded channel.
+
+Look at state and context when diagnosing a driver. Keep the verdict reproducible from the external observations alone.
 
 [Back to the book](../README.md)

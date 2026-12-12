@@ -25,8 +25,9 @@ if($('#case')){
    const k=select.value
    variants.hidden=k!=='variant'
    $('#question').textContent=questions[k]||'Change the title, route, recovery and classifier. Which combinations split one problem across two issues?'
-   $('#read').href='/tutorial/'+(k==='0'?'01-first':k==='1'?'06-counterexample':['4','5','6','7'].includes(k)?'09-investigate':'10-replay')
-   history.replaceState({},'', '/lab?case='+k)
+   $('#read').href='/support-lab/notes'
+   $('#read').textContent='Read the support notes →'
+   history.replaceState({},'', '/support-lab?case='+k)
    out.replaceChildren()
  }
  select.onchange=setup; variants.onchange=()=>out.replaceChildren();setup()

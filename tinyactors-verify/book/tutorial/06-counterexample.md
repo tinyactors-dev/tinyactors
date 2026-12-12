@@ -1,45 +1,46 @@
-# 6. Explain the extra report
+# 6. Why neither choice works
 
-[Book](../README.md) / Tutorial · [Previous · Teach a chart to keep count](05-monitor.md)
+[Book](../README.md) / Tutorial · [Previous · Remember what Charlie is owed](05-monitor.md)
 
-Imagine you're writing to the person who maintains the tracker. Which of these would you send?
+A customer sends you two copies of *Spring tides*. A colleague replies, “I checked the job table. It says delivered once.”
 
-> The tracker saved Cy's report twice.
+Both people can be right.
 
-> After Cy retried, the receipt said three reports. Opening the issue showed two.
+The job table describes how the worker finished. The inbox describes what happened to Charlie. To see how they came apart, start with the history that sent two copies. Then remove everything you can.
 
-I'd send the second one. We have evidence for every word. The first one is a reasonable guess, but we saw the database save Cy's report only once.
+## The shortest useful story
 
-## Read the evidence together
+1. Charlie is owed a copy.
+2. The gateway accepts it and delivers it. The receipt never reaches the worker.
+3. The worker times out and tries again.
+4. The gateway treats the retry as fresh work. Charlie receives another copy.
 
-In [the retry experiment](https://ta-verify.exe.xyz/lab?case=1), expand `wrongCount`. You'll see `expected` and `observed`. The monitor expected 2 from the saved reports. Cy observed 3 on the receipt. Look just below for the answer to `get_issue`. It says 2 and 70 minutes.
+The typo and the deployment disappeared. The duplicate survived. Making a failure easier to explain this way is called **shrinking**.
 
-This little history is a **counterexample**. We said every count should agree with the saved reports. Here is one occasion when it didn't. One is enough to show the rule can be broken.
+Now take away the first acceptance too. Keep the worker's input exactly as it was. In this history the retry is the only thing standing between Charlie and an empty inbox.
 
-The extra `checked` lines sometimes puzzle people. A check means a comparison took place. If you mark somebody's homework and find a mistake, you've still marked it. The monitor sends both `wrongCount` and `checked` for that comparison.
+## Look through the worker’s eyes
 
-## Now look inside the application
+| Information available when deciding | A | B |
+|---|---|---|
+| Delivery key | Same | Same |
+| Submission attempted | Yes | Yes |
+| Receipt recorded | No | No |
+| Timeout | Yes | Yes |
+| Copies already delivered | Hidden | Hidden |
 
-You don't need to read the application's source to discover this bug. Once you have a good example, though, the [issue chart](../../../tinyactors-support/charts/issue.scxml) can help explain it.
+A choice based only on these inputs has to work in both histories. Sending again can violate **at most once**. Stopping can violate **at least once**. Waiting forever avoids a decision and misses the deadline. A coin toss only changes the odds.
 
-The tracker keeps a number in memory that it uses to prepare answers. While handling a report, it increases that number before asking the database to save the change. If the write fails, the number in memory can stay one ahead. The issue page gets its count from the database. That explains how two answers given seconds apart can disagree.
+This argument depends on the gateway treating each submission independently, with no dependable way to learn its outcome. It also assumes the original acceptance will lead to one delivery. Under these conditions no local retry policy can guarantee exactly one copy.
 
-We can test this explanation by making a prediction. If every failed attempt leaves one extra mark in memory, what will two failures do?
+## What a failing test can teach us
 
-| Failed attempts before success | Saved reports including Ann's | Receipt | Issue page |
-|---:|---:|---:|---:|
-| 0 | 2 | 2 | 2 |
-| 1 | 2 | 3 | 2 |
-| 2 | 2 | 4 | 2 |
+We started with a bug report. We ended up with a question for the person choosing an email provider.
 
-## Watch for a retry
+> Can I give two attempts the same identity, and how long will you remember it?
 
-Open the [live desk](https://ta-verify.exe.xyz/live). If you see a count mismatch, choose that visit. Tap **Monitor** and find the count for the issue in the finding. Compare it with the receipt. A different kind of mismatch can appear here too, so you can always use the [retry experiment](https://ta-verify.exe.xyz/lab?case=1) to see the counting bug.
-
-Ann and Cy sometimes retry immediately. Sometimes they save a draft and come back later. In the second case, look for **Resume draft** and follow the link back to the first attempt. Only a saved report should increase the count.
-
-You've followed a bug all the way from the user's experience to a testable explanation. Next we'll meet an example where the monitor can't decide what happened from the first few events.
+A database transaction inside Superstack cannot answer that question for a separate gateway. We’ll try a provider that can in chapter 11. First we need to decide how long Charlie should wait.
 
 ---
 
-[Next · Wait for a fix to arrive](07-time.md)
+[Next · Give delivery a deadline](07-time.md)

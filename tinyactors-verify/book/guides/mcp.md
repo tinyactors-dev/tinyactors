@@ -1,62 +1,27 @@
-# Test through the same tools an agent uses
+# Drive a publishing agent through MCP
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Sometimes all you have is a running application and permission to use its tools. You can still test a promise like “when I report the issue I just read, I get the same issue back.”
+Imagine Alice asks a writing agent to publish her newsletter. The agent has a Model Context Protocol (MCP) tool called `publish`. When its connection drops it repeats the call. This is a second retry boundary, above the email gateway.
 
-The **Model Context Protocol**, or MCP, is one way an agent can discover tools and ask a service to run them. A tool call has a name like `get_issue` and arguments like `{ id: ... }`. The service returns an answer a program can read.
+## Capture one intention
 
-## Connect one client per person
-
-Start with an isolated test installation. Give Ann, Bob and Cy separate clients so reading one person's updates won't consume someone else's. Keep login tokens inside the clients.
-
-Below, `openClients` is a function you supply. It returns an object with `forRole(role)` to select the right client and `close()` to release them. Follow the two calls to `env.observe`. They're the facts the monitor gets to see.
+Give the draft a stable publication request identifier. Record that Alice authorized one send. Bind the agent driver to the documented tool input and retain the actual output.
 
 ```js
-import { adapter } from '@tinyactors/verify'
-
-export function tracker(openClients) {
-  return adapter({
-    capabilities: [],
-    observations: [
-      'call.report_issue', 'call.get_issue', 'call.triage', 'call.attach_workaround',
-      'reply.filed', 'reply.counted', 'reply.issue', 'reply.triaged',
-      'reply.noted', 'reply.failed', 'reply.refused'
-    ],
-    async open(env) {
-      const clients = await openClients()
-      async function call({ role, request, tool, args }) {
-        const tag = { person: role, request }
-        const client = await clients.forRole(role)
-        env.observe('call.' + tool, { ...args, ...tag })
-        const response = await client.callTool({ name: tool, arguments: args })
-        const result = response.structuredContent
-        if (response.isError || !result?.answer) throw new Error('Invalid tool result')
-        env.observe('reply.' + result.answer, { ...result, ...tag })
-        return result
-      }
-      return {
-        call,
-        async send({ type, event, data, role, request }, reply) {
-          if (type !== 'urn:support') throw new Error('Unknown processor')
-          const result = await call({ role, request, tool: event, args: data })
-          reply(result.answer, result)
-        },
-        close: () => clients.close()
-      }
-    }
-  })
-}
+const request = { publication: 'field-notes', draft: 'tides', intent: 'publish-7' }
+const first = await t.call('alice', 'publish', request)
+if (first.answer === 'timeout') await t.call('alice', 'publish', request)
 ```
 
-The first observation copies the request. The second copies the structured answer. Both carry the same request number so the monitor can pair them up. If a tool can give an answer missing from the list above, add its event name before running that test. The [support tests](../../../tinyactors-support/test/stack.mjs) also show how to validate a response against the tool's advertised format.
+This sketch assumes an adapter that maps a transport timeout to a structured result. Keep credentials in the adapter. Use a private installation with a test gateway and synthetic subscriber accounts.
 
-## Start with the title example
+## Check two layers
 
-In a copy of [the title test](../examples/support/title.verify.mjs), set the target to `tracker(openClients)`. Remove the lines that choose how to restart the service and how the classifier responds. Those controls aren't available through this connection. Use `--clock real --strategy sample`.
+A provider can deduplicate every retry of one post while Alice accidentally publishes two separate posts. Partition a second monitor by Alice's original intent. Track distinct published post identifiers linked to it. Ask whether both posts produced mail for Dana.
 
-You can see a wrong issue number or a missing workaround. You can't see which database write caused the mistake. That's still enough evidence to give a maintainer a useful example.
+If the only available tools are `publish` and `listPosts`, you can still detect two published posts for the same authorized draft. You do not yet know what arrived. Mark the inbox question inconclusive until you can add an independent observer.
 
-This simple adapter waits for each reply. Set a timeout in the client so a dropped connection doesn't leave a test waiting indefinitely. Use a fresh installation for each independent run. If you're observing real customers, see [how to listen without making requests](production.md).
+For a broader example with real tool calls, the [support lab](../examples/support/README.md) exercises the monorepo’s issue tracker in isolation.
 
 [Back to the book](../README.md)

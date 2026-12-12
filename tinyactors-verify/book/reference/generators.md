@@ -24,16 +24,16 @@ A plain object is literal data. Use `record` for nested choices. Empty `pick([])
 import { pick, record, integer } from '@tinyactors/verify'
 
 const domains = [
-  { repo: 'tinyactors-dev/tinyactors-napi', parts: ['examples', 'lib'] },
-  { repo: 'tinyactors-dev/tinyactors', parts: ['docs', 'website'] }
+  { publication: 'field-notes', members: ['charlie', 'dana'] },
+  { publication: 'night-shift', members: ['dana', 'eli'] }
 ]
-const report = pick(domains).flatMap(r => record({
-  repo: r.repo, component: pick(r.parts),
-  title: 'Examples fail on first run', minutes: integer(1, 2)
+const delivery = pick(domains).flatMap(r => record({
+  publication: r.publication, subscriber: pick(r.members),
+  retryDelay: integer(1, 2)
 }))
 ```
 
-There are eight combinations. There is no generated pairing of `lib` and the monorepo. The two possible minute values double the number of cases without adding new issue identities.
+There are eight combinations. Charlie never receives Night Shift. Two delay values double the number of cases without adding new recipients.
 
 ## Input functions
 
@@ -45,6 +45,6 @@ To give two people the same outage duration, draw once and store the result in a
 
 The recording identifies each choice by episode, branch, person or processor, label and occurrence. It stores the answer and a fingerprint of the available choices. Keep labels stable when you reorganize test code. Replay stops if the choices have changed.
 
-When shrinking, Verify can deliberately change an earlier choice and try the later choices again. For example, changing Ann's repository gives her a new list of components. If the shorter story no longer makes sense, Verify discards it. When the tracker assigns an ID, take it from the new reply each time.
+When shrinking, Verify can deliberately change an earlier choice and try the later choices again. For example, changing Alice's publication gives her a new list of readers. If the shorter story no longer makes sense, Verify discards it. When Superstack assigns an ID, take it from the new reply each time.
 
 [Next · Processors and adapters](processors.md)

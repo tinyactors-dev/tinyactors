@@ -1,0 +1,34 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="delivery" initial="idle" datamodel="ecmascript">
+  <datamodel>
+    <data id="job" expr="null"/>
+    <data id="attempt" expr="0"/>
+  </datamodel>
+  <state id="idle">
+    <transition event="dispatch" target="sending">
+      <assign location="job" expr="_event.data"/>
+    </transition>
+    <transition event="restore" target="uncertain">
+      <assign location="job" expr="_event.data.job"/>
+      <assign location="attempt" expr="_event.data.attempt"/>
+    </transition>
+  </state>
+  <state id="sending">
+    <onentry>
+      <assign location="attempt" expr="attempt + 1"/>
+      <send type="urn:gateway" event="submit"><content expr="job"/></send>
+      <send event="timeout" id="alarm" delay="5s"/>
+    </onentry>
+    <onexit><cancel sendid="alarm"/></onexit>
+    <transition event="ack" target="accepted"/>
+    <transition event="timeout" target="uncertain"/>
+    <transition event="withdraw" target="stopped"/>
+  </state>
+  <state id="uncertain">
+    <transition event="ack" target="accepted"/>
+    <transition event="retry" target="sending"/>
+    <transition event="stop withdraw" target="stopped"/>
+  </state>
+  <final id="accepted"/>
+  <final id="stopped"/>
+</scxml>

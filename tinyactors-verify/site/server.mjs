@@ -12,10 +12,10 @@ process.chdir(import.meta.dirname)
 const root=resolve('../book'), repo='https://github.com/tinyactors-dev/tinyactors/tree/main/'
 const html=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const pageMap=new Map(), routes=new Map(), names=new Map()
-const order=['tutorial','guides','concepts','reference','examples/support']
+const order=['tutorial','guides','concepts','reference','examples/superstack']
 const index=read(root+'/README.md','utf8')
-const route=file=>file==='README.md'?'/':file==='../README.md'?'/about':file==='examples/support/README.md'?'/lab/notes':'/'+file.replace(/\.md$/,'')
-for(const file of ['README.md','../README.md',...order.flatMap(folder=>list(root+'/'+folder).filter(f=>f!=='web.mjs').map(f=>folder+'/'+f))]){
+const route=file=>file==='README.md'?'/':file==='../README.md'?'/about':file==='examples/superstack/README.md'?'/lab/notes':file==='examples/support/README.md'?'/support-lab/notes':'/'+file.replace(/\.md$/,'')
+for(const file of ['README.md','../README.md',...[...order,'examples/support'].flatMap(folder=>list(root+'/'+folder).filter(f=>f!=='web.mjs').map(f=>folder+'/'+f))]){
   const raw=read(resolve(root,file),'utf8')
   names.set(file,file.endsWith('.md')?raw.split('\n')[0].slice(2):basename(file))
   pageMap.set(file,raw)
@@ -28,7 +28,7 @@ function link(file,href){
 }
 function render(file){
   const raw=pageMap.get(file)
-  if(!file.endsWith('.md'))return `<a href="/lab/notes">← Lab files</a><h1>${basename(file)}</h1><pre><code>${hljs.highlight(raw,{language:file.endsWith('.mjs')?'js':'xml'}).value}</code></pre>`
+  if(!file.endsWith('.md'))return `<a href="${file.startsWith('examples/superstack/')?'/lab/notes':'/support-lab/notes'}">← Lab files</a><h1>${basename(file)}</h1><pre><code>${hljs.highlight(raw,{language:file.endsWith('.mjs')?'js':'xml'}).value}</code></pre>`
   const r=new marked.Renderer()
   r.link=function({tokens,href}){return `<a href="${html(link(file,href))}">${this.parser.parseInline(tokens)}</a>`}
   r.heading=function({tokens,depth,text}){return `<h${depth} id="${text.toLowerCase().replace(/[^a-z0-9 ]/g,'').replace(/ +/g,'-')}">${this.parser.parseInline(tokens)}</h${depth}>`}
@@ -42,24 +42,25 @@ function render(file){
 }
 const logo=`<a class="brand" href="/"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="2" y="2" width="28" height="28" rx="8"/><path d="M9 10h6v11h8M15 16l7-6"/><circle cx="9" cy="10" r="2"/><circle cx="23" cy="21" r="2"/><circle cx="23" cy="9" r="2"/></svg>TinyActors <b>Verify</b></a>`
 function page(file,body){
-  const live=file==='live', lab=file==='lab', home=file==='README.md', title=live?'Live support desk':lab?'Support lab':names.get(file)
+  const live=file==='live', lab=file==='lab', support=file==='support-lab'||file.startsWith('examples/support/')||file==='reference/support.md'||live, home=file==='README.md', title=live?'Live support desk':lab?'Superstack lab':file==='support-lab'?'Support lab':names.get(file)
   const groups=order.map((folder,i)=>{
-    const pages=[...pageMap.keys()].filter(f=>f.startsWith(folder+'/')).sort((a,b)=>i===0?a.localeCompare(b):index.indexOf(a)-index.indexOf(b))
+    const pages=[...pageMap.keys()].filter(f=>f.startsWith(folder+'/')&&f!=='reference/support.md').sort((a,b)=>i===0?a.localeCompare(b):index.indexOf(a)-index.indexOf(b))
     return `<details ${file.startsWith(folder+'/')||home&&i===0||lab&&i===4?'open':''}><summary>${['Tutorial','Guides','Concepts','Reference','Lab files'][i]}</summary>${pages.map(f=>`<a href="${route(f)}" ${f===file?'aria-current="page"':''}>${html(names.get(f))}</a>`).join('')}</details>`
   }).join('')
   const chapter=file.startsWith('tutorial/')?Number(basename(file).slice(0,2)):0
-  const related=chapter===10||chapter===11?'matrix':chapter>=7&&chapter<=9?'5':chapter>0&&chapter<4?'0':chapter===12?null:chapter?'1':null
+  const related=({1:'size=3',4:'size=3',5:'size=3',6:'policy=stop',7:'policy=expire',8:'policy=stable',10:'policy=rotate',11:'policy=expire&amp;recover=11'})[chapter]
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${html(title)} · TinyActors Verify</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="data:,"><script defer src="/client.js"></script></head>
-  <body class="${live?'watch':''}"><header><div><button id="menu" aria-label="Contents" aria-controls="nav" aria-expanded="false">☰</button>${logo}<a class="top" href="/">Book</a><a class="action" href="/live">● &nbsp;Live desk</a><a class="labLink" href="/lab">Lab</a></div></header>
+  <body class="${live?'watch':''}"><header><div><button id="menu" aria-label="Contents" aria-controls="nav" aria-expanded="false">☰</button>${logo}<a class="top" href="/">Book</a>${support?'<a class="action" href="/live">Live desk</a><a class="labLink" href="/support-lab">Support lab</a>':'<a class="action" href="/lab">Superstack lab</a>'}</div></header>
   <div class="layout"><aside id="nav"><a class="toc" href="/">Table of contents</a>${groups}<a class="toc" href="/about">About this edition</a></aside>
-  <main><div class="eyebrow">${lab?'Interactive · Private installation':home?'The book &nbsp; / &nbsp; Support desk edition':chapter?'Tutorial &nbsp; / &nbsp; Chapter '+chapter+' of 12':file.includes('examples/')?'Support lab':file.startsWith('..')?'Project':file.split('/')[0]}</div>
-  ${home?'<div class="edition"><a href="/live">Watch the desk catch a counting error</a> or <a href="/lab">try a case yourself</a>. Both run here. The Verify commands in the book describe the planned toolkit.</div>':file.startsWith('reference/')||file.startsWith('guides/')?'<div class="edition">The Verify API and commands describe the planned toolkit. You can <a href="/lab">run the support examples</a> in your browser.</div>':''}
-  ${related?'<a class="related" href="/lab?case='+related+'">Try a related case →</a>':chapter===12?'<a class="related" href="/live">Watch the live desk →</a>':''}
+  <main><div class="eyebrow">${lab?'Interactive · Private installation':home?'The book &nbsp; / &nbsp; Superstack edition':chapter?'Tutorial &nbsp; / &nbsp; Chapter '+chapter+' of 12':support?'Support desk':file.includes('examples/')?'Superstack lab':file.startsWith('..')?'Project':file.split('/')[0]}</div>
+  ${home?'<div class="edition"><a href="/lab?size=3">Compare two inboxes</a> or start with the story below.</div>':(file.startsWith('reference/')||file.startsWith('guides/'))&&!support?'<div class="edition">The Verify API and commands describe the planned toolkit. You can <a href="/lab">try the Superstack model</a> in your browser.</div>':''}
+  ${related?'<a class="related" href="/lab?'+related+'">Try this experiment →</a>':''}
   ${body}
-  <footer>Support desk edition &nbsp; · &nbsp; <a href="/about">Implementation status</a> &nbsp; · &nbsp; <a href="${repo}tinyactors-verify">Source</a></footer></main></div></body></html>`
+  <footer>${support?'Support desk':'Superstack edition'} &nbsp; · &nbsp; <a href="/about">Implementation status</a> &nbsp; · &nbsp; <a href="${repo}tinyactors-verify">Source</a></footer></main></div></body></html>`
 }
 for(const file of pageMap.keys())routes.set(route(file),page(file,render(file)))
-routes.set('/lab',page('lab',read('lab.html','utf8')))
+routes.set('/lab',page('lab',read('mail.html','utf8')))
+routes.set('/support-lab',page('support-lab',read('lab.html','utf8')))
 routes.set('/live',page('live',read('live.html','utf8')))
 for(const name of ['editor','visitor','audit']){
   const file=name+'.scxml'
@@ -67,11 +68,12 @@ for(const name of ['editor','visitor','audit']){
   pageMap.set(file,read(file,'utf8'))
   routes.set('/'+file,page(file,render(file)))
 }
-const assets=new Map([['/style.css','style.css'],['/client.js','client.js'],['/live.js','live.js'],['/mermaid.js','node_modules/mermaid/dist/mermaid.min.js']].map(([url,path])=>[url,read(path)]))
+const assets=new Map([['/style.css','style.css'],['/client.js','client.js'],['/live.js','live.js'],['/mail.js','mail.js'],['/model.js','../book/examples/superstack/mail.mjs'],['/mermaid.js','node_modules/mermaid/dist/mermaid.min.js']].map(([url,path])=>[url,read(path)]))
 let running=0
 const run=promisify(execFile)
 createServer(async(req,res)=>{
- const path=req.url.split('?')[0]
+ const url=new URL(req.url,'http://localhost')
+ const path=url.pathname==='/lab'&&url.searchParams.has('case')?'/support-lab':url.pathname
  res.setHeader('X-Content-Type-Options','nosniff')
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
  res.setHeader('Cache-Control','private, no-cache')

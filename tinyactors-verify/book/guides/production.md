@@ -1,67 +1,28 @@
-# Listen to a service without sending it requests
+# Observe a live service safely
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-You can run a monitor on a recording of real events. For your first recording, choose a question you can answer from one conversation. “When I ask for issue 2 and the request succeeds, do I get issue 2?”
+A production observer has one job. Read events already emitted by the system. Disable the driver and any investigator capable of calling an external service.
 
-All we need is a request number to match the two messages, and the issue number on each. We can leave the private text of the issue out of the recording.
+## Decide which claim your feed supports
 
-## Save the question, then compare the answer
+A signed provider receipt can establish acceptance. A controlled test mailbox can establish arrival at that mailbox. An open-tracking pixel cannot establish that every reader received the post.
 
-Save this as `identity.scxml`. The first transition remembers the requested ID in `expected`. The second compares it with the answer. Look for the message that says a comparison took place, even on a good day when every ID agrees.
+Use opaque identifiers for publications, posts, recipients and provider messages. Strip body text, addresses, access tokens and signed links before recording a feed. Keep the mapping needed for authorized investigation separate.
 
-```xml
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" initial="waiting">
-  <datamodel><data id="request"/><data id="expected"/></datamodel>
-  <state id="waiting">
-    <transition event="call.get_issue" target="reading">
-      <assign location="expected" expr="_event.data.id"/>
-    </transition>
-  </state>
-  <state id="reading">
-    <transition event="reply.issue" target="done">
-      <if cond="_event.data.id !== expected">
-        <send type="urn:findings" event="wrongDetail" namelist="request expected"/>
-      </if>
-      <send type="urn:findings" event="checked"/>
-    </transition>
-  </state>
-  <final id="done"/>
-</scxml>
+## Distinguish redelivery from a duplicate
+
+Suppose a webhook with event ID `w7` appears twice after the collector restarts. Deduplicate the transport envelope before sending observations to the monitor. Two distinct mailbox insertions for the same logical key must both survive that step.
+
+A small feed for the [expectation chart](../examples/superstack/expectation.scxml) looks like this.
+
+```jsonl
+{"sequence":1,"time":0,"source":"audience","name":"expected","data":{"key":"p/42/u","version":1}}
+{"sequence":2,"time":8,"source":"inbox","name":"mail.arrived","data":{"key":"p/42/u","version":1}}
 ```
 
-Create `identity.verify.mjs`. Give each request its own copy of the chart. The one-minute limit prevents unanswered requests from accumulating forever. For this first exercise, a request that never receives a successful detail answer ends up inconclusive.
+A missing segment can hide an arrival. Track source offsets, clock uncertainty and gaps. A deadline with incomplete input deserves an inconclusive result. A duplicate witnessed by two reliable, distinct insertions can still be a confirmed failure.
 
-```js
-import { scenario, monitor } from '@tinyactors/verify'
-import { support } from '@tinyactors/verify/examples/support'
-
-export default scenario({
-  target: support(),
-  monitors: { identity: monitor('identity.scxml', {
-    by: ['request'], start: 'call.get_issue', ttl: '1m'
-  }) },
-  require: { checked: 1 }
-}, async () => {})
-```
-
-## Check a two-line recording
-
-Copy [the sample feed](../reference/cli.md#observation-feeds) into `/tmp/detail.jsonl`. Each line describes one observation. Run it once, then change only the issue ID on the second line.
-
-```sh
-ta-verify observe identity.verify.mjs --feed file:///tmp/detail.jsonl
-```
-
-The original pair agrees. The edited pair should produce `wrongDetail`. If you change the request number instead, the monitor can't match the answer to its question. That's a different problem.
-
-## Before connecting a continuing feed
-
-Keep credentials, attachment contents and signed links out of the feed. If you replace real IDs with invented ones, give the same ID the same replacement wherever it appears.
-
-Count completed checks alongside errors. When an event goes missing, mark the affected time interval incomplete. A quiet monitor might simply have lost its connection.
-
-In this mode Verify sends no requests to the service. If a question needs an investigator, take a suitably anonymized copy into a private test installation. Even a read with someone's login can change which messages they'll see later.
+See [observation feeds](../reference/cli.md#observation-feeds) for the file format and status codes.
 
 [Back to the book](../README.md)

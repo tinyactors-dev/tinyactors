@@ -1,57 +1,46 @@
-# 7. Wait for a fix to arrive
+# 7. Give delivery a deadline
 
-[Book](../README.md) / Tutorial · [Previous · Explain the extra report](06-counterexample.md)
+[Book](../README.md) / Tutorial · [Previous · Why neither choice works](06-counterexample.md)
 
-Bob has fixed the build problem. He wants the tracker to tell Ann. Instead of opening the tracker himself, Bob includes the issue number in the message he sends with his code change.
+At 09:07 Charlie has no mail. Has the campaign failed?
 
-In Git, a saved change is called a **commit**. This is a second use of the word. Until now we’ve been talking about the database committing a write. Here Bob is saving code in Git.
+He might be looking at a perfectly healthy queue halfway through its work. He might also be the one person a broken worker forgot. We need a time when those stories should have become distinguishable.
 
-## Follow the news
+## Make the deadline a product decision
 
-Bob adds this line to the bottom of his commit message.
+For this exercise Alice promises delivery by 09:20. The lab assumes the gateway recovers by then and has enough capacity to finish. All arrivals at 09:20 are processed before we check.
 
-```text
-Fixes-issue: tinyactors:tinyactors-napi:1
-```
+| What happened | Finding |
+|---|---|
+| A second copy arrived at 09:03 | Duplicate immediately |
+| No copy at 09:07 | Still waiting |
+| No copy after the 09:20 deliveries | Missing at the deadline |
+| First copy arrives at 09:21 | Late. Keep the missed deadline in the record |
+| The observer disconnected at 09:19 | Inconclusive without another complete source |
 
-The long name identifies issue #1 in the project that ships the Node package. Bob's code lives in a different repository, where several packages are developed together. That's why including the project name helps.
+“Missing by 09:20” says something we can verify. “This message will never arrive” says much more.
 
-The tracker checks GitHub for new commits every ten minutes when everything is healthy. After it learns about the change, it asks the database to mark the issue fixed. Ann gets her news the next time her agent calls a tool while signed in.
+## Move the clock deliberately
 
-```mermaid
-sequenceDiagram
-    participant G as GitHub
-    participant S as Tracker
-    participant C as Database
-    participant A as Ann
-    Note over G: Bob pushes his change
-    S->>G: Any new commits?
-    G-->>S: Bob's message mentions issue 1
-    S->>C: Save the fix
-    C-->>S: Saved
-    A->>S: Who am I signed in as?
-    S-->>A: Ann, and your issue is fixed
-```
-
-## Try the ordinary case
-
-Run [Save the fix](https://ta-verify.exe.xyz/lab?case=4). Look for `commit.fixed` and `notice.fixed`. The first line says the database saved the fix. The second says Ann received the news. They're different events, even when they happen very close together.
-
-Why does the agent ask who it's signed in as? The tracker can add updates to any signed-in answer. The `whoami` tool is a simple way to give Ann a visit without changing the issue.
-
-## Skip the wait
-
-Tests would get tedious if you had to wait ten minutes every time. We give the application a clock we can move. In [the notice example](../examples/support/notice.verify.mjs) we first put Bob's commit in a private imitation of GitHub. Then we do this.
+A **virtual clock** lets us reach 09:20 without spending twenty minutes at the keyboard. Imagine the clock starts at 09:00.
 
 ```js
+await t.advance('2m')
+await t.advance('8m')
+await t.restart('restart')
 await t.advance('10m')
-await t.call('ann', 'whoami', {})
 ```
 
-Advancing the clock gives the tracker time to wake up and ask GitHub for changes. Its own chart decides how to interpret the answer. If you’ve used an `after` transition in XState, imagine moving the clock far enough for that transition to run.
+At 09:10 we replace the workers. The gateway retains its memory. Charlie keeps any email he has already received. The deadline still belongs to the original campaign.
 
-Here's a question to take into the next chapter. What should we think if Ann gets the news but the monitor never hears the database say “Saved”?
+Try changing **Gateway returns** in [the lab](https://ta-verify.exe.xyz/lab?policy=expire). Pick 09:11 and then 09:12. The message was accepted at 09:02 in history A. The provider forgets its key at exactly ten minutes. A one-minute difference changes Charlie’s morning.
+
+## When the dependency stays down
+
+If the gateway is offline all day, a twenty-minute promise can fail even with perfect retry logic. Keep two questions separate. Did Charlie get his copy on time? Did the workers recover within their allowed interval once service returned?
+
+You can answer the first with an inbox clock. The second also needs a trustworthy observation of recovery.
 
 ---
 
-[Next · What does a missing event mean?](08-notice.md)
+[Next · Who should still get the post?](08-notice.md)

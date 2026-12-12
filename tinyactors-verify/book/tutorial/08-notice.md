@@ -1,48 +1,43 @@
-# 8. What does a missing event mean?
+# 8. Who should still get the post?
 
-[Book](../README.md) / Tutorial · [Previous · Wait for a fix to arrive](07-time.md)
+[Book](../README.md) / Tutorial · [Previous · Give delivery a deadline](07-time.md)
 
-Ann's screen says “Fixed.” Your monitor has no record of the database saving the fix. Is the tracker wrong?
+So far we have treated the audience as fixed. Now leave the gateway offline for eleven minutes. A newsletter keeps gaining and losing readers while the workers wait.
 
-Before you answer, imagine that you were on a phone call with Bob. You asked him to save the fix. The line went quiet for a moment. You didn't hear him say “Done.” Perhaps he didn't save it. Perhaps you missed his answer.
+## An ordinary Tuesday
 
-The same distinction matters when we test software.
+| Time | What happens |
+|---|---|
+| 09:00 | Alice publishes to 10,000 subscribers. |
+| 09:01 | 3,412 requests have receipts. |
+| 09:02 | Charlie’s request times out. The gateway goes offline. |
+| 09:04 | Alice corrects a typo on the website. |
+| 09:06 | 17 other readers leave before their first submission. 42 join. |
+| 09:10 | An operator deploys a new worker version. |
+| 09:13 | The gateway recovers. |
 
-## Try two experiments
+How many people should receive *Spring tides*?
 
-1. Run [Refuse the fix write](https://ta-verify.exe.xyz/lab?case=5). The lab turns down the database request. No fix is saved.
-2. Run [Hide a successful write](https://ta-verify.exe.xyz/lab?case=6). The database saves the fix normally. The lab leaves one event out of the copy it sends to the monitor.
+For this publication, subscribing means “send me future posts.” Unsubscribing stops any further submissions. A message already accepted by the gateway can still arrive. The email edition is frozen at publication.
 
-In both runs, find `notice.fixed`. Look back for `commit.fixed`. You won't find it in either run.
+That leaves **9,983** readers owed a copy. The current subscriber list has **10,025** names. Its 42 new members are waiting for the next post.
 
-The lab labels what it did for your benefit. The monitor doesn't receive those labels. From where it sits, the two stories look identical so far. A monitor that reported a bug right now would accuse a healthy tracker in the second experiment.
+## Try three policies
 
-## Give the monitor a small memory
+Open [the full campaign](https://ta-verify.exe.xyz/lab?policy=stable). Keep the stable delivery key so Charlie’s retry doesn't distract us. Change **Audience**.
 
-A commit has an identifier, often called a SHA. We want to remember whether we saw this particular change saved for this particular issue. Verify can keep a separate copy of the monitor for each pair.
+* **Everyone at publication** sends unwanted mail to 17 people who left.
+* **Everyone subscribed now** sends an old post to 42 new people.
+* **Original readers who stayed** honors both choices in this history.
 
-```js
-const publication = monitor('monitor.scxml', { by: ['id', 'sha'] })
-```
+Charlie is the one uncertain submission. The 17 withdrawals concern other readers. If Charlie himself withdraws during the timeout, the worker must stop resubmitting. We may still need to find out whether the gateway had already accepted his message. A mailbox timestamp alone cannot tell us.
 
-Inside each copy, a single yes-or-no value called `saved` is enough. It starts as `false`. Here are the first few lines of [the chart](../examples/support/monitor.scxml).
+## A typo, or a change in permission?
 
-```xml
-<state id="watching">
-  <transition event="commit.fixed">
-    <assign location="saved" expr="true"/>
-  </transition>
-  <transition event="notice.fixed" cond="saved" target="consistent"/>
-  <transition event="notice.fixed" target="investigating"/>
-</state>
-```
+Choose **Latest edit**. Two readers can now receive different editions even when each inbox contains exactly one copy.
 
-Two arrows answer to `notice.fixed`. Read them from top to bottom. If `saved` is true, the first applies and the chart goes to `consistent`. Otherwise it takes the second and goes to `investigating`.
-
-That last state gives us room to say something useful and honest. “We saw a notice that needs checking.”
-
-What if the notice never comes? This chart waits. To test whether people get news on time we'd also need to say when we expected it. That's a [different property](../guides/time.md). For now, let's look at the information an ordinary reader could gather about the notice Ann did receive.
+Imagine the edit added a section for paying subscribers. Sending the latest body to yesterday’s free audience could expose private material. The lab models an edition mismatch. To test confidentiality, give each section an access rule and check the actual delivered content against the recipient’s entitlement.
 
 ---
 
-[Next · Ask a second reader to check](09-investigate.md)
+[Next · Ask the gateway for evidence](09-investigate.md)

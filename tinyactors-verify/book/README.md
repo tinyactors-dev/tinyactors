@@ -1,88 +1,94 @@
 # TinyActors Verify
 
-## What can a statechart do for a test?
+## Would you send it again?
 
-Imagine you’re building an issue tracker. A user tries to report a bug. The screen says “Couldn’t save your report. Try again.” They click **Try again** and it works.
+Alice publishes *Spring tides* to the 10,000 readers of *Field Notes*. The first 3,412 sends go smoothly. Then the email gateway stops replying. An operator deploys a new version. When the workers come back, Charlie’s delivery is still marked as unfinished.
 
-How many reports should the tracker count?
+Superstack has a simple promise to keep. Every subscriber should get one copy of the post.
 
-You might already know how to draw a statechart for that button. While the request is in flight, the button waits. If the request fails, the button becomes available again. In this book we’ll give two more jobs to statecharts. One will play the person clicking the button. Another will keep an independent count so it can tell us when the tracker gets the answer wrong.
+Should the new worker try again? Charlie might already have his copy.
 
-You can follow along if you’ve just started using XState or TinyActors. It helps to know that an event can move a chart from one state to another. We’ll read the first chart together. You don’t need to know XML, testing theory or how to build an issue tracker.
+**[Start with Charlie’s inbox](tutorial/01-first.md)** or [try the two histories side by side](https://ta-verify.exe.xyz/lab?size=3). You can read the whole tutorial without installing anything.
 
-**[Begin with a receipt](tutorial/01-first.md)**. All you need for the first chapter is a pencil or a few seconds to think. If you prefer to watch first, [open the live desk](https://ta-verify.exe.xyz/live). It keeps working while you read.
+## What you'll build
 
-## The people at our support desk
+Superstack is a fictional newsletter service. Authors run publications. Readers subscribe to individual publications. Each published post starts a campaign. Delivery actors try to get a copy to each reader, even when the gateway goes down or workers restart.
 
-Ann and Cy are developers trying to run a set of examples. Each uses a software agent that can file reports and read replies on their behalf. Bob maintains the examples. He uses the tracker to decide what to fix and to tell people how to get unstuck in the meantime.
+If you've just started using XState or TinyActors, you already know the idea we'll use. An event arrives, a chart remembers something and it decides what to do next. We'll use one chart to play Alice and another to notice when Superstack breaks a promise to Charlie.
 
-The tracker is a real application called [tinyactors-support](../../tinyactors-support/). The people and their reports are part of a private test installation. You can give them a very bad day without bothering anyone who uses the public service.
+The publisher, gateway and test inboxes are separate. That lets us ask a question the sender's own records can't always answer. What actually reached the reader?
 
 ## Tutorial
 
-Each chapter starts with a question about these people. You can read straight through, try the [browser lab](https://ta-verify.exe.xyz/lab), or [run the charts locally](examples/support/README.md). The lab starts fresh when you press Run. The live desk keeps the same issue between visits.
+### A single reader
 
-1. [Can we trust the number on a receipt?](tutorial/01-first.md)
-2. [Give a reader a memory](tutorial/02-people.md)
-3. [Let the reader choose what to do](tutorial/03-data.md)
-4. [What if the database says no?](tutorial/04-world.md)
-5. [Teach a chart to keep count](tutorial/05-monitor.md)
-6. [Explain the extra report](tutorial/06-counterexample.md)
-7. [Wait for a fix to arrive](tutorial/07-time.md)
-8. [What does a missing event mean?](tutorial/08-notice.md)
-9. [Ask a second reader to check](tutorial/09-investigate.md)
-10. [Find out why a workaround disappeared](tutorial/10-replay.md)
-11. [Test an explanation](tutorial/11-repair.md)
-12. [Keep the desk open](tutorial/12-long.md)
+1. [One timeout, two inboxes](tutorial/01-first.md)
+2. [Let Alice publish a post](tutorial/02-people.md)
+3. [Choose a reader who belongs here](tutorial/03-data.md)
+4. [Lose a request or lose its reply](tutorial/04-world.md)
+
+### Recognizing a broken promise
+
+5. [Remember what Charlie is owed](tutorial/05-monitor.md)
+6. [Why neither choice works](tutorial/06-counterexample.md)
+7. [Give delivery a deadline](tutorial/07-time.md)
+8. [Who should still get the post?](tutorial/08-notice.md)
+
+### Recovery and scale
+
+9. [Ask the gateway for evidence](tutorial/09-investigate.md)
+10. [Restart in the middle of a campaign](tutorial/10-replay.md)
+11. [How long does a delivery key last?](tutorial/11-repair.md)
+12. [When everyone retries at once](tutorial/12-long.md)
 
 ## Guides
 
-Choose a guide when you have a task in mind. For a first experiment of your own, start with the choices a person can make and the answers they can see.
+Choose the problem closest to one in your own application.
 
-### Design a test
+### Design the experiment
 
-- [Choose values that belong together](guides/data.md)
-- [Give a dependency an outage](guides/outages.md)
-- [Follow more than one issue at a time](guides/monitors.md)
-- [Ask for more evidence](guides/investigate.md)
-- [Try overlapping requests](guides/load.md)
-- [Test just before and after a deadline](guides/time.md)
-- [Check that your test could have failed](guides/coverage.md)
+- [Generate related people, posts and addresses](guides/data.md)
+- [Interrupt a gateway call](guides/outages.md)
+- [Watch thousands of inboxes](guides/monitors.md)
+- [Investigate an uncertain delivery](guides/investigate.md)
+- [Share capacity between publications](guides/load.md)
+- [Test both sides of a deadline](guides/time.md)
+- [Check that a test could have failed](guides/coverage.md)
 
 ### Bring your own application
 
-- [Connect a TinyActors application](guides/tinyactors.md)
-- [Connect XState or another statechart library](guides/xstate.md)
-- [Use only the tools an agent can call](guides/mcp.md)
+- [Follow one delivery actor](guides/worker.md)
+- [Run ordinary SCXML with TinyActors](guides/tinyactors.md)
+- [Connect an XState application](guides/xstate.md)
+- [Drive a publishing agent through MCP](guides/mcp.md)
 
-### Work with a running system
+### Run and maintain a test
 
-- [Save a bug so you can test the fix](guides/reproduce.md)
-- [Compare an upgrade with the previous version](guides/recovery.md)
+- [Save and shrink a failure](guides/reproduce.md)
+- [Compare workers across a deployment](guides/recovery.md)
 - [Operate a world for weeks](guides/soak.md)
-- [Bring a reader back with a stale link](guides/returning.md)
-- [Observe a service without sending it requests](guides/production.md)
+- [Follow a reader who changes address](guides/returning.md)
+- [Observe a live service safely](guides/production.md)
 
-## Why it works
+## Concepts
 
-- [Who gets to change the world?](concepts/world.md)
-- [What can we learn from the shape of a chart?](concepts/structure.md)
-- [How much history does a property need?](concepts/memory.md)
-- [When is it worth investigating?](concepts/evidence.md)
-- [What does a passing run establish?](concepts/search.md)
+- [Who gets to know what?](concepts/world.md)
+- [What the chart can tell a generator](concepts/structure.md)
+- [How much history to keep](concepts/memory.md)
+- [When the evidence is incomplete](concepts/evidence.md)
+- [What a passing run establishes](concepts/search.md)
 
 ## Reference
 
-The examples use JavaScript to describe a test and SCXML to write down the charts. Come back here when you need an exact spelling, default or rule.
-
-| I want to… | Look here |
+| When you need to… | Read |
 |---|---|
-| Write my first test file | [Scenarios and drivers](reference/scenarios.md) |
-| Generate a few possible inputs | [Generators](reference/generators.md) |
-| Connect a service or interrupt a write | [Processors and adapters](reference/processors.md) |
-| Check what a monitor receives and reports | [Observations and findings](reference/observations.md) |
-| Control time, search or recovery | [Running experiments](reference/execution.md) |
-| Look up a command or read a saved result | [Command line](reference/cli.md) |
-| Look up the tracker's people, tools and events | [Support fixture](reference/support.md) |
+| Check the product assumptions and event names | [Superstack contract](reference/superstack.md) |
+| Read the runnable examples | [Lab files](examples/superstack/README.md) |
+| Bind a chart to the world | [Scenarios and drivers](reference/scenarios.md) |
+| Choose inputs that belong together | [Generators](reference/generators.md) |
+| Intercept a call or connect a service | [Processors and adapters](reference/processors.md) |
+| Route events and interpret findings | [Observations](reference/observations.md) |
+| Control time, search and recovery | [Execution](reference/execution.md) |
+| Look up a command or saved result | [Command line](reference/cli.md) |
 
-[Project home](../README.md)
+The browser lab and Node chart checks run today. The book describes the wider Verify toolkit in the present tense so you can see how its parts fit together. The package and command line are designs. [Implementation status](../README.md)

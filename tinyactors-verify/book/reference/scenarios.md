@@ -1,30 +1,27 @@
 # Scenario modules
 
-[Book](../README.md) / Reference · [Complete example](../examples/support/count.verify.mjs)
+[Book](../README.md) / Reference · [Complete example](../examples/superstack/timeout.verify.mjs)
 
-A **scenario** is one test file describing who takes part, which application they use, what you want to check and the steps of the story. The file ends in `.verify.mjs`. Here is a complete example for [Ann's first report](../tutorial/01-first.md).
+A **scenario** is one test file describing who takes part, which application they use, what you want to check and the steps of the story. The file ends in `.verify.mjs`. Here is a complete example for [Alice's first post](../tutorial/01-first.md).
 
 ```js
 import { scenario, driver, monitor } from '@tinyactors/verify'
-import { support } from '@tinyactors/verify/examples/support'
+import { superstack } from '@tinyactors/verify/examples/superstack'
 
 export default scenario({
-  target: support(),
-  drivers: { ann: driver('reporter.scxml') },
-  monitors: { receipts: monitor('receipts.scxml') },
+  target: superstack({ audience: ['charlie'] }),
+  drivers: { alice: driver('author.scxml') },
+  monitors: { inbox: monitor('expectation.scxml', { by: ['key'] }) },
   require: { checked: 1 }
 }, async t => {
-  const { id } = await t.act('ann', 'encounter', {
-    repo: 'tinyactors-dev/tinyactors-napi', component: 'examples',
-    title: 'Missing addon', kind: 'tooling', minutes: 20
-  })
-  await t.call('public', 'get_issue', { id })
+  await t.act('alice', 'publish', { publication: 'field-notes', title: 'Spring tides' })
+  await t.advance('20m')
 })
 ```
 
-Read the block from `target` to `require` first. The application is support. Ann uses the reporter chart. The receipts chart checks the numbers. We need to see at least one comparison. Now read the two actions at the bottom. Ann encounters the problem, and a reader opens the issue using the ID from her answer.
+Read the block from `target` to `require` first. The target starts with Charlie subscribed. Alice publishes. A monitor follows each delivery key. We require at least one observed first arrival and advance through the promised deadline.
 
-The function starting with `async t` describes one **episode**, a visit or sequence of visits we might want to repeat. `await` gives each action a chance to finish before the next one starts. To see why `require` matters, remove the final call. Nobody reads the count, so the monitor never gets to compare it. The result becomes inconclusive.
+The function starting with `async t` describes one **episode**, a visit or sequence of visits we might want to repeat. `await` gives each action a chance to finish before the next one starts. To see why `require` matters, try an empty audience. No arrival can satisfy `checked`. The result becomes inconclusive.
 
 ## `scenario(options, episode)`
 
@@ -38,7 +35,7 @@ Export one default scenario per file. Each process running tests loads that file
 | `require` | Minimum number of times each named observation, finding or monitor completion must occur per episode | Empty |
 | `limits` | Partial bounds from [execution](execution.md) | Default bounds |
 
-Paths in specifications resolve beside the scenario file. Relative `invoke` sources resolve beside the invoking chart. Names must be unique within their map. The support fixture reserves `public` for an anonymous reader. An episode is an async function that returns after its last intended action. Use the supplied operations for choices, delays and I/O. Unrecorded randomness or file reads break replay.
+Paths in specifications resolve beside the scenario file. Relative `invoke` sources resolve beside the invoking chart. Names must be unique within their map. The Superstack fixture reserves `alice` for the owner of Field Notes. An episode is an async function that returns after its last intended action. Use the supplied operations for choices, delays and I/O. Unrecorded randomness or file reads break replay.
 
 ## `driver(source, inputs = {})`
 
@@ -63,7 +60,7 @@ A role owns its login across driver invocations. A driver instance starts on the
 | `await t.restart(mode)` | Ask the adapter to recover the application. External drivers, monitors and clock continue |
 | `await t.parallel(branches)` | Run labeled branches under the scheduler. Returns a map of branch results after all complete |
 
-`act` settles work runnable at the current time and returns the last structured tool result for that driver turn, or `undefined` if there was none. If a driver sends a report and then reads the issue, the result is the **read**. Every reply is still observable. A driver waiting for a delayed answer stays in that state. Advance the clock before supplying its next input. Direct `call` waits for a reply. Give another branch control of time if the reply needs a future deadline.
+`act` settles work runnable at the current time and returns the last structured tool result for that driver turn, or `undefined` if there was none. If a driver publishes and then reads the post, the result is the **read**. Every reply is still observable. A driver waiting for a delayed answer stays in that state. Advance the clock before supplying its next input. Direct `call` waits for a reply. Give another branch control of time if the reply needs a future deadline.
 
 `parallel` accepts a plain object of async functions taking a branch-local `t`. Branches share the world. Use different roles if their actions can overlap. An uncaught script error aborts the episode as a harness error. A domain refusal, such as a tool answering `failed`, is a regular result.
 
@@ -71,6 +68,6 @@ A role owns its login across driver invocations. A driver instance starts on the
 
 An external input is eligible for automatic selection if the active driver configuration has a matching event descriptor and the binding has values to offer. Verify includes ancestor states and active parallel regions. Guards that depend on a payload are decided by the interpreter when the input arrives. A discarded input consumes an action and earns no transition coverage. Send the event once even when several transitions match.
 
-For a fixed journey, explicit `act` is useful for preconditions. Put automatic choice at the points where either branch has a meaning. The [title experiment](../examples/support/title.verify.mjs) fixes who visits first and leaves retitling and linking open.
+For a fixed journey, explicit `act` is useful for preconditions. Put automatic choice at the points where either branch has a meaning. The [timeout experiment](../examples/superstack/timeout.verify.mjs) fixes the author and leaves the loss mode open.
 
 [Next · Generators](generators.md)

@@ -1,61 +1,54 @@
-# 3. Let the reader choose what to do
+# 3. Choose a reader who belongs here
 
-[Book](../README.md) / Tutorial · [Previous · Give a reader a memory](02-people.md)
+[Book](../README.md) / Tutorial · [Previous · Let Alice publish a post](02-people.md)
 
-We left Cy in `reading`, with a choice between describing a problem and including a link. We could write a complete test for each choice. But what if we also want Cy to have lost 49, 50 or 51 minutes? We'd be copying a lot of the same story.
+Suppose we ask a generator to choose an author, a publication and a subscriber independently. It might ask Bob to publish in Alice’s newsletter, then wait for a copy in the inbox of someone who never signed up.
 
-Let's tell Verify which parts may vary and keep the rest of the story in one place.
+That could be a useful permissions test. Today we want a real subscriber waiting for a real post. Start with a tiny address book.
 
-## Offer two actions
+| Publication | Author | Subscribers |
+|---|---|---|
+| Field Notes | Alice | Charlie, Dana |
+| Night Shift | Bob | Dana, Eli |
+
+Dana belongs to both. That makes her an excellent person to follow if two newsletters publish at once.
+
+## Choose in an order that preserves the relationships
+
+A **generator** describes values a test can try. The Verify examples use JavaScript. `pick` chooses a row. `flatMap` lets the next choice depend on it.
 
 ```js
-const cy = driver('reporter.scxml', {
-  describe: { minutes: 50 },
-  link: { minutes: 50 }
+import { pick, record } from '@tinyactors/verify'
+
+const publications = [
+  { id: 'field-notes', author: 'alice', members: ['charlie', 'dana'] },
+  { id: 'night-shift', author: 'bob', members: ['dana', 'eli'] }
+]
+const visit = pick(publications).flatMap(p => record({
+  publication: p.id,
+  author: p.author,
+  subscriber: pick(p.members)
+}))
+```
+
+Try listing the possible visits. There are four. Each is a path through the table. Once you've chosen a row, both the owner and the list of names come from it.
+
+## Let the application supply the last value
+
+We know which publication Alice owns before she presses Publish. We don't know the identifier of her new post until Superstack replies.
+
+```js
+const v = t.draw('visit', visit)
+const receipt = await t.act(v.author, 'publish', {
+  publication: v.publication, title: 'Spring tides'
 })
+await t.call(v.subscriber, 'readPost', { post: receipt.post })
 ```
 
-Think of the object after the filename as a menu. It supplies two possible events and the information that goes with each. This menu lives outside the chart. The same chart can play another person with different choices.
+This fragment assumes both authors are bound to drivers and publication succeeds. If the publication can be rejected, handle that reply before asking anyone to read it.
 
-When Cy has opened the issue, we can leave the final decision to Verify.
-
-```js
-await t.act('cy', 'open', { id: filed.id })
-await t.act('cy')
-```
-
-Verify looks at the arrows out of the active state and the choices we've supplied. In `reading` the two lists agree. Back in `opening`, the chart was waiting for an answer from the tracker. Neither menu item was available then.
-
-Notice what's missing from our menu. Cy can't choose to receive a successful receipt. The tracker gets to decide what answer it sends.
-
-## Offer a few values
-
-A **generator** describes values the test is allowed to choose. Here's one for Cy's time cost.
-
-```js
-import { driver, integer, record } from '@tinyactors/verify'
-
-const cost = record({ minutes: integer(49, 51) })
-const cy = driver('reporter.scxml', { describe: cost, link: cost })
-```
-
-`integer(49, 51)` includes both ends. `record` puts the selected number in an object. One possible result is `{ minutes: 50 }`, exactly the value we used before.
-
-| Cy's choice | Possible totals after Ann's 20 minutes |
-|---|---|
-| Describe the issue | 69, 70, 71 |
-| Include the link | 69, 70, 71 |
-
-Trying every combination is called **enumeration**. Here there are six little stories. The rule from chapter 1 works for all six.
-
-## Try a pair by hand
-
-The [browser lab](https://ta-verify.exe.xyz/lab?case=variant) lets you choose a path yourself. Set **Maintainer** to `accept`, **Recovery** to `live` and **Classifier** to `pass`. Leave those three settings alone for now. Run once with `describe` and once with `link`. Find Cy's `call.report_issue` and see which version includes the ID.
-
-We'll come back to the other controls when we need them. If you'd like to see how the pieces fit into a file, the [scenario reference](../reference/scenarios.md) has a complete example.
-
-So far we've varied what a person does. What else can go wrong on the way to a receipt?
+One distinction matters here. The address book describes the starting world. After a reader leaves, a fresh choice about today's members needs today's list. An audit of yesterday’s campaign still needs yesterday's list. Keep both. In chapter 8 the difference will decide who gets an unwanted email.
 
 ---
 
-[Next · What if the database says no?](04-world.md)
+[Next · Lose a request or lose its reply](04-world.md)

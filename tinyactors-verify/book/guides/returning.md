@@ -1,35 +1,28 @@
-# Bring a reader back with a stale link
+# Follow a reader who changes address
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Think of an issue you left open in a browser tab over a weekend. On Monday the text in the tab might be older than the text someone else sees when they open the same link.
+Dana subscribes with a work address, changes jobs, and replaces it with a personal address. An old employer might now control the previous inbox.
 
-Cy can do that too. In the reporter chart, the state called `reading` holds on to what came back when Cy opened the issue. Let's leave Cy there for a while.
+A test that keys everything by address may treat these as two readers. A test keyed only by account may miss where private content went.
 
-## Change the order of the story
+## Write the address policy first
 
-Copy [the title example](../examples/support/title.verify.mjs). Keep its people and their menus. Replace the whole episode body with these actions.
+For this exercise, suspend pending work when an address is removed. Require verification of the new address. Never silently redirect a message the provider already accepted. If the old outcome is unknown, ask for review before creating another send.
 
-```js
-const { id } = await t.act('ann', 'encounter')
-await t.act('cy', 'open', { id })
-await t.act('bob', 'review', { id })
-await t.act('bob', 'rename')
-await t.act('bob', 'share', { text: 'Run mise run build first' })
-await t.advance('90d')
-await t.act('cy', 'link')
-```
+| When Dana changes address | What the monitor should examine |
+|---|---|
+| Before dispatch | Any later attempt targeting the retired address |
+| After acceptance | Whether the system tried to send a second copy |
+| During a timeout | Whether reconciliation established the original outcome |
+| After unsubscribing and joining again | Whether a new subscription revived old campaigns |
 
-Bob makes the change after Cy opens the link. The saved report still uses the original title. The link gives the tracker a second way to find the issue.
+## Keep identity and destination separate
 
-Ninety days means a lot of checks for new commits. Allow `{ time: '91d', steps: 2000000, choices: 2000000, wall: '10m' }` in `limits`. The course application signs Cy back in if necessary. The chart keeps its copy of the issue.
+Retain a stable account ID, a subscription period and a destination version on observed events. The logical delivery key identifies the promise. The destination version tells you which address was authorized when the request left.
 
-## Change what you check
+Generate both orders of the address update and the gateway acceptance. Keep the request time as well. A late arrival at the former address may be beyond Superstack’s control, while a fresh submission after removal is directly actionable.
 
-The original monitor starts watching when someone reads an issue Bob has already reviewed. Here Cy saw it **before** that review. Keep the original monitor and you'll see why this matters. It never gets the opportunity it was written for.
-
-Replace it with [receipts](../examples/support/receipts.scxml) and require `{ checked: 3, 'reply.counted': 1 }`. Look for the count on the first read, on the receipt and on the final read. Also check by eye that Cy got the original ID, the new title on the page and Bob's current advice. The count alone can't tell you those things.
-
-For one more experiment, replace `link` with `describe`. Now Cy has only the old title. Should the tracker remember old titles? That's a product decision. Keep the linked case as a separate test while you find out.
+The lab assumes one address per subscriber. This exercise adds a new consent rule. See [the audience chapter](../tutorial/08-notice.md) for the simpler starting point.
 
 [Back to the book](../README.md)

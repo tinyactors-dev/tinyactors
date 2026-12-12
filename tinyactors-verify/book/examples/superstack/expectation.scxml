@@ -1,0 +1,38 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="expectation" initial="waiting" datamodel="ecmascript">
+  <datamodel>
+    <data id="key" expr="''"/>
+    <data id="version" expr="0"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="expected" target="due">
+      <assign location="key" expr="_event.data.key"/>
+      <assign location="version" expr="_event.data.version"/>
+    </transition>
+    <transition event="mail.arrived"><send type="urn:findings" event="unexpected"/></transition>
+  </state>
+  <state id="due">
+    <transition event="cancelled" target="cancelled"/>
+    <transition event="deadline" target="overdue">
+      <send type="urn:findings" event="missing"/>
+    </transition>
+    <transition event="mail.arrived" target="received">
+      <if cond="_event.data.version !== version">
+        <send type="urn:findings" event="changed"/>
+      </if>
+      <send type="urn:findings" event="checked"/>
+    </transition>
+  </state>
+  <state id="received">
+    <transition event="mail.arrived">
+      <send type="urn:findings" event="duplicate"/>
+      <if cond="_event.data.version !== version"><send type="urn:findings" event="changed"/></if>
+    </transition>
+  </state>
+  <state id="overdue">
+    <transition event="mail.arrived" target="received"><send type="urn:findings" event="late"/></transition>
+  </state>
+  <state id="cancelled">
+    <transition event="mail.arrived"><send type="urn:findings" event="unwanted"/></transition>
+  </state>
+</scxml>

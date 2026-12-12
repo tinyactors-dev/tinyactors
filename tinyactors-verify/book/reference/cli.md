@@ -2,28 +2,28 @@
 
 [Book](../README.md) / Reference · [Tutorial](../tutorial/01-first.md)
 
-If you're following the story, [the lab](../examples/support/README.md) runs the charts directly. This page describes the commands used in the Verify code examples.
+If you're following the story, [the lab](../examples/superstack/README.md) runs the charts directly. This page describes the commands used in the Verify code examples.
 
 ## Course project
 
-Start in a new working directory with Node.js 24 and npm. These shell commands put the local command on your path for the current terminal. The last two lines create a project with the charts and examples used throughout the book and move into it.
+This is the designed command interface. To run the example today, follow the lab link above. These shell commands put the local command on your path for the current terminal. The last two lines create a project with the charts and examples used throughout the book and move into it.
 
 ```sh
 npm init -y
 npm install --save-dev @tinyactors/verify
 export PATH="$PWD/node_modules/.bin:$PATH"
-ta-verify init support desk
-cd desk
+ta-verify init superstack newsletter
+cd newsletter
 ```
 
-Try `ta-verify run count.verify.mjs --strategy enumerate --events`. You should see the two visits from [chapter 4](../tutorial/04-world.md), including the counting mistake. An exit code of 1 means the test found a failure. If you want a first example that passes, save the [one-report scenario](scenarios.md) as `first.verify.mjs` and run `ta-verify run first.verify.mjs`.
+Try `ta-verify run timeout.verify.mjs --strategy enumerate --events`. You should see the two histories from [chapter 4](../tutorial/04-world.md), including the duplicate in the lost-reply history. An exit code of 1 means the test found a failure. If you want a first example that passes, save the [one-reader scenario](scenarios.md) as `first.verify.mjs` and run `ta-verify run first.verify.mjs`.
 
 ## Commands
 
 Quote paths containing spaces. Relative output paths start from your working directory. Verify saves results in `.verify/` by default. Keep that directory out of version control because it can contain private evidence.
 
 ```text
-ta-verify init support DIR
+ta-verify init superstack DIR
 ta-verify run FILE [options]
 ta-verify replay JOURNAL [--scenario FILE]
 ta-verify shrink JOURNAL --out FILE
@@ -33,7 +33,7 @@ ta-verify compare CHECKPOINT --left FILE --right FILE --view FILE
 ta-verify observe FILE --feed URI
 ```
 
-`init support` writes the [course project](../examples/support/README.md) into a new or empty directory. `run` executes episodes. `inspect` reads a run directory without starting the application. `resume` starts at a consistent checkpoint. `compare` forks the checkpoint, runs the two compatible scenarios with a common choice source and applies the view module to each branch. `observe` consumes an observation feed with all driver and investigator I/O disabled. See [production monitoring](../guides/production.md).
+`init superstack` writes the [course project](../examples/superstack/README.md) into a new or empty directory. `run` executes episodes. `inspect` reads a run directory without starting the application. `resume` starts at a consistent checkpoint. `compare` forks the checkpoint, runs the two compatible scenarios with a common choice source and applies the view module to each branch. `observe` consumes an observation feed with all driver and investigator I/O disabled. See [production monitoring](../guides/production.md).
 
 ## Run options
 
@@ -74,11 +74,11 @@ The journal identifies a failing monitor and event, its partition's logical orig
 
 ## Observation feeds
 
-`observe` loads the scenario's event dictionary, monitors and requirements. It skips the episode function and opens no target. A `file:` URI reads newline-delimited JSON to end of file. An `https:` URI accepts the same format as a stream. One ordered collector assigns consecutive sequence numbers beginning at 1 and nondecreasing millisecond offsets. Use a new interval after a break. For example, this complete file exercises [the identity monitor](../guides/production.md).
+`observe` loads the scenario's event dictionary, monitors and requirements. It skips the episode function and opens no target. A `file:` URI reads newline-delimited JSON to end of file. An `https:` URI accepts the same format as a stream. One ordered collector assigns consecutive sequence numbers beginning at 1 and nondecreasing millisecond offsets. Use a new interval after a break. For example, this complete file exercises [the mailbox monitor](../guides/production.md).
 
 ```jsonl
-{"sequence":1,"time":0,"source":"desk","name":"call.get_issue","data":{"request":7,"id":"issue-2"}}
-{"sequence":2,"time":8,"source":"desk","name":"reply.issue","data":{"request":7,"id":"issue-2"}}
+{"sequence":1,"time":0,"source":"audience","name":"expected","data":{"key":"p/42/u","version":1}}
+{"sequence":2,"time":8,"source":"inbox","name":"mail.arrived","data":{"key":"p/42/u","version":1}}
 ```
 
 The collector advances observation time as records arrive. Use a record with `name` equal to `"$tick"` and empty data to advance during quiet periods. Ticks carry a sequence and never reach charts. File time follows the recorded offsets. Live streams use elapsed real time at the collector. A gap, an unresolved required check at end of input or a disabled probe needed to decide a result makes the affected verdict inconclusive. A malformed record is an input error. Requirements apply to the entire interval. Use an external collector to rotate long streams at consistent boundaries.
@@ -94,4 +94,4 @@ The collector advances observation time as records arrive. Use a record with `na
 
 A harness error takes priority over other statuses. A confirmed failure takes priority over inconclusive checks. `inspect` and `shrink` report whether their own work succeeded. Read the stored verification verdict separately.
 
-[Next · Support fixture](support.md)
+[Next · Superstack fixture](superstack.md)

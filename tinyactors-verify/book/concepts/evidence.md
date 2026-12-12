@@ -1,31 +1,24 @@
-# When is it worth investigating?
+# When the evidence is incomplete
 
-[Book](../README.md) / Concepts
+[Book](../README.md) / Concept
 
-Two people can honestly tell you different things about one issue. Ann has a message saying it's fixed. Bob is looking at a page where it's still open. What would you ask them next?
+An empty inbox can mean a delayed email, a missing email, a broken observer or a reader who was never eligible. A test has to decide which explanation its evidence supports.
 
-I'd start with “Are we looking at the same issue?” Then “Which fix?” Then “When did you open the page?”
+## Four conclusions worth keeping separate
 
-## Why those questions help
+* **Waiting.** Charlie is owed a copy. Time remains.
+* **Confirmed failure.** A complete mailbox history shows no arrival by the promised cutoff, or two distinct copies have arrived.
+* **Inconclusive.** A gap in the feed could conceal the very event the test needs.
+* **Satisfied through this window.** One copy arrived by the deadline and no other copy was observed during the complete interval.
 
-A title can change, so compare issue numbers. Bob might have tried two fixes, so compare commit IDs too. Someone else might have reported the problem again in the meantime. The order of events matters.
+A later observation can add a new finding. The failure to meet a deadline remains true even when delivery eventually succeeds.
 
-A timestamp can help, but clocks on two machines needn't agree. A request number that appears on both a question and an answer gives you a stronger connection than two timestamps that happen to be close.
+## What would change your mind?
 
-## What can a reader establish?
+Before adding a probe, write down which answers would distinguish the remaining possibilities. A positive acceptance record can explain why a worker timed out even though the provider did its work. It cannot distinguish a message in transit from a message that bounced later.
 
-In [chapter 9](../tutorial/09-investigate.md), the tracker has just told Ann about a fix. A second reader sees the same fix on the issue page. That gives us a good reason to trust the current page. It doesn't tell us which came first, the database write or the message to Ann.
+A second query to the same stale index may confirm only that the index is stale. Independent evidence is valuable when it changes the conclusion.
 
-If the page still says `new` and the issue is also on the open list, we have a contradiction in our quiet test project. Both screens use the same database. Seeing both helps us describe what a user sees. It doesn't prove which line of code caused the mistake.
-
-If the reader can't connect, the most useful answer may be “we still don't know.”
-
-## Can asking change the answer?
-
-A visit signed in as Ann can consume her unseen updates. Even an anonymous read can make a later read faster by filling a cache. An investigator is another person interacting with the system.
-
-Give that person only the tools they need, limit how long they can wait and keep their answers separate from the messages that triggered the investigation. Otherwise a monitor can end up investigating its own investigation.
-
-For a particularly delicate question, start two copies of an experiment from [the same saved moment](../guides/recovery.md). Ask the extra question in only one. Then compare what happens on Ann's next visit.
+For a concrete protocol, see [investigating an uncertain delivery](../guides/investigate.md).
 
 [Back to the book](../README.md)

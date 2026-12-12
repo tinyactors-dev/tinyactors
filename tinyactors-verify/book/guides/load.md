@@ -1,45 +1,34 @@
-# Try overlapping requests
+# Share capacity between publications
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Ann has pressed Send. The database has saved her report but its reply is slow. What if Cy submits another report while Ann is still waiting?
+The first question for a shared queue is “How long did the smallest customer wait?” Build a scenario where both campaigns are ready at the same instant.
 
-To make this easy to repeat, we can delay the reply by three seconds and give Cy a turn after one second.
+## Create competing work
 
-## Set up two people and a clock
-
-Use the version of the [count monitor](monitors.md) that checks the final issue page. Let Ann make the first report. Save the arguments as `problem` and the issue number as `id`. Then run this part of the test.
+Alice has 6,571 attempts left. Bob has 37. Put them in separate publication queues behind a single gateway. Give the gateway 100 slots per second and a fixed one-second trip to the inbox. Disable faults for the first comparison.
 
 ```js
-t.intercept({
-  port: 'catalog', event: 'ledger.append', when: d => d.kind === 'counted'
-}, { delay: '3s' })
-
 await t.parallel({
-  ann: a => a.call('ann', 'report_issue', { ...problem, id }),
-  cy: async b => {
-    await b.advance('1s')
-    return b.call('cy', 'report_issue', { ...problem, id })
-  },
-  clock: async c => {
-    await c.advance('4s')
-  }
+  large: t => t.act('alice', 'publish', {
+    publication: 'field-notes', title: 'Spring tides'
+  }),
+  small: t => t.act('bob', 'publish', {
+    publication: 'night-shift', title: 'Last train'
+  })
 })
-await t.call('public', 'get_issue', { id })
 ```
 
-The first line of work inside `parallel` starts Ann's second request. The next gives Cy a wake-up time. The last makes sure time keeps moving even while both people are waiting. All three use the same clock.
+Configure both audiences in the fixture first. Hold the dispatch gate closed until both requests are ready. Record the gate opening as time zero. Otherwise, a scheduler that happened to start Bob first could hide starvation.
 
-Look for Cy's request between Ann's request and her receipt. It's worth checking the order. Some applications put incoming messages in a queue and finish one before starting the next. Two people can be waiting at the same time even when the server handles their reports one by one.
+## Compare two policies
 
-If all three reports cost twenty minutes each and all succeed, expect three reports and sixty minutes on the final page. For this exercise you can leave the accuracy of the individual receipts to the simpler test.
+With Alice first in a single queue, Bob’s first slot is in the 66th batch. Alternating publications while both have work gives Bob a slot in the first batch. Keep the same total number of gateway slots in each run.
 
-## Add more people slowly
+Measure first arrival for each campaign, last arrival, oldest outstanding promise and attempts per accepted message. Set a concrete budget, such as Bob's first delivery within 30 seconds of recovery. Then vary the number of publications.
 
-Keep the number of requests fixed. First have everyone write to the same issue. Then spread the same requests across several issues. Record how many finish, how many time out and how often the final page disagrees.
+## Bring back failures
 
-To find out how many real people an installation can serve, run a separate test with a real clock. Record when each person wanted to send, when they got a chance to send and when the answer arrived. If you always wait for one reply before sending the next request, a slow server will quietly reduce the number of requests you send it.
-
-Run once with extra investigative reads and once without them. That tells you how much work the investigation itself creates.
+Release all retry timers together, then try spreading them across a short random interval. Keep the random choices so a bad burst can be replayed. A good average can hide a minute in which every submission was refused. Inspect the busiest second too.
 
 [Back to the book](../README.md)

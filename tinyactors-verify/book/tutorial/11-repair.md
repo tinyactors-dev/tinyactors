@@ -1,45 +1,42 @@
-# 11. Test an explanation
+# 11. How long does a delivery key last?
 
-[Book](../README.md) / Tutorial · [Previous · Find out why a workaround disappeared](10-replay.md)
+[Book](../README.md) / Tutorial · [Previous · Restart in the middle of a campaign](10-replay.md)
 
-A useful way to think about the last experiment is to imagine a library.
+Let's give the gateway a memory. When it accepts a request, it saves the delivery key and the result together. Another request with the same key and payload gets the saved result. Only the first acceptance creates mail.
 
-A librarian corrects a book's title on the book itself. You can still find it by its shelf number. But if nobody updates the alphabetical index, looking up the new title may lead nowhere. Building a fresh index from the books would make the problem disappear.
+People often call this an **idempotency key**. One useful way to think about it is to ask what should stay the same when you press Send again.
 
-That explanation fits all three clues from Cy's report. The new title was visible. The number worked. Rebuilding helped.
+| Part of the request | Keep it on retry? |
+|---|---|
+| Publication, post and subscriber identity | Yes |
+| Edition and destination chosen for that delivery | Yes, subject to consent and address safety |
+| Attempt number used for diagnostics | No |
+| Worker process identifier | No |
 
-## Look for an index
+The gateway must also handle simultaneous submissions atomically. Two workers that both check an empty table before either saves a row could both send.
 
-The tracker divides the work between two charts. The [issue chart](../../../tinyactors-support/charts/issue.scxml) handles edits to one issue. The [project chart](../../../tinyactors-support/charts/project.scxml) helps place incoming reports. It keeps a shortcut from a component and title to an issue number.
+## Find the boundary
 
-In the version we're studying, a title edit can leave that shortcut pointing from the old title. Rebuilding creates it again from the current title. The classifier is a second way to find a match when the shortcut misses.
+Choose [Forget keys after 10 minutes](https://ta-verify.exe.xyz/lab?policy=expire&recover=11). In history A the provider first accepted the request at 09:02.
 
-## Predict two changes
+| Retry | Age of key | Result in A |
+|---|---|---|
+| 09:11 | 9 minutes | Recognized |
+| 09:12 | 10 minutes | Expired. Another copy arrives. |
+| 09:13 | 11 minutes | Expired. Another copy arrives. |
 
-Imagine updating the shortcut as soon as Bob's title edit is safely stored. What would you expect to see in our table?
+History B has no earlier acceptance to remember. Its retry works each time.
 
-1. Both histories that opened a second issue should now add a report to the original.
-2. All four requests for help from the classifier should disappear. Even the successful ones.
+A promise of “ten minutes” has a boundary. We chose to forget the key at equality. Check the provider’s contract before choosing this rule in your own tests.
 
-The second prediction is particularly useful. A better classifier could make the first prediction come true while leaving the broken shortcut in place.
+## What can we promise Alice?
 
-## Compare with the teaching change
+In this model, if a first or retried submission reaches the gateway in time, each acceptance produces exactly one inbox insertion. If every retry uses the same payload and key while the gateway still remembers the first acceptance, there is at most one such insertion.
 
-The browser lab shows the original application. The Verify course also describes a second edition for testing this idea. If you're following the code, copy [the title scenario](../examples/support/title.verify.mjs) to `reindexed.verify.mjs`. Change its target to `support({ edition: 'reindexed' })` and leave the people and checks alone.
+Real providers can bounce a message, suppress it, forward it or deliver it late. A provider that deduplicates submissions gives us a useful guarantee at one boundary. Evidence about Charlie’s actual inbox requires another.
 
-```sh
-ta-verify run reindexed.verify.mjs --strategy enumerate --out repaired
-ta-verify inspect repaired
-```
-
-In this small experiment all 24 comparisons agree and the classifier gets no calls. The [fixture reference](../reference/support.md) describes exactly what changed. You can understand the result without running those commands.
-
-## What would you tell Bob?
-
-“The tracker sometimes loses the link between a title and its issue when you rename it. Until that's fixed, please share the issue number with the workaround.”
-
-That's already useful to a maintainer. Before shipping a repair, we still need to know what happens when two issues get the same title or someone sends a report during an edit. Each question deserves its own small experiment.
+The interesting design decision comes when the safe retry window ends. Would Alice prefer a review queue of uncertain deliveries, a risk of duplicates, or a risk of omissions? Make that decision visible to her.
 
 ---
 
-[Next · Keep the desk open](12-long.md)
+[Next · When everyone retries at once](12-long.md)

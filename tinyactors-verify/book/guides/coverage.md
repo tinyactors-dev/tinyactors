@@ -1,33 +1,29 @@
-# Check that your test could have failed
+# Check that a test could have failed
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Cy opens an issue. The page looks fine. The test ends. A green checkmark appears.
+Suppose all runs pass and the dashboard says “10,000 messages delivered.” Can the test detect a duplicate that happens to replace a missing copy?
 
-Did we test whether Cy got the workaround when reporting the problem? Cy never sent the report. A test can finish without ever asking the question it was written to answer.
+## Give the test a known mistake
 
-## Ask for evidence that the comparison ran
+Start with a correct stream for Dana and Charlie. Replace Charlie’s arrival with a second arrival for Dana. Keep both expectations and both original timestamps. The total is unchanged.
 
-In [the title test](../examples/support/title.verify.mjs), the monitor sends `repeatChecked` after comparing Cy's receipt with the issue Cy saw. The line `require: { repeatChecked: 1 }` asks for at least one such comparison in each story.
+A useful monitor produces two different findings. Dana's second arrival triggers `duplicate`. Charlie’s partition remains due until the deadline and reports `missing`. If only one finding appears, check when you retire partitions and where you create them.
 
-Try removing Cy's final action in a copy. The result should be **inconclusive**. That's the word Verify uses when it can't give a reliable yes or no. Restore the action, then deliberately give the monitor the wrong expected issue number. Even a direct link should now fail. Restore the monitor before continuing.
+## Require opportunities
 
-## Count the interesting cases
+```js
+const requireEvidence = {
+  expected: 1, 'send.timeout': 1, deadline: 1
+}
+```
 
-Open [the table of 24 histories](https://ta-verify.exe.xyz/lab?case=matrix). This is one way to measure **coverage**, which means keeping track of the situations your tests actually reached.
+This is a minimum for a timeout test. A campaign with no audience cannot satisfy it. To test retries, require a second attempt for the **same key**. Two submissions somewhere in a large campaign don't establish that relationship. Have a monitor emit `retried` when it sees the second attempt for its own key.
 
-| Question | Answer for this version |
-|---|---:|
-| How many stories reached the receipt comparison? | 24 |
-| How many included both a rename and a report by title? | 6 |
-| In how many did the tracker ask the classifier for help? | 4 |
-| In how many did Cy receive a different issue? | 2 |
-| In how many did Cy lose the advice? | 2 |
+## Vary the fault position
 
-The last two rows describe the same two visits. And you wouldn't want to *require* a classifier call in every visit. A direct link ought to work without one.
+Try losing a request, losing a reply, dropping an observation and delaying an arrival past the deadline. Predict each finding before running. Include a case that should succeed because the provider remembers the key. A monitor that always cries duplicate will fail this control.
 
-Remove the offline choice and you can make both failures disappear. The smaller table is a clue that the risk is still there. When you get a passing result, ask which choices were available and whether the test had time to try them.
-
-See [what a passing run establishes](../concepts/search.md) for how to describe the limits of the result.
+Keep a small table of the relevant combinations reached. If every deployment happened after the last send, running a million episodes wouldn't cover recovery of a pending job.
 
 [Back to the book](../README.md)

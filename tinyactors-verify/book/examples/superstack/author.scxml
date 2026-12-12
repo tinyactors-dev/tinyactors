@@ -1,0 +1,24 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="author" initial="writing" datamodel="ecmascript">
+  <datamodel><data id="post" expr="null"/></datamodel>
+  <state id="writing">
+    <transition event="publish" target="submitting">
+      <send type="urn:superstack" event="publish"><content expr="_event.data"/></send>
+    </transition>
+  </state>
+  <state id="submitting">
+    <transition event="published" target="reading">
+      <assign location="post" expr="_event.data.post"/>
+    </transition>
+    <transition event="rejected" target="writing"/>
+  </state>
+  <state id="reading">
+    <transition event="correct" target="editing">
+      <send type="urn:superstack" event="edit">
+        <param name="post" expr="post"/>
+        <param name="text" expr="_event.data.text"/>
+      </send>
+    </transition>
+  </state>
+  <state id="editing"><transition event="edited rejected" target="reading"/></state>
+</scxml>

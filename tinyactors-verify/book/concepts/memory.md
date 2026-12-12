@@ -1,29 +1,27 @@
-# How much history does a property need?
+# How much history to keep
 
-[Book](../README.md) / Concepts
+[Book](../README.md) / Concept
 
-Imagine you're keeping the tally in [chapter 5](../tutorial/05-monitor.md). You've just counted the hundredth report. Someone asks how many there are. Would you start counting again from the first row?
+How much must a test remember to catch a duplicate?
 
-You probably wrote down “100” as soon as you heard about the last save. That's what the monitor does too. It remembers a small summary and updates it as each message arrives. If you've used JavaScript's `reduce` on a list, imagine doing one step at a time as new entries appear.
+For one promise, a single bit answers “Have we seen an arrival before?” For a whole publication, the bit needs a key. For deadlines, we need the promised time. For withdrawals, we also need the order of withdrawal and submission.
 
-## Let the question decide
+A **streaming monitor** updates this information as each event arrives. It can process the next message without replaying yesterday's entire campaign.
 
-| If someone asks… | The monitor needs to keep… |
-|---|---|
-| Does the receipt have the right count? | A running count, assuming one request at a time |
-| Did the retry change the wording? | The original report until the retry comes |
-| Did the reader get the advice they saw? | The issue, the advice and which request to check |
-| Has everyone heard about the fix? | The people still waiting for news of that fix |
-| Have we ever seen this operation number before? | A way to look up every number we've seen |
+## Three kinds of memory
 
-That last question might need a lot of storage. Keeping only the last week would change the meaning of “ever.” A statechart gives a useful shape to the work, but it doesn't make all memories small.
+| Memory | Why keep it? | When can we let it go? |
+|---|---|---|
+| Current monitor state | Decide what the next observation means | When the observation obligation ends |
+| Recent events | Explain the path to a surprise | When the chosen diagnostic window closes |
+| Reproduction journal | Recreate the choices and external effects | After the failure is resolved and a regression test exists |
 
-## Why save a history at all?
+A monitor can detect a duplicate long after the first arrival has disappeared from the recent history. To explain the incident, retain a pointer to that first arrival or a compact copy of its identifying facts.
 
-Suppose the monitor tells you “expected 2, saw 3.” That's enough to know something went wrong. To help a colleague reproduce it, you also want to remember the earlier failed write, the retry and the answer on the issue page.
+## The cost of forgetting
 
-This is why there are different records in Verify. **Monitor state** lets you check the next answer. A **finding** tells a person about a specific problem. A **journal** keeps the decisions and outside events needed to repeat an experiment.
+If a monitor retires the key at midnight, a retry at 00:01 can look like a fresh message. If a gateway expires the key at midnight, that same retry can become a fresh send. These are different failures with different remedies.
 
-The live desk keeps a shorter record for reading in the browser. It has recent visits and the latest mismatch. Its database holds the saved reports, so the worker can rebuild the tally if it restarts. You can watch a new visit without waiting for the whole history to scroll past.
+Size both retention windows deliberately. See [partitioning](../guides/monitors.md) for what happens when the verifier reaches its own limits.
 
 [Back to the book](../README.md)

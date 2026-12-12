@@ -1,29 +1,21 @@
-# What can we learn from the shape of a chart?
+# What the chart can tell a generator
 
-[Book](../README.md) / Concepts
+[Book](../README.md) / Concept
 
-If you've drawn Cy's chart on paper, you can probably tell me which two things Cy might do next while reading an issue. Just look at the arrows leaving `reading`. Verify can use that same information.
+The arrows leaving a state tell us which actions might matter next. While Alice is writing, publishing is interesting. While she waits for a reply, a connection failure or a second tab is interesting. After publication, an edit can affect a campaign already in progress.
 
-There are three different jobs for a diagram in this book.
+## Use structure for exploration
 
-## 1. Help a driver choose
+Verify can inspect active driver states, their ancestors and parallel regions. It intersects the outgoing event descriptions with the inputs supplied by the test author. A chart can accept `published` without allowing the generator to invent a successful reply. That message belongs to Superstack.
 
-Look at [the reporter chart](../examples/support/reporter.scxml). It mentions `describe`, `link` and `counted`. Cy can choose the first two. Only the tracker can say the report was counted. A diagram by itself can't tell us who owns each choice.
+A guard can still reject a generated event. A payload-dependent guard may require an identifier from a previous reply. A domain constructed from that reply reduces wasted choices.
 
-We supply a menu of choices from outside the chart. Verify looks for items on that menu that match the current state's arrows. If a parent state also handles an event, its arrows matter too. When a choice arrives, the statechart library still decides whether the conditions on an arrow allow the move.
+## Use observations for the verdict
 
-## 2. Help a monitor listen
+Two histories may both visit `waiting → timed out → retrying → done`. In one, the first request vanished. In the other, only the receipt vanished. Identical edges can produce different inboxes.
 
-A monitor might need `reply.issue` only after it has seen `commit.filed`. Verify can read both names from the chart file before the test begins. That lets it arrange delivery without asking us to maintain a second list.
+When a target exposes its charts, use the extra detail to find an interesting moment for a deployment. A mailbox property still works if the delivery engine changes from one actor per reader to a batch queue.
 
-What happens if a reply arrives too early? The chart handles it according to the state it's in. A message with no matching transition is normally discarded. If the early arrival matters, draw an arrow for it.
-
-## 3. Help us find a test we haven't tried
-
-The tracker's [project chart](../../../tinyactors-support/charts/project.scxml) has one part dealing with people and another looking for new code. Both can be active at once. That's a clue. What happens if Cy reports a problem just as the tracker learns Bob fixed it?
-
-An adapter can tell Verify which arrows have been taken. That information helps it try less familiar paths. You can also connect a service where you never see the application chart. You'll have fewer hints about what to try, but you can still ask whether Cy got the right receipt.
-
-[Connect XState](../guides/xstate.md) or [try the tracker through MCP](../guides/mcp.md).
+Coverage of transitions is a useful description of what ran. Coverage of the two possible timeout causes tells you whether you exercised the business risk.
 
 [Back to the book](../README.md)

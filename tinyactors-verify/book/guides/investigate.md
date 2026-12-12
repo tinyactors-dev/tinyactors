@@ -1,36 +1,29 @@
-# Ask for more evidence
+# Investigate an uncertain delivery
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-Start with the situation in [chapter 9](../tutorial/09-investigate.md). Ann heard about a fix. We missed the database event. An extra reader can check the public issue.
+Use a second chart when one more observation might settle a question. A gateway inquiry is useful only if it names the original submission and leaves the mail queue unchanged.
 
-Before writing the reader, make a list of things that would change your mind.
+## Give the child a bounded task
 
-| If the reader sees… | We can say… |
-|---|---|
-| The same issue fixed by the announced change | The page now supports the notice. |
-| A new issue that still appears on the open list | The two screens disagree with the notice, assuming nobody edited the issue in between. |
-| A fix with a different commit ID | We need to know what happened between the two fixes. |
-| A different issue, a refusal or no reply | We still need evidence about Ann's issue. |
+This [investigator](../examples/superstack/investigator.scxml) receives a key from its parent. It asks a read-only provider port for the result and waits up to five seconds. The parent can store the child's answer as it returns.
 
-The third row is worth keeping. “Fixed” can be true while the claim about **this** fix is still uncertain.
-
-## Decide who asks and who judges
-
-Give [the reader](../examples/support/investigator.scxml) an issue number and permission to use two read-only tools. It returns what it found in `donedata`, the information a child sends back when it finishes.
-
-Let [the parent](../examples/support/monitor.scxml) remember the expected commit ID. It starts the reader on entering `investigating`. Another copy of the same notice while it waits won't start another reader. If copies can arrive after the investigation ends, filter repeated deliveries before opening another investigation.
-
-## Make the second question fail
-
-In a copy of [the notice test](../examples/support/notice.verify.mjs), choose `'refused'` and add this rule before Bob pushes the fix.
-
-```js
-t.intercept({ port: 'probe', event: 'known_issues' }, 'silent')
+```xml
+<transition event="done.invoke.lookup" target="review">
+  <assign location="evidence" expr="_event.data"/>
+</transition>
 ```
 
-The issue page answers, but the list stays silent. After five seconds the result should be inconclusive. The evidence table asked for both answers. One isn't enough.
+Declare `evidence` in the parent's data model. Give the invocation the ID `lookup`. The child has its own session, so a delayed answer to an earlier lookup cannot settle a new inquiry.
 
-Try making the first tool, `get_issue`, stay silent instead. There should be no request for the list. Finally, try `limits: { probes: 1 }` without a silence rule. The test has only enough resources to ask one question. Running out of resources can't establish that the service broke its promise.
+## Decide what each result licenses
+
+* **Accepted.** Save the provider's message identifier. Keep waiting for an inbox observation.
+* **Unknown.** Check whether the lookup includes in-flight work and whether its index is current. Absence in a lagging index cannot authorize a retry.
+* **Timeout.** Report an inconclusive investigation. Keep any independent proof of a duplicate.
+
+For a useful negative control, hide the observer’s first acceptance while allowing the submission to succeed. The investigator should rediscover that acceptance. Repeat with the inquiry unavailable. If both runs produce the same confident failure, the monitor has confused missing evidence with a missing message.
+
+The browser model exposes both histories to the reader. A worker gains this lookup only if its actual provider contract offers it.
 
 [Back to the book](../README.md)

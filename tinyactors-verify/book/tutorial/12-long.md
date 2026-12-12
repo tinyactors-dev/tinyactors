@@ -1,52 +1,39 @@
-# 12. Keep the desk open
+# 12. When everyone retries at once
 
-[Book](../README.md) / Tutorial · [Previous · Test an explanation](11-repair.md)
+[Book](../README.md) / Tutorial · [Previous · How long does a delivery key last?](11-repair.md)
 
-So far you’ve been able to press Run and start with an empty tracker. That makes a bug easy to repeat. Some questions only become interesting when a person comes back to the same installation.
+At 09:13 the gateway comes back. Imagine every delivery actor has the same timer. Thousands wake up in the same second. The gateway begins rejecting requests again.
 
-Open the [live support desk](https://ta-verify.exe.xyz/live). Tap **Ann**. What is she trying to do? She might be running her first example or trying to follow a link in the guide. Now tap **Cy**. Cy often works on a shared build machine. A trick that works on Ann's laptop can be useless there.
+A retry can be perfectly sensible for one actor and harmful when everyone does it together.
 
-The two reporters run the same chart. Each keeps a notebook with links, unfinished work and the version of the code they're using. When Ann sends Cy an issue to reproduce, she passes the link. Cy tries the steps in a different environment.
+## Give Bob a turn
 
-## Follow a piece of work
+Bob publishes *Night Shift* to 37 subscribers. His campaign joins the queue just as Alice’s resumes. Suppose the gateway accepts 100 messages per second. Alice has 6,570 ordinary sends left plus Charlie’s uncertain one.
 
-Choose a completed visit in **Recent visits**. The view pauses while the desk keeps running. Look for one of these stories.
+If every one of those 6,571 attempts goes first, Bob waits about 66 seconds before the first slot opens. A service promising a first delivery within 30 seconds of recovery has already broken its promise to Bob. All the individual messages could still arrive exactly once.
 
-* **Resume draft.** Follow the link beneath the goal to the visit where the reporter stopped. Compare the draft with the final report. Did Bob publish a fix in between? The reporter still needs to tell the tracker which version failed.
-* **Ship a fix.** Tap **Bob**. Look back at the visit where he chose the work. How many minutes had the issue cost? A problem that has come back gets his attention first.
-* **Follow up.** Read the outcome. If the workaround helped or the new build passed, nobody needed to file a report. The saved report count can stay still through several busy visits.
+Try two schedulers in [the load exercise](../guides/load.md). One drains an entire campaign at a time. The other shares capacity among publications. Measure the time until Bob's first arrival as well as the time until Alice's last one.
 
-## Investigate a mismatch
+## Let tomorrow depend on today
 
-Tap **Inspect this visit** under the latest mismatch. Look for the issue number in the finding. One visit can involve several issues.
+Give each author a publishing calendar. Let readers change addresses and subscription preferences. Let a campaign keep waiting across a deployment. Advance the clock far enough for provider records to expire.
 
-A receipt can give a higher count than the **Monitor**. Tap **Ledger** and find the `counted` entry for that issue. A refused write adds nothing to the count, even when the person tries again.
+Every morning, ask four questions.
 
-Another possibility is a message saying a fix is ready. Suppose Bob's attempt to record the fix failed. The next time Ann searches for help, the tracker tells her about that fix anyway. The monitor recognizes the commit from the failed attempt. A separate reader opens the issue to see what everyone else can see. Look for `probe.issue` in the events.
+* Which readers are still owed a copy, and how long have they waited?
+* Did any withdrawn address receive a **new submission** after withdrawal?
+* Can a small publication still reach its readers during a large recovery?
+* What happens to an uncertain job when its key is about to expire?
 
-After a mismatch the desk rebuilds the tracker from the saved changes. The monitor keeps its own count for each issue.
+A week of generated activity is useful only if we can tell whether those situations happened. Keep a record of the opportunities each property had to fail. [Operating a world for weeks](../guides/soak.md) explains what to retain and when to stop.
 
-Press **Resume live** when you're ready. The page keeps the twenty most recent visits and the latest mismatch. If the worker itself restarts, it recovers the saved reports from the database. A visit interrupted in the middle stays marked as interrupted.
+## Take this back to your product
 
-## What if a day passes between visits?
+Pick a promise someone could complain about in plain language. Find the place where that person would see it broken. Give a chart the small amount of memory it needs to recognize that moment.
 
-The live desk moves the simulated clock forward to the next person's appointment. A simpler way to start is to make one visit per simulated day. In Verify, each trip through a test function is called an **episode**. Several episodes can share one installation.
+Now think of two ordinary events that could overlap. A deployment and a timeout. A publication and a withdrawal. An edit and a slow queue.
 
-Here’s the daily routine. `problem` is the same twenty-minute report each day.
-
-```js
-const result = await t.call('ann', 'report_issue', problem)
-await t.call('public', 'get_issue', { id: result.id })
-await t.advance('1d')
-```
-
-After a week starting from an empty desk, we'd expect seven reports and 140 minutes. After two weeks, fourteen and 280. The [guide to longer runs](../guides/soak.md) has the full exercise, including how to stop at the end of a week and pick up again.
-
-## Take one idea back to your application
-
-Think about the last time you pressed a button twice because you weren't sure the first press worked. What could you check afterward? A booking might show up twice. An invitation might be missing. An invoice might have the wrong total.
-
-Start with one person, one action and one answer you can check for yourself. Give a chart the job of remembering what you just did. Once that works, let the world interrupt you.
+That's enough for a first experiment.
 
 ---
 

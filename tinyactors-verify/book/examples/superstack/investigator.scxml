@@ -1,0 +1,19 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" name="investigator"
+       version="1.0" initial="asking" datamodel="ecmascript">
+  <datamodel>
+    <data id="key"/>
+    <data id="result" expr="'inconclusive'"/>
+  </datamodel>
+  <state id="asking">
+    <onentry>
+      <send type="urn:lookup" event="lookup"><param name="key" expr="key"/></send>
+      <send event="expired" delay="5s" id="timer"/>
+    </onentry>
+    <onexit><cancel sendid="timer"/></onexit>
+    <transition event="accepted" target="finished"><assign location="result" expr="'accepted'"/></transition>
+    <transition event="unknown expired error.communication" target="finished"/>
+  </state>
+  <final id="finished">
+    <donedata><param name="key" expr="key"/><param name="outcome" expr="result"/></donedata>
+  </final>
+</scxml>

@@ -4,7 +4,7 @@ Start with [an ordinary report](https://ta-verify.exe.xyz/lab?case=0). Press **R
 
 Each press of Run gives you a new tracker. To see what happens when people return to yesterday's issue, open the [live desk](https://ta-verify.exe.xyz/live). It runs continuously. You can pause the view and read one visit at a time.
 
-Both use the charts from [the tutorial](../../tutorial/01-first.md). If you'd like to follow the code, start with the reporter and the receipts monitor in the table below. The `*.verify.mjs` files show how to describe similar experiments with the Verify API.
+This separate example uses an issue tracker. The [Superstack lab](../superstack/README.md) accompanies the current tutorial. If you'd like to follow the code, start with the reporter and the receipts monitor in the table below. The `*.verify.mjs` files show how to describe similar experiments with the Verify API.
 
 ## Run the charts directly
 
@@ -40,7 +40,7 @@ silent probe       suspect inconclusive
 node tinyactors-verify/book/examples/support/lab.mjs --matrix
 ```
 
-The same drivers and monitors exercise all 24 histories from [chapter 10](../../tutorial/10-replay.md). This run uses a fresh temporary directory for each installation's snapshots and removes it afterward. It keeps the catalog, external services and monitor host alive while restarting the application. Cy signs in after recovery. The lab checks the title and workaround from Cy's read before accepting a comparison.
+The same drivers and monitors exercise all 24 combinations of edit, lookup, recovery and classifier availability. This run uses a fresh temporary directory for each installation's snapshots and removes it afterward. It keeps the catalog, external services and monitor host alive while restarting the application. Cy signs in after recovery. The lab checks the title and workaround from Cy's read before accepting a comparison.
 
 ```text
 histories       24

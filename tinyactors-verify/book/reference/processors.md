@@ -1,20 +1,20 @@
 # Processors and adapters
 
-[Book](../README.md) / Reference · [Support contract](support.md)
+[Book](../README.md) / Reference · [Superstack contract](superstack.md)
 
-When Ann files a report, the tracker may ask another service to compare titles and a database to save the result. Each has its own **processor**, the code that carries out a particular kind of request. An **adapter** connects the whole application to Verify. It translates the messages a test sends and reports what happened.
+When Alice publishes, Superstack may ask a database to save the post and an email gateway to send it. Each has its own **processor**, the code that carries out a particular kind of request. An **adapter** connects the whole application to Verify. It translates the messages a test sends and reports what happened.
 
-To change the outcome of one write, start with the rule below. To connect your own application, skip to [the adapter interface](#adapter-interface).
+To change the outcome of one send, start with the rule below. To connect your own application, skip to [the adapter interface](#adapter-interface).
 
 ## Interception
 
-`t.intercept({ port, event, when }, action, { times = 1 } = {})` changes a matching request for this episode. This example refuses two attempts to add a report to an existing issue.
+`t.intercept({ port, event, when }, action, { times = 1 } = {})` changes a matching request for this episode. This example withholds the first successful gateway reply for Charlie.
 
 ```js
 t.intercept({
-  port: 'catalog', event: 'ledger.append',
-  when: data => data.kind === 'counted'
-}, 'refuse', { times: 2 })
+  port: 'gateway', event: 'submit',
+  when: data => data.subscriber === 'charlie'
+}, 'loseReply', { times: 1 })
 ```
 
 `port` and `event` must match exactly. The optional function `when(data)` gets a copy of the request. It should answer yes or no without changing anything. Verify tries rules in the order you installed them. The first match uses up one turn even if the operation later fails. Unmatched calls go through as usual.
@@ -24,7 +24,7 @@ An action can itself be a choice. Verify draws it only when the rule matches. In
 | Action | Delegate | What the caller sees |
 |---|---|---|
 | `'pass'` | Once | Actual answer or failure |
-| `'refuse'` | Never | Processor failure, mapped to `error.communication` by the support adapter |
+| `'refuse'` | Never | Processor failure, mapped to `error.communication` by the Superstack adapter |
 | `'silent'` | Never | No response |
 | `'unavailable'` | Never | A domain-specific unavailable reply on a port that defines it |
 | `{ delay: '3s' }` | Once, at receipt | Actual completion held for three logical seconds after completion |
@@ -39,17 +39,17 @@ Use `adapter(spec)` from `@tinyactors/verify` as the `target`. List concrete ext
 ```js
 import { adapter } from '@tinyactors/verify'
 
-export function localTracker(makeClient) {
+export function localPublisher(makeClient) {
   return adapter({
     capabilities: [],
-    observations: ['reply.issue'],
+    observations: ['post.published'],
     async open(env) {
       const client = await makeClient()
       return {
         async call({ request, role, tool, args }) {
           const result = await client.call(role, tool, args)
-          if (result.answer === 'issue')
-            env.observe('reply.issue', { ...result, request, person: role })
+          if (result.answer === 'published')
+            env.observe('post.published', { ...result, request, person: role })
           return result
         },
         async close() { await client.close() }

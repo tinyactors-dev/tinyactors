@@ -1,42 +1,32 @@
-# Test just before and after a deadline
+# Test both sides of a deadline
 
-[Book](../README.md) / Guides
+[Book](../README.md) / Guide
 
-The tracker closes a fixed issue after fourteen days without a new report. Suppose Ann installs a version that includes the fix. The problem comes back. Will Bob see it in his list of open issues?
+Three timers influence Charlie's mail. The worker gives up waiting for a receipt. The provider eventually forgets an accepted key. Alice has promised a delivery deadline. Give each timer an owner and a starting event.
 
-Try writing down what you think should happen just before the fourteen days are up. Now try just after. If you aren't sure whether your answers should differ, you've found a good question for the person who owns the [product promise](../../../tinyactors-support/README.md).
+| Timer | Starts at | Reset on worker restart? |
+|---|---|---|
+| Attempt timeout | Submission | Restore the remaining time or explicitly start a recovery attempt |
+| Key retention | First acceptance | No |
+| Delivery deadline | Publication | No |
 
-## Make a version we know contains the fix
+## Probe the boundary
 
-Use the [first example](../reference/scenarios.md). Save the initial report as `problem` and the issue number as `id`. Import `around` from the Verify package. Set `limits.steps` and `limits.choices` to 200000 so the project has time to check for changes every ten minutes.
+The provider remembers a key while its age is less than ten minutes. Arrange an acceptance and lose its reply. Starting at acceptance, generate three retry ages.
 
 ```js
-const fix = 'a'.repeat(40)
-const later = 'b'.repeat(40)
-await t.world('github.push', { repoID: 1002, sha: fix, message: 'Repair' })
-await t.call('bob', 'mark_fixed', { id, commit: fix })
-await t.world('github.push', { repoID: 1002, sha: later, message: 'Next build' })
-await t.advance(t.draw('age', around('14d')))
-await t.call('public', 'get_issue', { id })
-await t.call('cy', 'report_issue', { ...problem, commit: later })
-await t.call('public', 'get_issue', { id })
-await t.call('public', 'known_issues', {})
+const age = t.draw('retry age', around('10m'))
+await t.advance(age)
 ```
 
-The two long strings stand in for Git commit IDs. The test repository has a simple history. We add the fix first, then a later build on the same branch. In a real repository you would also need to check the second build contains the fix.
+That yields 599,999, 600,000 and 600,001 milliseconds. Hold retry dispatch until the chosen time, then release it once. If the worker already retried at minute three, the value you selected has very little to do with the observed result.
 
-`around('14d')` gives us three choices. We can try a millisecond before the deadline, the deadline itself and a millisecond after. Use `--strategy enumerate --events` to see all three. Make sure Bob's fix was accepted and that both issue reads ran.
+## Resolve a tie
 
-## Look at the page Bob actually uses
+A gateway can expire a key before processing a request stamped at the same instant. A mailbox audit can do the opposite and include arrivals stamped at its cutoff. State those rules independently.
 
-Just before closure the tracker marks the problem `regressed`, meaning it has come back. After closure it can add a report and still leave the issue closed. Check the list from `known_issues`. Bob can miss the report even though Cy got a successful receipt.
+When the platform gives no ordering guarantee, schedule both orders. Preserve the order chosen in the journal. A trace containing only wall-clock strings rounded to seconds may be too coarse to explain a failure.
 
-At exactly fourteen days, `advance` lets the scheduled closure run before the next line of the test. If the real question is what happens when two events arrive together, you'll need to test their possible orders separately.
-
-## When the deadline belongs to the test
-
-For “reply within five seconds,” remember which request is waiting and when its five seconds are up. If an answer exactly on time counts, let all answers at that instant arrive before declaring it late. Cancel the timer when you're done. [The publication monitor](../examples/support/monitor.scxml) shows how to keep a timer inside one state.
-
-A timeout tells you what you observed. If part of the event feed was missing, you might have missed an on-time reply.
+The [interactive experiment](https://ta-verify.exe.xyz/lab?policy=expire&recover=12) uses whole minutes and the same strict retention rule.
 
 [Back to the book](../README.md)

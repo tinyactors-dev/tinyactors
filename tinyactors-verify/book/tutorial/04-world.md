@@ -1,61 +1,52 @@
-# 4. What if the database says no?
+# 4. Lose a request or lose its reply
 
-[Book](../README.md) / Tutorial · [Previous · Let the reader choose what to do](03-data.md)
+[Book](../README.md) / Tutorial · [Previous · Choose a reader who belongs here](03-data.md)
 
-It's easy to imagine a test that says “Click Try again.” Getting the button to appear is the interesting part. Something has to go wrong first.
+Let's make the two failures from chapter one happen on purpose.
 
-Return to the lab and choose [Refuse a write, then retry](https://ta-verify.exe.xyz/lab?case=1). Run the experiment. Find `fault.refuse.counted` and read one line above it and one line below it.
-
-Cy asked to add a report. The database didn't save it. The tracker told Cy the request had failed. So far, the tracker has told the truth.
-
-## Where did we put the fault?
-
-The tracker asks another piece of software to save each report. A chart can make this request by sending a message to an **I/O processor**. You can think of the processor as the part that knows how to do the actual work, such as writing a row to a database.
-
-In our private installation we put a small rule at that boundary. On one particular request, the rule returns an error before the database gets a chance to write anything.
+Alice sends Superstack a publishing request. A delivery actor then asks a gateway to send mail. We can intervene at either boundary. Only the second one puts us in Charlie’s situation.
 
 ```mermaid
 sequenceDiagram
-    participant C as Cy
-    participant S as Tracker
-    participant P as Processor
-    participant D as Database
-    C->>S: Add my report
-    S->>P: Save it
-    P-->>S: Could not save
-    S-->>C: Failed
-    C->>S: Try again
-    S->>P: Save it
-    P->>D: Write the report
-    D-->>P: Saved
-    P-->>S: Saved
-    S-->>C: Receipt
+    participant W as Worker
+    participant G as Gateway
+    participant C as Charlie
+    W->>G: Submit the post
+    G->>C: Deliver one copy
+    G--xW: Receipt lost
+    Note over W: Timeout
 ```
 
-The application, people, clock and services involved in one experiment form its **world**. We can change the world around a chart and let the chart decide how to respond.
+Cover the line from the gateway to Charlie. Now imagine the first arrow never reached the gateway either. Both stories end with the worker waiting.
 
-## How to pick the right write
+The [delivery actor](../guides/worker.md) starts an alarm when it sends. A timeout puts it in a state called `uncertain`. It can get a late reply even there.
 
-The tracker calls its database the `catalog` and its list of saved changes the `ledger`. Adding an entry is called `ledger.append`. An entry of kind `counted` means someone has reported an existing issue.
+## Give the world one choice
+
+The code that carries a request out of a chart is an **I/O processor**. Verify lets the experiment put a rule around that processor. The [scenario file](../examples/superstack/timeout.verify.mjs) contains this choice.
 
 ```js
-t.intercept({
-  port: 'catalog',
-  event: 'ledger.append',
-  when: data => data.kind === 'counted'
-}, 'refuse')
+t.intercept({ port: 'gateway', event: 'submit' },
+  t.draw('loss', oneOf('silent', 'loseReply')))
 ```
 
-Read the rule from the inside out. Look for a repeat report, on its way into the history, at the database processor. Refuse it once. That last detail gives Cy a chance to succeed on the second attempt. Ann's original filing has a different kind, `filed`, so the rule leaves it alone.
+Read it from the outside in. Look for the next submission to the gateway. Choose what happens to it. The rule applies once, so a later retry can get through.
 
-In [the full example](../examples/support/count.verify.mjs), `oneOf('pass', 'refuse')` also gives us a visit where everything works. That ordinary visit helps us tell what difference the interruption made.
+| Choice | Does the gateway do the work? | What reaches the worker? |
+|---|---|---|
+| `silent` | No | Nothing |
+| `loseReply` | Yes | Nothing |
 
-## Make a prediction
+The worker's own timer produces the timeout. The test never tells the worker which fault it chose.
 
-Cy's chart saves the original report while waiting. When the error arrives it can send the same report again. Imagine you're keeping count with a pencil. How many marks should you make for those two attempts?
+## A small trap
 
-Keep your answer handy. We're about to teach a statechart to do the same job.
+Imagine we disconnected the mailbox observer instead. The system would still send mail and get its receipts. We would simply be unable to tell what Charlie received. Losing evidence and losing a request call for different conclusions.
+
+In [the lab](https://ta-verify.exe.xyz/lab?size=3), open **Follow the campaign minute by minute**. Look for the first entry that appears in A but not B. Notice who could have witnessed it.
+
+The scenario describes the Verify interface. The browser runs a self-contained model of the two choices. You can inspect the [gateway code](../examples/superstack/mail.mjs) to see exactly where the first return happens.
 
 ---
 
-[Next · Teach a chart to keep count](05-monitor.md)
+[Next · Remember what Charlie is owed](05-monitor.md)
