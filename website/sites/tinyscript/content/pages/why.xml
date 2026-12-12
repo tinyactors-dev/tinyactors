@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
   <description>QuickJS already exists and works well. Here is why tinyactors needed a different runtime, why ahead-of-time bytecode made sense and what existing engines trade away.</description>
@@ -72,7 +71,7 @@
         <cell>Raw machine code instead of an in-process sandbox you can meter, pause and hibernate.</cell>
       </row>
     </table>
-    <passage>There are full head-to-head comparisons against <link to="compare-djs">djs</link>, <link to="compare-duktape">Duktape</link>, <link to="compare-hermes">Hermes</link>, <link to="compare-assemblyscript">AssemblyScript</link> and <link to="compare-psychoscript">Psychoscript</link> on <link to="compare">the comparison index</link>.</passage>
+    <passage>There are full head-to-head comparisons against <link to="compare-djs">djs</link>, <link to="compare-duktape">Duktape</link>, <link to="compare-hermes">Hermes</link>, <s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compare-ibex">Ibex</s:link>, <link to="compare-assemblyscript">AssemblyScript</link> and <link to="compare-psychoscript">Psychoscript</link> on <link to="compare">the comparison index</link>.</passage>
   </section>
   <section id="hard-to-beat">
     <heading>QuickJS is still hard to beat</heading>

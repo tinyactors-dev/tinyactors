@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+#MISE description="Run repeatable warm-call real-library benchmarks across tinyscript, Ibex, quickjs-wasi, djs and tinyscript-wasm"
+# vim:ft=ruby
+
+exec RbConfig.ruby, File.expand_path('../../examples/real-libraries/measure.rb', __dir__), *ARGV

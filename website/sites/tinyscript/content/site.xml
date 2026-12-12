@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>Deterministic, zero-JIT JavaScript and TypeScript: embed 497 B sandboxes in C11 or compile ahead of time to standalone WebAssembly.</tagline>
@@ -174,7 +173,7 @@
       <link to="compare-scriptc">scriptc</link>
       <link to="compare-duktape">Duktape</link>
       <link to="compare-assemblyscript">AssemblyScript</link>
-      <link to="compare-hermes">Hermes</link>
+      <link to="compare-hermes">Hermes</link><s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compare-ibex">Ibex</s:link>
     </group>
     <link to="news">News</link>
   </nav>
@@ -188,7 +187,7 @@
     <page src="pages/compare-scriptc.xml"/>
     <page src="pages/compare-duktape.xml"/>
     <page src="pages/compare-assemblyscript.xml"/>
-    <page src="pages/compare-hermes.xml"/>
+    <page src="pages/compare-hermes.xml"/><s:page xmlns:s="https://www.tinyactors.dev/ns/site" src="pages/compare-ibex.xml"/>
     <page src="pages/architecture.xml"/>
     <page src="pages/docs-install.xml"/>
     <page src="pages/docs-embedding.xml"/>

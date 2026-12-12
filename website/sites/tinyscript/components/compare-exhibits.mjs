@@ -466,6 +466,433 @@ function mountHermes(el, { reduced, facts }) {
   requestAnimationFrame(frame);
 }
 
+// 1b. IBEX DENSITY: 4 MiB generational GC cages (44 GiB VA guard / AgentPool 25 us resets) vs tinyscript shared base + idle realms
+function mountIbexDensity(el, { reduced, facts }) {
+  const tsBase = facts.fact('memory.base.total');
+  const tsIdle = facts.fact('memory.session.idle');
+  const tsMem = facts.mem('tinyscript');
+  const ui = buildShell(el, {
+    title: el.dataset.title || `4 MiB pooled cages vs ${tsIdle} resident realms`,
+    leftName: 'Ibex',
+    leftCaption: 'Heap::compute_layout floors every VM at 4 MiB (512 KiB nursery + two 2 MiB semi-spaces) with 44 GiB VA guard cages.',
+    rightCaption: `One ${tsBase} shared base serves every session at ${tsIdle} idle; idle sessions serialize into your database.`,
+    controlsHTML: `
+      <div class="ta-seg compare-lab__presets" role="group" aria-label="Ibex isolation mode">
+        <button class="compare-lab__preset" type="button" data-mode="resident" aria-pressed="true">1 VM / session</button>
+        <button class="compare-lab__preset" type="button" data-mode="pool" aria-pressed="false">AgentPool (8)</button>
+      </div>
+      <label class="compare-lab__slider-wrap">
+        <span>Sessions</span>
+        <input class="compare-lab__slider" type="range" min="0" max="100" value="68" aria-label="Number of isolated sessions">
+        <span class="compare-lab__count">501</span>
+      </label>
+      <button class="compare-lab__toggle" type="button" aria-pressed="false">Hibernate idle</button>
+    `,
+  });
+
+  const slider = el.querySelector('.compare-lab__slider');
+  const countEl = el.querySelector('.compare-lab__count');
+  const hibBtn = el.querySelector('.compare-lab__toggle');
+  const modeBtns = [...el.querySelectorAll('[data-mode]')];
+  const state = { n: 501, mode: 'resident', hibernated: false, transitionStart: -10000, storePulse: 0 };
+
+  const sync = () => {
+    state.n = Math.max(1, Math.min(10000, Math.round(Math.pow(10, (Number(slider.value) / 100) * 4))));
+    countEl.textContent = state.n.toLocaleString();
+    if (state.mode === 'pool') {
+      ui.mL.textContent = '32.0 MiB pool';
+      ui.capL.textContent = `8 thread-pinned 4 MiB worker VMs scrub between requests in ~25 µs via RealmTemplate; ${state.n.toLocaleString()} tenants queue outside RAM instead of staying live.`;
+    } else {
+      ui.mL.textContent = fmtBytes(state.n * 4096);
+      ui.capL.textContent = `${state.n.toLocaleString()} resident VMs at Ibex's 4 MiB heap floor (64 MiB default; hardened VA cages reserve 44 GiB virtual space each).`;
+    }
+    ui.mR.textContent = state.hibernated ? `${tsBase} (+ 0 B idle)` : fmtBytes(tsMem.baseKiB + state.n * tsMem.idleKiB);
+    ui.capR.textContent = state.hibernated
+      ? 'Idle sessions serialize out of RAM into your database (0 engine bytes left in memory) and wake back on the next request.'
+      : `One ${tsBase} shared base holds ${state.n.toLocaleString()} simultaneous isolated realms at ${tsIdle} idle each, flushing idle state to your database.`;
+  };
+
+  slider.addEventListener('input', sync);
+  modeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mode = btn.dataset.mode;
+      modeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      sync();
+    });
+  });
+  hibBtn.addEventListener('click', () => {
+    state.hibernated = !state.hibernated;
+    state.transitionStart = performance.now();
+    hibBtn.setAttribute('aria-pressed', String(state.hibernated));
+    hibBtn.textContent = state.hibernated ? 'Wake sessions' : 'Hibernate idle';
+    sync();
+  });
+  sync();
+
+  const frame = (time) => {
+    const { ctx, W, H } = prepCanvas(ui.cL);
+    drawGrid(ctx, W, H);
+
+    if (state.mode === 'pool') {
+      // AgentPool: 8 fixed 4 MiB worker cages + ~25 us RealmTemplate reset sweep + queued tenant packets
+      const workers = 8;
+      const cols = 4;
+      const activeIdx = reduced ? 2 : Math.floor((time * 0.0022) % workers);
+      const resetPhase = reduced ? 0.55 : ((time * 0.0022) % 1);
+
+      // Left tenant queue column (scales cleanly for narrow mobile widths)
+      const compact = W < 380;
+      const qX = compact ? 10 : 14;
+      const qW = compact ? 54 : 68;
+      const qCenter = qX + qW * 0.5;
+      ctx.fillStyle = 'rgba(110, 116, 245, 0.12)';
+      ctx.strokeStyle = 'rgba(155, 160, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(qX, 34, qW, H - 56);
+      ctx.strokeRect(qX, 34, qW, H - 56);
+      ctx.fillStyle = '#c5c9ff';
+      ctx.font = compact ? '700 7.5px ui-monospace, monospace' : '700 8.5px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('TENANT', qCenter, 50);
+      ctx.fillText('QUEUE', qCenter, 62);
+      ctx.fillStyle = '#faf6ee';
+      ctx.font = compact ? '700 10.5px ui-monospace, monospace' : '700 12px ui-monospace, monospace';
+      ctx.fillText(state.n.toLocaleString(), qCenter, 88);
+      ctx.fillStyle = '#a99b88';
+      ctx.font = '600 8px ui-monospace, monospace';
+      ctx.fillText('waiting', qCenter, 102);
+
+      // Small queued dots inside the queue box
+      const qDots = Math.min(18, Math.max(3, Math.round(Math.log10(state.n + 1) * 5)));
+      const qDotStep = compact ? 16 : 22;
+      const qDotStart = qCenter - qDotStep;
+      for (let q = 0; q < qDots; q++) {
+        const qx = qDotStart + (q % 3) * qDotStep;
+        const qy = 118 + Math.floor(q / 3) * 12;
+        if (qy < H - 30) {
+          ctx.fillStyle = q === 0 ? '#f0db4f' : 'rgba(155, 160, 255, 0.55)';
+          ctx.beginPath();
+          ctx.arc(qx, qy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 8 worker cages in a 4x2 grid on the right, guaranteed to fit inside W
+      const boxW = compact ? 15 : 22;
+      const boxH = compact ? 9 : 13;
+      const boxD = compact ? 9 : 12;
+      const startX = qX + qW + boxW + (compact ? 18 : 30);
+      const endX = W - boxW - (compact ? 14 : 22);
+      const stepX = Math.max(boxW * 2 + 8, (endX - startX) / (cols - 1));
+      for (let i = 0; i < workers; i++) {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cx = startX + col * stepX;
+        const cy = row === 0 ? H * 0.42 : H * 0.74;
+        const resetting = i === activeIdx;
+        const topC = resetting ? '#a8adff' : '#6e74f5';
+        const leftC = resetting ? '#6e74f5' : '#4a4fb8';
+        const rightC = resetting ? '#474cb3' : '#2f3380';
+        drawIsoBox(ctx, cx, cy, boxW, boxH, boxD, topC, leftC, rightC);
+        ctx.fillStyle = resetting ? '#ffffff' : 'rgba(203, 187, 162, 0.78)';
+        ctx.font = compact ? '600 7px ui-monospace, monospace' : '600 8px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(resetting ? (compact ? '~25µs' : 'RESET ~25µs') : (compact ? `W${i + 1}` : `W${i + 1} · 4M`), cx, cy + boxH + 9);
+
+        if (resetting) {
+          const [px, py] = quadBezier([qX + qW, 86], [qX + qW + 18, cy - 26], [cx - boxW + 2, cy - 4], easeInOut(resetPhase));
+          drawPacketDot(ctx, px, py, 2.6, '#9ba0ff', 1);
+        }
+      }
+
+      ctx.fillStyle = '#a8adff';
+      ctx.font = '700 9.5px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('AGENTPOOL (8 WORKERS) · REALMTEMPLATE RESET', 14, 16);
+    } else {
+      // Resident mode: 4 MiB generational cages (512 KiB nursery cap + 2x2 MiB semi-spaces) inside 44 GiB VA guard rails
+      const cageCount = Math.min(9, Math.max(1, Math.round(Math.log2(state.n + 1) * 0.95)));
+      const cols = cageCount >= 7 ? 3 : cageCount >= 2 ? 2 : 1;
+      const pulse = reduced ? 0.5 : (Math.sin(time * 0.0024) + 1) * 0.5;
+
+      for (let i = 0; i < cageCount; i++) {
+        const col = i % cols;
+        const layer = Math.floor(i / cols);
+        const cx = W * 0.5 + (col - (cols - 1) / 2) * (cols === 3 ? 112 : 136);
+        const cy = H * 0.76 - layer * 30;
+
+        // 44 GiB VA guard perimeter box on bottom layer
+        if (layer === 0) {
+          ctx.strokeStyle = `rgba(155, 160, 255, ${0.22 + pulse * 0.14})`;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 3]);
+          ctx.strokeRect(cx - 46, cy - 48, 92, 76);
+          ctx.setLineDash([]);
+        }
+
+        // Old semi-spaces (2 x 2 MiB)
+        drawIsoBox(ctx, cx, cy, 34, 19, 13, '#6e74f5', '#4a4fb8', '#2e3282');
+        // 512 KiB nursery cap on top
+        drawIsoBox(ctx, cx, cy - 13, 30, 16, 6, '#b4b8ff', '#7b81ff', '#5358c9');
+
+        if (layer === 0) {
+          ctx.fillStyle = 'rgba(203, 187, 162, 0.78)';
+          ctx.font = '600 8.5px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('4 MiB · 44G VA', cx, cy + 38);
+        }
+      }
+
+      ctx.fillStyle = '#a8adff';
+      ctx.font = '700 9.5px ui-monospace, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText('4 MiB HEAP FLOOR (512K NURSERY + 2×2M OLD)', 14, 16);
+    }
+
+    const r = prepCanvas(ui.cR);
+    drawGrid(r.ctx, r.W, r.H);
+    drawTinyscriptRealms(r.ctx, r.W, r.H, state, time, reduced, tsBase);
+
+    if (!reduced) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// 1c. IBEX SUSPENSION: Quiescent-only IBS0 snapshots (Err(NotQuiescent) / ReplayBundle) vs tinyscript YIELD fuel + mid-run offload
+function mountIbexSuspension(el, { reduced, facts }) {
+  const tsIdle = facts.fact('memory.session.idle');
+  const ui = buildShell(el, {
+    title: el.dataset.title || 'Quiescent IBS0 snapshots vs resumable fuel and offload',
+    leftName: 'Ibex',
+    leftCaption: 'IBS0 snapshots and Checkpoint fork succeed only when frames, microtasks, timers and promises are empty.',
+    rightCaption: `Idle realms save as upgrade-safe CBOR values (${tsIdle} in RAM, 0 B hibernated); paused calls offload live stacks cleanly.`,
+    controlsHTML: `
+      <div class="ta-seg compare-lab__presets compare-lab__presets--3" role="group" aria-label="Execution point">
+        <button class="compare-lab__preset" type="button" data-phase="idle" aria-pressed="true">Idle (quiescent)</button>
+        <button class="compare-lab__preset" type="button" data-phase="loop" aria-pressed="false">Mid-loop (fuel)</button>
+        <button class="compare-lab__preset" type="button" data-phase="await" aria-pressed="false">Awaiting tool</button>
+      </div>
+      <button class="compare-lab__toggle" type="button" aria-pressed="false">Capture snapshot</button>
+    `,
+  });
+
+  const phaseBtns = [...el.querySelectorAll('[data-phase]')];
+  const snapBtn = el.querySelector('.compare-lab__toggle');
+  const state = { phase: 'idle', snapStart: -10000 };
+
+  const sync = () => {
+    if (state.phase === 'idle') {
+      ui.mL.textContent = 'IBS0 ✓ · fork OK';
+      ui.mR.textContent = 'CBOR values ✓';
+      ui.capL.textContent = 'VM is quiescent (0 frames, 0 pending promises): IBS0 snapshot and Checkpoint fork succeed in microseconds.';
+      ui.capR.textContent = `Idle session (${tsIdle} RAM) serializes globals to upgrade-safe CBOR values and drops to 0 B RAM between calls.`;
+    } else if (state.phase === 'loop') {
+      ui.mL.textContent = 'Err(NotQuiescent)';
+      ui.mR.textContent = 'YIELD + offload ✓';
+      ui.capL.textContent = 'Hitting fuel returns OutOfFuel and aborts; calling IBS0 snapshot with active frames returns Err(NotQuiescent) and falls back to ReplayBundle.';
+      ui.capR.textContent = 'Exact fuel pauses on YIELD with bytecode PC intact; ta_tinyscript_session_offload saves the paused stack and resumes on the next slice.';
+    } else {
+      ui.mL.textContent = 'Err(NotQuiescent)';
+      ui.mR.textContent = 'EFFECT + offload ✓';
+      ui.capL.textContent = 'Pending promise blocks IBS0 snapshot (mid-frame durable suspension is deferred); restarts replay events from ReplayBundle.';
+      ui.capR.textContent = 'Session pauses on a CBOR EFFECT frame while awaiting the tool, offloads to 0 B RAM and reloads when the host reply arrives.';
+    }
+  };
+
+  phaseBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.phase = btn.dataset.phase;
+      state.snapStart = performance.now();
+      phaseBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      sync();
+    });
+  });
+  snapBtn.addEventListener('click', () => {
+    state.snapStart = performance.now();
+  });
+  sync();
+
+  const drawBox = (ctx, x, y, w, h, title, lines, border, accent) => {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = accent;
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(title, x + 8, y + 15);
+    ctx.fillStyle = '#e8dcc8';
+    ctx.font = '600 9.5px ui-monospace, monospace';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, x + 8, y + 32 + idx * 14);
+    });
+  };
+
+  const frame = (time) => {
+    const cycle = reduced ? 0.65 : (state.snapStart > 0 && time - state.snapStart < 1400
+      ? (time - state.snapStart) / 1400
+      : ((time * 0.00045) % 1));
+
+    // Left canvas: Ibex VM state -> IBS0 snapshot gate
+    const { ctx, W, H } = prepCanvas(ui.cL);
+    drawGrid(ctx, W, H);
+    const leftW = Math.min(176, W * 0.44);
+    const rightW = Math.min(162, W * 0.4);
+    const rx = W - rightW - 16;
+    const midX = (16 + leftW + rx) * 0.5;
+    const quiescent = state.phase === 'idle';
+
+    const leftLines = state.phase === 'idle'
+      ? ['Frames:   0 (empty)', 'Promises: 0 pending', 'Fuel:     ready']
+      : state.phase === 'loop'
+        ? ['Frame: priceOrder()', 'PC: 0x1A4 (active)', 'Fuel: OutOfFuel ✕']
+        : ['Frame: await tool()', 'Promise: PENDING', 'Timers:  waiting'];
+
+    drawBox(
+      ctx, 16, 36, leftW, 74,
+      'IBEX VM STATE',
+      leftLines,
+      quiescent ? 'rgba(155, 160, 255, 0.5)' : 'rgba(232, 108, 108, 0.6)',
+      quiescent ? '#a8adff' : '#ff9494',
+    );
+
+    const outLines = quiescent
+      ? ['IBS0 bytes written', 'Checkpoint / fork', 'OK (~20 µs reset)']
+      : ['Err(NotQuiescent)', 'Stack not saved', 'Use ReplayBundle'];
+
+    drawBox(
+      ctx, rx, 36, rightW, 74,
+      quiescent ? 'IBS0 SNAPSHOT ✓' : 'SNAPSHOT REFUSED ✕',
+      outLines,
+      quiescent ? 'rgba(123, 227, 176, 0.55)' : 'rgba(232, 108, 108, 0.65)',
+      quiescent ? '#7be3b0' : '#ff9494',
+    );
+
+    // Arrow / bounce packet
+    ctx.strokeStyle = quiescent ? 'rgba(123, 227, 176, 0.45)' : 'rgba(232, 108, 108, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(16 + leftW + 4, 73);
+    ctx.lineTo(rx - 4, 73);
+    ctx.stroke();
+
+    if (quiescent) {
+      const px = 16 + leftW + 8 + easeInOut(cycle) * Math.max(10, rx - (16 + leftW) - 16);
+      drawPacketDot(ctx, px, 73, 3.0, '#7be3b0', 1);
+    } else {
+      const gateX = midX;
+      const bounced = cycle > 0.5;
+      const t = bounced ? 1 - (cycle - 0.5) * 2 : cycle * 2;
+      const px = 16 + leftW + 8 + easeInOut(t) * Math.max(8, gateX - (16 + leftW) - 10);
+      drawPacketDot(ctx, px, 73, 3.0, '#ff7b7b', 1);
+      ctx.strokeStyle = '#ff7b7b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gateX - 5, 65); ctx.lineTo(gateX + 5, 81);
+      ctx.moveTo(gateX + 5, 65); ctx.lineTo(gateX - 5, 81);
+      ctx.stroke();
+    }
+
+    // Bottom status bar showing durability path
+    ctx.fillStyle = quiescent ? 'rgba(123, 227, 176, 0.1)' : 'rgba(232, 108, 108, 0.1)';
+    ctx.strokeStyle = quiescent ? 'rgba(123, 227, 176, 0.35)' : 'rgba(232, 108, 108, 0.35)';
+    ctx.fillRect(16, 132, W - 32, 62);
+    ctx.strokeRect(16, 132, W - 32, 62);
+    ctx.fillStyle = quiescent ? '#7be3b0' : '#ff9494';
+    ctx.font = '700 9px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(quiescent ? 'DURABILITY PATH: QUIESCENT IBS0 SNAPSHOT' : 'DURABILITY PATH: REPLAYBUNDLE EVENT LOG', 26, 150);
+    ctx.fillStyle = '#cbbba2';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.fillText(
+      quiescent
+        ? 'Empty stack lets Ibex serialize heap directly for fast fork/reset.'
+        : 'Must re-execute deterministic events from turn 0 after restart.',
+      26, 172,
+    );
+
+    ctx.fillStyle = '#a8adff';
+    ctx.font = '700 9.5px ui-monospace, monospace';
+    ctx.fillText(quiescent ? 'IBEX · QUIESCENT CHECKPOINT' : 'IBEX · MID-FRAME SUSPEND DEFERRED', 14, 16);
+
+    // Right canvas: tinyscript session -> CBOR values (idle) or session_offload (mid-loop / await)
+    const r = prepCanvas(ui.cR);
+    drawGrid(r.ctx, r.W, r.H);
+    const rLeftW = Math.min(176, r.W * 0.44);
+    const rRightW = Math.min(162, r.W * 0.4);
+    const rRx = r.W - rRightW - 16;
+
+    const tsLines = state.phase === 'idle'
+      ? [`Idle realm: ${tsIdle}`, 'Frames: 0 (quiescent)', 'Shared base: static']
+      : state.phase === 'loop'
+        ? ['Frame: priceOrder()', 'PC: 0x1A4 (paused)', 'Fuel: YIELD ✓']
+        : ['Frame: await tool()', 'CBOR: EFFECT req #7', 'Status: suspended'];
+
+    drawBox(
+      r.ctx, 16, 36, rLeftW, 74,
+      'TINYSCRIPT SESSION',
+      tsLines,
+      'rgba(240, 219, 79, 0.55)',
+      '#f0db4f',
+    );
+
+    const tsOutTitle = state.phase === 'idle' ? 'CBOR VALUES ✓' : 'SESSION OFFLOAD ✓';
+    const tsOutLines = state.phase === 'idle'
+      ? ['Pure CBOR globals', '0 B RAM when idle', 'Upgrade-safe format']
+      : state.phase === 'loop'
+        ? ['Stack + regs saved', '0 B RAM while paused', 'Resume at PC 0x1A4']
+        : ['Async frame saved', '0 B RAM while waiting', 'Deliver CBOR reply'];
+
+    drawBox(
+      r.ctx, rRx, 36, rRightW, 74,
+      tsOutTitle,
+      tsOutLines,
+      'rgba(123, 227, 176, 0.6)',
+      '#7be3b0',
+    );
+
+    r.ctx.strokeStyle = 'rgba(240, 219, 79, 0.55)';
+    r.ctx.lineWidth = 1.5;
+    r.ctx.beginPath();
+    r.ctx.moveTo(16 + rLeftW + 4, 73);
+    r.ctx.lineTo(rRx - 4, 73);
+    r.ctx.stroke();
+
+    const rPx = 16 + rLeftW + 8 + easeInOut(cycle) * Math.max(10, rRx - (16 + rLeftW) - 16);
+    drawPacketDot(r.ctx, rPx, 73, 3.0, '#f0db4f', 1);
+
+    r.ctx.fillStyle = 'rgba(240, 219, 79, 0.08)';
+    r.ctx.strokeStyle = 'rgba(240, 219, 79, 0.35)';
+    r.ctx.fillRect(16, 132, r.W - 32, 62);
+    r.ctx.strokeRect(16, 132, r.W - 32, 62);
+    r.ctx.fillStyle = '#f0db4f';
+    r.ctx.font = '700 9px ui-monospace, monospace';
+    r.ctx.textAlign = 'left';
+    r.ctx.fillText(
+      state.phase === 'idle'
+        ? 'HIBERNATION: UPGRADE-SAFE CBOR SNAPSHOT'
+        : 'RESUME: DIRECT RELOAD AT SAVED INSTRUCTION',
+      26, 150,
+    );
+    r.ctx.fillStyle = '#cbbba2';
+    r.ctx.font = '600 9px ui-monospace, monospace';
+    r.ctx.fillText(
+      state.phase === 'idle'
+        ? 'Globals reload across code upgrades with zero engine RAM held.'
+        : 'No event-log replay needed; reload blob and pass next fuel/reply.',
+      26, 172,
+    );
+
+    r.ctx.fillStyle = '#f0db4f';
+    r.ctx.font = '700 9.5px ui-monospace, monospace';
+    r.ctx.fillText('TINYSCRIPT · RESUMABLE FUEL & OFFLOAD', 14, 16);
+
+    if (!reduced) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
 // 2. V8 ISOLATES: Isolate floor & multi-tier JIT warmup vs zero-JIT tinyscript sessions
 function mountIsolates(el, { reduced, facts }) {
   const tsBase = facts.fact('memory.base.total');
@@ -2020,6 +2447,8 @@ export function mountExhibit(el, opts) {
   const fullOpts = { ...opts, facts };
   const kind = el.dataset.exhibit;
   if (kind === 'hermes-heaps') return mountHermes(el, fullOpts);
+  if (kind === 'ibex-density') return mountIbexDensity(el, fullOpts);
+  if (kind === 'ibex-suspension') return mountIbexSuspension(el, fullOpts);
   if (kind === 'isolates-coldstart') return mountIsolates(el, fullOpts);
   if (kind === 'djs-switching') return mountDjsSwitching(el, fullOpts);
   if (kind === 'djs-active-memory' || kind === 'djs-fuel' || kind === 'djs-density') return mountDjsActiveMemory(el, fullOpts);

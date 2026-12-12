@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <!--
   tinyscript.tinyactors.dev's own templates over the site kit's stylesheet
   (website/kit/render/site.xsl, which says what it writes): the reference,
@@ -139,7 +138,7 @@
     <xsl:variable name="axes" select="doc($research)/r:research/r:axes/r:axis"/>
     <s:page id="compare" path="/compare/">
       <s:title>Compare JavaScript engines · tinyscript</s:title>
-      <s:description>When to choose djs, Psychoscript, quickjs-wasi, V8 isolates, scriptc, Duktape, AssemblyScript or Hermes instead of tinyscript.</s:description>
+      <s:description>When to choose djs, Psychoscript, quickjs-wasi, V8 isolates, scriptc, Duktape, AssemblyScript Hermes or Ibex instead of tinyscript.</s:description>
       <s:purpose kind="reference" for="embedder agent-builder platform" answers="embedder.compare embedder.why-not-quickjs agent-builder.isolates platform.native"/>
       <s:reference>
         <s:headline>Compare engines</s:headline>
@@ -1676,7 +1675,7 @@ node protocol/harness.mjs --side=engine \
       </xsl:otherwise>
     </xsl:choose>
   </xsl:template>
-  <xsl:template match="s:comparison[ancestor::s:page[@id = ('home', 'why', 'playground')]]" exclude-result-prefixes="b">
+  <xsl:template match="s:comparison[ancestor::s:page[@id = ('home', 'why', 'playground') or starts-with(@id, 'compare-')]]" exclude-result-prefixes="b">
     <xsl:variable name="data" select="f:bar-data(.)"/>
     <xsl:variable name="names" select="$data/b:competitor ! string()"/>
     <xsl:variable name="lower" select="$data/@better = 'lower'"/>
@@ -1939,7 +1938,7 @@ node protocol/harness.mjs --side=engine \
         </header>
         <div class="compare-grid" role="list">
           <xsl:for-each select="$compared">
-            <xsl:variable name="role" select="                 if (@id = 'djs') then 'JS-host agent sandbox'                 else if (@id = 'psychoscript') then 'Resumable agent runtime'                 else if (@id = 'quickjs-wasi') then 'WASM-sandboxed QuickJS'                 else if (@id = 'isolates') then 'Full-speed JIT isolates'                 else if (@id = 'scriptc') then 'Native AOT TypeScript'                 else if (@id = 'duktape') then 'Embedded C89 for MCUs'                 else if (@id = 'assemblyscript') then 'WASM from TS-like syntax'                 else if (@id = 'hermes') then 'Mobile &amp; React Native VM'                 else ''"/>
+            <xsl:variable name="role" select="                 if (@id = 'djs') then 'JS-host agent sandbox'                 else if (@id = 'psychoscript') then 'Resumable agent runtime'                 else if (@id = 'quickjs-wasi') then 'WASM-sandboxed QuickJS'                 else if (@id = 'isolates') then 'Full-speed JIT isolates'                 else if (@id = 'scriptc') then 'Native AOT TypeScript'                 else if (@id = 'duktape') then 'Embedded C89 for MCUs'                 else if (@id = 'assemblyscript') then 'WASM from TS-like syntax'                 else if (@id = 'hermes') then 'Mobile &amp; React Native VM'                 else if (@id = 'ibex') then 'Rust-paired TS VM'                 else ''"/>
             <a class="compare-card" role="listitem" href="/compare/{@id}/">
               <div class="compare-card__top">
                 <span class="compare-card__icon" aria-hidden="true">

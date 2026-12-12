@@ -1,0 +1,19 @@
+{
+  "name": "tinyscript-real-libraries-bench",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "diff": "8.0.4",
+    "esbuild": "0.28.2",
+    "marked": "18.4.0",
+    "preact": "11.3.0",
+    "preact-render-to-string": "6.8.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "semver": "7.8.6",
+    "valibot": "1.6.0",
+    "xstate": "6.0.0-beta.8",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

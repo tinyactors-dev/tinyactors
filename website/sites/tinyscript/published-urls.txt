@@ -33,5 +33,6 @@
 /news/aot-wasm-register-bytecode-temporal/
 /docs/install/
 /compare/hermes/
+/compare/ibex/
 /docs/api/
 /docs/memory/

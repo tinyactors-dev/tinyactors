@@ -1,0 +1,123 @@
+#!/usr/bin/env ruby
+#MISE description="Run repeatable benchmarks for any competitor in research/competitors.xml (usage: mise run bench [competitor|all|--list])"
+# vim:ft=ruby
+
+# frozen_string_literal: true
+
+require 'pathname'
+
+SITE = Pathname.new(__dir__).join('../..').expand_path
+REPO = SITE.join('../../..').expand_path
+require REPO.join('mise/lib/toolchain').to_s
+
+TASKS = SITE.join('mise/tasks')
+PLAYGROUND = SITE.join('examples/playground')
+NODE = Toolchain::Tool[:node].path
+
+COMPETITORS = {
+  'ibex' => {
+    summary: '9 unmodified npm libraries (warm-call ms) + cold CLI startup vs Ibex',
+    run: lambda { |extra|
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,ibex', '--cold-boot', *extra) || exit(1)
+    },
+  },
+  'djs' => {
+    summary: 'Round-robin switching + session-memory (10/100 mutating) + 9 real npm libraries vs djs',
+    run: lambda { |extra|
+      system(RbConfig.ruby, TASKS.join('round-robin').to_s) || exit(1)
+      system(RbConfig.ruby, TASKS.join('session-memory').to_s) || exit(1)
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,djs', *extra) || exit(1)
+    },
+  },
+  'quickjs-wasi' => {
+    summary: 'Round-robin switching + session-memory + 9 real npm libraries + playground workloads vs quickjs-wasi',
+    run: lambda { |extra|
+      system(RbConfig.ruby, TASKS.join('round-robin').to_s) || exit(1)
+      system(RbConfig.ruby, TASKS.join('session-memory').to_s) || exit(1)
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,quickjs-wasi', *extra) || exit(1)
+    },
+  },
+  'isolates' => {
+    summary: '9 unmodified npm libraries + cold startup vs Node.js (V8 JIT)',
+    run: lambda { |extra|
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,node', '--cold-boot', *extra) || exit(1)
+    },
+  },
+  'psychoscript' => {
+    summary: 'Playground workloads & agreement check across V8, QuickJS-ng, quickjs-wasi, djs and Psychoscript',
+    run: lambda { |_extra|
+      unless PLAYGROUND.join('node_modules/.package-lock.json').file?
+        system('npm', 'ci', '--no-audit', '--no-fund', chdir: PLAYGROUND.to_s) || exit(1)
+      end
+      system(NODE, 'main.mjs', chdir: PLAYGROUND.to_s) || exit(1)
+    },
+  },
+  'hermes' => {
+    summary: '9 unmodified npm libraries + cold startup vs Hermes (requires HERMES_BIN=/path/to/hermes)',
+    run: lambda { |extra|
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,hermes', '--cold-boot', *extra) || exit(1)
+    },
+  },
+  'duktape' => {
+    summary: 'ES5.1 engine (cannot run ES2024 npm suite); refresh tinyscript Callgrind/speed baselines via workloads',
+    run: lambda { |_extra|
+      puts 'bench(duktape): Duktape targets ES5.1 and cannot execute the ES2024 real-libraries suite.'
+      puts 'bench(duktape): Refreshing tinyscript baseline workloads (mise run workloads)...'
+      system(RbConfig.ruby, TASKS.join('workloads').to_s) || exit(1)
+    },
+  },
+  'scriptc' => {
+    summary: 'LLVM AOT C++ compiler (no shared JS runtime loop); refresh tinyscript baseline workloads',
+    run: lambda { |_extra|
+      puts 'bench(scriptc): scriptc compiles a TS subset ahead of time via LLVM 22 without a shared runtime loop.'
+      puts 'bench(scriptc): Refreshing tinyscript baseline workloads (mise run workloads)...'
+      system(RbConfig.ruby, TASKS.join('workloads').to_s) || exit(1)
+    },
+  },
+  'assemblyscript' => {
+    summary: 'Static TS-like language compiled to WASM (cannot run unmodified JS npm packages); refresh tinyscript WASM baseline',
+    run: lambda { |extra|
+      puts 'bench(assemblyscript): AssemblyScript is a statically typed dialect and cannot run unmodified JS npm packages.'
+      puts 'bench(assemblyscript): Measuring tinyscript native vs standalone --target wasm on real npm libraries...'
+      system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,tinyscript-wasm', *extra) || exit(1)
+    },
+  },
+}.freeze
+
+def print_usage
+  puts 'Usage: mise run bench <competitor|all|--list> [-- extra args passed to real-libraries]'
+  puts "\nCompetitors (matching research/competitors.xml):"
+  COMPETITORS.each do |id, info|
+    puts format('  %-15s %s', id, info[:summary])
+  end
+  puts "\nShortcuts:"
+  puts format('  %-15s %s', 'real-libraries', 'Refresh data/real-libraries.xml (tinyscript,quickjs-wasi,djs,tinyscript-wasm)')
+  puts format('  %-15s %s', 'all', 'Run all automatic suites (real-libraries, ibex, round-robin, session-memory, psychoscript)')
+end
+
+target = ARGV.shift
+if target.nil? || %w[--list -l --help -h].include?(target)
+  print_usage
+  exit 0
+end
+
+extra = ARGV
+
+case target
+when 'real-libraries'
+  system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,quickjs-wasi,djs,tinyscript-wasm', *extra) || exit(1)
+when 'all'
+  system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,quickjs-wasi,djs,tinyscript-wasm', *extra) || exit(1)
+  system(RbConfig.ruby, TASKS.join('real-libraries').to_s, '--engines=tinyscript,ibex', '--cold-boot', *extra) || exit(1)
+  system(RbConfig.ruby, TASKS.join('round-robin').to_s) || exit(1)
+  system(RbConfig.ruby, TASKS.join('session-memory').to_s) || exit(1)
+  COMPETITORS['psychoscript'][:run].call(extra)
+else
+  entry = COMPETITORS[target]
+  unless entry
+    warn "unknown competitor #{target.inspect}"
+    print_usage
+    exit 2
+  end
+  entry[:run].call(extra)
+end

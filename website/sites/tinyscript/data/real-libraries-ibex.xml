@@ -1,0 +1,41 @@
+<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
+  <about>Warm call median in ms (11 runs after 2 warmups, verified identical outputs against Node.js) on 9 unmodified popular npm libraries (Zod 4.6.7, React 19.3.1 + react-dom/server.edge, XState 6.0.0-beta.8, jsdiff 8.0.4, Valibot 1.6.0, Preact 11.3.0 + preact-render-to-string 6.8.3, Marked 18.4.0, Semver 7.8.6, YAML 2.9.1), measured back-to-back on 2026-12-12 on 4-core Intel(R) Xeon(R) Processor @ 2.60GHz (x86_64) across tinyscript native C11 (f6eeb4f3e), Ibex standalone-v0.1.1 (ibex 0.1.0 (ibc v2)). Shorter is faster.</about>
+  <competitor>tinyscript (native)</competitor>
+  <competitor>Ibex (interpreter)</competitor>
+  <row id="zod" label="Zod v4" source="examples/real-libraries/zod.ts">
+    <value>3.28</value>
+    <value>2.18</value>
+  </row>
+  <row id="react" label="React 19" source="examples/real-libraries/react.jsx">
+    <value>9.86</value>
+    <value>3.47</value>
+  </row>
+  <row id="xstate" label="XState v6" source="examples/real-libraries/xstate.js">
+    <value>30.3</value>
+    <value>13.39</value>
+  </row>
+  <row id="diff" label="jsdiff" source="examples/real-libraries/diff.js">
+    <value>26.94</value>
+    <value>13.52</value>
+  </row>
+  <row id="valibot" label="Valibot" source="examples/real-libraries/valibot.ts">
+    <value>1.25</value>
+    <value>0.64</value>
+  </row>
+  <row id="preact" label="Preact 11" source="examples/real-libraries/preact.jsx">
+    <value>16.66</value>
+    <value>7.88</value>
+  </row>
+  <row id="marked" label="Marked" source="examples/real-libraries/marked.js">
+    <value>16.74</value>
+    <value>8.6</value>
+  </row>
+  <row id="semver" label="Semver" source="examples/real-libraries/semver.js">
+    <value>25.29</value>
+    <value>10.96</value>
+  </row>
+  <row id="yaml" label="YAML" source="examples/real-libraries/yaml.js">
+    <value>54</value>
+    <value>52.35</value>
+  </row>
+</comparison>
