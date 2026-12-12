@@ -38,6 +38,7 @@ const { values: options } = parseArgs({
         count: { type: 'string' },
         full: { type: 'boolean', default: false },
         build: { type: 'string', default: 'build' },
+        'oracle-build': { type: 'string' },
         'wasm-host': { type: 'boolean', default: false },
         jobs: { type: 'string', default: String(Math.max(1, Math.floor(cpus().length / 2))) },
         filter: { type: 'string' },
@@ -55,6 +56,12 @@ if (!existsSync(tinyscript)) {
     console.error(`diff-test: no ${tinyscript}: build it first (mise run build --build ${options.build})`);
     process.exit(2);
 }
+const oracle = options['oracle-build'] ? join(resolve(ROOT, options['oracle-build']), 'tinyscript') : null;
+if (oracle && !existsSync(oracle)) {
+    console.error(`diff-test: no ${oracle}: build it first`);
+    process.exit(2);
+}
+const oracleName = oracle ? 'oracle' : 'node';
 
 // The cases: one by --repro, else each suite's share of the count, spread over its product.
 function select() {
@@ -95,7 +102,7 @@ function select() {
 // never compared, so the tester reports no false divergence and skips nothing once Node.js is fixed.
 // A probe may be a promise (an async protocol's defect), whose fulfilment is the answer.
 const suiteOf = (c) => SUITES[c.id.split(':')[0]];
-const defects = Object.values(SUITES).flatMap((suite) => suite.oracleDefects ?? []);
+const defects = oracle ? [] : Object.values(SUITES).flatMap((suite) => suite.oracleDefects ?? []);
 const probed = defects.length ? JSON.parse(execFileSync(process.execPath,
     ['--no-warnings', '--input-type=module', '-e', `console.log(JSON.stringify(await Promise.all([${defects.map((d) => `(async () => { try { return !!(await (${d.probe})); } catch { return false; } })()`).join(', ')}])))`],
     { encoding: 'utf8' })) : [];
@@ -107,7 +114,7 @@ const cases = select().filter((c) => {
     return !defect;
 });
 const list = (await import('./harness.mjs')).engines({
-    tinyscript, node: process.execPath, scratch: join(build, 'differential'),
+    tinyscript, oracle, node: process.execPath, scratch: join(build, 'differential'),
     runtime: options['wasm-host'] ? { wasm: join(build, 'tinyscript-runtime.wasm'), runner: join(ROOT, 'tests/wasm-host/run.mjs') } : null,
 });
 if (options['wasm-host'] && !existsSync(join(build, 'tinyscript-runtime.wasm'))) {
@@ -122,7 +129,7 @@ const results = await compare(cases, {
 });
 if (process.stderr.isTTY) process.stderr.write('\n');
 
-// Divergences: each engine against Node.js.
+// Divergences: each engine against the oracle (Node.js, or an uncached Tinyscript build).
 const counts = {};
 const divergences = [];
 for (const r of results) {
@@ -131,11 +138,11 @@ for (const r of results) {
     // A suite may normalize what ECMA-262 leaves to the implementation in the oracle's lines, and
     // compare a line with a tolerance it documents (suite.normalizeOracle, suite.same).
     const suite = suiteOf(r.case);
-    const expected = (r.outputs.node ?? []).map((line) => suite.normalizeOracle ? suite.normalizeOracle(line) : line);
+    const expected = (r.outputs[oracleName] ?? []).map((line) => !oracle && suite.normalizeOracle ? suite.normalizeOracle(line) : line);
     let same = true;
-    for (const engine of Object.keys(list).filter((e) => e !== 'node')) {
+    for (const engine of Object.keys(list).filter((e) => e !== oracleName)) {
         const actual = r.outputs[engine] ?? [];
-        const difference = firstDifference(expected, actual, suite.same);
+        const difference = firstDifference(expected, actual, oracle ? null : suite.same);
         if (difference) {
             same = false;
             divergences.push({ id: r.case.id, suite: r.case.suite, engine, tags: r.case.tags, difference, expected, actual, case: r.case });
@@ -147,12 +154,12 @@ for (const r of results) {
 const shown = options.repro ? Infinity : Number(options.show);
 divergences.slice(0, shown).forEach((d) => {
     console.log(`\n== ${d.id} (${d.engine}) ${Object.entries(d.tags).map(([k, v]) => `${k}=${v}`).join(' ')}`);
-    console.log(`   line ${d.difference[0]}: node ${d.difference[1]}`);
+    console.log(`   line ${d.difference[0]}: ${oracleName} ${d.difference[1]}`);
     console.log(`   ${' '.repeat(String(d.difference[0]).length + 6)}${d.engine} ${d.difference[2]}`);
     if (options.repro) {
         console.log('-- program --');
         console.log(program([d.case]));
-        console.log('-- node --');
+        console.log(`-- ${oracleName} --`);
         console.log(d.expected.join('\n'));
         console.log(`-- ${d.engine} --`);
         console.log(d.actual.join('\n'));

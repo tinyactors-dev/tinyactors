@@ -786,6 +786,49 @@ enum {
  * session whose events replace its _event does. Dead handles are kept before new ones are made. */
 enum { TA_HEAP_PACK_FREE_HANDLES = 2 };
 
+/* Whether a cached layout_fields entry is valid: literal layouts hold across the module's
+ * sessions, while session layouts hold in their layout_epoch. Under TA_DEBUG_CACHE_ORACLE every
+ * cache lookup misses so cached runs can be checked against an uncached oracle. */
+static inline bool ta_layout_entry_valid(const ta_tinyscript_executor *state, uint32_t identity, uint32_t epoch)
+{
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)state;
+    (void)identity;
+    (void)epoch;
+    return false;
+#else
+    return (identity & UINT32_C(0x80000000)) != 0 || epoch == state->layout_epoch;
+#endif
+}
+
+/* Whether a cached native_fields entry is valid: own entries (epoch 0) hold until builtins are
+ * patched, inherited ones in their field_epoch. Always false under TA_DEBUG_CACHE_ORACLE. */
+static inline bool ta_native_field_valid(const ta_tinyscript_executor *state, uint32_t epoch)
+{
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)state;
+    (void)epoch;
+    return false;
+#else
+    return epoch == 0 || epoch == state->hot.field_epoch;
+#endif
+}
+
+#ifdef TA_DEBUG_CACHE_ORACLE
+/* O(1) per-instruction invalidation for the cache-equivalence oracle: advances field, program and
+ * layout epochs and clears hot.fields so no inline or epoch-keyed cache entry survives a step. */
+static inline void ta_oracle_invalidate_step(ta_tinyscript_executor *state)
+{
+    ta_invalidate_fields(state);
+    ta_new_program_epoch(state);
+    if (++state->layout_epoch == 0) {
+        ta_zero(state->layout_fields, sizeof state->layout_fields);
+        ta_zero(state->image_overrides, sizeof state->image_overrides);
+        state->layout_epoch = 1;
+    }
+}
+#endif
+
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */
 bool ta_heap_settle(ta_tinyscript_executor *state);

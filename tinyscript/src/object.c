@@ -315,6 +315,12 @@ static bool ta_layout_field(const ta_key *key)
 
 const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, const ta_record_shape *shape, const ta_key *key)
 {
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)state;
+    (void)shape;
+    (void)key;
+    return NULL;
+#else
     const ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)key->value)];
     if (step->from != shape->identity || step->name != (int32_t)key->value || !ta_layout_field(key)) return NULL;
     const ta_object *held = ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT);
@@ -323,18 +329,24 @@ const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, con
      * unequal ones only miss the step. */
     const ta_key *last = &held->value.shape->keys[shape->count];
     return last->type == key->type && last->value == key->value && ta_same_attributes(last, key) ? held->value.shape : NULL;
+#endif
 }
 
+#ifndef TA_DEBUG_CACHE_ORACLE
 /* Whether a layout's key is this key, its attributes with it. */
 static bool ta_same_layout_key(const ta_key *held, const ta_key *key)
 {
     return held->type == key->type && held->value == key->value && ta_same_attributes(held, key);
 }
+#endif
 
 /* The layout of one key, through the step the empty layout (identity 0) takes on it, which it
  * remembers: a record whose inline pair takes a layout at its second field finds it here. */
 static const ta_record_shape *ta_first_shape(ta_tinyscript_executor *state, const ta_key *key)
 {
+#ifdef TA_DEBUG_CACHE_ORACLE
+    return ta_extend_shape(state, NULL, key);
+#else
     ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(0, (int32_t)key->value)];
     if (step->from == 0 && step->name == (int32_t)key->value) {
         const ta_object *held = ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT);
@@ -344,12 +356,19 @@ static const ta_record_shape *ta_first_shape(ta_tinyscript_executor *state, cons
     const ta_record_shape *shape = ta_extend_shape(state, NULL, key);
     if (shape) *step = (ta_shape_step){0, shape->identity, (int32_t)key->value};
     return shape;
+#endif
 }
 
 /* The layout of first then second through the two steps remembered for them, or NULL when either
  * is not: a record's promotion from its inline pair, with one layout looked up. */
 static const ta_record_shape *ta_remembered_pair_shape(const ta_tinyscript_executor *state, const ta_key *first, const ta_key *second)
 {
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)state;
+    (void)first;
+    (void)second;
+    return NULL;
+#else
     const ta_shape_step *root = &state->hot.shape_steps[ta_layout_cache_index(0, (int32_t)first->value)];
     if (root->from != 0 || root->name != (int32_t)first->value) return NULL;
     const ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(root->to, (int32_t)second->value)];
@@ -358,6 +377,7 @@ static const ta_record_shape *ta_remembered_pair_shape(const ta_tinyscript_execu
     const ta_record_shape *shape = held ? held->value.shape : NULL;
     return shape && shape->parent == root->to && shape->count == 2 && ta_same_layout_key(&shape->keys[0], first) &&
         ta_same_layout_key(&shape->keys[1], second) ? shape : NULL;
+#endif
 }
 
 /* A record's first field fits its inline pair; it takes a shared layout at its second layout key,

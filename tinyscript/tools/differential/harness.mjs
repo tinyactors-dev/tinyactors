@@ -81,7 +81,7 @@ function exec(command, args, timeout) {
 }
 
 // The engines. Each runs one program file and returns {code, signal, stdout, stderr}.
-export function engines({ tinyscript, runtime, node, scratch, timeout = 20000 }) {
+export function engines({ tinyscript, oracle, runtime, node, scratch, timeout = 20000 }) {
     let serial = 0;
     const write = (text, extension) => {
         const path = join(scratch, `p${process.pid}-${serial++}${extension}`);
@@ -89,7 +89,10 @@ export function engines({ tinyscript, runtime, node, scratch, timeout = 20000 })
         return path;
     };
     mkdirSync(scratch, { recursive: true });
-    const list = {
+    const list = oracle ? {
+        oracle: (text, lang) => exec(oracle, [write(text, lang === 'ts' ? '.ts' : '.mjs')], timeout),
+        tinyscript: (text, lang) => exec(tinyscript, [write(text, lang === 'ts' ? '.ts' : '.mjs')], timeout),
+    } : {
         node: (text, lang) => exec(node, ['--no-warnings', '--unhandled-rejections=warn', write(text, lang === 'ts' ? '.mts' : '.mjs')], timeout),
         tinyscript: (text, lang) => exec(tinyscript, [write(text, lang === 'ts' ? '.ts' : '.mjs')], timeout),
     };

@@ -3191,6 +3191,9 @@ static inline bool ta_property_key(ta_tinyscript_executor *state, ta_binary64 va
 {
     int32_t ref = (int32_t)(uint32_t)value.bits;
     if (ta_tag_kind(value.bits) != TA_STRING || ref < 0) return ta_compute_property_key(state, value, key);
+#ifdef TA_DEBUG_CACHE_ORACLE
+    return ta_compute_property_key(state, value, key);
+#else
     ta_hot_state *hot = ta_hot(state);
     unsigned slot = ((uint32_t)ref >> 1) % TA_IMAGE_KEY_CACHE;
     if (hot->image_keys[slot].name == ref) {
@@ -3201,6 +3204,7 @@ static inline bool ta_property_key(ta_tinyscript_executor *state, ta_binary64 va
     hot->image_keys[slot].name = ref;
     hot->image_keys[slot].key = *key;
     return true;
+#endif
 }
 
 static inline bool ta_get_plan(ta_tinyscript_executor *state, ta_binary64 receiver, ta_accessor_call *call)

@@ -47,6 +47,12 @@ static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_ex
  * host declines, or with the error pending (a thrown value on the stack's top) when it failed. */
 static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_fast_call *call)
 {
+#ifdef TA_DEBUG_CACHE_ORACLE
+    (void)state;
+    (void)fn;
+    (void)call;
+    return false;
+#else
     if (__builtin_expect(state->external_call == NULL, 1)) return ta_run_fast_function(state, fn, call);
     uint32_t wanted = fn->type->count - 4u, count = call->count;
     /* More than it takes, to a function that reads only its formals: those (d-call-overflow). */
@@ -68,6 +74,7 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     call->cost = 0;
     state->hot.value_count = base;
     return true;
+#endif
 }
 
 /* getOrInsertComputed's value stored for its key in the Map or WeakMap after the callback ran: an

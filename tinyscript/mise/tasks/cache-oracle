@@ -1,0 +1,54 @@
+#!/usr/bin/env ruby
+#MISE description="Cache-equivalence oracle: run CLI cases, embedding tests, and differential suites against an uncached TA_DEBUG_CACHE_ORACLE build"
+#USAGE long_about """
+#USAGE Builds Tinyscript normally into BUILD and with -DTA_DEBUG_CACHE_ORACLE into
+#USAGE BUILD/cache-oracle (invalidating epochs on every bytecode instruction and bypassing
+#USAGE non-epoch caches and fast HOF loops). Runs embedding-test and all CLI cases on the
+#USAGE oracle build, then runs tools/differential/run.mjs comparing normal BUILD/tinyscript
+#USAGE against BUILD/cache-oracle/tinyscript on observable output.
+#USAGE
+#USAGE   mise run cache-oracle
+#USAGE   mise run cache-oracle --asan
+#USAGE   mise run cache-oracle --full
+#USAGE   mise run cache-oracle --suite proxy,mutations,protocols,classes --count 800
+#USAGE """
+#USAGE flag "--build <dir>" help="normal build directory (default build)"
+#USAGE flag "--oracle-build <dir>" help="oracle build directory (default <build>/cache-oracle)"
+#USAGE flag "--asan" help="build the oracle with AddressSanitizer and UndefinedBehaviorSanitizer"
+#USAGE flag "--suite <name>" help="differential suite(s) to compare (default all)"
+#USAGE flag "--seed <n>" help="differential seed (default 1)"
+#USAGE flag "--count <n>" help="differential case count (default 400)"
+#USAGE flag "--full" help="about 6,000 differential cases"
+#USAGE flag "--no-build" help="reuse existing normal and oracle builds"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+
+build = Tinyscript.build_directory
+oracle_build = nil
+if (index = ARGV.index('--oracle-build'))
+  ARGV.delete_at(index)
+  oracle_build = ARGV.delete_at(index) || abort('cache-oracle: --oracle-build takes a directory')
+else
+  oracle_build = "#{build}/cache-oracle"
+end
+asan = !ARGV.delete('--asan').nil?
+no_build = !ARGV.delete('--no-build').nil?
+
+unless no_build
+  oracle_cflags = %w[-O2 -g -DTA_DEBUG_CACHE_ORACLE]
+  oracle_cflags += %w[-fsanitize=address,undefined -fno-omit-frame-pointer] if asan
+  Tinyscript.run('tinyscript', build: build)
+  Tinyscript::Build.new(build: oracle_build, cflags: oracle_cflags).run('tinyscript', 'embedding-test')
+end
+
+Dir.chdir(Tinyscript::ROOT.to_s) do
+  system("./#{oracle_build}/embedding-test") || exit(1)
+  system('ruby', 'mise/tasks/cases', '--binary', "./#{oracle_build}/tinyscript") || exit(1)
+  exec(*Toolchain::Tool[:node].command(
+    Tinyscript::ROOT.join('tools/differential/run.mjs').to_s,
+    '--build', build,
+    '--oracle-build', oracle_build,
+    *ARGV
+  ))
+end

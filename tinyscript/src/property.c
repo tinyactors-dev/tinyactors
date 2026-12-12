@@ -419,7 +419,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
         uint32_t identity = record->compact.shape->identity;
         uint32_t i = ta_layout_cache_index(identity, read->name);
         if (state->layout_fields[i].layout == identity && state->layout_fields[i].name == read->name &&
-            ((identity & UINT32_C(0x80000000)) || state->layout_fields[i].epoch == state->layout_epoch)) {
+            ta_layout_entry_valid(state, identity, state->layout_fields[i].epoch)) {
             read->value = ta_field_value(record, state->layout_fields[i].slot);
             return true;
         }

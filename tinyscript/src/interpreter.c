@@ -3156,6 +3156,13 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
     int32_t name = (int32_t)read->second.bits;
     const ta_object *object = ta_object_at(invocation, ta_unpack_scalar(read->first), TA_OBJECT_NAMESPACE);
     if (!object || !ta_bc_static_string(name)) return false;
+#ifdef TA_DEBUG_CACHE_ORACLE
+    ta_key key;
+    if (!ta_property_key(invocation, read->second, &key)) return false;
+    const ta_namespace_entry *entry = ta_module_namespace_find(invocation, read->first, &key);
+    if (!entry) return false;
+    return ta_module_namespace_read(invocation, entry, &read->result);
+#else
     const ta_namespace_descriptor *descriptor = &invocation->session.program->namespaces[object->value.namespace_index];
     ta_namespace_read *cached = &invocation->hot.namespace_reads[((uint32_t)name ^ object->value.namespace_index * 7u) & (TA_NAMESPACE_CACHE_SIZE - 1u)];
     if (cached->descriptor != descriptor || cached->name != name) {
@@ -3166,6 +3173,7 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
         *cached = (ta_namespace_read){descriptor, name, (uint32_t)(entry - descriptor->exports)};
     }
     return ta_module_namespace_read(invocation, &descriptor->exports[cached->export_index], &read->result);
+#endif
 }
 
 /* String.prototype's methods from charCodeAt to toWellFormed on a string receiver whose arguments are
@@ -4260,6 +4268,16 @@ static __attribute__((noinline)) bool ta_bc_forward_guest(ta_tinyscript_executor
 #if defined(__GNUC__) && !defined(__wasm__)
 #define TA_BC_THREADED 1
 #define TA_BC_CASE(op) case op: ta_bc_handler_##op
+#ifdef TA_DEBUG_CACHE_ORACLE
+#define TA_BC_NEXT                                                                                 \
+    do {                                                                                           \
+        cost = ip->cost;                                                                           \
+        if (__builtin_expect(remaining < cost, 0)) goto out_of_fuel;                               \
+        ta_oracle_invalidate_step(invocation);                                                     \
+        __asm__ volatile("");                                                                      \
+        goto *handlers[ip->opcode];                                                                \
+    } while (0)
+#else
 #define TA_BC_NEXT                                                                                 \
     do {                                                                                           \
         cost = ip->cost;                                                                           \
@@ -4267,6 +4285,7 @@ static __attribute__((noinline)) bool ta_bc_forward_guest(ta_tinyscript_executor
         __asm__ volatile("");                                                                      \
         goto *handlers[ip->opcode];                                                                \
     } while (0)
+#endif
 /* Labels as values are GNU C, which -Wpedantic reports: allowed in ta_run_bc only. Clang names
  * that one warning, so its other pedantic checks still apply there; GCC has no narrower name. */
 #pragma GCC diagnostic push
@@ -4354,6 +4373,9 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
     for (;;) {
         uint64_t cost = ip->cost;
         if (__builtin_expect(remaining < cost, 0)) goto out_of_fuel;
+#ifdef TA_DEBUG_CACHE_ORACLE
+        ta_oracle_invalidate_step(invocation);
+#endif
 #if TA_BC_THREADED
         goto *handlers[ip->opcode];
 #endif
@@ -4893,7 +4915,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             uint32_t slot_index = ta_layout_cache_index(identity, name);
                             if (invocation->layout_fields[slot_index].layout == identity &&
                                 invocation->layout_fields[slot_index].name == name &&
-                                ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch)) {
                                 uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
                                 if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
                                     locals[ip->dst].bits = val;
@@ -4990,7 +5012,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t nid = (uint32_t)receiver.bits;
                     uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
                     if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
-                        (invocation->native_fields[slot].epoch == 0 || invocation->native_fields[slot].epoch == invocation->hot.field_epoch) &&
+                        ta_native_field_valid(invocation, invocation->native_fields[slot].epoch) &&
                         invocation->native_fields[slot].value != 0) {
                         locals[ip->dst].bits = invocation->native_fields[slot].value;
                         remaining -= cost;
@@ -5046,7 +5068,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         uint32_t slot_index = ta_layout_cache_index(identity, name);
                         if (invocation->layout_fields[slot_index].layout == identity &&
                             invocation->layout_fields[slot_index].name == name &&
-                            ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                            ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch)) {
                             uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
                             if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
                                 locals[ip->dst].bits = val;
@@ -5322,7 +5344,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t nid = (uint32_t)receiver.bits;
                     uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
                     if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
-                        (invocation->native_fields[slot].epoch == 0 || invocation->native_fields[slot].epoch == invocation->hot.field_epoch) &&
+                        ta_native_field_valid(invocation, invocation->native_fields[slot].epoch) &&
                         invocation->native_fields[slot].value != 0) {
                         locals[ip->dst].bits = invocation->native_fields[slot].value;
                         remaining -= cost;
@@ -5342,7 +5364,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 uint32_t slot_index = ta_layout_cache_index(identity, name);
                                 if (invocation->layout_fields[slot_index].layout == identity &&
                                     invocation->layout_fields[slot_index].name == name &&
-                                    ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                    ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch)) {
                                     uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
                                     if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
                                         locals[ip->dst].bits = val;
@@ -5453,7 +5475,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     uint32_t slot_index = ta_layout_cache_index(identity, name);
                                     if (invocation->layout_fields[slot_index].layout == identity &&
                                         invocation->layout_fields[slot_index].name == name &&
-                                        ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                        ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch)) {
                                         uint32_t found_slot = invocation->layout_fields[slot_index].slot;
                                         const ta_key *slot_key = &record->compact.shape->keys[found_slot];
                                         uint64_t *slot_value = found_slot < TA_SHAPE_INLINE
@@ -5554,7 +5576,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 uint32_t slot_index = ta_layout_cache_index(identity, name);
                                 own = invocation->layout_fields[slot_index].layout == identity &&
                                     invocation->layout_fields[slot_index].name == name &&
-                                    ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch);
+                                    ta_layout_entry_valid(invocation, identity, invocation->layout_fields[slot_index].epoch);
                             } else if (record->field_count < TA_RECORD_TABLE) {
                                 for (uint32_t k = 0; k < record->field_count && !own; ++k) {
                                     const ta_map_pair *field = &ta_record_pairs(record)[k];
