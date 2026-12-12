@@ -8,6 +8,6 @@ Verify serves application developers asking whether customers can rely on a prom
 
 ## Check this checkout
 
-From this directory, `mise run test` checks local links, SCXML and JavaScript syntax in the book's example files. The [lab instructions](book/examples/support/README.md) cover the separate integration run using the support server's dependencies. It exercises all six charts on TinyActors with no Verify dependency.
+From this directory, `mise run test` checks local links, XML well-formedness, JavaScript syntax and the book's embedded examples. The [lab instructions](book/examples/support/README.md) cover the separate integration run using the support server's dependencies. It exercises all six charts on TinyActors with no Verify dependency. Run it again with `--matrix` for the 24 recovery histories.
 
 A change to the book's API belongs in the worked example, the explanation that teaches it and the reference that defines it. Keep observations from running the lab distinct from examples of Verify output. Keep implementation status on this page, outside the reader's path through the book.

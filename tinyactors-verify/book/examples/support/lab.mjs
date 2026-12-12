@@ -1,12 +1,16 @@
 // Exercise the book's actual SCXML on the Node binding installed by tinyactors-support.
 // This small fixture has one outstanding client request at a time. No network or Verify package.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const root = process.argv[2] ? pathToFileURL(resolve(process.argv[2]) + '/') :
+const args = process.argv.slice(2);
+const matrix = args.includes('--matrix');
+const directory = args.find(arg => arg !== '--matrix');
+const root = directory ? pathToFileURL(resolve(directory) + '/') :
   new URL('../../../../tinyactors-support/', import.meta.url);
 const load = path => import(new URL(path, root));
 const { compileCharts, Host, SimulatedClock } = await import(pathToFileURL(
@@ -25,6 +29,8 @@ const charts = compileCharts(files.map(file => {
 const problem = { repo: 'tinyactors-dev/tinyactors-napi', component: 'examples',
   title: 'Examples fail on first run', kind: 'tooling', minutes: 20 };
 const sha = 'd'.repeat(40);
+const editedTitle = 'Build missing native addon before running examples';
+const advice = 'Run mise run build first';
 const examples = [
   { name: 'ordinary' },
   { name: 'retry', reject: 'counted' },
@@ -57,6 +63,11 @@ async function exercise(plan) {
     const result = await service.tool(person.token, tool, send.data);
     assert.ok(result.answer, JSON.stringify(result));
     if (result.answer === 'filed' && person.name === 'ann') issue = result.id;
+    if (person.name === 'cy' && tool === 'get_issue' && !events.includes('repeatChecked')) {
+      assert.equal(result.id, issue);
+      assert.equal(result.title, plan.rename ? editedTitle : problem.title);
+      assert.equal(result.workaround?.text, advice);
+    }
     publish('reply.' + result.answer, { ...result, ...tag });
     send.answer(result.answer, result);
   }};
@@ -94,8 +105,9 @@ async function exercise(plan) {
     publish('decide.request', {});
     return plan.offline ? { event: 'decide.unavailable', data: { retryAfter: 5 } } : decide(event, data);
   };
-  const service = await stack({ data: null, shared: { catalog, github, jev,
-    blobs: new MemoryBlobs({ secret: 'test', base: BASE }) } });
+  const shared = { catalog, github, jev, blobs: new MemoryBlobs({ secret: 'test', base: BASE }) };
+  const data = plan.mode ? mkdtempSync(resolve(tmpdir(), 'verify-support-')) : null;
+  let service;
   const act = async (actor, event, data = {}) => { actor.send(event, data); await host.idle(); };
   async function person(role, name) {
     const token = (await service.signIn('code-' + name)).access_token;
@@ -105,6 +117,7 @@ async function exercise(plan) {
   }
 
   try {
+    service = await stack({ data, shared });
     const ann = await person('reporter', 'ann');
     await act(ann, 'encounter', problem);
     assert.ok(issue, 'Ann did not file an issue');
@@ -123,11 +136,18 @@ async function exercise(plan) {
       else if (plan.hide) assert.equal(outcomes[0], 'corroborated');
       else if (!plan.reject) assert.equal(outcomes[0], 'consistent');
     } else {
-      const bob = await person('maintainer', 'bob'), cy = await person('reporter', 'cy');
+      const bob = await person('maintainer', 'bob');
       await act(bob, 'review', { id: issue });
-      if (plan.rename) await act(bob, 'rename', { title: 'Build missing native addon before running examples' });
+      if (plan.rename) await act(bob, 'rename', { title: editedTitle });
       else await act(bob, 'accept');
-      await act(bob, 'share', { text: 'Run mise run build first' });
+      await act(bob, 'share', { text: advice });
+      if (plan.mode && plan.mode !== 'live') {
+        assert.deepEqual(service.faults, []);
+        await service.support.close();
+        service = await stack({ data, shared, rebuild: plan.mode === 'rebuild' });
+        assert.equal(service.support.restored, plan.mode === 'restart');
+      }
+      const cy = await person('reporter', 'cy');
       await act(cy, 'open', { id: issue });
       await act(cy, plan.link ? 'link' : 'describe', { minutes: 50 });
       if (rejected) await act(cy, 'retry');
@@ -135,10 +155,28 @@ async function exercise(plan) {
     }
     assert.equal(rejected, Boolean(plan.reject));
     assert.deepEqual(service.faults, []);
-    console.log(plan.name.padEnd(18), events.join(' '));
+    console.log(plan.name.padEnd(matrix ? 40 : 18), events.join(' '));
+    return events;
   } finally {
     await host.close();
-    await service.support.close();
+    await service?.support.close();
+    if (data) rmSync(data, { recursive: true, force: true });
   }
 }
-for (const plan of examples) await exercise(plan);
+
+if (matrix) {
+  const results = [];
+  for (const rename of [false, true]) for (const link of [false, true]) {
+    for (const mode of ['live', 'restart', 'rebuild']) for (const offline of [false, true]) {
+      const name = [rename ? 'rename' : 'accept', link ? 'link' : 'describe',
+                    mode, offline ? 'unavailable' : 'pass'].join(' ');
+      results.push(await exercise({ name, rename, link, mode, offline }));
+    }
+  }
+  const count = event => results.filter(events => events.includes(event)).length;
+  console.log({ histories: results.length, comparisons: count('repeatChecked'),
+    consulted: count('classifierConsulted'), wrongIssue: count('wrongIssue'),
+    missingAdvice: count('missingAdvice') });
+} else {
+  for (const plan of examples) await exercise(plan);
+}

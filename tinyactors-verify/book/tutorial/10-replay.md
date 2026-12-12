@@ -31,6 +31,8 @@ ta-verify replay short.journal
 
 Keep the full table too. A small failing run tells an engineer how to see the symptom. The neighboring successes tell them where to look.
 
+You can also [run the table directly on TinyActors](../examples/support/README.md#reproduce-the-recovery-table) to compare another checkout of the service.
+
 ## Form a prediction
 
 A restart keeps a bad answer alive. Reconstruction from the same business data restores it. Direct links work throughout. A lookup table derived from titles explains all three facts. If the service updates it after triage, the two splits **and all four classifier calls** should disappear. Test both predictions.
