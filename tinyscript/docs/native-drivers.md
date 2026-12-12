@@ -209,6 +209,17 @@ is FlattenIntoArray at depth one with its mapper. Each callback call is a call o
 frame, so it may call back into a built-in, yield its fuel or wait for its host. A callback that
 throws throws out of the method.
 
+A call of `forEach`, `map`, `filter`, `some` or `every` with its callback written in place, an arrow
+function or a function expression (`orders.map((order) => order.total)`), and `reduce`'s with its
+initial value too, compiles to a loop in the caller (`ta_tree_array_visit`,
+`src/lower-tree-expression.c`) that runs instead of the method when the method read is the native and
+`ta_array_plain_visit` (`src/visit-fast.c`) lets it: an array receiver, no Proxy in the session,
+`map`'s and `filter`'s species plainly `%Array%`, and a callback the C loop does not run itself, or
+one over at most 8 elements, fewer than the native's start is worth. The loop reads the length at
+the start, calls the callback for each index the array or its chain has (HasProperty, then Get) as
+any call is made, and makes `map`'s and `filter`'s result as the native does. Any other receiver,
+a patched method or another callback makes the method's call.
+
 ## Typed arrays' callback methods
 
 %TypedArray%.prototype's `every`, `filter`, `find`, `findIndex`, `findLast`, `findLastIndex`,

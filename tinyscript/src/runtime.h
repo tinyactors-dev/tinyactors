@@ -1033,6 +1033,12 @@ bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint
  * by the pattern; its result replaces the native call's window at base. */
 typedef struct { ta_binary64 list; uint32_t base; bool truth_result; } ta_rest_call;
 bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call);
+/* Object.assign's sources from the first, while each is null, undefined or a record whose own
+ * properties are data properties with string keys, each written to the target record as
+ * ta_record_write_plain writes it; done counts the sources copied. It stops at a source it cannot
+ * copy so, or at a write it leaves to [[Set]]: [[Set]] copies that source again, and the rest. */
+typedef struct { ta_binary64 target; ta_native_arguments sources; uint32_t done; } ta_assign_copy;
+bool ta_assign_data_properties(ta_tinyscript_executor *state, ta_assign_copy *copy);
 bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_own_visit visit);
 /* Object.values and Object.entries by visits (op), and what the call answers: the array's handle,
  * the array, or true (a call whose result is only tested). */

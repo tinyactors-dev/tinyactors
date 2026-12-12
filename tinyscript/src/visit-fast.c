@@ -127,6 +127,25 @@ unsigned ta_visit_typed_mode(uint32_t id)
     }
 }
 
+/* The longest array the compiled loop visits with a callback the C loop could run itself: the C
+ * loop's start (the native's call, ta_visit_start) costs more than this many calls from the loop. */
+enum { TA_VISIT_COMPILED_FAST = 8 };
+
+/* Whether the loop a compiled call of Array.prototype's map, filter, some, every, forEach or reduce
+ * lowers to (ta_tree_array_visit) may stand for the method: an array, whose species is %Array% when
+ * the method makes its result with it (map, filter), no Proxy whose has trap HasProperty would run,
+ * and a function, one the C loop runs itself (ta_visit_fast_function) only over a short array. */
+bool ta_array_plain_visit(ta_tinyscript_executor *state)
+{
+    bool species = ta_pop(state) != 0;
+    ta_binary64 callback = ta_pop_slot(state), list = ta_pop_slot(state);
+    const ta_array *array = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
+    bool plain = array != NULL && !state->hot.has_proxies && ta_tag_kind(callback.bits) == TA_FUNCTION &&
+        (array->length <= TA_VISIT_COMPILED_FAST || ta_visit_fast_function(state, callback) == NULL) &&
+        (!species || ta_default_array_species(state, list));
+    return ta_push(state, plain);
+}
+
 /* Whether an array's iteration reads its elements in order as the array-like path does: a dense
  * array or a typed array whose @@iterator and %ArrayIteratorPrototype%.next are the intrinsic ones. */
 bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method)

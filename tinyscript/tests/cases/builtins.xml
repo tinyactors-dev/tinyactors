@@ -1717,4 +1717,100 @@ console.log(checkout());
     <command args="run main.js"><stdout>true,false,2,own A-1,12,true,1,3,2,1,1,false,true
 </stdout></command>
   </case>
+  <case id="copy-fast-paths">
+    <description>Object spread and rest, Object.assign, for-in and Function.prototype.call and apply give what Node gives where their fast paths stop: a rest pattern's excluded keys, numeric among them; an assign whose source meets a setter on the target's chain, a null source, a later source overwriting an earlier one, and a read-only inherited key; a for-in key shadowed by a non-enumerable own one or deleted before its turn; apply with a hole, an array-like and no list.</description>
+    <file name="copy-fast-paths.js">const order = { id: 7, total: 12, status: "open", currency: "EUR", note: "gift" };
+const copy = { ...order, total: 13 };
+const { id, note, ...rest } = order;
+const { 0: first, ...others } = { 0: "a", 1: "b", sku: "x" };
+console.log(JSON.stringify(copy), JSON.stringify(rest), id, note, first, JSON.stringify(others));
+const log = [];
+const base = { set total(v) { log.push("set " + v); } };
+const target = Object.create(base);
+Object.assign(target, { id: 1 }, null, { total: 5, status: "paid" }, { note: "late" });
+console.log(JSON.stringify(target), log.join());
+const frozen = Object.freeze({ id: 1 });
+const partial = { a: 1 };
+try { Object.assign(partial, { b: 2 }, { a: 3, id: 9 }); Object.assign(Object.create(frozen), { id: 2 }); } catch (e) { console.log(e.constructor.name); }
+console.log(JSON.stringify(partial));
+const keys = [];
+const parent = { shared: 1, parentOnly: 2 };
+const child = Object.create(parent); child.own = 3; child.shared = 4;
+Object.defineProperty(child, "hiddenOwn", { value: 5, enumerable: false });
+Object.defineProperty(parent, "hiddenOwn", { value: 6, enumerable: true });
+for (const k in child) { keys.push(k); if (k === "own") delete parent.parentOnly; }
+console.log(keys.join());
+function line(qty, price) { return (this ? this.prefix : "") + qty * price + ":" + arguments.length; }
+console.log(line.call({ prefix: "#" }, 2, 3), line.apply({ prefix: "$" }, [4, 5]), line.apply(undefined, [, 5]), line.apply({ prefix: "" }, { length: 2, 0: 1, 1: 9 }), line.call());
+</file>
+    <command args="run copy-fast-paths.js"><stdout>{"id":7,"total":13,"status":"open","currency":"EUR","note":"gift"} {"total":12,"status":"open","currency":"EUR"} 7 gift a {"1":"b","sku":"x"}
+{"id":1,"status":"paid","note":"late"} set 5
+TypeError
+{"a":3,"b":2,"id":9}
+own,shared
+#6:2 $20:2 NaN:2 9:2 NaN:0
+</stdout></command>
+  </case>
+  <case id="array-callback-loops">
+    <description>A call of map, filter, some, every, forEach or reduce with a function written in place, which compiles to a loop, gives what Node gives: holes skipped and kept by map, one the prototype fills, a callback that grows, shrinks or deletes from the array, some and every stopping at their answer, a callback that throws, empty arrays, a patched map, a subclass's species, receivers that are no array, an element getter, the callback's arguments, and an array long enough that a callback C runs itself stays the native's.</description>
+    <file name="array-callback-loops.js">const orders = [{ id: 1, cents: 250 }, { id: 2, cents: 900 }, { id: 3, cents: 40 }];
+const ids = (list) =&gt; JSON.stringify(list.map((o) =&gt; o.id));
+console.log(ids(orders.filter((o) =&gt; o.cents &gt; 100)), orders.some((o) =&gt; o.cents &gt; 800), orders.every((o) =&gt; o.cents &gt; 100),
+  orders.reduce((sum, o) =&gt; sum + o.cents, 0), JSON.stringify(orders.map((o, i, list) =&gt; [o.id, i, list === orders])));
+const lines = [1, , 3, , ];
+const visited = [];
+const doubled = lines.map((v, i) =&gt; { visited.push(i); return v * 2; });
+console.log(doubled.length, 1 in doubled, Object.keys(doubled).join(), visited.join(), lines.filter(() =&gt; true).join(), lines.reduce((a, v) =&gt; a + v, 10));
+Array.prototype[1] = "inherited";
+console.log([0, , 2].map((v) =&gt; v).join());
+delete Array.prototype[1];
+const growing = [1, 2, 3], shrinking = [1, 2, 3, 4], deleting = [1, 2, 3];
+console.log(growing.map((v) =&gt; { growing.push(v); return v; }).join(), growing.length,
+  JSON.stringify(shrinking.map((v) =&gt; { shrinking.pop(); return v; })), deleting.filter(() =&gt; { delete deleting[2]; return true; }).join());
+let calls = 0;
+const some = [1, 2, 3].some((v) =&gt; { calls++; return v === 2; });
+const every = [1, 2, 3].every((v) =&gt; { calls++; return v &lt; 2; });
+console.log(some, every, calls);
+try { [1, 2, 3].forEach((v) =&gt; { if (v === 2) throw new RangeError("line " + v); }); } catch (e) { console.log(e.name, e.message); }
+console.log([].reduce((a, v) =&gt; a + v, "none"), [].map((v) =&gt; v).length, [].some((v) =&gt; v), [].every((v) =&gt; v));
+const map = Array.prototype.map;
+Array.prototype.map = function (f) { return "patched " + map.call(this, f).join(); };
+console.log([1, 2].map((v) =&gt; v + 1));
+Array.prototype.map = map;
+class Basket extends Array {}
+const basket = Basket.from([1, 2, 3]);
+console.log(basket.map((v) =&gt; v * 10) instanceof Basket, basket.filter((v) =&gt; v &gt; 1).constructor.name, [1, 2].map((v) =&gt; v + 1) instanceof Basket);
+console.log({ map: () =&gt; "own map" }.map((v) =&gt; v), Array.prototype.map.call("ab", (c) =&gt; c + c).join());
+try { ({}).map((v) =&gt; v); } catch (e) { console.log(e.name); }
+const priced = [1, 2];
+Object.defineProperty(priced, 1, { get() { return "priced"; } });
+console.log(priced.map((v) =&gt; v).join(), JSON.stringify(["a", "b"].map(function (v, i, list) { return [v, i, list.length, arguments.length]; })));
+const many = Array.from({ length: 20 }, (_, i) =&gt; i);
+console.log(many.map((v) =&gt; v * 2).length, many.filter((v) =&gt; v % 3 === 0).join(), many.reduce((a, v) =&gt; a + v, 0), many.some((v) =&gt; v &gt; 18), many.every((v) =&gt; v &lt; 20));
+const midProxy = [1, , 3], midLog = [];
+midProxy.forEach((v, i) =&gt; {
+  midLog.push(i + ":" + v);
+  if (i === 0) Object.setPrototypeOf(midProxy, new Proxy({}, {
+    has(_, k) { midLog.push("has:" + String(k)); return false; },
+    get(_, k) { midLog.push("get:" + String(k)); return 99; }
+  }));
+});
+console.log(midLog.join());
+</file>
+    <command args="run array-callback-loops.js"><stdout>[1,2] true false 1190 [[1,0,true],[2,1,true],[3,2,true]]
+4 false 0,2 0,2 1,3 14
+0,inherited,2
+1,2,3 6 [1,2,null,null] 1,2
+true false 4
+RangeError line 2
+none 0 false true
+patched 2,3
+true Basket false
+own map aa,bb
+TypeError
+1,priced [["a",0,2,3],["b",1,2,3]]
+20 0,3,6,9,12,15,18 190 true true
+0:1,has:1,2:3
+</stdout></command>
+  </case>
 </cases>

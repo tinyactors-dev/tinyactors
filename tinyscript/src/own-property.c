@@ -158,6 +158,105 @@ bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source
 
 static bool ta_begin_own_visits(ta_tinyscript_executor *, ta_own_visit, ta_binary64);
 
+/* CreateDataProperty of a writable, enumerable, configurable data property on a record a spread or a
+ * rest builds: through its layouts (ta_put_data_field), so a copy keeps the shaped fields its reads
+ * find, while the record has no accessor whose key the definition would replace; a definition
+ * otherwise. */
+static bool ta_define_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair)
+{
+    if (!record->has_own_accessors && (record->indices | record->nonextensible) == 0) return ta_put_data_field(state, record, pair);
+    return ta_record_define(record, pair, &state->hot.managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* A record with no fields yet takes a shaped source's layout and values whole, when each of its keys
+ * is a plain enumerable data property, as the copy key by key would give it. False when it cannot. */
+static bool ta_take_layout(ta_tinyscript_executor *state, ta_record *record, const ta_record *source)
+{
+    const ta_record_shape *shape = source->compact.shape;
+    if (record->field_count != 0 || record->has_own_accessors || (record->indices | record->nonextensible) != 0 ||
+        state->hot.importing_data) return false;
+    for (uint32_t i = 0; i < shape->count; ++i) {
+        const ta_key *key = &shape->keys[i];
+        if (key->hidden || key->read_only || key->permanent || key->host_owned || key->private_name ||
+            ta_tag_kind(ta_field_value(source, i)) == TA_ACCESSOR) return false;
+    }
+    uint32_t capacity = ta_overflow_capacity(shape->count);
+    uint64_t *overflow = NULL;
+    if (capacity) {
+        overflow = ta_allocate(&state->hot.managed, capacity * sizeof *overflow, _Alignof(uint64_t));
+        if (!overflow) return false;
+    }
+    record->compact.overflow = overflow;
+    record->compact.shape = shape;
+    record->field_count = TA_RECORD_SHAPED;
+    for (uint32_t i = 0; i < shape->count; ++i) *ta_field_address(record, i) = ta_field_value(source, i);
+    return true;
+}
+
+/* CopyDataProperties (ECMA-262 7.3.25) when reading the source runs no guest code: its own enumerable
+ * properties into the target record, but for the keys a rest pattern's list holds from index 1. */
+typedef struct { double target; ta_binary64 source; double excluded; uint32_t excluded_count; } ta_data_copy;
+
+static bool ta_copy_data_properties(ta_tinyscript_executor *state, const ta_data_copy *copy)
+{
+    ta_own_source source = {0};
+    if (!ta_own_source_for(state, copy->source, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_record *writable = ta_writable_record(state, ta_record_at(state, copy->target));
+    if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (source.compact && !copy->excluded_count && !source.named && !source.indices && ta_take_layout(state, writable, source.compact)) {
+        ta_invalidate_record_fields(state, writable);
+        return true;
+    }
+    for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
+        ta_map_pair property;
+        if (!ta_own_slot_value(state, (ta_own_position){&source, slot}, &property)) return false;
+        if (!property.key.type || property.key.hidden) continue;
+        bool excluded = false;
+        for (uint32_t i = 1; i <= copy->excluded_count && !excluded; ++i) {
+            ta_key key;
+            if (!ta_property_key(state, (ta_binary64){.bits = ta_array_at(state, copy->excluded)->values[i]}, &key)) return false;
+            excluded = ta_same_property(&key, &property.key);
+        }
+        if (excluded) continue;
+        if (ta_tag_kind(property.value) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        property.key.read_only = property.key.permanent = property.key.host_owned = false;
+        if (!ta_define_data_field(state, writable, &property)) return false;
+    }
+    ta_invalidate_record_fields(state, writable);
+    return true;
+}
+
+bool ta_assign_data_properties(ta_tinyscript_executor *state, ta_assign_copy *copy)
+{
+    copy->done = 0;
+    if (ta_tag_kind(copy->target.bits) != TA_RECORD) return true;
+    for (; copy->done < copy->sources.count; ++copy->done) {
+        ta_binary64 source = copy->sources.values[copy->done];
+        uint8_t kind = ta_tag_kind(source.bits);
+        if (kind == TA_VOID || kind == TA_NULL) continue;
+        if (kind != TA_RECORD || source.bits == copy->target.bits || ta_needs_own_visits(state, source)) return true;
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(source));
+        if (!record || record->indices != TA_INDICES_NONE) return true;
+        ta_own_source from = {0};
+        ta_record_own_source(record, &from);
+        uint32_t limit = from.named + from.slots;
+        /* Only string keys, so the slots' order is OwnPropertyKeys' order; only data, so no read runs code. */
+        for (uint32_t slot = 0; slot < limit; ++slot) {
+            ta_map_pair pair = ta_own_slot(&from, slot);
+            if (!pair.key.type || pair.key.hidden) continue;
+            if (pair.key.type != TA_STRING || ta_tag_kind(pair.value) == TA_ACCESSOR) return true;
+        }
+        for (uint32_t slot = 0; slot < limit; ++slot) {
+            ta_map_pair pair = ta_own_slot(&from, slot);
+            if (!pair.key.type || pair.key.hidden) continue;
+            ta_record_write write = {copy->target, ta_pack_value(TA_STRING, pair.key.value), {.bits = pair.value}, false};
+            if (!ta_record_write_plain(state, &write)) return false;
+            if (!write.done) return true;
+        }
+    }
+    return true;
+}
+
 /* CopyDataProperties from a module namespace (ECMA-262 10.4.6): each export in code-unit order,
  * read live, so an uninitialized one throws; @@toStringTag is not enumerable. */
 static bool ta_spread_namespace(ta_tinyscript_executor *state, ta_binary64 source, double target)
@@ -174,7 +273,8 @@ static bool ta_spread_namespace(ta_tinyscript_executor *state, ta_binary64 sourc
         property.value = ta_pop_slot(state).bits;
         const ta_record *existing = ta_record_at(state, target);
         ta_record *record = existing ? ta_writable_record(state, existing) : NULL;
-        if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_define_data_field(state, record, &property)) return false;
     }
     ta_invalidate_record_fields(state, ta_record_at(state, target));
     return true;
@@ -198,20 +298,7 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         ta_binary64 arguments[] = {ta_pack_value(TA_RECORD, target->identity), value, ta_pack_value(TA_VOID, 0)};
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COPY, arguments, 3, false, TA_RETURN_DISCARD});
     }
-    ta_own_source source = {0};
-    if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_record *writable = ta_writable_record(state, target);
-    if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
-        ta_map_pair property;
-        if (!ta_own_slot_value(state, (ta_own_position){&source, slot}, &property)) return false;
-        if (!property.key.type || property.key.hidden) continue;
-        if (ta_tag_kind(property.value) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        property.key.read_only = property.key.permanent = property.key.host_owned = false;
-        if (!ta_record_define(writable, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    }
-    ta_invalidate_record_fields(state, writable);
-    return true;
+    return ta_copy_data_properties(state, &(ta_data_copy){.target = target->identity, .source = value});
 }
 
 bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
@@ -244,15 +331,8 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
         ta_binary64 arguments[] = {target, source, call->list};
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COPY, arguments, 3, call->truth_result, TA_RETURN_PLAIN});
     }
-    /* Reading the source's data properties has no effect, so the copy takes them all and drops the
-     * excluded ones from the target, which nothing else has seen. */
-    if (!ta_push(state, ta_unpack_scalar(target)) || !ta_push_slot(state, source) || !ta_object_spread(state)) return false;
-    ta_pop(state);
-    for (uint32_t i = 1; i < length; ++i) {
-        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->values[i]};
-        if (!ta_delete_property(state, (ta_property_query){target, excluded}, false)) return false;
-        ta_pop(state);
-    }
+    /* Reading the source's data properties has no effect: the copy skips the excluded keys. */
+    if (!ta_copy_data_properties(state, &(ta_data_copy){ta_unpack_scalar(target), source, ref, length - 1})) return false;
     return ta_push_slot(state, call->truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
 }
 
@@ -528,7 +608,8 @@ bool ta_collect_own_value(ta_tinyscript_executor *state)
         ta_map_pair property = {.value = value.bits};
         if (!target || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_record *record = ta_writable_record(state, target);
-        if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_define_data_field(state, record, &property)) return false;
         ta_invalidate_record_fields(state, record);
         return true;
     }

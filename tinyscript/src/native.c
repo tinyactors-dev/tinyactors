@@ -2403,7 +2403,11 @@ invoke:;
         if (!ta_box_object(state, args.values[0], TA_BOX_TO_OBJECT)) return false;
         ta_binary64 target = state->hot.values[--state->hot.value_count];
         ta_binary64 result = truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target;
-        if (count == 1) { state->hot.value_count = base; return ta_push_slot(state, result); }
+        ta_assign_copy copy = {target, {args.values + 1, count - 1}, 0};
+        if (!ta_assign_data_properties(state, &copy)) return false;
+        if (copy.done == count - 1) { state->hot.value_count = base; return ta_push_slot(state, result); }
+        /* The sources left, after the target's place, which the list's first element takes. */
+        args = (ta_native_arguments){args.values + copy.done, count - copy.done};
         if (!ta_array_from_arguments(state, args, false)) return false;
         ta_binary64 list = state->hot.values[--state->hot.value_count];
         uint32_t handle = (uint32_t)list.bits;

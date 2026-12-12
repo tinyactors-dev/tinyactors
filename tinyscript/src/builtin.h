@@ -2083,6 +2083,9 @@ bool ta_replay_slice(ta_tinyscript_executor *state, ta_typed_range range);
 bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range);
 bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar);
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
+/* visit-fast.c: TA_INTRINSIC_ARRAY_PLAIN_VISIT (its operands the receiver, the callback and whether
+ * the method makes its result with the receiver's species). */
+bool ta_array_plain_visit(ta_tinyscript_executor *state);
 /* visit-fast.c: whether iterating source with method reads its elements in order as the array-like
  * path does (a dense array or a typed array with the intrinsic @@iterator and next). */
 bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);

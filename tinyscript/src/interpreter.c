@@ -1422,6 +1422,25 @@ static __attribute__((noinline)) bool ta_sparse_element_write(ta_tinyscript_exec
     return ta_push_slot(invocation, value);
 }
 
+static bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op);
+
+/* for-in's steps on a plain record (ta_bc_own_answer), from the value stack: its operands replaced by
+ * the answer. False, with the stack as it was, when the general intrinsic must answer. A test in
+ * ta_run_bc's TA_BC_CALL_INTRINSIC instead changes how the compiler lays out the whole loop, which
+ * costs every other instruction more than it saves here. */
+static bool ta_own_query_step(ta_tinyscript_executor *invocation, uint32_t intrinsic)
+{
+    bool keyed = intrinsic == TA_INTRINSIC_OWN_ENUMERABLE || intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN;
+    uint32_t count = keyed ? 2u : 1u, top = invocation->hot.value_count;
+    if (top < count) return false;
+    ta_binary64 *operands = invocation->hot.values + top - count;
+    ta_bc_binary_op op = {.left = operands[0], .right = keyed ? operands[1] : ta_pack_value(TA_VOID, 0)};
+    if (!ta_bc_own_answer(invocation, intrinsic, &op)) return false;
+    operands[0] = op.result;
+    invocation->hot.value_count = top - count + 1u;
+    return true;
+}
+
 /* Dispatches an imported intrinsic by jump table so step mode hits hot operations in one branch. */
 bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
 {
@@ -1471,6 +1490,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_VALUE_TO_NUMBER: case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_BIGINT:
         return ta_value_convert(invocation, intrinsic);
     case TA_INTRINSIC_VALUE_NUMBER_PREDICATE: return ta_value_predicate(invocation);
+    case TA_INTRINSIC_ARRAY_PLAIN_VISIT: return ta_array_plain_visit(invocation);
     case TA_INTRINSIC_VALUE_BIT_NOT: {
         ta_binary64 operand = invocation->hot.values[--invocation->hot.value_count];
         return ta_to_numeric(invocation, &operand) && ta_value_bits(invocation, (ta_operands){operand, operand}, TA_BITWISE_NOT);
@@ -1532,6 +1552,14 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_push_slot(invocation, ta_pack_value(TA_STRING, name)) && ta_push_slot(invocation, value) &&
             ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_WRITE, NULL);
     }
+    case TA_INTRINSIC_ARRAY_HAS:
+        if (__builtin_expect(invocation->hot.has_prototype_proxies, 0)) {
+            double array = ta_pop(invocation), index = ta_pop(invocation);
+            if (!ta_push_slot(invocation, ta_pack_value(TA_NUMBER, index)) ||
+                !ta_push_slot(invocation, ta_pack_value(TA_ARRAY, array))) return false;
+            return ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_HAS, NULL);
+        }
+        return ta_array_instruction(invocation, intrinsic);
     case TA_INTRINSIC_ARRAY_READ: case TA_INTRINSIC_ARRAY_WRITE:
         if (__builtin_expect(invocation->hot.has_guest_accessors, 0)) {
             bool write = intrinsic == TA_INTRINSIC_ARRAY_WRITE;
@@ -1629,7 +1657,11 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_global_binding(invocation, intrinsic);
     case TA_INTRINSIC_MODULE_INITIALIZED: return ta_pop(invocation) != 0 ||
         ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+    case TA_INTRINSIC_OBJECT_PROTOTYPE: case TA_INTRINSIC_OBJECT_KEYS: case TA_INTRINSIC_OBJECT_NAMES:
+        if (ta_own_query_step(invocation, intrinsic)) return true;
+        break; /* The listing and the prototype below. */
     case TA_INTRINSIC_OBJECT_HAS_OWN: {
+        if (ta_own_query_step(invocation, intrinsic)) return true;
         ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
         ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
         if (__builtin_expect(ta_proxy_object(invocation, receiver) != NULL, 0))
@@ -1644,6 +1676,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_delete_property(invocation, (ta_property_query){receiver, name}, strict);
     }
     case TA_INTRINSIC_OWN_ENUMERABLE: {
+        if (ta_own_query_step(invocation, intrinsic)) return true;
         ta_binary64 name = invocation->hot.values[--invocation->hot.value_count], source = invocation->hot.values[--invocation->hot.value_count];
         if (__builtin_expect(ta_tag_kind(source.bits) == TA_PROXY, 0) || (ta_tag_kind(source.bits) == TA_FUNCTION && ta_proxy_object(invocation, source)))
             return ta_proxy_own_test(invocation, &(ta_own_route){source, name, TA_RETURN_ENUMERABLE});
@@ -1834,7 +1867,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     default: break;
     }
     if ((intrinsic >= TA_INTRINSIC_ARRAY_NEW && intrinsic <= TA_INTRINSIC_ARRAY_UNPACK) ||
-        intrinsic == TA_INTRINSIC_ARRAY_HAS || intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
+        intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH ||
         (intrinsic >= TA_INTRINSIC_ARRAY_POP && intrinsic <= TA_INTRINSIC_ARRAY_IS_ARRAY))
         return ta_array_instruction(invocation, intrinsic);
     if (intrinsic >= TA_INTRINSIC_ITER_MAKE && intrinsic <= TA_INTRINSIC_ITER_RESULT_VALUE)
@@ -3353,6 +3386,8 @@ static __attribute__((noinline)) int ta_bc_ordinary_instance(const ta_tinyscript
     return ta_ancestor(invocation, (ta_binary64){.bits = prototype}, ta_parent_ref(invocation, candidate));
 }
 
+static bool ta_bc_forward_guest(ta_tinyscript_executor *invocation, const ta_bc_step *step);
+
 static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
 {
     ta_frame *frame = step->frame;
@@ -3519,8 +3554,15 @@ static bool ta_bc_plain_prototype_known(const ta_tinyscript_executor *invocation
     return root && prototype.bits == ta_record_ref(root).bits && ta_tag_kind(root->prototype.bits) == TA_NULL;
 }
 
-static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *invocation, ta_binary64 target, ta_binary64 *out)
+/* A plain record's string keys as a new array, in order: Object.keys' enumerable ones, or with hidden
+ * also the non-enumerable ones, as for-in's names of its receiver (TA_INTRINSIC_OBJECT_NAMES). False,
+ * with nothing made, for a record with an integer key or without room for the array. */
+typedef struct { ta_binary64 target; bool hidden; } ta_bc_key_listing;
+
+static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *invocation, const ta_bc_key_listing *listing, ta_binary64 *out)
 {
+    ta_binary64 target = listing->target;
+    bool hidden = listing->hidden;
     ta_hot_state *hot = &invocation->hot;
     if (__builtin_expect(hot->importing_data ||
         (hot->managed.spill != NULL && hot->managed.capacity - hot->managed.used < invocation->collect_below), 0))
@@ -3542,7 +3584,7 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
         const ta_key_entry *entries = record->table->entries;
         for (uint32_t i = 0; i < record->table->used; ++i) {
             const ta_key *k = &entries[i].key;
-            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (!k->type || (k->hidden && !hidden) || k->private_name || k->type == TA_SYMBOL) continue;
             if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
             values[count++] = ta_pack_value(TA_STRING, k->value).bits;
         }
@@ -3550,14 +3592,14 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
         const ta_record_shape *shape = record->compact.shape;
         for (uint32_t i = 0; i < shape->count; ++i) {
             const ta_key *k = &shape->keys[i];
-            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (!k->type || (k->hidden && !hidden) || k->private_name || k->type == TA_SYMBOL) continue;
             if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
             values[count++] = ta_pack_value(TA_STRING, k->value).bits;
         }
     } else {
         for (uint32_t i = 0; i < record->field_count; ++i) {
             const ta_key *k = &ta_record_pairs(record)[i].key;
-            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (!k->type || (k->hidden && !hidden) || k->private_name || k->type == TA_SYMBOL) continue;
             if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
             values[count++] = ta_pack_value(TA_STRING, k->value).bits;
         }
@@ -3590,6 +3632,44 @@ static __attribute__((noinline)) bool ta_bc_reflect_has(ta_tinyscript_executor *
     if (!ta_bc_plain_prototype_known(invocation, record->prototype)) return false;
     op->result = ta_pack_value(TA_BOOLEAN, ta_bc_plain_prototype_check(invocation, record->prototype, &key) ? 1 : 0);
     return true;
+}
+
+/* The intrinsics for-in steps with (lower-tree-statement.c) and super's base, on a plain record of
+ * the session, answered as the general intrinsic answers them: a record's
+ * prototype (OBJECT_PROTOTYPE), whether it has a string key as its own (OBJECT_HAS_OWN) or as its own
+ * enumerable one (OWN_ENUMERABLE), and its keys (OBJECT_KEYS, OBJECT_NAMES). False when the general
+ * intrinsic must answer: another receiver, a key that is not a string, an unmade prototype. */
+static __attribute__((noinline)) bool ta_bc_own_answer(ta_tinyscript_executor *invocation, uint32_t intrinsic, ta_bc_binary_op *op)
+{
+    if (ta_tag_kind(op->left.bits) != TA_RECORD) return false;
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->left.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    const ta_record *record = obj->value.ordinary.record;
+    switch (intrinsic) {
+        case TA_INTRINSIC_OBJECT_PROTOTYPE: {
+            /* A zero handle is an intrinsic prototype not made yet: ta_parent_of makes it. */
+            ta_binary64 parent = record->prototype;
+            if (!(uint32_t)parent.bits && ta_tag_kind(parent.bits) != TA_NULL) return false;
+            op->result = parent;
+            return true;
+        }
+        case TA_INTRINSIC_OBJECT_HAS_OWN: case TA_INTRINSIC_OWN_ENUMERABLE: {
+            if (record->indices != TA_INDICES_NONE || ta_tag_kind(op->right.bits) != TA_STRING) return false;
+            ta_key key;
+            if (!ta_property_key(invocation, op->right, &key)) return false;
+            const ta_key *stored = ta_own_key(record, &key);
+            bool found = stored && (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN || !stored->hidden);
+            op->result = (ta_binary64){.number = found};
+            return true;
+        }
+        case TA_INTRINSIC_OBJECT_KEYS: case TA_INTRINSIC_OBJECT_NAMES: {
+            ta_binary64 out;
+            if (!ta_bc_object_keys(invocation, &(ta_bc_key_listing){op->left, intrinsic == TA_INTRINSIC_OBJECT_NAMES}, &out)) return false;
+            op->result = (ta_binary64){.number = ta_unpack_scalar(out)};
+            return true;
+        }
+        default: return false;
+    }
 }
 
 static __attribute__((noinline)) bool ta_bc_reflect_get(ta_tinyscript_executor *invocation, ta_bc_binary_op *op)
@@ -3845,6 +3925,17 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
                 return TA_BC_STEP_CONTINUE;
             }
         }
+        /* Function.prototype.call and apply of a program function: its frame, without the native's window. */
+        if (ta_tag_kind(callee.bits) == TA_NATIVE && (nid == TA_NATIVE_PROTO_FUNCTION_CALL || nid == TA_NATIVE_PROTO_FUNCTION_APPLY) &&
+            invocation->module->plain_native_dispatch) {
+            const ta_tinyscript_module *module = invocation->module;
+            bool hooked = false;
+            for (uint8_t k = 0; k < module->dispatch_hook_count && !hooked; ++k) hooked = module->dispatch_hook_natives[k] == nid;
+            if (!hooked && ta_bc_forward_guest(invocation, step)) {
+                step->remaining -= step->remaining < call_ip->cost ? step->remaining : call_ip->cost;
+                return TA_BC_STEP_RELOAD;
+            }
+        }
     }
     ta_frame *frame = step->frame;
     const ta_prepared_function *fn = frame->function;
@@ -4082,6 +4173,72 @@ static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor 
     next_locals[lanes + 2u] = undef;
     next_locals[lanes + 3u].number = (double)supplied;
     ta_fill_frame(next_locals, target, lanes + 4u);
+    return true;
+}
+
+/* TA_BC_DISPATCH_CALL of Function.prototype.call or apply on a program function with register code:
+ * the frame the native forwards to (ta_call_native), laid out as the guest path lays out its own, so
+ * the call takes no native window. call's arguments are its own after the first; apply's, a dense
+ * array's elements, or none for null or undefined. False when the general call must make it. */
+static __attribute__((noinline)) bool ta_bc_forward_guest(ta_tinyscript_executor *invocation, const ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_bc_op *ip = step->ip;
+    const ta_prepared_function *fn = frame->function;
+    const ta_tinyscript_module *module = invocation->module;
+    const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
+    const ta_binary64 *locals = frame->locals;
+    ta_binary64 target = locals[regs[0]], undef = ta_pack_value(TA_VOID, 0);
+    uint32_t supplied = ip->a, base = frame->value_base;
+    if (ta_tag_kind(target.bits) != TA_FUNCTION || module->plain_dispatch == NULL || module->linked || invocation->guest_realm != 0 ||
+        base > TA_VALUE_DEPTH || invocation->frame_count >= TA_FRAME_INLINE) return false;
+    int32_t raw = (int32_t)target.bits;
+    uint32_t slot = 0;
+    if (raw >= 0) slot = (uint32_t)raw;
+    else {
+        const ta_object *entry = ta_session_object_at(invocation, (uint32_t)(-raw), TA_OBJECT_CLOSURE);
+        const ta_closure *closure = entry ? entry->value.closure : NULL;
+        if (closure && closure->count == closure->capacity) slot = closure->function;
+    }
+    const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+    if (slot < TA_FIRST_GUEST_SLOT || slot >= table->length || table->slots[slot] <= module->import_count) return false;
+    const ta_prepared_function *callee = &module->functions[table->slots[slot] - 1];
+    if (!callee->dispatch_match || callee->bc == NULL) return false;
+    const uint64_t *list = NULL;
+    uint32_t count = supplied ? supplied - 1u : 0;
+    if ((uint32_t)locals[regs[1]].bits == TA_NATIVE_PROTO_FUNCTION_APPLY) {
+        ta_binary64 given = supplied > 1u ? locals[regs[3]] : undef;
+        uint8_t kind = ta_tag_kind(given.bits);
+        count = 0;
+        if (kind == TA_ARRAY) {
+            const ta_array *array = ta_array_at(invocation, ta_unpack_scalar(given));
+            uint32_t arity = module->functions[module->dispatch - 1].type->count - 3u;
+            /* A hole or a getter would read the chain or run code: the native reads those. */
+            if (!array || array->sparse || array->length != array->count || array->has_own_accessors ||
+                array->length > arity) return false;
+            list = array->values;
+            count = array->length;
+        } else if (kind != TA_VOID && kind != TA_NULL) return false;
+    }
+    ta_frame *next = ta_push_frame(invocation, callee->frame_width);
+    if (next == NULL) return false;
+    invocation->hot.value_count = base;
+    frame->position = (uint32_t)(ip - fn->bc) + 1u;
+    ta_binary64 *next_locals = next->locals;
+    next->function = callee;
+    next->position = 0;
+    next->generator = 0;
+    next->truth_result = false;
+    next->return_mode = TA_RETURN_PLAIN;
+    next->value_base = base;
+    uint32_t lanes = callee->lanes, copied = count < lanes ? count : lanes;
+    next_locals[0] = supplied ? locals[regs[2]] : undef;
+    for (uint32_t k = 0; k < copied; ++k) next_locals[1u + k] = list ? (ta_binary64){.bits = list[k]} : locals[regs[3u + k]];
+    for (uint32_t k = copied; k < lanes; ++k) next_locals[1u + k] = undef;
+    next_locals[lanes + 1u] = target;
+    next_locals[lanes + 2u] = undef;
+    next_locals[lanes + 3u].number = (double)count;
+    ta_fill_frame(next_locals, callee, lanes + 4u);
     return true;
 }
 
@@ -5892,7 +6049,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         if (nid == TA_NATIVE_STATIC_OBJECT_KEYS && supplied == 1u &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_RECORD) {
                             ta_binary64 out = {0};
-                            if (ta_bc_object_keys(invocation, locals[regs[2]], &out)) {
+                            if (ta_bc_object_keys(invocation, &(ta_bc_key_listing){locals[regs[2]], false}, &out)) {
                                 locals[ip->dst] = out;
                                 remaining -= cost;
                                 ++ip;
