@@ -1,0 +1,31 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="maintainer" datamodel="ecmascript" initial="available">
+  <datamodel><data id="id" expr="null"/></datamodel>
+  <state id="available">
+    <transition event="review" target="reviewing">
+      <assign location="id" expr="_event.data.id"/>
+    </transition>
+  </state>
+  <state id="reviewing">
+    <transition event="accept" target="saving">
+      <send type="urn:support" event="triage"><param name="id" expr="id"/></send>
+    </transition>
+    <transition event="rename" target="saving">
+      <send type="urn:support" event="triage">
+        <param name="id" expr="id"/>
+        <param name="title" expr="_event.data.title"/>
+      </send>
+    </transition>
+  </state>
+  <state id="saving"><transition event="triaged" target="helping"/></state>
+  <state id="helping">
+    <transition event="share" target="sharing">
+      <send type="urn:support" event="attach_workaround">
+        <param name="id" expr="id"/>
+        <param name="text" expr="_event.data.text"/>
+      </send>
+    </transition>
+  </state>
+  <state id="sharing"><transition event="noted" target="finished"/></state>
+  <final id="finished"/>
+</scxml>

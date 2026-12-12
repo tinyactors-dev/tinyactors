@@ -1,0 +1,51 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="repeat" datamodel="ecmascript" initial="waiting">
+  <!-- One open issue, no concurrent edits. An exact re-report after reading it. -->
+  <datamodel>
+    <data id="id" expr="null"/><data id="repo" expr="null"/>
+    <data id="component" expr="null"/><data id="title" expr="null"/>
+    <data id="reader" expr="null"/><data id="advice" expr="null"/>
+    <data id="request" expr="null"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="reply.issue" cond="_event.data.state === 'triaged'" target="seen">
+      <assign location="id" expr="_event.data.id"/>
+      <assign location="reader" expr="_event.data.person"/>
+      <assign location="repo" expr="_event.data.repo"/>
+      <assign location="component" expr="_event.data.component"/>
+      <assign location="title" expr="_event.data.title"/>
+      <assign location="advice" expr="_event.data.workaround &amp;&amp; _event.data.workaround.text"/>
+    </transition>
+  </state>
+  <state id="seen">
+    <transition event="call.report_issue" target="pending"
+        cond="_event.data.person === reader &amp;&amp; _event.data.repo === repo &amp;&amp;
+              _event.data.component === component &amp;&amp; _event.data.title === title &amp;&amp;
+              (!_event.data.id || _event.data.id === id)">
+      <assign location="request" expr="_event.data.request"/>
+    </transition>
+  </state>
+  <state id="pending">
+    <transition event="decide.request">
+      <send type="urn:findings" event="classifierConsulted"><param name="request" expr="request"/></send>
+    </transition>
+    <transition event="commit.filed" cond="_event.data.id !== id">
+      <send type="urn:findings" event="splitAtCommit">
+        <param name="expected" expr="id"/><param name="observed" expr="_event.data.id"/>
+        <param name="request" expr="request"/>
+      </send>
+    </transition>
+    <transition event="reply.failed" cond="_event.data.request === request" target="seen"/>
+    <transition event="reply.filed reply.counted" cond="_event.data.request === request" target="waiting">
+      <if cond="_event.name !== 'reply.counted' || _event.data.id !== id">
+        <send type="urn:findings" event="wrongIssue">
+          <param name="expected" expr="id"/><param name="observed" expr="_event.data.id"/>
+        </send>
+      </if>
+      <if cond="advice &amp;&amp; (!_event.data.workaround || _event.data.workaround.text !== advice)">
+        <send type="urn:findings" event="missingAdvice"><param name="id" expr="id"/></send>
+      </if>
+      <send type="urn:findings" event="repeatChecked"><param name="request" expr="request"/></send>
+    </transition>
+  </state>
+</scxml>

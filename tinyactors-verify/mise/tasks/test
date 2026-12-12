@@ -1,0 +1,29 @@
+#!/usr/bin/env ruby
+#MISE description="Check the Verify book's links, SCXML documents and JavaScript examples"
+#MISE sources=["README.md", "book/**/*", "mise/**/*", "mise.toml"]
+
+require 'json'
+require 'open3'
+
+Dir.chdir(File.expand_path('../..', __dir__)) do
+  output, status = Open3.capture2('sxml', 'xquery', '--allow-file-access', '--method=json', 'mise/book.xq')
+  abort 'Unable to resolve book links' unless status.success?
+  examples = JSON.parse(output)
+  abort 'No code samples found' if examples.empty?
+  examples.each do |example|
+    source = example.fetch('source')
+    command = case example.fetch('lang')
+              when 'js' then %w[node --input-type=module --check]
+              when 'xml' then %w[sxml check -]
+              when 'sh' then %w[sh -n]
+              when 'jsonl'
+                source.each_line { |line| JSON.parse(line) }
+                next
+              end
+    log, status = Open3.capture2e(*command, stdin_data: source)
+    abort "#{example.fetch('path')}\n#{log}" unless status.success?
+  end
+  puts "Checked Markdown links and #{examples.length} embedded examples"
+  Dir['book/**/*.scxml'].sort.each { |path| system('sxml', 'check', path, exception: true) }
+  Dir['book/**/*.mjs'].sort.each { |path| system('node', '--check', path, exception: true) }
+end

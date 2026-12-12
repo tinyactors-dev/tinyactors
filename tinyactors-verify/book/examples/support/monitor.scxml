@@ -1,0 +1,39 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="publication" datamodel="ecmascript" initial="watching">
+  <datamodel>
+    <data id="id"/><data id="sha"/>
+    <data id="saved" expr="false"/>
+  </datamodel>
+
+  <state id="watching">
+    <transition event="commit.fixed">
+      <assign location="saved" expr="true"/>
+    </transition>
+    <transition event="notice.fixed" cond="saved" target="consistent"/>
+    <transition event="notice.fixed" target="investigating"/>
+  </state>
+
+  <state id="investigating">
+    <onentry>
+      <send type="urn:findings" event="suspect" namelist="id sha"/>
+      <send event="deadline" delay="5s" id="limit"/>
+    </onentry>
+    <onexit><cancel sendid="limit"/></onexit>
+    <invoke id="probe" type="scxml" src="investigator.scxml" namelist="id"/>
+
+    <transition event="done.invoke.probe" target="confirmed"
+                cond="_event.data.state === 'new' &amp;&amp; _event.data.listed === true">
+      <send type="urn:findings" event="noticeContradicted" namelist="id sha">
+        <param name="evidence" expr="_event.data"/>
+      </send>
+    </transition>
+    <transition event="done.invoke.probe" target="corroborated"
+                cond="_event.data.state === 'fixed' &amp;&amp; _event.data.fix === sha"/>
+    <transition event="done.invoke.probe deadline error" target="inconclusive"/>
+  </state>
+
+  <final id="consistent"><donedata><param name="outcome" expr="'consistent'"/></donedata></final>
+  <final id="confirmed"><donedata><param name="outcome" expr="'confirmed'"/></donedata></final>
+  <final id="corroborated"><donedata><param name="outcome" expr="'corroborated'"/></donedata></final>
+  <final id="inconclusive"><donedata><param name="outcome" expr="'inconclusive'"/></donedata></final>
+</scxml>

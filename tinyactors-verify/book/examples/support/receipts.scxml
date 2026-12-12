@@ -1,0 +1,43 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="receipts" datamodel="ecmascript" initial="waiting">
+  <!-- First issue in this isolated world. Serial requests. No earlier rows. -->
+  <datamodel>
+    <data id="id" expr="null"/>
+    <data id="reports" expr="0"/>
+    <data id="minutes" expr="0"/>
+    <data id="seq" expr="0"/>
+  </datamodel>
+  <state id="waiting">
+    <transition event="commit.filed" target="tracking">
+      <assign location="id" expr="_event.data.id"/>
+      <assign location="reports" expr="1"/>
+      <assign location="minutes" expr="_event.data.minutes"/>
+      <assign location="seq" expr="_event.data.seq"/>
+    </transition>
+  </state>
+  <state id="tracking">
+    <transition event="commit.counted commit.regressed" cond="_event.data.id === id">
+      <assign location="reports" expr="reports + 1"/>
+      <assign location="minutes" expr="minutes + _event.data.minutes"/>
+      <assign location="seq" expr="_event.data.seq"/>
+    </transition>
+    <transition event="reply.counted reply.issue" cond="_event.data.id === id">
+      <if cond="_event.data.count !== reports">
+        <send type="urn:findings" event="wrongCount">
+          <param name="id" expr="id"/><param name="expected" expr="reports"/>
+          <param name="observed" expr="_event.data.count"/><param name="lastCommit" expr="seq"/>
+        </send>
+      </if>
+      <if cond="_event.name === 'reply.issue' &amp;&amp; _event.data.minutes !== minutes">
+        <send type="urn:findings" event="wrongMinutes">
+          <param name="id" expr="id"/><param name="expected" expr="minutes"/>
+          <param name="observed" expr="_event.data.minutes"/>
+        </send>
+      </if>
+      <send type="urn:findings" event="checked">
+        <param name="reply" expr="_event.name"/><param name="reports" expr="reports"/>
+        <param name="minutes" expr="minutes"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

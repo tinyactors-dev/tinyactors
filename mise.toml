@@ -1,7 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = ["tinyactors-core", "tinyactors-test", "tinyactors-napi", "tinyactors-cpython", "tinyxml", "tinyparse", "tinyscript", "tinyscript-napi", "website", "website/sites/tinyscript", "copywriter", "tinyactors-support", "site-anatomy"]
+config_roots = ["tinyactors-core", "tinyactors-test", "tinyactors-napi", "tinyactors-cpython", "tinyxml", "tinyparse", "tinyscript", "tinyscript-napi", "website", "website/sites/tinyscript", "copywriter", "tinyactors-support", "tinyactors-verify", "site-anatomy"]
 
 [tools]
 ruby = "4"

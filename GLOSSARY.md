@@ -256,6 +256,20 @@ group, the words build on each other.
   of a kind exist (a workspace for its rooms); it never ends, and
   hibernates when idle.
 
+## Verification
+
+- **World.** In [TinyActors Verify](tinyactors-verify/), the participants,
+  external services and clock an application interacts with during a run.
+- **Driver.** A chart that acts as a participant in a world. An input
+  generator supplies choices such as the problem a reporter encounters.
+- **Observation.** A fact delivered to monitors, such as the successful
+  commit of a write. An attempt and its outcome are distinct observations.
+- **Monitor.** A chart that consumes observations, keeps the facts needed
+  for a property and reports findings. An **investigator** is a driver it
+  can invoke to gather more evidence.
+- **Verification scenario.** A world, its target application, the
+  properties to check and the bounds of the experiment.
+
 ## Working in the repository
 
 - **Conformance suite, scenario, milestone.** One suite every

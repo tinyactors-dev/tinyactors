@@ -1,0 +1,42 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="investigator" datamodel="ecmascript" initial="reading">
+  <datamodel>
+    <data id="id"/>
+    <data id="detail" expr="null"/>
+    <data id="listed" expr="null"/>
+  </datamodel>
+
+  <state id="reading">
+    <onentry><send type="urn:support" event="get_issue" namelist="id"/></onentry>
+    <transition event="detail" cond="_event.data.id === id" target="deciding">
+      <assign location="detail" expr="_event.data"/>
+    </transition>
+    <transition event="detail unavailable error" target="finished"/>
+  </state>
+
+  <state id="deciding">
+    <transition cond="detail.state === 'new'" target="listing"/>
+    <transition target="finished"/>
+  </state>
+
+  <state id="listing">
+    <onentry>
+      <send type="urn:support" event="known_issues">
+        <param name="repo" expr="detail.repo"/>
+        <param name="state" expr="'open'"/>
+      </send>
+    </onentry>
+    <transition event="list" target="finished">
+      <assign location="listed" expr="_event.data.issues.some(function (i) { return i.id === id })"/>
+    </transition>
+    <transition event="unavailable error" target="finished"/>
+  </state>
+
+  <final id="finished">
+    <donedata>
+      <param name="state" expr="detail &amp;&amp; detail.state"/>
+      <param name="fix" expr="detail &amp;&amp; detail.fix &amp;&amp; detail.fix.sha"/>
+      <param name="listed" expr="listed"/>
+    </donedata>
+  </final>
+</scxml>

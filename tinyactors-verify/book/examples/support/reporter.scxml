@@ -1,0 +1,42 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="reporter" datamodel="ecmascript" initial="available">
+  <datamodel>
+    <data id="issue" expr="null"/>
+    <data id="report" expr="null"/>
+  </datamodel>
+  <state id="available">
+    <transition event="encounter" target="submitting">
+      <assign location="report" expr="_event.data"/>
+    </transition>
+    <transition event="open" target="opening">
+      <send type="urn:support" event="get_issue"><param name="id" expr="_event.data.id"/></send>
+    </transition>
+  </state>
+  <state id="opening">
+    <transition event="issue" target="reading">
+      <assign location="issue" expr="_event.data"/>
+    </transition>
+  </state>
+  <state id="reading">
+    <transition event="describe link" target="submitting">
+      <assign location="report" expr="({repo: issue.repo, component: issue.component, title: issue.title,
+                kind: issue.kind, minutes: _event.data.minutes})"/>
+      <if cond="_event.name === 'link'"><assign location="report.id" expr="issue.id"/></if>
+    </transition>
+  </state>
+  <state id="submitting">
+    <onentry><send type="urn:support" event="report_issue"><content expr="report"/></send></onentry>
+    <transition event="failed" target="deciding"/>
+    <transition event="filed counted" cond="issue !== null" target="checking"/>
+    <transition event="filed counted" target="finished"/>
+  </state>
+  <state id="deciding">
+    <transition event="retry" target="submitting"/>
+    <transition event="leave" target="finished"/>
+  </state>
+  <state id="checking">
+    <onentry><send type="urn:support" event="get_issue"><param name="id" expr="issue.id"/></send></onentry>
+    <transition event="issue" target="finished"/>
+  </state>
+  <final id="finished"/>
+</scxml>
