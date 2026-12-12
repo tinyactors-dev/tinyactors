@@ -102,7 +102,7 @@ async function update() {
     git('checkout', '--quiet', '--force', '--detach', origin);
     git('clean', '-fdq');
     execFileSync(MISE, ['run', 'soak:install', '--duration', String(status.durationSec), '--interval', String(status.intervalSec)],
-      { cwd: SRC, stdio: ['ignore', 'inherit', 'inherit'] });
+      { cwd: SRC, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, PATH: `${path.dirname(MISE)}:${process.env.PATH}` } });
   } catch (error) {
     await api('POST', '/api/resume').catch(() => {});
     process.exitCode = 1;
