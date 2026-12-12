@@ -49,6 +49,19 @@ function readUpdateState() {
   }
 }
 
+// The published packages tools/soak/update.mjs installed for the release
+// stream, read at each run so a new release needs no restart.
+function release() {
+  if (!RELEASE_DIR) return null;
+  try {
+    const packages = fs.realpathSync(path.join(RELEASE_DIR, 'node_modules'));
+    const { version } = JSON.parse(fs.readFileSync(path.join(packages, '@tinyactors/node/package.json'), 'utf8'));
+    return { version, packages };
+  } catch {
+    return null;
+  }
+}
+
 function readJSONBody(req) {
   return new Promise((resolve, reject) => {
     let raw = '';
@@ -100,6 +113,7 @@ const DATA_DIR = path.resolve(process.env.SOAK_DATA_DIR || path.join(HERE, 'data
 const DURATION_SEC = Math.max(10, Number(process.env.SOAK_DURATION || DEFAULT_DURATION_SEC));
 const INTERVAL_SEC = Math.max(DURATION_SEC + 5, Number(process.env.SOAK_INTERVAL || DEFAULT_INTERVAL_SEC));
 const UPDATE_STATE = path.join(DATA_DIR, 'update.json');
+const RELEASE_DIR = process.env.SOAK_RELEASE_DIR || '';
 
 const history = new RunHistory(DATA_DIR);
 const scheduler = new SoakScheduler({
@@ -110,6 +124,7 @@ const scheduler = new SoakScheduler({
   durationSec: DURATION_SEC,
   intervalSec: INTERVAL_SEC,
   otlpEndpoint: (process.env.OTLP_ENDPOINT || '').trim(),
+  release,
 });
 
 const server = http.createServer(async (req, res) => {
@@ -179,6 +194,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJSONBody(req);
       const triggered = scheduler.trigger({
         profile: typeof body.profile === 'string' ? body.profile : undefined,
+        stream: body.stream,
         duration: Number(body.duration),
       });
       return sendJSON(res, 200, { ok: true, triggered });

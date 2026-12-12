@@ -8,6 +8,11 @@
 // so a build never runs beside a soak run. A commit that fails to build is
 // left alone until main moves on, or for RETRY_FAILED_MS.
 //
+// It also keeps the release stream on the latest published @tinyactors/node
+// and @tinyactors/wasm: a new version on npm is installed beside the current
+// one, checked to load, and switched to by renaming a symlink, which the
+// server reads before each release run.
+//
 // The timer runs the copy in the current release, so a deploy updates the
 // updater too.
 
@@ -23,6 +28,10 @@ const MISE = path.join(os.homedir(), '.local/bin/mise');
 const DATA_DIR = path.resolve(process.env.SOAK_DATA_DIR || path.join(os.homedir(), 'soak/data'));
 const STATE_FILE = path.join(DATA_DIR, 'update.json');
 const PORT = Number(process.env.PORT || 8000);
+const RELEASE_DIR = process.env.SOAK_RELEASE_DIR || path.join(os.homedir(), 'soak/published/current');
+const NPM = path.join(path.dirname(process.execPath), 'npm');
+// systemd's PATH has neither mise nor node (npm and the build's own mise calls need them).
+const ENV = { ...process.env, PATH: `${path.dirname(MISE)}:${path.dirname(process.execPath)}:${process.env.PATH}` };
 const RETRY_FAILED_MS = 6 * 3600 * 1000;
 
 // What Soak.build_artifacts! and Soak.bundle (mise/lib/soak.rb) read: a
@@ -78,7 +87,36 @@ function save(fields) {
   fs.writeFileSync(`${STATE_FILE}.tmp`, `${JSON.stringify(state, null, 2)}\n`);
   fs.renameSync(`${STATE_FILE}.tmp`, STATE_FILE);
   process.stdout.write(`soak-update: ${state.state} (origin ${state.origin?.slice(0, 9)}, handled ${state.handled?.slice(0, 9)})` +
-    `${state.state === 'error' || state.state === 'failed' ? `: ${state.error}` : ''}\n`);
+    `${state.state === 'error' || state.state === 'failed' ? `: ${state.error}` : ''}; ` +
+    `release v${state.release?.version}${state.release?.error ? `: ${state.release.error}` : ''}\n`);
+}
+
+function installedRelease() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(RELEASE_DIR, 'node_modules/@tinyactors/node/package.json'), 'utf8')).version;
+  } catch {
+    return null;
+  }
+}
+
+function updateRelease() {
+  const version = execFileSync(NPM, ['view', '@tinyactors/node', 'version'], { env: ENV, encoding: 'utf8' }).trim();
+  if (version === installedRelease()) return;
+  const published = path.dirname(RELEASE_DIR);
+  const dir = path.join(published, version);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  execFileSync(NPM, ['install', '--prefix', dir, '--no-audit', '--no-fund', '--silent',
+    `@tinyactors/node@${version}`, `@tinyactors/wasm@${version}`], { env: ENV, stdio: ['ignore', 'inherit', 'inherit'] });
+  const entries = ['node', 'wasm'].map((name) => path.join(dir, 'node_modules/@tinyactors', name, 'index.mjs'));
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    entries.map((entry) => `await import(${JSON.stringify(entry)});`).join(' ')], { stdio: ['ignore', 'inherit', 'inherit'] });
+  fs.rmSync(`${RELEASE_DIR}.next`, { force: true });
+  fs.symlinkSync(version, `${RELEASE_DIR}.next`);
+  fs.renameSync(`${RELEASE_DIR}.next`, RELEASE_DIR);
+  for (const name of fs.readdirSync(published)) {
+    if (name !== version && name !== path.basename(RELEASE_DIR)) fs.rmSync(path.join(published, name), { recursive: true, force: true });
+  }
 }
 
 async function update() {
@@ -102,13 +140,20 @@ async function update() {
     git('checkout', '--quiet', '--force', '--detach', origin);
     git('clean', '-fdq');
     execFileSync(MISE, ['run', 'soak:install', '--duration', String(status.durationSec), '--interval', String(status.intervalSec)],
-      { cwd: SRC, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, PATH: `${path.dirname(MISE)}:${process.env.PATH}` } });
+      { cwd: SRC, stdio: ['ignore', 'inherit', 'inherit'], env: ENV });
   } catch (error) {
     await api('POST', '/api/resume').catch(() => {});
     process.exitCode = 1;
     return save({ state: 'failed', origin, failed: origin, failedAt: new Date().toISOString(), error: error.message.split('\n')[0] });
   }
   return save({ state: 'deployed', origin, handled: origin, deployedAt: new Date().toISOString(), failed: null, error: null });
+}
+
+try {
+  updateRelease();
+  state.release = { version: installedRelease(), error: null };
+} catch (error) {
+  state.release = { version: installedRelease(), error: error.message.split('\n')[0] };
 }
 
 try {

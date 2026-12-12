@@ -24,6 +24,8 @@ module Soak
   VM = 'ta-soak'
   HOME = '/home/exedev'
   SRC = "#{HOME}/soak/src"
+  # The published packages of the release stream (tools/soak/update.mjs).
+  RELEASE_PACKAGES = "#{HOME}/soak/published/current"
   PORT = 8000
   REPOSITORY = 'https://github.com/tinyactors-dev/tinyactors.git'
 
@@ -172,6 +174,7 @@ module Soak
       WorkingDirectory=#{HOME}/soak/current
       Environment=PORT=#{PORT}
       Environment=SOAK_DATA_DIR=#{HOME}/soak/data
+      Environment=SOAK_RELEASE_DIR=#{RELEASE_PACKAGES}
       Environment=SOAK_DURATION=#{duration}
       Environment=SOAK_INTERVAL=#{interval}
       ExecStart=/opt/node/bin/node tools/soak/server.mjs
@@ -193,6 +196,7 @@ module Soak
       TimeoutStartSec=45min
       Environment=PORT=#{PORT}
       Environment=SOAK_DATA_DIR=#{HOME}/soak/data
+      Environment=SOAK_RELEASE_DIR=#{RELEASE_PACKAGES}
       Environment=MISE_YES=1
       Environment=MISE_TRUSTED_CONFIG_PATHS=#{SRC}
       ExecStart=/opt/node/bin/node #{HOME}/soak/current/tools/soak/update.mjs

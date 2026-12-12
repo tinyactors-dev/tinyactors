@@ -1,5 +1,10 @@
 // Scheduled soak runner: rotates profiles on a respectful cadence so the host
 // stays mostly idle between bounded runs instead of burning CPU 24/7.
+//
+// Each profile runs in two streams, one after the other: `main`, the bindings
+// built from the deployed commit, and `release`, the published
+// @tinyactors/node and @tinyactors/wasm that `release()` names (null until
+// tools/soak/update.mjs has installed them).
 
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
@@ -17,6 +22,7 @@ export class SoakScheduler {
     durationSec = DEFAULT_DURATION_SEC,
     intervalSec = DEFAULT_INTERVAL_SEC,
     otlpEndpoint = '',
+    release = () => null,
   }) {
     this.runScript = runScript;
     this.sha = sha;
@@ -26,10 +32,11 @@ export class SoakScheduler {
     // Minimum gap between start of consecutive scheduled runs.
     this.intervalSec = Math.max(this.durationSec + 5, intervalSec);
     this.otlpEndpoint = otlpEndpoint;
+    this.release = release;
 
     this.startedAt = new Date().toISOString();
     this.paused = false;
-    this.profileIndex = 0;
+    this.last = null;
     this.active = null;
     this.child = null;
     this.timer = null;
@@ -38,12 +45,11 @@ export class SoakScheduler {
   }
 
   // A restart (a deploy or an automatic update) keeps the cadence and the
-  // rotation: the next run is the profile after the last recorded one, one
+  // rotation: the next run is the slot after the last recorded one, one
   // interval after that run started, or now if that time has passed.
   start() {
     const last = this.history.recent(1)[0];
-    const index = last ? this.profiles.findIndex((profile) => profile.id === last.profile) : -1;
-    this.profileIndex = (index + 1) % this.profiles.length;
+    this.last = last ? { profile: last.profile, stream: last.stream || 'main' } : null;
     const delayMs = this.#dueInMs();
     if (delayMs > 0) {
       this.#scheduleNext(delayMs);
@@ -64,12 +70,12 @@ export class SoakScheduler {
     }
   }
 
-  trigger({ profile, duration }) {
+  trigger({ profile, stream, duration }) {
     const chosen = findProfile(profile, this.profiles) || this.profiles[0];
     const requestedDuration = Number.isFinite(duration) && duration > 0
       ? Math.max(10, Math.min(14400, Math.round(duration)))
       : this.durationSec;
-    const request = { profile: chosen.id, duration: requestedDuration };
+    const request = { profile: chosen.id, stream: stream === 'release' && this.release() ? 'release' : 'main', duration: requestedDuration };
     this.paused = false;
     this.#clearTimer();
     if (this.child && this.active) {
@@ -92,6 +98,7 @@ export class SoakScheduler {
   }
 
   snapshot() {
+    const next = this.#nextSlot();
     return {
       sha: this.sha,
       startedAt: this.startedAt,
@@ -99,7 +106,9 @@ export class SoakScheduler {
       durationSec: this.durationSec,
       intervalSec: this.intervalSec,
       nextRunAt: this.nextRunAt,
-      nextProfile: this.profiles[this.profileIndex % this.profiles.length].id,
+      nextProfile: next.profile.id,
+      nextStream: next.stream,
+      release: this.release()?.version ?? null,
       otlpEnabled: Boolean(this.otlpEndpoint),
       profiles: this.profiles,
       totals: this.history.totals(),
@@ -107,6 +116,7 @@ export class SoakScheduler {
         ? {
             id: this.active.id,
             profile: this.active.profile,
+            stream: this.active.stream,
             label: this.active.label,
             shortLabel: this.active.shortLabel,
             startedAt: this.active.startedAt,
@@ -119,6 +129,15 @@ export class SoakScheduler {
         : null,
       runs: this.history.recent(50),
     };
+  }
+
+  // Every profile in the main stream, each followed by the release stream
+  // when there is one; the slot after the last one launched.
+  #nextSlot() {
+    const streams = this.release() ? ['main', 'release'] : ['main'];
+    const slots = this.profiles.flatMap((profile) => streams.map((stream) => ({ profile, stream })));
+    const index = slots.findIndex(({ profile, stream }) => profile.id === this.last?.profile && stream === this.last?.stream);
+    return slots[(index + 1) % slots.length];
   }
 
   #dueInMs() {
@@ -149,24 +168,29 @@ export class SoakScheduler {
     this.#clearTimer();
 
     let profile;
+    let stream;
     let duration = this.durationSec;
     if (override) {
       profile = findProfile(override.profile, this.profiles) || this.profiles[0];
+      stream = override.stream;
       duration = override.duration;
     } else {
-      profile = this.profiles[this.profileIndex % this.profiles.length];
-      this.profileIndex = (this.profileIndex + 1) % this.profiles.length;
+      ({ profile, stream } = this.#nextSlot());
+      this.last = { profile: profile.id, stream };
     }
+    const release = stream === 'release' ? this.release() : null;
+    if (stream === 'release' && !release) stream = 'main';
 
     const startedMs = Date.now();
     const startedAt = new Date(startedMs).toISOString();
-    const id = `${startedAt.replace(/[-:]/g, '').slice(0, 15)}-${profile.id}`;
+    const id = `${startedAt.replace(/[-:]/g, '').slice(0, 15)}-${profile.id}${release ? '-release' : ''}`;
     const run = {
       id,
-      sha: this.sha,
+      sha: release ? `v${release.version}` : this.sha,
+      stream,
       profile: profile.id,
-      label: profile.label,
-      shortLabel: profile.shortLabel,
+      label: release ? `${profile.label} · release v${release.version}` : profile.label,
+      shortLabel: release ? `${profile.shortLabel} · v${release.version}` : profile.shortLabel,
       runtime: profile.runtime,
       datamodel: profile.datamodel,
       tracing: profile.tracing,
@@ -197,6 +221,7 @@ export class SoakScheduler {
     if (profile.resident) nodeArgs.push('--resident', String(profile.resident));
     if (profile.store) nodeArgs.push('--store', profile.store);
     if (this.otlpEndpoint) nodeArgs.push('--otlp-endpoint', this.otlpEndpoint);
+    if (release) nodeArgs.push('--packages', release.packages);
 
     const child = spawn(process.execPath, nodeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
@@ -232,6 +257,7 @@ export class SoakScheduler {
         const record = {
           id: run.id,
           sha: run.sha,
+          stream: run.stream,
           profile: run.profile,
           label: run.label,
           shortLabel: run.shortLabel,

@@ -199,15 +199,18 @@ function render() {
   if (!d) return;
 
   renderProfiles(d.profiles);
-  document.getElementById('sha-chip').textContent = `sha ${d.sha}`;
+  const slot = (profile, stream) => (stream === 'release' ? `${profile} @ v${d.release}` : profile);
+  const next = slot(d.nextProfile, d.nextStream);
+  const running = d.active ? slot(d.active.profile, d.active.stream) : '';
+  document.getElementById('sha-chip').textContent = d.release ? `sha ${d.sha} · release v${d.release}` : `sha ${d.sha}`;
   document.getElementById('totals-chip').textContent = `${d.totals.passed} pass · ${d.totals.failed} fail`;
   document.getElementById('host-meta').textContent =
     `${d.host.hostname} · ${d.host.cpus} CPU (load ${d.host.load1m}) · ${d.host.freeMemMB}/${d.host.totalMemMB} MB free`;
   const nextNote = d.active
-    ? `running ${d.active.profile}`
+    ? `running ${running}`
     : d.paused
       ? 'schedule paused'
-      : `next ${d.nextProfile} ${formatCountdown(d.nextRunAt)}`;
+      : `next ${next} ${formatCountdown(d.nextRunAt)}`;
   document.getElementById('cadence-meta').textContent = `${formatCadence(d.durationSec, d.intervalSec)} · ${nextNote}`;
   document.getElementById('pause-btn').textContent = d.paused ? 'Resume schedule' : 'Pause schedule';
 
@@ -218,7 +221,7 @@ function render() {
     statusText.textContent = 'paused';
   } else if (d.active) {
     statusChip.dataset.tone = 'running';
-    statusText.textContent = `running ${d.active.profile}`;
+    statusText.textContent = `running ${running}`;
   } else {
     statusChip.dataset.tone = 'idle';
     statusText.textContent = `idle · next ${formatCountdown(d.nextRunAt)}`;
@@ -266,7 +269,7 @@ function render() {
           `Last run · ${last.run.label || last.run.profile} (${last.run.ok ? 'PASS' : 'FAIL'})`;
         document.getElementById('console-sub').textContent = d.paused
           ? 'Schedule paused'
-          : `CPU idle · next ${d.nextProfile} ${formatCountdown(d.nextRunAt)}`;
+          : `CPU idle · next ${next} ${formatCountdown(d.nextRunAt)}`;
         document.getElementById('progress-fill').style.width = '100%';
         const samples = last.samples || [];
         renderGauges(samples[samples.length - 1]);
@@ -276,7 +279,7 @@ function render() {
       } else {
         document.getElementById('console-title').textContent = d.paused
           ? 'Schedule paused'
-          : `Resting until ${d.nextProfile} (${formatCountdown(d.nextRunAt)})`;
+          : `Resting until ${next} (${formatCountdown(d.nextRunAt)})`;
         document.getElementById('console-sub').textContent = 'CPU idle between scheduled runs';
         document.getElementById('progress-fill').style.width = '0%';
         renderGauges(null);

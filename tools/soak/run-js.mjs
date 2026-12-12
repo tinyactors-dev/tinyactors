@@ -30,6 +30,7 @@ function parseArgs(argv) {
     tracing: 'off',
     otlpEndpoint: '',
     otlpInterval: 10000,
+    packages: '',
     out: '',
     jsonl: false,
     quiet: false,
@@ -53,6 +54,7 @@ function parseArgs(argv) {
     else if (a === '--tracing') opts.tracing = next();
     else if (a === '--otlp-endpoint') opts.otlpEndpoint = next();
     else if (a === '--otlp-interval') opts.otlpInterval = Math.max(1000, Number(next()));
+    else if (a === '--packages') opts.packages = next();
     else if (a === '--out') opts.out = next();
     else if (a === '--jsonl') opts.jsonl = true;
     else if (a === '--quiet') opts.quiet = true;
@@ -137,9 +139,11 @@ function aggregateStats(stats) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const pkgPath = opts.runtime === 'wasm'
-    ? path.join(REPO, 'tinyactors-napi/wasm/index.mjs')
-    : path.join(REPO, 'tinyactors-napi/index.mjs');
+  // --packages: a node_modules directory with published @tinyactors/node and
+  // @tinyactors/wasm; otherwise the packages built from this checkout.
+  const pkgPath = opts.packages
+    ? path.join(path.resolve(opts.packages), opts.runtime === 'wasm' ? '@tinyactors/wasm' : '@tinyactors/node', 'index.mjs')
+    : path.join(REPO, opts.runtime === 'wasm' ? 'tinyactors-napi/wasm/index.mjs' : 'tinyactors-napi/index.mjs');
   const { Host, compileCharts, StaleError } = await import(pkgPath);
 
   const profile = opts.profile || (opts.tracing === 'on'

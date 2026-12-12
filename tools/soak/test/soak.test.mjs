@@ -177,4 +177,25 @@ describe('SoakScheduler', () => {
       scheduler.stop();
     }
   });
+
+  it('runs each profile in the main stream, then in the release stream when there is one', () => {
+    const profiles = resolveProfiles({});
+    const startedAt = new Date().toISOString();
+    const runs = [];
+    const history = { recent: () => runs, totals: () => ({}) };
+    let release = null;
+    const scheduler = new SoakScheduler({ runScript: '/nonexistent', sha: 'test', profiles, history, release: () => release });
+    const next = (last) => {
+      runs[0] = { ...last, startedAt };
+      scheduler.start();
+      const { nextProfile, nextStream } = scheduler.snapshot();
+      scheduler.stop();
+      return [nextProfile, nextStream];
+    };
+    assert.deepEqual(next({ profile: profiles[1].id }), [profiles[2].id, 'main']);
+    release = { version: '0.6.0', packages: '/nonexistent' };
+    assert.deepEqual(next({ profile: profiles[1].id }), [profiles[1].id, 'release']);
+    assert.deepEqual(next({ profile: profiles[1].id, stream: 'release' }), [profiles[2].id, 'main']);
+    assert.deepEqual(next({ profile: profiles.at(-1).id, stream: 'release' }), [profiles[0].id, 'main']);
+  });
 });
