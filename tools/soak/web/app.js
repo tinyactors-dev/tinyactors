@@ -30,74 +30,210 @@ function formatCadence(durationSec, intervalSec) {
   return `${dur} every ${every} (${duty}% duty)`;
 }
 
-function renderPlot(svgID, samples, series) {
-  const svg = document.getElementById(svgID);
-  if (!samples || samples.length < 2) {
-    svg.innerHTML =
-      '<text x="280" y="96" text-anchor="middle" fill="#A38F76" font-size="11.5" font-family="IBM Plex Mono, monospace">Collecting samples…</text>';
+const MONO = 'IBM Plex Mono, monospace';
+const AXIS = '#A38F76';
+const fixed = (digits) => (v) => v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+
+// The three instrument plots. Each legend entry toggles its series, and the
+// y axis rescales to the series still shown, so a small reservoir next to
+// RSS, or live actors next to 500k hibernated ones, can be read on its own.
+const CHARTS = [
+  {
+    id: 'plot-memory',
+    unit: 'MB',
+    series: [
+      { name: 'RSS', color: '#86C4AB', get: (s) => MB(s.rssBytes), format: fixed(1) },
+      { name: 'Host', color: '#D8A64E', get: (s) => MB(s.allocatedBytes), format: fixed(2) },
+      { name: 'Region', color: '#B8876A', get: (s) => MB(s.regionBytes), format: fixed(2) },
+      { name: 'QuickJS', color: '#C98A9A', get: (s) => MB(s.jsHeapBytes), format: fixed(2) },
+      { name: 'V8', color: '#9DB6C3', get: (s) => MB(s.v8HeapBytes), format: fixed(1) },
+    ],
+  },
+  {
+    id: 'plot-latency',
+    unit: 'µs',
+    series: [
+      { name: 'Spawn', color: '#D8A64E', get: (s) => s.spawnUs || 0, format: fixed(1) },
+      { name: 'Miss lookup', color: '#86C4AB', get: (s) => s.missUs || 0, format: fixed(1) },
+    ],
+  },
+  {
+    id: 'plot-activity',
+    unit: '',
+    series: [
+      { name: 'Events/s', color: '#86C4AB', get: (s) => s.deliveredRate || 0, format: fixed(0) },
+      { name: 'Live actors', color: '#D8A64E', get: (s) => s.actors || 0, format: fixed(0) },
+      { name: 'Hibernated', color: '#9DB6C3', get: (s) => s.hibernated || 0, format: fixed(0) },
+    ],
+  },
+];
+const plots = new Map(CHARTS.map((chart) => [chart.id, { chart, samples: [], hidden: new Set(), hoverX: null, geo: null }]));
+
+// A round step near span/count: 1, 2 or 5 times a power of ten.
+function niceStep(span, count) {
+  const raw = Math.max(span / count, 1e-9);
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const unit = raw / power;
+  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * power;
+}
+
+function axisLabel(value, step) {
+  if (value >= 10000) return compact.format(value);
+  return step < 1 ? value.toFixed(step < 0.1 ? 2 : 1) : Math.round(value).toLocaleString();
+}
+
+function renderPlot(id) {
+  const plot = plots.get(id);
+  const { chart, samples } = plot;
+  const svg = document.getElementById(id);
+  const W = Math.max(240, Math.round(svg.clientWidth || 560));
+  const H = 184;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const series = chart.series.filter((def) => !plot.hidden.has(def.name));
+  if (!samples || samples.length < 2 || !series.length) {
+    plot.geo = null;
+    svg.innerHTML = `<text x="${W / 2}" y="96" text-anchor="middle" fill="${AXIS}" font-size="11.5" font-family="${MONO}">` +
+      `${series.length ? 'Collecting samples…' : 'Every series is hidden'}</text>`;
+    hideTip(plot);
     return;
   }
-  const W = 560;
-  const H = 184;
-  const padL = 44;
-  const padR = 12;
-  const padT = 14;
+  const padL = 48;
+  const padR = 14;
+  const padT = 24;
   const padB = 24;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  let maxY = 1;
-  for (const s of samples) {
+  let peak = 0;
+  for (const sample of samples) {
     for (const def of series) {
-      const v = def.get(s);
-      if (Number.isFinite(v) && v > maxY) maxY = v;
+      const v = def.get(sample);
+      if (Number.isFinite(v) && v > peak) peak = v;
     }
   }
-  maxY *= 1.12;
+  const yStep = niceStep(peak || 1, 4);
+  const maxY = Math.max(yStep, Math.ceil((peak * 1.05) / yStep) * yStep);
   const minT = samples[0].t;
   const maxT = Math.max(samples[samples.length - 1].t, minT + 1);
   const xOf = (t) => padL + ((t - minT) / (maxT - minT)) * plotW;
   const yOf = (v) => padT + plotH - (Math.max(0, v) / maxY) * plotH;
+  plot.geo = { xOf, yOf, padL, padT, plotW, plotH, W, minT, maxT, series };
 
   const parts = [
-    `<defs><linearGradient id="${svgID}-fill" x1="0" y1="0" x2="0" y2="1">` +
+    `<defs><linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1">` +
       `<stop offset="0%" stop-color="${series[0].color}" stop-opacity="0.22"/>` +
       `<stop offset="100%" stop-color="${series[0].color}" stop-opacity="0"/>` +
       '</linearGradient></defs>',
   ];
-
-  for (let i = 0; i <= 3; i++) {
-    const val = (maxY * i) / 3;
-    const y = yOf(val);
-    parts.push(
-      `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" ` +
-      'stroke="rgba(241,230,210,0.09)" stroke-width="1"/>',
-    );
-    const label = maxY >= 100 ? Math.round(val) : val.toFixed(1);
-    parts.push(
-      `<text x="${padL - 7}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#A38F76" ` +
-      `font-size="10" font-family="IBM Plex Mono, monospace">${label}</text>`,
-    );
+  for (let val = 0; val <= maxY + yStep / 2; val += yStep) {
+    const y = yOf(val).toFixed(1);
+    parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(241,230,210,0.09)" stroke-width="1"/>`);
+    parts.push(`<text x="${padL - 7}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" fill="${AXIS}" ` +
+      `font-size="10" font-family="${MONO}">${axisLabel(val, yStep)}</text>`);
   }
-  parts.push(
-    `<text x="${padL}" y="${H - 6}" fill="#A38F76" font-size="10" font-family="IBM Plex Mono, monospace">${Math.round(minT)}s</text>`,
-  );
-  parts.push(
-    `<text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="#A38F76" font-size="10" font-family="IBM Plex Mono, monospace">${Math.round(maxT)}s</text>`,
-  );
+  const tStep = niceStep(maxT - minT, Math.max(2, Math.floor(plotW / 90)));
+  for (let t = Math.ceil(minT / tStep) * tStep; t <= maxT; t += tStep) {
+    const x = xOf(t);
+    const anchor = x < padL + 12 ? 'start' : x > W - padR - 12 ? 'end' : 'middle';
+    parts.push(`<line x1="${x.toFixed(1)}" y1="${padT + plotH}" x2="${x.toFixed(1)}" y2="${padT + plotH + 4}" stroke="${AXIS}" stroke-opacity="0.5"/>`);
+    parts.push(`<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="${anchor}" fill="${AXIS}" font-size="10" font-family="${MONO}">${Math.round(t)}s</text>`);
+  }
+  if (chart.unit) {
+    parts.push(`<text x="${padL - 7}" y="11" text-anchor="end" fill="${AXIS}" font-size="9.5" font-family="${MONO}">${chart.unit}</text>`);
+  }
 
-  // Subtle area under the primary series
-  const primaryPts = samples.map((s) => `${xOf(s.t).toFixed(1)},${yOf(series[0].get(s)).toFixed(1)}`).join(' ');
   const baseY = (padT + plotH).toFixed(1);
-  parts.push(
-    `<polygon fill="url(#${svgID}-fill)" points="${xOf(minT).toFixed(1)},${baseY} ${primaryPts} ${xOf(maxT).toFixed(1)},${baseY}"/>`,
-  );
-
+  const pointsOf = (def) => samples.map((sample) => `${xOf(sample.t).toFixed(1)},${yOf(def.get(sample)).toFixed(1)}`).join(' ');
+  parts.push(`<polygon fill="url(#${id}-fill)" points="${xOf(minT).toFixed(1)},${baseY} ${pointsOf(series[0])} ${xOf(maxT).toFixed(1)},${baseY}"/>`);
   for (const def of series) {
-    const pts = samples.map((s) => `${xOf(s.t).toFixed(1)},${yOf(def.get(s)).toFixed(1)}`).join(' ');
-    parts.push(`<polyline fill="none" stroke="${def.color}" stroke-width="1.75" points="${pts}"/>`);
+    parts.push(`<polyline fill="none" stroke="${def.color}" stroke-width="1.75" stroke-linejoin="round" points="${pointsOf(def)}"/>`);
   }
+  parts.push('<g class="plot-hover"></g>');
   svg.innerHTML = parts.join('');
+  renderHover(plot);
+}
+
+function tipOf(plot) {
+  const panel = document.getElementById(plot.chart.id).closest('.plot-panel');
+  let tip = panel.querySelector('.plot-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.className = 'plot-tip';
+    tip.hidden = true;
+    panel.append(tip);
+  }
+  return tip;
+}
+
+function hideTip(plot) {
+  tipOf(plot).hidden = true;
+}
+
+// The crosshair and the tooltip at the sample nearest the pointer, kept
+// across live updates while the pointer stays on the plot.
+function renderHover(plot) {
+  const svg = document.getElementById(plot.chart.id);
+  const layer = svg.querySelector('.plot-hover');
+  if (plot.hoverX === null || !plot.geo || !layer) {
+    if (layer) layer.innerHTML = '';
+    hideTip(plot);
+    return;
+  }
+  const { xOf, yOf, padT, plotH, W, series } = plot.geo;
+  let nearest = plot.samples[0];
+  for (const sample of plot.samples) {
+    if (Math.abs(xOf(sample.t) - plot.hoverX) < Math.abs(xOf(nearest.t) - plot.hoverX)) nearest = sample;
+  }
+  const x = xOf(nearest.t);
+  layer.innerHTML =
+    `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${padT + plotH}" stroke="rgba(241,230,210,0.45)" stroke-dasharray="3 3"/>` +
+    series.map((def) => `<circle cx="${x.toFixed(1)}" cy="${yOf(def.get(nearest)).toFixed(1)}" r="3.5" ` +
+      `fill="${def.color}" stroke="#120D09" stroke-width="1.5"/>`).join('');
+
+  const tip = tipOf(plot);
+  const unit = plot.chart.unit ? ` ${plot.chart.unit}` : '';
+  tip.innerHTML = `<div class="plot-tip__time">t = ${Math.round(nearest.t)}s</div>` +
+    series.map((def) => `<div class="plot-tip__row"><i style="background:${def.color}"></i>` +
+      `<span>${def.name}</span><b>${def.format(def.get(nearest))}${unit}</b></div>`).join('');
+  tip.hidden = false;
+  const box = svg.getBoundingClientRect();
+  const panelBox = svg.closest('.plot-panel').getBoundingClientRect();
+  const left = box.left - panelBox.left + x;
+  const flip = x > W * 0.6;
+  tip.style.left = `${left + (flip ? -12 : 12)}px`;
+  tip.style.transform = flip ? 'translateX(-100%)' : 'none';
+  tip.style.top = `${box.top - panelBox.top + 8}px`;
+}
+
+function bindPlots() {
+  for (const plot of plots.values()) {
+    const svg = document.getElementById(plot.chart.id);
+    const legend = svg.closest('.plot-panel').querySelector('.plot-legend');
+    legend.innerHTML = plot.chart.series.map((def) =>
+      `<button type="button" data-series="${def.name}" aria-pressed="true" title="Show or hide ${def.name}">` +
+      `<i style="background:${def.color}"></i>${def.name}</button>`).join('');
+    legend.addEventListener('click', (ev) => {
+      const button = ev.target.closest('button[data-series]');
+      if (!button) return;
+      const name = button.dataset.series;
+      if (plot.hidden.has(name)) plot.hidden.delete(name);
+      else plot.hidden.add(name);
+      button.setAttribute('aria-pressed', String(!plot.hidden.has(name)));
+      renderPlot(plot.chart.id);
+    });
+    const move = (ev) => {
+      plot.hoverX = ev.clientX - svg.getBoundingClientRect().left;
+      renderHover(plot);
+    };
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerdown', move);
+    svg.addEventListener('pointerleave', () => {
+      plot.hoverX = null;
+      renderHover(plot);
+    });
+    new ResizeObserver(() => renderPlot(plot.chart.id)).observe(svg);
+  }
 }
 
 function renderGauges(sample) {
@@ -132,22 +268,10 @@ function renderGauges(sample) {
 }
 
 function renderCharts(samples) {
-  renderPlot('plot-memory', samples, [
-    { color: '#86C4AB', get: (s) => MB(s.rssBytes) },
-    { color: '#D8A64E', get: (s) => MB(s.allocatedBytes) },
-    { color: '#B8876A', get: (s) => MB(s.regionBytes) },
-    { color: '#C98A9A', get: (s) => MB(s.jsHeapBytes) },
-    { color: '#9DB6C3', get: (s) => MB(s.v8HeapBytes) },
-  ]);
-  renderPlot('plot-latency', samples, [
-    { color: '#D8A64E', get: (s) => s.spawnUs || 0 },
-    { color: '#86C4AB', get: (s) => s.missUs || 0 },
-  ]);
-  renderPlot('plot-activity', samples, [
-    { color: '#86C4AB', get: (s) => s.deliveredRate || 0 },
-    { color: '#D8A64E', get: (s) => s.actors || 0 },
-    { color: '#9DB6C3', get: (s) => s.hibernated || 0 },
-  ]);
+  for (const [id, plot] of plots) {
+    plot.samples = samples || [];
+    renderPlot(id);
+  }
 }
 
 function renderChecks(run) {
@@ -387,6 +511,7 @@ function bindControls() {
   });
 }
 
+bindPlots();
 bindControls();
 poll();
 setInterval(poll, 1500);
