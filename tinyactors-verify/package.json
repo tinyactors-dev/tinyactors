@@ -1,0 +1,19 @@
+{
+  "name": "@tinyactors/verify",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Simulates, fuzzes and shows any tinyactors application: its own host, where every part of the runtime is a chart",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.3.0"
+  },
+  "bin": {
+    "verify": "./bin/verify.mjs"
+  },
+  "dependencies": {
+    "@tinyactors/node": "0.6.0",
+    "@tinyactors/scxmljs": "0.6.0",
+    "lucide-static": "1.91.0"
+  }
+}

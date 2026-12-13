@@ -1,29 +1,15 @@
 #!/usr/bin/env ruby
-#MISE description="Check the Verify book's links, SCXML documents and JavaScript examples"
-#MISE sources=["README.md", "book/**/*", "site/*.js", "site/*.mjs", "site/*.html", "site/*.scxml", "mise/**/*", "mise.toml"]
+#MISE description="Test tinyactors-verify: every test/*.test.mjs under node's test runner"
+#MISE sources=["bin/**/*", "src/**/*", "charts/**/*", "worlds/**/*", "ui/**/*", "test/**/*", "package.json", "package-lock.json", "mise.toml", "mise/**/*", "../tinyactors-support/charts/**/*", "../tinyactors-support/lib/**/*", "../tinyactors-support/obsidian/charts/**/*"]
+#MISE outputs={auto=true}
+# vim:ft=ruby
 
-require 'json'
-require 'open3'
-
+# The packages come from npm (package-lock.json pins @tinyactors/node and
+# @tinyactors/scxmljs), as tinyactors-support's do.
 Dir.chdir(File.expand_path('../..', __dir__)) do
-  output, status = Open3.capture2('sxml', 'xquery', '--allow-file-access', '--method=json', 'mise/book.xq')
-  abort 'Unable to resolve book links' unless status.success?
-  examples = JSON.parse(output)
-  abort 'No code samples found' if examples.empty?
-  examples.each do |example|
-    source = example.fetch('source')
-    command = case example.fetch('lang')
-              when 'js' then %w[node --input-type=module --check]
-              when 'xml' then %w[sxml check -]
-              when 'sh' then %w[sh -n]
-              when 'jsonl'
-                source.each_line { |line| JSON.parse(line) }
-                next
-              end
-    log, status = Open3.capture2e(*command, stdin_data: source)
-    abort "#{example.fetch('path')}\n#{log}" unless status.success?
-  end
-  puts "Checked Markdown links and #{examples.length} embedded examples"
-  Dir['book/**/*.scxml', 'site/*.scxml'].sort.each { |path| system('sxml', 'check', path, exception: true) }
-  Dir['book/**/*.mjs', 'site/*.{mjs,js}'].sort.each { |path| system('node', '--check', path, exception: true) }
+  tests = Dir['test/**/*.test.mjs'].sort
+  (puts 'verify: no tests yet (test/*.test.mjs)'; exit) if tests.empty?
+  installed = 'node_modules/.package-lock.json'
+  system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', exception: true) unless File.exist?(installed) && File.mtime(installed) >= File.mtime('package-lock.json')
+  system({ 'NODE_NO_WARNINGS' => '1' }, 'node', '--test', '--test-timeout=120000', *tests, exception: true)
 end
