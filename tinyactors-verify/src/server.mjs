@@ -8,6 +8,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Simulation } from './simulation.mjs';
+import { keepSession, unkeepable } from './session.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UI = join(ROOT, 'ui');
@@ -78,7 +79,9 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
   const api = {
     'GET /api/health': () => ({ ok: true, world: world.name }),
     'GET /api/world': () => simulation.describe(),
-    'GET /api/commands': () => simulation.commands(),
+    // beside the simulation's own: keeping a person's session that found something
+    'GET /api/commands': () => [...simulation.commands(), ...(unkeepable(simulation) ? [] : [
+      { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])],
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
       // a new simulation in place of the current one: a rewind, or a kept finding replayed to its finding
@@ -92,6 +95,11 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
         stream.send({ type: 'world' });
         stream.send({ type: 'clock', ...simulation.time.state() });
         return { ok: true };
+      }
+      if (name === 'finding.keep') {
+        const { file, kept } = await simulation.exclusive(() => keepSession(simulation, { log }));
+        stream.send({ type: 'world' });
+        return { ok: true, file, kept };
       }
       await simulation.exclusive(() => simulation.apply(name, args));
       return { ok: true };

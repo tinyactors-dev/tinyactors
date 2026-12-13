@@ -24,18 +24,40 @@
      question's first option, which by convention is the simplest (no
      fault, the default); each such answer counts in `diverged`. A shrinker
      simplifies entries of a journal and replays it. A question with one
-     option is not asked by the charts. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="chooser" initial="choosing">
+     option is not asked by the charts.
+
+     A person: `take` {asker} (an address of the asker; compared by its
+     fragment, `#_scxml_<session>`, as `_event.origin` is) hands that
+     asker's questions to the person. Each is sent to the `person` I/O
+     processor as `choice` {id, asker, question, options} and stays open in
+     `open` until `choice.answer` {id, value} (one of its options) answers
+     it: into `made` with `by: 'person'`, to the asker as `chosen`, and to the
+     person processor as `chosen` {id, value}. `release` {asker} hands the
+     asker back to sampling and samples its open questions now. A replay
+     (`journal`) answers from the journal whoever asks, so a person's
+     session replays and shrinks as a sampled one does. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="chooser" initial="choosing">
   <datamodel>
     <data id="seed" expr="1"/>
-    <data id="journal" expr="null"/>   <!-- replay: [{question, value}] -->
-    <data id="state" expr="0"/>        <!-- the generator's state -->
-    <data id="made" expr="[]"/>        <!-- every answer given: [{question, value}] -->
+    <data id="journal" expr="null"/>
+    <!-- replay: [{question, value}] -->
+    <data id="state" expr="0"/>
+    <!-- the generator's state -->
+    <data id="made" expr="[]"/>
+    <!-- every answer given: [{question, value}] -->
     <data id="diverged" expr="0"/>
-    <data id="queues" expr="({})"/>    <!-- replay: question -> its answers in the order asked -->
-    <data id="asked" expr="({})"/>     <!-- replay: question -> how many times it was asked -->
+    <data id="queues" expr="({})"/>
+    <!-- replay: question -> its answers in the order asked -->
+    <data id="asked" expr="({})"/>
+    <!-- replay: question -> how many times it was asked -->
     <data id="value"/>
+    <data id="people" expr="({})"/>
+    <!-- asker's fragment -> true: the askers a person holds -->
+    <data id="open" expr="({})"/>
+    <!-- id -> { id, asker, origin, question, options, ref }: questions waiting for the person -->
+    <data id="count" expr="0"/>
+    <data id="question" expr="null"/>
+    <data id="key" expr="null"/>
   </datamodel>
 
   <script>
@@ -68,6 +90,15 @@
       diverged += 1;
       return options[0].value;
     }
+    function who(address) { var s = String(address); var i = s.indexOf('#'); return i &lt; 0 ? s : s.slice(i); }
+    function held(data, origin) { return !journal &amp;&amp; people[who(origin)] === true &amp;&amp; ((data &amp;&amp; data.options) || []).length &gt; 0; }
+    function hold(data, origin) {
+      count += 1;
+      var q = { id: 'q' + count, asker: who(origin), origin: origin, question: data.question, options: data.options, ref: data.ref };
+      open[q.id] = q;
+      return q;
+    }
+    function heldBy(address) { var a = who(address); return Object.keys(open).filter(function (k) { return open[k].asker === a; }); }
     function answer(data) {
       var options = (data &amp;&amp; data.options) || [];
       if (options.length === 0) return null;
@@ -85,11 +116,43 @@
       </foreach>
       <assign location="value" expr="undefined"/>
     </onentry>
+    <transition event="choose" cond="held(_event.data, _event.origin)">
+      <assign location="question" expr="hold(_event.data, _event.origin)"/>
+      <send type="person" event="choice">
+        <content expr="({ id: question.id, asker: question.asker, question: question.question, options: question.options })"/>
+      </send>
+    </transition>
     <transition event="choose">
       <assign location="value" expr="answer(_event.data)"/>
       <send targetexpr="_event.origin" event="chosen">
         <content expr="({ question: _event.data.question, value: value, ref: _event.data.ref })"/>
       </send>
+    </transition>
+    <transition event="choice.answer" cond="_event.data &amp;&amp; open[_event.data.id] &amp;&amp; offers(open[_event.data.id].options, _event.data.value)">
+      <assign location="question" expr="open[_event.data.id]"/>
+      <script>delete open[question.id]; made.push({ question: question.question, value: _event.data.value, options: question.options, by: 'person' });</script>
+      <send targetexpr="question.origin" event="chosen">
+        <content expr="({ question: question.question, value: _event.data.value, ref: question.ref })"/>
+      </send>
+      <send type="person" event="chosen">
+        <content expr="({ id: question.id, value: _event.data.value })"/>
+      </send>
+    </transition>
+    <transition event="take">
+      <script>people[who(_event.data.asker)] = true;</script>
+    </transition>
+    <transition event="release">
+      <script>delete people[who(_event.data.asker)];</script>
+      <foreach array="heldBy(_event.data.asker)" item="key">
+        <assign location="question" expr="open[key]"/>
+        <script>delete open[key]; value = sample(question.options); made.push({ question: question.question, value: value, options: question.options });</script>
+        <send targetexpr="question.origin" event="chosen">
+          <content expr="({ question: question.question, value: value, ref: question.ref })"/>
+        </send>
+        <send type="person" event="chosen">
+          <content expr="({ id: question.id, value: value })"/>
+        </send>
+      </foreach>
     </transition>
     <transition event="journal.get">
       <send targetexpr="_event.origin" event="journal">

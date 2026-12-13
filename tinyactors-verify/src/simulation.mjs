@@ -102,6 +102,9 @@ export class Simulation extends EventEmitter {
     this.assigned = new Map(); // step id → { variable: value } it changed (the last HISTORY)
     this.pendingFindings = []; // findings of the settle under way, emitted after its data is read
     this.asks = new Map();     // driver actor id → its last question to the chooser { ref, question, options }
+    this.taken = new Set();    // the driver actors a person holds (`driver.take`)
+    this.questions = new Map(); // id → a person's open question, the stream's `choice`
+    this.told = [];            // what the chooser sent the person this settle, streamed at its end
     this.requests = [];
     this.clock = new SimulatedClock();
     this.time = new Clock(this);
@@ -114,6 +117,9 @@ export class Simulation extends EventEmitter {
       },
     });
     this.operator = new Operator();
+    // the person at the end of the chooser's `person` sends: what it asks
+    // goes to the stream once the settle's steps have (src/simulation.mjs, settle)
+    this.person = { receive: (send) => { this.told.push({ event: send.event, data: send.data ?? {} }); } };
     this.relay = new Relay({
       route: (from, type, sender) => this.route(from, type, sender),
       partOf: (session) => this.parts.get(String(session)) ?? this.actors.get(String(session))?.group,
@@ -172,6 +178,7 @@ export class Simulation extends EventEmitter {
   options(entry) {
     const { generation } = entry; // this host's: a restart's host is the next
     const ioProcessors = Object.fromEntries([RELAY_TYPE, ...this.world.links.map((link) => link.type)].map((type) => [type, this.relay]));
+    ioProcessors.person = this.person;
     for (const builtin of this.world.builtins) ioProcessors[builtin.type] = this.builtin(builtin.processor);
     return {
       system: entry.system,
@@ -478,10 +485,31 @@ export class Simulation extends EventEmitter {
       if (!more) {
         await this.readData();
         for (const emit of this.pendingFindings.splice(0)) emit();
+        this.tellPerson();
         return;
       }
     }
     throw new Error('the world did not settle in 1000 rounds');
+  }
+
+  // The chooser's questions for a person and their answers, as the
+  // stream's `choice` and `chosen`. A new question pauses the running
+  // clock: time goes on past it only when the person runs it on.
+  tellPerson() {
+    let asked = false;
+    for (const { event, data } of this.told.splice(0)) {
+      if (event === 'choice') {
+        const actor = /#_scxml_(\d+)$/.exec(data.asker ?? '')?.[1] ?? null;
+        const choice = { type: 'choice', id: data.id, actor, question: data.question, options: data.options, at: this.clock.now };
+        this.questions.set(data.id, choice);
+        this.emit('event', choice);
+        asked = true;
+      } else if (event === 'chosen') {
+        this.questions.delete(data.id);
+        this.emit('event', { type: 'chosen', id: data.id, value: data.value, at: this.clock.now });
+      }
+    }
+    if (asked && this.time.running) this.time.pause();
   }
 
   // The data of each actor a step touched since the last read, streamed as
@@ -698,13 +726,23 @@ export class Simulation extends EventEmitter {
     for (const actor of this.actors.values()) {
       if (!drivers.has(actor.chart)) continue;
       // what the driver asked the chooser it may do now (its first option, the simplest, is doing nothing)
-      for (const option of (this.asks.get(actor.id)?.options ?? []).slice(1)) {
+      list.push(this.taken.has(actor.id)
+        ? { name: 'driver.release', args: { actor: actor.id }, icon: 'hand-helping', group: 'drivers', title: `${actor.name ?? actor.chart}: let it act on its own`, target: actor.id }
+        : { name: 'driver.take', args: { actor: actor.id }, icon: 'hand', group: 'drivers', title: `${actor.name ?? actor.chart}: act in its place`, target: actor.id });
+      for (const option of (this.taken.has(actor.id) ? [] : this.asks.get(actor.id)?.options ?? []).slice(1)) {
         list.push({ name: 'driver.act', args: { actor: actor.id, value: option.value }, icon: 'hand', group: 'drivers',
           title: `${actor.name ?? actor.chart}: ${words(option.value)}`, target: actor.id });
       }
       for (const event of accepted(this.world.acceptance[actor.chart], actor.configuration)) {
         list.push({ name: 'driver.send', args: { actor: actor.id, event }, icon: 'hand', group: 'drivers',
           title: `${actor.name ?? actor.chart}: ${event}`, target: actor.id });
+      }
+    }
+    for (const choice of this.questions.values()) {
+      const asker = this.actors.get(choice.actor);
+      for (const option of choice.options) {
+        list.push({ name: 'choice.answer', args: { id: choice.id, value: option.value }, icon: 'message-circle-question', group: 'choices',
+          title: `${asker?.name ?? choice.question}: ${words(option.value)}`, target: choice.actor });
       }
     }
     if (this.time.running) list.push({ name: 'clock.pause', args: {}, icon: 'pause', group: 'time', title: 'Pause' });
@@ -756,6 +794,27 @@ export class Simulation extends EventEmitter {
         if (!ask) throw new Error(`driver ${args.actor} asked nothing`);
         this.record(name, args);
         this.host.send(BigInt(actor.id), 'chosen', { ref: ask.ref, question: ask.question, value: args.value });
+        await this.settle();
+        return;
+      }
+      case 'driver.take':
+      case 'driver.release': {
+        // a person holds the driver's questions to the chooser, or hands them back
+        const actor = this.actors.get(String(args.actor));
+        if (!actor || !this.world.drivers.some((d) => d.chart === actor.chart)) throw new Error(`no driver actor ${args.actor}`);
+        if ((name === 'driver.take') === this.taken.has(actor.id)) throw new Error(`driver ${actor.name ?? actor.id} is ${name === 'driver.take' ? 'taken' : 'not taken'} already`);
+        this.record(name, args);
+        if (name === 'driver.take') this.taken.add(actor.id); else this.taken.delete(actor.id);
+        this.host.send(BigInt(this.idOf('chooser')), name === 'driver.take' ? 'take' : 'release', { asker: Address.fromSession(this.system, BigInt(actor.id)).text });
+        await this.settle();
+        return;
+      }
+      case 'choice.answer': {
+        const choice = this.questions.get(String(args.id));
+        if (!choice) throw new Error(`no open question ${args.id}`);
+        if (!choice.options.some((o) => JSON.stringify(o.value) === JSON.stringify(args.value))) throw new Error(`${JSON.stringify(args.value)} is not an option of ${choice.question}`);
+        this.record(name, args);
+        this.host.send(BigInt(this.idOf('chooser')), 'choice.answer', { id: choice.id, value: args.value });
         await this.settle();
         return;
       }
@@ -817,6 +876,8 @@ export class Simulation extends EventEmitter {
       findings: this.found,
       kept: kept(world).map(({ file, record }) => ({ id: basename(file, '.json'), promise: record.promise, key: record.key, message: record.message, at: record.at })),
       unconnected: world.unconnected ?? [],
+      taken: [...this.taken],
+      choices: [...this.questions.values()],
       clock: this.time.state(),
     };
   }
