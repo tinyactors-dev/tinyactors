@@ -130,6 +130,7 @@ export async function loadWorld(path) {
         world.applications.push({
           name: own.name, src: own.src, next: own.next ?? null, system: own.system ?? null, meta,
           snapshots: own.snapshots ? milliseconds(own.snapshots) : null,
+          restored: own.restored ?? null,
           actors: element.children.map((actor) => {
             const { own: a, meta: m } = split(actor);
             return { chart: a.chart, name: a.name, params: params(a.params, where), meta: m };

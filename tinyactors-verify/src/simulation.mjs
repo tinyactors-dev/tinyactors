@@ -630,6 +630,11 @@ export class Simulation extends EventEmitter {
       }
       cursor = page.cursor;
     }
+    // what the application's own code does after a restore (<application restored>)
+    for (const application of entry.applications) {
+      if (!application.restored) continue;
+      try { entry.host.actor(application.restored).send('restored', {}); } catch { /* no such actor: nothing to tell */ }
+    }
     return { from: snapshot.at, actors };
   }
 
