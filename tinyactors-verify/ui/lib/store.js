@@ -4,6 +4,10 @@
 // `link`, `observation`, `finding`, `clock`, `choice`, `chosen`, `command`, `connection`.
 import { KIND } from './colors.js';
 
+const source = new URLSearchParams(location.search).get('source');
+const prefix = ['live', 'fuzz'].includes(source) ? '/' + source : '';
+const api = path => prefix + '/api/' + path;
+
 const KEEP = 4000; // steps kept for causes and the timeline
 
 export class Store extends EventTarget {
@@ -25,7 +29,13 @@ export class Store extends EventTarget {
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
   async load() {
-    const w = await (await fetch('/api/world')).json();
+    const w = await (await fetch(api('world'))).json();
+    if (!w.name) throw new Error(w.error || 'Source unavailable');
+    this.mode = w.mode;
+    this.boundary = w.boundary ?? [];
+    this.sources = w.sources ?? [];
+    this.seed = w.seed;
+    this.episodes = w.episodes;
     this.name = w.name ?? '';
     this.parts.clear(); this.links.clear(); this.actors.clear();
     this.steps.clear(); this.stepList = []; this.findings = [...(w.findings ?? [])]; this.observations = []; this.conditionChanges = []; this.choices.clear();
@@ -41,6 +51,13 @@ export class Store extends EventTarget {
     }
     this.charts = w.charts ?? {};
     for (const a of w.actors ?? []) this.#actor(a);
+    for (const step of w.recent ?? []) {
+      this.steps.set(step.id, step);
+      this.stepList.push(step);
+      const actor = this.actors.get(step.actor);
+      if (actor) actor.last = step;
+    }
+    this.observations = w.observations ?? [];
     if (w.clock) this.clock = w.clock;
     this.emit('world');
   }
@@ -58,7 +75,7 @@ export class Store extends EventTarget {
 
   connect() {
     this.source?.close();
-    this.source = new EventSource('/api/stream');
+    this.source = new EventSource(api('stream'));
     this.source.onopen = () => { this.online = true; this.emit('connection', true); };
     this.source.onerror = () => { this.online = false; this.emit('connection', false); };
     this.source.onmessage = (e) => { try { this.#on(JSON.parse(e.data)); } catch (error) { console.error('verify: stream', error, e.data); } };
@@ -85,7 +102,7 @@ export class Store extends EventTarget {
         this.conditionChanges.push(m);
         return this.emit('link', m);
       }
-      case 'observation': this.observations.push(m); return this.emit('observation', m);
+      case 'observation': this.observations.push(m); if (this.observations.length > KEEP) this.observations.shift(); return this.emit('observation', m);
       case 'finding': this.findings.push(m); return this.emit('finding', m);
       case 'data': {
         // an actor's data model, streamed when a step changed it; `changed` remembers when each variable did
@@ -112,28 +129,32 @@ export class Store extends EventTarget {
   }
 
   async commands() {
-    try { return await (await fetch('/api/commands')).json(); } catch { return []; }
+    try { return await (await fetch(api('commands'))).json(); } catch { return []; }
   }
   // A chart's SCXML source, fetched once by its hash (the server says the browser may keep it for good).
   #sources = new Map();
   chartSource(name) {
     const hash = this.charts[name]?.hash;
     if (!hash) return Promise.reject(new Error(`no chart ${name}`));
-    if (!this.#sources.has(hash)) this.#sources.set(hash, fetch(`/api/charts/${hash}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText)))).then((c) => c.source));
+    if (!this.#sources.has(hash)) this.#sources.set(hash, fetch(`${prefix}/api/charts/${hash}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText)))).then((c) => c.source));
     return this.#sources.get(hash);
   }
   // A finding whole (its path, explanation and story): /api/world lists summaries, a live one streams whole.
   async finding(i = this.findings.length - 1) {
     const f = this.findings[i];
     if (!f || f.story) return f;
-    const whole = await fetch(`/api/findings/${i}`).then((r) => (r.ok ? r.json() : f)).catch(() => f);
+    const whole = await fetch(`${prefix}/api/findings/${i}`).then((r) => (r.ok ? r.json() : f)).catch(() => f);
     if (this.findings[i] === f) this.findings[i] = whole;
     return whole;
   }
 
   async run(name, args = {}) {
-    const res = await fetch('/api/command', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args }) });
+    const res = await fetch(api('command'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args }) });
     const answer = await res.json().catch(() => ({ ok: false, error: res.statusText }));
+    if (answer.ok && /^(driver|processor)\.(take|release)$/.test(name)) {
+      if (name.endsWith('.take')) this.taken.add(String(args.actor));
+      else this.taken.delete(String(args.actor));
+    }
     this.emit('command', { name, args, answer });
     return answer;
   }

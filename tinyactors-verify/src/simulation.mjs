@@ -71,7 +71,7 @@ function filler(slot) {
 // The commands that change a run beside the chooser's answers (a person's
 // answers are the chooser's own; who holds a driver changes who answers,
 // not what): each is an input of the run's journal.
-export const INPUTS = new Set(['link.condition', 'link.once', 'driver.send']);
+export const INPUTS = new Set(['link.condition', 'link.once', 'processor.send', 'driver.send']);
 
 // A host that does not go idle: a chart that answers its own errors
 // inside one macrostep, or actors that hand an event back and forth with
@@ -871,6 +871,13 @@ export class Simulation extends EventEmitter {
 
   // ---- what a person can do ----
 
+  // Only explicit scenario inputs of the active processor state are
+  // human actions. Its other events belong to the service protocol.
+  scenarios(actor) {
+    if (this.drive || !actor || !this.world.processors.some(p => p.name === actor.group && p.chart === actor.chart)) return [];
+    return accepted(this.world.acceptance[actor.chart], actor.configuration).filter(event => event.startsWith('scenario.'));
+  }
+
   commands() {
     const list = [];
     for (const link of this.links.values()) {
@@ -882,6 +889,10 @@ export class Simulation extends EventEmitter {
     }
     const drivers = new Set(this.world.drivers.map((d) => d.chart));
     for (const actor of this.actors.values()) {
+      for (const event of this.scenarios(actor)) {
+        list.push({ name: 'processor.send', args: { actor: actor.id, event }, icon: 'zap', group: 'links',
+          title: `${actor.name}: ${event.slice(9).replaceAll('-', ' ')}`, target: actor.id });
+      }
       if (!drivers.has(actor.chart)) continue;
       list.push(this.taken.has(actor.id)
         ? { name: 'driver.release', args: { actor: actor.id }, icon: 'hand-helping', group: 'drivers', title: `${actor.name ?? actor.chart}: let it act on its own`, target: actor.id }
@@ -941,6 +952,14 @@ export class Simulation extends EventEmitter {
         if (!CONDITIONS.includes(args.condition)) throw new Error(`no condition ${args.condition}`);
         this.record(name, args);
         this.host.send(BigInt(link.actorID), 'link.condition', { condition: args.condition });
+        await this.settle();
+        return;
+      }
+      case 'processor.send': {
+        const actor = this.actors.get(String(args.actor));
+        if (!this.scenarios(actor).includes(args.event)) throw new Error('scenario unavailable in this state');
+        this.record(name, args);
+        this.host.send(BigInt(actor.id), args.event, {});
         await this.settle();
         return;
       }

@@ -1,3 +1,4 @@
+import './verify-desk.js';
 import './verify-canvas.js';
 import './verify-icon.js';
 import './verify-palette.js';
@@ -18,7 +19,7 @@ const duration = (ms) => (ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.
 // and one theater (when the picture shows each step).
 class VerifyApp extends HTMLElement {
   async connectedCallback() {
-    this.innerHTML = `<verify-canvas></verify-canvas>
+    this.innerHTML = `<verify-desk></verify-desk><verify-canvas></verify-canvas>
       <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span><button type="button" class="clock" title="Time"><verify-icon name="clock"></verify-icon><span></span></button><button type="button" class="chart" title="Its chart (C)" aria-label="Its chart" hidden><verify-icon name="workflow"></verify-icon></button></div>
       <verify-timeline></verify-timeline><verify-story></verify-story><verify-inspector></verify-inspector><verify-chart></verify-chart><verify-actions></verify-actions><verify-palette></verify-palette>`;
     const canvas = this.querySelector('verify-canvas');
@@ -39,6 +40,8 @@ class VerifyApp extends HTMLElement {
     document.title = `Verify · ${store.name}`;
     canvas.attach(store, theater);
     timeline.attach(store, theater);
+    const desk = this.querySelector('verify-desk');
+    desk.attach(this);
     store.connect();
     store.addEventListener('connection', (e) => this.querySelector('.online').toggleAttribute('on', e.detail));
 
@@ -73,6 +76,7 @@ class VerifyApp extends HTMLElement {
     });
     // a question for a driver a person acts for: its answers open beside it, and the clock waits
     store.addEventListener('choice', (e) => {
+      if (desk.view !== 'engine') return;
       const q = e.detail;
       if (!store.taken?.has(String(q.actor)) || this.actions.isOpen) return;
       const p = canvas.scene.pos.get(q.actor) ?? canvas.scene.layout.of.get(store.actors.get(q.actor)?.group);
@@ -131,6 +135,7 @@ class VerifyApp extends HTMLElement {
     canvas.addEventListener('select', (e) => { chartButton.hidden = !e.detail.actor; });
 
     addEventListener('keydown', (e) => {
+      if (desk.view !== 'engine') return;
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !palette.isOpen && document.activeElement?.tagName !== 'INPUT')) {
         e.preventDefault();
         palette.isOpen ? palette.close() : this.openPalette();

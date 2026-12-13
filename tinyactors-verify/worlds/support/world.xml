@@ -5,7 +5,7 @@
      fed by an observer that reads the live actors' steps (no writer,
      stranger or site chart runs in watch mode). The live host posts its
      traces to /v1/traces (OTLP_TRACES_URL in tinyactors-support/server.mjs). -->
-<world xmlns="https://tinyactors.dev/ns/verify" name="support" system="verify">
+<world xmlns:html="http://www.w3.org/1999/xhtml" xmlns="https://tinyactors.dev/ns/verify" name="support" system="verify">
   <application name="support" system="support" src="../../../tinyactors-support/charts/"/>
   <!-- the Obsidian plugin's publications, on a phone or a laptop: its host posts with service.name "news" -->
   <application name="plugin" system="news" src="../../../tinyactors-support/obsidian/charts/publication.scxml"/>
@@ -13,6 +13,6 @@
   <processor type="progress" name="notices" chart="../obsidian/notices.scxml"/>
   <link id="news-progress" from="plugin" type="progress" to="notices" notifications="true"/>
   <observer name="news" chart="observer.scxml"/>
-  <monitor name="one-build" chart="../obsidian/one-build.scxml" watches="support"/>
-  <monitor name="maintainer-only" chart="../obsidian/maintainer-only.scxml" watches="support"/>
+  <monitor name="one-build" html:title="Each publication produces one build" chart="../obsidian/one-build.scxml" watches="support"/>
+  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="../obsidian/maintainer-only.scxml" watches="support"/>
 </world>

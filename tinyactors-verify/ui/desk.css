@@ -1,0 +1,124 @@
+verify-app { --head: 62px; --tools: 60px; }
+verify-app:not([data-view=engine]) > :not(verify-desk) { visibility: hidden; pointer-events: none; }
+verify-app[data-view=engine] .corner { top: calc(var(--head) + 12px); }
+verify-app[data-view=engine] verify-desk :is(.tools,main) { display:none }
+verify-desk {
+  --line: #263043; --soft: #98a7be; --mint: #65dfc2; --panel: #111927;
+  display:block; font: 14px/1.5 system-ui,sans-serif; color:#e6edf8;
+  & header, & .tools, & nav, & button, & h3, & .controls, & .summary, & .filters, & .panelHead, & header strong, & .notices {display:flex; align-items:center; gap:10px}
+  & header, & .tools, & main {position:absolute; left:0; right:0; background:#0a101b; z-index:61; padding:0 clamp(14px,3vw,54px)}
+  & header, & .tools {height:var(--head);border-bottom:1px solid var(--line)}
+  & header strong {font-size:19px; letter-spacing:-.6px; margin-right:4vw}
+  & header strong verify-icon {color:var(--mint); font-size:27px}
+  & nav {height:100%;gap:4px}
+  & nav button {border:0; border-bottom:2px solid transparent; border-radius:0; height:100%;background:none;color:var(--soft)}
+  & button[aria-pressed=true] {border-color:var(--mint);color:var(--mint);background:linear-gradient(transparent,#65dfc20c)}
+  & button, & select, & input, & textarea {border:1px solid #344054;border-radius:8px; background:#192333;color:inherit; font:500 13px/1.3 system-ui; padding:9px 13px;cursor:pointer}
+  & button {display:inline-flex;gap:7px;justify-content:center}
+  & button:hover, & select:hover {background:#25344b; color:white}
+  & button:focus-visible, & select:focus-visible {outline:2px solid var(--mint)}
+  & verify-icon {font-size:16px; flex-shrink:0}
+  & .primary {background:var(--mint);color:#071f22;border-color:transparent}
+  & .primary:hover {background:#96f3dc;color:#061e20}
+  & .stream, & .controls, & h3 span {margin-left:auto}
+  & .stream, & small, & footer, & p, & h3 span, & time, & .time {color:var(--soft);font-size:12px}
+  & .stream:before, & .checks i {content:'';display:inline-block;height:7px;width:7px;border-radius:50%;background:#6a758a;margin-right:7px}
+  & .ok:before, & .watching i {background:var(--mint);box-shadow:0 0 9px #65dfc24f}
+  & .bad i {background:#ff758e}
+  & .tools {top:var(--head);height:var(--tools);background:#101725}
+  & .time, & time, & .checks b, & .metric strong {font-family:var(--mono);font-variant-numeric:tabular-nums}
+  & main {top:calc(var(--head) + var(--tools));bottom:0;overflow:auto;padding-bottom:45px; background:radial-gradient(ellipse at 20% -15%,#172539,transparent 60%),#0a101b}
+  & .summary {padding:34px 0 24px;gap:4vw}
+  & .summary>div:first-child {margin-right:auto}
+  & .eyebrow {font-size:10px;color:var(--mint);text-transform:uppercase;letter-spacing:2px;font-weight:700}
+  & h1, & h2, & h3 {margin:0;font-weight:600}
+  & h1 {font-size:clamp(22px,2.2vw,36px);letter-spacing:-1.2px}
+  & h1 span, & h2 span {color:var(--soft);font-weight:400}
+  & h2 {font-size:16px;margin:16px 0 12px}
+  & h2 span {margin-left:6px;font-size:12px}
+  & h3 {font-size:14px;padding:14px 17px;border-bottom:1px solid var(--line)}
+  & h3 verify-icon {color:#9caeff}
+  & .metric strong {display:block;font-size:23px;font-weight:500}
+  & .spark {display:flex;align-items:flex-end;gap:2px;height:32px}
+  & .spark i {width:3px;background:var(--mint)}
+  & .workspace {display:grid;grid-template-columns:minmax(0,1fr) minmax(304px,29%);gap:24px}
+  & .clusters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:14px;align-items:start}
+  & article {background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  & .participant {padding:13px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;align-items:center;overflow-wrap:anywhere}
+  & .participant+.participant {border-top:1px solid #202a3a}
+  & .person {justify-content:start;background:none;border:none;padding:3px 0;text-align:left;gap:10px}
+  & .person:hover {color:var(--mint)}
+  & .planet {width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 30% 24%,#ecf4ff,#8c94fe 43%,#4539a6);box-shadow:0 0 12px #7582ed55;flex-shrink:0}
+  & .driver .planet {background:radial-gradient(circle at 30% 24%,#fff3c9,#efaf58 46%,#954c2c)}
+  & em {font:11px var(--mono);color:#a9baff;line-height:1.6}
+  & .fields, & .recent {grid-column:1/-1;padding-left:25px}
+  & .fields:empty {display:none}
+  & .fields small {margin-right:12px;display:inline-block}
+  & .fields b {color:#ddeafe;font-weight:500}
+  & .checks>div, & .activity {display:flex;align-items:center;gap:6px;padding:11px 15px;font-size:13px;border-bottom:1px solid #202a3a}
+  & .checks i {flex:none}
+  & .checks b {margin-left:auto;color:var(--soft)}
+  & footer {padding:12px 15px}
+  & .activity {padding:9px 0;gap:12px;overflow-wrap:anywhere}
+  & .warn {color:#ffca84}
+  & .bad, & .danger {color:#ff889e}
+  & .notices, & .filters {flex-wrap:wrap}
+  & .filters {padding:12px 0}
+  & .filters h2 {margin-right:auto}
+  & .trace {overflow:auto;height:calc(100% - 80px);border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  & .trace p {padding:24px}
+  & .lanes {display:flex;position:sticky;top:0;background:#1c2637;z-index:2}
+  & .lanes b, & .lanes span {width:176px;text-align:center; font:12px var(--mono);padding:16px 5px;overflow:hidden;text-overflow:ellipsis}
+  & .lanes span {width:95px}
+  & .moment {width:100%;height:62px;position:relative;border-radius:0;border:none;border-bottom:1px solid #ffffff08;
+    background-image:repeating-linear-gradient(90deg,transparent 0 175px,#38445b 175px 176px);background-position:8px 0;background-color:transparent}
+  & .moment:hover {background-color:#1c2637}
+  & .moment time {position:absolute;left:0;width:94px}
+  & .moment i {position:absolute;height:1px;background:#97aeff;top:32px;color:#97aeff}
+  & .moment i:after {position:absolute;content:'';height:7px;width:7px;top:-4px;right:0;transform:rotate(45deg);border-top:2px solid;border-right:2px solid}
+  & .moment .left:after {left:0;transform:rotate(-135deg)}
+  & .moment .self:after {background:currentColor;border-radius:100%;right:-4px}
+  & .moment span, & .moment small {position:absolute;transform:translateX(-50%);top:8px;max-width:172px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;background:var(--panel);padding:0 4px}
+  & .moment small {top:37px}
+  & .fault, & .fault i {color:#ff9580}
+  & .fault i {background:#ff9580}
+  & dialog {background:var(--panel);color:inherit;border:1px solid #35455f;border-radius:18px;width:min(560px,94vw);max-height:84dvh;padding:0 22px 24px}
+  & dialog::backdrop {background:#020713bf;backdrop-filter:blur(5px)}
+  & .panelHead {position:sticky;top:0;background:var(--panel);justify-content:space-between;padding:12px 0;z-index:1}
+  & dialog h3 {padding:16px 0;margin-bottom:10px}
+  & dialog button {margin:3px}
+  & label {display:grid;gap:6px;margin:16px 0}
+  & dialog p {font-size:14px}
+  & dialog pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+  & details {margin:10px 0;color:#b8c7e0;cursor:pointer}
+  & output {position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:150;background:#2c3951;color:white;padding:12px 24px;border-radius:12px}
+}
+@media(max-width:850px) {
+  verify-desk .workspace {grid-template-columns:1fr}
+  verify-desk .summary {flex-wrap:wrap;gap:18px}
+  verify-desk .stream, verify-desk .tools>b {display:none}
+  verify-desk .source {margin-left:auto}
+}
+@media(max-width:660px) {
+  verify-app {--head:100px;--tools:90px}
+  verify-desk header, verify-desk .tools {flex-wrap:wrap;justify-content:center;gap:0}
+  verify-desk nav {order:3;width:100%;justify-content:center;height:40px}
+  verify-desk button {padding:8px;font-size:12px}
+  verify-desk .controls {margin:0;gap:4px;flex-wrap:wrap;justify-content:center;width:100%}
+  verify-desk .controls verify-icon {display:none}
+  verify-desk .summary>div:first-child {width:100%}
+  verify-desk .summary {padding:16px 0 0}
+  verify-desk .metric small {font-size:10px}
+  verify-desk .filters {gap:4px}
+  verify-desk .filters h2 {margin:0;width:100%}
+  verify-desk .trace {height:calc(100% - 118px)}
+  verify-desk .filters select {max-width:130px}
+}
+verify-desk .decisions {display:flex;gap:16px;overflow:auto;padding:14px 0;font:12px var(--mono);color:var(--soft);white-space:nowrap}
+verify-desk .decisions b {color:var(--mint)}
+verify-app[data-mode=live] :is(.corner .clock,verify-timeline .palette) {display:none}
+@media(max-width:660px) {
+  verify-desk button,verify-desk select {min-height:44px}
+  verify-app {--head:108px;--tools:96px}
+  verify-desk nav {height:46px}
+}

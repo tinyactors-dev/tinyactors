@@ -6,7 +6,27 @@ The visualization `verify server` serves at `/`: web components, an import map, 
 
 `mise install`, then `node bin/verify.mjs server test/worlds/shop/lossy.xml` in `tinyactors-verify`: the shop's order is charged twice when the payments link loses an answer.
 
-## What you see
+## Following a run
+
+Overview groups people and application actors by device or service.
+`v:highlight="notes running edits"` names important variables and includes
+a processor in the overview. Put the promise in a monitor’s `html:title`.
+A green indicator means the monitor is present. The count is findings.
+
+In Simulation, open Faults before acting. A one-time outcome applies to
+the next request matching the connection and optional event. Persistent
+conditions instead sample their outcomes. A world processor can declare
+a `scenario.*` transition for a service decision such as rejecting the next
+sign-in. Use Act on a driver to advance to its next chart-defined choice.
+Answering opens Waterfall. Select a step to follow its cause, or reveal
+internals. The display shows the latest 250 matching steps.
+
+Fuzzer runs seeded ten-minute episodes with the sampling chooser and all
+drivers at 100×, pausing on a finding or every 20 episodes. Keep a finding
+to shrink it for regression testing. The CLI runs the full search campaign.
+Live is a read-only watch. Each source keeps its own clock and trace.
+
+## Engine
 
 Names are the chart's and the world's own: part names on stars, actor names on planets, state ids on the moons, event names on transitions and messages, link ids on their badges. They scale with zoom, so the level in focus reads and the levels around it fade. Icons say only what a name cannot: a part's kind, a link's condition, a final or history state.
 

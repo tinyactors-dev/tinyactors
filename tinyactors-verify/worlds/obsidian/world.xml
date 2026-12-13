@@ -27,7 +27,7 @@
                 http      stranger.gateway   a non-maintainer's direct calls
                 operator  (builtin)          restart the server
                 (clock: a device's access token expires, at DEVICE.oauth) -->
-<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="obsidian" system="verify">
+<world xmlns:html="http://www.w3.org/1999/xhtml" xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="obsidian" system="verify">
 
   <application name="server" system="support" snapshots="2s" restored="newsroom" src="../../../tinyactors-support/charts/newsroom.scxml ../../../tinyactors-support/charts/post.scxml ../../../tinyactors-support/charts/press.scxml">
     <actor chart="newsroom" name="newsroom"/>
@@ -47,8 +47,8 @@
   <builtin type="spawn" processor="children"/>
   <builtin type="operator" processor="operator"/>
 
-  <processor type="site" chart="site.scxml" v:icon="globe" answers="{&quot;site.prepare&quot;: [&quot;site.prepared&quot;, &quot;site.unchanged&quot;, &quot;site.refused&quot;], &quot;site.push&quot;: [&quot;site.pushed&quot;, &quot;site.refused&quot;],                        &quot;site.deploy&quot;: [&quot;site.deployed&quot;, &quot;site.refused&quot;], &quot;site.verify&quot;: [&quot;site.verified&quot;], &quot;github.push&quot;: [&quot;pushed&quot;]}"/>
-  <processor type="catalog" chart="catalog.scxml" v:icon="database" answers="{&quot;ledger.append&quot;: [&quot;ledger.written&quot;], &quot;news.load&quot;: [&quot;news.loaded&quot;]}"/>
+  <processor type="site" v:highlight="live files" html:title="Website" chart="site.scxml" v:icon="globe" answers="{&quot;site.prepare&quot;: [&quot;site.prepared&quot;, &quot;site.unchanged&quot;, &quot;site.refused&quot;], &quot;site.push&quot;: [&quot;site.pushed&quot;, &quot;site.refused&quot;],                        &quot;site.deploy&quot;: [&quot;site.deployed&quot;, &quot;site.refused&quot;], &quot;site.verify&quot;: [&quot;site.verified&quot;], &quot;github.push&quot;: [&quot;pushed&quot;]}"/>
+  <processor type="catalog" v:highlight="rows" html:title="Drafts" chart="catalog.scxml" v:icon="database" answers="{&quot;ledger.append&quot;: [&quot;ledger.written&quot;], &quot;news.load&quot;: [&quot;news.loaded&quot;]}"/>
   <processor type="releases" chart="releases.scxml" v:icon="package"/>
   <processor type="blobs" chart="blobs.scxml" v:icon="hard-drive-upload"/>
   <processor type="http" name="phone.gateway" chart="gateway.scxml" v:icon="server" answers="{&quot;put.image&quot;: [&quot;response&quot;], &quot;put.draft&quot;: [&quot;response&quot;], &quot;post.publish&quot;: [&quot;response&quot;], &quot;get.state&quot;: [&quot;response&quot;], &quot;post.unpublish&quot;: [&quot;response&quot;]}" params="{&quot;device&quot;: &quot;phone&quot;, &quot;caller&quot;: {&quot;githubID&quot;: 900, &quot;login&quot;: &quot;dario&quot;, &quot;maintainerOf&quot;: [&quot;1001&quot;]},                       &quot;newsroom&quot;: &quot;tinyactors://support/@newsroom&quot;, &quot;catalog&quot;: &quot;tinyactors://verify/@catalog&quot;, &quot;vault&quot;: &quot;tinyactors://verify/@phone.vault&quot;, &quot;blobs&quot;: &quot;tinyactors://verify/@blobs&quot;, &quot;oauth&quot;: &quot;tinyactors://verify/@phone.oauth&quot;, &quot;login&quot;: &quot;tinyactors://phone/@phone.login&quot;}" v:group="api"/>
@@ -87,21 +87,21 @@
   <!-- someone who is not a maintainer, calling the news API directly -->
   <link id="stranger.http" from="stranger" type="http" to="stranger.gateway" conditions="up"/>
 
-  <driver name="phone.writer" chart="writer.scxml" v:icon="smartphone" params="{&quot;device&quot;: &quot;phone&quot;, &quot;vault&quot;: &quot;tinyactors://verify/@phone.vault&quot;, &quot;installation&quot;: &quot;tinyactors://verify/@phone.store&quot;}"/>
-  <driver name="desktop.writer" chart="writer.scxml" v:icon="laptop" params="{&quot;device&quot;: &quot;desktop&quot;, &quot;vault&quot;: &quot;tinyactors://verify/@desktop.vault&quot;, &quot;installation&quot;: &quot;tinyactors://verify/@desktop.store&quot;, &quot;pace&quot;: &quot;90s&quot;}"/>
+  <driver name="phone.writer" chart="writer.scxml" v:highlight="notes running edits" v:icon="smartphone" params="{&quot;device&quot;: &quot;phone&quot;, &quot;vault&quot;: &quot;tinyactors://verify/@phone.vault&quot;, &quot;installation&quot;: &quot;tinyactors://verify/@phone.store&quot;}"/>
+  <driver name="desktop.writer" chart="writer.scxml" v:highlight="notes running edits" v:icon="laptop" params="{&quot;device&quot;: &quot;desktop&quot;, &quot;vault&quot;: &quot;tinyactors://verify/@desktop.vault&quot;, &quot;installation&quot;: &quot;tinyactors://verify/@desktop.store&quot;, &quot;pace&quot;: &quot;90s&quot;}"/>
   <driver name="ann" chart="maintainer.scxml" v:icon="git-commit-horizontal" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;}"/>
   <driver name="operator" chart="operator.scxml" v:icon="wrench" params="{&quot;releases&quot;: &quot;tinyactors://verify/@releases&quot;}"/>
   <driver name="clock" chart="tokens.scxml" v:icon="timer" params="{&quot;tokens&quot;: [&quot;tinyactors://verify/@phone.oauth&quot;, &quot;tinyactors://verify/@desktop.oauth&quot;]}"/>
   <driver name="stranger" chart="stranger.scxml" v:icon="user-x" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;}"/>
 
-  <monitor name="live-at-revision" chart="live-at-revision.scxml" watches="site phone.writer desktop.writer"/>
-  <monitor name="one-build" chart="one-build.scxml" watches="site"/>
-  <monitor name="unpublish-keeps-draft" chart="unpublish-keeps-draft.scxml" watches="catalog site"/>
-  <monitor name="maintainer-only" chart="maintainer-only.scxml" watches="site stranger"/>
-  <monitor name="stopped" chart="stopped.scxml" watches="phone.writer desktop.writer phone.gateway desktop.gateway"/>
-  <monitor name="signed" chart="signed.scxml" watches="phone.browser desktop.browser phone.oauth desktop.oauth"/>
-  <monitor name="updates" chart="updates.scxml" watches="phone.store desktop.store releases"/>
+  <monitor name="live-at-revision" html:title="Published revisions match the request" chart="live-at-revision.scxml" watches="site phone.writer desktop.writer"/>
+  <monitor name="one-build" html:title="Each publication produces one build" chart="one-build.scxml" watches="site"/>
+  <monitor name="unpublish-keeps-draft" html:title="Unpublishing preserves the draft" chart="unpublish-keeps-draft.scxml" watches="catalog site"/>
+  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="maintainer-only.scxml" watches="site stranger"/>
+  <monitor name="stopped" html:title="Cancellation reports what happened" chart="stopped.scxml" watches="phone.writer desktop.writer phone.gateway desktop.gateway"/>
+  <monitor name="signed" html:title="Signed-in devices hold tokens" chart="signed.scxml" watches="phone.browser desktop.browser phone.oauth desktop.oauth"/>
+  <monitor name="updates" html:title="Updates install complete releases" chart="updates.scxml" watches="phone.store desktop.store releases"/>
   <picture observations="refused lost dropped" reason="a link's outcomes, shown on the link in the picture; their consequences are judged by the boundary monitors (unanswered, answers) and by the promises of the charts that hear the failure"/>
-  <monitor name="images-whole" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer"/>
-  <monitor name="told-why" chart="told-why.scxml" watches="phone.gateway desktop.gateway phone.notices desktop.notices phone.writer desktop.writer"/>
+  <monitor name="images-whole" html:title="Published images arrive intact" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer"/>
+  <monitor name="told-why" html:title="Writers get an answer within 30 minutes" chart="told-why.scxml" watches="phone.gateway desktop.gateway phone.notices desktop.notices phone.writer desktop.writer"/>
 </world>

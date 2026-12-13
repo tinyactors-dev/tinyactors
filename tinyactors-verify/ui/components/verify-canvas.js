@@ -343,6 +343,7 @@ class VerifyCanvas extends HTMLElement {
     const { camera, scene, store } = this;
     if (!camera.w) return;
     this.theater.tick(now);
+    if (this.closest('verify-app')?.dataset.view !== 'engine') return;
     camera.tick(now);
     scene.frame(now);
     for (const el of this.bodies.values()) el.seen = false;

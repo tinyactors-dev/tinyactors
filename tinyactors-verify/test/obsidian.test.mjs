@@ -447,3 +447,23 @@ test('a writer whose post the site has not confirmed in half an hour is told why
   const old = await run(release);
   assert.deepEqual(old.findings.map((f) => [f.promise, f.key]), [['told-why-within-30-minutes', 'orders']]);
 });
+
+test('denying the next sign-in is a service decision and is consumed once', async () => {
+  const { s, act, vars } = await start([]);
+  try {
+    const command = s.commands().find(c => c.args.event === 'scenario.deny-next-sign-in' && c.args.actor === s.idOf('phone.oauth'));
+    await s.apply(command.name, command.args);
+    await assert.rejects(s.apply('processor.send', { actor: command.args.actor, event: 'forget' }), /unavailable/);
+    act('phone', 'sign-out');
+    await s.advance(1000);
+    act('phone', 'sign-in');
+    await s.settle();
+    await s.advance(25000);
+    assert.equal((await vars('phone.oauth')).tokens, false);
+    assert.equal((await vars('phone.oauth')).denyNext, false);
+    act('phone', 'sign-in');
+    await s.settle();
+    await s.advance(25000);
+    assert.equal((await vars('phone.oauth')).tokens, true);
+  } finally { s.close(); }
+});

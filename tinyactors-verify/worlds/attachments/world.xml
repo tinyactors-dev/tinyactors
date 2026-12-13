@@ -17,7 +17,7 @@
                 spawn     (builtin)   the issue's upload actors
        drivers  mcp       gateway     the agents' tool calls and their curl
                 operator  (builtin)   restart or crash the server -->
-<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="attachments" system="verify">
+<world xmlns:html="http://www.w3.org/1999/xhtml" xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="attachments" system="verify">
   <application name="server" system="support" snapshots="2s" src="../../../tinyactors-support/charts/issue.scxml ../../../tinyactors-support/charts/upload.scxml ../../../tinyactors-support/charts/user.scxml" modules="../../../tinyactors-support/lib/charts.mjs" snapshotsEvery="5min">
     <actor chart="issue" name="issue.1001.7" params="{&quot;repoID&quot;: 1001, &quot;slug&quot;: &quot;tinyactors&quot;, &quot;n&quot;: 7, &quot;restored&quot;: {&quot;state&quot;: &quot;new&quot;, &quot;title&quot;: &quot;A payment actor keeps waiting after its order was cancelled&quot;, &quot;count&quot;: 1, &quot;reporters&quot;: [902], &quot;reason&quot;: null, &quot;fix&quot;: null, &quot;files&quot;: {}, &quot;purged&quot;: false, &quot;expiring&quot;: []}}"/>
     <actor chart="user" name="user.902" params="{&quot;githubID&quot;: 902, &quot;login&quot;: &quot;ana&quot;}"/>
@@ -42,7 +42,7 @@
   <driver name="dario" chart="agent.scxml" v:icon="user-check" params="{&quot;login&quot;: &quot;dario&quot;, &quot;githubID&quot;: 900}"/>
   <driver name="operator" chart="operator.scxml" v:icon="wrench"/>
   <monitor name="expired-never-served" chart="expired-never-served.scxml" watches="catalog blobs"/>
-  <monitor name="counted-once" chart="counted-once.scxml" watches="gateway"/>
+  <monitor name="counted-once" html:title="Each upload counts once" chart="counted-once.scxml" watches="gateway"/>
   <monitor name="maintainer-keeps" chart="maintainer-keeps.scxml" watches="catalog blobs gateway"/>
   <monitor name="answered-survives" chart="answered-survives.scxml" watches="gateway catalog"/>
 </world>

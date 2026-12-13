@@ -30,6 +30,7 @@
     <data id="episode" expr="null"/>
     <data id="signer" expr="null"/>          <!-- the device's login actor, by name: whichever instance runs -->
     <data id="takes" expr="'2s'"/>           <!-- a token request's round trip -->
+    <data id="denyNext" expr="false"/>
     <data id="reply"/>
   </datamodel>
   <script>
@@ -68,6 +69,18 @@
          (login.js found()), which signs it in when it is signed out. -->
     <transition event="exchange">
       <send event="exchanged" delayexpr="takes"><content expr="({ to: _event.origin, id: _event.sendid, data: _event.data })"/></send>
+    </transition>
+    <transition event="scenario.deny-next-sign-in" cond="!denyNext">
+      <assign location="denyNext" expr="true"/>
+    </transition>
+    <transition event="scenario.allow-sign-in">
+      <assign location="denyNext" expr="false"/>
+    </transition>
+    <transition event="exchanged" cond="denyNext">
+      <assign location="denyNext" expr="false"/>
+      <send targetexpr="_event.data.to" event="world.answer">
+        <content expr="({ id: _event.data.id, event: 'response', data: { status: 400, error: 'invalid_grant' } })"/>
+      </send>
     </transition>
     <transition event="exchanged">
       <assign location="reply" expr="answer({ name: 'exchange', data: _event.data.data })"/>

@@ -197,6 +197,24 @@ What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in 
 
 A command is `{ "name": "link.condition", "args": { "link": "plugin>server", "condition": "down" }, "icon": "wifi-off", "group": "links", "title": "plugin to server: down", "target": "7" }`: `icon` a Lucide name, `title` the palette's text, `target` the actor it acts on (the palette offers a selected body's commands first, and the picture animates there). `POST /api/command` answers `{ "ok": true }` or `{ "ok": false, "error": "..." }`.
 
+### Sources and interventions
+
+The simulation server also serves a separate sampling run at `/fuzz/api/`
+and, with `VERIFY_WATCH_WORLD`, a read-only watch at `/live/api/`.
+`GET /api/sources` lists them. Each world reports its mode, seed,
+episode count, boundary monitors, recent steps and observations.
+`fuzz.next` starts the next seed paused. Sampling pauses on findings
+and every twentieth episode. Only the loopback watch port or a collector
+authenticated with `VERIFY_INGEST_KEY` at `POST /live/v1/traces` can
+feed the embedded watch.
+
+`link.once` takes a link, optional event and outcome (null clears it).
+`processor.send` accepts only active `scenario.*` events. The chooser
+supports `processor.take` and `processor.release` like driver takeover.
+All are journalled. The overview uses `v:highlight` to name visible
+variables and `html:title` for monitor descriptions. The waterfall folds
+intermediate steps while preserving causality. Engine retains the canvas.
+
 ## The visualization
 
 What the user asked for, in their words: an infinite canvas with shaders; actors are planets or stars; zooming in semantically goes a level lower to their child states, until the lowest level; scxmljs (`@tinyactors/scxmljs`, https://scxmljs.tinyactors.dev) for overlays; web components and import maps; Lucide icons (`lucide-static`); icons and visual hierarchy to communicate and guide focus; think of z layers and time, and animate actions when they become relevant; a command palette for every fault and action. Cause and effect must be visible at every zoom level: a message travels from the step that sent it, a lost answer visibly ends at its link.

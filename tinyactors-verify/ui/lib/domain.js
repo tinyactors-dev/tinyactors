@@ -1,0 +1,76 @@
+// The overview and waterfall share a definition of the participants.
+// The full trace stays in Store even when a relay is folded away.
+export const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const human = text => String(text ?? '').replace(/[._-]/g, ' ').replace(/^./, c => c.toUpperCase());
+export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
+export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? JSON.stringify(v) : v).join(' ') : String(value);
+export const boundary = {
+  unanswered: 'Requests receive an answer in time', answers: 'Replies match the service contract',
+  errors: 'Charts run without execution errors', shadow: 'Live replies match the simulation',
+};
+export function important(store, actor) {
+  const part = store.part(actor?.group);
+  return ['application', 'driver'].includes(part?.kind) || !!part?.meta?.['v:highlight'];
+}
+export function group(actor) {
+  const name = actor.name || actor.group;
+  return name?.includes('.') ? name.split('.')[0] : actor.group;
+}
+export function participants(store) {
+  const groups = new Map();
+  for (const a of store.actors.values()) {
+    if (a.ended != null || !important(store, a)) continue;
+    const part = store.part(a.group);
+    const label = part.kind === 'processor' ? part.meta['html:title'] || a.group : group(a);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(a);
+  }
+  const score = actors => actors.some(a => store.part(a.group).meta['v:highlight']) ? 0 :
+    actors.some(a => store.part(a.group).kind === 'application') ? 1 : 2;
+  return [...groups].sort((a,b) => score(a[1]) - score(b[1]));
+}
+
+export function monitors(store) {
+  const actors = [...store.actors.values()];
+  return [...store.parts.values()].filter(p => p.kind === 'monitor')
+    .concat(store.boundary.map(name => ({ name, meta: {} }))).map(p => {
+      const actor = actors.find(a => a.name === p.name && (a.group === p.name || a.group === 'verify'));
+      const findings = store.findings.filter(f => (actor && f.actor === actor.id) || (!f.actor && f.promise === p.name));
+      return { label: p.meta['html:title'] ?? boundary[p.name] ?? human(p.name), actor, findings };
+    });
+}
+
+export function waterfall(store, { all = false, start, focus } = {}) {
+  const steps = store.stepList;
+  const begin = start ? steps.findIndex(s => s.id === start) + 1 : 0;
+  const faults = new Map();
+  for (const o of store.observations) {
+    if (o.cause && (['lost','dropped','refused','error'].includes(o.kind) ||
+      (o.kind === 'forwarded' && o.data?.outcome && o.data.outcome !== 'deliver'))) faults.set(o.cause, o);
+  }
+  const visible = s => all || important(store, store.actors.get(s.actor)) || faults.has(s.id);
+  const rows = [];
+  for (const step of steps.slice(begin)) {
+    if (!visible(step)) continue;
+    let parent = store.steps.get(step.cause);
+    const seen = new Set();
+    while (parent && !visible(parent) && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      parent = store.steps.get(parent.cause);
+    }
+    const actor = store.actors.get(step.actor);
+    const fault = faults.get(step.id);
+    const label = fault ? [fault.data?.request, fault.kind === 'forwarded' ? fault.data.outcome : fault.kind].filter(Boolean).join(' · ') :
+      step.event?.name === 'chosen' ? action(step.event.data?.value) : step.event?.name || 'start';
+    const lane = s => {
+      const a = store.actors.get(s.actor);
+      return a?.name || a?.chart || s.chart || s.actor;
+    };
+    const to = fault ? fault.data?.link || lane(step) : lane(step);
+    const from = parent ? lane(parent) : to;
+    if (focus && from !== focus && to !== focus) continue;
+    rows.push({ step, actor, fault, from, to, label, parent });
+  }
+  return rows;
+}
