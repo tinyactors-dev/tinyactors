@@ -2,10 +2,10 @@
 
 **Status:** Sketch (2026-12-13). Supersedes [the model checker](model-checking.md),
 whose TLA+ results and measured costs it keeps by reference. Nothing here is decided.
-**Touches:** tinyactors-verify (an application and a library: its host, its visualization,
-its book), the core's tracing (trace context through failed and late
-sends, unverified), tinyactors-support and its Obsidian plugin (the first
-worlds), the `using-tinyactors` skill.
+**Touches:** tinyactors-verify (an application and a library: its charts, its
+host, its visualization, its book), the core's tracing (checked, not
+changed, unless the spike says otherwise), tinyactors-support and its
+Obsidian plugin (the first worlds), the `using-tinyactors` skill.
 
 Verify turns any tinyactors application into a simulation that an agent
 fuzzes and a person explores. An agent building the application calls it
@@ -18,29 +18,58 @@ application depends on, and watches cause and effect at the zoom level
 they need. The same visualization shows a live system, with its promises
 and metrics on top.
 
-Verify comes in two shapes built from the same parts. **The application**
-is its own tinyactors host: it loads the application's charts, as SCXML
-or as a compiled image (`.tai`), beside charts of its own, and nothing of
-the application's runtime comes with them. **The library** gives those
-parts to someone else's host: a test suite, the application's own host,
-a production host that runs monitors, a page that shows a run. Four facts
-make this work for any application:
+## Everything is a chart
 
-1. **Charts are data.** An image holds the application's whole behavior,
-   and any host runs it. Verify's own parts are charts too: models of the
-   services the application uses (world processors), the people and
-   operators who act (drivers), and the promises it keeps (monitors).
+The idea rests on one decision: **every part of the verification runtime
+is a statechart.** The application is charts. So are the services it
+talks to, the people and operators who act, the promises it keeps, the
+connections between all of them, the source of every choice, and the
+episode that runs it all. Verify's host runs them together.
+
+| Part | Chart | What it does |
+|---|---|---|
+| The application | its own, as SCXML or a compiled image (`.tai`) | what is under test, unchanged |
+| World processors | one per service the application uses | the service, with state: a site that remembers its posts, a repository whose `main` moves |
+| Drivers | one per participant | people and operators acting: a writer, a second maintainer, an operator who restarts or upgrades |
+| Monitors | one per promise, keyed by business identity | the verdict, from what people and observers see |
+| Links | one per connection | the outside world between two parts: up, down, slow, failing, losing answers, duplicating, reordering |
+| The chooser | one | the answer to every choice: seeded sampling, a guided search, a person, a replay |
+| The episode | one per run | starts the world, runs it to its budget, collects findings, hands a finding to shrinking |
+
+What remains as code is small and generic: the host itself, a **relay**
+(one I/O processor that turns a send to any wrapped processor type into
+an event for that type's link actor, and the link's answer into
+`send.answer()` or `send.fail()`; `@tinyactors/node` `index.d.ts:336-344`,
+`:555`), storage for journals and findings, adapters to live systems, and
+the visualization's rendering.
+
+This is what makes the parts compose. **From one application's point of
+view, another application is just an I/O processor.** The plugin sends
+its requests to a processor; in Verify that processor is a link whose far
+end is the support server's charts, and the server's answers come back
+the same way. For the server, the plugin is equally a processor at the end
+of a link. Two applications meet in one host without either knowing, and
+the link between them is where the outside world happens to their
+traffic.
+
+Four facts of tinyactors make this possible for any application:
+
+1. **Charts are data.** An image holds an application's whole behavior,
+   and any host runs it.
 2. **Every effect crosses one boundary.** An application reaches the
    outside only through I/O processors and inputs (ADR 0014, ADR 0017),
-   and time is the host's clock. Verify wraps the I/O processors the
-   application sends to, so Verify decides what the outside world does
-   with each send.
+   and time is the host's clock. Behind the relay, that boundary is
+   charts.
 3. **The core records cause and effect.** Every macrostep, transition,
    send and its causing step is in the core's trace (ADR 0006), the same in
-   a simulation and in production. One visualization reads it in both.
-4. **A run is its choices.** With a seeded datamodel and the host's clock,
-   a run is replayed from its journal of choices, so a finding is a
-   replayable trace and the visualization can rewind.
+   a simulation and in production. Since links, the chooser and world
+   processors are actors, a lost answer is a step of the link actor in
+   that trace, with its cause.
+4. **A host is deterministic.** Same images, inputs, clock and seeded
+   datamodel give the same trace
+   (`tinyactors-core/docs/architecture.md:36`). With every choice made by
+   the chooser chart from its seed, a run is replayed from the host's
+   inputs: the seed and what a person did.
 
 ## Whom it serves, and who pays
 
@@ -49,7 +78,7 @@ make this work for any application:
   monitors for the promises the product makes, as the `using-tinyactors`
   skill would ask. Verify fuzzes them in seconds, inside the agent's edit
   and check loop, and hands back each failure as a shrunk, replayable
-  trace. Today an agent that wants this reinvents it: the stand-ins below
+  run. Today an agent that wants this reinvents it: the stand-ins below
   are hand-made, and a fuzzer for tinyactors-support written during this
   proposal's discussion took 230 lines to reach its first finding.
 - **Then the person who owns the product** and asks "what happens when I
@@ -73,305 +102,99 @@ make this work for any application:
   | Cost | What |
   |---|---|
   | per event in production | nothing in the application; the watch mode costs what its tracing detail costs, which `traceConfigure` and `traceWatch` already bound |
-  | core | trace context kept through a failed, late or duplicated send (unverified whether it already is); nothing else known |
-  | the bindings | no new API: the choice processor and the boundary layer are I/O processors, built on what a binding already offers (`receive(send)`, `send.answer()`, `send.fail()`, `@tinyactors/node` `index.d.ts:336-344`, `:555`) |
-  | the application author | a world processor chart per service, a monitor per promise, a driver per kind of participant; optional metadata for the picture |
-  | tinyactors-verify | the library (the boundary layer, the choice processor, the observation feed, the journal, replay, shrinking, the visualization component), once per language whose binding embeds it; the application, a host around the library with adapters to live systems |
+  | core | nothing known; whether a send's trace context reaches the link actor through the relay is checked first (open question 3) |
+  | the bindings | no new API: the relay uses `receive(send)`, `send.answer()`, `send.fail()` and `send.traceparent`, which a binding already offers |
+  | the application author | a world processor chart per service, a monitor per promise, a driver per kind of participant, a link chart where two applications meet; optional metadata for the picture |
+  | tinyactors-verify | Verify's charts (links, the chooser and its strategies, the episode, shrinking), the relay and storage once per language that embeds them, the application's host, the visualization |
 
-- **Out of scope:** proving a property for every run (exhaustive search can
-  come back as a strategy over the same simulation), refinement against an
-  abstract spec, and injecting faults into services Verify does not run.
+- **Out of scope:** proving a property for every run (exhaustive search is
+  a strategy the chooser can add later), refinement against an abstract
+  spec, and injecting faults into services Verify does not run.
 
-## Two shapes, one set of parts
+## Verify's runtime charts
 
-| | The application | The library |
-|---|---|---|
-| Host | Verify's own | the embedder's: a test suite's, the application's, production's, or none (a page) |
-| The application comes as | its images, nothing of its runtime | itself, with its glue code |
-| Runs the code outside the charts | no | yes, when embedded in the application's own host |
-| Determinism | Verify's: it owns every processor and the clock | the embedder's: a processor Verify does not wrap does real I/O |
-| Used for | the agent's loop, the visualization, watching and driving a live system | tests, fuzzing with the glue in, monitors in production, showing a run in a page |
+### Links: the outside world as a chart
 
-The application is a thin host around the library: the boundary layer,
-the choice processor, the journal and the shrinker exist once.
+A link is an actor per connection: the phone to the server, the server to
+GitHub, the press to the site, the vault to its disk. It is not only the
+network: whatever an application reaches through a processor (a disk, a
+database, a model's API, a build tool) is behind a link.
 
-## The application: Verify's own host
+The relay hands each send to its link. The link's state is the
+connection's condition, which a person or the scenario sets (up, down,
+slow, failing, losing answers, duplicating, reordering), and for each
+send it asks the chooser for one outcome its condition allows:
 
-Verify's host holds:
+- delivered, and the far end answers;
+- refused before the far end acts (`error.communication`);
+- the far end acts, then the answer is lost;
+- answered late, past the sender's own timeout (a delayed send in the
+  link);
+- never answered;
+- delivered twice;
+- answered out of order with another send in flight.
 
-- **the application's images,** one segment each; two applications that
-  talk to each other (the Obsidian plugin and the support server) are two
-  images in one host. Where glue translates between them (the plugin
-  sends HTTP requests, the gateway turns them into the server's events),
-  the translation has to be a chart of its own for the two to meet here
-  (open question 8); otherwise the library shape runs the glue;
-- **Verify's charts:** world processors, drivers, monitors;
-- **Verify's I/O processors:** the boundary layer around every processor
-  type the application's images send to, the choice processor
-  (`urn:tinyactors:choose`) the drivers and world processors ask, the
-  observation feed monitors read, and the adapters that reach a live
-  system;
-- **a simulated clock,** or the real one in the live modes.
+"The far end acts, then the answer is lost" is realistic only because the
+far end is a chart with state that really acted: the plugin's tests script
+exactly this as `"lose"` (`publication.test.mjs:76-78`), and here it is an
+outcome of every send.
 
-Verify's own work can be actors too: an episode, a search, the state of a
-link the person has broken, the timeline. Verify is then a tinyactors
-application that is checked like any other.
+The far end is a world processor or another application. Between two
+applications the link also states how one side's request becomes the
+other side's input and how the answer goes back: which event of which
+actor a plugin's `POST /api/news/<slug>/publish` is, and who the caller
+is. In production that mapping is the gateway's code (`lib/gateway.mjs`);
+in Verify it is the link chart's, and two applications whose mapping
+differs from the gateway's are a finding the drive mode catches (below).
 
-### What stays outside
+Correct answers the application did not want come from world processors;
+failures on the way come from links. The author writes only the first
+kind; Verify ships the links.
 
-Only charts come into Verify's host. Code an application runs around its
-charts, such as tinyactors-support's gateway (`lib/gateway.mjs`) or the
-plugin's `src/`, is not simulated there. The projects' own rules keep it
-to I/O (tinyactors-support's `AGENTS.md`, "Layers": the charts decide, the
-processors only do I/O; the plugin's panel "decides nothing"), and I/O is
-what world processors replace. Such code runs in two other places: the
-library embedded in the application's own host (below), and the drive
-mode against a live system.
+### The chooser: every choice in one place
 
-### Datamodels
+Every choice is an ask to the chooser actor: which action a driver takes,
+which answer a world processor gives where a real service may answer
+either way, which outcome a link gives a send, when time moves. The
+chooser's chart is the strategy:
 
-Verify's host must offer every datamodel the images declare. Charts on
-`"ecmascript"` (QuickJS) run in any host, seeded by it. Charts on a
-runtime's own datamodel need that runtime: 8 of tinyactors-support's 14
-charts are on `"node"` (`issue`, `project`, `tracker`, `auth`, ...), with
-logic in modules the host is given (`lib/charts.mjs`). A Verify built on
-Node can offer `"node"`; whether an image carries what such a chart needs
-to run elsewhere is unverified (open question 3).
+| Strategy | How it answers |
+|---|---|
+| sampling | by weight, from a seed in its datamodel |
+| guided | prefers answers that reached transitions and monitor states no run reached, or a state `path` says is reachable |
+| person | passes the question to the visualization and waits; a driver a person has taken over asks here |
+| replay | answers from a journal; a question the journal does not hold is a divergence |
+| shrinking | replays a journal with answers removed or simplified, for the shrinking episode |
 
-## The library: Verify in someone else's host
+Swapping the chooser swaps the mode; nothing else changes. The fuzzer and
+the person make the same choices through the same actor.
 
-The library is the same parts, given to a host Verify does not own. Four
-embeddings:
+### The episode and shrinking
 
-- **A test suite.** One call takes images or charts, Verify's charts and a
-  budget, and returns findings as data; the test fails on one. It replaces
-  hand-made stand-ins with scripted faults (`FakeSite`'s counters, the
-  plugin's `standIn` scripts) with world processor charts and the
-  boundary layer. Its host can be the embedder's own `Host` on a
-  `SimulatedClock`, so a project keeps its test runner.
-- **The application's own host.** The boundary layer and the choice
-  processor wrap the application's I/O processors where it configures
-  them, and world processor charts answer in place of the real services.
-  The application runs as itself, so its glue code runs too: the gateway
-  turns a call into the charts' events, the plugin's `src/` prepares a
-  note. Drivers reach it through its own entry points, by an adapter the
-  embedder gives, as `tinyactors-support/test/stack.mjs`'s `tool()` and
-  `signIn()` are today. The price is determinism. Verify replays only what
-  it controls: a processor left unwrapped does real I/O, and glue that
-  keeps real time breaks replay too (the support host's `request` waits
-  with `AbortSignal.timeout`, `lib/host.mjs:115`). The image says which
-  processor types the charts send to, so Verify names the unwrapped ones
-  before the first run; the replay check finds the rest.
-- **A production host, for monitors.** Promise monitors are charts, so
-  they can run beside the application and report verdicts as metrics,
-  with no trace export. They still read only observations people could
-  make. A monitor in the host it judges shares that host's fate: a crash
-  that loses a promise loses its monitor too. The application's watch
-  mode, in a separate host, stays the independent check.
-- **A page.** The visualization as a component that takes a trace stream,
-  or a snapshot and a journal, and shows the four zoom levels: in docs,
-  a dashboard, the website's examples. A page that runs a simulation
-  embeds a host too (`@tinyactors/wasm` already runs charts in the
-  Obsidian plugin).
-
-The library's I/O processors are code in the binding's language, so the
-library exists once per language that embeds it: Node first, then Python
-for parity between the bindings. Its charts are the same in every
-language.
-
-## What Verify reads from an image before it runs
-
-The core's command already answers, from an image alone, most of what
-Verify would otherwise ask the author for (`tinyactors-core/docs/cli.md`,
-"Commands", "Lint", "Path", "Graph", "Diff"):
-
-- **The surface to the outside world.** Every `<send type="...">` names
-  the I/O processor it goes to and the event it sends (`transitions`,
-  `events`, `disassemble`). That is the list of processors to wrap and of
-  requests each world processor chart must answer, so a missing one is
-  reported before a run. Unverified: how directly a send's `type` comes
-  out of `events` or `transitions` rather than `disassemble`.
-- **The inputs only the outside sends.** Lint's `unsent-event` lists the
-  events a chart handles that nothing in the image raises or sends to it.
-  Drivers must produce them; one no driver sends is a coverage gap.
-- **The buttons.** The events each configuration accepts, with SCXML's
-  prefix matching (`states`, `transitions`), are the fuzzer's input
-  alphabet and the actions a person can take in the visualization.
-- **Targets for search.** `path --to STATE` gives the shortest route to a
-  state, and the analysis is a freestanding layer a tool can call
-  (`src/analysis/analysis.h`). The fuzzer aims at what no run has reached,
-  and the visualization answers "how would I get here?".
-- **The drawing of a chart.** `graph` lays out a chart as SVG or as data
-  (boxes with their rectangles, edges with their routes), so the
-  visualization's chart level has a layout already.
-- **What a deploy breaks.** `diff --breaking` between two images says which
-  changes break running actors; Verify then shows whether that breaks a
-  promise (below).
-
-## What Verify does with images and snapshots
-
-- **A deploy is a driver's action.** The operator driver migrates the
-  application from the old image to the new one in the middle of a run.
-  Actors waiting on a send, a retry pending, a world processor that
-  remembers the old keys: the case `book/guides/recovery.md` describes
-  becomes one action among others.
-- **A finding is a snapshot and a journal.** A snapshot pack carries every
-  live segment's image, the host's time and its regions; with the journal
-  of choices it reproduces the run. The image's hash pins the build, so a
-  replay refuses another one. `tinyactors actors` reads a finding without
-  Verify.
-- **A simulation can start from production's state.** A live host's
-  snapshot is the same format. Verify loads it, puts world processors where
-  the real processors were, and a person asks "what happens if I press this
-  now?" against the real state. Unverified for charts on a runtime's own
-  datamodel, whose state the snapshot holds under that datamodel's label.
-- **Verify's charts ship as images too.** World processors, drivers and
-  monitors compile to `.tai`, so a catalog of common worlds (a mailbox, a
-  git remote, a static site) is a set of images.
-
-## The agent's loop: fuzzing while it writes the code
-
-The agent calls Verify between edits, the way it runs one focused test,
-not as a separate pass at the end or a job in the background. That sets
-what Verify must be:
-
-- **One call, no setup.** A command, and the same as a tool over MCP, that
-  takes the application's charts or image and Verify's charts beside them
-  and runs. The agent writes charts, never a harness. In the application
-  shape no application process starts, which is part of what makes it
-  fast; when the change is in glue code, the same call through the
-  library runs the application's own host instead.
-- **Fast enough to run after every change.** A default budget of seconds,
-  stopping at the first finding. A longer run is a flag.
-- **Narrow when asked.** Scoped to the charts, processors or promises the
-  change touched, so the agent checks what it just wrote.
-- **Answers an agent can act on.** A finding names the promise or
-  boundary property, the shortest run that breaks it (driver actions and
-  outside outcomes in order), and the transition and value where it went
-  wrong, as text first. The same run opens in the visualization for a
-  person.
-- **Findings become regressions by themselves.** Each shrunk run is kept
-  beside the charts and replayed first on every later call, so a fixed bug
-  stays fixed without the agent writing a test for it.
-- **Missing pieces are named.** From the image: a processor type with no
-  world processor chart, an outside-only event no driver sends. From runs:
-  a world processor's observation that no monitor reads.
-
-Each episode:
-
-1. loads the images and Verify's charts into a fresh host on a simulated
-   clock (or restores a snapshot of that start);
-2. lets the drivers act, each choice drawn through the choice processor;
-3. gives every send that crosses the boundary layer an outcome (below);
-4. checks every observation against the monitors and the boundary
-   properties;
-5. on a finding, shrinks the journal and reports the shortest trace that
-   still breaks the same promise for the same cause.
-
-The boundary properties need nothing from the author, so an application
-with no monitors still gets them:
-
-- an ask that was accepted and never answered;
-- an answer outside the processor's contract;
-- a driver waiting on an answer that cannot come;
-- an error event (`error.execution`, `error.platform`) reaching a chart.
-
-Sampling is the first strategy: the prototype in this discussion ran 300
-episodes of the real support stack in 23 s. Guided search, which prefers
-choices that reach transitions and monitor states not seen before, and
-search aimed by `path`, come when sampling stops finding things.
-
-## The person's view: a living simulation
-
-The visualization runs the simulation as a live system the person can
-act in. It needs no metadata: names, structure and causality come from
-the images and the trace.
-
-- **Act.** Any driver can be taken over: the person presses Publish as the
-  writer, pushes to `main` as another maintainer, or restarts or upgrades
-  the server as the operator. The events a driver's active configuration
-  accepts are its buttons. A driver left alone acts by its own chart.
-- **Break the world.** Every processor the boundary layer wraps (the phone
-  to the server, the server to GitHub, the press to the site, the disk) is
-  a control: up, down, slow, failing, losing answers, duplicating,
-  reordering. These are the same outcomes the fuzzer draws, chosen by a
-  person.
-- **Control time.** Pause, step one macrostep, run, run fast, jump to the
-  next timer. Time is the host's simulated clock.
-- **Rewind.** A timeline of the run's choices. Rewinding replays the
-  journal to that point (from the nearest snapshot when one is kept) and
-  the person acts differently from there. Two branches can be shown side
-  by side when the person asks for a comparison; it is not the main way
-  in.
-- **Open a finding.** A fuzzer's shrunk trace opens as a run on the
-  timeline, so the person (or the agent showing its fix) steps through
-  it.
-
-### Cause and effect at four zoom levels
-
-| Level | What it shows | From |
-|---|---|---|
-| Systems | the applications and the services they use as boxes, the boundary between them with its state, a promise's monitor as a badge on what it watches | the images' processor types and the boundary layer |
-| Actors | actors as lanes, messages as arrows from their causing step, a lost answer as a broken arrow, a timer as a mark | trace spans and their parents, `summary` detail |
-| One chart | its states and transitions, laid out by `graph`, the path a step took lit | the image, `decisions` detail |
-| One step | the event's data and the values assigned | `full` detail with `values` |
-
-Every level follows the same causal links, so a finding at the systems
-level (Charlie got two copies) leads down to the actor, the transition
-and the value that caused it, and a click on a broken connection leads up
-to every promise it touched.
-
-### Metadata, optional
-
-A file beside the charts tunes the picture and the simulation:
-
-- groups of actors shown as one service, and names for connections;
-- which variables of a chart matter to people (shown at the actors level);
-- layout hints;
-- default outside behavior and driver populations for the simulation;
-- the weights of drivers' choices, so a sampled run resembles real use.
-
-Without it the picture is complete but generic.
-
-## The live modes
-
-Verify's host reaches a live system only through its own I/O processors,
-the adapters. There are two live modes.
-
-- **Watch.** The live system exports OTLP traces (`telemetry` in its
-  host's options); an adapter feeds them to Verify's host. The
-  visualization shows the same zoom levels with no control over time or
-  the outside. `traceWatch` on the live host raises the detail for one
-  actor, chart or event for a while, which is how a person zooms in on
-  production without tracing everything. Monitors run on the feed, their
-  verdicts and the host's metrics as overlays. A monitor that needs event
-  data needs `values` in the traces, which may cost too much in
-  production (open question 4); monitors embedded by the library in the
-  production host need no export, at the cost of independence.
-- **Drive.** Drivers act on the live system through adapters to its real
-  interface (HTTP, MCP) with test accounts: an automated tester. Verify
-  injects nothing; world processor charts run as shadows that predict each
-  real answer, and a prediction that differs is a finding about the model
-  or the service. This is also where the application's code outside its
-  charts runs.
-
-## Verify's charts
+An episode chart starts a world (the application's images, world
+processors, links, drivers, monitors), advances time, ends at its budget
+or at the first finding, and reports. A search chart runs episodes, keeps
+what reached something new, and on a finding starts shrinking: episodes
+with the shrinking chooser, keeping a shorter journal while the same
+monitor still reports the same finding for the same cause. How an episode
+gets a fresh application (a segment of its own in one host, or a host per
+episode) is open question 2.
 
 ### World processors: services that remember
 
-A world processor is a chart that stands where an application's I/O
-processor stands, and it carries state. The design depends on that: a
-site that remembers what it published is what lets a writer link to a
-post that exists and lets a push be refused because `main` moved.
-Without state, generated runs mostly prove that requests for things that
-do not exist get a 404. A world processor has:
+A world processor is a chart at the far end of a link, and it carries
+state. The design depends on that: a site that remembers what it
+published is what lets a writer link to a post that exists and lets a push
+be refused because `main` moved. Without state, generated runs mostly
+prove that requests for things that do not exist get a 404. A world
+processor has:
 
 - **state** in its datamodel, checkpointed with the host;
 - **outcomes from its state:** its transitions decide the answer and the
   new state. `site.push` answers `pushed` when `main` has not moved since
   `prepare` and `refused` when it has; both are correct answers, and no
   fault was injected. Where a real service may answer either way in the
-  same state, the chart asks the choice processor;
+  same state, the chart asks the chooser;
 - **facts,** its state as drivers' choices read it: the site's slugs, the
   repository's commits, a mailbox's messages. Drivers may read the world
   because the experiment owns it; the application never can;
@@ -386,39 +209,13 @@ The first ones are the stand-ins that exist, rewritten as charts:
 ### Drivers: everyone who acts
 
 Drivers are charts that play participants. Each keeps its identity for its
-life, takes the IDs the system gives it into its next requests, and makes
-its choices through the choice processor. Anything that changes the world
-is a driver: another maintainer pushing to `main` sends to the `github`
-world processor as a person uses GitHub without going through the
-application; the writer's second device is a second writer driver. The
-operator is a driver whose actions are the host's operations on the
-application: restart from a snapshot, rebuild, migrate to a new image.
-
-### The boundary layer: what the outside world does
-
-The boundary layer wraps every I/O processor the application sends to:
-the network, but also a disk, a database, a model's API, a build tool,
-whatever the application reaches through a processor. For each send it
-gives one outcome, chosen by the fuzzer, a person or a fixed scenario:
-
-- delivered, and the world processor answers;
-- refused before it acts (`error.communication`);
-- the world acts, then the answer is lost;
-- answered late, past the sender's own timeout;
-- never answered;
-- delivered twice;
-- answered out of order with another send in flight.
-
-"Acts, then the answer is lost" is only realistic because the world
-processor acted: the plugin's tests script exactly this as `"lose"`
-(`publication.test.mjs:76-78`), and here it is an outcome of every
-request. The core puts `TRACEPARENT` on each send's effect; whether it
-survives a failed or late answer, so that the picture still draws the
-broken arrow from its cause, is unverified and the first thing to check.
-
-Correct answers the application did not want come from world processors;
-failures on the way come from the boundary layer. The author writes only
-the first kind.
+life, takes the IDs the system gives it into its next requests, and asks
+the chooser for each choice. Anything that changes the world is a driver:
+another maintainer pushing to `main` sends to the `github` world processor
+as a person uses GitHub without going through the application; the
+writer's second device is a second writer driver. The operator is a driver
+whose actions are the host's operations on the application: restart from
+a snapshot, rebuild, migrate to a new image.
 
 ### Monitors: promises judged from outside
 
@@ -426,29 +223,239 @@ Monitors are the book's promise charts, keyed by business identity (a
 post on a site, a copy for a reader), fed by world processors'
 observations and what drivers see. "The site shows the revision the
 writer pressed Publish on" reads the site's world state and the writer's
-panel, nothing else.
+view, nothing else.
+
+Boundary properties are monitors Verify ships, so an application with
+none of its own still gets them:
+
+- an ask that was accepted and never answered;
+- an answer outside what the far end may give;
+- a driver waiting on an answer that cannot come;
+- an error event (`error.execution`, `error.platform`) reaching a chart.
+
+## Two shapes, one set of charts
+
+| | The application | The library |
+|---|---|---|
+| Host | Verify's own | the embedder's: a test suite's, the application's, production's, or a page's |
+| The application comes as | its images | itself, with the code around its charts |
+| Verify's charts | all of them | the ones the embedding needs |
+| Code | the relay, storage, adapters, rendering | the relay and storage, in the embedder's language |
+| Used for | the agent's loop, the visualization, watching and driving a live system | tests in a project's own runner, monitors in production, showing a run in a page |
+
+The charts are the same in both shapes and in every language. Only the
+relay and storage are written once per binding that embeds Verify: Node
+first, then Python for parity between the bindings.
+
+### The application: Verify's own host
+
+Verify's host holds the application's images, one segment each, two
+applications that talk to each other as two images; Verify's runtime
+charts; the relay; and a simulated clock, or the real one in the live
+modes. Verify's own work is actors, so Verify is a tinyactors application
+checked like any other, by itself.
+
+Code an application runs around its charts, such as tinyactors-support's
+gateway (`lib/gateway.mjs`) or the plugin's `src/`, is not loaded. The
+projects' own rules keep it to I/O and translation (tinyactors-support's
+`AGENTS.md`, "Layers": the charts decide, the processors only do I/O; the
+plugin's panel "decides nothing"), and in Verify the links and world
+processors stand where it stood. The drive mode checks that the code
+behaves as the link charts say it does.
+
+### The library: Verify in someone else's host
+
+- **A test suite.** One call loads Verify's charts beside the project's,
+  in the project's own `Host` on a `SimulatedClock`, runs a search to a
+  budget, and returns findings as data. It replaces hand-made stand-ins
+  with scripted faults with world processor and link charts.
+- **The application's own host.** The relay goes where the application
+  configures its processors, so its code around the charts runs too.
+  Determinism is then shared with the embedder: a processor left
+  unwrapped does real I/O, and code that keeps real time diverges (the
+  support host's `request` waits with `AbortSignal.timeout`,
+  `lib/host.mjs:115`). The image says which processor types the charts
+  send to, so Verify names the unwrapped ones before the first run; the
+  replay check finds the rest.
+- **A production host, for monitors.** Promise monitors run beside the
+  application and report verdicts as metrics, with no trace export, still
+  reading only observations people could make. A monitor in the host it
+  judges shares its fate, so the watch mode in a separate host stays the
+  independent check.
+- **A page.** The visualization as a component, running a simulation in
+  the page's host (`@tinyactors/wasm` already runs charts in the Obsidian
+  plugin) or showing a recorded run.
+
+### Datamodels
+
+Verify's host must offer every datamodel the images declare. Charts on
+`"ecmascript"` (QuickJS) run in any host, seeded by it, and all of
+Verify's charts are on it. Charts on a runtime's own datamodel need that
+runtime: 8 of tinyactors-support's 14 charts are on `"node"` (`issue`,
+`project`, `tracker`, `auth`, ...), with logic in modules the host is
+given (`lib/charts.mjs`), not compiled into the image (open question 4).
+
+## What Verify reads from an image before it runs
+
+The core's command already answers, from an image alone, most of what
+Verify would otherwise ask the author for (`tinyactors-core/docs/cli.md`,
+"Commands", "Lint", "Path", "Graph", "Diff"):
+
+- **The surface to the outside world.** Every `<send type="...">` names
+  the processor it goes to and the event it sends. That is the list of
+  links to make and of requests each far end must answer, so a missing
+  world processor is reported before a run. Unverified: how directly a
+  send's `type` comes out of `events` or `transitions` rather than
+  `disassemble`.
+- **The inputs only the outside sends.** Lint's `unsent-event` lists the
+  events a chart handles that nothing in the image raises or sends to it.
+  Drivers or a far end must produce them; one nobody sends is a coverage
+  gap.
+- **The buttons.** The events each configuration accepts, with SCXML's
+  prefix matching, are the drivers' alphabet for the chooser and the
+  actions a person can take in the visualization.
+- **Targets for search.** `path --to STATE` gives the shortest route to a
+  state, from a freestanding analysis layer a tool can call
+  (`src/analysis/analysis.h`). The guided chooser aims at what no run has
+  reached, and the visualization answers "how would I get here?".
+- **The drawing of a chart.** `graph` lays out a chart as SVG or as data,
+  so the visualization's chart level has a layout already.
+- **What a deploy breaks.** `diff --breaking` between two images says
+  which changes break running actors; Verify shows whether that breaks a
+  promise.
+
+## What Verify does with images and snapshots
+
+- **A deploy is a driver's action.** The operator driver migrates the
+  application from the old image to the new one in the middle of a run,
+  with actors waiting on sends and world processors remembering the old
+  keys: the case `book/guides/recovery.md` describes.
+- **A finding is a seed, a journal and a snapshot.** A snapshot pack
+  carries every live segment's image, the host's time and its regions;
+  the image's hash pins the build, so a replay refuses another one.
+  `tinyactors actors` reads a finding without Verify.
+- **A simulation can start from production's state.** A live host's
+  snapshot is the same format. Verify loads it, relays its processors to
+  links and world processors, and a person asks "what happens if I press
+  this now?" against the real state. Unverified for charts on a runtime's
+  own datamodel, whose state the snapshot holds under that datamodel's
+  label.
+- **Verify's charts ship as images.** Links, the chooser, episodes and a
+  catalog of common worlds (a mailbox, a git remote, a static site) are a
+  set of `.tai` files that run in any binding.
+
+## The agent's loop: fuzzing while it writes the code
+
+The agent calls Verify between edits, the way it runs one focused test,
+not as a separate pass at the end or a job in the background. That sets
+what Verify must be:
+
+- **One call, no setup.** A command, and the same as a tool over MCP, that
+  takes the application's charts or image and the charts beside them and
+  runs. The agent writes charts, never a harness.
+- **Fast enough to run after every change.** A default budget of seconds,
+  stopping at the first finding. A longer run is a flag.
+- **Narrow when asked.** Scoped to the charts, links or promises the
+  change touched.
+- **Answers an agent can act on.** A finding names the promise or
+  boundary property, the shortest run that breaks it (driver actions and
+  link outcomes in order), and the transition and value where it went
+  wrong, as text first. The same run opens in the visualization.
+- **Findings become regressions by themselves.** Each shrunk journal is
+  kept beside the charts and replayed first on every later call.
+- **Missing pieces are named.** From the image: a processor type with no
+  far end, an outside-only event nobody sends. From runs: a world
+  processor's observation that no monitor reads.
+
+Sampling is the first strategy: the prototype in this discussion ran 300
+episodes of the real support stack in 23 s. The guided chooser comes when
+sampling stops finding things.
+
+## The person's view: a living simulation
+
+The visualization runs the simulation as a live system the person can act
+in. It needs no metadata: names, structure and causality come from the
+images and the trace.
+
+- **Act.** Any driver can be taken over: its questions go to the person
+  instead of the chooser. The events its active configuration accepts are
+  its buttons. A driver left alone acts by its own chart.
+- **Break the world.** Every link is a control: up, down, slow, failing,
+  losing answers, duplicating, reordering. The person sets the link
+  actor's condition; the fuzzer reaches the same outcomes through the
+  chooser.
+- **Control time.** Pause, step one macrostep, run, run fast, jump to the
+  next timer.
+- **Rewind.** A timeline of the chooser's answers. Rewinding replays to
+  that point and the person acts differently from there. Two branches can
+  be shown side by side on request.
+- **Open a finding.** A shrunk journal opens as a run on the timeline.
+
+### Cause and effect at four zoom levels
+
+| Level | What it shows | From |
+|---|---|---|
+| Systems | applications and world processors as boxes, links between them with their condition, a promise's monitor as a badge on what it watches | the link and world processor actors |
+| Actors | actors as lanes, messages as arrows from their causing step, a lost answer as a step of the link that ends the arrow, a timer as a mark | trace spans and their parents, `summary` detail |
+| One chart | its states and transitions, laid out by `graph`, the path a step took lit | the image, `decisions` detail |
+| One step | the event's data and the values assigned | `full` detail with `values` |
+
+Every level follows the same causal links, so a finding at the systems
+level (Charlie got two copies) leads down to the actor, the transition
+and the value that caused it, and a click on a link leads up to every
+promise its outcomes touched.
+
+### Metadata, optional
+
+A file beside the charts tunes the picture and the simulation: groups of
+actors shown as one service, names for links, the variables that matter
+to people, layout hints, links' default conditions, driver populations,
+and the chooser's weights so a sampled run resembles real use. Without it
+the picture is complete but generic.
+
+## The live modes
+
+Verify reaches a live system only through adapters, the one place runtime
+glue is written per system.
+
+- **Watch.** The live system exports OTLP traces (`telemetry` in its
+  host's options); an adapter feeds them to Verify's host as
+  observations. The visualization shows the same zoom levels with no
+  control over time or links. `traceWatch` on the live host raises the
+  detail for one actor, chart or event for a while. Monitors run on the
+  feed, their verdicts and the host's metrics as overlays. A monitor that
+  needs event data needs `values` in the traces (open question 5).
+- **Drive.** Drivers act on the live system through an adapter to its
+  real interface (HTTP, MCP) with test accounts: an automated tester.
+  Verify injects nothing. World processors and the link charts between
+  applications run as shadows that predict each real answer; a
+  prediction that differs is a finding about the model or the system.
+  This is where the code around an application's charts is checked
+  against the link charts that stand for it.
 
 ## Determinism
 
-Replay, shrinking and the timeline need a run to follow from its choices.
-That holds when every chart reads time only from the host's clock and
-randomness only from the choice processor or a seed. Verify's host seeds
-`"ecmascript"`. A runtime's own datamodel runs in that runtime's engine,
-and tinyactors-support forbids `Date` in its modules by convention only.
-In the library shape the embedder's glue and any unwrapped processor are
-also sources of divergence. Verify replays a sample of journals and
-reports a divergence as a harness error, so the requirement is checked,
-not assumed.
+Replay, shrinking and the timeline need a run to follow from the
+chooser's seed and the person's actions. That holds when every chart
+reads time only from the host's clock and randomness only from the
+chooser or a seed. Verify's charts and `"ecmascript"` charts do. A
+runtime's own datamodel runs in that runtime's engine, and
+tinyactors-support forbids `Date` in its modules by convention only. In
+the library shape the embedder's code and any unwrapped processor can
+diverge too. Verify replays a sample of journals and reports a divergence
+as a harness error, so the requirement is checked, not assumed.
 
 ## The Obsidian plugin as the first world
 
 - Images: the plugin's (`login`, `publication`, `updater`) and the
-  server's news charts (`newsroom`, `post`, `press`), in one host.
-- World processor charts: `site` (posts accumulate on `main` and go live),
-  `github`, the browser login, the vault on each device (notes, the outbox
-  in `data.json`, Obsidian Sync between two devices).
-- The boundary layer on: phone to server, desktop to server, server to
-  GitHub, press to site, the vault's disk.
+  server's (`newsroom`, `post`, `press`, and the charts they reach), in
+  one host.
+- Links: phone to server and desktop to server (each with the mapping
+  from the plugin's requests to the server's events that the gateway does
+  today), server to GitHub, press to site, each vault to its disk.
+- World processors: `site` (posts accumulate on `main` and go live),
+  `github`, the browser login, the vault on each device (notes, the
+  outbox in `data.json`, Obsidian Sync between two devices).
 - Drivers: a writer on a phone and the same writer on a desktop, a second
   maintainer who publishes and pushes, a non-maintainer, an operator who
   restarts the server mid-build, closes and opens Obsidian with an outbox
@@ -461,57 +468,54 @@ not assumed.
   Publish on the phone and lose signal during the upload? What happens
   when someone pushes to `main` while the press builds?
 
-In the application shape the plugin's `src/` (preparing a note, the
-panel) and the server's gateway are not in this world, and the link from
-the plugin's HTTP requests to the server's events needs the translation
-chart of open question 8. The library shape avoids both: embedded in the
-support server's own host, with the plugin's charts beside it and drivers
-entering through the gateway as `test/stack.mjs` does, it runs them as
-they are. The drive mode exercises them against a running server.
-
 ## What it keeps from the model checker
 
-Drivers whose values flow from the answers they get, one choice
-processor, one simulation in several modes, and counterexamples as
-replayable tinyactors traces. It drops the manifest's stateless list of
-answers per processor, which a world processor chart replaces, and leaves
+Drivers whose values flow from the answers they get, one source of
+choices, one simulation in several modes, and counterexamples as
+replayable tinyactors runs. It drops the manifest's stateless list of
+answers per processor, which world processor charts replace, and leaves
 the generic properties about charts (an event dropped in one state while
-it can be in flight) to lint and a future exhaustive strategy.
+it can be in flight) to lint and a future exhaustive strategy of the
+chooser.
 
 ## The book
 
 `tinyactors-verify/book/` is written as if Verify existed. Where it
-differs from this proposal, this proposal wins: `t.intercept` becomes the
-boundary layer, processors become world processor charts, the adapter
-interface shrinks to the live modes and the library's entry points into
-an embedder's application, and generators read world facts. The
-book is rewritten once a version of this is accepted, with the
-visualization as its first chapter.
+differs from this proposal, this proposal wins: `t.intercept` becomes link
+charts, processors become world processor charts, generators become the
+chooser and read world facts, the episode function becomes an episode
+chart, and the adapter interface shrinks to the live modes. The book is
+rewritten once a version of this is accepted, with the visualization as
+its first chapter.
 
 ## Open questions
 
-1. Which binding Verify's host runs on: Node first (the visualization is
-   a web page, the first applications are Node), or core's command
-   (`tinyactors run` serves any image over JSON-RPC, with quickjs only).
-2. Trace context through the boundary layer: whether the core keeps a
-   send's trace on a failed, late or duplicated answer, or Verify must
-   carry it.
-3. Charts on a runtime's own datamodel: what Verify's host needs to run
-   them (the modules a `"node"` chart calls are given to the host, not
-   compiled into the image, in tinyactors-support), and whether Verify
-   seeds that engine's randomness or relies on the replay check.
-4. Monitors on a live system: event data in traces (`values`, sampled) or
-   an observation feed the application exports.
-5. How fast a rewind is at the size of a real application: the model
+1. The link chart between two applications: how it states the mapping
+   from one side's requests to the other side's events and callers, and
+   whether Verify can derive a first version from the images (the sends
+   on one side, the `unsent-event`s on the other).
+2. A fresh application per episode: a segment per episode in one host
+   (cheap, one clock) or a host per episode (isolated), and how a search
+   chart starts and ends them.
+3. Trace context through the relay: whether `send.traceparent` reaches
+   the link actor and the far end, so the trace draws an application's
+   send, its link's outcome and the far end's step as one causal chain.
+   A spike settles it.
+4. Charts on a runtime's own datamodel: what Verify's host needs to run
+   them (their modules are given to the host, not compiled into the
+   image), and whether Verify seeds that engine's randomness or relies on
+   the replay check.
+5. Monitors on a live system: event data in traces (`values`, sampled), an
+   observation feed the application exports, or monitors embedded in the
+   production host.
+6. How fast a rewind is at the size of a real application: the model
    checker measured 10.6 ms a step through snapshot and restore on the
-   support issue chart, enough for a person, unmeasured for a timeline
-   of thousands of steps.
-6. The metadata's format, and whether it lives with the charts or with
+   support issue chart, enough for a person, unmeasured for a timeline of
+   thousands of steps.
+7. The cost of every choice being an ask to an actor: a macrostep per
+   choice may bound how many episodes fit in the agent's seconds.
+8. The metadata's format, and whether it lives with the charts or with
    Verify.
-7. A catalog of common world processor charts (a mailbox, a git remote, a
+9. A catalog of common world processor charts (a mailbox, a git remote, a
    static site, an OAuth provider, a blob store), shipped as images, so an
    author writes only what is theirs.
-8. Two applications in Verify's own host whose glue translates between
-   them: whether the translation is written as a chart, Verify offers
-   a generic one (HTTP routes to events), or such pairs run only in the
-   library shape.
