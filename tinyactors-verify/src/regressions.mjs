@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runEpisode, sameFinding } from './episode.mjs';
+import { isDefault, runEpisode, sameFinding } from './episode.mjs';
 
 const slug = (text) => String(text ?? 'none').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'none';
 export const findingsDir = (world) => join(world.base, 'findings');
@@ -63,7 +63,21 @@ export async function replay(world, { file, record }, { log = () => {} } = {}) {
   const now = imageHashes(world);
   const changed = record.images ? Object.keys({ ...now, ...record.images }).filter((part) => now[part] !== record.images[part]).sort() : Object.keys(now);
   const result = { file, record, run, changed };
-  if (changed.length) return { ...result, outcome: sameFinding(run.finding, record) ? 'reproduced' : 'fixed' };
+  if (changed.length) {
+    if (sameFinding(run.finding, record)) return { ...result, outcome: 'reproduced' };
+    // a fix is judged only on a replay that made every fault the kept run
+    // made (each answer that is not its question's first option): one the
+    // chooser could not follow that far never reached the finding's
+    // situation, and says nothing about a fix. Past the last fault every
+    // answer is the simplest anyway, so a run that asks less there is fine.
+    const same = (a, b) => a && b && a.question === b.question && JSON.stringify(a.value) === JSON.stringify(b.value);
+    const missed = record.journal.findIndex((entry, i) => !isDefault(entry) && !same(run.journal[i], entry));
+    if (missed >= 0) {
+      const got = run.journal[missed];
+      return { ...result, outcome: 'diverged', reason: `on the changed images (${changed.join(', ')}) the replay could not make answer ${missed + 1}, ${record.journal[missed].question}: ${JSON.stringify(record.journal[missed].value)} (it was asked ${got ? `${got.question}: ${JSON.stringify(got.value)}` : 'nothing'}), so it cannot tell whether the finding is fixed` };
+    }
+    return { ...result, outcome: 'fixed' };
+  }
   const steps = run.fingerprint;
   const length = Math.max(steps.length, record.steps.length);
   for (let i = 0; i < length; i++) {

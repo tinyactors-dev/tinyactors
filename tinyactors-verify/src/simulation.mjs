@@ -22,7 +22,7 @@
 
 import { EventEmitter } from 'node:events';
 import { basename } from 'node:path';
-import { Address, decodeTraces, Host, SimulatedClock, Spawner } from '@tinyactors/node';
+import { Address, compileCharts, decodeTraces, Host, SimulatedClock, Spawner } from '@tinyactors/node';
 import { Clock } from './clock.mjs';
 import { Operator } from './operator.mjs';
 import { kept } from './regressions.mjs';
@@ -54,6 +54,17 @@ export function duration(ms) {
   if (ms < 60_000) return `${+(ms / 1000).toFixed(1)} s`;
   const minutes = Math.floor(ms / 60_000); const seconds = Math.round((ms % 60_000) / 1000);
   return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
+}
+
+// The image of an empty slot: one chart of a name nothing else has.
+const fillers = [];
+function filler(slot) {
+  if (!fillers[slot]) {
+    const compiled = compileCharts([{ name: `slot-${slot}.scxml`, text: `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" name="verify.slot.${slot}"><final id="empty"/></scxml>` }]);
+    fillers[slot] = compiled.image;
+    compiled.close();
+  }
+  return fillers[slot];
 }
 
 export class Simulation extends EventEmitter {
@@ -147,7 +158,8 @@ export class Simulation extends EventEmitter {
 
   // The time until the first host's next deadline, or undefined.
   get nextDeadline() {
-    const due = [...this.hosts.values()].map((entry) => entry.host.nextDeadline).filter((d) => d !== undefined);
+    const due = [...this.hosts.values()].flatMap((entry) => [entry.host.nextDeadline, entry.snapshotAt === null ? undefined : Math.max(0, entry.snapshotAt - this.clock.now)])
+      .filter((d) => d !== undefined);
     return due.length ? Math.min(...due) : undefined;
   }
 
@@ -193,8 +205,7 @@ export class Simulation extends EventEmitter {
 
   async boot() {
     const { world } = this;
-    const images = [...world.applications.map((a) => a.image), world.runtimeImage, world.worldImage].filter(Boolean);
-    const hosted = (key, system, applications) => ({ key, system, applications, index: this.hosts.size, generation: 0, snapshot: null, images: [...images] });
+    const hosted = (key, system, applications) => ({ key, system, applications, index: this.hosts.size, generation: 0, snapshot: null, snapshotAt: null, images: [] });
     this.hosts.set(WORLD, hosted(WORLD, this.system, []));
     for (const application of world.applications) {
       const key = application.system === this.system ? WORLD : application.system;
@@ -202,7 +213,28 @@ export class Simulation extends EventEmitter {
       entry.applications.push(application);
       this.hosts.set(key, entry);
     }
-    for (const entry of this.hosts.values()) await this.open(entry);
+    // Every image has a slot, its segment in whichever host loads it, so a
+    // session's id (which carries its segment) names one actor in the
+    // whole world: the applications', then Verify's runtime and the
+    // world's charts, then each application's next version. A host loads
+    // its own images and an empty filler in every other slot below them:
+    // a segment whose every chart a later one replaces is retired at the
+    // host's first turn, so a host holding a second application of the
+    // same charts (a plugin per device) could spawn only the later one's.
+    this.slots = [...world.applications.map((a) => a.image), world.runtimeImage, world.worldImage, ...world.applications.map((a) => a.nextImage)];
+    for (const entry of this.hosts.values()) {
+      const own = new Set(entry.applications.map((a) => a.image));
+      if (entry.key === WORLD) for (const image of [world.runtimeImage, world.worldImage]) if (image) own.add(image);
+      const last = Math.max(...[...own].map((image) => this.slots.indexOf(image)));
+      entry.images = this.slots.slice(0, last + 1).map((image, slot) => (own.has(image) ? image : filler(slot)));
+    }
+    for (const entry of this.hosts.values()) {
+      // an application host snapshots this long after each change, as
+      // tinyactors-support's host does (`<application snapshots>`)
+      const delays = entry.key === WORLD ? [] : entry.applications.map((a) => a.snapshots).filter((d) => d !== null && d !== undefined);
+      entry.snapshotDelay = delays.length ? Math.min(...delays) : null;
+      await this.open(entry);
+    }
     world.acceptance ??= world.worldImage ? await acceptance(world.worldImage) : {};
 
     const runtime = (chart) => world.charts[chart]?.group === 'verify';
@@ -243,7 +275,7 @@ export class Simulation extends EventEmitter {
   // else the image's boot actors.
   startApplications(entry) {
     for (const application of entry.applications) {
-      if (!application.actors.length) { entry.host.boot(this.world.applications.indexOf(application)); continue; }
+      if (!application.actors.length) { entry.host.boot(entry.images.indexOf(application.image)); continue; }
       for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params, entry);
     }
   }
@@ -277,14 +309,19 @@ export class Simulation extends EventEmitter {
     if (kind === 'operator') return this.operator;
     if (kind === 'children') {
       return { receive: (send) => {
-        const { chart, name, params } = send.data ?? {};
+        const { chart, name, params, application } = send.data ?? {};
         let actor;
         let entry;
         try {
+          // the application the spawn names, else an application actor's
+          // child is its application's, in its host (two devices may run
+          // one application's charts); a world chart's child is the world's
+          const parent = this.actors.get(String(send.session));
+          const parentPart = this.parts.get(String(send.session)) ?? parent?.group;
           const group = this.world.charts[chart]?.group;
-          const application = this.world.applications.find((a) => a.name === group);
-          const part = application ? group : (this.parts.get(String(send.session)) ?? group);
-          entry = application ? this.hostOfApplication(application.name) : this.hosts.get(WORLD);
+          const ofApplication = (name) => this.world.applications.some((a) => a.name === name);
+          const part = ofApplication(application) ? application : ofApplication(parentPart) ? parentPart : ofApplication(group) ? group : (parentPart ?? group);
+          entry = this.hostOfApplication(part) ?? this.hosts.get(WORLD);
           actor = this.spawn(chart, name, part, params, entry);
         } catch { send.fail(); return; }
         this.children.set(String(actor.id), send.session);
@@ -430,6 +467,11 @@ export class Simulation extends EventEmitter {
       const spans = this.requests.splice(0).flatMap(({ key, generation, data }) => decodeTraces(data).map((span) => ({ ...span, host: key, generation })));
       if (spans.length) this.trace.ingest(spans, this.clock.now);
       else this.trace.flush(this.clock.now);
+      // a host that changed snapshots its delay later (`<application snapshots>`)
+      for (const key of new Set(spans.map((span) => span.host))) {
+        const entry = this.hosts.get(key);
+        if (entry && entry.snapshotDelay !== null && entry.snapshotAt === null) entry.snapshotAt = this.clock.now + entry.snapshotDelay;
+      }
       let more = spans.length > 0;
       if (!more) for (const send of this.operator.take()) { await this.operate(send); more = true; }
       if (await this.observeErrors()) more = true;
@@ -507,10 +549,15 @@ export class Simulation extends EventEmitter {
           entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
           detail = { at: this.clock.now };
           break;
-        case 'restart': detail = shared ? this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
+        case 'restart': // graceful, as at SIGTERM: a snapshot now, restored at once
+          if (shared) { detail = this.rebuildShared(name); break; }
+          entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
+          detail = await this.restart(entry, entry.snapshot);
+          break;
+        case 'crash': detail = shared ? this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
         case 'rebuild': detail = shared ? this.rebuildShared(name) : await this.restart(entry, null); break;
         case 'deploy': detail = this.deploy(entry, { migrate: send.data?.migrate !== false }); break;
-        default: throw new Error(`the operator does snapshot, restart, rebuild and deploy, not ${action}`);
+        default: throw new Error(`the operator does snapshot, restart, crash, rebuild and deploy, not ${action}`);
       }
       this.recordOperation(action, name, cause, detail);
       answer('operator.done', detail);
@@ -535,6 +582,7 @@ export class Simulation extends EventEmitter {
     this.relay.forget(entry.host);
     entry.host.close();
     entry.generation++;
+    entry.snapshotAt = null;
     for (const actor of before) this.onEnded({ id: actor.id, at: this.clock.now });
     await this.open(entry, snapshot?.bytes);
     if (!snapshot) {
@@ -578,11 +626,29 @@ export class Simulation extends EventEmitter {
     const next = entry.applications.filter((a) => a.nextImage && !entry.images.includes(a.nextImage));
     if (!next.length) throw new Error('no next version to deploy (<application next>)');
     for (const application of next) {
+      for (let slot = entry.images.length; slot < this.slots.indexOf(application.nextImage); slot++) {
+        entry.host.addImage(filler(slot));
+        entry.images.push(filler(slot));
+      }
       entry.host.addImage(application.nextImage);
       entry.images.push(application.nextImage);
     }
     if (migrate) entry.host.migrate({ wake: true });
     return { versions: next.map((a) => a.name), migrated: migrate };
+  }
+
+  // The snapshots due now (`<application snapshots>`), taken with every
+  // host idle; one a migration refuses is tried again a delay later.
+  snapshotDue() {
+    for (const entry of this.hosts.values()) {
+      if (entry.snapshotAt === null || entry.snapshotAt > this.clock.now) continue;
+      try {
+        entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
+        entry.snapshotAt = null;
+      } catch {
+        entry.snapshotAt = this.clock.now + entry.snapshotDelay;
+      }
+    }
   }
 
   emitClock() {
@@ -599,6 +665,7 @@ export class Simulation extends EventEmitter {
       this.clock.increment(step);
       left -= step;
       await this.settle();
+      this.snapshotDue();
     }
     this.emitClock();
   }

@@ -55,8 +55,9 @@ export function dependencies(run, cause) {
 // link reported, the states it left and entered.
 function line(step, run, observed) {
   if (step.type === 'operator') {
-    const how = step.action === 'restart' ? (step.from === null ? 'restarted with nothing remembered' : `restarted from its snapshot at ${step.from} ms`)
-      : step.action === 'rebuild' ? 'rebuilt from its images' : step.action === 'deploy' ? 'deployed its next version' : `${step.action} taken`;
+    const from = step.from === null || step.from === undefined ? 'with nothing remembered' : `from its snapshot at ${step.from} ms`;
+    const how = { restart: `restarted (a snapshot, restored at once)${step.from === null ? ' with nothing remembered' : ''}`,
+      crash: `crashed and started again ${from}`, rebuild: 'rebuilt from its images', deploy: 'deployed its next version' }[step.action] ?? `${step.action} taken`;
     return `${String(step.at).padStart(8)} ms  ${step.application} ${how}`;
   }
   const who = label(run.actors.get(step.actor), step.actor);

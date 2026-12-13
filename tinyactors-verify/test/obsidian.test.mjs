@@ -181,8 +181,10 @@ test('a plugin release mid-run: a publication on its way finishes on its version
   act('publish', 'orders');
   await s.advance(5_000);
   s.host.actor('operator').send('act', { action: 'ship', charts: true });
-  await s.advance(120_000);   // the updater's first check finds it and loads its charts
-  assert.deepEqual(operations, [['deploy', 'plugin', false]], 'the release\'s charts loaded, nothing migrated');
+  // each device's updater finds it at its own check and loads its charts into that device's plugin
+  for (let waited = 0; !operations.some(([, application]) => application === 'phone.plugin') && waited < 3_600_000; waited += 60_000) await s.advance(60_000);
+  assert.deepEqual(operations.find(([, application]) => application === 'phone.plugin'), ['deploy', 'phone.plugin', false], 'the phone\'s plugin loaded the release\'s charts, nothing migrated');
+  assert.ok(operations.every(([action, , migrated]) => action === 'deploy' && migrated === false));
   act('write', 'payments');
   act('publish', 'payments');
   await s.advance(30_000);

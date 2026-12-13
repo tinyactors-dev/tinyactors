@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- The writer on one device: edits notes in the vault, attaches a chart
+<?xml version="1.0" encoding="UTF-8"?><!-- The writer on one device: edits notes in the vault, attaches a chart
      to one, presses Publish, Stop, Unpublish, and comes back online. Every `pace` it reads its
      vault (the notes it has, Obsidian Sync's included) and asks the
      chooser what to do; a person who takes the writer over sends `act`
@@ -12,8 +11,7 @@
      attached images go with it, uploaded first (`images`). Unpublish is
      the plugin's own request (src/main.js), a <send type="http">. What the writer sees is reported: `pressed`, `outcome`,
      `stopped`, `unpublishing`. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="writer" initial="writing">
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="writer" initial="writing">
   <script src="../../../tinyactors-support/lib/news/post.mjs"/>
   <script src="../../../tinyactors-support/lib/news/markdown.mjs"/>
   <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
@@ -57,7 +55,7 @@
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
     function slugOf(name) { return String(name || '').slice((device + '.publication.').length); }
-    function addressOf(slug) { return 'tinyactors://support/@' + device + '.publication.' + slug; }
+    function addressOf(slug) { return 'tinyactors://' + device + '/@' + device + '.publication.' + slug; }
     // What the writer may do now; the first is the simplest (nothing).
     function options() {
       var out = [{ value: { action: 'rest' }, weight: 3 }];
@@ -106,8 +104,7 @@
     <transition event="prepared" cond="!has(running, _event.data.slug) &amp;&amp; _event.data.markdown !== ''">
       <assign location="running" expr="put(running, _event.data.slug, post.revision(_event.data.markdown, hashes(_event.data.images)))"/>
       <send type="spawn" event="spawn">
-        <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug,
-                          params: { slug: _event.data.slug, images: (_event.data.images || []).map(function (f) { return f.name; }) } })"/>
+        <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug,                           params: { slug: _event.data.slug, images: (_event.data.images || []).map(function (f) { return f.name; }) } , application: device + '.plugin' })"/>
       </send>
       <send targetexpr="installation" event="publishing"/>
       <send targetexpr="episode" event="observation">
@@ -118,8 +115,7 @@
     <!-- a publication ended: what the plugin tells the writer -->
     <transition event="actor.done" cond="has(running, slugOf(_event.data.name))">
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'outcome', key: slugOf(_event.data.name), device: device, outcome: _event.data.data.outcome,
-                          revision: running[slugOf(_event.data.name)], status: _event.data.data.status || null, message: _event.data.data.message || null })"/>
+        <content expr="({ kind: 'outcome', key: slugOf(_event.data.name), device: device, outcome: _event.data.data.outcome,                           revision: running[slugOf(_event.data.name)], status: _event.data.data.status || null, message: _event.data.data.message || null })"/>
       </send>
       <send targetexpr="installation" event="settled"/>
       <assign location="running" expr="drop(running, slugOf(_event.data.name))"/>

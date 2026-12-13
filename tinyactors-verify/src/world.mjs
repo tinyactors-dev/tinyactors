@@ -29,6 +29,12 @@ function split(element) {
   return { own, meta };
 }
 
+// `2s`, `500ms`, `5min`: a duration in the world file, in milliseconds.
+const milliseconds = (text) => {
+  const [, number, unit] = /^(\d+(?:\.\d+)?)(ms|s|min)$/.exec(text);
+  return Number(number) * { ms: 1, s: 1000, min: 60_000 }[unit];
+};
+
 const params = (text, where) => {
   if (text === undefined) return {};
   try { return JSON.parse(text); } catch (error) { throw new Error(`${where}: params is not JSON: ${error.message}`); }
@@ -123,6 +129,7 @@ export async function loadWorld(path) {
       case 'application':
         world.applications.push({
           name: own.name, src: own.src, next: own.next ?? null, system: own.system ?? null, meta,
+          snapshots: own.snapshots ? milliseconds(own.snapshots) : null,
           actors: element.children.map((actor) => {
             const { own: a, meta: m } = split(actor);
             return { chart: a.chart, name: a.name, params: params(a.params, where), meta: m };

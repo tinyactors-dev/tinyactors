@@ -129,12 +129,16 @@ test('a kept run that does not replay on its own images is a harness error, not 
   assert.deepEqual(readdirSync(join(dir, 'findings')), ['shop-lossy.charged-once.card.json'], 'a harness error deletes nothing');
   assert.match(report(result), /^harness error: .*shop-lossy\.charged-once\.card\.json does not replay on the images it was kept with/);
 
-  // the link's question changes (a condition in the world file): the world changed, so it is judged by its promise
+  // the world changed so that the kept fault cannot be chosen (a lossy link is failing now: no `lose`):
+  // the replay never reached the finding's situation, so it is no fix, and nothing is deleted
   const lossy = join(dir, 'lossy.xml');
   writeFileSync(lossy, readFileSync(lossy, 'utf8').replace('condition="lossy"', 'condition="failing"'));
-  const changed = await fuzz(await loadWorld(lossy), { budget: 200, keep: false });
-  assert.deepEqual(changed.harness, []);
-  assert.deepEqual(changed.regressions.map((r) => r.changed), [['world file']]);
+  const changed = await fuzz(await loadWorld(lossy), { budget: 200 });
+  assert.deepEqual(changed.harness.map((r) => [r.outcome, r.changed]), [['diverged', ['world file']]]);
+  assert.match(changed.harness[0].reason, /could not make answer 1, link shop>payments lossy: "lose"/);
+  assert.deepEqual(changed.fixed, []);
+  assert.deepEqual(readdirSync(join(dir, 'findings')), ['shop-lossy.charged-once.card.json']);
+  assert.match(report(changed), /^harness error: .* cannot be replayed on the changed world/);
 });
 
 test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () => {

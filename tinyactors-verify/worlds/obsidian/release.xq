@@ -14,9 +14,12 @@ return (
   copy $w := $world/v:world
   modify (
     replace value of node $w/@name with "obsidian-release",
-    replace value of node $w/v:application[@name = "plugin"]/@src
-      with string-join(("plugin-0.1.0/publication.scxml", $plugin || "login.scxml", $plugin || "updater.scxml"), " "),
-    insert node attribute next { $plugin || "publication.scxml" } into $w/v:application[@name = "plugin"],
+    for $device in $w/v:application[ends-with(@name, ".plugin")]
+    return (
+      replace value of node $device/@src
+        with string-join(("plugin-0.1.0/publication.scxml", $plugin || "login.scxml", $plugin || "updater.scxml"), " "),
+      insert node attribute next { $plugin || "publication.scxml" } into $device
+    ),
     for $store in $w/v:processor[@type = "store"]
     return replace value of node $store/@params
       with replace($store/@params, "\}$", ", ""migrates"": true}")

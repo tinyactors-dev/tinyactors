@@ -56,10 +56,15 @@ export function report(result, { from = process.cwd() } = {}) {
   const path = (file) => (relative(from, file).startsWith('..') ? file : relative(from, file));
   const lines = [];
   for (const r of result.harness) {
-    lines.push(`harness error: ${path(r.file)} does not replay on the images it was kept with: the host or Verify is not deterministic.`);
+    const changed = r.changed?.length > 0;
+    lines.push(changed
+      ? `harness error: ${path(r.file)} cannot be replayed on the changed world: its run asks other questions now.`
+      : `harness error: ${path(r.file)} does not replay on the images it was kept with: the host or Verify is not deterministic.`);
     lines.push(r.step ? `  step ${r.step}: expected "${r.expected}", got "${r.got}"` : `  ${r.reason}`);
     lines.push(`  the replay ${r.run.finding ? `still reported ${r.run.finding.promise}: ${r.run.finding.message}` : 'ended without the finding'}.`);
-    lines.push('  Report it: a run must replay exactly on the same images.');
+    lines.push(changed
+      ? '  Fuzz without it (move it away) to find the finding again on this world and keep the new run; delete it when the finding is gone.'
+      : '  Report it: a run must replay exactly on the same images.');
   }
   if (result.harness.length) return lines.join('\n');
   const kept = result.regressions.length;

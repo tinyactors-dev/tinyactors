@@ -18,11 +18,10 @@
      (src/publications.js loadChart: the new image added; publications
      started from then on run it, those on their way finish on theirs):
      the operator deploys the plugin application's `next` image without
-     migrating, and the answer waits for it. Both devices' plugins are one
-     application here, so the second device to load finds the next image
+     migrating, and the answer waits for it. Each device's plugin is an application of its own here (phone.plugin,
+     desktop.plugin), in a host of its own; a device that loads again finds the next image
      running already. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="installation" initial="serving">
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="installation" initial="serving">
   <datamodel>
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
@@ -52,14 +51,12 @@
   <state id="serving">
     <transition event="load-charts" cond="migrates">
       <assign location="loading" expr="loading.concat([{ to: _event.origin, id: _event.sendid }])"/>
-      <send type="operator" event="deploy"><content expr="({ application: 'plugin', migrate: false })"/></send>
+      <send type="operator" event="deploy"><content expr="({ application: device + '.plugin', migrate: false })"/></send>
     </transition>
     <transition event="operator.done operator.refused">
       <foreach array="loading" item="reply">
         <send targetexpr="reply.to" event="world.answer">
-          <content expr="_event.name === 'operator.done' || /no next version/.test(_event.data.reason)
-                         ? { id: reply.id, event: 'charts-loaded', data: {} }
-                         : { id: reply.id, event: 'charts-refused', data: { message: _event.data.reason } }"/>
+          <content expr="_event.name === 'operator.done' || /no next version/.test(_event.data.reason)                          ? { id: reply.id, event: 'charts-loaded', data: {} }                          : { id: reply.id, event: 'charts-refused', data: { message: _event.data.reason } }"/>
         </send>
       </foreach>
       <assign location="loading" expr="[]"/>

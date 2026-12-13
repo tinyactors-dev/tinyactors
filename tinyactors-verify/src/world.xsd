@@ -17,6 +17,7 @@
   <xs:simpleType name="conditions">
     <xs:list itemType="v:condition"/>
   </xs:simpleType>
+  <xs:simpleType name="duration"><xs:restriction base="xs:string"><xs:pattern value="\d+(\.\d+)?(ms|s|min)"/></xs:restriction></xs:simpleType>
   <xs:simpleType name="condition">
     <xs:restriction base="xs:string">
       <xs:enumeration value="up"/><xs:enumeration value="down"/><xs:enumeration value="slow"/>
@@ -50,6 +51,7 @@
               <xs:attribute name="src" type="xs:string" use="required"/>
               <xs:attribute name="system" type="v:name"/>
               <xs:attribute name="next" type="xs:string"/>
+              <xs:attribute name="snapshots" type="v:duration"/>
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>
