@@ -209,6 +209,63 @@ test('a deploy that keeps failing leaves the post publishing, not failed; its bu
   await s.support.close();
 });
 
+// Waiting is never silent: a deploy that fails for an hour leaves the post
+// publishing, and after half an hour get_news says the site has not
+// confirmed it yet, with the deploy's last problem; when the site comes
+// back, the post is told the truth: published.
+test('a post whose build has not settled in half an hour says why it waits; settled later, it is told so', async () => {
+  const s = await stack();
+  // an access token lasts an hour: sign in for each look
+  const news = async () => s.tool((await s.signIn('code-bob')).access_token, 'get_news', { slug: SLUG });
+  await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
+  const last = await image(s, 'memory-by-population.png');
+  s.site.faults.deploy = 1000;
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  const minute = async (n) => { for (let i = 0; i < n; i++) await s.advance(60_000); };
+  await minute(29);
+  assert.equal(s.catalog.news(SLUG).waiting ?? null, null, 'not told before half an hour');
+  await minute(2);
+  let post = await news();
+  assert.equal(post.state, 'publishing');
+  assert.equal(post.waiting.message, "the site hasn't confirmed it yet");
+  assert.match(post.waiting.problem.message, /the deploy failed: wrangler: 500/);
+  await minute(30);
+  post = await news();
+  assert.equal(post.state, 'publishing', 'an hour of failed deploys: still publishing, never failed');
+  assert.ok(post.waiting);
+  s.site.faults.deploy = 0;
+  await minute(10);
+  post = await news();
+  assert.equal(post.state, 'published', JSON.stringify(post.failure));
+  assert.equal(post.waiting, null);
+  assert.equal(s.site.live[SLUG], 'Shopping carts that sleep between clicks');
+  assert.deepEqual(s.faults.filter((line) => line.startsWith('[error]')), [], 'nothing for the operator before a day');
+  await s.support.close();
+});
+
+// A day without settling: the operator's monitoring sees it, a line at
+// error level naming the post, the commit and the last problem; the
+// press keeps trying.
+test('a build that has not settled in a day is reported to the operator, and the retries go on', async () => {
+  const s = await stack();
+  await published(s);
+  s.site.faults.deploy = 100_000;
+  await ask(s, 'news.unpublish', { slug: SLUG });
+  await s.idle();
+  for (let i = 0; i < 24 * 60; i++) await s.advance(60_000);
+  const reported = s.faults.filter((line) => line.startsWith('[error]'));
+  assert.equal(reported.length, 1, s.faults.join('\n'));
+  assert.match(reported[0], /^\[error\] press: hibernating-carts has not settled in 86400s: commit c2: the deploy failed: wrangler: 500; still trying$/);
+  const deploys = s.site.calls.filter((c) => c === 'site.deploy').length;
+  await s.advance(600_000);
+  assert.ok(s.site.calls.filter((c) => c === 'site.deploy').length > deploys, 'still trying');
+  assert.equal(s.catalog.news(SLUG).state, 'unpublishing');
+  await s.support.close();
+});
+
 test('a rebuild spawns every post again from the catalog', async () => {
   const s = await stack();
   await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });

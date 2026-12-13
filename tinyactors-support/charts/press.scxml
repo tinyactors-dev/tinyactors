@@ -19,7 +19,15 @@
      their jobs come back after the longest backoff, to be prepared again,
      until the live site agrees. Each post is told how its build went
      (press.outcome) only once the site has said so: live as asked, or
-     refused with nothing pushed. It never ends.
+     refused with nothing pushed.
+
+     Waiting is never silent. A post whose build has not settled `limit`
+     (30 minutes) after it started is told why (press.waiting {problem}:
+     the last problem, or that the build still runs), and again each time
+     its build is unsettled after that. One that has not settled in a day
+     is reported to the operator: a log line labelled `error` naming the
+     post, the commit and the last problem. The retries go on. It never
+     ends.
 
      A portable chart (QuickJS): its logic is lib/news/press.mjs. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
@@ -34,7 +42,12 @@
     <data id="item"/>
     <data id="tries" expr="4"/>
     <data id="pushes" expr="0"/>       <!-- pushes of this build whose answer did not come -->
-    <data id="limit" expr="'1800s'"/>  <!-- a step that takes longer has failed -->
+    <data id="limit" expr="'1800s'"/>  <!-- a step that takes longer has failed; a post waiting longer is told why -->
+    <data id="stuckAfter" expr="'86400s'"/>  <!-- a post waiting longer is the operator's to look at -->
+    <data id="watch" expr="({})"/>     <!-- slug -> {overdue, stuck: sendids, problem, commit, late}: posts not told yet -->
+    <data id="problem" expr="null"/>   <!-- this build's last problem -->
+    <data id="sid"/>
+    <data id="sid2"/>
   </datamodel>
 
   <state id="press" initial="idle">
@@ -45,6 +58,17 @@
   <!-- an unsettled build's jobs, back for another try; a newer job of a post wins -->
   <transition event="press.reconcile">
     <assign location="queue" expr="press.refold(queue, _event.data.jobs)"/>
+  </transition>
+  <!-- a post not told within `limit` of its build's start: told why it waits -->
+  <transition event="press.overdue" cond="press.has(watch, _event.data.slug)">
+    <assign location="watch" expr="press.late(watch, _event.data.slug)"/>
+    <send targetexpr="'tinyactors://support/@post.' + _event.data.slug" event="press.waiting">
+      <content expr="press.waiting(watch, _event.data.slug)"/>
+    </send>
+  </transition>
+  <!-- a day: the operator's to look at; the retries go on -->
+  <transition event="press.stuck" cond="press.has(watch, _event.data.slug)">
+    <log label="error" expr="press.stuck(watch, _event.data.slug, stuckAfter)"/>
   </transition>
 
   <state id="idle">
@@ -58,6 +82,15 @@
       <assign location="commit" expr="null"/>
       <assign location="result" expr="null"/>
       <assign location="pushes" expr="0"/>
+      <assign location="problem" expr="null"/>
+      <!-- each post's clocks start with its first build, and run until it is told -->
+      <foreach array="jobs" item="item">
+        <if cond="!press.has(watch, item.slug)">
+          <send event="press.overdue" delayexpr="limit" idlocation="sid"><content expr="({ slug: item.slug })"/></send>
+          <send event="press.stuck" delayexpr="stuckAfter" idlocation="sid2"><content expr="({ slug: item.slug })"/></send>
+          <assign location="watch" expr="press.watched(watch, item.slug, sid, sid2)"/>
+        </if>
+      </foreach>
       <log label="press" expr="'building ' + jobs.map(function (j) { return j.action + ' ' + j.slug; }).join(', ')"/>
     </onentry>
 
@@ -139,9 +172,11 @@
         <assign location="attempt" expr="0"/>
       </transition>
       <transition event="site.refused error.communication step.timeout" cond="attempt &lt; tries" target="deploy-waiting">
+        <assign location="problem" expr="press.problem('deploy', _event)"/>
         <log label="press" expr="'deploy failed (attempt ' + attempt + '): again in ' + press.delay(attempt)"/>
       </transition>
       <transition event="site.refused error.communication step.timeout" target="unsettled">
+        <assign location="problem" expr="press.problem('deploy', _event)"/>
         <log label="press" expr="'deploy failed ' + tries + ' times; main has the posts, tried again in ' + press.delay(tries)"/>
       </transition>
     </state>
@@ -160,8 +195,11 @@
       <transition event="site.verified" cond="press.allLive(_event.data.results)" target="finished">
         <assign location="result" expr="({ ok: true, stage: 'verify', problems: [], results: _event.data.results })"/>
       </transition>
-      <transition event="site.verified error.communication step.timeout" cond="attempt &lt; tries" target="verify-waiting"/>
+      <transition event="site.verified error.communication step.timeout" cond="attempt &lt; tries" target="verify-waiting">
+        <assign location="problem" expr="press.problem('verify', _event, jobs)"/>
+      </transition>
       <transition event="site.verified error.communication step.timeout" target="unsettled">
+        <assign location="problem" expr="press.problem('verify', _event, jobs)"/>
         <log label="press" expr="'the live site does not show the build after ' + tries + ' checks; tried again in ' + press.delay(tries)"/>
       </transition>
     </state>
@@ -176,6 +214,15 @@
     <state id="unsettled">
       <onentry>
         <send event="press.reconcile" delayexpr="press.delay(tries)"><content expr="({ jobs: jobs })"/></send>
+        <assign location="watch" expr="press.unsettled(watch, jobs, problem, commit)"/>
+        <!-- a post told it waits hears again, with what failed this time -->
+        <foreach array="jobs" item="item">
+          <if cond="press.has(watch, item.slug) &amp;&amp; watch[item.slug].late">
+            <send targetexpr="'tinyactors://support/@post.' + item.slug" event="press.waiting">
+              <content expr="press.waiting(watch, item.slug)"/>
+            </send>
+          </if>
+        </foreach>
         <assign location="jobs" expr="[]"/>
       </onentry>
       <transition target="idle"/>
@@ -188,6 +235,11 @@
           <send targetexpr="'tinyactors://support/@post.' + item.slug" event="press.outcome">
             <content expr="press.outcome(item, result)"/>
           </send>
+          <if cond="press.has(watch, item.slug)">
+            <cancel sendidexpr="watch[item.slug].overdue"/>
+            <cancel sendidexpr="watch[item.slug].stuck"/>
+            <assign location="watch" expr="press.told(watch, item.slug)"/>
+          </if>
         </foreach>
         <log label="press" expr="(result.ok ? 'built ' : 'failed at ' + result.stage + ': ') + jobs.map(function (j) { return j.slug; }).join(', ')"/>
         <assign location="jobs" expr="[]"/>

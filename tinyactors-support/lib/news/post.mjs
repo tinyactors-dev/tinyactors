@@ -169,7 +169,7 @@ export function view(post) {
   const p = current(post);
   return { slug: p.slug, state: p.state, revision: p.revision, publishedRevision: p.publishedRevision, published: p.published,
            title: p.title, description: p.description, url: url(p.slug), problems: p.problems, preview: p.preview,
-           images: images(p.images), failure: p.failure, updated: p.updated };
+           images: images(p.images), failure: p.failure, waiting: p.waiting || null, updated: p.updated };
 }
 
 // Why a publish of `asked` is refused, or null.
@@ -195,10 +195,20 @@ export function unpublishRefusal(p) {
 
 // The post asking the press for a build; `day` the day it is first published.
 export function publishing(p, caller, at) {
-  return Object.assign({}, p, { state: 'publishing', asked: p.revision, author: p.author || who(caller), failure: null,
+  return Object.assign({}, p, { state: 'publishing', asked: p.revision, author: p.author || who(caller), failure: null, waiting: null,
                                 published: p.published || day(at), updated: at || null });
 }
-export function unpublishing(p, caller, at) { return Object.assign({}, p, { state: 'unpublishing', failure: null, updated: at || null, writer: who(caller) }); }
+export function unpublishing(p, caller, at) { return Object.assign({}, p, { state: 'unpublishing', failure: null, waiting: null, updated: at || null, writer: who(caller) }); }
+
+// The press still trying (press.waiting {problem, commit}): the site has
+// not confirmed the build yet, and why. The post stays building.
+export function waiting(p, w) {
+  return Object.assign({}, p, { waiting: { message: "the site hasn't confirmed it yet", problem: w.problem || null, commit: w.commit || null } });
+}
+export function waitingChanged(p, w) {
+  const now = p.waiting || {};
+  return JSON.stringify(now.problem || null) !== JSON.stringify(w.problem || null) || (now.commit || null) !== (w.commit || null);
+}
 
 // What the press writes for a post: its Markdown, which the site processor
 // converts (with the site's pages and the author's portrait), its images by
@@ -217,11 +227,11 @@ export function removal(p, caller) {
 
 // The press's answer. `o`: press.outcome's {action, revision, ok, stage, commit, problems}.
 export function outcome(p, o, at) {
-  const failed = { state: 'failed', asked: null, failure: { stage: o.stage || 'build', problems: o.problems || [], commit: o.commit || null } };
+  const failed = { state: 'failed', asked: null, waiting: null, failure: { stage: o.stage || 'build', problems: o.problems || [], commit: o.commit || null } };
   if (!o.ok) return Object.assign({}, p, failed, { updated: at || p.updated });
-  if (o.action === 'unpublish') return Object.assign({}, p, { state: 'draft', asked: null, publishedRevision: null, failure: null, updated: at || p.updated });
+  if (o.action === 'unpublish') return Object.assign({}, p, { state: 'draft', asked: null, publishedRevision: null, failure: null, waiting: null, updated: at || p.updated });
   const sections = convert(p.markdown, { slug: parseKey(p.slug).slug, images: p.images, sections: p.publishedSections }).sections;
-  return checked(Object.assign({}, p, { state: 'published', asked: null, failure: null,
+  return checked(Object.assign({}, p, { state: 'published', asked: null, failure: null, waiting: null,
     publishedRevision: o.revision, publishedSections: o.revision === p.revision ? sections : p.publishedSections, updated: at || p.updated }));
 }
 

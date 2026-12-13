@@ -79,3 +79,43 @@ export function outcome(job, result) {
 
 // Whether every post's page is as it should be on the live site.
 export function allLive(results) { return (results || []).every((r) => r.ok); }
+
+// The posts not told yet (`watch`: slug -> {overdue, stuck, problem,
+// commit, late}): each with its clocks' sendids, the last problem of its
+// build and whether it has been told it waits.
+export function has(watch, slug) { return Object.prototype.hasOwnProperty.call(watch || {}, slug); }
+export function watched(watch, slug, overdue, stuck) {
+  return Object.assign({}, watch, { [slug]: { overdue, stuck, problem: null, commit: null, late: false } });
+}
+export function told(watch, slug) { const next = Object.assign({}, watch); delete next[slug]; return next; }
+export function late(watch, slug) { return Object.assign({}, watch, { [slug]: Object.assign({}, watch[slug], { late: true }) }); }
+export function unsettled(watch, jobs, problem, commit) {
+  const next = Object.assign({}, watch);
+  (jobs || []).forEach((j) => { if (next[j.slug]) next[j.slug] = Object.assign({}, next[j.slug], { problem: problem || next[j.slug].problem, commit: commit || next[j.slug].commit }); });
+  return next;
+}
+// What a waiting post is told: the site has not confirmed it, and why.
+export function waiting(watch, slug) {
+  const w = watch[slug] || {};
+  return { slug, problem: w.problem || { line: 0, message: 'the build is still running' }, commit: w.commit || null };
+}
+// The operator's line for a post that has not settled in `after`.
+export function stuck(watch, slug, after) {
+  const w = watch[slug] || {};
+  return `press: ${slug} has not settled in ${after}: commit ${w.commit || '(none)'}: ${w.problem ? w.problem.message : 'the build is still running'}; still trying`;
+}
+// A failed step as the problem a waiting post is told.
+// `event`: the step's answer (site.refused {problems}, site.verified {results}, error.communication, step.timeout).
+export function problem(step, event, jobs) {
+  const data = (event && event.data) || {};
+  if (event.name === 'site.refused' && data.problems && data.problems.length) return { line: 0, message: `the ${step} failed: ${data.problems[data.problems.length - 1].message}` };
+  if (event.name === 'site.verified') {
+    const bad = (data.results || []).filter((r) => !r.ok).map((r) => {
+      const job = (jobs || []).find((j) => j.slug === r.slug);
+      return `${job ? job.url : r.slug} answers ${r.status}`;
+    });
+    return { line: 0, message: `the live site does not show the build yet: ${bad.join(', ')}` };
+  }
+  if (event.name === 'step.timeout') return { line: 0, message: `the ${step} did not finish in time` };
+  return { line: 0, message: `the ${step} could not be done (the site processor did not answer)` };
+}

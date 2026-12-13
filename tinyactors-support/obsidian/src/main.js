@@ -412,6 +412,8 @@ class NewsPlugin extends obsidian.Plugin {
       });
       this.last.set(file.path, { outcome: outcome.outcome, message: outcome.message || null, problems: outcome.problems || [], lines, at: Date.now() });
       if (outcome.outcome === "cancelled") return new obsidian.Notice("Publishing stopped. The post on the site is as it was.");
+      if (outcome.outcome === "stopped-watching" && outcome.waiting)
+        return new obsidian.Notice(`Stopped watching after a day. The website hasn't confirmed the post yet (${(outcome.waiting.problem && outcome.waiting.problem.message) || "its build is still running"}), and the server keeps trying: the news panel shows its state.`, 8000);
       if (outcome.outcome === "stopped-watching")
         return new obsidian.Notice("Stopped watching here. The publish was sent, so the post may still go live: the news panel shows its state and can unpublish it.", 8000);
       if (outcome.outcome === "failed") return new obsidian.Notice(panel.failureNotice((outcome.problems || []).length, outcome.message), 8000);

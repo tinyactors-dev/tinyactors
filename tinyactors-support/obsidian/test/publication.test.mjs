@@ -20,8 +20,8 @@ const chart = readFileSync(new URL("../charts/publication.scxml", import.meta.ur
 // the test's clock: releaseDue)). An image is a slot (POST, answering the
 // bytes the server holds) and its pieces (PUT ...&offset=N), as the server
 // takes them (lib/gateway.mjs).
-function standIn({ script = [], builds = 2, buildFails = false } = {}) {
-  const server = { images: new Map(), pieces: new Map(), sizes: {}, draft: null, revision: null, state: "draft", published: null, polls: 0, log: [], buildFails };
+function standIn({ script = [], builds = 2, buildFails = false, waiting = null } = {}) {
+  const server = { images: new Map(), pieces: new Map(), sizes: {}, draft: null, revision: null, state: "draft", published: null, polls: 0, log: [], buildFails, waiting };
   const pending = [];
   const slow = []; // [due, answer]
   let clock = null;
@@ -68,7 +68,8 @@ function standIn({ script = [], builds = 2, buildFails = false } = {}) {
         if (!server.buildFails) server.published = server.revision;
       }
       return { status: 200, body: { slug: "x", state: server.state, revision: server.revision, publishedRevision: server.published,
-                                    problems: server.state === "failed" ? [{ line: 3, message: "a sentence of 31 words" }] : [] } };
+                                    problems: server.state === "failed" ? [{ line: 3, message: "a sentence of 31 words" }] : [],
+                                    waiting: server.state === "publishing" ? server.waiting : null } };
     }
     return { status: 404, body: null };
   };
@@ -255,6 +256,23 @@ test("a revision live already answers published without a build", async () => {
   assert.equal(first.outcome, "published");
   assert.equal(again.outcome, "published");
   assert.equal(net.server.log.filter((l) => l.startsWith("GET")).length, polls, "no build watched the second time");
+  publications.close();
+});
+
+// The server holds the publish and its build has not settled: the post
+// says why it waits. The writer is told so, and a day of watching ends
+// the watching here, not the publish: the post may still go live.
+test("a build the website has not confirmed: the writer is told why it waits; a day of it stops watching, not failed", async () => {
+  const waiting = { message: "the site hasn't confirmed it yet", problem: { message: "the deploy failed: wrangler: 500" }, commit: "c1" };
+  const net = standIn({ builds: Infinity, waiting });
+  const { clock, progress, publications } = await start(net, { giveUp: 60 * 60 * 1000 });
+  const done = await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary }));
+  assert.equal(done.outcome, "stopped-watching", JSON.stringify(done));
+  assert.deepEqual(done.waiting, waiting);
+  const told = progress.filter(([event, data]) => event === "building" && data.waiting);
+  assert.ok(told.length > 0, "the progress carries why");
+  assert.equal(require("../src/panel.js").localLabel({ event: "building", data: told[0][1] }),
+    "waiting on the website: the deploy failed: wrangler: 500; the server keeps trying");
   publications.close();
 });
 

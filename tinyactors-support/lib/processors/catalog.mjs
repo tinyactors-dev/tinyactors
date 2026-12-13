@@ -67,6 +67,7 @@ export function newsView(p) {
     published: p.published ?? null, updated: p.updated ?? null, url: url(p.slug),
     revision: p.revision ?? null, publishedRevision: p.publishedRevision ?? null,
     problems: p.problems ?? [], preview: p.preview ?? null, failure: p.failure ?? null,
+    waiting: p.waiting ?? null,
     images: Object.keys(p.images ?? {}).sort().map((name) => ({ name, sha256: p.images[name].sha256, size: p.images[name].size, type: p.images[name].type })),
   };
 }

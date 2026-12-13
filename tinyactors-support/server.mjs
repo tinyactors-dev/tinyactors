@@ -42,7 +42,11 @@ import { FakeGitHub, FakeSite } from './lib/processors/standins.mjs';
 import { Site } from './lib/processors/site.mjs';
 
 const env = process.env;
-const log = (line) => console.log(`${new Date().toISOString()} ${line}`);
+// an error-level line (a chart's <log label="error">) goes to standard
+// error with the syslog prefix <3>, which journald reads as its priority
+const log = (line, level = 'info') => (level === 'error'
+  ? console.error(`<3>${new Date().toISOString()} ERROR ${line}`)
+  : console.log(`${new Date().toISOString()} ${line}`));
 const port = Number(env.PORT ?? 8000);
 const base = env.PUBLIC_URL ?? `http://localhost:${port}`;
 const data = env.DATA_DIR ?? new URL('./data/', import.meta.url).pathname;

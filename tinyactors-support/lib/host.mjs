@@ -70,7 +70,8 @@ export class Support {
         // the catalog's name before it was one: for actors on charts of before
         ...(processors.catalog && !processors.ledger ? { ledger: processor(processors.catalog) } : {}),
       },
-      log: (entry) => log(`[${entry.label || 'chart'}] ${entry.text}`),
+      // a chart's <log label="error"> is the operator's to see: logged at error level
+      log: (entry) => log(`[${entry.label || 'chart'}] ${entry.text}`, entry.label === 'error' ? 'error' : 'info'),
       onDone: (actor, donedata) => this.onDone?.(actor, donedata),
       onError: (actor, error) => log(`an actor faulted: ${error.message}`),
       onHandlerError: (error) => log(`a handler failed: ${error?.stack ?? error}`),

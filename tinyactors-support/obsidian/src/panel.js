@@ -147,6 +147,8 @@ function localLabel(local) {
   }
   if (local.event === "waiting")
     return `could not send ${data.what}: ${data.why}; trying again in ${data.seconds} s, or as soon as the device is back online`;
+  if (local.event === "building" && data.waiting)
+    return `waiting on the website: ${(data.waiting.problem && data.waiting.problem.message) || "its build is still running"}; the server keeps trying`;
   if (local.event === "building") return `watching the website build${data.watches > 1 ? ` (check ${data.watches})` : ""}`;
   return "publishing";
 }

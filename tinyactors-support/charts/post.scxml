@@ -9,7 +9,10 @@
      answered; what comes meanwhile waits for the write. A publish or an
      unpublish asks the press for a build and answers at once; the press's
      outcome says how it went, and a press that never answers fails the
-     build after two hours. Spawned with the catalog's row (a rebuild), it
+     build after two hours. A press still trying tells the post why it
+     waits (press.waiting {problem}): the post stays publishing (or
+     unpublishing) with `waiting` {message, problem}, which get_news and the
+     plugin show, and its two hours start again. Spawned with the catalog's row (a rebuild), it
      goes on from it. It never ends.
 
      A portable chart (QuickJS): its logic is lib/news/, modules of the
@@ -103,6 +106,19 @@
       <assign location="answer" expr="null"/>
       <log label="post" expr="slug + ': ' + p.state + (p.failure ? ' at ' + p.failure.stage : '')"/>
     </transition>
+    <!-- the press is still trying: why it waits, written when it changes -->
+    <transition event="press.waiting" cond="post.building(p) &amp;&amp; post.waitingChanged(p, _event.data)" target="writing">
+      <cancel sendid="lost"/>
+      <send event="press.lost" id="lost" delay="7200s"/>
+      <assign location="before" expr="p"/>
+      <assign location="p" expr="post.waiting(p, _event.data)"/>
+      <assign location="kind" expr="'news.state'"/>
+      <assign location="answer" expr="null"/>
+    </transition>
+    <transition event="press.waiting" cond="post.building(p)">
+      <cancel sendid="lost"/>
+      <send event="press.lost" id="lost" delay="7200s"/>
+    </transition>
     <transition event="press.lost" cond="post.building(p)" target="writing">
       <assign location="before" expr="p"/>
       <assign location="p" expr="post.outcome(p, { ok: false, stage: 'press', problems: [{ line: 0, message: 'the build did not finish in two hours' }] }, null)"/>
@@ -134,7 +150,7 @@
         <send targetexpr="answer.to" event="failed"><param name="reason" expr="'the catalog could not record it: try again'"/></send>
       </if>
     </transition>
-    <transition event="news.save news.image news.publish news.unpublish press.outcome press.lost news.reconcile">
+    <transition event="news.save news.image news.publish news.unpublish press.outcome press.waiting press.lost news.reconcile">
       <assign location="held" expr="held.concat([{ event: _event.name, data: post.forwarded(_event) }])"/>
     </transition>
     <onexit>

@@ -90,6 +90,9 @@ const postFields = {
                              problems: array(object({ line: number('the line, 0 when none'), message: text('what failed'),
                                                       slug: text('the post it is about') }), 'what the build said'),
                              commit: nullable(text('the commit, once there was one')) })),
+  waiting: nullable(object({ message: text("publishing (or unpublishing) and the site hasn't confirmed it yet: the press keeps trying"),
+                             problem: nullable(object({ line: number('0'), message: text('why: what failed last') })),
+                             commit: nullable(text('the commit on main, once there is one')) })),
   markdown: text('the draft, Markdown with its front matter (maintainers only)'),
 };
 const listed = object({ slug: postFields.slug, title: postFields.title, description: postFields.description, state: postFields.state,
@@ -341,8 +344,9 @@ function postLine(name, r) {
     ? `\n${plural(r.problems.length, 'problem')}: ${r.problems.slice(0, 3).map((p) => `line ${p.line}: ${p.message}`).join('; ')}${r.problems.length > 3 ? '; ...' : ''}`
     : '';
   const failure = r.state === 'failed' && r.failure ? `\nThe last build failed at ${r.failure.stage}: ${r.failure.problems[0]?.message ?? 'no message'}` : '';
+  const waiting = r.waiting ? `\nThe site hasn't confirmed it yet, and the press keeps trying: ${r.waiting.problem?.message ?? 'the build is still running'}` : '';
   const next = r.answer === 'publishing' ? '\nget_news shows how it went.' : '';
-  return head + problems + failure + next;
+  return head + problems + failure + waiting + next;
 }
 
 function refused(r) {
