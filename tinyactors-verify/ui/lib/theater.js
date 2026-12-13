@@ -6,7 +6,8 @@
 // never falls far behind the simulation.
 //
 // Events, in the order the picture shows them: `flight` { step, from, to,
-// depart, arrive }, `step` { step }, `finding` { finding }, `link` { change }.
+// depart, arrive }, `step` { step }, `observation` { observation },
+// `finding` { finding }, `link` { change }.
 export class Theater extends EventTarget {
   #store;
   #shown = new Map(); // step id -> when it is shown (performance.now())
@@ -19,6 +20,7 @@ export class Theater extends EventTarget {
     this.#store = store;
     store.addEventListener('step', (e) => this.#step(e.detail));
     store.addEventListener('finding', (e) => this.#later('finding', { finding: e.detail }, (this.#shown.get(e.detail.cause) ?? performance.now()) + 180));
+    store.addEventListener('observation', (e) => this.#later('observation', { observation: e.detail }, (this.#shown.get(e.detail.cause) ?? performance.now()) + 60));
     store.addEventListener('link', (e) => this.#later('link', { change: e.detail }, performance.now()));
     store.addEventListener('world', () => { this.#queue = []; this.#shown.clear(); this.#actorAt.clear(); this.#latest = 0; });
   }

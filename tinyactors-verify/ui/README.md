@@ -2,9 +2,9 @@
 
 The visualization `verify server` serves at `/`: web components, an import map, no bundler. It reads the protocol in [../AGENTS.md](../AGENTS.md) ("The server's protocol") and nothing else.
 
-## Running it without the server
+## Running it
 
-`node ui/mock/server.mjs [--port 8010]` replays a recorded run (`mock/world.json`, `mock/stream.jsonl`) in the protocol's shapes. Commands send the events the real server would send for them; they do not change the recording.
+`mise install`, then `node bin/verify.mjs server test/worlds/shop/lossy.xml` in `tinyactors-verify`: the shop's order is charged twice when the payments link loses an answer.
 
 ## What you see
 
@@ -13,7 +13,7 @@ Nothing is labelled by default; a name shows on hover, and the whole chart with 
 | Zoom | Shows |
 |---|---|
 | systems | each part (application, world processor, driver, monitor) as a star; links between them with their condition as an icon, colour and line pattern |
-| actors | each actor as a planet in orbit around its part, its icon the state it is in; messages fly from the step that sent them to the step that took them; a timer is an arc closing around its actor; an answer a link loses bursts on the link |
+| actors | each actor as a planet in orbit around its part, its icon the state it is in; messages fly from the step that sent them to the step that took them; a timer is an arc closing around its actor; an answer a link loses (its `lost` observation) bursts on the link; Verify's own bookkeeping (the episode, the boundary monitors) flies faint; an actor that ended stays, dimmed, in the state it ended in |
 | states | the actor nearest the centre (or the selected one): its states as moons, the active ones lit, a compound state opening into its children as you zoom further |
 
 - A step is shown one flight after the step that caused it, so a chain the simulation takes in one instant plays out as cause and effect.

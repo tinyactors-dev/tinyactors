@@ -84,7 +84,7 @@ Exit status: 1 a finding, 3 a harness error, 0 none, 2 a command line not unders
 
 ### The shapes
 
-What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in `@tinyactors/node`, as decimal text). Times (`at`, `now`, `delay`) are the simulated clock's milliseconds. A field the server cannot fill yet is left out, never invented; the UI draws what it gets. `ui/mock/` holds a recorded run in these shapes (`world.json`, `stream.jsonl`), which `node ui/mock/server.mjs` replays in a loop; it is the example to check against.
+What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in `@tinyactors/node`, as decimal text). Times (`at`, `now`, `delay`) are the simulated clock's milliseconds. A field the server cannot fill yet is left out, never invented; the UI draws what it gets.
 
 `/api/world`:
 
@@ -127,6 +127,7 @@ What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in 
 
 - A step's `cause` is the step that sent the event it took (absent for a person's or the host's input), and `message` is the id of that send; `sends[].target` is the actor the send reaches in this host (the link actor for a relayed send), absent when it leaves the host. With them the UI draws a message from the step that sent it to the step that took it.
 - `choice` is a question the chooser passes to a person (the person strategy, or a driver a person took over); `actor` is the one that asked. While it is open, `/api/commands` lists one `choice.answer` `{ id, value }` per option (group `choices`), and once anyone answers, the stream sends `chosen`, so every open UI drops the question.
+- An `observation` of kind `lost` from a link's actor is an answer that link lost; the UI ends the message there.
 - `world` tells the UI to read `/api/world` again: after a rewind, or when the world was loaded anew.
 - A step's `id` is its macrostep span's id in the core's trace (16 hex digits), and a send's `id` is its microstep span's id and its place there (`<span>.<n>`): ids are the trace's, so they are the same in every replay of the seed and journal. A step's `cause` is the step its macrostep span's parent belongs to: the trace context crosses every send, the relay's both ways, so a link's `link.request` step is caused by the application's step that sent, and the answer's step by the link's step that answered (open question 3: yes). A failure's is the link's step (above).
 - The server fills, beyond the sketch above: `/api/world`'s `system`, each application's `system` and `charts`, each chart's `group`, each actor's `name`, each processor's `type`, each link's `chart`, and `unconnected` (above); an `actor` event's `name` and `at`. It does not send `choice` yet (no chooser asks a person).

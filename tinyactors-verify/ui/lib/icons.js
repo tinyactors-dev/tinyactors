@@ -19,6 +19,8 @@ const STATE_WORDS = [
   [/idle|ready|steady|sampling|keeping/i, 'circle-dot'],
   [/wait|pending|press|queue/i, 'hourglass'],
   [/upload|push|send/i, 'upload'],
+  [/charg|pay|card/i, 'credit-card'],
+  [/open|brows/i, 'circle-dot'],
   [/build|render/i, 'hammer'],
   [/sign|auth|login|token/i, 'key-round'],
   [/retry|refresh/i, 'refresh-cw'],

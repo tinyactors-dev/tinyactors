@@ -43,6 +43,11 @@ class VerifyCanvas extends HTMLElement {
     store.addEventListener('actor', (e) => { if (!this.scene.anchor(e.detail.group)) this.scene.relayout(); });
     theater.addEventListener('flight', (e) => this.#flight(e.detail));
     theater.addEventListener('step', (e) => this.#step(e.detail.step));
+    // a link reports what it lost (AGENTS.md: the episode's observations); the loss bursts on the link
+    theater.addEventListener('observation', (e) => {
+      const o = e.detail.observation;
+      if (o.kind === 'lost' && this.store.actors.get(o.actor)) this.messages.drop({ actor: o.actor });
+    });
     theater.addEventListener('finding', (e) => this.#finding(e.detail.finding));
     theater.addEventListener('link', (e) => this.bodies.get(`link:${e.detail.change.id}`)?.changed());
     this.#reset();
@@ -64,7 +69,9 @@ class VerifyCanvas extends HTMLElement {
   // ── what the theater shows ──
   #flight({ step, cause, from, to, depart, arrive }) {
     const part = this.store.part(this.store.actors.get(from)?.group);
-    this.messages.add({ from, to, depart, arrive, color: this.store.look(part).fill, failure: arrivesAsFailure(step) });
+    // Verify's own bookkeeping (the episode passing observations on, the boundary monitors) is faint
+    const quiet = (id) => { const a = this.store.actors.get(id); return a?.group === 'verify' && a.chart !== 'chooser'; };
+    this.messages.add({ from, to, depart, arrive, color: this.store.look(part).fill, failure: arrivesAsFailure(step), faint: quiet(from) || quiet(to) });
   }
   #step(step) {
     const actor = this.store.actors.get(step.actor);
@@ -74,9 +81,6 @@ class VerifyCanvas extends HTMLElement {
     const failure = arrivesAsFailure(step) || (step.entered ?? []).some((s) => isFailure(s));
     this.bodies.get(`actor:${actor.id}`)?.pulse(failure);
     this.bodies.get(`part:${actor.group}`)?.pulse(failure);
-    if (this.store.links.has(actor.group)) {
-      if (step.cause && !(step.sends ?? []).length && step.event?.name !== 'link.condition') this.messages.drop({ actor: actor.id });
-    }
     if (actor.id === this.focus) this.dispatchEvent(new CustomEvent('shown', { detail: { step } }));
   }
   #finding(finding) {

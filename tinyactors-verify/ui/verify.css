@@ -72,7 +72,7 @@ verify-body[kind=planet] .disc {
 verify-body[kind=planet] .disc verify-icon { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); width: 52%; height: 52%; }
 verify-body[kind=planet][focus] .halo,
 verify-body[kind=planet][selected] .halo { opacity: 1; border: 1.5px solid #ffe9a8; transform: scale(1.5); box-shadow: 0 0 18px rgba(255, 233, 168, 0.35); }
-verify-body[ended] { opacity: 0.25; transition: opacity 2s; }
+verify-body[ended] { opacity: 0.45; transition: opacity 2s; }
 
 /* moons: a state; lit while active; a compound one opens into its children */
 verify-body[kind=moon] .disc {

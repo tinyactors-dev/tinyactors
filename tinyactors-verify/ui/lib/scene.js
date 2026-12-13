@@ -23,7 +23,6 @@ export class Scene {
   frame(now) {
     const groups = new Map();
     for (const a of this.store.actors.values()) {
-      if (a.ended !== undefined && now - (a.endedShown ?? now) > 3000) continue;
       (groups.get(a.group) ?? groups.set(a.group, []).get(a.group)).push(a);
     }
     this.pos.clear();

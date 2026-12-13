@@ -65,23 +65,23 @@ class VerifyTimeline extends HTMLElement {
     const { running, speed } = this.store.clock;
     this.toggleAttribute('running', !!running);
     for (const b of this.querySelectorAll('.time button')) {
-      const n = b.dataset.name;
-      b.toggleAttribute('on', (n === 'clock.run' && running && speed <= 1) || (n === 'clock.fast' && running && speed > 1) || (n === 'clock.pause' && !running));
+      const n = b.dataset.name; const want = Number(b.dataset.speed || (n === 'clock.fast' ? 4 : 1));
+      b.toggleAttribute('on', ((n === 'clock.run' || n === 'clock.fast') && running && (want > 1) === (speed > 1)) || (n === 'clock.pause' && !running));
     }
   }
 
   async refresh() {
     const commands = (await this.store.commands()).filter((c) => c.group === 'time');
     const time = this.querySelector('.time');
-    const key = commands.map((c) => c.name).join();
+    const key = commands.map((c) => c.name + JSON.stringify(c.args)).join();
     if (key !== this.key) {
       this.key = key;
       time.innerHTML = '';
       for (const c of commands) {
         const b = document.createElement('button');
-        b.type = 'button'; b.title = c.title ?? c.name; b.dataset.name = c.name;
+        b.type = 'button'; b.title = c.title ?? c.name; b.dataset.name = c.name; b.dataset.speed = c.args?.speed ?? '';
         b.innerHTML = `<verify-icon name="${c.icon}"></verify-icon>`;
-        b.addEventListener('click', () => this.store.run(c.name, c.args));
+        b.addEventListener('click', () => this.store.run(c.name, c.args).then(() => this.refresh()));
         time.append(b);
       }
     }

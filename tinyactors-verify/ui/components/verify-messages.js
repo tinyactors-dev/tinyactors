@@ -35,6 +35,7 @@ class VerifyMessages extends HTMLElement {
       if (!a || !b) continue;
       const t = Math.min(1, (now - f.depart) / Math.max(1, f.arrive - f.depart));
       const color = f.failure ? FAILURE : f.color;
+      const fade = f.faint ? 0.22 : 1;
       if (f.from === f.to) { // a timer: an arc that closes around its actor
         const r = Math.max(10, scene.pos.get(f.from).r * camera.s + 7);
         ctx.strokeStyle = color; ctx.globalAlpha = 0.75 * (1 - Math.max(0, (now - f.arrive) / IMPACT));
@@ -51,17 +52,17 @@ class VerifyMessages extends HTMLElement {
         for (let i = 12; i >= 0; i--) {
           const u = Math.max(0, t - (tail * i) / 12);
           const [x, y] = point(u);
-          ctx.fillStyle = color; ctx.globalAlpha = 0.6 * (1 - i / 13);
+          ctx.fillStyle = color; ctx.globalAlpha = 0.6 * (1 - i / 13) * fade;
           ctx.beginPath(); ctx.arc(x, y, 3.6 * (1 - i / 15), 0, Math.PI * 2); ctx.fill();
         }
         const [x, y] = point(t);
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = fade;
         const g = ctx.createRadialGradient(x, y, 0, x, y, 14);
         g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, color); g.addColorStop(1, 'transparent');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill();
       } else { // arrived: a ring at the receiver
         const k = (now - f.arrive) / IMPACT;
-        ctx.strokeStyle = color; ctx.globalAlpha = 0.8 * (1 - k); ctx.lineWidth = 2;
+        ctx.strokeStyle = color; ctx.globalAlpha = 0.8 * (1 - k) * fade; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(b[0], b[1], 6 + k * 22, 0, Math.PI * 2); ctx.stroke();
       }
     }
