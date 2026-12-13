@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- tinyactors-support's news API, driven: someone who is not a maintainer
+     calls it directly, and each request goes to the shadow (support's news
+     charts behind the Obsidian world's gateway) and to a live support server
+     (`verify drive` with the server as its target and a non-maintainer's
+     token for the link stranger.http: see AGENTS.md, "Drive mode"). The server must refuse each write, and
+     the shadow monitor holds every live answer to the shadow's. -->
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="support-drive" system="verify">
+  <application name="server" system="support" src="../../../tinyactors-support/charts/newsroom.scxml ../../../tinyactors-support/charts/post.scxml ../../../tinyactors-support/charts/press.scxml">
+    <actor chart="newsroom" name="newsroom"/>
+    <actor chart="press" name="press"/>
+  </application>
+  <builtin type="spawn" processor="children"/>
+  <processor type="site" chart="../obsidian/site.scxml" v:icon="globe"/>
+  <processor type="catalog" chart="../obsidian/catalog.scxml" v:icon="database"/>
+  <processor type="blobs" chart="../obsidian/blobs.scxml" v:icon="hard-drive-upload"/>
+  <processor type="http" name="stranger.gateway" chart="../obsidian/gateway.scxml" v:icon="server" params="{&quot;device&quot;: &quot;stranger&quot;, &quot;caller&quot;: {&quot;githubID&quot;: 501, &quot;login&quot;: &quot;ann&quot;, &quot;maintainerOf&quot;: []}, &quot;newsroom&quot;: &quot;tinyactors://support/@newsroom&quot;, &quot;catalog&quot;: &quot;tinyactors://verify/@catalog&quot;, &quot;vault&quot;: null, &quot;blobs&quot;: &quot;tinyactors://verify/@blobs&quot;}"/>
+  <link id="catalog" from="server" type="catalog" to="catalog" conditions="up"/>
+  <link id="site" from="server" type="site" to="site" conditions="up"/>
+  <link id="stranger.http" from="stranger" type="http" to="stranger.gateway" conditions="up"/>
+  <driver name="stranger" chart="../obsidian/stranger.scxml" v:icon="user-x" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;, &quot;login&quot;: &quot;ann&quot;, &quot;pace&quot;: &quot;3s&quot;}"/>
+  <monitor name="maintainer-only" chart="../obsidian/maintainer-only.scxml" watches="site stranger"/>
+  <drive links="stranger.http" answer="response">
+    <request event="put.draft" method="PUT" path="/api/news/{slug}" body="markdown" type="text/markdown; charset=utf-8"/>
+    <request event="post.publish" method="POST" path="/api/news/{slug}/publish" json="revision"/>
+    <request event="post.unpublish" method="DELETE" path="/api/news/{slug}"/>
+    <request event="get.state" method="GET" path="/api/news/{slug}"/>
+  </drive>
+</world>

@@ -107,6 +107,7 @@ Exit status: 1 a new finding or a kept one that still fails, 3 a harness error, 
 - The relay reports both sides to the episode, keyed `<link> <request id>`, each `{ link, id, type, request, answer, data }`: the link's answer as a `predicted` observation (its cause the link's step), the live one as `real` (its cause the requester's step that sent it).
 - The `shadow` boundary monitor (`charts/shadow.scxml`, spawned only in drive mode) holds them together: the same answer event and, for each path in its `compare` (default `status` and `body.answer`), the same value. A difference, or one side missing after its `patience` (default 60 s), is finding `shadow`, which names both sides: either the model or the live system is wrong.
 - Driven links are `up` only: their weather is the live network's. The clock runs in real time, and rewind and `finding.open` are refused, since the live system does not go back. `/api/health` adds `driving` (the target).
+- `worlds/support-drive/world.xml` drives tinyactors-support's news API as a non-maintainer: the Obsidian world's `stranger` driver over the link `stranger.http`, whose shadow is support's news charts behind the Obsidian gateway. Run it with `--token stranger.http=TOKEN`, the bearer token of a user who maintains nothing (on a local support with the stand-in GitHub, ann).
 
 ## The server's protocol
 
