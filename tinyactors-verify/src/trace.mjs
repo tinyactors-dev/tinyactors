@@ -28,8 +28,10 @@ const json = (text) => {
 
 export class Trace {
   // actorOf(target text) → an actor id or undefined; on.actor, on.step, on.ended.
-  constructor({ actorOf, on }) {
+  // timeOf(span) → a step's time, or undefined for the time of its batch.
+  constructor({ actorOf, on, timeOf = () => undefined }) {
     this.actorOf = actorOf;
+    this.timeOf = timeOf;
     this.on = on;
     this.ids = new Map();       // `${generation}/${span}` → the span's id here
     this.used = new Map();      // a span id → how many spans have had it
@@ -159,7 +161,7 @@ export class Trace {
         this.deferred.push({ span, microsteps: micro.get(span.span) ?? [] });
         return false;
       }
-      this.on.step(this.step(span, micro.get(span.span) ?? [], now));
+      this.on.step(this.step(span, micro.get(span.span) ?? [], this.timeOf(span) ?? now));
       return true;
     };
     for (const span of [...macro].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) emit(span);
@@ -175,6 +177,7 @@ export class Trace {
     const step = { type: 'step', id: span.span, at: now, actor, chart: a['tinyactors.chart.name'] };
     if (a['scxml.event.name'] !== undefined) {
       step.event = { name: a['scxml.event.name'] };
+      if (a['scxml.event.sendid'] !== undefined) step.event.sendid = a['scxml.event.sendid'];
       if (a['scxml.event.data'] !== undefined) step.event.data = json(a['scxml.event.data']);
     }
     const parent = this.parentOf(span);
@@ -194,6 +197,7 @@ export class Trace {
       micro.events.filter((event) => event.name === 'scxml.sent').forEach((event, index) => {
         const e = event.attributes;
         const send = { id: `${micro.span}.${index}`, event: e['scxml.event.name'] };
+        if (e['scxml.event.sendid'] !== undefined) send.sendid = e['scxml.event.sendid'];
         const through = relayed.findIndex((record) => record.event === send.event);
         if (through >= 0) {
           const [record] = relayed.splice(through, 1);
@@ -213,7 +217,8 @@ export class Trace {
     }
     if (parent && step.event) {
       const candidates = this.sendsOf.get(parent) ?? [];
-      const message = candidates.find((s) => s.target === actor && s.event === step.event.name)
+      const message = (step.event.sendid === undefined ? undefined : candidates.find((s) => s.target === actor && s.sendid === step.event.sendid))
+        ?? candidates.find((s) => s.target === actor && s.event === step.event.name)
         ?? candidates.find((s) => s.target === actor)
         ?? candidates.find((s) => s.event === step.event.name);
       if (message) step.message = message.id;

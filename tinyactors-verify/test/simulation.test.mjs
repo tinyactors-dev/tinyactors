@@ -44,7 +44,7 @@ test('a send of a wrapped type goes to its link, and the answer comes back cause
   const checkout = step(forwarded.cause);
   assert.deepEqual([checkout.actor, checkout.event.name], [order, 'checkout']);
   // the order's send names its link actor as its target, through the relay
-  assert.deepEqual(checkout.sends.find((s) => s.event === 'charge'), { id: forwarded.message, event: 'charge', type: 'payments', target: link });
+  assert.deepEqual(checkout.sends.find((s) => s.event === 'charge'), { id: forwarded.message, event: 'charge', sendid: 'send.1', type: 'payments', target: link });
   // causes come before their effects in the stream
   const order_ = steps().map((s) => s.id);
   for (const s of steps()) if (s.cause) assert.ok(order_.indexOf(s.cause) < order_.indexOf(s.id), `${s.id} after its cause`);

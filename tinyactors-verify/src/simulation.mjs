@@ -79,8 +79,11 @@ export class Simulation extends EventEmitter {
   // journal: the chooser's answers to replay ([{ question, value }]), past
   // whose end it answers each question's first option.
   // data: read each actor's data after every settle and stream `data` (a person watching; fuzz has no use for it).
-  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, log = () => {} } = {}) {
+  // `watch`: Verify's runtime and the world's monitors only, for a live
+  // system's trace (src/watch.mjs): no application, processor, link or driver.
+  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, watch = false, log = () => {} } = {}) {
     super();
+    this.watch = watch;
     this.world = world;
     this.seed = seed;
     this.chooserJournal = journal;
@@ -219,9 +222,10 @@ export class Simulation extends EventEmitter {
 
   async boot() {
     const { world } = this;
+    if (this.watch) this.links.clear(); // a live system's connections are its own
     const hosted = (key, system, applications) => ({ key, system, applications, index: this.hosts.size, generation: 0, snapshot: null, snapshotAt: null, images: [] });
     this.hosts.set(WORLD, hosted(WORLD, this.system, []));
-    for (const application of world.applications) {
+    for (const application of this.watch ? [] : world.applications) {
       const key = application.system === this.system ? WORLD : application.system;
       const entry = this.hosts.get(key) ?? hosted(key, application.system, []);
       entry.applications.push(application);
@@ -271,13 +275,13 @@ export class Simulation extends EventEmitter {
     }
     const may = Object.fromEntries(world.processors.filter((p) => Object.keys(p.answers).length).map((p) => [p.type, p.answers]));
     for (const name of boundary) spawn(name, name, 'verify', { ...common, ...(name === 'answers' ? { may } : {}) });
-    for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params });
-    for (const link of this.links.values()) {
+    if (!this.watch) for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params });
+    for (const link of this.watch ? [] : this.links.values()) {
       const application = world.applications.find((a) => a.name === link.to);
       const far = this.address(link.actor ?? link.to, application?.system);
       link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition }).id);
     }
-    for (const driver of world.drivers) {
+    for (const driver of this.watch ? [] : world.drivers) {
       for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
     }
     for (const monitor of world.monitors) spawn(monitor.chart, monitor.name, monitor.name, { ...common, ...monitor.params });

@@ -8,6 +8,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Simulation } from './simulation.mjs';
+import { Watch } from './watch.mjs';
 import { keepSession } from './session.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -20,6 +21,7 @@ const TYPES = {
   '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8', '.glsl': 'text/plain; charset=utf-8',
 };
 const KEEPALIVE = 15_000;
+const PROTOBUF_EMPTY = Symbol('an empty protobuf message');
 
 export const json = (value) => JSON.stringify(value, (key, v) => (typeof v === 'bigint' ? String(v) : v));
 
@@ -67,23 +69,35 @@ class Stream {
 }
 
 // world: loadWorld's. Answers { url, close(), simulation() }.
-export async function serve(world, { host = '127.0.0.1', port = 8000, log = () => {} } = {}) {
+// `watch`: a live system's traces instead of a simulation (src/watch.mjs):
+// `POST /v1/traces` takes its OTLP/HTTP requests, and a person has no
+// commands (the live system is not Verify's to drive).
+export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, speed = 1, log = () => {} } = {}) {
   const stream = new Stream();
   let simulation;
   const attach = (next) => {
     simulation = next;
     simulation.on('event', (event) => stream.send(event));
   };
-  attach(await Simulation.start(world, { data: true, log }));
+  const watcher = watch ? await Watch.start(world, { log, speed }) : null;
+  attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, log }));
 
   const api = {
-    'GET /api/health': () => ({ ok: true, world: world.name }),
+    'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}) }),
     'GET /api/world': () => simulation.describe(),
     // beside the simulation's own: keeping a person's session that found something
-    'GET /api/commands': () => [...simulation.commands(), ...(!simulation.found.length ? [] : [
-      { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])],
+    'GET /api/commands': () => (watcher ? [] : [...simulation.commands(), ...(!simulation.found.length ? [] : [
+      { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])]),
+    'POST /v1/traces': async (request) => {
+      if (!watcher) throw new Error('not watching: verify watch takes traces');
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      await watcher.receive(new Uint8Array(Buffer.concat(chunks)));
+      return PROTOBUF_EMPTY;
+    },
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
+      if (watcher) throw new Error('a live system takes no commands from Verify');
       // a new simulation in place of the current one: a rewind, or a kept finding replayed to its finding
       if (name === 'rewind' || name === 'finding.open') {
         const current = simulation;
@@ -111,7 +125,14 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
     try {
       const route = api[`${request.method} ${url.pathname}`];
       if (route) {
-        try { reply(response, 200, await route(request)); } catch (error) {
+        try {
+          const answer = await route(request);
+          if (answer === PROTOBUF_EMPTY) {
+            // OTLP/HTTP's answer: an empty ExportTraceServiceResponse
+            response.writeHead(200, { 'content-type': 'application/x-protobuf' });
+            response.end();
+          } else reply(response, 200, answer);
+        } catch (error) {
           reply(response, request.method === 'POST' ? 400 : 500, { ok: false, error: error.message });
         }
         return;
@@ -142,6 +163,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
     url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${bound}`,
     simulation: () => simulation,
     async close() {
+      clearTimeout(watcher?.late);
       simulation.close();
       stream.close();
       await new Promise((done) => server.close(done));

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // verify server <world> [--host H] [--port P]
 // verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]
+// verify watch <world> [--host H] [--port P]
 // verify mcp
 //
 // fuzz replays the world's kept findings first, then searches; it exits
@@ -9,6 +10,8 @@
 // <world> is a world file, or a directory holding world.xml. Before either
 // runs, every <send type> of the loaded charts that no link serves is
 // reported on standard error.
+// watch serves the UI and the protocol for a live system: its host posts
+// OTLP/HTTP traces to /v1/traces (src/watch.mjs).
 // mcp serves the tool `verify` over stdio: fuzz, its text as the result
 // (src/mcp.mjs).
 
@@ -20,6 +23,7 @@ import { fuzzCommand } from '../src/fuzz.mjs';
 import { serveMCP } from '../src/mcp.mjs';
 
 const USAGE = `usage: verify server <world> [--host H] [--port P]
+       verify watch <world> [--host H] [--port P]
        verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]
        verify mcp`;
 
@@ -33,7 +37,7 @@ if (command === 'mcp') {
   if (rest.length) fail(USAGE);
   await serveMCP();
 } else {
-  if (command !== 'server' && command !== 'fuzz') fail(USAGE);
+  if (command !== 'server' && command !== 'watch' && command !== 'fuzz') fail(USAGE);
   let parsed;
   try {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: {
@@ -45,17 +49,19 @@ if (command === 'mcp') {
   } catch (error) { fail(`${error.message}\n${USAGE}`); }
   const { values, positionals } = parsed;
   if (positionals.length !== 1) fail(USAGE);
-  const log = values.verbose || command === 'server' ? (line) => process.stderr.write(`${line}\n`) : () => {};
+  const log = values.verbose || command !== 'fuzz' ? (line) => process.stderr.write(`${line}\n`) : () => {};
 
-  if (command === 'server') {
+  if (command === 'server' || command === 'watch') {
     let world;
     try {
       world = await loadWorld(positionals[0]);
       world.unconnected = await unconnected(world);
     } catch (error) { fail(error.message, 1); }
-    for (const line of describe(world.unconnected)) process.stderr.write(`verify: no far end: ${line}\n`);
-    const server = await serve(world, { host: values.host, port: Number(values.port), log });
+    // a live system serves its own sends: only a simulation needs links for them
+    if (command === 'server') for (const line of describe(world.unconnected)) process.stderr.write(`verify: no far end: ${line}\n`);
+    const server = await serve(world, { host: values.host, port: Number(values.port), watch: command === 'watch', log });
     process.stderr.write(`verify: ${world.name} at ${server.url}\n`);
+    if (command === 'watch') process.stderr.write(`verify: watching: send the live host's OTLP traces to ${server.url}/v1/traces\n`);
     const stop = async () => { await server.close(); process.exit(0); };
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
