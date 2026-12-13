@@ -1,0 +1,63 @@
+// One episode of a world, run to its first finding or its horizon, with
+// everything the explanation, the shrinker and a replay need: every step,
+// every actor's name, every observation, the chooser's journal (each
+// answer with the options it was chosen from), and the run's fingerprint
+// up to the finding.
+
+import { Simulation } from './simulation.mjs';
+
+// The run as steps a replay must take again: each actor by its name, the
+// event it took and the states it left and entered (no ids, no times).
+export function fingerprint(step, actors) {
+  return `${label(actors.get(step.actor), step.actor)} ${step.event?.name ?? '(start)'} ${step.exited.join(',')}>${step.entered.join(',')}`;
+}
+
+// An actor as a person names it: its name (a link by its id), else its chart and session.
+export function label(actor, id) {
+  if (!actor) return `#${id}`;
+  if (actor.name?.startsWith('link:')) return `link ${actor.name.slice(5)}`;
+  return actor.name ?? `${actor.chart}#${id}`;
+}
+
+// Answers { seed, finding, steps (in order), actors, observations, journal,
+// diverged, fingerprint, at }.
+export async function runEpisode(world, { seed = world.seed, journal = null, horizon = 600_000, log = () => {} } = {}) {
+  const simulation = new Simulation(world, { seed, journal, fuzz: { horizon }, log });
+  const steps = [];
+  const actors = new Map();
+  const observations = [];
+  const asked = [];
+  const prints = [];
+  let finding = null;
+  simulation.on('event', (event) => {
+    if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group });
+    else if (event.type === 'observation') observations.push(event);
+    else if (event.type === 'finding' && !finding) finding = event;
+    else if (event.type === 'step') {
+      steps.push(event);
+      if (!finding) prints.push(fingerprint(event, actors));
+      if (event.chart === 'chooser' && event.event?.name === 'choose') asked.push(event.event.data ?? {});
+    }
+  });
+  try {
+    await simulation.boot();
+    while (!finding && simulation.clock.now < horizon && simulation.host.nextDeadline !== undefined) {
+      await simulation.advance(Math.min(simulation.host.nextDeadline, horizon - simulation.clock.now) || 1);
+    }
+    const { made, diverged } = await simulation.choices();
+    return {
+      seed, finding, steps, actors, observations, diverged, fingerprint: prints, at: simulation.clock.now,
+      // each answer with the options it was chosen from, in the order asked
+      journal: made.map((entry, i) => ({ question: entry.question, value: entry.value, options: asked[i]?.options ?? [] })),
+    };
+  } finally {
+    simulation.close();
+  }
+}
+
+// Whether an answer is its question's simplest: the first option, which by
+// the chooser's convention is no fault (deliver, up).
+export const isDefault = (entry) => entry.options.length > 0 && JSON.stringify(entry.value) === JSON.stringify(entry.options[0].value);
+
+// Whether two findings are the same promise broken for the same key.
+export const sameFinding = (a, b) => !!a && !!b && a.promise === b.promise && a.key === b.key;

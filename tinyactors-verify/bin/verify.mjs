@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // verify server <world> [--host H] [--port P]
-// verify fuzz <world> [--seed N] [--budget MS] [--horizon MS]
+// verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]
 //
+// fuzz replays the world's kept findings first, then searches; it exits
+// with 1 for a finding, 3 for a harness error (a kept finding that no
+// longer replays), 0 for none.
 // <world> is a world file, or a directory holding world.xml. Before either
 // runs, every <send type> of the loaded charts that no link serves is
 // reported on standard error.
@@ -13,7 +16,7 @@ import { serve } from '../src/server.mjs';
 import { fuzz, report } from '../src/fuzz.mjs';
 
 const USAGE = `usage: verify server <world> [--host H] [--port P]
-       verify fuzz <world> [--seed N] [--budget MS] [--horizon MS]`;
+       verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]`;
 
 function fail(message, status = 2) {
   process.stderr.write(`verify: ${message}\n`);
@@ -28,6 +31,7 @@ try {
     host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '8000' },
     seed: { type: 'string' }, budget: { type: 'string', default: '5000' }, horizon: { type: 'string', default: '600000' },
     verbose: { type: 'boolean', short: 'v', default: false },
+    'no-keep': { type: 'boolean', default: false },
   } });
 } catch (error) { fail(`${error.message}\n${USAGE}`); }
 const { values, positionals } = parsed;
@@ -50,8 +54,8 @@ if (command === 'server') {
 } else {
   const result = await fuzz(world, {
     seed: values.seed === undefined ? world.seed : Number(values.seed),
-    budget: Number(values.budget), horizon: Number(values.horizon), log,
+    budget: Number(values.budget), horizon: Number(values.horizon), keep: !values['no-keep'], log,
   });
   process.stdout.write(`${report(result)}\n`);
-  process.exit(result.finding ? 1 : 0);
+  process.exit(result.harness.length ? 3 : result.finding ? 1 : 0);
 }

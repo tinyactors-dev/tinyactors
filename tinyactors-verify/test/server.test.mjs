@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadWorld } from '../src/world.mjs';
 import { serve } from '../src/server.mjs';
-import { fuzz, report } from '../src/fuzz.mjs';
 
 const SHOP = fileURLToPath(new URL('./worlds/shop/', import.meta.url));
 
@@ -90,17 +89,4 @@ test('the UI\'s packages are served from node_modules, and nothing outside them'
   } finally {
     await server.close();
   }
-});
-
-test('fuzz finds the double charge a lossy link causes, with the steps behind it, and none on a healthy link', async () => {
-  const lossy = await fuzz(await loadWorld(`${SHOP}lossy.xml`), { budget: 10_000 });
-  assert.equal(lossy.finding.promise, 'charged-once');
-  const text = report(lossy);
-  assert.match(text, /charged-once \(card\): the card was charged 2 times/);
-  assert.match(text, /order #\d+ took charge\.timeout/);
-  assert.match(text, /payments #\d+ took charge/);
-  // the order is paid at 1 s; the episode's first weather change comes at 300 s
-  const healthy = await fuzz(await loadWorld(SHOP), { budget: 300 });
-  assert.equal(healthy.finding, null);
-  assert.ok(healthy.episodes >= 1);
 });

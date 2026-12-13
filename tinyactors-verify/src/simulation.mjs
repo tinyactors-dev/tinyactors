@@ -31,11 +31,14 @@ const FOREVER = '3153600000s'; // a century: an episode a person runs has no bud
 export class Simulation extends EventEmitter {
   // world: loadWorld's; seed: the chooser's and the trace IDs' (default
   // the world's); fuzz: the episode changes the links' weather and stops at
-  // its first finding, else a person sets conditions and it never stops.
-  constructor(world, { seed = world.seed, fuzz = null, log = () => {} } = {}) {
+  // its first finding, else a person sets conditions and it never stops;
+  // journal: the chooser's answers to replay ([{ question, value }]), past
+  // whose end it answers each question's first option.
+  constructor(world, { seed = world.seed, fuzz = null, journal = null, log = () => {} } = {}) {
     super();
     this.world = world;
     this.seed = seed;
+    this.chooserJournal = journal;
     this.fuzz = fuzz;
     this.log = log;
     this.closed = false;
@@ -113,7 +116,10 @@ export class Simulation extends EventEmitter {
     const common = { chooser: this.address('chooser'), episode: this.address('episode') };
     const boundary = BOUNDARY.filter(runtime);
     const monitors = [...world.monitors.map((m) => m.name), ...boundary];
-    if (runtime('chooser')) spawn('chooser', 'chooser', 'verify', { seed: this.seed });
+    if (runtime('chooser')) {
+      const journal = this.chooserJournal && this.chooserJournal.map(({ question, value }) => ({ question, value }));
+      spawn('chooser', 'chooser', 'verify', { seed: this.seed, ...(journal ? { journal } : {}) });
+    }
     if (runtime('episode')) {
       this.episode = String(spawn('episode', 'episode', 'verify', {
         chooser: common.chooser,
@@ -264,6 +270,15 @@ export class Simulation extends EventEmitter {
 
   async advanceTo(at) {
     if (at > this.clock.now) await this.advance(at - this.clock.now);
+  }
+
+  // The chooser's answers so far, `made` [{ question, value }], and how
+  // many of a replayed journal's it could not give (`diverged`).
+  async choices() {
+    const id = this.names.get('chooser');
+    if (!id) return { made: [], diverged: 0 };
+    const { variables } = await this.host.actorContext({ session: BigInt(id) });
+    return { made: variables.made ?? [], diverged: variables.diverged ?? 0 };
   }
 
   // ---- what a person can do ----

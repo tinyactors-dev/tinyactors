@@ -6,7 +6,7 @@ This file is the contract the parts are built to. When you need to change it, ch
 
 ## Layout
 
-- `bin/verify.mjs`: the command. `verify server <world> [--host H] [--port P]` serves the UI and the protocol below for one world. `verify fuzz <world> [--seed N] [--budget MS]` runs episodes with the sampling chooser and prints findings as text (the agent's loop).
+- `bin/verify.mjs`: the command. `verify server <world> [--host H] [--port P]` serves the UI and the protocol below for one world. `verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]` replays the world's kept findings, then runs episodes with the sampling chooser, and prints the first finding, shrunk and explained, as text (the agent's loop; "Findings" below).
 - `src/`: the code. Loading a world, the host, the relay, turning the core's trace into steps, the server.
 - `charts/`: Verify's own runtime charts (link, chooser strategies, episode, the boundary monitors), SCXML on `ecmascript`.
 - `worlds/<name>/`: a world. `worlds/obsidian/` is the first: the Obsidian plugin publishing to tinyactors.dev through tinyactors-support's news charts.
@@ -59,6 +59,18 @@ All of these are events between actors in one host. Names and fields here are th
 - **Chooser.** One actor named `chooser`. `choose` `{ question, options: [{ value, weight }] }` is answered to the asker with `chosen` `{ question, value }`. The strategy is the chooser's chart: sampling (seeded), person (asks the UI through the relay and waits), replay (from a journal).
 - **Episode** (`charts/episode.scxml`). Every observation goes to it, and it passes each on to every monitor; findings come back to it. In `verify server` it has no budget and changes no condition; in `verify fuzz` it changes each link's condition from the chooser (its weather) and ends at the first finding. The host's error counters reach it as `error` observations (`{ kind: 'error', key: chart, event, count }`) after each settled turn. The server streams `observation`, `finding` and `link` from the episode's steps: an observation of kind `condition` is the stream's `link`, every other one an `observation`, each with the step that sent it as its `cause` and that step's actor as `actor`.
 - **Monitors** receive observations from the episode and report `finding` `{ promise, key, message }` to it.
+
+## Findings
+
+What `verify fuzz` does with a finding, so an agent acts on it without opening the UI (`src/episode.mjs`, `explain.mjs`, `shrink.mjs`, `regressions.mjs`, `fuzz.mjs`):
+
+1. **Kept findings first.** Every file `findings/<world>.<promise>.<key>.json` beside the world file whose `world` is this world's name is replayed before any search: `{ world, promise, key, message, at, seed, horizon, journal: [{ question, value, options }], steps }`, `journal` the chooser's every answer in the order asked and `steps` the run's fingerprint up to the finding (`<actor's name> <event> <exited>><entered>` per step). A replay must take the same steps one for one and make every recorded answer (`diverged` 0); otherwise the world changed since the run was kept, and that is a **harness error** (exit 3) naming the first step that differs and whether the finding still came, never a pass, and nothing else runs. A replay that reproduces the finding is reported as a kept finding that still fails (exit 1). Commit these files with the world; delete one when its finding is fixed on purpose.
+2. **Search.** Episodes, a seed each from `--seed`, the chooser sampling, until a finding or the budget.
+3. **Shrinking.** The failing run's journal is replayed with answers removed (a prefix, one answer) or simplified (an answer set to its question's first option, which by the chooser's convention is no fault), keeping a change while the same monitor reports the same finding (`promise` and `key`), until no change keeps it (at most 200 replays). A journal is smaller with fewer answers that are not the first option, then shorter; what is kept is the journal the replay really made.
+4. **Kept.** The shrunk run is written to `findings/` (unless `--no-keep`; an existing file for the same promise and key is left alone).
+5. **The text.** The finding, how it was found and shrunk, the answers that break it (`answer N, <question>: <value>`; every other answer is the simplest), and every step it depends on, oldest first: a step depends on its cause and on its actor's previous step (the state it acted from), so a far end's earlier work, such as a first charge whose answer was lost, is there too. Actors by name (`order`, `link shop>payments`), a link's chooser answer at the step that took it (`chose lose`), what a link reported in brackets (`[lost]`), steps that took no transition and Verify's bookkeeping actors (chooser, episode, boundary monitors) left out, at most 80 lines.
+
+Exit status: 1 a finding, 3 a harness error, 0 none, 2 a command line not understood.
 
 ## The server's protocol
 
