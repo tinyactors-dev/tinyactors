@@ -30,6 +30,7 @@
     <xs:attribute name="chart" type="xs:string" use="required"/>
     <xs:attribute name="name" type="v:name"/>
     <xs:attribute name="params" type="xs:string"/>
+    <xs:attribute name="reads" type="xs:string"/>
     <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
   </xs:complexType>
 

@@ -28,6 +28,8 @@
     <data id="fresh" expr="true"/>           <!-- the access token is one the server takes -->
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
+    <data id="signer" expr="null"/>          <!-- the device's login actor, by name: whichever instance runs -->
+    <data id="takes" expr="'2s'"/>           <!-- a token request's round trip -->
     <data id="reply"/>
   </datamodel>
   <script>
@@ -58,6 +60,25 @@
     }
   </script>
   <state id="serving">
+    <!-- A code for tokens: the token request takes its round trip, and the
+         tokens are stored on the device when its answer comes (login.js
+         tokenRequest), by the instance that asked, even if the plugin was
+         reloaded meanwhile. Stored, the plugin's other instances hear of
+         it (TOKENS_STORED): the running one is told tokens.found
+         (login.js found()), which signs it in when it is signed out. -->
+    <transition event="exchange">
+      <send event="exchanged" delayexpr="takes"><content expr="({ to: _event.origin, id: _event.sendid, data: _event.data })"/></send>
+    </transition>
+    <transition event="exchanged">
+      <assign location="reply" expr="answer({ name: 'exchange', data: _event.data.data })"/>
+      <if cond="episode">
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+      </if>
+      <send targetexpr="_event.data.to" event="world.answer"><content expr="({ id: _event.data.id, event: reply.event, data: reply.data })"/></send>
+      <if cond="signer &amp;&amp; reply.data.status === 200">
+        <send targetexpr="signer" event="tokens.found"/>
+      </if>
+    </transition>
     <transition event="expire"><assign location="fresh" expr="false"/></transition>
     <transition event="token.check">
       <send targetexpr="_event.origin" event="token"><content expr="({ valid: tokens &amp;&amp; fresh })"/></send>
@@ -68,7 +89,7 @@
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
       <!-- what the device holds now: a token the server takes, or none -->
-      <if cond="episode &amp;&amp; (_event.name === 'exchange' || _event.name === 'refresh' || _event.name === 'forget')">
+      <if cond="episode &amp;&amp; (_event.name === 'refresh' || _event.name === 'forget')">
         <send targetexpr="episode" event="observation"><content expr="({ kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
       </if>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>

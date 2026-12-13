@@ -363,3 +363,30 @@ test('a world processor that tells an ended episode goes on; its errors raise no
     assert.ok(stats.charts.find((c) => c.name === chart).errorsExecution < 10, chart);
   s.close();
 });
+
+// login.js found(): the plugin reloaded as a sign-in finished. The old
+// instance's token request is on its way when the new instance starts,
+// signed out (the device held no tokens then); the old one stores the
+// tokens when the answer comes, and the new one, told tokens.found, signs
+// in with them.
+test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.found and signs in', async () => {
+  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: true }]);
+  const operations = [];
+  s.on('event', (e) => { if (e.type === 'operator') operations.push([e.action, e.application]); });
+  const found = [];
+  s.on('event', (e) => { if (e.type === 'step' && e.chart === 'login' && e.event?.name === 'tokens.found') found.push(e.exited.join(',') + '>' + e.entered.join(',')); });
+  // what the new instance asked of the device's tokens: signed out from its start, no refresh
+  const asked = [];
+  s.on('event', (e) => { if (e.type === 'observation' && e.kind === 'forwarded' && e.data.link === 'phone.oauth' && operations.length) asked.push(e.data.request); });
+  act('phone', 'sign-out');
+  await s.advance(5_000);
+  act('phone', 'sign-in');
+  await s.advance(60_000);
+  assert.deepEqual(operations, [['rebuild', 'phone.plugin']]);
+  assert.ok(!asked.includes('refresh'), `started signed out, so nothing to refresh: ${asked}`);
+  assert.equal(found.length, 1, 'the new instance heard tokens.found');
+  assert.match(found[0], /signed-out>.*signed-in/);
+  assert.equal((await vars('phone.oauth')).tokens, true);
+  assert.deepEqual(await findings(), []);
+  s.close();
+});

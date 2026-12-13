@@ -38,6 +38,7 @@
     <data id="releases" expr="null"/>
     <data id="staging" expr="null"/>   <!-- {to, id, data}: a stage waiting for its download -->
     <data id="installedVersion" expr="'1.0.0'"/>
+    <data id="installedFiles" expr="({ 'main.js': { sha256: 'm1' }, 'publication.scxml': { sha256: 'p1' } })"/>  <!-- what the plugin starts with: its updater's `installed` -->
     <data id="loaded" expr="'1.0.0'"/>   <!-- the version whose charts the running plugin took -->
     <data id="reply"/>
   </datamodel>
@@ -69,6 +70,8 @@
           return kept[d.version] ? { event: 'release', data: { release: { version: d.version, files: kept[d.version] } } } : null;
         case 'install':
           installedVersion = d.version;
+          installedFiles = {};
+          for (var n in kept[d.version] || {}) installedFiles[n] = { sha256: kept[d.version][n].sha256 };
           return { event: 'installed', data: {} };
         case 'quiet': return { event: busy &gt; 0 ? 'busy' : 'quiet', data: {} };
         case 'load-charts': return refusal(d.version) ? { event: 'charts-refused', data: { message: refusal(d.version) } } : { event: 'charts-loaded', data: {} };

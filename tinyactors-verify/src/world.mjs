@@ -133,7 +133,7 @@ export async function loadWorld(path) {
           restored: own.restored ?? null,
           actors: element.children.map((actor) => {
             const { own: a, meta: m } = split(actor);
-            return { chart: a.chart, name: a.name, params: params(a.params, where), meta: m };
+            return { chart: a.chart, name: a.name, params: params(a.params, where), reads: params(a.reads, where), meta: m };
           }),
         });
         break;

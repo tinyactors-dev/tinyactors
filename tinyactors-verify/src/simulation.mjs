@@ -312,17 +312,34 @@ export class Simulation extends EventEmitter {
     for (const monitor of world.monitors) spawn(monitor.chart, monitor.name, monitor.name, { ...common, ...monitor.params });
     // watch mode's observers: a live system's steps as observations (src/watch.mjs)
     if (this.watch) for (const observer of world.observers) spawn(observer.chart, observer.name, observer.name, { ...common, ...observer.params });
-    for (const entry of this.hosts.values()) this.startApplications(entry);
+    for (const entry of this.hosts.values()) await this.startApplications(entry);
     await this.settle();
   }
 
   // An application host's actors as the world file says: its `<actor>`s,
-  // else the image's boot actors.
-  startApplications(entry) {
+  // else the image's boot actors. `rebuilt`: started again from its images,
+  // each actor's params with what it `reads` from the world processors now.
+  async startApplications(entry, { rebuilt = false } = {}) {
     for (const application of entry.applications) {
       if (!application.actors.length) { entry.host.boot(entry.images.indexOf(application.image)); continue; }
-      for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params, entry);
+      for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, rebuilt ? await this.paramsOf(actor) : actor.params, entry);
     }
+  }
+
+  // An application actor's params as its code would compute them at
+  // start: the world file's, and for each param it `reads`
+  // ({ param: "processor variable" }), that world processor's variable now
+  // (the Obsidian plugin's login reads whether the device holds tokens).
+  async paramsOf(actor) {
+    const params = { ...actor.params };
+    for (const [param, from] of Object.entries(actor.reads ?? {})) {
+      const [processor, variable] = String(from).split(/\s+/);
+      const session = [...this.spawnedNames].find(([, name]) => name === processor)?.[0];
+      if (!session) throw new Error(`<actor name="${actor.name}" reads> names ${processor}, which is no world processor`);
+      const { variables } = await this.host.actorContext({ session: BigInt(session) });
+      params[param] = variables[variable];
+    }
+    return params;
   }
 
   // The link actor of a send of `type` from the actor `sender` of part
@@ -675,12 +692,12 @@ export class Simulation extends EventEmitter {
           detail = { at: this.clock.now };
           break;
         case 'restart': // graceful, as at SIGTERM: a snapshot now, restored at once
-          if (shared) { detail = this.rebuildShared(name); break; }
+          if (shared) { detail = await this.rebuildShared(name); break; }
           entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
           detail = await this.restart(entry, entry.snapshot);
           break;
-        case 'crash': detail = shared ? this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
-        case 'rebuild': detail = shared ? this.rebuildShared(name) : await this.restart(entry, null); break;
+        case 'crash': detail = shared ? await this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
+        case 'rebuild': detail = shared ? await this.rebuildShared(name) : await this.restart(entry, null); break;
         case 'deploy': detail = this.deploy(entry, { migrate: send.data?.migrate !== false }); break;
         default: throw new Error(`the operator does snapshot, restart, crash, rebuild and deploy, not ${action}`);
       }
@@ -711,7 +728,7 @@ export class Simulation extends EventEmitter {
     for (const actor of before) this.onEnded({ id: actor.id, at: this.clock.now });
     await this.open(entry, snapshot?.bytes);
     if (!snapshot) {
-      this.startApplications(entry);
+      await this.startApplications(entry, { rebuilt: true });
       return { from: null };
     }
     const actors = [];
@@ -738,7 +755,7 @@ export class Simulation extends EventEmitter {
   // An application in the world host starts again as a server's process
   // does: its actors end, and those the world file names start anew; what
   // the world processors kept stays.
-  rebuildShared(name) {
+  async rebuildShared(name) {
     const application = this.world.applications.find((a) => a.name === name);
     for (const [session, part] of [...this.parts]) {
       if (part !== application.name) continue;
@@ -746,7 +763,7 @@ export class Simulation extends EventEmitter {
       this.children.delete(session);
       try { this.host.terminate(BigInt(session)); } catch { /* ended already */ }
     }
-    for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params);
+    for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, await this.paramsOf(actor));
     return { from: null };
   }
 
