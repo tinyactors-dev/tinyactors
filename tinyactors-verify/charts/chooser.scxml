@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The chooser: one actor, `chooser`, the answer to every choice of a run.
+
+     `choose` {question, options: [{value, weight}], ref} is answered to the
+     asker with `chosen` {question, value, ref}. Every answer is kept in
+     `made`, in order: that is the run's journal, which `journal.get`
+     answers with `journal` {made}.
+
+     Sampling: by weight, from `seed`, with a generator of its own (QuickJS's
+     Math.random and Date are the process's, not the host's, so a chart
+     that used them would not replay). The same seed and the same inputs
+     give the same answers.
+
+     Replaying and shrinking: given `journal` (a run's `made`), the n-th
+     question is answered with the journal's n-th value when the journal
+     asks the same question and still offers that value. Otherwise, and
+     past the journal's end, it answers the question's first option, which
+     by convention is the simplest (no fault, the default); each such answer
+     counts in `diverged`. A shrinker simplifies entries of a journal and
+     replays it. A question with one option is not asked by the charts. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="chooser" initial="choosing">
+  <datamodel>
+    <data id="seed" expr="1"/>
+    <data id="journal" expr="null"/>   <!-- replay: [{question, value}] -->
+    <data id="state" expr="0"/>        <!-- the generator's state -->
+    <data id="made" expr="[]"/>        <!-- every answer given: [{question, value}] -->
+    <data id="diverged" expr="0"/>
+    <data id="value"/>
+  </datamodel>
+
+  <script>
+    // mulberry32: 32 bits of state, a float in [0, 1).
+    function random() {
+      state = (state + 0x6D2B79F5) | 0;
+      var t = Math.imul(state ^ (state &gt;&gt;&gt; 15), 1 | state);
+      t = (t + Math.imul(t ^ (t &gt;&gt;&gt; 7), 61 | t)) ^ t;
+      return ((t ^ (t &gt;&gt;&gt; 14)) &gt;&gt;&gt; 0) / 4294967296;
+    }
+    function weightOf(option) { return option.weight === undefined ? 1 : Math.max(0, Number(option.weight) || 0); }
+    function sample(options) {
+      var total = options.reduce(function (sum, o) { return sum + weightOf(o); }, 0);
+      if (!(total &gt; 0)) return options[0].value;
+      var at = random() * total;
+      for (var i = 0; i &lt; options.length; i++) {
+        at -= weightOf(options[i]);
+        if (at &lt; 0) return options[i].value;
+      }
+      return options[options.length - 1].value;
+    }
+    function offers(options, v) {
+      return options.some(function (o) { return JSON.stringify(o.value) === JSON.stringify(v); });
+    }
+    function replayed(question, options) {
+      var entry = journal[made.length];
+      if (entry &amp;&amp; entry.question === question &amp;&amp; offers(options, entry.value)) return entry.value;
+      diverged += 1;
+      return options[0].value;
+    }
+    function answer(data) {
+      var options = (data &amp;&amp; data.options) || [];
+      if (options.length === 0) return null;
+      var v = journal ? replayed(data.question, options) : sample(options);
+      made.push({ question: data.question, value: v });
+      return v;
+    }
+  </script>
+
+  <state id="choosing">
+    <onentry>
+      <assign location="state" expr="Number(seed) | 0"/>
+    </onentry>
+    <transition event="choose">
+      <assign location="value" expr="answer(_event.data)"/>
+      <send targetexpr="_event.origin" event="chosen">
+        <content expr="({ question: _event.data.question, value: value, ref: _event.data.ref })"/>
+      </send>
+    </transition>
+    <transition event="journal.get">
+      <send targetexpr="_event.origin" event="journal">
+        <content expr="({ made: made, diverged: diverged, seed: seed })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>
