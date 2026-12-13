@@ -21,7 +21,9 @@ export function label(actor, id) {
 
 // Answers { seed, finding, steps (in order), actors, observations, journal,
 // diverged, fingerprint, at }.
-export async function runEpisode(world, { seed = world.seed, journal = null, horizon = 600_000, log = () => {} } = {}) {
+// known: keys (fuzz's keyOf) of findings to run past, so the episode's
+// finding is the first one not in it.
+export async function runEpisode(world, { seed = world.seed, journal = null, horizon = 600_000, known = null, log = () => {} } = {}) {
   const simulation = new Simulation(world, { seed, journal, fuzz: { horizon }, log });
   const steps = [];
   const actors = new Map();
@@ -32,7 +34,7 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
   simulation.on('event', (event) => {
     if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group });
     else if (event.type === 'observation') observations.push(event);
-    else if (event.type === 'finding' && !finding) finding = event;
+    else if (event.type === 'finding' && !finding && !known?.has(`${event.promise}\u0000${event.key ?? ''}`)) finding = event;
     else if (event.type === 'step') {
       steps.push(event);
       if (!finding) prints.push(fingerprint(event, actors));

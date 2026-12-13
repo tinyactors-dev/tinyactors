@@ -58,19 +58,19 @@ test('the shrinker keeps only the faults the finding needs, and the shrunk run s
 
 test('a finding is kept beside the world and replayed first; a changed chart makes the replay a harness error, not a pass', async () => {
   const dir = shopCopy();
-  const first = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 5000 });
-  assert.equal(first.origin, 'search');
-  assert.equal(first.saved.kept, true);
+  const first = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 3000 });
+  assert.deepEqual(first.findings.map((f) => [f.finding.promise, f.saved.kept]), [['charged-once', true]], 'one new finding, kept; the same one again is not new');
   assert.deepEqual(readdirSync(join(dir, 'findings')), ['shop-lossy.charged-once.card.json']);
   assert.match(report(first), /answer 1, link shop>payments lossy: lose\n/);
   assert.match(report(first), /kept as .*shop-lossy\.charged-once\.card\.json: every verify fuzz replays it first/);
 
-  // the next call replays it before any search, and it still fails
-  const second = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 99, budget: 5000 });
-  assert.equal(second.origin, 'regression');
-  assert.equal(second.episodes, 0, 'no search: a kept finding still fails');
-  assert.equal(second.finding.promise, 'charged-once');
-  assert.match(report(second), /a kept finding still fails/);
+  // the next call replays it first, reports it as still failing, and searches on past it
+  const second = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 99, budget: 2000 });
+  assert.deepEqual(second.failing.map((r) => r.record.promise), ['charged-once']);
+  assert.ok(second.episodes > 1, 'a kept finding does not stop the search');
+  assert.deepEqual(second.findings, [], 'the kept finding is not new');
+  assert.match(report(second), /^1 of 1 kept finding still fails:\n  fails  charged-once \(card\)/);
+  assert.doesNotMatch(report(second), /what it depends on/, 'a kept finding is summarized, not explained');
   // another world beside it does not replay it
   assert.equal((await fuzz(await loadWorld(join(dir, 'world.xml')), { budget: 200 })).regressions.length, 0);
 
@@ -78,7 +78,7 @@ test('a finding is kept beside the world and replayed first; a changed chart mak
   const order = join(dir, 'app', 'order.scxml');
   writeFileSync(order, readFileSync(order, 'utf8').replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
   const changed = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 5000 });
-  assert.equal(changed.finding, null);
+  assert.deepEqual(changed.findings, []);
   assert.equal(changed.episodes, 0, 'no search past a harness error');
   assert.deepEqual(changed.harness.map((h) => [h.outcome, h.expected, h.got]),
     [['diverged', 'order charge.timeout charging>charging', 'order charge.timeout charging>failed']]);
@@ -95,7 +95,7 @@ test('a kept run whose answers the chooser can no longer give is a harness error
   // a world of the same name, so it replays the kept run
   const result = await fuzz(await loadWorld(lossy), { budget: 2000 });
   assert.equal(result.harness.length, 1);
-  assert.equal(result.finding, null);
+  assert.deepEqual(result.findings, []);
 });
 
 test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () => {
@@ -103,7 +103,7 @@ test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () 
   const run = (world) => spawnSync(process.execPath, [VERIFY, 'fuzz', join(dir, world), '--seed', '5', '--budget', '1000'], { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
   const found = run('lossy.xml');
   assert.equal(found.status, 1, found.stderr);
-  assert.match(found.stdout, /^finding: charged-once \(card\): the card was charged 2 times/);
+  assert.match(found.stdout, /^1 new finding in \d+ episodes?:\n\nfinding: charged-once \(card\): the card was charged 2 times/m);
   assert.equal(run('world.xml').status, 0);
   const order = join(dir, 'app', 'order.scxml');
   writeFileSync(order, readFileSync(order, 'utf8').replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
@@ -115,6 +115,6 @@ test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () 
 test('a healthy link: no finding', async () => {
   // the order is paid at 1 s; the episode's first weather change comes at 300 s
   const healthy = await fuzz(await loadWorld(SHOP), { budget: 300, keep: false });
-  assert.equal(healthy.finding, null);
+  assert.deepEqual(healthy.findings, []);
   assert.ok(healthy.episodes >= 1);
 });

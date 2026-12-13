@@ -57,5 +57,5 @@ if (command === 'server') {
     budget: Number(values.budget), horizon: Number(values.horizon), keep: !values['no-keep'], log,
   });
   process.stdout.write(`${report(result)}\n`);
-  process.exit(result.harness.length ? 3 : result.finding ? 1 : 0);
+  process.exit(result.harness.length ? 3 : result.failing.length || result.findings.length ? 1 : 0);
 }

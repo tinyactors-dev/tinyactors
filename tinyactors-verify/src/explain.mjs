@@ -45,7 +45,12 @@ function line(step, run, observed) {
   const data = step.event?.data ?? {};
   let what = step.event ? `took ${event}` : 'started';
   if (event === 'chosen' && data.value !== undefined) what = `chose ${JSON.stringify(data.value).replace(/^"|"$/g, '')} (${data.question})`;
-  else if (event === 'link.request') what = `took ${data.event} from ${data.from ?? 'a part'}`;
+  else if (event === 'link.request') {
+    // a request too large for the trace's values comes as cut text, not data
+    what = typeof data === 'object' && data !== null && data.event
+      ? `took ${data.event} from ${data.sender ?? data.from ?? 'a part'}`
+      : 'took a request (its data is cut short in the trace)';
+  }
   const kinds = observed.get(step.id);
   const reported = kinds ? ` [${kinds.join(', ')}]` : '';
   const moved = step.exited.length || step.entered.length ? `: ${step.exited.join(',') || '-'} -> ${step.entered.join(',') || '-'}` : '';

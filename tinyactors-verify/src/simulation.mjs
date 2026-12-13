@@ -95,7 +95,7 @@ export class Simulation extends EventEmitter {
       system: world.system,
       clock: this.clock,
       ioProcessors,
-      config: { system: { ticksPerSecond: 1000, traceSeed: this.seed }, telemetry: { values: true } },
+      config: { system: { ticksPerSecond: 1000, traceSeed: this.seed }, telemetry: { values: true, valueLimit: 65536, renderBytes: 262144 } },
       telemetry: (signal, data) => { if (signal === 'traces') this.requests.push(data); },
       transport: (send) => {
         const target = send.message.target;
@@ -126,7 +126,7 @@ export class Simulation extends EventEmitter {
         monitors: monitors.map((name) => this.address(name)),
         links: [...this.links.values()].map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
         budget: this.fuzz ? `${Math.ceil(this.fuzz.horizon / 1000)}s` : FOREVER,
-        stopAtFirst: !!this.fuzz,
+        stopAtFirst: false,   // fuzz decides which finding ends a run (src/episode.mjs)
       }).id);
     }
     const may = Object.fromEntries(world.processors.filter((p) => Object.keys(p.answers).length).map((p) => [p.type, p.answers]));

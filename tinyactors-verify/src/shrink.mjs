@@ -35,7 +35,7 @@ function candidates(journal) {
 
 // run: a failing runEpisode result. Answers { run, journal, episodes }:
 // the smallest failing run found within `episodes` replays.
-export async function shrink(world, run, { horizon = 600_000, episodes = 200, log = () => {} } = {}) {
+export async function shrink(world, run, { horizon = 600_000, episodes = 200, known = null, log = () => {} } = {}) {
   let best = run;
   let journal = trimmed(run.journal);
   let tried = 0;
@@ -44,7 +44,7 @@ export async function shrink(world, run, { horizon = 600_000, episodes = 200, lo
     for (const candidate of candidates(journal)) {
       if (!smaller(candidate, journal)) continue;
       if (++tried > episodes) break;
-      const replay = await runEpisode(world, { seed: run.seed, journal: candidate, horizon, log });
+      const replay = await runEpisode(world, { seed: run.seed, journal: candidate, horizon, known, log });
       if (!sameFinding(replay.finding, run.finding)) continue;
       const made = trimmed(replay.journal);
       if (!smaller(made, journal)) continue;

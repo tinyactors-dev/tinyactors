@@ -75,3 +75,17 @@ test('fuzz finding: a late answer to an earlier draft save is taken as the publi
   assert.deepEqual((await vars('site')).live, {}, 'nothing was built');
   s.close();
 });
+
+// A catalog write carries a whole post, more than the trace's default
+// value limit: its request must still read as the event and its sender.
+test('a kept finding is explained with every request named by its event and sender', async () => {
+  const { runEpisode } = await import('../src/episode.mjs');
+  const { explain } = await import('../src/explain.mjs');
+  const { kept } = await import('../src/regressions.mjs');
+  const full = await loadWorld(new URL('../worlds/obsidian/', import.meta.url).pathname);
+  const { record } = kept(full).find((k) => k.record.promise === 'failed-leaves-site');
+  const run = await runEpisode(full, { seed: record.seed, journal: record.journal, horizon: record.horizon });
+  const lines = explain(run);
+  assert.ok(lines.some((l) => /link catalog took ledger\.append from post\.payments/.test(l)), lines.join('\n'));
+  assert.deepEqual(lines.filter((l) => /undefined|cut short/.test(l)), []);
+});
