@@ -23,6 +23,8 @@ unless flag.call('force') && flag.call('full')
       tinyactors-test                          mise run test in tinyactors-test (then core, napi, cpython)
       tinyactors-napi, tinyactors-cpython,     mise run test in that directory
       tinyxml, tinyparse, tinyscript, tinyscript-napi
+      tinyactors-verify                        mise run test in tinyactors-verify (then tinyactors-support)
+      tinyactors-support                       mise run test in tinyactors-support (then tinyactors-verify, for its charts)
       root mise/lib, mise.toml, build scripts  mise run check-portability and mise run toolchain-test here
       code anywhere                            mise run check-acronyms here (it is quick)
 
@@ -77,7 +79,13 @@ steps = [
   ['tinyscript', ['mise', 'run', *flags.call], root.join('tinyscript')],
   # @tinyactors/tinyscript: native Node-API addon + zero-import WebAssembly,
   # Node/Bun/Chromium parity tests, and packed npm tarballs installed by name.
-  ['tinyscript-napi', ['mise', 'run', *flags.call], root.join('tinyscript-napi')]
+  ['tinyscript-napi', ['mise', 'run', *flags.call], root.join('tinyscript-napi')],
+  # TinyActors Verify: its worlds load tinyactors-support's charts and the
+  # Obsidian plugin's, its suite runs them. On @tinyactors/node from npm.
+  ['verify', ['mise', 'run', *flags.call], root.join('tinyactors-verify')],
+  # tinyactors-support and its Obsidian plugin, the plugin's publication
+  # searched with Verify's library. --full: 200 episodes instead of 10.
+  ['support', ['mise', 'run', *flags.call(*(full ? ['--full'] : []))], root.join('tinyactors-support')]
 ]
 
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
