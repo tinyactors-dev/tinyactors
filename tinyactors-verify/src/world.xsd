@@ -89,6 +89,7 @@
               <xs:attribute name="condition" type="v:condition" default="up"/>
               <xs:attribute name="conditions" type="v:conditions"/>
               <xs:attribute name="params" type="xs:string"/>
+              <xs:attribute name="notifications" type="xs:boolean" default="false"/>
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>

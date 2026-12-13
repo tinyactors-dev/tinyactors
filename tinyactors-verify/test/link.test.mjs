@@ -111,3 +111,18 @@ test('an answer the far end may not give, and an error event reaching a chart, a
   assert.deepEqual(await findings(s), ['no-errors'], 'once per error');
   s.close();
 });
+
+test('a link of notifications: a request nothing answers is no finding, and one answered with an event is', async () => {
+  const notices = await loadWorld(WORLD);
+  notices.links[0].notifications = true;
+  const s = await Simulation.start(notices);
+  s.host.actor('asker').send('go', { event: 'swallow' });
+  await s.settle();
+  await s.advance(3601_000);
+  assert.deepEqual(await findings(s), [], 'nobody waits for a notification');
+  s.host.actor('asker').send('go');
+  await s.settle();
+  assert.deepEqual(await findings(s), ['answers'], 'the counter answered counted to a notification');
+  assert.match(s.found[0].message, /carries notifications/);
+  s.close();
+});

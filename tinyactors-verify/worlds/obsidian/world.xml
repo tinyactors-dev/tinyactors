@@ -78,8 +78,8 @@
   <link id="desktop.releases" from="desktop.*" type="site" to="releases" conditions="up down failing"/>
   <link id="phone.obsidian" from="phone.*" type="obsidian" to="phone.browser" conditions="up"/>
   <link id="desktop.obsidian" from="desktop.*" type="obsidian" to="desktop.browser" conditions="up"/>
-  <link id="phone.progress" from="phone.*" type="progress" to="phone.notices" conditions="up"/>
-  <link id="desktop.progress" from="desktop.*" type="progress" to="desktop.notices" conditions="up"/>
+  <link id="phone.progress" from="phone.*" type="progress" to="phone.notices" conditions="up" notifications="true"/>
+  <link id="desktop.progress" from="desktop.*" type="progress" to="desktop.notices" conditions="up" notifications="true"/>
   <link id="phone.store" from="phone.*" type="store" to="phone.store" conditions="up"/>
   <link id="desktop.store" from="desktop.*" type="store" to="desktop.store" conditions="up"/>
   <link id="phone.plugin" from="phone.*" type="plugin" to="phone.store" conditions="up"/>

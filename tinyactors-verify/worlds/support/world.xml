@@ -10,6 +10,8 @@
   <!-- the Obsidian plugin's publications, on a phone or a laptop: its host posts with service.name "news" -->
   <application name="plugin" system="news" src="../../../tinyactors-support/obsidian/charts/publication.scxml"/>
   <link id="news-api" from="plugin" to="support" type="http"/>
+  <processor type="progress" name="notices" chart="../obsidian/notices.scxml"/>
+  <link id="news-progress" from="plugin" type="progress" to="notices" notifications="true"/>
   <observer name="news" chart="observer.scxml"/>
   <monitor name="one-build" chart="../obsidian/one-build.scxml" watches="support"/>
   <monitor name="maintainer-only" chart="../obsidian/maintainer-only.scxml" watches="support"/>

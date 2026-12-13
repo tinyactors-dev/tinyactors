@@ -24,23 +24,30 @@
        reordering   deliver | hold (the answer waits for the next answer, at most `holdFor`)
 
      Every outcome is an observation for the monitors: `forwarded`,
-     `answered` {request, answer}, `lost`, `dropped`, `refused`. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="link" initial="open">
+     `answered` {request, answer}, `lost`, `dropped`, `refused`. A link given `notifications` carries sends that expect no answer: its forwarded and answered say `notification: true`, which the unanswered monitor does not wait on and the answers monitor holds to no answer. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="link" initial="open">
   <datamodel>
     <!-- given at spawn -->
     <data id="name" expr="'link'"/>
-    <data id="far" expr="null"/>          <!-- the far end's address -->
+    <data id="far" expr="null"/>
+    <!-- the far end's address -->
     <data id="chooser" expr="null"/>
-    <data id="episode" expr="null"/>      <!-- where observations go; none: kept to itself -->
+    <data id="episode" expr="null"/>
+    <!-- where observations go; none: kept to itself -->
     <data id="condition" expr="'up'"/>
     <data id="lateBy" expr="'120s'"/>
     <data id="holdFor" expr="'30s'"/>
+    <data id="notifications" expr="false"/>
+    <!-- its sends expect no answer (the world file's notifications) -->
     <!-- its own -->
-    <data id="asking" expr="({})"/>       <!-- request id -> the request, while the chooser decides -->
-    <data id="pending" expr="({})"/>      <!-- forwarded sendid -> {request, outcome, copy} -->
-    <data id="late" expr="({})"/>         <!-- late sendid -> {request, answer} -->
-    <data id="held" expr="[]"/>           <!-- answers held back: [{request, answer}] -->
+    <data id="asking" expr="({})"/>
+    <!-- request id -> the request, while the chooser decides -->
+    <data id="pending" expr="({})"/>
+    <!-- forwarded sendid -> {request, outcome, copy} -->
+    <data id="late" expr="({})"/>
+    <!-- late sendid -> {request, answer} -->
+    <data id="held" expr="[]"/>
+    <!-- answers held back: [{request, answer}] -->
     <data id="sid"/>
     <data id="r"/>
     <data id="a"/>
@@ -85,7 +92,7 @@
     </transition>
 
     <!-- a request: one outcome, the chooser's when there is a choice -->
-    <transition event="link.request" cond="options().length &gt; 1">
+    <transition event="link.request" cond="options().length > 1">
       <assign location="asking" expr="put(asking, String(_event.data.id), _event.data)"/>
       <send targetexpr="chooser" event="choose">
         <content expr="({ question: 'link ' + name + ' ' + condition, options: options(), ref: String(_event.data.id) })"/>
@@ -103,15 +110,19 @@
 
     <!-- the outcome decided (r: {request, outcome}) -->
     <transition event="link.outcome" cond="sending(r.outcome)">
-      <send targetexpr="far" eventexpr="r.request.event" idlocation="sid"><content expr="withVia(r.request)"/></send>
+      <send targetexpr="far" eventexpr="r.request.event" idlocation="sid">
+        <content expr="withVia(r.request)"/>
+      </send>
       <assign location="pending" expr="put(pending, sid, { request: r.request, outcome: r.outcome, copy: false })"/>
       <if cond="r.outcome === 'duplicate'">
-        <send targetexpr="far" eventexpr="r.request.event" idlocation="sid"><content expr="withVia(r.request)"/></send>
+        <send targetexpr="far" eventexpr="r.request.event" idlocation="sid">
+          <content expr="withVia(r.request)"/>
+        </send>
         <assign location="pending" expr="put(pending, sid, { request: r.request, outcome: r.outcome, copy: true })"/>
       </if>
       <if cond="episode">
         <send targetexpr="episode" event="observation">
-          <content expr="({ kind: 'forwarded', key: name + ' ' + r.request.id, link: name, id: r.request.id, type: r.request.type, request: r.request.event, outcome: r.outcome })"/>
+          <content expr="({ kind: 'forwarded', key: name + ' ' + r.request.id, link: name, id: r.request.id, type: r.request.type, request: r.request.event, outcome: r.outcome, notification: notifications })"/>
         </send>
       </if>
     </transition>
@@ -134,33 +145,30 @@
 
     <!-- the far end's answer, treated as its request's outcome says -->
     <transition event="world.answer world.fail" cond="has(pending, String(_event.data.id))">
-      <assign location="a" expr="({ request: pending[String(_event.data.id)].request, outcome: pending[String(_event.data.id)].outcome,
-                                    copy: pending[String(_event.data.id)].copy, failed: _event.name === 'world.fail',
-                                    answer: { id: pending[String(_event.data.id)].request.id, event: _event.data.event, data: _event.data.data } })"/>
+      <assign location="a" expr="({ request: pending[String(_event.data.id)].request, outcome: pending[String(_event.data.id)].outcome, copy: pending[String(_event.data.id)].copy, failed: _event.name === 'world.fail', answer: { id: pending[String(_event.data.id)].request.id, event: _event.data.event, data: _event.data.data } })"/>
       <assign location="pending" expr="drop(pending, String(_event.data.id))"/>
       <if cond="episode">
         <send targetexpr="episode" event="observation">
-          <content expr="({ kind: 'answered', key: name + ' ' + a.request.id, link: name, id: a.request.id, type: a.request.type, request: a.request.event,
-                            answer: a.failed ? 'error.communication' : (a.answer.event || null), outcome: a.outcome, copy: a.copy })"/>
+          <content expr="({ kind: 'answered', key: name + ' ' + a.request.id, link: name, id: a.request.id, type: a.request.type, request: a.request.event, answer: a.failed ? 'error.communication' : (a.answer.event || null), outcome: a.outcome, copy: a.copy, notification: notifications })"/>
         </send>
       </if>
       <if cond="a.copy">
         <!-- the duplicate's answer: the requester heard the first -->
-      <elseif cond="a.outcome === 'lose'"/>
+        <elseif cond="a.outcome === 'lose'"/>
         <if cond="episode">
           <send targetexpr="episode" event="observation">
             <content expr="({ kind: 'lost', key: name + ' ' + a.request.id, link: name, id: a.request.id, type: a.request.type, request: a.request.event })"/>
           </send>
         </if>
-      <elseif cond="a.failed"/>
+        <elseif cond="a.failed"/>
         <raise event="link.failing"/>
-      <elseif cond="a.outcome === 'late'"/>
+        <elseif cond="a.outcome === 'late'"/>
         <send event="link.late" delayexpr="lateBy" idlocation="sid"/>
         <assign location="late" expr="put(late, sid, a)"/>
-      <elseif cond="a.outcome === 'hold'"/>
+        <elseif cond="a.outcome === 'hold'"/>
         <assign location="held" expr="held.concat([a])"/>
         <send event="link.release" delayexpr="holdFor"/>
-      <else/>
+        <else/>
         <raise event="link.answering"/>
       </if>
     </transition>
@@ -168,7 +176,9 @@
     <transition event="error.communication" cond="has(pending, String(_event.sendid))">
       <assign location="a" expr="({ request: pending[String(_event.sendid)].request, copy: pending[String(_event.sendid)].copy })"/>
       <assign location="pending" expr="drop(pending, String(_event.sendid))"/>
-      <if cond="!a.copy"><raise event="link.failing"/></if>
+      <if cond="!a.copy">
+        <raise event="link.failing"/>
+      </if>
     </transition>
 
     <transition event="link.late" cond="has(late, String(_event.sendid))">
@@ -179,7 +189,9 @@
     <!-- answers held back go out after the next answer, or when they waited long enough -->
     <transition event="link.release">
       <foreach array="held" item="item">
-        <send event="link.answer.now"><content expr="item"/></send>
+        <send event="link.answer.now">
+          <content expr="item"/>
+        </send>
       </foreach>
       <assign location="held" expr="[]"/>
     </transition>
@@ -192,20 +204,28 @@
     <transition event="link.answering">
       <if cond="a.answer.event === undefined || a.answer.event === null">
         <!-- a notification: nobody waits for it -->
-      <elseif cond="a.request.replyTo"/>
-        <send targetexpr="a.request.replyTo" event="link.answer"><content expr="a.answer"/></send>
-      <else/>
-        <send type="relay" event="link.answer"><content expr="a.answer"/></send>
+        <elseif cond="a.request.replyTo"/>
+        <send targetexpr="a.request.replyTo" event="link.answer">
+          <content expr="a.answer"/>
+        </send>
+        <else/>
+        <send type="relay" event="link.answer">
+          <content expr="a.answer"/>
+        </send>
       </if>
-      <if cond="held.length &gt; 0">
+      <if cond="held.length > 0">
         <raise event="link.release"/>
       </if>
     </transition>
     <transition event="link.failing">
       <if cond="a.request.replyTo">
-        <send targetexpr="a.request.replyTo" event="link.fail"><content expr="({ id: a.request.id })"/></send>
-      <else/>
-        <send type="relay" event="link.fail"><content expr="({ id: a.request.id })"/></send>
+        <send targetexpr="a.request.replyTo" event="link.fail">
+          <content expr="({ id: a.request.id })"/>
+        </send>
+        <else/>
+        <send type="relay" event="link.fail">
+          <content expr="({ id: a.request.id })"/>
+        </send>
       </if>
     </transition>
   </state>

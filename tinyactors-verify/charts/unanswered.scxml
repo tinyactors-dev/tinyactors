@@ -5,30 +5,31 @@
      link and the request) and each answer the far end gave (`answered`).
      A far end that accepted a request and did not answer it within
      `patience` broke the promise every processor makes: answer, or fail.
-     A notification counts as answered once the far end took it. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="unanswered" initial="watching">
+     A notification (`notification: true`, a link given `notifications`) is not waited on. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="unanswered" initial="watching">
   <datamodel>
     <data id="episode" expr="null"/>
     <data id="patience" expr="'3600s'"/>
-    <data id="open" expr="({})"/>     <!-- key -> the forwarded observation -->
+    <data id="open" expr="({})"/>
+    <!-- key -> the forwarded observation -->
   </datamodel>
   <script>
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'forwarded'">
+    <transition event="observation" cond="_event.data.kind === 'forwarded' &amp;&amp; !_event.data.notification">
       <assign location="open" expr="put(open, _event.data.key, _event.data)"/>
-      <send event="overdue" delayexpr="patience"><content expr="({ key: _event.data.key })"/></send>
+      <send event="overdue" delayexpr="patience">
+        <content expr="({ key: _event.data.key })"/>
+      </send>
     </transition>
     <transition event="observation" cond="_event.data.kind === 'answered'">
       <assign location="open" expr="drop(open, _event.data.key)"/>
     </transition>
     <transition event="overdue" cond="Object.prototype.hasOwnProperty.call(open, _event.data.key)">
       <send targetexpr="episode" event="finding">
-        <content expr="({ promise: 'answered', key: _event.data.key,
-          message: open[_event.data.key].link + ': ' + open[_event.data.key].request + ' was taken by the far end and never answered in ' + patience })"/>
+        <content expr="({ promise: 'answered', key: _event.data.key, message: open[_event.data.key].link + ': ' + open[_event.data.key].request + ' was taken by the far end and never answered in ' + patience })"/>
       </send>
       <assign location="open" expr="drop(open, _event.data.key)"/>
     </transition>

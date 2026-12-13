@@ -148,6 +148,7 @@ export async function loadWorld(path) {
           chartFile: own.chart ? chartFile(own.chart) : null,
           condition: own.condition,
           conditions: own.conditions ? own.conditions.split(/\s+/) : CONDITIONS,
+          notifications: own.notifications === 'true' || own.notifications === '1',
           params: params(own.params, where), meta,
         });
         break;

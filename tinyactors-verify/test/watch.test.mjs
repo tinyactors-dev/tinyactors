@@ -155,6 +155,7 @@ const BILLING = `<?xml version="1.0" encoding="UTF-8"?>
     <onentry>
       <send type="payments" event="charge" id="pay"/>
       <send type="payments" event="hold" id="pay"/>
+      <send type="notices" event="charging"/>
     </onentry>
     <transition event="charged"/>
     <transition event="held"/>
@@ -185,6 +186,7 @@ test('several live systems in one watch: a send between them is one cause, an ob
   <application name="shop" system="shop" src="billing.scxml"/>
   <application name="payments" system="payments" src="payer.scxml"/>
   <link id="card" from="shop" to="payments" type="payments"/>
+  <link id="screen" from="shop" to="payments" type="notices" notifications="true"/>
   <observer name="billing" chart="observer.scxml"/>
 </world>`);
   const server = await serve(await loadWorld(dir), { port: 0, watch: true, speed: 10_000 });
@@ -204,7 +206,7 @@ test('several live systems in one watch: a send between them is one cause, an ob
   let payer;
   const shop = new Host(shopCharts, {
     system: 'shop', ...telemetry('shop'),
-    ioProcessors: { payments: { receive: (send) => {
+    ioProcessors: { notices: { receive: () => {} }, payments: { receive: (send) => {
       if (send.event === 'charge') {
         payments.send(payer, 'charge', {}, { traceparent: send.traceparent });
         send.answer('charged');
@@ -237,7 +239,7 @@ test('several live systems in one watch: a send between them is one cause, an ob
     const described = await (await fetch(`${server.url}/api/world`)).json();
     const actors = Object.fromEntries(described.actors.filter((a) => a.name).map((a) => [a.name, a.id]));
     assert.match(actors.order, /^shop\/\d+$/);
-    assert.deepEqual(described.links.map((l) => [l.id, l.from, l.to, l.type, l.actor]), [['card', 'shop', 'payments', 'payments', null]], 'the world\'s link drawn, with no actor: the live systems connect on their own');
+    assert.deepEqual(described.links.map((l) => [l.id, l.from, l.to, l.type, l.actor]), [['card', 'shop', 'payments', 'payments', null], ['screen', 'shop', 'payments', 'notices', null]], 'the world\'s link drawn, with no actor: the live systems connect on their own');
     assert.ok(!described.actors.some((a) => a.chart === 'link'), 'no link chart runs');
     assert.match(actors.payer, /^payments\/\d+$/, 'each live system\'s actors under its own name');
     const checkout = step('billing', 'checkout');
@@ -255,9 +257,10 @@ test('several live systems in one watch: a send between them is one cause, an ob
     const answered = () => stream.events.filter((e) => e.type === 'observation' && e.kind === 'answered').map((e) => [e.data.request, e.data.answer]);
     await until(() => answered().length === 2, 'both answers');
     assert.deepEqual(answered().sort(), [['charge', 'charged'], ['hold', 'held']]);
-    assert.deepEqual([...new Set(stream.events.filter((e) => e.type === 'observation' && (e.kind === 'forwarded' || e.kind === 'answered')).map((e) => e.data.link))], ['card'], 'each ask on the world\'s link');
+    assert.deepEqual([...new Set(stream.events.filter((e) => e.type === 'observation' && e.kind === 'answered').map((e) => e.data.link))], ['card'], 'each ask on the world\'s link');
+    assert.deepEqual(stream.events.filter((e) => e.type === 'observation' && e.kind === 'forwarded' && e.data.link === 'screen').map((e) => e.data.notification), [true], 'the notice on its link, a notification');
     await sleep(1000); // ten thousand seconds on Verify's clock: past the boundary monitors' patience
-    assert.deepEqual(stream.events.filter((e) => e.type === 'finding').map((e) => e.message), [], 'no ask left open: two asks of one id are both answered');
+    assert.deepEqual(stream.events.filter((e) => e.type === 'finding').map((e) => e.message), [], 'no ask left open: two asks of one id are both answered, and the notice is waited on by nobody');
   } finally {
     shop.close();
     payments.close();

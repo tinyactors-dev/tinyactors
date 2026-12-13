@@ -283,7 +283,7 @@ export class Simulation extends EventEmitter {
     for (const link of this.watch ? [] : this.links.values()) {
       const application = world.applications.find((a) => a.name === link.to);
       const far = this.address(link.actor ?? link.to, application?.system);
-      link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition }).id);
+      link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition, notifications: link.notifications }).id);
     }
     for (const driver of this.watch ? [] : world.drivers) {
       for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
@@ -900,7 +900,7 @@ export class Simulation extends EventEmitter {
       drivers: world.drivers.map((d) => ({ name: d.name, chart: d.chart, count: d.count, meta: d.meta })),
       monitors: world.monitors.map((m) => ({ name: m.name, chart: m.chart, watches: m.watches, meta: m.meta })),
       links: [...this.links.values()].map((l) => {
-        const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: l.conditions, meta: l.meta };
+        const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: l.conditions, notifications: l.notifications, meta: l.meta };
         if (l.from === null) delete link.from;
         return link;
       }),

@@ -123,7 +123,8 @@ export class Watch {
     for (const send of step.sends) {
       const type = this.typed.get(`${system} ${step.chart} ${send.event}`) ?? this.typed.get(`${system} ${step.chart} *`);
       if (!type || send.target !== step.actor || send.delay !== undefined) continue;
-      const observation = { kind: 'forwarded', key: `${type} ${send.id}`, link: this.linkOf(system, type), id: send.id, type, request: send.event, actor: step.actor };
+      const link = this.linkOf(system, type);
+      const observation = { kind: 'forwarded', key: `${type} ${send.id}`, link, id: send.id, type, request: send.event, actor: step.actor, notification: !!this.simulation.links.get(link)?.notifications };
       this.open.push({ actor: step.actor, step: step.id, sendid: send.sendid, observation });
       this.observe(observation, step);
     }
