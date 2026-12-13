@@ -291,7 +291,7 @@ close, but without the last telemetry, so close it.
 **`Actor`**, a small immutable value: `id` (its session), `address`
 (`tinyactors://<system>/#_scxml_<id>`), `host`, and the calls that talk to
 it: `send(event, data=None, *, sendid=None, traceparent=None)`,
-`terminate()`, and under asyncio `await ask(event, data=None)` (below), `await state()`, `context()`, `get()`
+`terminate()`, and under asyncio `await ask(event, data=None, *, traceparent=None)` (below), `await state()`, `context()`, `get()`
 (the typed methods) and `await done`, its donedata when it reaches a
 top-level final state. Two `Actor` values of one session are equal and
 hash alike; the host keeps no table of them, so one is made wherever the
@@ -307,7 +307,9 @@ answers with `<send targetexpr="_event.origin" event="...">`, and the
 reply comes back as an `(event, data)` pair, never reaching your
 transport. It has no timeout of its own: `await asyncio.wait_for(
 actor.ask("price"), 5)` cancels the ask, and an ask pending when the
-host closes never completes.
+host closes never completes. `traceparent` continues a W3C trace, as
+`send`'s does: a gateway passes its HTTP request's header on, and the
+actor's step joins the caller's trace.
 
 ```xml
 <transition event="price">

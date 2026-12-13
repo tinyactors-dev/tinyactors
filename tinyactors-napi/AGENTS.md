@@ -119,7 +119,7 @@ API"). Node's names and shapes (decided 2026-10-16, docs/plan.xml):
     (`TA_EFFECT_DONE`, `TA_EFFECT_ERROR`); **`onHandlerError(error,
     effect)`** receives what a handler threw, with its view, instead of
     the turn.
-  - **`actor.ask(event, data?, {signal}?)`**: a row of the pending
+  - **`actor.ask(event, data?, {signal, traceparent}?)`**: a row of the pending
     `ta_table` (`TA_NAPI_METHOD_ASK`) holds the settle function, the
     event's origin is `tinyactors://tinyactors-ask/@<handle>`, and the
     reply, a send to that system, is taken before the application's
