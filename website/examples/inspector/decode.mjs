@@ -794,7 +794,7 @@ export function decodeTraces(layout, view, { system, systemType = 'ta_system', r
           attributes['scxml.result'] = b.result === 1;
         } else if (record.kind === 'raised') s('scxml.event.name', b.name);
         else if (record.kind === 'sent') {
-          s('scxml.event.name', b.name); s('scxml.send.target', b.target); s('scxml.event.sendid', b.sendid);
+          s('scxml.event.name', b.name); s('scxml.send.type', b.type); s('scxml.send.target', b.target); s('scxml.event.sendid', b.sendid);
           if (b.delay) attributes['scxml.send.delay_ns'] = b.delay;
         } else if (record.kind === 'invoked') {
           s('scxml.invoke.id', b.invokeid); s('scxml.invoke.type', b.type); s('scxml.invoke.src', b.source);
