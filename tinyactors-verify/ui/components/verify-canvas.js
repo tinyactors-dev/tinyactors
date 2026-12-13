@@ -196,6 +196,13 @@ class VerifyCanvas extends HTMLElement {
     const s = open ? this.scene.focusScale(this.camera) : Math.max(this.camera.s, this.camera.fitScale * 2.2);
     this.camera.flyTo(() => this.scene.pos.get(actorID) ?? this.camera, s, 1000);
   }
+  // the actor into the space a panel on the right leaves (the chart overlay), at the scale the camera has
+  aside(actorID, panel) {
+    if (!this.scene.pos.has(actorID) || !panel || panel.width > this.camera.w * 0.6) return;
+    const s = this.camera.s;
+    const dx = (this.camera.w - panel.left) / 2 / s;
+    this.camera.flyTo(() => { const p = this.scene.pos.get(actorID) ?? this.camera; return { x: p.x + dx, y: p.y }; }, s, 600);
+  }
   goToPart(name) {
     const p = this.scene.anchor(name);
     if (!p) return;
@@ -516,7 +523,7 @@ class VerifyCanvas extends HTMLElement {
     const halo = (el) => el.hasAttribute('telling') ? 1.9 : el.hasAttribute('onpath') ? 1.6 : el.hasAttribute('focus') || el.hasAttribute('selected') ? 1.5 : 1;
     const labels = new Labels();
     // the panels over the canvas hide what is under them, so a name never goes there
-    { const c = this.getBoundingClientRect(); for (const p of document.querySelectorAll('verify-story:not([hidden]), verify-inspector:not([hidden]), verify-timeline')) { const r = p.getBoundingClientRect(); if (r.width) labels.box(r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top); } }
+    { const c = this.getBoundingClientRect(); for (const p of document.querySelectorAll('verify-story:not([hidden]), verify-inspector:not([hidden]), verify-chart:not([hidden]), verify-timeline')) { const r = p.getBoundingClientRect(); if (r.width) labels.box(r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top); } }
     for (const el of this.bodies.values()) {
       if (el.localName === 'verify-data' && el.style.opacity !== '0') { const r = el.getBoundingClientRect(); const c = this.getBoundingClientRect(); if (r.width) labels.box(r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top); continue; }
       if (el.nameAlpha === undefined || !el.setName) continue;

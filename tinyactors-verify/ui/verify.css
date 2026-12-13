@@ -196,6 +196,22 @@ verify-inspector header, verify-story header { display: flex; align-items: cente
 verify-inspector header .who { flex: 1; font-family: var(--mono); }
 verify-inspector button, verify-story header button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
 verify-inspector button:hover, verify-story header button:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
+/* <verify-chart>: one actor's whole chart (scxmljs's <scxml-view>), themed to the canvas */
+verify-chart { position: absolute; right: 14px; top: 14px; bottom: 96px; width: min(640px, 48vw); z-index: 45; display: flex; flex-direction: column;
+  border-radius: 14px; background: rgba(14, 17, 34, 0.94); border: 1px solid var(--glass-line); backdrop-filter: blur(14px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); overflow: hidden;
+  animation: chart-in 220ms ease-out; }
+verify-chart[hidden] { display: none; }
+@keyframes chart-in { from { opacity: 0; transform: translateX(24px); } }
+verify-chart header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--glass-line); font-weight: 600; color: var(--muted); }
+verify-chart header .who { font-family: var(--mono); color: var(--fg); }
+verify-chart header .chart { flex: 1; font: 12px var(--mono); color: var(--muted); }
+verify-chart button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+verify-chart button:hover { background: rgba(255, 255, 255, 0.08); color: var(--fg); }
+verify-chart scxml-view { flex: 1; min-height: 0; display: block;
+  --scxml-color-scheme: dark; --scxml-bg: transparent; --scxml-surface: rgba(28, 32, 60, 0.9); --scxml-surface-2: rgba(36, 40, 72, 0.8);
+  --scxml-border: rgba(170, 185, 255, 0.14); --scxml-border-2: rgba(170, 185, 255, 0.22); --scxml-border-strong: rgba(170, 185, 255, 0.45);
+  --scxml-accent: #ffd479; --scxml-accent-text: #ffe2a3; --scxml-accent-subtle: rgba(255, 212, 121, 0.14); --scxml-on-accent: #1a1405;
+  --scxml-running: #ffe9a8; --scxml-running-bg: rgba(255, 212, 121, 0.16); --scxml-font-mono: var(--mono); --scxml-radius: 8px; }
 verify-inspector .tree { overflow: auto; padding: 8px 12px; font: 12px/1.6 var(--mono); }
 verify-inspector details { margin-left: 12px; } verify-inspector .tree > details { margin-left: 0; }
 verify-inspector summary { cursor: pointer; } verify-inspector summary i { color: #8f97c2; font-style: normal; }
@@ -377,6 +393,7 @@ verify-palette .error { margin: 0; padding: 8px 14px; color: var(--failure); bor
   verify-palette li { min-height: 44px; }
   verify-actions button { min-height: 44px; }
   verify-inspector { left: 8px; right: 8px; width: auto; top: auto; bottom: 120px; max-height: 46vh; }
+  verify-chart { left: 8px; right: 8px; width: auto; top: 8px; bottom: 120px; }
   verify-story { left: 0; right: 0; width: auto; top: 34vh; bottom: 0; border-radius: 16px 16px 0 0; z-index: 60; font-size: 12.5px; }
   verify-story .row, verify-story .row[now], verify-story .row.decisive, verify-story .row.bent { display: flex; flex-direction: column; align-items: stretch; }
   verify-story svg.strip { display: none; }

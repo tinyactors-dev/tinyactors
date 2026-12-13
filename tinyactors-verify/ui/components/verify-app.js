@@ -5,6 +5,7 @@ import './verify-timeline.js';
 import './verify-actions.js';
 import './verify-inspector.js';
 import './verify-story.js';
+import './verify-chart.js';
 import { forgetCharts } from '../lib/charts.js';
 import { Store } from '../lib/store.js';
 import { Theater } from '../lib/theater.js';
@@ -19,7 +20,7 @@ class VerifyApp extends HTMLElement {
   async connectedCallback() {
     this.innerHTML = `<verify-canvas></verify-canvas>
       <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span><button type="button" class="clock" title="Time"><verify-icon name="clock"></verify-icon><span></span></button></div>
-      <verify-timeline></verify-timeline><verify-story></verify-story><verify-inspector></verify-inspector><verify-actions></verify-actions><verify-palette></verify-palette>`;
+      <verify-timeline></verify-timeline><verify-story></verify-story><verify-inspector></verify-inspector><verify-chart></verify-chart><verify-actions></verify-actions><verify-palette></verify-palette>`;
     const canvas = this.querySelector('verify-canvas');
     const palette = this.querySelector('verify-palette');
     const timeline = this.querySelector('verify-timeline');
@@ -28,7 +29,9 @@ class VerifyApp extends HTMLElement {
     const actions = this.querySelector('verify-actions');
     const inspector = this.querySelector('verify-inspector');
     const story = this.querySelector('verify-story');
-    Object.assign(this, { store, theater, canvas, palette, timeline, actions, inspector, story });
+    const chart = this.querySelector('verify-chart');
+    Object.assign(this, { store, theater, canvas, palette, timeline, actions, inspector, story, chart });
+    chart.bind(store, theater);
     window.verify = this; // for the console, and for screenshots
 
     store.addEventListener('world', () => forgetCharts());
@@ -101,7 +104,7 @@ class VerifyApp extends HTMLElement {
     // a finding: its cause, the path the server computed, lit across the picture (again: off)
     // a finding: the run's own, or else the world's kept one replayed; its cause told step by step
     timeline.addEventListener('findings', () => this.openFinding());
-    story.addEventListener('step', (e) => canvas.tellStep(e.detail.step, e.detail.actor));
+    story.addEventListener('step', (e) => { canvas.tellStep(e.detail.step, e.detail.actor); chart.tell(store.steps.get(e.detail.step) ?? [...(story.story?.rows ?? []), story.story?.decisive].find((r) => r?.step === e.detail.step)); });
     // from a person's choice in the story: act in their place from here on
     story.addEventListener('take', async (e) => {
       const take = (await store.commands()).find((c) => c.name === 'driver.take' && String(c.args?.actor) === String(e.detail.actor));
@@ -119,6 +122,11 @@ class VerifyApp extends HTMLElement {
         e.preventDefault();
         palette.isOpen ? palette.close() : this.openPalette();
       } else if (e.key === 'Escape' && !palette.isOpen) canvas.up();
+      // C: the chart of the actor in focus (selected, else the one the story tells, else the one zoomed to)
+      else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && !e.altKey && !palette.isOpen && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+        chart.toggle(canvas.selected ?? canvas.path?.now ?? canvas.focus);
+        if (chart.isOpen) canvas.aside(chart.actor, chart.getBoundingClientRect());
+      }
     });
   }
 
