@@ -66,7 +66,10 @@ export class Support {
       onError: (actor, error) => log(`an actor faulted: ${error.message}`),
       onHandlerError: (error) => log(`a handler failed: ${error?.stack ?? error}`),
       ...(telemetry ? {
-        config: { telemetry: { flushInterval: 1e9 } }, // one second at the default nanosecond clock
+        // one second at the default nanosecond clock; event data in the spans
+        // (they may hold personal data: a trace endpoint is the operator's own);
+        // the resource names the system, for a watcher of several
+        config: { telemetry: { flushInterval: 1e9, values: true, valueLimit: 65536, resource: { 'service.name': SYSTEM } } },
         telemetry: (signal, bytes) => { if (signal === 'traces') telemetry(bytes); },
       } : {}),
     };
