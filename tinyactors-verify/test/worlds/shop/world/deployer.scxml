@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An operator who deploys the application's next version once, `after`
+     the start, and keeps the answer. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="deployer" initial="waiting">
+  <datamodel>
+    <data id="application" expr="null"/>
+    <data id="after" expr="'500ms'"/>
+    <data id="answer" expr="null"/>
+  </datamodel>
+  <state id="waiting">
+    <onentry><send event="deploy.due" delayexpr="after"/></onentry>
+    <transition event="deploy.due" target="deploying">
+      <send type="operator" event="deploy"><content expr="({ application: application })"/></send>
+    </transition>
+  </state>
+  <state id="deploying">
+    <transition event="operator.done operator.refused" target="done">
+      <assign location="answer" expr="_event.data"/>
+    </transition>
+  </state>
+  <final id="done"/>
+</scxml>

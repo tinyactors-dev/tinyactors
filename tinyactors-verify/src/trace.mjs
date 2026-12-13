@@ -31,11 +31,46 @@ export class Trace {
   constructor({ actorOf, on }) {
     this.actorOf = actorOf;
     this.on = on;
+    this.ids = new Map();       // `${generation}/${span}` → the span's id here
+    this.used = new Map();      // a span id → how many spans have had it
+    this.latest = new Map();    // a span id → the id of the latest span that had it
+    this.deferred = [];         // [{ span, microsteps }]: steps waiting for their cause's span
+    this.seen = new Map();      // every span id read, as a set
     this.macroOf = new Map();   // microstep span → macrostep span
     this.actorOfStep = new Map(); // macrostep span → actor id
     this.sendsOf = new Map();   // microstep span → its sends
     this.relayedFrom = new Map(); // microstep span → [{ event, type, target }] from the relay
     this.failures = new Map();    // `${send span} ${sender}` → the link's microstep span that failed it
+  }
+
+  // A span's id here. The core makes a span's id from its session and
+  // macrostep (and a restored host goes on with its snapshot's trace ids),
+  // so a host restored or rebuilt by the operator repeats ids it gave
+  // before: a span is its host's generation (`generation`) and its id, and a
+  // repeated id gets `-2`, `-3`, ... in the order the spans come, the same
+  // in every replay.
+  id(generation, span) {
+    const key = `${generation}/${span}`;
+    let id = this.ids.get(key);
+    if (id === undefined) {
+      const n = (this.used.get(span) ?? 0) + 1;
+      remember(this.used, span, n);
+      id = n === 1 ? span : `${span}-${n}`;
+      remember(this.ids, key, id);
+      remember(this.latest, span, id);
+    }
+    return id;
+  }
+
+  // The span an id refers to (a parent, a traceparent): the latest span
+  // that had it, or the id as it is when its span has not come yet.
+  ref(span) {
+    return span && (this.latest.get(span) ?? span);
+  }
+
+  // The id of the span a W3C traceparent names.
+  idOf(traceparent) {
+    return this.ref(traceparent?.split('-')[2]);
   }
 
   failed(sendSpan, sender, linkSpan) {
@@ -63,9 +98,22 @@ export class Trace {
     return this.macroOf.get(span) ?? (this.actorOfStep.has(span) ? span : undefined);
   }
 
-  ingest(spans, now) {
+  // The steps still waiting for a cause that never came, emitted without it.
+  flush(now) {
+    if (this.deferred.length) this.ingest([], now, true);
+  }
+
+  ingest(decoded, now, flush = false) {
+    // each span's own id first, in the order they came, then its parent's
+    const own = decoded.map((span) => this.id(span.generation ?? '', span.span));
+    const spans = decoded.map((span, i) => ({ ...span, span: own[i], parent: this.ref(span.parent) }));
+    for (const span of spans) remember(this.seen, span.span, true);
     const micro = new Map();
     const macro = [];
+    for (const { span, microsteps } of this.deferred.splice(0)) {
+      macro.push(span);
+      micro.set(span.span, microsteps);
+    }
     for (const span of spans) {
       const kind = span.attributes[KIND];
       if (kind === 'microstep') {
@@ -80,7 +128,7 @@ export class Trace {
           id: String(span.attributes['scxml.session_id']),
           name: span.attributes['tinyactors.actor.name'],
           chart: span.attributes['tinyactors.chart.name'],
-          segment: span.scope?.attributes?.['tinyactors.system'],
+          host: span.host,
           parent: parentStep ? this.actorOfStep.get(parentStep) : undefined,
           at: now,
         });
@@ -89,19 +137,30 @@ export class Trace {
     for (const span of macro) remember(this.actorOfStep, span.span, String(span.attributes['scxml.session_id']));
 
     // Causes before effects, and each actor's steps in order: a step waits
-    // for its actor's previous step and for the step that caused it.
+    // for its actor's previous step and for the step that caused it. Hosts
+    // turn on their own, so a step's cause may be another host's span that
+    // comes in a later batch: the step, and every step that waits for it,
+    // is kept for the next batch, or until `flush`.
     const pending = new Map(macro.map((span) => [span.span, span]));
+    const held = new Set();
     const key = (span, offset = 0) => `${span.attributes['scxml.session_id']}:${span.attributes['scxml.macrostep'] + offset}`;
     const byActorStep = new Map(macro.map((span) => [key(span), span]));
     const emit = (span) => {
-      if (!pending.has(span.span)) return;
+      if (!pending.has(span.span)) return !held.has(span.span);
       pending.delete(span.span);
       const before = byActorStep.get(key(span, -1));
-      if (before) emit(before);
+      let ready = !before || emit(before);
       const parent = this.parentOf(span);
       const cause = parent && this.macroOf.get(parent);
-      if (cause && pending.has(cause)) emit(pending.get(cause));
+      if (parent && !this.seen.has(parent) && !flush) ready = false;
+      if (cause && (pending.has(cause) || held.has(cause))) ready = emit(pending.get(cause) ?? { span: cause }) && ready;
+      if (!ready) {
+        held.add(span.span);
+        this.deferred.push({ span, microsteps: micro.get(span.span) ?? [] });
+        return false;
+      }
       this.on.step(this.step(span, micro.get(span.span) ?? [], now));
+      return true;
     };
     for (const span of [...macro].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))) emit(span);
 

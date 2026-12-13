@@ -15,14 +15,13 @@
 
 const SETTLED = Promise.resolve();
 export const RELAY_TYPE = 'relay';
-export const spanOf = (traceparent) => traceparent?.split('-')[2];
 
 export class Relay {
-  // route(from, type, sender) → { actor } or undefined; partOf(session) → a
+  // route(from, type, sender) → { actor, host } or undefined; partOf(session) → a
   // part's name; nameOf(session) → the actor's name, or undefined;
-  // relayed(span, { event, type, target }) records where a step's send went;
+  // relayed(traceparent, { event, type, target }) records where a step's send went;
   // notice(text) for the log.
-  // failed(sendSpan, sender, linkSpan): the link's step failed the send.
+  // failed(sendTraceparent, sender, linkTraceparent): the link's step failed the send.
   constructor({ route, partOf, nameOf, relayed, failed, notice }) {
     Object.assign(this, { route, partOf, nameOf, relayed, failed, notice });
     this.requests = new Map();
@@ -40,11 +39,19 @@ export class Relay {
     }
     const id = `r${++this.next}`;
     this.requests.set(id, { send, sender: send.session, sendid: send.sendid, traceparent: send.traceparent, answered: false });
-    this.relayed(spanOf(send.traceparent), { event: send.event, type: send.type, target: String(link.actor) });
+    this.relayed(send.traceparent, { event: send.event, type: send.type, target: String(link.actor) });
     const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
-    send.host.send(link.actor, 'link.request', { id, from, sender, type: send.type, event: send.event, data: send.data ?? null }, options);
+    link.host.send(link.actor, 'link.request', { id, from, sender, type: send.type, event: send.event, data: send.data ?? null }, options);
     // A promise keeps the send open past its batch: the link answers later.
     return SETTLED;
+  }
+
+  // A host closed (an application restarted): what its actors asked is
+  // forgotten, so a later answer reaches nobody.
+  forget(host) {
+    for (const request of this.requests.values()) {
+      if (request.send.host === host) Object.assign(request, { answered: true, forgotten: true });
+    }
   }
 
   fromLink(send) {
@@ -53,15 +60,15 @@ export class Relay {
     if ((send.event === 'link.answer' || send.event === 'link.fail') && request) {
       const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
       if (send.event === 'link.answer') {
-        this.relayed(spanOf(send.traceparent), { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        this.relayed(send.traceparent, { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
         if (!request.answered) request.send.answer(data.event, data.data ?? undefined, options);
-        else send.host.send(request.sender, data.event, data.data ?? undefined, { ...options, ...(request.sendid ? { sendid: request.sendid } : {}) });
+        else if (!request.forgotten) request.send.host.send(request.sender, data.event, data.data ?? undefined, { ...options, ...(request.sendid ? { sendid: request.sendid } : {}) });
       } else if (!request.answered) {
         // send.fail() takes no trace context, so the core parents the
         // sender's error.communication under the sender's own send: tell
         // the trace that the link's step caused it.
-        this.relayed(spanOf(send.traceparent), { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
-        this.failed(spanOf(request.traceparent), String(request.sender), spanOf(send.traceparent));
+        this.relayed(send.traceparent, { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        this.failed(request.traceparent, String(request.sender), send.traceparent);
         request.send.fail();
       }
       request.answered = true;

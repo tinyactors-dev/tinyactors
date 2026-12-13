@@ -150,7 +150,7 @@ test('an application\'s charts that name their own system reach it in the same h
   simulation.on('event', (e) => { if (e.type === 'step') steps.push(e); });
   const desk = [...simulation.actors.values()].find((a) => a.name === 'desk').id;
   const pong = [...simulation.actors.values()].find((a) => a.name === 'pong').id;
-  simulation.host.send(BigInt(desk), 'go');
+  simulation.send(desk, 'go');
   await simulation.settle();
   const ping = steps.find((s) => s.event?.name === 'ping');
   const answered = steps.find((s) => s.event?.name === 'pong');

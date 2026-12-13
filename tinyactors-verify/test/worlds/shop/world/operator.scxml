@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An operator: snapshots the application when it starts and then
+     every `every`, as a host that snapshots after each change does, and
+     at each of those times the chooser may have it restart the
+     application from its last snapshot instead (a crash, a reboot).
+     Snapshot is the first option: no fault. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="operator" initial="running">
+  <datamodel>
+    <data id="chooser" expr="null"/>
+    <data id="application" expr="null"/>
+    <data id="every" expr="'5s'"/>
+    <data id="restarts" expr="0"/>
+  </datamodel>
+  <state id="running">
+    <onentry>
+      <send type="operator" event="snapshot"><content expr="({ application: application })"/></send>
+      <send event="operator.tick" delayexpr="every"/>
+    </onentry>
+    <transition event="operator.tick">
+      <send targetexpr="chooser" event="choose">
+        <content expr="({ question: 'operator ' + (application || 'the application'), options: [{ value: 'snapshot', weight: 9 }, { value: 'restart', weight: 1 }] })"/>
+      </send>
+      <send event="operator.tick" delayexpr="every"/>
+    </transition>
+    <transition event="chosen">
+      <send type="operator" eventexpr="_event.data.value"><content expr="({ application: application })"/></send>
+    </transition>
+    <transition event="operator.done" cond="_event.data.action === 'restart'">
+      <assign location="restarts" expr="restarts + 1"/>
+    </transition>
+  </state>
+</scxml>

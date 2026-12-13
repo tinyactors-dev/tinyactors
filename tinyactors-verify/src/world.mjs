@@ -122,7 +122,7 @@ export async function loadWorld(path) {
       case 'runtime': world.runtime = resolve(base, own.src); break;
       case 'application':
         world.applications.push({
-          name: own.name, src: own.src, system: own.system ?? null, meta,
+          name: own.name, src: own.src, next: own.next ?? null, system: own.system ?? null, meta,
           actors: element.children.map((actor) => {
             const { own: a, meta: m } = split(actor);
             return { chart: a.chart, name: a.name, params: params(a.params, where), meta: m };
@@ -175,6 +175,7 @@ export async function loadWorld(path) {
     const { image, charts } = await compilePart(application.src, base);
     application.image = image;
     application.charts = Object.keys(charts);
+    if (application.next) application.nextImage = (await compilePart(application.next, base)).image;
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: application.name };
   }
   const runtimeDir = world.runtime ?? RUNTIME;

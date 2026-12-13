@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A test world where only a restart breaks the promise: the link is
+     always up, the customer presses Pay again when no receipt comes, and
+     an operator snapshots the shop every five seconds or, as the chooser
+     says, restarts it from its last snapshot. A restart from a snapshot
+     taken before the charge brings the order back open, and the second
+     press charges the card again. The shop has a system of its own, so it
+     runs in a host of its own, which the operator restores while the
+     world goes on. -->
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:html="http://www.w3.org/1999/xhtml"
+       xmlns:v="https://tinyactors.dev/ns/verify" name="shop-restart" system="verify">
+  <application name="shop" system="shop" src="app/" html:title="The shop's order">
+    <actor chart="order" name="order"/>
+  </application>
+  <builtin type="operator" processor="operator"/>
+  <processor type="payments" chart="world/payments.scxml" v:icon="credit-card"/>
+  <link from="shop" type="payments" to="payments" conditions="up"/>
+  <driver name="customer" chart="world/impatient.scxml" params='{"order": "tinyactors://shop/@order"}' v:icon="user"/>
+  <driver name="operator" chart="world/operator.scxml" params='{"application": "shop"}' v:icon="server-cog"/>
+  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments"/>
+</world>

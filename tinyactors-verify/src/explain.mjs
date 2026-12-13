@@ -15,13 +15,27 @@ import { label } from './episode.mjs';
 const LIMIT = 80;
 
 // The steps `cause` depends on, in the run's order.
+//
+// An operator's restart is a step of the run too: an actor it restored
+// acts next from the state the snapshot held, so its next step depends on
+// the restart, and the restart on its cause (the operator's step) and on
+// each restored actor's last step before the snapshot.
 export function dependencies(run, cause) {
   const byID = new Map(run.steps.map((step, index) => [step.id, { step, index }]));
-  const previous = new Map();
+  const previous = new Map(); // step id → the steps it acted from
   const last = new Map();
+  const history = new Map();  // actor → its steps so far [{ id, at }]
   for (const step of run.steps) {
-    if (last.has(step.actor)) previous.set(step.id, last.get(step.actor));
+    if (step.type === 'operator') {
+      const from = (step.actors ?? []).map((actor) => (history.get(actor) ?? []).filter((s) => step.from !== null && s.at <= step.from).at(-1)?.id);
+      previous.set(step.id, from.filter(Boolean));
+      for (const actor of step.actors ?? []) last.set(actor, step.id);
+      continue;
+    }
+    if (last.has(step.actor)) previous.set(step.id, [last.get(step.actor)]);
     last.set(step.actor, step.id);
+    if (!history.has(step.actor)) history.set(step.actor, []);
+    history.get(step.actor).push({ id: step.id, at: step.at });
   }
   const seen = new Set();
   const stack = cause ? [cause] : [];
@@ -32,7 +46,7 @@ export function dependencies(run, cause) {
     const { step } = byID.get(id);
     if (step.cause) stack.push(step.cause);
     const group = run.actors.get(step.actor)?.group;
-    if (group !== 'verify' && previous.has(id)) stack.push(previous.get(id));
+    if (group !== 'verify' || step.type === 'operator') stack.push(...(previous.get(id) ?? []));
   }
   return [...seen].map((id) => byID.get(id)).sort((a, b) => a.index - b.index).map(({ step }) => step);
 }
@@ -40,6 +54,11 @@ export function dependencies(run, cause) {
 // One step as a line: when, who, what it took, what it chose or what the
 // link reported, the states it left and entered.
 function line(step, run, observed) {
+  if (step.type === 'operator') {
+    const how = step.action === 'restart' ? (step.from === null ? 'restarted with nothing remembered' : `restarted from its snapshot at ${step.from} ms`)
+      : step.action === 'rebuild' ? 'rebuilt from its images' : step.action === 'deploy' ? 'deployed its next version' : `${step.action} taken`;
+    return `${String(step.at).padStart(8)} ms  ${step.application} ${how}`;
+  }
   const who = label(run.actors.get(step.actor), step.actor);
   const event = step.event?.name ?? '(start)';
   const data = step.event?.data ?? {};
@@ -66,7 +85,7 @@ export function explain(run) {
   }
   const shown = dependencies(run, run.finding.cause).filter((step) => {
     const actor = run.actors.get(step.actor);
-    if (step.event?.name === 'chosen') return true;
+    if (step.event?.name === 'chosen' || step.type === 'operator') return true;
     if (actor?.group === 'verify') return false;       // the chooser, the episode, the boundary monitors
     return step.transitions.length > 0;                 // a step that took no transition did nothing
   });

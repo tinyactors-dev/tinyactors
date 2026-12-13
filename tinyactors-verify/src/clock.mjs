@@ -19,7 +19,7 @@ export class Clock {
 
   // Moves to the next deadline; false when there is none.
   async next() {
-    const due = this.simulation.host.nextDeadline;
+    const due = this.simulation.nextDeadline;
     if (due === undefined) return false;
     await this.simulation.advance(due);
     return true;
@@ -43,7 +43,7 @@ export class Clock {
     while (this.running && !this.simulation.closed) {
       await sleep(TICK);
       if (!this.running || this.simulation.closed) break;
-      const due = this.simulation.host.nextDeadline;
+      const due = this.simulation.nextDeadline;
       await this.simulation.exclusive(() => this.simulation.advance(Math.min(TICK * this.speed, due ?? Infinity)));
     }
   }

@@ -35,6 +35,12 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
     if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group });
     else if (event.type === 'observation') observations.push(event);
     else if (event.type === 'finding' && !finding && !known?.has(`${event.promise}\u0000${event.key ?? ''}`)) finding = event;
+    else if (event.type === 'operator') {
+      // the operator's action as a step of the run: what it caused, and
+      // where the restored actors' state came from
+      steps.push({ ...event, type: 'operator', id: `operator.${steps.length}`, actor: event.cause && steps.find((s) => s.id === event.cause)?.actor, exited: [], entered: [], transitions: [], sends: [] });
+      if (!finding) prints.push(`operator ${event.action} ${event.application}`);
+    }
     else if (event.type === 'step') {
       steps.push(event);
       if (!finding) prints.push(fingerprint(event, actors));
@@ -43,8 +49,8 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
   });
   try {
     await simulation.boot();
-    while (!finding && simulation.clock.now < horizon && simulation.host.nextDeadline !== undefined) {
-      await simulation.advance(Math.min(simulation.host.nextDeadline, horizon - simulation.clock.now) || 1);
+    while (!finding && simulation.clock.now < horizon && simulation.nextDeadline !== undefined) {
+      await simulation.advance(Math.min(simulation.nextDeadline, horizon - simulation.clock.now) || 1);
     }
     const { made, diverged } = await simulation.choices();
     return {

@@ -2,10 +2,7 @@
 <!-- The world file: what Verify loads (AGENTS.md, "Loading an application:
      the world file"). Paths are relative to the world file. Attributes in
      other namespaces (html:, svg:, v:) are the picture's metadata. -->
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
-           xmlns:v="https://tinyactors.dev/ns/verify"
-           targetNamespace="https://tinyactors.dev/ns/verify"
-           elementFormDefault="qualified">
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:v="https://tinyactors.dev/ns/verify" targetNamespace="https://tinyactors.dev/ns/verify" elementFormDefault="qualified">
 
   <xs:simpleType name="name">
     <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*"/></xs:restriction>
@@ -52,6 +49,7 @@
               <xs:attribute name="name" type="v:name" use="required"/>
               <xs:attribute name="src" type="xs:string" use="required"/>
               <xs:attribute name="system" type="v:name"/>
+              <xs:attribute name="next" type="xs:string"/>
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>

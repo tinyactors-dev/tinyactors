@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A customer who checks out a second after arriving and, hearing
+     nothing back (the order sends no receipt), presses again half a
+     minute later. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="impatient" initial="browsing">
+  <datamodel><data id="order" expr="null"/></datamodel>
+  <state id="browsing">
+    <onentry><send event="checkout.due" delay="1s"/></onentry>
+    <transition event="checkout.due" target="waiting">
+      <send targetexpr="order" event="checkout"/>
+    </transition>
+  </state>
+  <state id="waiting">
+    <onentry><send event="checkout.again" delay="30s"/></onentry>
+    <transition event="checkout.again" target="done">
+      <send targetexpr="order" event="checkout"/>
+    </transition>
+  </state>
+  <final id="done"/>
+</scxml>

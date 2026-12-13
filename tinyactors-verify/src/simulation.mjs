@@ -1,8 +1,14 @@
-// One simulation of a world: one @tinyactors/node Host on a SimulatedClock
-// holding every image (each application's, Verify's runtime charts, the
-// world's own), the relay as the I/O processor of every linked type, the
-// core's trace read back after every settled turn, and the events the
-// server streams.
+// One simulation of a world: @tinyactors/node Hosts on one SimulatedClock:
+// the world host (Verify's runtime charts, the world's own, and the
+// applications of the world's system) and one per other application
+// system, so the operator restarts such an application from its snapshot
+// while the world around it goes on. Every host holds every image in the
+// same order, and each spawns only its own parts' charts, so session ids
+// never collide. The
+// relay is the I/O processor of every linked type in every host, the
+// transport carries a send between systems, the core's trace of every
+// host is read back after every settled turn, and the simulation emits
+// the events the server streams.
 //
 // Verify's runtime is charts: the chooser, a link per connection, the
 // episode (where observations meet monitors and findings are kept) and
@@ -17,6 +23,7 @@
 import { EventEmitter } from 'node:events';
 import { Address, decodeTraces, Host, SimulatedClock, Spawner } from '@tinyactors/node';
 import { Clock } from './clock.mjs';
+import { Operator } from './operator.mjs';
 import { Relay, RELAY_TYPE } from './relay.mjs';
 import { acceptance, accepted } from './surface.mjs';
 import { Trace } from './trace.mjs';
@@ -27,6 +34,14 @@ const BOUNDARY = ['unanswered', 'answers', 'errors'];
 // What the host counts per chart, as the errors monitor's observations.
 const ERRORS = [['errorsExecution', 'error.execution'], ['errorsPlatform', 'error.platform'], ['faults', 'fault']];
 const FOREVER = '3153600000s'; // a century: an episode a person runs has no budget
+const WORLD = '(world)'; // the world host's key; an application host's is its system
+
+// An actor's configuration from the host's state value ("s", { p: "c" }, ...).
+function configurationOf(value) {
+  if (typeof value === 'string') return [value];
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([state, inner]) => [state, ...configurationOf(inner)]);
+}
 
 export class Simulation extends EventEmitter {
   // world: loadWorld's; seed: the chooser's and the trace IDs' (default
@@ -43,11 +58,14 @@ export class Simulation extends EventEmitter {
     this.log = log;
     this.closed = false;
     this.journal = [];
-    this.actors = new Map(); // id → { id, name, chart, group, parent, configuration }
-    this.names = new Map();  // name → id
+    this.actors = new Map(); // id → { id, name, chart, group, parent, host, configuration }
+    this.known = new Map();  // id → every actor ever seen, for a restore that brings one back
+    this.names = new Map();  // `${system} ${name}` → id
     this.parts = new Map();  // session id → part, for the actors Verify spawned
     this.spawnedNames = new Map(); // session id → name, known at once (the trace's come a turn later)
     this.children = new Map(); // session id → the actor that asked for it (builtin `children`)
+    this.hosts = new Map();  // key → { key, system, host, applications, generation, snapshot, images }
+    this.operations = [];    // the operator's actions done, as the stream's `operator` events
     this.links = new Map(world.links.map((link) => [link.id, { ...link, actorID: null }]));
     this.errorCounts = new Map();
     this.requests = [];
@@ -61,12 +79,13 @@ export class Simulation extends EventEmitter {
         ended: (ended) => this.onEnded(ended),
       },
     });
+    this.operator = new Operator();
     this.relay = new Relay({
       route: (from, type, sender) => this.route(from, type, sender),
       partOf: (session) => this.parts.get(String(session)) ?? this.actors.get(String(session))?.group,
       nameOf: (session) => this.spawnedNames.get(String(session)) ?? this.actors.get(String(session))?.name,
-      relayed: (span, record) => this.trace.relayed(span, record),
-      failed: (sendSpan, sender, linkSpan) => this.trace.failed(sendSpan, sender, linkSpan),
+      relayed: (traceparent, record) => this.trace.relayed(this.trace.idOf(traceparent), record),
+      failed: (sent, sender, link) => this.trace.failed(this.trace.idOf(sent), sender, this.trace.idOf(link)),
       notice: (text) => this.log(text),
     });
   }
@@ -78,37 +97,89 @@ export class Simulation extends EventEmitter {
     return simulation;
   }
 
-  address(name) {
-    return Address.fromName(this.world.system, name).text;
+  // The address of a world actor (in the world host's system), or of an
+  // application's actor when `system` is the application's.
+  address(name, system = this.system) {
+    return Address.fromName(system, name).text;
+  }
+
+  // The world host's system.
+  get system() {
+    return this.world.system;
+  }
+
+  // The world host (Verify's runtime and the world's charts).
+  get host() {
+    return this.hosts.get(WORLD)?.host;
+  }
+
+  hostOf(id) {
+    return this.hosts.get(this.actors.get(String(id))?.host ?? WORLD)?.host;
+  }
+
+  // An event for any actor, in whichever host it lives.
+  send(id, event, data) {
+    this.hostOf(id).send(BigInt(id), event, data);
+  }
+
+  // The time until the first host's next deadline, or undefined.
+  get nextDeadline() {
+    const due = [...this.hosts.values()].map((entry) => entry.host.nextDeadline).filter((d) => d !== undefined);
+    return due.length ? Math.min(...due) : undefined;
+  }
+
+  // The trace IDs' seed of a host: the world's is the run's seed, each
+  // application host's (and each restart's) its own, so span ids never repeat.
+  traceSeed(entry) {
+    return (this.seed + entry.index * 1_000_003 + entry.generation * 7_919_993) % 2 ** 32;
+  }
+
+  options(entry) {
+    const { generation } = entry; // this host's: a restart's host is the next
+    const ioProcessors = Object.fromEntries([RELAY_TYPE, ...this.world.links.map((link) => link.type)].map((type) => [type, this.relay]));
+    for (const builtin of this.world.builtins) ioProcessors[builtin.type] = this.builtin(builtin.processor);
+    return {
+      system: entry.system,
+      clock: this.clock,
+      ioProcessors,
+      config: { system: { ticksPerSecond: 1000, traceSeed: this.traceSeed(entry) }, telemetry: { values: true, valueLimit: 65536, renderBytes: 262144 } },
+      telemetry: (signal, data) => { if (signal === 'traces') this.requests.push({ key: entry.key, generation: `${entry.key}#${generation}`, data }); },
+      transport: (send) => this.transport(send),
+      log: (line) => this.log(`[${line.session}${line.label ? ` ${line.label}` : ''}] ${line.text}`),
+      onHandlerError: (error) => this.log(`a handler failed: ${error?.stack ?? error}`),
+      onError: (actor, error) => this.log(`actor ${actor.id} faulted: ${error.message}`),
+      onDone: (actor, data) => this.onDone(actor, data),
+    };
+  }
+
+  // A send to another system: the actor of that name or session in the
+  // host of that system, its trace context kept.
+  transport(send) {
+    const target = send.message.target;
+    const to = [...this.hosts.values()].find((entry) => entry.system === target.system);
+    if (!to) { send.fail(); return; }
+    const local = target.name !== undefined ? Address.fromName(to.system, target.name).text : Address.fromSession(to.system, target.session).text;
+    try { to.host.send({ ...send.message, target: local }); } catch { send.fail(); }
+  }
+
+  // A host for `entry`: new from the images, or restored from a snapshot.
+  async open(entry, snapshot = null) {
+    entry.host = snapshot ? Host.restore(snapshot, entry.images, this.options(entry)) : new Host(entry.images, this.options(entry));
+    await entry.host.traceConfigure({ detail: 'full', values: true });
   }
 
   async boot() {
     const { world } = this;
-    const ioProcessors = Object.fromEntries([RELAY_TYPE, ...world.links.map((link) => link.type)].map((type) => [type, this.relay]));
-    for (const builtin of world.builtins) ioProcessors[builtin.type] = this.builtin(builtin.processor);
     const images = [...world.applications.map((a) => a.image), world.runtimeImage, world.worldImage].filter(Boolean);
-    this.segments = [...world.applications.map((a) => a.name), ...(world.runtimeImage ? ['verify'] : []), ...(world.worldImage ? ['world'] : [])];
-    // Applications whose charts name their own system share this host:
-    // a send to that system's address is the named actor's here.
-    const systems = new Set(world.applications.map((a) => a.system).filter((s) => s !== world.system));
-    this.host = new Host(images, {
-      system: world.system,
-      clock: this.clock,
-      ioProcessors,
-      config: { system: { ticksPerSecond: 1000, traceSeed: this.seed }, telemetry: { values: true, valueLimit: 65536, renderBytes: 262144 } },
-      telemetry: (signal, data) => { if (signal === 'traces') this.requests.push(data); },
-      transport: (send) => {
-        const target = send.message.target;
-        if (!systems.has(target.system)) { send.fail(); return; }
-        const local = target.name !== undefined ? this.address(target.name) : Address.fromSession(world.system, target.session).text;
-        try { this.host.send({ ...send.message, target: local }); } catch { send.fail(); }
-      },
-      log: (entry) => this.log(`[${entry.session}${entry.label ? ` ${entry.label}` : ''}] ${entry.text}`),
-      onHandlerError: (error) => this.log(`a handler failed: ${error?.stack ?? error}`),
-      onError: (actor, error) => this.log(`actor ${actor.id} faulted: ${error.message}`),
-      onDone: (actor, data) => this.onDone(actor, data),
-    });
-    await this.host.traceConfigure({ detail: 'full', values: true });
+    const hosted = (key, system, applications) => ({ key, system, applications, index: this.hosts.size, generation: 0, snapshot: null, images: [...images] });
+    this.hosts.set(WORLD, hosted(WORLD, this.system, []));
+    for (const application of world.applications) {
+      const key = application.system === this.system ? WORLD : application.system;
+      const entry = this.hosts.get(key) ?? hosted(key, application.system, []);
+      entry.applications.push(application);
+      this.hosts.set(key, entry);
+    }
+    for (const entry of this.hosts.values()) await this.open(entry);
     world.acceptance ??= world.worldImage ? await acceptance(world.worldImage) : {};
 
     const runtime = (chart) => world.charts[chart]?.group === 'verify';
@@ -133,18 +204,25 @@ export class Simulation extends EventEmitter {
     for (const name of boundary) spawn(name, name, 'verify', { ...common, ...(name === 'answers' ? { may } : {}) });
     for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params });
     for (const link of this.links.values()) {
-      const far = this.address(link.actor ?? link.to);
+      const application = world.applications.find((a) => a.name === link.to);
+      const far = this.address(link.actor ?? link.to, application?.system);
       link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition }).id);
     }
     for (const driver of world.drivers) {
       for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
     }
     for (const monitor of world.monitors) spawn(monitor.chart, monitor.name, monitor.name, { ...common, ...monitor.params });
-    world.applications.forEach((application, segment) => {
-      if (!application.actors.length) { this.host.boot(segment); return; }
-      for (const actor of application.actors) spawn(actor.chart, actor.name, application.name, actor.params);
-    });
+    for (const entry of this.hosts.values()) this.startApplications(entry);
     await this.settle();
+  }
+
+  // An application host's actors as the world file says: its `<actor>`s,
+  // else the image's boot actors.
+  startApplications(entry) {
+    for (const application of entry.applications) {
+      if (!application.actors.length) { entry.host.boot(this.world.applications.indexOf(application)); continue; }
+      for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params, entry);
+    }
   }
 
   // The link actor of a send of `type` from the actor `sender` of part
@@ -154,12 +232,13 @@ export class Simulation extends EventEmitter {
     const links = [...this.links.values()].filter((link) => link.type === type);
     const named = (l) => sender && (l.from === sender || (l.from?.endsWith('*') && sender.startsWith(l.from.slice(0, -1))));
     const link = links.find((l) => l.from === sender && sender) ?? links.find(named) ?? links.find((l) => l.from === from) ?? links.find((l) => l.from === null);
-    return link && { actor: BigInt(link.actorID) };
+    return link && { actor: BigInt(link.actorID), host: this.host };
   }
 
-  // An actor Verify spawns, its part and name known before its first send.
-  spawn(chart, name, part, params) {
-    const actor = this.host.spawn(chart, { name, params });
+  // An actor Verify spawns in `entry`'s host (the world host's by default),
+  // its part and name known before its first send.
+  spawn(chart, name, part, params, entry = this.hosts.get(WORLD)) {
+    const actor = entry.host.spawn(chart, { name, params });
     this.parts.set(String(actor.id), part);
     if (name) this.spawnedNames.set(String(actor.id), name);
     return actor;
@@ -167,31 +246,33 @@ export class Simulation extends EventEmitter {
 
   // The processors a builtin names: the package's Spawner; `children`, a
   // spawner whose spawner hears `actor.done` {name, address, data} when
-  // the child reaches a final state; `operator`, the host's operations on
-  // an application (`restart` {application}: its actors end, and those the
-  // world file names start again, from what its world processors kept).
+  // the child reaches a final state (an application's chart in its
+  // application's host); `operator`, the host's operations on an
+  // application (src/operator.mjs).
   builtin(kind) {
     if (kind === 'spawner') return new Spawner();
+    if (kind === 'operator') return this.operator;
     if (kind === 'children') {
       return { receive: (send) => {
         const { chart, name, params } = send.data ?? {};
         let actor;
+        let entry;
         try {
           const group = this.world.charts[chart]?.group;
-          const part = this.world.applications.some((a) => a.name === group) ? group : (this.parts.get(String(send.session)) ?? group);
-          actor = this.spawn(chart, name, part, params);
+          const application = this.world.applications.find((a) => a.name === group);
+          const part = application ? group : (this.parts.get(String(send.session)) ?? group);
+          entry = application ? this.hostOfApplication(application.name) : this.hosts.get(WORLD);
+          actor = this.spawn(chart, name, part, params, entry);
         } catch { send.fail(); return; }
         this.children.set(String(actor.id), send.session);
-        send.answer('spawned', { name, address: Address.fromSession(this.world.system, actor.id).text });
-      } };
-    }
-    if (kind === 'operator') {
-      return { receive: (send) => {
-        if (send.event !== 'restart') { send.fail(); return; }
-        this.restart(send.data?.application);
+        send.answer('spawned', { name, address: Address.fromSession(entry.system, actor.id).text });
       } };
     }
     throw new Error(`no builtin processor ${kind}`);
+  }
+
+  hostOfApplication(name) {
+    return [...this.hosts.values()].find((entry) => entry.applications.some((a) => a.name === name));
   }
 
   onDone(actor, data) {
@@ -199,51 +280,47 @@ export class Simulation extends EventEmitter {
     if (parent === undefined) return;
     this.children.delete(String(actor.id));
     const name = this.spawnedNames.get(String(actor.id));
+    const system = this.hosts.get(this.actors.get(String(actor.id))?.host ?? WORLD)?.system ?? this.system;
     try {
-      this.host.send(parent, 'actor.done', { name: name ?? null, address: Address.fromSession(this.world.system, actor.id).text, data: data ?? null });
+      this.hostOf(parent).send(parent, 'actor.done', { name: name ?? null, address: Address.fromSession(system, actor.id).text, data: data ?? null });
     } catch { /* the spawner ended */ }
   }
 
-  // The application's actors end and start again, as a server's process
-  // does: what they held is gone, what the world processors kept is not.
-  restart(name) {
-    const application = this.world.applications.find((a) => a.name === name);
-    if (!application) return;
-    for (const [session, part] of [...this.parts]) {
-      if (part !== application.name) continue;
-      this.parts.delete(session);
-      this.children.delete(session);
-      try { this.host.terminate(BigInt(session)); } catch { /* ended already */ }
-    }
-    for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params);
-  }
-
-  // The actor a send's target text names in this host, or undefined.
+  // The actor a send's target text names in one of the hosts, or undefined.
   actorOf(target) {
     const text = String(target);
     if (text.startsWith('#_scxml_')) return text.slice(8);
     if (!text.startsWith('tinyactors://')) return undefined;
     const parsed = new Address(text);
-    if (parsed.system !== this.world.system && !this.world.applications.some((a) => a.system === parsed.system)) return undefined;
+    if (![...this.hosts.values()].some((entry) => entry.system === parsed.system)) return undefined;
     if (parsed.session !== undefined) return String(parsed.session);
-    return parsed.name !== undefined ? this.names.get(parsed.name) : undefined;
+    return parsed.name !== undefined ? this.names.get(`${parsed.system} ${parsed.name}`) : undefined;
+  }
+
+  // An actor's id by its name, in the world host or in `system`.
+  idOf(name, system = this.system) {
+    return this.names.get(`${system} ${name}`);
   }
 
   groupOf(actor) {
+    const applications = this.hosts.get(actor.host)?.applications ?? [];
     return this.parts.get(actor.id)
       ?? (actor.parent && this.actors.get(actor.parent)?.group)
-      ?? this.segments[actor.segment]
+      ?? (applications.length === 1 ? applications[0].name : undefined)
       ?? this.world.charts[actor.chart]?.group;
   }
 
-  onActor({ id, name, chart, segment, parent, at }) {
-    const actor = { id, chart, segment, parent, configuration: [] };
-    if (name) { actor.name = name; this.names.set(name, id); }
+  onActor({ id, name, chart, parent, host = WORLD, at, configuration }) {
+    const actor = { id, chart, parent, host, configuration: configuration ?? [] };
+    const system = this.hosts.get(host)?.system;
+    if (name) { actor.name = name; this.names.set(`${system} ${name}`, id); }
     actor.group = this.groupOf(actor);
     this.actors.set(id, actor);
+    this.known.set(id, actor);
     const event = { type: 'actor', id, chart, group: actor.group, at };
     if (name) event.name = name;
     if (parent) event.parent = parent;
+    if (configuration) event.configuration = configuration;
     this.emit('event', event);
   }
 
@@ -277,22 +354,31 @@ export class Simulation extends EventEmitter {
 
   onEnded({ id, at }) {
     const actor = this.actors.get(id);
-    if (actor?.name && this.names.get(actor.name) === id) this.names.delete(actor.name);
+    const key = actor?.name && `${this.hosts.get(actor.host)?.system} ${actor.name}`;
+    if (key && this.names.get(key) === id) this.names.delete(key);
     this.actors.delete(id);
     this.emit('event', { type: 'ended', id, at });
   }
 
-  // The host turned until it has nothing to do, and its trace read. The
-  // host's error counters go to the episode as `error` observations (the
-  // errors monitor's), which is more work: turn again until none is new.
+  // Every host turned until none has anything to do, and their traces
+  // read together (a send between hosts is one cause). A round that read
+  // no span left every host idle. Then the operator's asks are done, and
+  // the hosts' error counters go to the episode as `error` observations
+  // (the errors monitor's): both are more work, so turn again.
   async settle() {
     for (let round = 0; round < 1000; round++) {
-      await this.host.idle();
-      await this.host.traceEnd();
-      await this.host.idle();
-      const spans = this.requests.splice(0).flatMap((bytes) => decodeTraces(bytes));
+      for (const entry of this.hosts.values()) {
+        await entry.host.idle();
+        await entry.host.traceEnd();
+        await entry.host.idle();
+      }
+      const spans = this.requests.splice(0).flatMap(({ key, generation, data }) => decodeTraces(data).map((span) => ({ ...span, host: key, generation })));
       if (spans.length) this.trace.ingest(spans, this.clock.now);
-      if (!(await this.observeErrors())) return;
+      else this.trace.flush(this.clock.now);
+      let more = spans.length > 0;
+      if (!more) for (const send of this.operator.take()) { await this.operate(send); more = true; }
+      if (await this.observeErrors()) more = true;
+      if (!more) return;
     }
     throw new Error('the world did not settle in 1000 rounds');
   }
@@ -300,18 +386,120 @@ export class Simulation extends EventEmitter {
   async observeErrors() {
     if (!this.episode || this.closed) return false;
     let observed = false;
-    for (const chart of (await this.host.hostStats()).charts) {
-      for (const [field, event] of ERRORS) {
-        const key = `${chart.name} ${field}`;
-        if (chart[field] <= (this.errorCounts.get(key) ?? 0)) continue;
-        this.errorCounts.set(key, chart[field]);
-        try {
-          this.host.send(BigInt(this.episode), 'observation', { kind: 'error', key: chart.name, event, count: chart[field] });
-          observed = true;
-        } catch { /* the episode is over */ }
+    for (const entry of this.hosts.values()) {
+      for (const chart of (await entry.host.hostStats()).charts) {
+        for (const [field, event] of ERRORS) {
+          // a restarted host counts from 0 again: its own counters
+          const key = `${entry.key}#${entry.generation} ${chart.name} ${field}`;
+          if (chart[field] <= (this.errorCounts.get(key) ?? 0)) continue;
+          this.errorCounts.set(key, chart[field]);
+          try {
+            this.host.send(BigInt(this.episode), 'observation', { kind: 'error', key: chart.name, event, count: chart[field] });
+            observed = true;
+          } catch { /* the episode is over */ }
+        }
       }
     }
     return observed;
+  }
+
+  // ---- the operator: what a person running an application does to its host ----
+
+  // One ask of the operator processor, answered to the driver that sent it.
+  async operate(send) {
+    const action = send.event;
+    const name = send.data?.application ?? this.world.applications[0]?.name;
+    const entry = this.hostOfApplication(name);
+    const answer = (event, data) => { try { send.answer(event, { action, application: name, ...data }); } catch { /* the driver ended */ } };
+    if (!entry) { answer('operator.refused', { reason: `no application ${name}` }); return; }
+    const cause = this.trace.stepOf(this.trace.idOf(send.traceparent));
+    // An application of the world's system shares the world host: a
+    // snapshot of it would hold the world too, so it only rebuilds.
+    const shared = entry.key === WORLD;
+    try {
+      let detail;
+      switch (action) {
+        case 'snapshot':
+          if (shared) throw new Error(`${name} shares the world's host (system ${entry.system}): give it a system of its own to snapshot it`);
+          entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
+          detail = { at: this.clock.now };
+          break;
+        case 'restart': detail = shared ? this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
+        case 'rebuild': detail = shared ? this.rebuildShared(name) : await this.restart(entry, null); break;
+        case 'deploy': detail = this.deploy(entry); break;
+        default: throw new Error(`the operator does snapshot, restart, rebuild and deploy, not ${action}`);
+      }
+      this.recordOperation(action, name, cause, detail);
+      answer('operator.done', detail);
+    } catch (error) {
+      answer('operator.refused', { reason: error.message });
+    }
+  }
+
+  recordOperation(action, application, cause, detail) {
+    const event = { type: 'operator', action, application, at: this.clock.now, ...(cause ? { cause } : {}), ...detail };
+    this.operations.push(event);
+    this.emit('event', event);
+  }
+
+  // The application host closed and opened again: from `snapshot` (its
+  // actors as they were then, the world as it is now) or, with none, from
+  // its images (a rebuild: the world file's actors, nothing remembered).
+  // What its actors had asked through a link is forgotten: an answer that
+  // comes later reaches nobody.
+  async restart(entry, snapshot) {
+    const before = [...this.actors.values()].filter((actor) => actor.host === entry.key);
+    this.relay.forget(entry.host);
+    entry.host.close();
+    entry.generation++;
+    for (const actor of before) this.onEnded({ id: actor.id, at: this.clock.now });
+    await this.open(entry, snapshot?.bytes);
+    if (!snapshot) {
+      this.startApplications(entry);
+      return { from: null };
+    }
+    const actors = [];
+    for (let cursor; cursor !== null;) {
+      const page = await entry.host.actorList(cursor === undefined ? {} : { cursor });
+      for (const session of page.sessions) {
+        const id = String(session);
+        actors.push(id);
+        const was = this.known.get(id) ?? {};
+        const { value } = await entry.host.actorState({ session: BigInt(session) });
+        const got = await entry.host.actorGet({ session: BigInt(session) });
+        this.onActor({ id, name: was.name, chart: got.chart, parent: got.parent ? String(got.parent) : undefined, host: entry.key, at: this.clock.now, configuration: configurationOf(value) });
+      }
+      cursor = page.cursor;
+    }
+    return { from: snapshot.at, actors };
+  }
+
+  // An application in the world host starts again as a server's process
+  // does: its actors end, and those the world file names start anew; what
+  // the world processors kept stays.
+  rebuildShared(name) {
+    const application = this.world.applications.find((a) => a.name === name);
+    for (const [session, part] of [...this.parts]) {
+      if (part !== application.name) continue;
+      this.parts.delete(session);
+      this.children.delete(session);
+      try { this.host.terminate(BigInt(session)); } catch { /* ended already */ }
+    }
+    for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params);
+    return { from: null };
+  }
+
+  // The application's next version (`<application next>`) added to its
+  // host, and every running actor moved to it.
+  deploy(entry) {
+    const next = entry.applications.filter((a) => a.nextImage && !entry.images.includes(a.nextImage));
+    if (!next.length) throw new Error('no next version to deploy (<application next>)');
+    for (const application of next) {
+      entry.host.addImage(application.nextImage);
+      entry.images.push(application.nextImage);
+    }
+    entry.host.migrate({ wake: true });
+    return { versions: next.map((a) => a.name) };
   }
 
   emitClock() {
@@ -323,7 +511,7 @@ export class Simulation extends EventEmitter {
   async advance(ms) {
     let left = ms;
     while (left > 0 && !this.closed) {
-      const due = this.host.nextDeadline;
+      const due = this.nextDeadline;
       const step = due !== undefined && due > 0 && due < left ? due : left;
       this.clock.increment(step);
       left -= step;
@@ -339,7 +527,7 @@ export class Simulation extends EventEmitter {
   // The chooser's answers so far, `made` [{ question, value }], and how
   // many of a replayed journal's it could not give (`diverged`).
   async choices() {
-    const id = this.names.get('chooser');
+    const id = this.idOf('chooser');
     if (!id) return { made: [], diverged: 0 };
     const { variables } = await this.host.actorContext({ session: BigInt(id) });
     return { made: variables.made ?? [], diverged: variables.diverged ?? 0 };
@@ -368,7 +556,7 @@ export class Simulation extends EventEmitter {
     if (this.time.running) list.push({ name: 'clock.pause', args: {}, icon: 'pause', group: 'time', title: 'Pause' });
     if (!this.time.running || this.time.speed !== 1) list.push({ name: 'clock.run', args: { speed: 1 }, icon: 'play', group: 'time', title: 'Run' });
     if (!this.time.running || this.time.speed === 1) list.push({ name: 'clock.run', args: { speed: 10 }, icon: 'fast-forward', group: 'time', title: 'Run ten times as fast' });
-    if (this.host.nextDeadline !== undefined) list.push({ name: 'clock.next', args: {}, icon: 'skip-forward', group: 'time', title: `Next timer (in ${this.host.nextDeadline} ms)` });
+    if (this.nextDeadline !== undefined) list.push({ name: 'clock.next', args: {}, icon: 'skip-forward', group: 'time', title: `Next timer (in ${this.nextDeadline} ms)` });
     list.push({ name: 'rewind', args: { at: 0, before: 0 }, icon: 'history', group: 'time', title: 'Start again' });
     for (const entry of this.journal) {
       list.push({ name: 'rewind', args: { at: entry.at, before: entry.index }, icon: 'history', group: 'time', title: `Back to before ${entry.name} at ${entry.at} ms` });
@@ -456,7 +644,7 @@ export class Simulation extends EventEmitter {
     this.closed = true;
     this.time.running = false;
     this.removeAllListeners('event');
-    this.host.close();
+    for (const entry of this.hosts.values()) entry.host?.close();
   }
 }
 
