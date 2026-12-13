@@ -348,6 +348,7 @@ class VerifyCanvas extends HTMLElement {
   // that orbit their services in Engine. The HUD provides the text and
   // touch targets, while the sky, pulses and flights stay on this canvas.
   project(hud) {
+    this.rearrange = hud && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.hud = hud;
     this.projected = null;
     this.wires.hidden = !!hud;
@@ -364,10 +365,11 @@ class VerifyCanvas extends HTMLElement {
       const pos = new Map();
       const bounds = this.hud.getBoundingClientRect();
       const trace = this.hud.querySelector('.trace')?.getBoundingClientRect();
+      const viewport = this.hud.querySelector('.cosmos')?.getBoundingClientRect() ?? bounds;
       for (const slot of this.hud.querySelectorAll('[data-body]')) {
         const id = slot.dataset.body;
         const rect = slot.getBoundingClientRect();
-        if (rect.top < bounds.top || rect.bottom > bounds.bottom || rect.left < (trace?.left ?? 0) || rect.right > (trace?.right ?? w)) continue;
+        if (rect.top < viewport.top || rect.bottom > viewport.bottom || rect.left < (trace?.left ?? 0) || rect.right > (trace?.right ?? w)) continue;
         const actor = this.store.actors.get(id);
         if (actor) pos.set(id, { x:rect.left + rect.width/2, y:rect.top + rect.height/2, r:rect.width/2, actor });
       }
@@ -382,9 +384,15 @@ class VerifyCanvas extends HTMLElement {
         body.removeAttribute('focus');
         body.color = this.store.look(this.store.part(p.actor.group)).fill;
         body.depth = 1;
+        const old = body.at;
         body.place(p.x,p.y,p.r);
+        if (this.rearrange && old && Math.hypot(old.x-p.x,old.y-p.y)>4) {
+          body.animate([{transform:'translate('+old.x+'px,'+old.y+'px)'},{transform:body.style.transform}],
+            {duration:440,easing:'cubic-bezier(.22,.66,.23,1)'});
+        }
         body.setName(0,0,false);
       }
+      this.rearrange = false;
       this.projected = { pos };
     }
     const glows = [];

@@ -1,5 +1,6 @@
+import { galaxies, identity } from '../lib/galaxies.js';
 import { present } from '../lib/presentation.js';
-import { action, clock, escape as h, human, monitors, participants, waterfall } from '../lib/domain.js';
+import { action, clock, escape as h, human, monitors, waterfall } from '../lib/domain.js';
 import { things } from '../lib/values.js';
 import { CONDITION } from '../lib/colors.js';
 
@@ -7,7 +8,6 @@ const icon = name => `<verify-icon name="${h(name)}"></verify-icon>`;
 const button = (cmd, text, symbol, id = '', style = '') =>
   `<button data-cmd="${cmd}" data-id="${h(id)}" class="${style}">${symbol ? icon(symbol) : ''}${h(text)}</button>`;
 const option = (id, name) => `<option value="${h(id)}">${h(name)}</option>`;
-const views = [['overview','layout-dashboard'], ['waterfall','chart-no-axes-gantt'], ['engine','orbit']];
 const sources = { simulation: 'Simulation', fuzz: 'Fuzzer', live: 'Live', drive: 'Drive' };
 const outcomes = { refuse: 'Refuse request', lose: 'Lose reply after execution', drop: 'Drop request', late: 'Delay reply', duplicate: 'Duplicate request', hold: 'Hold reply', clear: 'Clear intervention' };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -15,6 +15,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 class VerifyDesk extends HTMLElement {
   view = 'overview';
   follow = true;
+  pages = new Map();
   async attach(app) {
     this.app = app;
     const s = this.s = app.store;
@@ -22,7 +23,7 @@ class VerifyDesk extends HTMLElement {
     const available = await fetch('/api/sources').then(r => r.json()).catch(() => []);
     const modes = available.length ? ['simulation', ...available] : [s.mode];
     this.innerHTML = `<header><strong>${icon('orbit')} Verify</strong>
-      <nav>${views.map(([v,i]) => button('view',human(v),i,v)).join('')}</nav>
+      <div class="navigation"></div>
       <span class="stream"></span><select aria-label="Data source" class="source">${modes.map(m => option(m,sources[m])).join('')}</select></header>
       <section class="tools"><b>${h(human(s.name))}</b><span class="time"></span><span class="controls"></span></section>
       <main></main><dialog></dialog><output role="status" hidden></output>`;
@@ -81,7 +82,10 @@ class VerifyDesk extends HTMLElement {
   show(view) {
     this.view = this.app.dataset.view = view;
     this.app.canvas.project(view === 'engine' ? null : this.main);
-    for (const b of this.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.dataset.id === view));
+    this.querySelector('.navigation').innerHTML = view === 'overview' ?
+      (this.system || this.cluster ? button('home','All systems','orbit') : '') +
+      button('trace','Waterfall','chart-no-axes-gantt') + button('focus','Infrastructure','network','','infra') :
+      button('home','Back to space','orbit');
     this.main.scrollTop = 0;
     this.controls();
     this.render();
@@ -117,7 +121,19 @@ class VerifyDesk extends HTMLElement {
     if (html === this.html && this.lastView === this.view) return;
     this.html = html;
     this.lastView = this.view;
+    const scroll = this.main.querySelector('.cosmos')?.scrollTop || 0;
+    const aside = this.main.querySelector('.telemetry');
+    const offset = aside?.scrollTop || 0;
     this.main.innerHTML = html;
+    const cosmos = this.main.querySelector('.cosmos');
+    if (cosmos) {
+      cosmos.scrollTop = scroll;
+      const hud = this.main.querySelector('.telemetry');
+      hud.scrollTop = offset;
+      hud.querySelector('details').ontoggle = e => {
+        if (hud.isConnected) { this.expanded = e.target.open; this.app.canvas.invalidateProjection(); }
+      };
+    }
     this.app.canvas.invalidateProjection();
     const trace = this.main.querySelector('.trace');
     if (trace) {
@@ -132,90 +148,106 @@ class VerifyDesk extends HTMLElement {
     }
   }
 
-  actor(a) {
-    const s = this.s, p = s.part(a.group), driver = p.kind === 'driver';
-    const fields = p.meta['v:highlight']?.split(/\s+/);
-    const values = things(a.variables,p.meta).filter(t => fields ? fields.includes(t.name) :
-      t.kind === 'collection' && t.items.length && !/^(queue|early|pending|params)$/.test(t.name)).slice(0,4);
-    const detail = values.map(t => {
-      const value = t.kind === 'value' ? t.text : t.items.slice(0,4).map(i => [i.key,i.mark].join(' ').trim()).join(', ') + (t.items.length > 4 ? ' +' + (t.items.length - 4) : '');
-      return `<small>${h(human(t.name))} <b>${h(value || '0')}</b></small>`;
+  // A system keeps its own centre even when other systems join the stream.
+  orbit(system, index, single) {
+    const s = this.s, selected = system.groups.find(g => g.id === this.cluster);
+    const entries = selected ? selected.actors.map(a => ({label:identity(a),actors:[a]})) : system.groups;
+    const count = system.groups.reduce((n,g) => n + g.actors.length,0);
+    const pages = Math.ceil(entries.length/6);
+    const page = Math.min(this.pages.get(system.id) || 0,pages-1);
+    const visible = entries.slice(page*6,page*6+6);
+    const name = selected?.label || (system.id === ':shared' ? 'Shared' : system.label);
+    const nodes = visible.map(({id,label,actors},i) => {
+      const a = actors[0], p = s.part(a.group), many = actors.length > 1;
+      const theta = Math.PI*2*i/visible.length - Math.PI/2 + (visible.length === 2 ? Math.PI/2 : 0);
+      const state = a.configuration?.filter(v => v !== a.chart).at(-1);
+      const key = p.meta?.['v:highlight']?.split(/\s+/)[0];
+      const field = key && things(a.variables,p.meta).find(t => t.name === key);
+      const summary = field ? human(key) + ' ' + (field.items?.length ?? field.text) : '';
+      const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + ' actors' : summary || human(state || p.kind);
+      return `<button class="satellite ${many?'cluster':''}" data-cmd="${many?'cluster':'inspect'}" data-id="${h(many?id:a.id)}"
+        style="left:${50+50*Math.cos(theta)}%;top:${50+50*Math.sin(theta)}%" title="${h(label+' · '+sub)}">
+        <span class="planet" data-body="${h(a.id)}"></span>
+        <span class="caption"><b>${h(selected ? human(a.chart === 'project' ? 'repository' : a.chart) : label)}</b><small>${h(sub)}</small></span></button>`;
     }).join('');
-    const held = s.taken.has(a.id);
-    const label = s.mode === 'live' ? a.name || a.chart + ' ' + a.id.split('/').at(-1) : a.name?.split('.').at(-1) || a.chart;
-    const state = a.configuration.filter(x => x !== a.chart).join(' · ') || a.configuration.at(-1);
-    const last = a.last?.event;
-    const recent = last?.name === 'chosen' ? action(last.data?.value) : last?.name;
-    return `<div class="participant ${driver ? 'driver' : ''}">
-      <button class="person" data-cmd="inspect" data-id="${h(a.id)}"><span class="planet" data-body="${h(a.id)}"></span>
-      <span>${h(human(label))}</span><em>${h(state || 'active')}</em></button>
-      ${driver && s.mode === 'simulation' ? button('actions',held ? 'Answer' : 'Act','hand',a.id) : ''}
-      <div class="fields">${detail}</div>${recent ? `<small class="recent">${h(recent)}</small>` : ''}</div>`;
+    return `<section class="galaxy" style="--hue:${[176,229,36,278,332][index%5]}">
+      <div class="ring"><div class="core">
+      ${button(selected?'unfold':single && this.system?'home':'system',name,null,system.id)}
+      <small>${selected ? h(system.label) : count+(count===1?' actor':' actors')}</small></div>${nodes}</div>
+      ${pages>1 ? '<div class="pages">'+button('previous','‹',null,system.id)+ (page+1)+' / '+pages+button('next','›',null,system.id)+'</div>' : ''}
+      </section>`;
   }
 
   overview() {
-    const s = this.s, groups = participants(s), checks = monitors(s);
-    const broken = checks.filter(m => m.findings.length).length;
-    const history = s.stepList.filter(x => s.part(s.actors.get(x.actor)?.group)?.kind === 'application');
-    const buckets = Array(36).fill(0);
-    const end = history.at(-1)?.at ?? 0;
-    for (const step of history) {
-      const i = 35 - Math.floor((end - step.at) / 5000);
-      if (i >= 0 && i < 36) buckets[i]++;
-    }
-    const chart = buckets.map(n => `<i title="${n} steps" style="height:${Math.max(5,n*100/Math.max(...buckets,1))}%"></i>`).join('');
+    const s = this.s, systems = galaxies(s), checks = monitors(s);
+    const focus = systems.find(g => g.id === this.system);
+    const visible = focus ? [focus] : systems;
     const findings = s.findings.slice(-4).reverse().map((f,i) => button('finding',f.message || f.promise,'triangle-alert',s.findings.length-i-1,'danger')).join('');
     const choices = s.mode === 'fuzz' ? [...s.actors.values()].find(a => a.chart === 'chooser')?.variables?.made || [] : [];
-    const changes = [...s.links.values()].filter(l => l.condition !== 'up' || s.actors.get(l.actor)?.variables?.once).map(l => {
-      const once = s.actors.get(l.actor)?.variables?.once;
-      return `<span class="warn">${h(l.id)} · ${h(once ? 'next ' + (once.event || 'request') + ' → ' + once.outcome : l.condition)}</span>`;
-    }).join('');
-    return `<div class="summary"><div><span class="eyebrow">${s.mode === 'live' ? 'Production' : s.mode === 'fuzz' ? 'Seeded exploration' : 'Current state'}</span>
-      <h1>${h(human(s.name))} <span>/ Overview</span></h1></div>
-      <div class="metric"><div class="spark">${chart}</div><small>Application steps · 5s bins</small></div>
-      <div class="metric"><strong>${s.observations.length}</strong><small>Recent observations</small></div>
-      <div class="metric"><strong class="${s.findings.length ? 'danger' : ''}">${s.findings.length}</strong><small>Findings</small></div></div>
-      ${s.mode === 'fuzz' ? `<div class="decisions"><b>${choices.length} choices</b>${choices.slice(-4).reverse().map(c => `<span>${h(c.question)} → ${h(action(c.value))}</span>`).join('')}</div>` : ''}
-      <div class="notices">${findings}${[...s.actors.values()].filter(a => a.variables?.denyNext).map(a => `<span class="warn">${h(a.name)} · Deny next sign-in</span>`).join('')}${changes}</div>
-      <div class="workspace"><section><h2>Participants <span>${groups.reduce((n,[,a]) => n+a.length,0)}</span></h2>
-      <div class="clusters">${groups.map(([label,actors]) => `<article>
-        <h3>${icon(s.look(s.part(actors[0].group)).icon)} ${h(human(label))}<span>${actors.length}</span></h3>
-        ${actors.map(a => this.actor(a)).join('')}</article>`).join('') ||
-        '<p>Waiting for application activity. Live actors appear when their traces arrive.</p>'}</div></section>
-      <aside><h2>Promises <span>${broken ? broken + ' broken' : checks.length + ' monitors'}</span></h2>
-      <article class="checks">${checks.map(m => `<div class="${m.findings.length ? 'bad' : m.actor ? 'watching' : ''}">
-        <i></i><span>${h(m.label)}</span><b>${m.findings.length}</b></div>`).join('')}
-        <footer>● Watching &nbsp; · &nbsp; Counts show findings</footer></article>
-        <h2>Recent activity</h2>${s.observations.slice(-6).reverse().map(o =>
-          `<div class="activity"><time>${clock(o.at)}</time>${h(human(o.kind))} · ${h(o.key)}</div>`).join('') || '<p>No observations yet.</p>'}</aside></div>`;
+    const last = choices.at(-1);
+    const alerts = [...s.actors.values()].filter(a => a.variables?.denyNext).map(a => h(a.name)+' · Deny next sign-in');
+    return `<div class="universe">
+      <div class="cosmos" data-count="${visible.length}">${visible.map(g => this.orbit(g,systems.indexOf(g),visible.length===1)).join('') ||
+      '<p>Waiting for the first system to send traces…</p>'}</div>
+      <aside class="telemetry"><details ${(this.expanded ?? (innerWidth>960)) ? 'open':''}>
+        <summary>${checks.filter(m=>m.actor).length} watching · ${s.findings.length} findings</summary>
+        <div class="checks">${checks.map(m => `<div class="${m.findings.length?'bad':m.actor?'watching':''}"><i></i><span>${h(m.label)}</span><b>${m.findings.length}</b></div>`).join('')}</div>
+      </details>${findings}${alerts.map(t=>'<div class="warn">'+t+'</div>').join('')}
+      ${last ? '<div class="decision">'+choices.length+' choices · '+h(last.question)+' → '+h(action(last.value))+'</div>' : ''}
+      </aside></div>`;
   }
 
   diagram() {
-    const rows = waterfall(this.s,{ all: this.all, start: this.start });
-    const names = list => [...new Set(list.flatMap(r => [r.from,r.to]))];
-    const selected = this.focusLane ? rows.filter(r => [r.from,r.to].includes(this.focusLane)) : rows;
+    const rows = waterfall(this.s, { all: this.all, start: this.start });
+    const focus = String(this.focusLane ?? '');
+    const names = new Map();
+    for (const r of rows) {
+      names.set(r.fromID, r.from);
+      names.set(r.toID, r.to);
+    }
+    if (focus && !names.has(focus)) names.set(focus, 'Selected participant');
+    const counts = new Map();
+    for (const n of names.values()) counts.set(n, (counts.get(n) || 0) + 1);
+    const caption = id => counts.get(names.get(id)) > 1 ? names.get(id) + ' · ' + id : names.get(id);
+    const selected = focus ? rows.filter(r => r.fromID === focus || r.toID === focus) : rows;
     const visible = selected.slice(-250);
-    const lanes = names(visible);
-    const byLane = new Map(visible.map(r => [r.to,r.step.actor]));
-    const origin = selected[0]?.step.at || 0;
-    const lane = name => 95 + lanes.indexOf(name) * 176 + 88;
-    return `<div class="filters"><h2>Waterfall <span>${visible.length} / ${selected.length}</span></h2>
-      <select id="focus" aria-label="Focus participant">${option('','All participants')}${names(rows).map(n =>
-        `<option ${this.focusLane === n ? 'selected' : ''}>${h(n)}</option>`).join('')}</select>
-      ${button('all',this.all ? 'Hide internals' : 'Show internals','layers')}
-      ${this.start ? button('history','Earlier steps','history') : ''}
-      ${button('follow',this.follow ? 'Following' : 'Follow latest','arrow-down')}</div>
-      <div class="trace">${visible.length ? `<div style="width:${95+176*lanes.length}px">
-      <div class="lanes"><span>Elapsed</span>${lanes.map(n => byLane.has(n) ? `<button data-cmd="inspect" data-id="${h(byLane.get(n))}" title="${h(n)}"><span class="planet" data-body="${h(byLane.get(n))}"></span><span>${h(n)}</span></button>` : `<b>${h(n)}</b>`).join('')}</div>
-      ${visible.map(({step,from,to,label,fault,parent}) => {
-        const x = lane(from), y = lane(to);
-        const elapsed = step.at - origin;
-        return `<button class="moment ${fault ? 'fault' : ''}" data-cmd="detail" data-id="${h(step.id)}">
-          <time>${elapsed < 1000 ? elapsed+' ms' : (elapsed/1000).toFixed(2)+' s'}</time>
-          <i style="left:${Math.min(x,y)}px;width:${Math.max(1,Math.abs(x-y))}px" class="${x === y ? 'self' : x < y ? 'right' : 'left'}"></i>
-          <span style="left:${(x+y)/2}px" title="${h(label)}">${h(label)}</span>
-          <small style="left:${y}px">${h(step.entered?.at(-1) || (parent && step.at > parent.at ? '+' + (step.at-parent.at) + ' ms' : ''))}</small></button>`;
-      }).join('')}</div>` : '<p>Waiting for events. Run the clock or choose an action to see its effects.</p>'}</div>`;
+    const lanes = [...new Set(visible.flatMap(r => [r.fromID, r.toID]))];
+    const origin = selected[0]?.step.at ?? 0;
+    const lane = id => (lanes.indexOf(id) + 0.5) * 100 / lanes.length;
+    const ms = n => n < 1000 ? n + ' ms' : (n / 1000).toFixed(2) + ' s';
+    const empty = focus ? 'No recent steps for this participant. Choose another participant or show internals.'
+      : this.s.mode === 'live' ? 'Waiting for live application events.'
+      : this.s.mode === 'fuzz' ? 'Run the fuzzer to follow its next episode.' : 'Run the clock or choose an action to follow its effects.';
+    return `<section class="waterfall">
+      <div class="wf-options"><h2>Waterfall <span>${visible.length} / ${selected.length}</span></h2>
+        <select id="focus" aria-label="Focus participant">${option('','All participants')}${[...names.keys()].map(id =>
+          `<option value="${h(id)}" ${focus === id ? 'selected' : ''}>${h(caption(id))}</option>`).join('')}</select>
+        ${button('all',this.all ? 'Hide internals' : 'Show internals','layers')}
+        ${this.start ? button('history','Earlier steps','history') : ''}
+        ${button('follow',this.follow ? 'Following' : 'Follow latest','arrow-down')}</div>
+      <div class="trace" role="region" aria-label="Event sequence" tabindex="0">${visible.length ? `
+        <div class="wf-grid" style="--columns:${lanes.length}">
+          <div class="wf-lanes"><span>Elapsed</span>${lanes.map(id => `
+            <button data-cmd="inspect" data-id="${h(id)}" title="${h(caption(id))}" ${this.s.actors.has(id) ? '' : 'disabled'}>
+              <span class="planet" data-body="${h(id)}"></span><strong>${h(caption(id))}</strong>
+            </button>`).join('')}</div>
+          ${visible.map(({step,fromID,toID,label,fault,parent}) => {
+            const x = lane(fromID), y = lane(toID);
+            const elapsed = ms(step.at - origin);
+            const delay = parent && step.at > parent.at ? '+' + ms(step.at - parent.at) : '';
+            const detail = [step.entered?.at(-1), delay].filter(Boolean).join(' · ');
+            const description = [elapsed, caption(fromID), label, x !== y && caption(toID), detail].filter(Boolean).join(' · ');
+            return `<button class="wf-step ${fault ? 'wf-fault' : ''}" data-cmd="detail" data-id="${h(step.id)}"
+                aria-label="${h(description)}" title="${h(description)}">
+              <time>${elapsed}</time>
+              <span class="wf-path">
+                <i style="left:${Math.min(x,y)}%;width:${Math.abs(x-y)}%" class="${x === y ? 'wf-self' : x < y ? 'wf-right' : 'wf-left'}"></i>
+                <span style="left:${(x+y)/2}%">${h(label)}</span>
+                <small style="left:${y}%">${h(detail)}</small>
+              </span>
+            </button>`;
+          }).join('')}
+        </div>` : `<p>${empty}</p>`}</div></section>`;
   }
 
   panel(title,body) {
@@ -287,10 +319,29 @@ class VerifyDesk extends HTMLElement {
     const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
     const trail = events.map(step => button('detail', clock(step.at) + ' · ' + (step.event?.name || 'Start'), 'activity', step.id)).join('');
     const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(' → ') : 'State not reported';
-    this.panel(actor.name || actor.chart + ' · ' + id.split('/').at(-1), `
+    this.panel(s.mode === 'live' ? identity(actor) : actor.name || identity(actor), `
+      ${s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' ? button('actions','Act','hand',id,'primary') : ''}
+      ${s.mode === 'simulation' ? button('faults','Faults','zap',id) : ''}
       ${button('focus','Zoom to actor','orbit',id)}${button('lane','Follow in waterfall','activity',id)}
       <section class="reading"></section>
       <h3>Recent activity</h3>${trail || '<p>No recent events in this window</p>'}`);
+    // Lift the actor into the inspection HUD, retaining its place in the sky.
+    const origin = this.app.canvas.bodies.get('actor:' + id)?.at;
+    const portrait = document.createElement('verify-body');
+    const look = s.look(s.part(actor.group));
+    portrait.setAttribute('kind','planet');
+    portrait.setAttribute('icon',look.icon);
+    portrait.color = look.fill;
+    portrait.depth = 1;
+    this.dialog.querySelector('.panelHead').prepend(portrait);
+    portrait.place(0,0,24);
+    if (origin && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const target = portrait.getBoundingClientRect();
+      portrait.animate([
+        {transform:'translate('+(origin.x-target.x)+'px,'+(origin.y-target.y)+'px) scale(.5)'},
+        {transform:'translate(0,0) scale(1)'}
+      ], {duration:380,easing:'ease-out'});
+    }
     const reading = this.dialog.querySelector('.reading');
     const observed = `<p>Last observed · ${h(actor.chart)}</p>${config(actor.configuration)}`;
     if (!current) {
@@ -320,16 +371,32 @@ class VerifyDesk extends HTMLElement {
     try {
       switch (cmd) {
         case 'close': return close();
-        case 'view': return this.show(id);
+        case 'home':
+          this.cluster = this.system = null;
+          this.pages.clear();
+          return this.show('overview');
+        case 'system':
+        case 'cluster':
+        case 'unfold':
+          this.system = cmd === 'cluster' ? galaxies(s).find(g => g.groups.some(c => c.id === id))?.id : id;
+          this.cluster = cmd === 'cluster' ? id : null;
+          this.pages.clear();
+          this.main.querySelector('.cosmos').scrollTop = 0;
+          return this.show('overview');
+        case 'next':
+        case 'previous':
+          this.pages.set(id,Math.max(0,(this.pages.get(id)||0)+(cmd==='next'?1:-1)));
+          return this.render();
+        case 'trace': this.start = null; return trace();
         case 'play': return await this.run('clock.run',{speed:s.mode === 'fuzz' ? 100 : 10});
         case 'pause': return await this.run('clock.pause');
         case 'step': return await this.run('clock.step');
         case 'reset': return await this.run('rewind',{at:0,before:0});
         case 'seed': return await this.run('fuzz.next');
         case 'keep': await this.run('finding.keep'); return this.notify('Saved for regression testing');
-        case 'focus': close(); this.show('engine'); return requestAnimationFrame(() => this.app.canvas.goToActor(id,{open:false}));
+        case 'focus': close(); this.show('engine'); if (!id) return; return requestAnimationFrame(() => this.app.canvas.goToActor(id,{open:false}));
         case 'inspect': return this.inspect(a);
-        case 'lane': this.focusLane = a.name || a.chart; this.start = null; close(); return this.show('waterfall');
+        case 'lane': this.focusLane = a.id; this.start = null; close(); return this.show('waterfall');
         case 'finding': {
           const f = await s.finding(Number(id));
           this.show('engine');
@@ -341,7 +408,7 @@ class VerifyDesk extends HTMLElement {
           if (!step) return this.notify('Step is outside the retained history');
           return this.panel(step.event?.name || step.chart,`
             ${s.steps.has(step.cause) ? button('detail','Previous cause','corner-up-left',step.cause) : ''}
-            ${s.actors.has(step.actor) ? button('focus','Show in engine','orbit',step.actor) : ''}
+            ${s.actors.has(step.actor) ? button('focus','Zoom to actor','orbit',step.actor) : ''}
             ${s.actors.has(step.actor) ? button('inspect','Participant','scan-eye',step.actor) : ''}
             <p>${h(s.actors.get(step.actor)?.name || step.chart)} · ${clock(step.at)}</p>
             ${present({ ...step.event?.data && { input: step.event.data }, entered: step.entered, exited: step.exited,
@@ -361,7 +428,9 @@ class VerifyDesk extends HTMLElement {
           const links = [...s.links.values()];
           this.scenarios = (await s.commands()).filter(c => c.name === 'processor.send');
           this.panel('Inject a fault',`${this.scenarios.length ? '<h3>Service behavior</h3>' + this.scenarios.map((c,i) => button('scenario',c.title,null,i)).join('') : ''}<label>Connection<select id="route">${links.map(l => option(l.id,l.id)).join('')}</select></label><div class="settings"></div>`);
-          return this.route(links[0]?.id);
+          const nearby = a && links.find(l=>l.from === a.group || l.to === a.group || l.id.startsWith(a.group.split('.')[0]+'.'));
+          if (nearby) this.dialog.querySelector('#route').value = nearby.id;
+          return this.route(nearby?.id || links[0]?.id);
         }
         case 'condition': await this.run('link.condition',{link:select('#route'),condition:id}); close(); return;
         case 'arm': {

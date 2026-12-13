@@ -21,3 +21,20 @@ test('overview groups a device, folds the relay and counts a monitor by actor, e
   assert.equal(waterfall(s)[2].label,'lost');
   assert.equal(waterfall(s,{all:true}).length,5);
 });
+
+test('live waterfall keeps unnamed sessions of one chart distinct through hidden relays', () => {
+  const actors = new Map([
+    ['support/1',{id:'support/1',name:'private-A',chart:'project',group:'support'}],
+    ['relay',{id:'relay',name:'private-B',chart:'processor',group:'gateway'}],
+    ['support/2',{id:'support/2',name:'private-C',chart:'project',group:'support'}],
+  ]);
+  const stepList = [...actors.keys()].map((actor,id) => ({ actor, id, cause: id - 1 }));
+  const store = { actors, mode:'live', part:name => ({kind:name === 'support' ? 'application' : 'processor'}),
+    observations:[], stepList, steps:new Map(stepList.map(s => [s.id, s])) };
+  const rows = waterfall(store, { start:0, focus:'support/2' });
+  assert.deepEqual(rows.map(({ fromID, toID }) => [fromID, toID]), [['support/1','support/2']]);
+  assert.equal(rows[0].from, 'Repository 1');
+  assert.equal(rows[0].to, 'Repository 2');
+  assert.equal(waterfall(store, { focus:'support/1' }).length, 2);
+  assert.equal(waterfall(store, { focus:'support/2', all:true })[0].fromID, 'relay');
+});

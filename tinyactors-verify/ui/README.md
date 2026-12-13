@@ -8,8 +8,11 @@ The visualization `verify server` serves at `/`: web components, an import map, 
 
 ## Following a run
 
-All three views use the same canvas. The HUD places actors next to their
-labels in Overview and at lane heads in Waterfall. Select a participant
+Space opens with a galaxy per observed system. Tap its center to focus
+it, or select a glowing group to expand its members. Each repository
+in Live has a session number to avoid exposing private names. Monitors
+sit in the HUD. Waterfall moves planets into lanes on the same canvas.
+Back to space restores the galaxies. Select a participant
 for structured values and recent events. Live requests a fresh reading
 from Support on selection or Refresh. Last observed state comes from
 traces and remains available when a current reading is unavailable.
@@ -32,7 +35,7 @@ drivers at 100×, pausing on a finding or every 20 episodes. Keep a finding
 to shrink it for regression testing. The CLI runs the full search campaign.
 Live is a read-only watch. Each source keeps its own clock and trace.
 
-## Engine
+## Infrastructure
 
 Names are the chart's and the world's own: part names on stars, actor names on planets, state ids on the moons, event names on transitions and messages, link ids on their badges. They scale with zoom, so the level in focus reads and the levels around it fade. Icons say only what a name cannot: a part's kind, a link's condition, a final or history state.
 

@@ -4,6 +4,15 @@ import { text } from './presentation.js';
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const human = text => String(text ?? '').replace(/[._-]/g, ' ').replace(/^./, c => c.toUpperCase());
+export const chartOf = a => /^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(a?.chart ?? '') ? a.chart : 'actor';
+
+export function identity(actor) {
+  const chart = chartOf(actor);
+  const session = String(actor?.id ?? '').match(/(?:^|\/)([0-9]+)$/)?.[1];
+  const label = chart === 'project' ? 'Repository' : human(chart);
+  return session ? label + ' ' + session : chart;
+}
+
 export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
 export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? text(v) : v).join(' ') : String(value);
 export const boundary = {
@@ -44,13 +53,19 @@ export function monitors(store) {
 
 export function waterfall(store, { all = false, start, focus } = {}) {
   const steps = store.stepList;
-  const begin = start ? steps.findIndex(s => s.id === start) + 1 : 0;
+  const begin = start != null ? steps.findIndex(s => s.id === start) + 1 : 0;
   const faults = new Map();
   for (const o of store.observations) {
-    if (o.cause && (['lost','dropped','refused','error'].includes(o.kind) ||
+    if (o.cause != null && (['lost','dropped','refused','error'].includes(o.kind) ||
       (o.kind === 'forwarded' && o.data?.outcome && o.data.outcome !== 'deliver'))) faults.set(o.cause, o);
   }
   const visible = s => all || important(store, store.actors.get(s.actor)) || faults.has(s.id);
+  // Display names can coincide, particularly after a restart. Only the
+  // session ID defines a lane or participates in a focus comparison.
+  const lane = s => {
+    const a = store.actors.get(s.actor);
+    return faults.get(s.id)?.data?.link || (store.mode === 'live' && a ? identity(a) : a?.name || a?.chart || s.chart || String(s.actor));
+  };
   const rows = [];
   for (const step of steps.slice(begin)) {
     if (!visible(step)) continue;
@@ -64,14 +79,10 @@ export function waterfall(store, { all = false, start, focus } = {}) {
     const fault = faults.get(step.id);
     const label = fault ? [fault.data?.request, fault.kind === 'forwarded' ? fault.data.outcome : fault.kind].filter(Boolean).join(' · ') :
       step.event?.name === 'chosen' ? action(step.event.data?.value) : step.event?.name || 'start';
-    const lane = s => {
-      const a = store.actors.get(s.actor);
-      return a?.name || a?.chart || s.chart || s.actor;
-    };
-    const to = fault ? fault.data?.link || lane(step) : lane(step);
-    const from = parent ? lane(parent) : to;
-    if (focus && from !== focus && to !== focus) continue;
-    rows.push({ step, actor, fault, from, to, label, parent });
+    const fromID = String(parent?.actor ?? step.actor);
+    const toID = String(step.actor);
+    if (focus != null && focus !== '' && fromID !== String(focus) && toID !== String(focus)) continue;
+    rows.push({ step, actor, fault, from: lane(parent ?? step), to: lane(step), fromID, toID, label, parent });
   }
   return rows;
 }

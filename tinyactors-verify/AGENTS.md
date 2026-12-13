@@ -211,8 +211,10 @@ peer. The peer can post traces and poll and answer requests at
 reading for an observed Support actor with `GET /live/api/snapshot?actor=support%2F1`.
 Concurrent reads coalesce. Responses expire after delivery and unanswered
 reads time out after nine seconds. Support selects shareable fields.
-The three views share the canvas. Overview and Waterfall position the
-actor bodies at HUD anchors. Render values with the structured presenter,
+Space is the entry point. Each observed live system gets one galaxy.
+Group repeated actors by chart and expand them by session. Simulation
+places drivers and important services near their application. Space and
+Waterfall position the same actor bodies at HUD anchors. Render values with the structured presenter,
 including metadata when available. Set `VERIFY_EXE_PEER` only behind
 the exe.dev proxy which authenticates the source VM. Browsers subscribe
 to `/api/stream?snapshot=1` for a snapshot on connection and every reset.
@@ -223,7 +225,7 @@ The snapshot includes metadata for ended actors in the recent history.
 supports `processor.take` and `processor.release` like driver takeover.
 All are journalled. The overview uses `v:highlight` to name visible
 variables and `html:title` for monitor descriptions. The waterfall folds
-intermediate steps while preserving causality. Engine retains the canvas.
+intermediate steps while preserving causality. Infrastructure reveals the complete topology on demand.
 
 ## The visualization
 
