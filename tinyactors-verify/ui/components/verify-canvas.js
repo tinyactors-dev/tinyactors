@@ -73,7 +73,12 @@ class VerifyCanvas extends HTMLElement {
     });
     this.#reset();
     let last = performance.now();
-    const frame = (now) => { this.#frame(now, now - last); last = now; requestAnimationFrame(frame); };
+    // the next frame is asked for first: a frame that throws is logged and skipped, it never stops the picture
+    const frame = (now) => {
+      requestAnimationFrame(frame);
+      try { this.#frame(now, now - last); } catch (error) { if (!this.failed) console.error('verify: a frame failed:', error); this.failed = error; }
+      last = now;
+    };
     requestAnimationFrame(frame);
   }
 
@@ -197,11 +202,14 @@ class VerifyCanvas extends HTMLElement {
     this.camera.flyTo(() => this.scene.pos.get(actorID) ?? this.camera, s, 1000);
   }
   // the actor into the space a panel on the right leaves (the chart overlay), at the scale the camera has
+  // (on a phone, a sheet over the bottom: the actor into the space above it)
   aside(actorID, panel) {
-    if (!this.scene.pos.has(actorID) || !panel || panel.width > this.camera.w * 0.6) return;
+    if (!this.scene.pos.has(actorID) || !panel) return;
     const s = this.camera.s;
-    const dx = (this.camera.w - panel.left) / 2 / s;
-    this.camera.flyTo(() => { const p = this.scene.pos.get(actorID) ?? this.camera; return { x: p.x + dx, y: p.y }; }, s, 600);
+    const wide = panel.width <= this.camera.w * 0.6;
+    const dx = wide ? (this.camera.w - panel.left) / 2 / s : 0;
+    const dy = wide ? 0 : (this.camera.h - panel.top) / 2 / s;
+    this.camera.flyTo(() => { const p = this.scene.pos.get(actorID) ?? this.camera; return { x: p.x + dx, y: p.y + dy }; }, s, 600);
   }
   goToPart(name) {
     const p = this.scene.anchor(name);

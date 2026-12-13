@@ -19,7 +19,7 @@ const duration = (ms) => (ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.
 class VerifyApp extends HTMLElement {
   async connectedCallback() {
     this.innerHTML = `<verify-canvas></verify-canvas>
-      <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span><button type="button" class="clock" title="Time"><verify-icon name="clock"></verify-icon><span></span></button></div>
+      <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span><button type="button" class="clock" title="Time"><verify-icon name="clock"></verify-icon><span></span></button><button type="button" class="chart" title="Its chart (C)" aria-label="Its chart" hidden><verify-icon name="workflow"></verify-icon></button></div>
       <verify-timeline></verify-timeline><verify-story></verify-story><verify-inspector></verify-inspector><verify-chart></verify-chart><verify-actions></verify-actions><verify-palette></verify-palette>`;
     const canvas = this.querySelector('verify-canvas');
     const palette = this.querySelector('verify-palette');
@@ -124,6 +124,11 @@ class VerifyApp extends HTMLElement {
     canvas.addEventListener('path', (e) => { if (!e.detail) story.close(); });
     palette.addEventListener('run', (e) => this.#ran(e.detail.command));
     this.querySelector('.home').addEventListener('click', () => canvas.up());
+    // the chart of the actor in focus: the C key, or this button (a phone has no keys)
+    const openChart = () => { chart.toggle(canvas.selected ?? canvas.path?.now ?? canvas.focus); if (chart.isOpen) canvas.aside(chart.actor, chart.getBoundingClientRect()); };
+    const chartButton = this.querySelector('.corner .chart');
+    chartButton.addEventListener('click', openChart);
+    canvas.addEventListener('select', (e) => { chartButton.hidden = !e.detail.actor; });
 
     addEventListener('keydown', (e) => {
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !palette.isOpen && document.activeElement?.tagName !== 'INPUT')) {
@@ -132,8 +137,7 @@ class VerifyApp extends HTMLElement {
       } else if (e.key === 'Escape' && !palette.isOpen) canvas.up();
       // C: the chart of the actor in focus (selected, else the one the story tells, else the one zoomed to)
       else if ((e.key === 'c' || e.key === 'C') && !e.metaKey && !e.ctrlKey && !e.altKey && !palette.isOpen && !['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
-        chart.toggle(canvas.selected ?? canvas.path?.now ?? canvas.focus);
-        if (chart.isOpen) canvas.aside(chart.actor, chart.getBoundingClientRect());
+        openChart();
       }
     });
   }

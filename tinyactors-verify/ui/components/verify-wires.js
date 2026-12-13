@@ -128,7 +128,7 @@ class VerifyWires extends HTMLElement {
   // transitions as paths between the moons they join, at whatever depth; a path lights for a moment when
   // a step takes it, and the event's name travels along it. A moon too small to show stands in for by
   // the nearest bigger one that contains it.
-  #moons({ camera, moons, fired, now }) {
+  #moons({ camera, moons, fired, now, hover }) {
     const { ctx } = this;
     ctx.save();
     ctx.lineCap = 'round';
@@ -217,7 +217,7 @@ class VerifyWires extends HTMLElement {
               ctx.fillStyle = g; ctx.beginPath(); ctx.arc(lx, ly, 12, 0, Math.PI * 2); ctx.fill();
             }
             // the event's name only while the transition is lit, or the pointer is on it
-            const hovered = view.hover && Math.hypot(view.hover.x - (x0 + x1 + 2 * cx) / 4, view.hover.y - (y0 + y1 + 2 * cy) / 4) < Math.max(18, Math.hypot(x1 - x0, y1 - y0) / 4);
+            const hovered = hover && Math.hypot(hover.x - (x0 + x1 + 2 * cx) / 4, hover.y - (y0 + y1 + 2 * cy) / 4) < Math.max(18, Math.hypot(x1 - x0, y1 - y0) / 4);
             const nameAlpha = lit > 0 ? 1 : hovered ? 0.95 : 0;
             if (events && nameAlpha > 0.03) {
               const [lx, ly] = q(travel ?? 0.5);
