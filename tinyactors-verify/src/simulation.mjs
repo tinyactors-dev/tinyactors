@@ -26,6 +26,7 @@ import { Clock } from './clock.mjs';
 import { Operator } from './operator.mjs';
 import { Relay, RELAY_TYPE } from './relay.mjs';
 import { acceptance, accepted } from './surface.mjs';
+import { dependencies } from './explain.mjs';
 import { Trace } from './trace.mjs';
 import { CONDITIONS } from './world.mjs';
 
@@ -41,6 +42,16 @@ function configurationOf(value) {
   if (typeof value === 'string') return [value];
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([state, inner]) => [state, ...configurationOf(inner)]);
+}
+
+const HISTORY = 50_000; // steps kept for a finding's path
+
+// Simulated milliseconds as a person reads a duration: 900 ms, 2.5 s, 2 min 50 s.
+export function duration(ms) {
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${+(ms / 1000).toFixed(1)} s`;
+  const minutes = Math.floor(ms / 60_000); const seconds = Math.round((ms % 60_000) / 1000);
+  return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
 }
 
 export class Simulation extends EventEmitter {
@@ -68,6 +79,8 @@ export class Simulation extends EventEmitter {
     this.operations = [];    // the operator's actions done, as the stream's `operator` events
     this.links = new Map(world.links.map((link) => [link.id, { ...link, actorID: null }]));
     this.errorCounts = new Map();
+    this.history = []; // every step so far (the last HISTORY), for a finding's path
+    this.groups = new Map(); // actor id → group, kept after the actor ends
     this.requests = [];
     this.clock = new SimulatedClock();
     this.time = new Clock(this);
@@ -317,6 +330,7 @@ export class Simulation extends EventEmitter {
     actor.group = this.groupOf(actor);
     this.actors.set(id, actor);
     this.known.set(id, actor);
+    this.groups.set(id, { group: actor.group });
     const event = { type: 'actor', id, chart, group: actor.group, at };
     if (name) event.name = name;
     if (parent) event.parent = parent;
@@ -327,6 +341,8 @@ export class Simulation extends EventEmitter {
   onStep(step) {
     const actor = this.actors.get(step.actor);
     if (actor) actor.configuration = step.configuration;
+    this.history.push(step);
+    if (this.history.length > HISTORY) this.history.splice(0, this.history.length - HISTORY);
     this.emit('event', step);
     if (step.actor === this.episode) this.fromEpisode(step);
   }
@@ -340,7 +356,9 @@ export class Simulation extends EventEmitter {
     const from = step.cause && this.trace.actorOfStep.get(step.cause);
     const base = { at: step.at, ...(from ? { actor: from } : {}), ...(step.cause ? { cause: step.cause } : {}) };
     if (name === 'finding') {
-      this.emit('event', { type: 'finding', ...base, promise, key, message });
+      // the steps the finding depends on, as `verify fuzz` explains them
+      const path = dependencies({ steps: this.history, actors: this.groups }, step.cause).map((s) => s.id);
+      this.emit('event', { type: 'finding', ...base, promise, key, message, path });
       return;
     }
     const link = kind === 'condition' && this.links.get(rest.link);
@@ -556,10 +574,10 @@ export class Simulation extends EventEmitter {
     if (this.time.running) list.push({ name: 'clock.pause', args: {}, icon: 'pause', group: 'time', title: 'Pause' });
     if (!this.time.running || this.time.speed !== 1) list.push({ name: 'clock.run', args: { speed: 1 }, icon: 'play', group: 'time', title: 'Run' });
     if (!this.time.running || this.time.speed === 1) list.push({ name: 'clock.run', args: { speed: 10 }, icon: 'fast-forward', group: 'time', title: 'Run ten times as fast' });
-    if (this.nextDeadline !== undefined) list.push({ name: 'clock.next', args: {}, icon: 'skip-forward', group: 'time', title: `Next timer (in ${this.nextDeadline} ms)` });
-    list.push({ name: 'rewind', args: { at: 0, before: 0 }, icon: 'history', group: 'time', title: 'Start again' });
+    if (this.nextDeadline !== undefined) list.push({ name: 'clock.next', args: {}, icon: 'skip-forward', group: 'time', title: `Next timer (in ${duration(this.nextDeadline)})` });
+    list.push({ name: 'rewind', args: { at: 0, before: 0 }, icon: 'rotate-ccw', group: 'time', title: 'Start again' });
     for (const entry of this.journal) {
-      list.push({ name: 'rewind', args: { at: entry.at, before: entry.index }, icon: 'history', group: 'time', title: `Back to before ${entry.name} at ${entry.at} ms` });
+      list.push({ name: 'rewind', args: { at: entry.at, before: entry.index }, icon: 'history', group: 'rewind', title: `Back to before ${entry.name} at ${duration(entry.at)}` });
     }
     return list;
   }

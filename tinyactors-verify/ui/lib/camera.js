@@ -1,7 +1,7 @@
 // The infinite canvas's camera: a point in the world at the centre of the
 // screen, and a scale. It zooms around a point, pans, and flies.
 export const MIN_SCALE = 0.06;
-export const MAX_SCALE = 16;
+export const MAX_SCALE = 60;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
@@ -31,7 +31,9 @@ export class Camera {
     this.follow = typeof to === 'function' ? to : undefined;
   }
   fit(b, ms = 0) {
-    const s = Math.min(this.w / (b.x1 - b.x0), (this.h - 90) / (b.y1 - b.y0));
+    const pad = Math.min(56, this.w * 0.08); // room for the outer bodies' names
+    const s = Math.min((this.w - 2 * pad) / (b.x1 - b.x0), (this.h - 90 - 2 * pad) / (b.y1 - b.y0));
+    this.fitScale = s;
     const to = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 + 30 / s };
     this.follow = undefined;
     if (ms) this.flyTo(to, s, ms); else Object.assign(this, to, { s: clamp(s, MIN_SCALE, MAX_SCALE) });

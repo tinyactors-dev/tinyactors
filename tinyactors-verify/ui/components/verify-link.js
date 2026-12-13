@@ -8,7 +8,7 @@ class VerifyLink extends HTMLElement {
   static observedAttributes = ['condition'];
   connectedCallback() {
     if (this.firstChild) return;
-    this.innerHTML = '<div class="wave"></div><div class="badge"><verify-icon></verify-icon></div>';
+    this.innerHTML = '<div class="wave"></div><div class="badge"><verify-icon></verify-icon></div><span class="name"></span>';
     this.attributeChangedCallback();
   }
   attributeChangedCallback() {
@@ -18,6 +18,12 @@ class VerifyLink extends HTMLElement {
   }
   place(x, y, k) {
     this.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${k.toFixed(3)})`;
+  }
+  label(text, alpha) {
+    const el = this.querySelector('.name');
+    if (!el) return;
+    if (el.textContent !== text) el.textContent = text;
+    el.style.opacity = alpha.toFixed(2); el.hidden = alpha < 0.02;
   }
   changed() {
     const wave = this.querySelector('.wave');

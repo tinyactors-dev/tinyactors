@@ -236,3 +236,6 @@ byId           tinyactors-verify/ui/**/*                                 # scxml
 sessionId      tinyactors-verify/ui/**/*                                 # @tinyactors/scxmljs session field
 activeStateIds tinyactors-verify/ui/**/*                                 # @tinyactors/scxmljs session method
 pointerId      tinyactors-verify/ui/**/*                                 # DOM PointerEvent field
+
+# scxmljs (@tinyactors/scxmljs) marks a state without an id attribute `generatedId`.
+generatedId    tinyactors-verify/ui/components/verify-canvas.js           # scxmljs StateNode field

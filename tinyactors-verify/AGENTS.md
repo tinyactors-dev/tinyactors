@@ -127,7 +127,7 @@ What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in 
 { "type": "ended", "id": "13", "at": 5000 }
 { "type": "link", "id": "plugin>server", "condition": "down", "at": 1300, "cause": "s42" }
 { "type": "observation", "at": 1400, "actor": "4", "kind": "live", "key": "hello", "data": {} }
-{ "type": "finding", "at": 1500, "actor": "9", "promise": "live-at-revision", "key": "hello", "message": "...", "cause": "s44" }
+{ "type": "finding", "at": 1500, "actor": "9", "promise": "live-at-revision", "key": "hello", "message": "...", "cause": "s44", "path": ["s12", "s30", "s44"] }
 { "type": "clock", "now": 1500, "running": true, "speed": 1 }
 { "type": "choice", "id": "q3", "actor": "5", "question": "...", "options": [{ "value": "a", "weight": 1 }] }
 { "type": "chosen", "id": "q3", "value": "a", "at": 1600 }
@@ -138,6 +138,7 @@ What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in 
 - A step's `cause` is the step that sent the event it took (absent for a person's or the host's input), and `message` is the id of that send; `sends[].target` is the actor the send reaches in this host (the link actor for a relayed send), absent when it leaves the host. With them the UI draws a message from the step that sent it to the step that took it.
 - `choice` is a question the chooser passes to a person (the person strategy, or a driver a person took over); `actor` is the one that asked. While it is open, `/api/commands` lists one `choice.answer` `{ id, value }` per option (group `choices`), and once anyone answers, the stream sends `chosen`, so every open UI drops the question.
 - An `observation` of kind `lost` from a link's actor is an answer that link lost; the UI ends the message there.
+- A `finding`'s `path` is every step it depends on, oldest first, by the rule `verify fuzz` explains with (a step depends on its cause and on its actor's previous step), computed by the server from the steps it keeps (the last 50,000). The UI lights these steps, their actors and their links when the finding is selected; it derives no cause of its own.
 - `world` tells the UI to read `/api/world` again: after a rewind, or when the world was loaded anew.
 - `operator` is an operator's action done (above), `cause` the driver's step that asked: `restart` with `from` (the snapshot's time, `null` for none) and `actors` (the sessions restored), `rebuild`, `deploy` with `versions`, `snapshot` with `at`. A restart from a snapshot first sends `ended` for each of the application's actors, then `actor` for each one restored, with its `configuration`. A deploy's upgrade step is not in the core's trace yet (tinyactors:tinyactors:21).
 - A step's `id` is its macrostep span's id in the core's trace (16 hex digits; a host the operator restored or rebuilt makes its actors' ids again, so a repeated one gets `-2`, `-3`, ...), and a send's `id` is its microstep span's id and its place there (`<span>.<n>`): ids are the trace's, so they are the same in every replay of the seed and journal. A step's `cause` is the step its macrostep span's parent belongs to: the trace context crosses every send, the relay's both ways, so a link's `link.request` step is caused by the application's step that sent, and the answer's step by the link's step that answered (open question 3: yes). A failure's is the link's step (above).
@@ -148,7 +149,9 @@ A command is `{ "name": "link.condition", "args": { "link": "plugin>server", "co
 
 ## The visualization
 
-What the user asked for, in their words: an infinite canvas with shaders; actors are planets or stars; zooming in semantically goes a level lower to their child states, until the lowest level; scxmljs (`@tinyactors/scxmljs`, https://scxmljs.tinyactors.dev) for overlays; web components and import maps; Lucide icons (`lucide-static`); no text or labels by default, but icons and visual hierarchy to communicate and guide focus; think of z layers and time, and animate actions when they become relevant; a command palette for every fault and action. Cause and effect must be visible at every zoom level: a message travels from the step that sent it, a lost answer visibly ends at its link.
+What the user asked for, in their words: an infinite canvas with shaders; actors are planets or stars; zooming in semantically goes a level lower to their child states, until the lowest level; scxmljs (`@tinyactors/scxmljs`, https://scxmljs.tinyactors.dev) for overlays; web components and import maps; Lucide icons (`lucide-static`); icons and visual hierarchy to communicate and guide focus; think of z layers and time, and animate actions when they become relevant; a command palette for every fault and action. Cause and effect must be visible at every zoom level: a message travels from the step that sent it, a lost answer visibly ends at its link.
+
+Since then, also in the user's words: zoom goes down to the chart on the canvas (states as boxes laid out by scxmljs, transitions as paths that light up when a step takes them); the chart's own names show (state ids, actor and part names, event names on transitions and messages), scaled with zoom so the level in focus reads and the others fade, with icons only for kinds and conditions and no invented text; Verify's own actors sit on a quieter layer; a finding shows its cause; touch is first class (pointer events, one finger pans, pinch zooms, tap selects, a long press or two-finger tap shows what hover shows, targets of at least 44 px on a phone).
 
 ## Working here
 

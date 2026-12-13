@@ -1,10 +1,12 @@
 import './verify-icon.js';
 
 // <verify-palette>: every action a person can take now, from /api/commands:
-// each link's faults, each driver's events, time. Opens with ⌘K, Ctrl+K or
-// /; typing filters; the commands of what is selected come first.
+// each link's faults, each driver's events, questions, time, grouped by the
+// link, actor or question they act on. Opens with ⌘K, Ctrl+K or /; typing
+// filters; the commands of what is selected come first.
 //   open({ store, targets, query, only })   close()   Events: `run` { command }.
-const GROUP_ICONS = { links: 'cable', drivers: 'hand', choices: 'circle-help', time: 'clock', rewind: 'rewind' };
+const GROUP_ICONS = { links: 'cable', drivers: 'hand', choices: 'circle-help', time: 'clock', rewind: 'history' };
+const CONDITION_ICONS = { up: 'wifi', down: 'wifi-off', slow: 'snail', failing: 'triangle-alert', lossy: 'mail-x', duplicating: 'copy', reordering: 'shuffle' };
 
 class VerifyPalette extends HTMLElement {
   commands = [];
@@ -26,8 +28,8 @@ class VerifyPalette extends HTMLElement {
       else if (e.key === 'Enter') { this.#run(this.items[this.index]); e.preventDefault(); }
       else if (e.key === 'Escape') { this.close(); e.preventDefault(); e.stopPropagation(); }
     });
-    this.list.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) this.#run(this.items[Number(li.dataset.i)]); });
-    this.list.addEventListener('pointermove', (e) => { const li = e.target.closest('li'); if (li && Number(li.dataset.i) !== this.index) { this.index = Number(li.dataset.i); this.#mark(); } });
+    this.list.addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) this.#run(this.items[Number(li.dataset.i)]); });
+    this.list.addEventListener('pointermove', (e) => { const li = e.target.closest('li[data-i]'); if (li && Number(li.dataset.i) !== this.index) { this.index = Number(li.dataset.i); this.#mark(); } });
   }
 
   async open({ store, targets = [], query = '', only } = {}) {
@@ -50,27 +52,59 @@ class VerifyPalette extends HTMLElement {
   }
   get isOpen() { return !this.hidden; }
 
+  // One section per link, actor or question, its icon and name once; each row says only what differs.
+  #section(c) {
+    const { store } = this;
+    if (c.group === 'links') {
+      const link = store.links.get(c.args?.link);
+      return { key: `link:${c.args?.link}`, icon: CONDITION_ICONS[link?.condition] ?? 'cable', name: link ? (link.from ? `${link.from} → ${link.to}` : `→ ${link.to}`) : c.args?.link, row: c.args?.condition };
+    }
+    if (c.group === 'drivers') {
+      const actor = store.actors.get(String(c.args?.actor));
+      return { key: `actor:${c.args?.actor}`, icon: store.look(store.part(actor?.group)).icon, name: actor?.name ?? actor?.chart ?? c.args?.actor, row: c.args?.event };
+    }
+    if (c.group === 'choices') {
+      const q = store.choices.get(c.args?.id);
+      return { key: `choice:${c.args?.id}`, icon: 'circle-help', name: q?.question ?? c.args?.id, row: String(c.args?.value) };
+    }
+    return { key: c.group ?? 'other', icon: GROUP_ICONS[c.group] ?? 'dot', name: '', row: c.title ?? c.name };
+  }
+
   #render() {
     const words = this.input.value.toLowerCase().split(/\s+/).filter(Boolean);
     const text = (c) => `${c.title ?? c.name} ${c.group ?? ''} ${c.name} ${Object.values(c.args ?? {}).join(' ')}`.toLowerCase();
-    const rank = (c) => (this.targets.includes(c.target) ? 0 : 1) * 10 + (['choices', 'links', 'drivers', 'time'].indexOf(c.group) + 1 || 5);
-    this.items = this.commands.filter((c) => words.every((w) => text(c).includes(w))).sort((a, b) => rank(a) - rank(b));
+    const rank = (c) => (this.targets.includes(c.target) ? 0 : 1) * 10 + (['choices', 'drivers', 'links', 'time', 'rewind'].indexOf(c.group) + 1 || 6);
+    const matching = this.commands.filter((c) => words.every((w) => text(c).includes(w))).map((c) => ({ c, s: this.#section(c) }));
+    const order = new Map();
+    for (const { c, s } of matching) order.set(s.key, Math.min(order.get(s.key) ?? Infinity, rank(c)));
+    matching.sort((a, b) => order.get(a.s.key) - order.get(b.s.key) || (a.s.key < b.s.key ? -1 : a.s.key > b.s.key ? 1 : 0));
+    this.items = matching.map(({ c }) => c);
     this.list.innerHTML = '';
-    this.items.slice(0, 80).forEach((c, i) => {
+    let section;
+    matching.slice(0, 120).forEach(({ c, s }, i) => {
+      if (s.key !== section) {
+        section = s.key;
+        const head = document.createElement('li');
+        head.className = `head ${c.group ?? ''}`;
+        head.role = 'presentation';
+        if (this.targets.includes(c.target)) head.classList.add('here');
+        head.innerHTML = `<verify-icon name="${s.icon}"></verify-icon><span></span>`;
+        head.querySelector('span').textContent = s.name;
+        this.list.append(head);
+      }
       const li = document.createElement('li');
       li.dataset.i = i;
       li.role = 'option';
       li.className = c.group ?? '';
-      if (this.targets.includes(c.target)) li.classList.add('here');
-      li.innerHTML = `<verify-icon name="${c.icon ?? 'circle'}"></verify-icon><span></span><verify-icon class="group" name="${GROUP_ICONS[c.group] ?? 'dot'}"></verify-icon>`;
-      li.querySelector('span').textContent = c.title ?? c.name;
+      li.innerHTML = `<verify-icon name="${c.icon ?? 'circle'}"></verify-icon><span></span>`;
+      li.querySelector('span').textContent = s.row;
       this.list.append(li);
     });
     this.#mark();
   }
   #mark() {
-    for (const li of this.list.children) li.setAttribute('aria-selected', String(Number(li.dataset.i) === this.index));
-    this.list.children[this.index]?.scrollIntoView({ block: 'nearest' });
+    for (const li of this.list.querySelectorAll('li[data-i]')) li.setAttribute('aria-selected', String(Number(li.dataset.i) === this.index));
+    this.list.querySelector(`li[data-i="${this.index}"]`)?.scrollIntoView({ block: 'nearest' });
   }
   async #run(command) {
     if (!command) return;

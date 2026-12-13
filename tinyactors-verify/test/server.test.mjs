@@ -90,3 +90,23 @@ test('the UI\'s packages are served from node_modules, and nothing outside them'
     await server.close();
   }
 });
+
+test("a finding carries its path: the steps it depends on, the link's lost answer among them", async () => {
+  const world = await loadWorld(fileURLToPath(new URL('./worlds/shop/lossy.xml', import.meta.url)));
+  const server = await serve(world, { port: 0 });
+  const stream = await listen(server.url);
+  try {
+    await post(server.url, { name: 'clock.run', args: { speed: 10 } });
+    await stream.until((events) => events.some((e) => e.type === 'finding'), 60_000);
+    const finding = stream.events.find((e) => e.type === 'finding');
+    const steps = new Map(stream.events.filter((e) => e.type === 'step').map((s) => [s.id, s]));
+    const lost = stream.events.find((e) => e.type === 'observation' && e.kind === 'lost');
+    assert.ok(finding.path.includes(finding.cause), 'the step that reported it');
+    assert.ok(finding.path.includes(lost.cause), 'the link step that lost the first answer');
+    const charges = finding.path.map((id) => steps.get(id)).filter((s) => s?.chart === 'payments' && s.event?.name === 'charge');
+    assert.equal(charges.length, 2, 'both charges');
+  } finally {
+    stream.close();
+    await server.close();
+  }
+});

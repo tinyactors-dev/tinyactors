@@ -63,7 +63,8 @@ export class Store extends EventTarget {
         this.stepList.push(m);
         if (this.stepList.length > KEEP) this.steps.delete(this.stepList.shift().id);
         const actor = this.actors.get(m.actor) ?? this.#actor({ id: m.actor, chart: m.chart, group: 'verify' });
-        if (m.configuration) actor.configuration = m.configuration;
+        // the step that ends an actor leaves it in no state: it stays in the final state it entered
+        if (m.configuration) actor.configuration = m.configuration.length ? m.configuration : (m.entered ?? []);
         actor.last = m; // the picture warms it when it shows the step (theater.js)
         if (m.at !== undefined && m.at > this.clock.now) this.clock.now = m.at;
         return this.emit('step', m);
@@ -90,23 +91,6 @@ export class Store extends EventTarget {
   look(part) {
     const kind = KIND[part?.kind] ?? KIND.verify;
     return { fill: part?.meta?.['svg:fill'] ?? kind.fill, icon: part?.meta?.['v:icon'] ?? kind.icon, title: part?.meta?.['html:title'] ?? part?.name };
-  }
-
-  // The steps that led to this one, newest first.
-  causes(step, limit = 64) {
-    const chain = [];
-    for (let s = step; s && chain.length < limit; s = s.cause && this.steps.get(s.cause)) chain.push(s);
-    return chain;
-  }
-  // The steps this one caused, breadth first.
-  effects(step, limit = 64) {
-    const out = [];
-    const ids = new Set([step.id]);
-    for (const s of this.stepList) {
-      if (s.at !== undefined && step.at !== undefined && s.at < step.at) continue;
-      if (s.cause && ids.has(s.cause) && !ids.has(s.id)) { ids.add(s.id); out.push(s); if (out.length >= limit) break; }
-    }
-    return out;
   }
 
   async commands() {

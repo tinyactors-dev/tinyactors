@@ -7,8 +7,10 @@ import { CONDITION, FAILURE, isFailure } from '../lib/colors.js';
 // picture shows it, a red diamond for a finding, a coloured bar where a
 // link's condition changed, a faint tick every 5 s of simulated time. No
 // readout: hovering shows the simulated seconds at the pointer. A click on a
-// dot goes to its actor.
-//   attach(store, theater)   Events: `actor` { actor }, `palette`, `findings`, `choice`.
+// dot goes to its actor. While a finding's path is shown, its steps ring in
+// gold and the rest fade.
+//   attach(store, theater)   showPath(path)
+//   Events: `actor` { actor }, `palette`, `findings` { finding }, `choice`.
 const WINDOW = 30000;
 
 class VerifyTimeline extends HTMLElement {
@@ -28,7 +30,7 @@ class VerifyTimeline extends HTMLElement {
       const at = this.#simAt(e.clientX - r.left);
       this.canvas.title = at === undefined ? '' : `${(at / 1000).toFixed(1)} s`;
     });
-    this.querySelector('.findings').addEventListener('click', () => this.dispatchEvent(new CustomEvent('findings', { bubbles: true })));
+    this.querySelector('.findings').addEventListener('click', () => this.dispatchEvent(new CustomEvent('findings', { bubbles: true, detail: { finding: this.store.findings.at(-1) } })));
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
       const x = e.clientX - r.left; const y = e.clientY - r.top;
@@ -54,7 +56,12 @@ class VerifyTimeline extends HTMLElement {
     requestAnimationFrame(frame);
   }
 
-  #push(e) { e.t = performance.now(); e.at = e.step?.at ?? e.finding?.at ?? e.change?.at ?? this.store.clock.now; this.events.push(e); while (this.events.length && e.t - this.events[0].t > WINDOW) this.events.shift(); }
+  showPath(path) {
+    this.path = path;
+    this.querySelector('.findings').toggleAttribute('on', !!path);
+  }
+
+  #push(e) { e.t = this.frozen ?? performance.now(); e.at = e.step?.at ?? e.finding?.at ?? e.change?.at ?? this.store.clock.now; this.events.push(e); while (this.events.length && e.t - this.events[0].t > WINDOW) this.events.shift(); }
   #findings() {
     const b = this.querySelector('.findings');
     b.hidden = !this.store.findings.length;
@@ -108,7 +115,10 @@ class VerifyTimeline extends HTMLElement {
     const parts = [...store.parts.values()].filter((p) => p.kind !== 'link');
     const lane = new Map(parts.map((p, i) => [p.name, i]));
     const laneH = (h - 6) / Math.max(1, parts.length);
-    const now = performance.now();
+    // paused, the lanes stand still, so what led up to the pause stays to look at
+    if (!store.clock.running) this.frozen ??= performance.now();
+    else if (this.frozen) { const gap = performance.now() - this.frozen; for (const e of this.events) e.t += gap; this.frozen = undefined; }
+    const now = this.frozen ?? performance.now();
     const X = (t) => w - 8 - ((now - t) / WINDOW) * (w - 16);
     this.X = X; this.w = w;
     // ticks: where simulated time passed a multiple of 5 s; the right edge is now
@@ -142,10 +152,12 @@ class VerifyTimeline extends HTMLElement {
       if (!a || !lane.has(a.group)) continue;
       const y = 3 + (lane.get(a.group) + 0.5) * laneH;
       const failure = isFailure(e.step.event?.name) || (e.step.entered ?? []).some((s) => isFailure(s));
+      const onPath = this.path?.steps.has(e.step.id);
       ctx.fillStyle = failure ? FAILURE : store.look(store.part(a.group)).fill;
-      ctx.globalAlpha = Math.max(0.25, 1 - (now - e.t) / WINDOW);
+      ctx.globalAlpha = this.path && !onPath ? 0.15 : Math.max(0.25, 1 - (now - e.t) / WINDOW);
       ctx.beginPath(); ctx.arc(x, y, failure ? 3.2 : 2.4, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
+      if (onPath) { ctx.strokeStyle = '#ffd479'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2); ctx.stroke(); }
       this.marks.push({ x, y, actor: a.id });
     }
   }
