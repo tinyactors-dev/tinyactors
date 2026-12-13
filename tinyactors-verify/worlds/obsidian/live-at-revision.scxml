@@ -13,6 +13,9 @@
      failed      a publication that failed never goes live either (the
                  writer publishes again, or gives up on it).
 
+     Another device's publication of the same revision, still on its way
+     when the page goes live, explains it: that device asked for it.
+
      Judged from the writers' views (`pressed`, `outcome`) and the site's
      (`live`, `commit`). Only the newest press of a post is judged: a later
      press, an unpublish, or a person's commit to the post's page on main
@@ -26,7 +29,8 @@
     <data id="told" expr="({})"/>    <!-- slug -> {outcome, revision, device} -->
     <data id="live" expr="({})"/>    <!-- slug -> the revision the site serves (null: none) -->
     <data id="went" expr="({})"/>    <!-- slug -> {revision: true}: every revision the site served -->
-    <data id="edited" expr="({})"/>  <!-- slug -> true: a person changed its page on main since the press last did -->
+    <data id="edited" expr="({})"/>
+    <data id="running" expr="({})"/> <!-- slug -> {device: revision}: publications on their way -->  <!-- slug -> true: a person changed its page on main since the press last did -->
     <data id="verdict" expr="null"/>
   </datamodel>
   <script>
@@ -46,6 +50,8 @@
       var t = told[o.key];
       if (edited[o.key]) return null;
       if (!t || o.revision !== t.revision || t.outcome === 'published' || t.outcome === 'stopped-watching') return null;
+      var others = running[o.key] || {};
+      for (var d in others) if (d !== t.device &amp;&amp; others[d] === o.revision) return null;
       return { promise: t.outcome === 'cancelled' ? 'stop-leaves-site' : 'failed-leaves-site', key: o.key,
                message: t.device + ' was told ' + o.key + ' at ' + t.revision + ' ' + (t.outcome === 'cancelled' ? 'was stopped and the site is as it was' : 'failed (' + t.message + ')') +
                         ', and the site now serves ' + t.revision };
@@ -53,6 +59,7 @@
   </script>
   <state id="watching">
     <transition event="observation" cond="_event.data.kind === 'pressed'">
+      <assign location="running" expr="put(running, _event.data.key, put(running[_event.data.key] || {}, _event.data.device, _event.data.revision))"/>
       <assign location="last" expr="put(last, _event.data.key, { device: _event.data.device, revision: _event.data.revision })"/>
       <assign location="told" expr="drop(told, _event.data.key)"/>
     </transition>
@@ -73,6 +80,7 @@
       </foreach>
     </transition>
     <transition event="observation" cond="_event.data.kind === 'outcome'">
+      <assign location="running" expr="put(running, _event.data.key, drop(running[_event.data.key] || {}, _event.data.device))"/>
       <assign location="verdict" expr="judgedOutcome(_event.data)"/>
       <if cond="last[_event.data.key] &amp;&amp; last[_event.data.key].device === _event.data.device">
         <assign location="told" expr="put(told, _event.data.key, { outcome: _event.data.outcome, revision: _event.data.revision, device: _event.data.device, message: _event.data.message })"/>
