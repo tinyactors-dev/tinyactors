@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Attachments on an issue of tinyactors-support: its issue, upload and
+     user charts unchanged, on the "node" datamodel with the modules the
+     support server's host gives them (lib/charts.mjs). Issue
+     tinyactors:tinyactors:7 was reported by ana, who does not maintain the
+     repository; dario does. Each attaches files through the server's tools
+     and curl: a slot lasts 15 minutes; from ana at most 1 MiB a file, ten
+     files an issue and the day's quota, and each file goes after 7 days;
+     from dario only the kinds' maximums, kept for good. The server
+     snapshots two seconds after each change and every five minutes, as its
+     host does, and the operator may restart it or crash it.
+     Every <send type> of the loaded charts, and its far end:
+       server   catalog   catalog     the ledger, and the issue's files as get_issue reads them
+                blobs     blobs       the bytes' deletes and download links
+                scan      scan        what a stored file is
+                github    github      the repositories a login maintains
+                spawn     (builtin)   the issue's upload actors
+       drivers  mcp       gateway     the agents' tool calls and their curl
+                operator  (builtin)   restart or crash the server -->
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify" name="attachments" system="verify">
+  <application name="server" system="support" snapshots="2s" src="../../../tinyactors-support/charts/issue.scxml ../../../tinyactors-support/charts/upload.scxml ../../../tinyactors-support/charts/user.scxml" modules="../../../tinyactors-support/lib/charts.mjs" snapshotsEvery="5min">
+    <actor chart="issue" name="issue.1001.7" params="{&quot;repoID&quot;: 1001, &quot;slug&quot;: &quot;tinyactors&quot;, &quot;n&quot;: 7, &quot;restored&quot;: {&quot;state&quot;: &quot;new&quot;, &quot;title&quot;: &quot;A payment actor keeps waiting after its order was cancelled&quot;, &quot;count&quot;: 1, &quot;reporters&quot;: [902], &quot;reason&quot;: null, &quot;fix&quot;: null, &quot;files&quot;: {}, &quot;purged&quot;: false, &quot;expiring&quot;: []}}"/>
+    <actor chart="user" name="user.902" params="{&quot;githubID&quot;: 902, &quot;login&quot;: &quot;ana&quot;}"/>
+    <actor chart="user" name="user.900" params="{&quot;githubID&quot;: 900, &quot;login&quot;: &quot;dario&quot;}"/>
+  </application>
+  <builtin type="spawn" processor="children"/>
+  <builtin type="operator" processor="operator"/>
+  <processor type="catalog" chart="catalog.scxml" v:icon="database" answers="{&quot;ledger.append&quot;: [&quot;ledger.written&quot;]}"/>
+  <processor type="blobs" chart="blobs.scxml" v:icon="hard-drive" answers="{&quot;blob.delete&quot;: [&quot;blob.deleted&quot;], &quot;blob.sign&quot;: [&quot;blob.signed&quot;]}"/>
+  <processor type="scan" chart="scan.scxml" v:icon="scan-search" params="{&quot;blobs&quot;: &quot;tinyactors://verify/@blobs&quot;}" answers="{&quot;scan&quot;: [&quot;scanned&quot;, &quot;scan.unavailable&quot;]}"/>
+  <processor type="github" chart="github.scxml" v:icon="github" answers="{&quot;permissions&quot;: [&quot;permissions&quot;]}"/>
+  <processor type="mcp" name="gateway" chart="gateway.scxml" v:icon="server" answers="{&quot;whoami&quot;: [&quot;answer&quot;], &quot;attach_file&quot;: [&quot;answer&quot;], &quot;get_attachment&quot;: [&quot;answer&quot;], &quot;get_issue&quot;: [&quot;answer&quot;], &quot;put.upload&quot;: [&quot;answer&quot;], &quot;get.file&quot;: [&quot;answer&quot;]}" params="{&quot;users&quot;: {&quot;ana&quot;: 902, &quot;dario&quot;: 900}, &quot;issue&quot;: &quot;tinyactors://support/@issue.1001.7&quot;, &quot;catalog&quot;: &quot;tinyactors://verify/@catalog&quot;, &quot;blobs&quot;: &quot;tinyactors://verify/@blobs&quot;}"/>
+  <!-- the server's own: the catalog and the disk in-process, so they fail but lose nothing; the scan may be slow -->
+  <link id="catalog" from="server" type="catalog" to="catalog" conditions="up failing"/>
+  <link id="blobs" from="server" type="blobs" to="blobs" conditions="up failing"/>
+  <link id="scan" from="server" type="scan" to="scan" conditions="up failing slow" params="{&quot;lateBy&quot;: &quot;90s&quot;}"/>
+  <link id="github" from="server" type="github" to="github" conditions="up down"/>
+  <!-- each agent's network to the server -->
+  <link id="ana.mcp" from="ana" type="mcp" to="gateway"/>
+  <link id="dario.mcp" from="dario" type="mcp" to="gateway"/>
+  <driver name="ana" chart="agent.scxml" v:icon="user" params="{&quot;login&quot;: &quot;ana&quot;, &quot;githubID&quot;: 902}"/>
+  <driver name="dario" chart="agent.scxml" v:icon="user-check" params="{&quot;login&quot;: &quot;dario&quot;, &quot;githubID&quot;: 900}"/>
+  <driver name="operator" chart="operator.scxml" v:icon="wrench"/>
+  <monitor name="expired-never-served" chart="expired-never-served.scxml" watches="catalog blobs"/>
+  <monitor name="counted-once" chart="counted-once.scxml" watches="gateway"/>
+  <monitor name="maintainer-keeps" chart="maintainer-keeps.scxml" watches="catalog blobs gateway"/>
+  <monitor name="answered-survives" chart="answered-survives.scxml" watches="gateway catalog"/>
+</world>

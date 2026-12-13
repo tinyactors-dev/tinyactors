@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- GitHub, as the user chart asks it (lib/processors/github.mjs's
+     `permissions`): the repositories a login maintains.
+
+       permissions {login}   permissions {maintainerOf} -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="github" initial="serving">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="maintainers" expr="({ dario: ['1001'] })"/>
+  </datamodel>
+  <state id="serving">
+    <transition event="error"/>
+    <transition event="permissions">
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'permissions', data: { maintainerOf: maintainers[_event.data.login] || [] } })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

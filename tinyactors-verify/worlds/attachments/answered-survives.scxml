@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "An upload the server answered survives a crash": once the gateway
+     answered an upload 201 ("received: the file is checked now"), the file
+     is attached (the catalog's `attached` {key: upload}) or its uploader is
+     told why it was rejected (whoami's `told` {key: file, login, reason}),
+     for what the file is: never that the upload did not finish, and never
+     nothing at all within a day. Judged per upload; a `told` is matched to
+     the oldest upload of that person and file name waiting. A finding is
+     keyed by the uploader. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="answered-survives" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="within" expr="'86400s'"/>
+    <data id="waiting" expr="[]"/>    <!-- [{upload, login, name}] in the order answered -->
+    <data id="hit" expr="null"/>
+  </datamodel>
+  <script>
+    function without(upload) { return waiting.filter(function (w) { return w.upload !== upload; }); }
+    function oldest(login, name) { var w = waiting.filter(function (x) { return x.login === login &amp;&amp; x.name === name; }); return w.length ? w[0] : null; }
+    function has(upload) { return waiting.some(function (w) { return w.upload === upload; }); }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'received' &amp;&amp; !has(_event.data.key)">
+      <assign location="waiting" expr="waiting.concat([{ upload: _event.data.key, login: _event.data.login, name: _event.data.name }])"/>
+      <send event="check" delayexpr="within"><content expr="({ upload: _event.data.key, login: _event.data.login })"/></send>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'attached'">
+      <assign location="waiting" expr="without(_event.data.key)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'told' &amp;&amp; oldest(_event.data.login, _event.data.key) !== null">
+      <assign location="hit" expr="oldest(_event.data.login, _event.data.key)"/>
+      <assign location="waiting" expr="without(hit.upload)"/>
+      <if cond="/did not finish/.test(_event.data.reason || '')">
+        <send targetexpr="episode" event="finding">
+          <content expr="({ promise: 'answered-upload-survives', key: hit.login,
+            message: 'the server answered upload ' + hit.upload + ' (' + hit.name + ') 201, received, and then told ' + hit.login + ': ' + _event.data.reason })"/>
+        </send>
+      </if>
+    </transition>
+    <transition event="check" cond="has(_event.data.upload)">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'answered-upload-survives', key: _event.data.login,
+          message: 'the server answered upload ' + _event.data.upload + ' 201, received, and a day later it is neither attached nor was its uploader told why' })"/>
+      </send>
+      <assign location="waiting" expr="without(_event.data.upload)"/>
+    </transition>
+  </state>
+</scxml>

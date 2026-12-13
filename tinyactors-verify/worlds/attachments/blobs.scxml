@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The blob store and its signed links (tinyactors-support's
+     lib/processors/blobs.mjs, on the server's disk): the gateway stores an
+     upload's bytes under the key the upload actor gave, the charts delete
+     them and ask for a download link, and the gateway serves a link's file
+     while the link lasts (300 s) and the file is there. An upload's link
+     (attach_file's) lasts its slot's 15 minutes. A link is a token here,
+     its expiry a delayed send.
+
+     From the server (link `blobs`):
+       blob.delete {key}                  blob.deleted {key}
+       blob.sign {key}                    blob.signed {url, expiresIn}; no answer for a key
+                                          it does not hold, as the processor returns null
+     From the gateway (its exchanges):
+       upload.sign {uploadID, size, sha256, ttl}   upload.signed {url}
+       upload.verify {url}                upload.valid {uploadID, size, sha256} | upload.invalid
+       blob.put {key, size, sha256, type} blob.stored {key}
+       blob.get {url}                     blob.served {key} | blob.missing | blob.expired
+     From the scan: blob.stat {key, id, link}   blob.info {key, type, exists, id, link}
+
+     Observations: `served` {key: blob} for each file a link serves,
+     `deleted` {key: blob}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="blobs" initial="serving">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="stored" expr="({})"/>    <!-- key -> {size, sha256, type} -->
+    <data id="links" expr="({})"/>     <!-- url -> key: download links that have not expired -->
+    <data id="uploads" expr="({})"/>   <!-- url -> {uploadID, size, sha256}: upload links that have not expired -->
+    <data id="n" expr="0"/>
+    <data id="url" expr="null"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function has(map, key) { return Object.prototype.hasOwnProperty.call(map, key); }
+  </script>
+  <state id="serving">
+    <transition event="error"/>
+    <transition event="blob.delete">
+      <assign location="stored" expr="drop(stored, _event.data.key)"/>
+      <send targetexpr="episode" event="observation"><content expr="({ kind: 'deleted', key: _event.data.key })"/></send>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'blob.deleted', data: { key: _event.data.key } })"/></send>
+    </transition>
+    <transition event="blob.sign" cond="has(stored, _event.data.key)">
+      <assign location="n" expr="n + 1"/>
+      <assign location="url" expr="'/files/' + _event.data.key + '?link=' + n"/>
+      <assign location="links" expr="put(links, url, _event.data.key)"/>
+      <send event="link.expired" delay="300s"><content expr="({ url: url })"/></send>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'blob.signed', data: { url: url, expiresIn: 300 } })"/></send>
+    </transition>
+    <!-- a key it does not hold: the processor returns null, so nothing answers -->
+    <transition event="blob.sign"/>
+    <transition event="link.expired">
+      <assign location="links" expr="drop(links, _event.data.url)"/>
+      <assign location="uploads" expr="drop(uploads, _event.data.url)"/>
+    </transition>
+
+    <transition event="upload.sign">
+      <assign location="n" expr="n + 1"/>
+      <assign location="url" expr="'/uploads/' + _event.data.uploadID + '?link=' + n"/>
+      <assign location="uploads" expr="put(uploads, url, { uploadID: _event.data.uploadID, size: _event.data.size, sha256: _event.data.sha256 })"/>
+      <send event="link.expired" delayexpr="_event.data.ttl + 's'"><content expr="({ url: url })"/></send>
+      <send targetexpr="_event.origin" event="upload.signed"><content expr="({ url: url })"/></send>
+    </transition>
+    <transition event="upload.verify" cond="has(uploads, _event.data.url)">
+      <send targetexpr="_event.origin" event="upload.valid"><content expr="uploads[_event.data.url]"/></send>
+    </transition>
+    <transition event="upload.verify">
+      <send targetexpr="_event.origin" event="upload.invalid"/>
+    </transition>
+    <transition event="blob.put">
+      <assign location="stored" expr="put(stored, _event.data.key, { size: _event.data.size, sha256: _event.data.sha256, type: _event.data.type })"/>
+      <send targetexpr="_event.origin" event="blob.stored"><content expr="({ key: _event.data.key })"/></send>
+    </transition>
+    <transition event="blob.get" cond="!has(links, _event.data.url)">
+      <send targetexpr="_event.origin" event="blob.expired"/>
+    </transition>
+    <transition event="blob.get" cond="!has(stored, links[_event.data.url])">
+      <send targetexpr="_event.origin" event="blob.missing"/>
+    </transition>
+    <transition event="blob.get">
+      <send targetexpr="episode" event="observation"><content expr="({ kind: 'served', key: links[_event.data.url] })"/></send>
+      <send targetexpr="_event.origin" event="blob.served"><content expr="({ key: links[_event.data.url] })"/></send>
+    </transition>
+    <transition event="blob.stat">
+      <send targetexpr="_event.origin" event="blob.info">
+        <content expr="({ key: _event.data.key, exists: has(stored, _event.data.key), type: has(stored, _event.data.key) ? stored[_event.data.key].type : null, id: _event.data.id, link: _event.data.link })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

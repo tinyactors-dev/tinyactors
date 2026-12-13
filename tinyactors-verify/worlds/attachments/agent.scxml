@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An agent attaching files to issue 7 for a person (`login`, given
+     `githubID`), through the support server's MCP tools and curl. Every
+     `pace` it asks the chooser what to do:
+
+       rest
+       attach a file (a screenshot, a recording, a log; one larger than
+         1 MiB)                          attach_file {name, type, size, sha256}
+       upload a slot it holds            put.upload {url, size, sha256, type}: its bytes,
+                                         or, now and then, bytes of another type
+       check                             whoami, then get_issue
+       download a file it saw            get_attachment {upload}, then get.file {url}
+
+     It curls a slot's bytes a few seconds after attach_file answers (or
+     lets it be); a slot it does not upload lapses after its 15 minutes. An upload whose
+     answer did not come (the network lost it) may be sent again: curl
+     again. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="agent" initial="agent">
+  <datamodel>
+    <data id="login" expr="'ana'"/>
+    <data id="githubID" expr="902"/>
+    <data id="chooser" expr="null"/>
+    <data id="episode" expr="null"/>
+    <data id="pace" expr="'3600s'"/>
+    <!-- its own -->
+    <data id="slots" expr="({})"/>     <!-- uploadID -> {url, file} -->
+    <data id="seen" expr="[]"/>        <!-- uploads get_issue listed -->
+    <data id="asked" expr="({})"/>     <!-- sendid -> {tool, ...} -->
+    <data id="sid" expr="null"/>
+    <data id="act" expr="null"/>
+    <data id="n" expr="0"/>
+  </datamodel>
+  <script>
+    var FILES = [
+      { name: 'checkout.png', type: 'image/png', size: 312000 },
+      { name: 'session.cast', type: 'application/x-asciicast', size: 84000 },
+      { name: 'payments.log', type: 'text/plain', size: 52000 },
+      { name: 'order-timeline.webm', type: 'video/webm', size: 4200000 }
+    ];
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function hex(i) { var h = ''; for (var k = 0; k &lt; 64; k++) h += '0123456789abcdef'[(i * 7 + k * 3) % 16]; return h; }
+    function file(i, k) { var f = FILES[i]; return { name: f.name, type: f.type, size: f.size, sha256: hex(k * 4 + i) }; }
+    function options() {
+      var out = [{ value: { action: 'rest' }, weight: 4 }];
+      for (var i = 0; i &lt; FILES.length; i++) out.push({ value: { action: 'attach', file: i }, weight: 1 });
+      Object.keys(slots).sort().forEach(function (u) {
+        out.push({ value: { action: 'upload', upload: u }, weight: 4 });
+        out.push({ value: { action: 'upload', upload: u, lie: true }, weight: 0.2 });
+      });
+      out.push({ value: { action: 'check' }, weight: 2 });
+      seen.forEach(function (u) { out.push({ value: { action: 'download', upload: u }, weight: 1 }); });
+      return out;
+    }
+  </script>
+  <state id="agent" initial="resting">
+    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === login">
+      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
+      <if cond="act.action === 'attach'">
+        <assign location="n" expr="n + 1"/>
+        <send type="mcp" event="attach_file" idlocation="sid"><content expr="file(act.file, n)"/></send>
+        <assign location="asked" expr="put(asked, sid, { tool: 'attach_file', file: file(act.file, n) })"/>
+      <elseif cond="act.action === 'upload' &amp;&amp; !!slots[act.upload]"/>
+        <send type="mcp" event="put.upload" idlocation="sid">
+          <content expr="({ url: slots[act.upload].url, size: slots[act.upload].file.size, sha256: slots[act.upload].file.sha256,
+                            type: act.lie ? 'text/plain' : slots[act.upload].file.type, login: login, name: slots[act.upload].file.name })"/>
+        </send>
+        <assign location="asked" expr="put(asked, sid, { tool: 'put.upload', upload: act.upload })"/>
+      <elseif cond="act.action === 'check'"/>
+        <send type="mcp" event="whoami" idlocation="sid"><content expr="({})"/></send>
+        <assign location="asked" expr="put(asked, sid, { tool: 'whoami' })"/>
+        <send type="mcp" event="get_issue" idlocation="sid"><content expr="({ repo: 'tinyactors', n: 7 })"/></send>
+        <assign location="asked" expr="put(asked, sid, { tool: 'get_issue' })"/>
+      <elseif cond="act.action === 'download'"/>
+        <send type="mcp" event="get_attachment" idlocation="sid"><content expr="({ upload: act.upload })"/></send>
+        <assign location="asked" expr="put(asked, sid, { tool: 'get_attachment' })"/>
+      </if>
+    </transition>
+
+    <transition event="answer" cond="!!asked[_event.sendid] &amp;&amp; asked[_event.sendid].tool === 'attach_file' &amp;&amp; _event.data.body.answer === 'upload.opened'">
+      <assign location="slots" expr="put(slots, _event.data.body.uploadID, { url: _event.data.body.uploadURL, file: asked[_event.sendid].file })"/>
+      <send event="lapse" delayexpr="_event.data.body.expiresIn + 's'"><content expr="({ upload: _event.data.body.uploadID })"/></send>
+      <send event="curl" delay="5s"><content expr="({ upload: _event.data.body.uploadID })"/></send>
+    </transition>
+    <!-- the next step of attach_file's answer: curl the bytes now, or not at all -->
+    <transition event="curl" cond="!!slots[_event.data.upload]">
+      <send targetexpr="chooser" event="choose">
+        <content expr="({ question: login + ' curl', ref: login, options: [{ value: { action: 'upload', upload: _event.data.upload }, weight: 8 },
+          { value: { action: 'rest' }, weight: 1 }, { value: { action: 'upload', upload: _event.data.upload, lie: true }, weight: 0.3 }] })"/>
+      </send>
+    </transition>
+    <!-- the upload took its answer: done with the slot, whatever it said -->
+    <transition event="answer" cond="!!asked[_event.sendid] &amp;&amp; asked[_event.sendid].tool === 'put.upload'">
+      <assign location="slots" expr="drop(slots, asked[_event.sendid].upload)"/>
+    </transition>
+    <transition event="answer" cond="!!asked[_event.sendid] &amp;&amp; asked[_event.sendid].tool === 'get_issue' &amp;&amp; Array.isArray(_event.data.body.attachments)">
+      <assign location="seen" expr="_event.data.body.attachments.map(function (a) { return a.upload; })"/>
+    </transition>
+    <transition event="answer" cond="!!asked[_event.sendid] &amp;&amp; asked[_event.sendid].tool === 'get_attachment' &amp;&amp; _event.data.body.answer === 'attachment'">
+      <send type="mcp" event="get.file" idlocation="sid"><content expr="({ url: _event.data.body.url })"/></send>
+      <assign location="asked" expr="put(asked, sid, { tool: 'get.file' })"/>
+    </transition>
+    <transition event="answer error.communication">
+      <assign location="asked" expr="drop(asked, _event.sendid)"/>
+    </transition>
+    <transition event="lapse">
+      <assign location="slots" expr="drop(slots, _event.data.upload)"/>
+    </transition>
+
+    <state id="resting">
+      <onentry><send event="tick" delayexpr="pace"/></onentry>
+      <transition event="tick" target="resting">
+        <send targetexpr="chooser" event="choose"><content expr="({ question: login, options: options(), ref: login })"/></send>
+      </transition>
+    </state>
+  </state>
+</scxml>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A maintainer's file never expires": a file attached by a maintainer
+     of the issue's repository (retention null) is never recorded expired,
+     its bytes are never deleted, and get_attachment never answers that
+     there is no such attachment. Judged from the catalog's `attached` and
+     `expired`, the blob store's `deleted` {key: blob} and the gateway's
+     `missing` {key: upload, reason}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="maintainer-keeps" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="kept" expr="({})"/>    <!-- upload -> blob key -->
+    <data id="blobs" expr="({})"/>   <!-- blob key -> upload -->
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function broken(upload, what) { return { promise: 'maintainer-file-kept', key: 'dario', message: 'the maintainer\'s file ' + upload + ' ' + what }; }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'attached' &amp;&amp; _event.data.retention === null">
+      <assign location="kept" expr="put(kept, _event.data.key, _event.data.blob)"/>
+      <assign location="blobs" expr="put(blobs, _event.data.blob, _event.data.key)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'expired' &amp;&amp; !!kept[_event.data.key]">
+      <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'was recorded expired')"/></send>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'deleted' &amp;&amp; !!blobs[_event.data.key]">
+      <send targetexpr="episode" event="finding"><content expr="broken(blobs[_event.data.key], 'had its bytes deleted')"/></send>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'missing' &amp;&amp; !!kept[_event.data.key] &amp;&amp; _event.data.reason === 'no such attachment'">
+      <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'is no attachment of the issue, get_attachment says')"/></send>
+    </transition>
+  </state>
+</scxml>

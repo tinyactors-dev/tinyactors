@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The operator: every `pace`, the chooser may have it restart the
+     support server gracefully (a snapshot as it stops, restored as it
+     starts, as at SIGTERM) or crash it (back to its last snapshot, taken
+     two seconds after each change: what came after is lost). A host
+     operation, the `operator` processor's `restart` or `crash`
+     {application}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="operator" initial="operator">
+  <datamodel>
+    <data id="chooser" expr="null"/>
+    <data id="pace" expr="'1800s'"/>
+    <data id="act" expr="null"/>
+  </datamodel>
+  <script>
+    var OPTIONS = [{ value: { action: 'rest' }, weight: 24 }, { value: { action: 'restart' }, weight: 1 }, { value: { action: 'crash' }, weight: 1 }];
+  </script>
+  <state id="operator" initial="resting">
+    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'operator'">
+      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
+      <if cond="act.action === 'restart' || act.action === 'crash'">
+        <send type="operator" eventexpr="act.action"><content expr="({ application: 'server' })"/></send>
+      </if>
+    </transition>
+    <transition event="operator.done operator.refused"/>
+    <state id="resting">
+      <onentry><send event="tick" delayexpr="pace"/></onentry>
+      <transition event="tick" target="resting">
+        <send targetexpr="chooser" event="choose"><content expr="({ question: 'operator', options: OPTIONS, ref: 'operator' })"/></send>
+      </transition>
+    </state>
+  </state>
+</scxml>

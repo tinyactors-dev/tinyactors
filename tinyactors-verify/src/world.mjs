@@ -130,6 +130,7 @@ export async function loadWorld(path) {
         world.applications.push({
           name: own.name, src: own.src, next: own.next ?? null, system: own.system ?? null, meta,
           snapshots: own.snapshots ? milliseconds(own.snapshots) : null,
+          snapshotsEvery: own.snapshotsEvery ? milliseconds(own.snapshotsEvery) : null,
           restored: own.restored ?? null,
           modules: own.modules ? resolve(base, own.modules) : null,
           actors: element.children.map((actor) => {

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A file is never counted twice against a quota": what whoami says is
+     used of today's quota (`quota` {key: login, files}, out of 20) is
+     never more than the uploads that person sent today and the server
+     answered 201 (`received` {key: upload, login}): each attached file is
+     one of those, counted once. The day starts again every 24 hours from
+     the start, as the user chart's does; an upload still being checked at
+     the turn of the day counts in both, and for a minute after the turn
+     nothing is judged. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counted-once" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="quota" expr="20"/>
+    <data id="today" expr="({})"/>      <!-- login -> {upload: true}: answered 201 today, or still in flight -->
+    <data id="flight" expr="({})"/>     <!-- upload -> login: answered in the last 20 minutes -->
+    <data id="turning" expr="false"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function count(login) { return Object.keys(today[login] || {}).length; }
+    function carried() {
+      var t = {};
+      for (var u in flight) t[flight[u]] = put(t[flight[u]] || {}, u, true);
+      return t;
+    }
+  </script>
+  <state id="watching">
+    <onentry><send event="day" delay="86400s"/></onentry>
+    <transition event="observation" cond="_event.data.kind === 'received' &amp;&amp; !!_event.data.login">
+      <assign location="today" expr="put(today, _event.data.login, put(today[_event.data.login] || {}, _event.data.key, true))"/>
+      <assign location="flight" expr="put(flight, _event.data.key, _event.data.login)"/>
+      <send event="settled" delay="1200s"><content expr="({ upload: _event.data.key })"/></send>
+    </transition>
+    <transition event="settled">
+      <assign location="flight" expr="drop(flight, _event.data.upload)"/>
+    </transition>
+    <transition event="day" target="watching">
+      <assign location="today" expr="carried()"/>
+      <assign location="turning" expr="true"/>
+      <send event="turned" delay="60s"/>
+    </transition>
+    <transition event="turned">
+      <assign location="turning" expr="false"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'quota' &amp;&amp; !turning &amp;&amp; quota - _event.data.files &gt; count(_event.data.key)">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'quota-counted-once', key: _event.data.key,
+          message: _event.data.key + '\'s quota says ' + (quota - _event.data.files) + ' files used today, but the server took ' + count(_event.data.key) + ' uploads of theirs today' })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

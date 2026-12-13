@@ -298,6 +298,10 @@ export class Simulation extends EventEmitter {
       // tinyactors-support's host does (`<application snapshots>`)
       const delays = entry.key === WORLD ? [] : entry.applications.map((a) => a.snapshots).filter((d) => d !== null && d !== undefined);
       entry.snapshotDelay = delays.length ? Math.min(...delays) : null;
+      // and every this long whatever changed (`<application snapshotsEvery>`)
+      const periods = entry.key === WORLD ? [] : entry.applications.map((a) => a.snapshotsEvery).filter((d) => d !== null && d !== undefined);
+      entry.snapshotEvery = periods.length ? Math.min(...periods) : null;
+      entry.snapshotAt = entry.snapshotEvery;
       await this.open(entry);
     }
     world.acceptance ??= world.worldImage ? await acceptance(world.worldImage) : {};
@@ -558,7 +562,7 @@ export class Simulation extends EventEmitter {
       // a host that changed snapshots its delay later (`<application snapshots>`)
       for (const key of new Set(spans.map((span) => span.host))) {
         const entry = this.hosts.get(key);
-        if (entry && entry.snapshotDelay !== null && entry.snapshotAt === null) entry.snapshotAt = this.clock.now + entry.snapshotDelay;
+        if (entry && entry.snapshotDelay !== null) entry.snapshotAt = Math.min(entry.snapshotAt ?? Infinity, this.clock.now + entry.snapshotDelay);
       }
       let more = spans.length > 0;
       if (!more) for (const send of this.operator.take()) { await this.operate(send); more = true; }
@@ -758,7 +762,7 @@ export class Simulation extends EventEmitter {
     this.relay.forget(entry.host);
     entry.host.close();
     entry.generation++;
-    entry.snapshotAt = null;
+    entry.snapshotAt = entry.snapshotEvery === null ? null : this.clock.now + entry.snapshotEvery;
     for (const actor of before) this.onEnded({ id: actor.id, at: this.clock.now });
     await this.open(entry, snapshot?.bytes);
     if (!snapshot) {
@@ -825,9 +829,9 @@ export class Simulation extends EventEmitter {
       if (entry.snapshotAt === null || entry.snapshotAt > this.clock.now) continue;
       try {
         entry.snapshot = { bytes: entry.host.snapshot(), at: this.clock.now };
-        entry.snapshotAt = null;
+        entry.snapshotAt = entry.snapshotEvery === null ? null : this.clock.now + entry.snapshotEvery;
       } catch {
-        entry.snapshotAt = this.clock.now + entry.snapshotDelay;
+        entry.snapshotAt = this.clock.now + (entry.snapshotDelay ?? entry.snapshotEvery);
       }
     }
   }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A file is never served after it expired": a file from someone who
+     does not maintain the repository goes after its retention (7 days);
+     after that, and after its `expired` record, no download link serves
+     it. Judged from the catalog's `attached` {key: upload, blob,
+     retention} and `expired`, and the blob store's `served` {key: blob}.
+     A second of slack covers the expiry's own instant. Only ana's files
+     expire, so a finding is keyed by her. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="expired-never-served" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="blobs" expr="({})"/>   <!-- upload -> blob key -->
+    <data id="gone" expr="({})"/>    <!-- blob key -> why it may not be served -->
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'attached'">
+      <assign location="blobs" expr="put(blobs, _event.data.key, _event.data.blob)"/>
+      <if cond="_event.data.retention !== null">
+        <send event="due" delayexpr="(_event.data.retention + 1) + 's'"><content expr="({ upload: _event.data.key, blob: _event.data.blob })"/></send>
+      </if>
+    </transition>
+    <transition event="due">
+      <assign location="gone" expr="put(gone, _event.data.blob, 'its retention ended')"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'expired' &amp;&amp; !!blobs[_event.data.key]">
+      <assign location="gone" expr="put(gone, blobs[_event.data.key], 'it was recorded expired')"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'served' &amp;&amp; !!gone[_event.data.key]">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'expired-never-served', key: 'ana', message: 'a download link served ' + _event.data.key + ' after ' + gone[_event.data.key] })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

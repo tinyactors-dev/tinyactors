@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One request of an agent to the support server, as lib/gateway.mjs
+     handles it, answered to the link as `answer` {status, body}.
+
+       whoami           the caller as its user actor says (quota, news)
+       attach_file      attach.open to the issue (the tracker forwards it), then the
+                        upload link for the slot's size, sha256 and lifetime
+       get_attachment   attachment.get to the issue: a download link
+       get_issue        the catalog's row: its files, for a reader
+       put.upload       PUT /uploads/<id>: the link checked, upload.begin asked of the
+                        upload actor, the bytes stored under the key it gives, then
+                        `received` posted to it and 201 answered
+       get.file         GET /files/<key>: the file a download link names
+
+     A tool call first asks the caller's user actor (`whoami`), as the grant
+     does. The server is given ten seconds, as support.request is; after that
+     the answer is 503 whatever it does next.
+
+     Observations: `told` {key: file, login, state, reason} for each news of
+     a rejected attachment a tool's result delivers (sinceYourLastVisit), `quota` {key: login, files},
+     `received` {key: upload, login, name} for each upload answered 201, and
+     `missing` {key: upload, login, reason} for a get_attachment refused. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="exchange" initial="exchange">
+  <datamodel>
+    <data id="link" expr="null"/>
+    <data id="id" expr="null"/>
+    <data id="request" expr="''"/>
+    <data id="data" expr="null"/>
+    <data id="githubID" expr="null"/>
+    <data id="issue" expr="null"/>
+    <data id="catalog" expr="null"/>
+    <data id="blobs" expr="null"/>
+    <data id="episode" expr="null"/>
+    <data id="caller" expr="null"/>
+    <data id="slot" expr="null"/>       <!-- upload.opened's data -->
+    <data id="signed" expr="null"/>     <!-- put.upload: {uploadID, size, sha256} the link was made for -->
+    <data id="go" expr="null"/>         <!-- put.upload: upload.go's {key, maxBytes} -->
+    <data id="status" expr="0"/>
+    <data id="body" expr="null"/>
+    <data id="item" expr="null"/>
+  </datamodel>
+  <script>
+    function user() { return 'tinyactors://support/@user.' + githubID; }
+    function upload() { return 'tinyactors://support/@upload.' + signed.uploadID; }
+    function reader() { return caller.maintainerOf.indexOf('1001') >= 0 || caller.githubID === 902; }
+  </script>
+  <state id="exchange" initial="start">
+    <!-- the server's ten seconds -->
+    <onentry><send event="timeout" id="timeout" delay="10s"/></onentry>
+    <transition event="timeout" target="answering">
+      <assign location="status" expr="503"/>
+      <assign location="body" expr="({ answer: 'error', reason: 'the server did not answer in time' })"/>
+    </transition>
+    <transition event="error.execution" target="answering">
+      <assign location="status" expr="500"/>
+      <assign location="body" expr="({ answer: 'error', reason: _event.data.message || 'internal error' })"/>
+    </transition>
+
+    <state id="start">
+      <transition cond="request === 'put.upload'" target="verifying"/>
+      <transition cond="request === 'get.file'" target="fetching"/>
+      <transition cond="githubID === null" target="answering">
+        <assign location="status" expr="401"/>
+        <assign location="body" expr="({ answer: 'refused', reason: 'sign in' })"/>
+      </transition>
+      <transition target="identifying"/>
+    </state>
+
+    <!-- every tool: who the caller is, its user's answer -->
+    <state id="identifying">
+      <onentry><send targetexpr="user()" event="whoami"><content expr="({})"/></send></onentry>
+      <transition event="refused error.communication" target="answering">
+        <assign location="status" expr="401"/>
+        <assign location="body" expr="({ answer: 'refused', reason: 'sign in again' })"/>
+      </transition>
+      <!-- every tool's result carries the caller's news since its last visit (sinceYourLastVisit) -->
+      <transition event="caller" target="routing">
+        <assign location="caller" expr="_event.data"/>
+        <foreach array="caller.unseen" item="item">
+          <if cond="item.state === 'attachment rejected'">
+            <send targetexpr="episode" event="observation"><content expr="({ kind: 'told', key: item.file, login: caller.login, state: item.state, reason: item.reason })"/></send>
+          </if>
+        </foreach>
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'quota', key: caller.login, files: caller.quota.files, bytes: caller.quota.bytes })"/></send>
+      </transition>
+    </state>
+    <state id="routing">
+      <transition cond="request === 'attach_file'" target="opening"/>
+      <transition cond="request === 'get_attachment'" target="getting"/>
+      <transition cond="request === 'get_issue'" target="reading"/>
+      <transition target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ login: caller.login, maintainerOf: caller.maintainerOf, quota: caller.quota, unseen: caller.unseen })"/>
+      </transition>
+    </state>
+
+    <state id="opening">
+      <onentry>
+        <send targetexpr="issue" event="attach.open">
+          <content expr="({ name: data.name, type: data.type, size: data.size, sha256: data.sha256, caller: caller })"/>
+        </send>
+      </onentry>
+      <transition event="upload.opened" target="signing">
+        <assign location="slot" expr="_event.data"/>
+      </transition>
+      <transition event="refused failed" target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ answer: 'refused', reason: _event.data.reason })"/>
+      </transition>
+    </state>
+    <state id="signing">
+      <onentry>
+        <send targetexpr="blobs" event="upload.sign"><content expr="({ uploadID: slot.uploadID, size: data.size, sha256: data.sha256, ttl: slot.expiresIn })"/></send>
+      </onentry>
+      <transition event="upload.signed" target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ answer: 'upload.opened', uploadID: slot.uploadID, method: 'PUT', maxBytes: slot.maxBytes, expiresIn: slot.expiresIn, uploadURL: _event.data.url })"/>
+      </transition>
+    </state>
+
+    <state id="getting">
+      <onentry><send targetexpr="issue" event="attachment.get"><content expr="({ upload: data.upload, caller: caller })"/></send></onentry>
+      <transition event="attachment" target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ answer: 'attachment', upload: _event.data.upload, url: _event.data.url, expiresIn: _event.data.expiresIn })"/>
+      </transition>
+      <transition event="refused" target="answering">
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'missing', key: data.upload, login: caller.login, reason: _event.data.reason })"/></send>
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ answer: 'refused', reason: _event.data.reason })"/>
+      </transition>
+    </state>
+
+    <state id="reading">
+      <onentry><send targetexpr="catalog" event="issue.get"><content expr="({ id: 'tinyactors:tinyactors:7' })"/></send></onentry>
+      <transition event="issue.row" target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ id: 'tinyactors:tinyactors:7', attachments: reader() ? _event.data.attachments.map(function (a) { return { upload: a.upload, name: a.name, type: a.type, size: a.size, by: a.by }; }) : _event.data.attachments.length })"/>
+      </transition>
+    </state>
+
+    <!-- PUT /uploads/<id>: the link names the one file it takes -->
+    <state id="verifying">
+      <onentry><send targetexpr="blobs" event="upload.verify"><content expr="({ url: data.url })"/></send></onentry>
+      <transition event="upload.invalid" target="answering">
+        <assign location="status" expr="403"/>
+        <assign location="body" expr="({ error: 'not a valid upload link, or it expired: attach_file gives a new one' })"/>
+      </transition>
+      <transition event="upload.valid" target="beginning">
+        <assign location="signed" expr="_event.data"/>
+      </transition>
+    </state>
+    <state id="beginning">
+      <onentry><send targetexpr="upload()" event="upload.begin"><content expr="({ size: signed.size, sha256: signed.sha256 })"/></send></onentry>
+      <!-- the upload actor ended: support.request's `stale` -->
+      <transition event="error.communication" target="answering">
+        <assign location="status" expr="404"/>
+        <assign location="body" expr="({ error: 'no such upload, or it ended' })"/>
+      </transition>
+      <transition event="refused" target="answering">
+        <assign location="status" expr="403"/>
+        <assign location="body" expr="({ error: _event.data.reason })"/>
+      </transition>
+      <transition event="upload.go" cond="data.size &gt; _event.data.maxBytes" target="answering">
+        <send targetexpr="upload()" event="upload.aborted"><content expr="({ reason: 'more bytes than declared' })"/></send>
+        <assign location="status" expr="413"/>
+        <assign location="body" expr="({ error: 'more bytes than declared' })"/>
+      </transition>
+      <transition event="upload.go" target="storing">
+        <assign location="go" expr="_event.data"/>
+      </transition>
+    </state>
+    <state id="storing">
+      <onentry><send targetexpr="blobs" event="blob.put"><content expr="({ key: go.key, size: data.size, sha256: data.sha256, type: data.type })"/></send></onentry>
+      <transition event="blob.stored" target="answering">
+        <send targetexpr="upload()" event="received"><content expr="({ size: data.size, sha256: data.sha256 })"/></send>
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'received', key: signed.uploadID, login: data.login || null, name: data.name || null })"/></send>
+        <assign location="status" expr="201"/>
+        <assign location="body" expr="({ message: 'received: the file is checked now; get_issue shows it once it is attached' })"/>
+      </transition>
+    </state>
+
+    <!-- GET /files/<key>: the link checked, the file served -->
+    <state id="fetching">
+      <onentry><send targetexpr="blobs" event="blob.get"><content expr="({ url: data.url })"/></send></onentry>
+      <transition event="blob.served" target="answering">
+        <assign location="status" expr="200"/>
+        <assign location="body" expr="({ key: _event.data.key })"/>
+      </transition>
+      <transition event="blob.missing" target="answering">
+        <assign location="status" expr="404"/>
+        <assign location="body" expr="({ error: 'no such file' })"/>
+      </transition>
+      <transition event="blob.expired" target="answering">
+        <assign location="status" expr="403"/>
+        <assign location="body" expr="({ error: 'the link expired' })"/>
+      </transition>
+    </state>
+  </state>
+
+  <state id="answering">
+    <onentry>
+      <cancel sendid="timeout"/>
+      <send targetexpr="link" event="world.answer"><content expr="({ id: id, event: 'answer', data: { status: status, body: body } })"/></send>
+    </onentry>
+    <transition target="done"/>
+  </state>
+  <final id="done"/>
+</scxml>
