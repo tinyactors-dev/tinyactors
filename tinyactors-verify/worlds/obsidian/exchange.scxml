@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One HTTP exchange of the plugin with the support server: what
+     src/publications.js sends (the note as Obsidian prepared it at
+     Publish) and what lib/gateway.mjs makes of it, answered to the link as
+     `response` {status, body}, as the plugin's http processor answers.
+
+       put.draft       PUT /api/news/:slug      news.save, the Markdown from the vault's prepared note
+       post.publish    POST .../publish         news.publish {revision}
+       post.unpublish  DELETE (unpublish_news)  news.unpublish
+       get.state       GET /api/news/:slug      the catalog's row (reads wake no actor)
+
+     The newsroom is given ten seconds, as the gateway's request is; after
+     that the answer is 503 whatever the newsroom does next. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="exchange" initial="routing">
+  <script src="../../../tinyactors-support/lib/news/post.mjs"/>
+  <datamodel>
+    <data id="link" expr="null"/>
+    <data id="id" expr="null"/>
+    <data id="request" expr="''"/>
+    <data id="data" expr="null"/>
+    <data id="slug" expr="''"/>
+    <data id="caller" expr="null"/>
+    <data id="newsroom" expr="null"/>
+    <data id="catalog" expr="null"/>
+    <data id="vault" expr="null"/>
+    <data id="ask" expr="null"/>        <!-- {event, data} for the newsroom -->
+    <data id="status" expr="0"/>
+    <data id="body" expr="null"/>
+  </datamodel>
+  <script>
+    var AT = '2026-12-13T00:00:00.000Z';
+    function asking(event, more) {
+      var d = { slug: slug, caller: caller, at: AT, repoID: 1001 };
+      for (var k in more) d[k] = more[k];
+      return { event: event, data: d };
+    }
+    // lib/gateway.mjs's #newsroom: an answer's status
+    function statusOf(event, d) {
+      if (event === 'refused') {
+        var r = String((d &amp;&amp; d.reason) || '');
+        return /only maintainers/.test(r) ? 403 : /^no post /.test(r) ? 404 : /does not know/.test(r) ? 503 : 422;
+      }
+      if (event === 'failed') return 503;
+      if (event === 'publishing' || event === 'unpublishing') return 202;
+      return 200;
+    }
+    function named(event) { return { 'news.saved': 'saved', 'news.image.saved': 'image.saved' }[event] || event; }
+    function bodyOf(event, d) {
+      var out = { answer: named(event) };
+      for (var k in (d || {})) out[k] = d[k];
+      return out;
+    }
+  </script>
+
+  <state id="routing">
+    <transition cond="request === 'put.draft'" target="reading"/>
+    <transition cond="request === 'post.publish'" target="asking">
+      <assign location="ask" expr="asking('news.publish', { revision: String(data.revision) })"/>
+    </transition>
+    <transition cond="request === 'post.unpublish'" target="asking">
+      <assign location="ask" expr="asking('news.unpublish', {})"/>
+    </transition>
+    <transition cond="request === 'get.state'" target="looking"/>
+    <transition target="answering">
+      <assign location="status" expr="404"/>
+      <assign location="body" expr="({ answer: 'refused', reason: 'no ' + request + ' in this world' })"/>
+    </transition>
+  </state>
+
+  <!-- the note as the plugin prepared it when Publish was pressed -->
+  <state id="reading">
+    <onentry><send targetexpr="vault" event="note.prepared"><content expr="({ slug: slug })"/></send></onentry>
+    <transition event="note" target="asking">
+      <assign location="ask" expr="asking('news.save', { markdown: _event.data.markdown || '' })"/>
+    </transition>
+  </state>
+
+  <state id="asking">
+    <onentry>
+      <send targetexpr="newsroom" eventexpr="ask.event"><content expr="ask.data"/></send>
+      <send event="timeout" delay="10s"/>
+    </onentry>
+    <transition event="news.saved news.image.saved publishing unpublishing already.published refused failed" target="answering">
+      <assign location="status" expr="statusOf(_event.name, _event.data)"/>
+      <assign location="body" expr="bodyOf(_event.name, _event.data)"/>
+    </transition>
+    <transition event="timeout" target="answering">
+      <assign location="status" expr="503"/>
+      <assign location="body" expr="({ answer: 'failed', reason: 'the newsroom did not answer in time: try again' })"/>
+    </transition>
+  </state>
+
+  <state id="looking">
+    <onentry><send targetexpr="catalog" event="news.get"><content expr="({ slug: slug })"/></send></onentry>
+    <transition event="world.answer" cond="!_event.data.data.post" target="answering">
+      <assign location="status" expr="404"/>
+      <assign location="body" expr="({ answer: 'refused', reason: 'no post ' + slug })"/>
+    </transition>
+    <transition event="world.answer" target="answering">
+      <assign location="status" expr="200"/>
+      <assign location="body" expr="bodyOf('post', post.view(_event.data.data.post))"/>
+    </transition>
+  </state>
+
+  <state id="answering">
+    <onentry>
+      <send targetexpr="link" event="world.answer"><content expr="({ id: id, event: 'response', data: { status: status, body: body } })"/></send>
+    </onentry>
+    <transition target="over"/>
+  </state>
+  <final id="over"/>
+</scxml>

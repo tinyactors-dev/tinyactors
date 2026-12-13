@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The site shows what the writer was told, per post (keyed by slug):
+
+     published   "the post goes live at the revision pressed": when the
+                 plugin says published, the site serves that revision;
+     cancelled   "Stop leaves the site as it was": the revision stopped
+                 never goes live;
+     failed      a publication that failed never goes live either (the
+                 writer publishes again, or gives up on it).
+
+     Judged from the writers' views (`pressed`, `outcome`) and the site's
+     (`live`, `commit`). Only the newest press of a post is judged: a later
+     press, an unpublish, or a person's commit to the post's page on main
+     supersedes what an earlier one was told, and a post whose page a person
+     changed on main is not judged until the press commits it again. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="live-at-revision" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="last" expr="({})"/>    <!-- slug -> {device, revision}: the newest press -->
+    <data id="told" expr="({})"/>    <!-- slug -> {outcome, revision, device} -->
+    <data id="live" expr="({})"/>    <!-- slug -> the revision the site serves (null: none) -->
+    <data id="edited" expr="({})"/>  <!-- slug -> true: a person changed its page on main since the press last did -->
+    <data id="verdict" expr="null"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function shown(slug) { return Object.prototype.hasOwnProperty.call(live, slug) ? live[slug] : null; }
+    function judgedOutcome(o) {
+      var l = last[o.key];
+      if (edited[o.key]) return null;
+      if (!l || l.device !== o.device || l.revision !== o.revision) return null;
+      if (o.outcome === 'published' &amp;&amp; shown(o.key) !== o.revision)
+        return { promise: 'live-at-revision', key: o.key,
+                 message: o.device + ' was told ' + o.key + ' is published at ' + o.revision + ', and the site shows ' + (shown(o.key) || 'nothing') };
+      return null;
+    }
+    function judgedLive(o) {
+      var t = told[o.key];
+      if (edited[o.key]) return null;
+      if (!t || o.revision !== t.revision || t.outcome === 'published') return null;
+      return { promise: t.outcome === 'cancelled' ? 'stop-leaves-site' : 'failed-leaves-site', key: o.key,
+               message: t.device + ' was told ' + o.key + ' at ' + t.revision + ' ' + (t.outcome === 'cancelled' ? 'was stopped and the site is as it was' : 'failed (' + t.message + ')') +
+                        ', and the site now serves ' + t.revision };
+    }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'pressed'">
+      <assign location="last" expr="put(last, _event.data.key, { device: _event.data.device, revision: _event.data.revision })"/>
+      <assign location="told" expr="drop(told, _event.data.key)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'unpublishing'">
+      <assign location="last" expr="drop(last, _event.data.key)"/>
+      <assign location="told" expr="drop(told, _event.data.key)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'person'">
+      <foreach array="_event.data.slugs" item="verdict">
+        <assign location="last" expr="drop(last, verdict)"/>
+        <assign location="told" expr="drop(told, verdict)"/>
+        <assign location="edited" expr="put(edited, verdict, true)"/>
+      </foreach>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+      <foreach array="_event.data.slugs" item="verdict">
+        <assign location="edited" expr="drop(edited, verdict)"/>
+      </foreach>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'outcome'">
+      <assign location="verdict" expr="judgedOutcome(_event.data)"/>
+      <if cond="last[_event.data.key] &amp;&amp; last[_event.data.key].device === _event.data.device">
+        <assign location="told" expr="put(told, _event.data.key, { outcome: _event.data.outcome, revision: _event.data.revision, device: _event.data.device, message: _event.data.message })"/>
+      </if>
+      <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'live'">
+      <assign location="live" expr="put(live, _event.data.key, _event.data.revision)"/>
+      <assign location="verdict" expr="judgedLive(_event.data)"/>
+      <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
+    </transition>
+  </state>
+</scxml>

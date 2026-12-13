@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The website and its repository: the `site` processor of the press
+     (tinyactors-support/lib/processors/site.mjs), and GitHub's main for
+     anyone else who pushes. FakeSite (lib/processors/standins.mjs) as a
+     chart, with the one thing the stand-in lacked: main moves.
+
+       site.prepare {jobs, commit}  site.prepared {commit} | site.unchanged | site.refused {stage, problems}
+       site.push {commit}           site.pushed {commit} | site.refused {stage, problems}
+                                    (main moved: rebased once; a commit since the build that
+                                    touched one of its posts does not rebase: refused)
+       site.deploy {commit}         site.deployed: the live site is main
+       site.verify {checks}         site.verified {results: [{slug, ok, status}]}
+       github.push {author, files}  pushed: a person's commit on main (a driver)
+
+     A post's file is {revision, title}; null removes it. Observations:
+     `commit` {key, by, author, slugs, revisions} for each commit on main, `live`
+     {key: slug, revision} for each page the deploy changed. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="site" initial="serving">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="main" expr="[]"/>        <!-- [{id, by, author, files}] -->
+    <data id="files" expr="({})"/>     <!-- slug -> file, on main -->
+    <data id="live" expr="({})"/>      <!-- slug -> file, as the site serves it -->
+    <data id="pending" expr="null"/>   <!-- {base, author, files}: the prepared build -->
+    <data id="made" expr="0"/>
+    <data id="answer"/>
+    <data id="item"/>
+  </datamodel>
+
+  <script>
+    function same(a, b) { return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b); }
+    // a commit holds only the pages that change, as git's does
+    function filesOf(jobs) {
+      var out = {};
+      jobs.forEach(function (j) { out[j.slug] = j.action === 'unpublish' ? null : { revision: j.revision, title: j.title }; });
+      return out;
+    }
+    function prepare(d) {
+      var asked = filesOf(d.jobs || []);
+      var next = {};
+      Object.keys(asked).forEach(function (s) { if (!same(asked[s], files[s])) next[s] = asked[s]; });
+      if (!Object.keys(next).length) return { event: 'site.unchanged', data: {} };
+      made += 1;
+      pending = { id: 'c' + made, base: main.length, author: d.commit &amp;&amp; d.commit.author, files: next };
+      return { event: 'site.prepared', data: { commit: pending.id } };
+    }
+    function commit(c) {
+      main = main.concat([c]);
+      var copy = {};
+      for (var k in files) copy[k] = files[k];
+      for (var s in c.files) { if (c.files[s] === null) delete copy[s]; else copy[s] = c.files[s]; }
+      files = copy;
+    }
+    function push() {
+      if (!pending) return { event: 'site.refused', data: { stage: 'push', problems: [{ line: 0, message: 'nothing prepared' }] } };
+      var build = pending;
+      pending = null;
+      var since = main.slice(build.base);
+      var clash = since.some(function (c) { return Object.keys(c.files).some(function (s) { return Object.prototype.hasOwnProperty.call(build.files, s); }); });
+      if (clash) return { event: 'site.refused', data: { stage: 'push', problems: [{ line: 0, message: 'main moved and the commit does not rebase on it' }] } };
+      commit({ id: build.id, by: 'press', author: build.author, files: build.files });
+      return { event: 'site.pushed', data: { commit: build.id } };
+    }
+    // the pages the deploy changes, then the live site is main
+    function deploy() {
+      var changes = [];
+      var slugs = Object.keys(files).concat(Object.keys(live));
+      slugs.forEach(function (s) {
+        if (!same(files[s], live[s]) &amp;&amp; changes.every(function (c) { return c.key !== s; }))
+          changes.push({ kind: 'live', key: s, revision: files[s] ? files[s].revision : null });
+      });
+      live = JSON.parse(JSON.stringify(files));
+      return changes;
+    }
+    function verify(checks) {
+      return (checks || []).map(function (c) {
+        var there = Object.prototype.hasOwnProperty.call(live, c.slug);
+        return { slug: c.slug, ok: c.present ? there : !there, status: there ? 200 : 404 };
+      });
+    }
+    function last() {
+      var c = main[main.length - 1];
+      var revisions = {};
+      Object.keys(c.files).forEach(function (s) { revisions[s] = c.files[s] ? c.files[s].revision : null; });
+      return { kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions };
+    }
+  </script>
+
+  <state id="serving">
+    <transition event="site.prepare">
+      <assign location="answer" expr="prepare(_event.data)"/>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/></send>
+    </transition>
+    <transition event="site.push">
+      <assign location="answer" expr="push()"/>
+      <if cond="answer.event === 'site.pushed' &amp;&amp; episode">
+        <send targetexpr="episode" event="observation"><content expr="last()"/></send>
+      </if>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/></send>
+    </transition>
+    <transition event="site.deploy">
+      <foreach array="deploy()" item="item">
+        <if cond="episode"><send targetexpr="episode" event="observation"><content expr="item"/></send></if>
+      </foreach>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'site.deployed', data: {} })"/></send>
+    </transition>
+    <transition event="site.verify">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'site.verified', data: { results: verify(_event.data.checks) } })"/></send>
+    </transition>
+    <transition event="github.push">
+      <script>made += 1; commit({ id: 'c' + made, by: 'person', author: _event.data.author, files: _event.data.files });</script>
+      <if cond="episode"><send targetexpr="episode" event="observation"><content expr="last()"/></send></if>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'pushed', data: { commit: 'c' + made } })"/></send>
+    </transition>
+    <!-- facts, for drivers: what is on main -->
+    <transition event="site.facts">
+      <send targetexpr="_event.origin" event="site.facts"><content expr="({ files: files, live: live })"/></send>
+    </transition>
+  </state>
+</scxml>

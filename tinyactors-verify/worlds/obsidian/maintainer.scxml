@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A second maintainer, who pushes to main on GitHub without the plugin:
+     most often a change of their own (docs), sometimes a fix in a post's
+     page that is on main. They read main (the site's facts) and push
+     (<send type="github">). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="maintainer" initial="resting">
+  <datamodel>
+    <data id="login" expr="'ann'"/>
+    <data id="site" expr="null"/>
+    <data id="chooser" expr="null"/>
+    <data id="pace" expr="'240s'"/>
+    <data id="files" expr="({})"/>
+    <data id="n" expr="0"/>
+    <data id="act" expr="null"/>
+  </datamodel>
+  <script>
+    function options() {
+      var out = [{ value: { action: 'rest' }, weight: 4 }, { value: { action: 'docs' }, weight: 2 }];
+      Object.keys(files).sort().forEach(function (s) { if (files[s]) out.push({ value: { action: 'fix', slug: s }, weight: 1 }); });
+      return out;
+    }
+    function change(a) {
+      var out = {};
+      if (a.action === 'docs') out['docs/guide-' + (n % 3)] = { revision: 'docs-' + n, title: 'a guide' };
+      else out[a.slug] = { revision: files[a.slug].revision + '+fix' + n, title: files[a.slug].title };
+      return out;
+    }
+  </script>
+  <state id="maintainer">
+    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'maintainer ' + login">
+      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
+      <if cond="act.action !== 'rest'">
+        <assign location="n" expr="n + 1"/>
+        <send type="github" event="github.push"><content expr="({ author: { name: login }, files: change(act) })"/></send>
+      </if>
+    </transition>
+    <transition event="pushed error.communication"/>
+    <state id="resting">
+      <onentry><send event="tick" delayexpr="pace"/></onentry>
+      <transition event="tick" target="looking"/>
+    </state>
+    <state id="looking">
+      <onentry><send targetexpr="site" event="site.facts"/></onentry>
+      <transition event="site.facts" target="resting">
+        <assign location="files" expr="_event.data.files"/>
+        <send targetexpr="chooser" event="choose">
+          <content expr="({ question: 'maintainer ' + login, options: options(), ref: 'maintainer ' + login })"/>
+        </send>
+      </transition>
+    </state>
+  </state>
+</scxml>

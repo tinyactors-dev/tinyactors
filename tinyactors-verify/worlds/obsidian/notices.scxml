@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What the writer sees of a publication on its way (`progress`, the
+     plugin's notices and its news panel): notifications, never answered
+     with an event, each one an observation. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="notices" initial="showing">
+  <datamodel>
+    <data id="device" expr="'phone'"/>
+    <data id="episode" expr="null"/>
+  </datamodel>
+  <state id="showing">
+    <transition event="*">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+    </transition>
+  </state>
+</scxml>

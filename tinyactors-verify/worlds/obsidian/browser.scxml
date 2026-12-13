@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Obsidian and the browser on one device, as the login chart reaches
+     them (`obsidian`): `open` {url} opens the authorization page, where
+     the writer signs in with GitHub a while later and Obsidian hands the
+     answer back to the login actor as `callback` {code, state}; `report`
+     is what the settings show. Both are notifications. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="browser" initial="serving">
+  <datamodel>
+    <data id="device" expr="'phone'"/>
+    <data id="login" expr="null"/>        <!-- the login actor -->
+    <data id="episode" expr="null"/>
+    <data id="takes" expr="'20s'"/>
+  </datamodel>
+  <script>
+    function stateOf(url) { var m = /[?&amp;]state=([^&amp;]*)/.exec(String(url)); return m ? decodeURIComponent(m[1]) : ''; }
+  </script>
+  <state id="serving">
+    <transition event="open">
+      <send targetexpr="login" event="callback" delayexpr="takes">
+        <content expr="({ code: 'code-' + stateOf(_event.data.url), state: stateOf(_event.data.url) })"/>
+      </send>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+    </transition>
+    <transition event="report">
+      <if cond="episode">
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'signed', key: device, state: _event.data.state, login: _event.data.login || null })"/></send>
+      </if>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+    </transition>
+  </state>
+</scxml>

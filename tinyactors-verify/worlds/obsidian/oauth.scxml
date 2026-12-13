@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The login actor's `oauth` processor (obsidian/src/login.js) and the
+     support server's token endpoint behind it, for one device: a PKCE
+     sign-in, refresh tokens rotated on each use (an old one coming back
+     revokes the grant), whoami.
+
+       begin                   begun {state, challenge}
+       exchange {code, state}  response {status, expiresIn} (200, or 400 for a code it did not issue)
+       refresh                 response {status, expiresIn} (400 once the grant is revoked)
+       whoami                  response {status, login, maintainerOf} (401 without tokens)
+       forget                  a notification: the tokens deleted -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="oauth" initial="serving">
+  <datamodel>
+    <data id="login" expr="'dario'"/>
+    <data id="maintainerOf" expr="['1001']"/>
+    <data id="tokens" expr="true"/>          <!-- tokens kept on the device -->
+    <data id="expiresIn" expr="3600 * 1000"/>
+    <data id="issued" expr="0"/>
+    <data id="reply"/>
+  </datamodel>
+  <script>
+    function answer(ev) {
+      var d = ev.data || {};
+      switch (ev.name) {
+        case 'begin':
+          issued += 1;
+          return { event: 'begun', data: { state: 's' + issued, challenge: 'c' + issued } };
+        case 'exchange':
+          if (d.code !== 'code-' + d.state) return { event: 'response', data: { status: 400, error: 'invalid_grant' } };
+          tokens = true;
+          return { event: 'response', data: { status: 200, expiresIn: expiresIn } };
+        case 'refresh':
+          if (!tokens) return { event: 'response', data: { status: 400, error: 'invalid_grant' } };
+          return { event: 'response', data: { status: 200, expiresIn: expiresIn } };
+        case 'whoami':
+          if (!tokens) return { event: 'response', data: { status: 401 } };
+          return { event: 'response', data: { status: 200, login: login, maintainerOf: maintainerOf } };
+        case 'forget':
+          tokens = false;
+          return { event: null, data: null };
+      }
+      return { event: 'response', data: { status: 404 } };
+    }
+  </script>
+  <state id="serving">
+    <transition event="*">
+      <assign location="reply" expr="answer(_event)"/>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
+    </transition>
+  </state>
+</scxml>

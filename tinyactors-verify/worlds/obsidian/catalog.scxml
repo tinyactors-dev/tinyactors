@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The catalog (tinyactors-support/lib/processors/catalog.mjs), for the
+     news: the ledger's last record of each post, which outlives the
+     server's actors.
+
+       ledger.append {kind, key, record}  ledger.written {seq}
+       news.load                          news.loaded {posts}: every post as last recorded
+       news.get {slug}                    news.row {post}: the gateway's read, null for none -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="catalog" initial="serving">
+  <datamodel>
+    <data id="rows" expr="({})"/>   <!-- key -> record -->
+    <data id="seq" expr="0"/>
+  </datamodel>
+  <script>
+    function posts() {
+      return Object.keys(rows).sort().filter(function (k) { return k.indexOf('news:') === 0; }).map(function (k) { return rows[k]; });
+    }
+    function row(slug) { return Object.prototype.hasOwnProperty.call(rows, 'news:' + slug) ? rows['news:' + slug] : null; }
+  </script>
+  <state id="serving">
+    <transition event="ledger.append">
+      <script>seq += 1; var copy = {}; for (var k in rows) copy[k] = rows[k]; copy[_event.data.key] = _event.data.record; rows = copy;</script>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'ledger.written', data: { seq: seq } })"/></send>
+    </transition>
+    <transition event="news.load">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'news.loaded', data: { posts: posts() } })"/></send>
+    </transition>
+    <transition event="news.get">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'news.row', data: { post: row(_event.data.slug) } })"/></send>
+    </transition>
+  </state>
+</scxml>

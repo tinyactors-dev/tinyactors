@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "One post's build does not change another", and a build writes only
+     what a writer asked for: each post a commit of the press changes is
+     at a revision some writer pressed Publish on, or removed after some
+     writer pressed Unpublish. Keyed by post. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="one-build" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="pressed" expr="({})"/>     <!-- slug -> {revision: true} -->
+    <data id="unpublish" expr="({})"/>   <!-- slug -> true -->
+    <data id="item"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function asked(slug, revision) {
+      if (revision === null) return !!unpublish[slug];
+      return !!(pressed[slug] &amp;&amp; pressed[slug][revision]);
+    }
+    function unasked(o) { return o.slugs.filter(function (s) { return !asked(s, o.revisions[s]); }); }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'pressed'">
+      <assign location="pressed" expr="put(pressed, _event.data.key, put(pressed[_event.data.key] || {}, _event.data.revision, true))"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'unpublish'">
+      <assign location="unpublish" expr="put(unpublish, _event.data.key, true)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+      <foreach array="unasked(_event.data)" item="item">
+        <send targetexpr="episode" event="finding">
+          <content expr="({ promise: 'one-build', key: item, message: 'the press commit ' + _event.data.key + ' wrote ' + item + ' at ' + _event.data.revisions[item] + ', which no writer asked for' })"/>
+        </send>
+      </foreach>
+    </transition>
+  </state>
+</scxml>

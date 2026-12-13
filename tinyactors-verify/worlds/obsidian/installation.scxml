@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The plugin on one device, as the updater reaches it: its folder
+     (`store`: the releases kept in versions/<version>/) and the running
+     plugin (`plugin`).
+
+       store   stage {version, name, sha256}  staged
+               release {version}              release {release}, or fails: not kept here
+               install {version}              installed
+               prune {current, keep}          a notification
+       plugin  quiet                          quiet, or busy while publications are on their way
+               load-charts {version}          charts-loaded
+               reload, remember, report       notifications
+
+     The writer driver tells it `publishing` and `settled`, as the plugin's
+     publications map knows them. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="installation" initial="serving">
+  <datamodel>
+    <data id="device" expr="'phone'"/>
+    <data id="episode" expr="null"/>
+    <data id="kept" expr="({})"/>      <!-- version -> files -->
+    <data id="busy" expr="0"/>
+    <data id="reply"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function answer(ev) {
+      var d = ev.data || {};
+      switch (ev.name) {
+        case 'stage':
+          kept = put(kept, d.version, put(kept[d.version] || {}, d.name, { sha256: d.sha256 }));
+          return { event: 'staged', data: {} };
+        case 'release':
+          return kept[d.version] ? { event: 'release', data: { release: { version: d.version, files: kept[d.version] } } } : null;
+        case 'install': return { event: 'installed', data: {} };
+        case 'quiet': return { event: busy &gt; 0 ? 'busy' : 'quiet', data: {} };
+        case 'load-charts': return { event: 'charts-loaded', data: {} };
+      }
+      return { event: null, data: null };
+    }
+  </script>
+  <state id="serving">
+    <transition event="publishing"><assign location="busy" expr="busy + 1"/></transition>
+    <transition event="settled"><assign location="busy" expr="Math.max(0, busy - 1)"/></transition>
+    <transition event="*">
+      <assign location="reply" expr="answer(_event)"/>
+      <if cond="reply === null">
+        <send targetexpr="_event.origin" event="world.fail"><content expr="({ id: _event.sendid })"/></send>
+      <else/>
+        <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
+      </if>
+      <if cond="episode &amp;&amp; _event.name === 'report'">
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null })"/></send>
+      </if>
+    </transition>
+  </state>
+</scxml>

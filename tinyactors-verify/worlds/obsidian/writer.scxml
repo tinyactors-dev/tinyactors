@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The writer on one device: edits notes in the vault, presses Publish,
+     Stop, Unpublish, and comes back online. Every `pace` it reads its
+     vault (the notes it has, Obsidian Sync's included) and asks the
+     chooser what to do; a person who takes the writer over sends `act`
+     {action, slug} instead.
+
+     Publish is what the plugin's src/publications.js does: the note
+     prepared as it is now, then a publication actor of the plugin's chart,
+     <device>.publication.<slug>, while the plugin's publications map holds
+     it (the installation hears `publishing` and `settled`). Unpublish is
+     the plugin's own request (src/main.js), a <send type="http">. What the writer sees is reported: `pressed`, `outcome`,
+     `stopped`, `unpublishing`. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="writer" initial="writing">
+  <script src="../../../tinyactors-support/lib/news/post.mjs"/>
+  <script src="../../../tinyactors-support/lib/news/markdown.mjs"/>
+  <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
+  <datamodel>
+    <data id="device" expr="'phone'"/>
+    <data id="vault" expr="null"/>
+    <data id="installation" expr="null"/>
+    <data id="chooser" expr="null"/>
+    <data id="episode" expr="null"/>
+    <data id="pace" expr="'60s'"/>
+    <data id="slugs" expr="['orders', 'payments']"/>
+    <data id="drives" expr="true"/>         <!-- false: only a person's `act` -->
+    <!-- its own -->
+    <data id="notes" expr="({})"/>
+    <data id="running" expr="({})"/>        <!-- slug -> the revision pressed -->
+    <data id="edits" expr="0"/>
+    <data id="act" expr="null"/>
+    <data id="item"/>
+  </datamodel>
+
+  <script>
+    function markdown(slug, k) {
+      return '---\ntitle: How the ' + slug + ' actor waits\ndescription: "An actor of one chart per ' + slug +
+        ', what it waits for and what it does when the answer is late; edit ' + k + ' of the walkthrough."\n---\n\n' +
+        'Every ' + slug + ' waits for an answer. This is edit ' + k + '.\n\n## What it waits for\n\nIt holds its state until the answer comes.\n';
+    }
+    function has(map, key) { return Object.prototype.hasOwnProperty.call(map, key); }
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function slugOf(name) { return String(name || '').slice((device + '.publication.').length); }
+    function addressOf(slug) { return 'tinyactors://support/@' + device + '.publication.' + slug; }
+    // What the writer may do now; the first is the simplest (nothing).
+    function options() {
+      var out = [{ value: { action: 'rest' }, weight: 3 }];
+      slugs.forEach(function (s) { out.push({ value: { action: 'write', slug: s }, weight: 2 }); });
+      Object.keys(notes).sort().forEach(function (s) {
+        if (!has(running, s)) out.push({ value: { action: 'publish', slug: s }, weight: 3 });
+        if (!has(running, s)) out.push({ value: { action: 'unpublish', slug: s }, weight: 0.5 });
+      });
+      Object.keys(running).sort().forEach(function (s) { out.push({ value: { action: 'stop', slug: s }, weight: 1 }); });
+      if (Object.keys(running).length) out.push({ value: { action: 'online' }, weight: 1 });
+      return out;
+    }
+  </script>
+
+  <state id="writer">
+    <!-- a person's action, or the chooser's -->
+    <transition event="act chosen" cond="_event.name === 'act' || (_event.data.ref === device + ' writer')">
+      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
+      <if cond="act.action === 'write'">
+        <assign location="edits" expr="edits + 1"/>
+        <assign location="notes" expr="put(notes, act.slug, markdown(act.slug, edits))"/>
+        <send targetexpr="vault" event="note.write"><content expr="({ slug: act.slug, markdown: notes[act.slug] })"/></send>
+      <elseif cond="act.action === 'publish' &amp;&amp; !has(running, act.slug)"/>
+        <send targetexpr="vault" event="note.prepare"><content expr="({ slug: act.slug })"/></send>
+      <elseif cond="act.action === 'stop' &amp;&amp; has(running, act.slug)"/>
+        <send targetexpr="addressOf(act.slug)" event="cancel"/>
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'stopped', key: act.slug, device: device, revision: running[act.slug] })"/></send>
+      <elseif cond="act.action === 'unpublish'"/>
+        <send type="http" event="post.unpublish"><content expr="({ slug: act.slug })"/></send>
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'unpublish', key: act.slug, device: device })"/></send>
+      <elseif cond="act.action === 'online'"/>
+        <foreach array="Object.keys(running)" item="item">
+          <send targetexpr="addressOf(item)" event="online"/>
+        </foreach>
+      </if>
+    </transition>
+
+    <!-- Publish: the note as it is now, then the publication actor -->
+    <transition event="prepared" cond="!has(running, _event.data.slug) &amp;&amp; _event.data.markdown !== ''">
+      <assign location="running" expr="put(running, _event.data.slug, post.revision(_event.data.markdown, {}))"/>
+      <send type="spawn" event="spawn">
+        <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug, params: { slug: _event.data.slug, images: [] } })"/>
+      </send>
+      <send targetexpr="installation" event="publishing"/>
+      <send targetexpr="episode" event="observation">
+        <content expr="({ kind: 'pressed', key: _event.data.slug, device: device, revision: running[_event.data.slug] })"/>
+      </send>
+    </transition>
+    <transition event="spawned"/>
+    <!-- a publication ended: what the plugin tells the writer -->
+    <transition event="actor.done" cond="has(running, slugOf(_event.data.name))">
+      <send targetexpr="episode" event="observation">
+        <content expr="({ kind: 'outcome', key: slugOf(_event.data.name), device: device, outcome: _event.data.data.outcome,
+                          revision: running[slugOf(_event.data.name)], status: _event.data.data.status || null, message: _event.data.data.message || null })"/>
+      </send>
+      <send targetexpr="installation" event="settled"/>
+      <assign location="running" expr="drop(running, slugOf(_event.data.name))"/>
+    </transition>
+    <!-- Unpublish's answer: 202, the site is being built without it -->
+    <transition event="response" cond="_event.data.status === 202">
+      <send targetexpr="episode" event="observation">
+        <content expr="({ kind: 'unpublishing', key: _event.data.body.slug, device: device })"/>
+      </send>
+    </transition>
+    <transition event="response error.communication"/>
+
+    <state id="writing">
+      <onentry>
+        <if cond="drives"><send event="tick" delayexpr="pace"/></if>
+      </onentry>
+      <transition event="tick" target="looking"/>
+    </state>
+    <state id="looking">
+      <onentry><send targetexpr="vault" event="note.facts"/></onentry>
+      <transition event="notes" target="writing">
+        <assign location="notes" expr="_event.data.notes"/>
+        <send targetexpr="chooser" event="choose">
+          <content expr="({ question: device + ' writer', options: options(), ref: device + ' writer' })"/>
+        </send>
+      </transition>
+    </state>
+  </state>
+</scxml>

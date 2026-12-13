@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The plugin's releases as the support server serves them
+     (/obsidian/latest.json), the updater's `site`:
+
+       latest   release {release: {version, message, files}}
+       ship {charts}  a new release (the operator's deploy): only its charts
+                      changed, or its code too -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="releases" initial="serving">
+  <datamodel>
+    <data id="release" expr="({ version: '1.0.0', message: 'first', files: { 'main.js': { sha256: 'm1' }, 'publication.scxml': { sha256: 'p1' } } })"/>
+    <data id="shipped" expr="0"/>
+  </datamodel>
+  <state id="serving">
+    <transition event="latest">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'release', data: { release: release } })"/></send>
+    </transition>
+    <transition event="ship">
+      <script>
+        shipped += 1;
+        var files = JSON.parse(JSON.stringify(release.files));
+        files['publication.scxml'] = { sha256: 'p' + (shipped + 1) };
+        if (!(_event.data &amp;&amp; _event.data.charts)) files['main.js'] = { sha256: 'm' + (shipped + 1) };
+        release = { version: '1.0.' + shipped, message: 'release ' + shipped, files: files };
+      </script>
+    </transition>
+  </state>
+</scxml>

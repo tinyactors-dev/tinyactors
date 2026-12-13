@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The far end of a device's `http` link: the plugin's requests as the
+     support server's gateway (tinyactors-support/lib/gateway.mjs) turns
+     them into the newsroom's events. One actor per device, which knows
+     the signed-in caller; each request is an exchange actor of its own
+     (exchange.scxml), so requests in flight do not wait for each other. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="gateway" initial="serving">
+  <datamodel>
+    <data id="device" expr="'phone'"/>
+    <data id="caller" expr="null"/>     <!-- {githubID, login, maintainerOf} -->
+    <data id="newsroom" expr="null"/>
+    <data id="catalog" expr="null"/>
+    <data id="vault" expr="null"/>
+    <data id="n" expr="0"/>
+  </datamodel>
+  <script>
+    // The post a request is about: the publication actor's slug (its name is
+    // DEVICE.publication.SLUG), or the slug the request names.
+    function slugOf(ev) {
+      var d = ev.data || {};
+      if (d.slug) return d.slug;
+      var from = String((d.via &amp;&amp; d.via.sender) || '');
+      var at = from.indexOf('.publication.');
+      return at &lt; 0 ? '' : from.slice(at + '.publication.'.length);
+    }
+  </script>
+  <state id="serving">
+    <transition event="put.* post.* get.*">
+      <assign location="n" expr="n + 1"/>
+      <send type="spawn" event="spawn">
+        <content expr="({ chart: 'exchange', name: device + '.exchange.' + n, params: {
+          link: _event.origin, id: _event.sendid, request: _event.name, data: _event.data, slug: slugOf(_event),
+          caller: caller, newsroom: newsroom, catalog: catalog, vault: vault } })"/>
+      </send>
+    </transition>
+    <transition event="spawned"/>
+  </state>
+</scxml>
