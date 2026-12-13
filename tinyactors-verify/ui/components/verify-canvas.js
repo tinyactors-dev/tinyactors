@@ -373,7 +373,26 @@ class VerifyCanvas extends HTMLElement {
         const actor = this.store.actors.get(id);
         if (actor) pos.set(id, { x:rect.left + rect.width/2, y:rect.top + rect.height/2, r:rect.width/2, actor });
       }
+      const moons = new Set();
+      for (const slot of this.hud.querySelectorAll('[data-moon]')) {
+        const {owner,moon,nested,active} = slot.dataset;
+        const rect = slot.getBoundingClientRect();
+        if (rect.top < viewport.top || rect.bottom > viewport.bottom) continue;
+        const key = 'state:'+owner+':'+moon;
+        moons.add(key);
+        const body = this.#body(key);
+        body.setAttribute('kind','moon');
+        body.setAttribute('icon',nested === 'true' ? 'orbit' : '');
+        body.toggleAttribute('compound',nested === 'true');
+        body.toggleAttribute('active',active === 'true');
+        body.color = active === 'true' ? '#6ff2cf' : '#acc2ff';
+        body.depth = 1;
+        body.place(rect.left+rect.width/2,rect.top+rect.height/2,rect.width/2);
+        body.setName(0,0,false);
+        if (this.rearrange) body.animate([{scale:0.2,opacity:0},{scale:1,opacity:1}],{duration:400,easing:'ease-out'});
+      }
       for (const [key,el] of this.bodies) {
+        if (moons.has(key)) continue;
         if (!key.startsWith('actor:') || !pos.has(key.slice(6))) { el.remove(); this.bodies.delete(key); }
       }
       for (const [id,p] of pos) {

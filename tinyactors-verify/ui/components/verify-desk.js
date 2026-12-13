@@ -1,3 +1,5 @@
+import { loadHelp, formatted, describe } from '../lib/orbit-help.js';
+import { orbitChart } from '../lib/orbit-chart.js';
 import { galaxies, identity } from '../lib/galaxies.js';
 import { present } from '../lib/presentation.js';
 import { action, clock, escape as h, human, monitors, waterfall } from '../lib/domain.js';
@@ -7,6 +9,11 @@ import { CONDITION } from '../lib/colors.js';
 const icon = name => `<verify-icon name="${h(name)}"></verify-icon>`;
 const button = (cmd, text, symbol, id = '', style = '') =>
   `<button data-cmd="${cmd}" data-id="${h(id)}" class="${style}">${symbol ? icon(symbol) : ''}${h(text)}</button>`;
+function pager(page, pages, id) {
+  if (pages <= 1) return '';
+  const control = (cmd, arrow, disabled) => `<button data-cmd="${cmd}" data-id="${h(id)}" aria-label="${human(cmd)} page" ${disabled?'disabled':''}>${icon('chevron-'+arrow)}</button>`;
+  return '<div class="pages">'+control('previous','left',page===0)+control('next','right',page>=pages-1)+'</div>';
+}
 const option = (id, name) => `<option value="${h(id)}">${h(name)}</option>`;
 const sources = { simulation: 'Simulation', fuzz: 'Fuzzer', live: 'Live', drive: 'Drive' };
 const outcomes = { refuse: 'Refuse request', lose: 'Lose reply after execution', drop: 'Drop request', late: 'Delay reply', duplicate: 'Duplicate request', hold: 'Hold reply', clear: 'Clear intervention' };
@@ -34,8 +41,31 @@ class VerifyDesk extends HTMLElement {
     const source = this.querySelector('.source');
     source.value = s.mode;
     source.onchange = () => { location.search = source.value === 'simulation' ? '' : '?source=' + source.value; };
+    this.help = {};
+    loadHelp(s.name).then(help => { this.help = help; this.render(); });
     this.addEventListener('click', e => {
       const b = e.target.closest('[data-cmd]');
+      // A second tap on the same center must not immediately zoom back out.
+      if (b && this.entered && e.detail && e.timeStamp - this.entered.time < 330 &&
+          Math.hypot(e.clientX-this.entered.x,e.clientY-this.entered.y) < 24) return;
+      if (b?.matches('[data-cmd=system],[data-cmd=cluster]')) {
+        this.entered = {time:e.timeStamp,x:e.clientX,y:e.clientY};
+      }
+      const first = this.tap;
+      clearTimeout(first?.timer);
+      this.tap = null;
+      if (b?.matches('.satellite:not(.cluster)') && e.detail && !this.busy) {
+        const {cmd,id} = b.dataset;
+        if (first?.cmd === cmd && first.id === id) {
+          this.act(cmd === 'state' ? 'deeper' : 'drill',id).catch(error => this.notify(error.message));
+        } else {
+          this.tap = {cmd,id,timer:setTimeout(() => {
+            this.tap = null;
+            this.act(cmd,id).catch(error => this.notify(error.message));
+          },300)};
+        }
+        return;
+      }
       if (b?.dataset.cmd === 'remove') return b.closest('fieldset').remove();
       if (b && !this.busy) this.act(b.dataset.cmd,b.dataset.id).catch(error => this.notify(error.message));
     });
@@ -44,10 +74,12 @@ class VerifyDesk extends HTMLElement {
       if (e.target.id === 'focus') { this.focusLane = e.target.value; this.render(); }
     });
     s.addEventListener('world', () => {
-      this.start = this.focusLane = null;
+      this.start = this.focusLane = this.depth = null;
+      clearTimeout(this.tap?.timer);
+      this.tap = null;
       this.controls();
       this.dialog.close();
-      this.render();
+      this.show(this.view);
     });
     for (const event of ['actor','ended','data','step','observation','finding','choice','chosen','link','command','connection','clock']) {
       s.addEventListener(event, () => {
@@ -58,15 +90,6 @@ class VerifyDesk extends HTMLElement {
           if (this.dirty && !this.main.querySelector('select:focus')) this.render();
         }, 240);
       });
-    }
-    if (s.mode === 'live') {
-      const poll = async () => {
-        const health = await fetch((available.includes('live') ? '/live' : '') + '/api/health').then(r => r.json()).catch(() => null);
-        this.spans = health?.spans;
-        this.controls();
-      };
-      poll();
-      setInterval(poll,5000);
     }
     this.show('overview');
   }
@@ -80,10 +103,11 @@ class VerifyDesk extends HTMLElement {
   }
 
   show(view) {
+    if (view !== 'overview') this.depth = null;
     this.view = this.app.dataset.view = view;
     this.app.canvas.project(view === 'engine' ? null : this.main);
     this.querySelector('.navigation').innerHTML = view === 'overview' ?
-      (this.system || this.cluster ? button('home','All systems','orbit') : '') +
+      (this.depth ? button('up','Back','arrow-left') : this.system || this.cluster ? button('home','All systems','orbit') : '') +
       button('trace','Waterfall','chart-no-axes-gantt') + button('focus','Infrastructure','network','','infra') :
       button('home','Back to space','orbit');
     this.main.scrollTop = 0;
@@ -96,7 +120,7 @@ class VerifyDesk extends HTMLElement {
     const status = this.querySelector('.stream');
     status.textContent = s.online ? 'Connected' : 'Connecting';
     status.classList.toggle('ok',s.online);
-    this.querySelector('.time').textContent = clock(s.clock.now) + (s.mode === 'live' ? '  ·  Read only  ·  ' + (this.spans ?? '—') + ' spans' :
+    this.querySelector('.time').textContent = clock(s.clock.now) + (s.mode === 'live' ? '  ·  Read only' :
       (running ? '  ·  ' + s.clock.speed + '×' : '  ·  Paused') + (s.mode === 'fuzz' ? '  ·  Seed ' + s.seed + '  ·  Episode ' + s.episodes : ''));
     const active = [...s.links.values()].filter(l => l.condition !== 'up' || s.actors.get(l.actor)?.variables?.once);
     let controls = '';
@@ -152,7 +176,8 @@ class VerifyDesk extends HTMLElement {
   orbit(system, index, single) {
     const s = this.s, selected = system.groups.find(g => g.id === this.cluster);
     const entries = selected ? selected.actors.map(a => ({label:identity(a),actors:[a]})) : system.groups;
-    const count = system.groups.reduce((n,g) => n + g.actors.length,0);
+    const description = this.help.systems?.[system.id];
+    const help = typeof description === 'string' && description ? `<button class="help" aria-label="Help for ${h(system.label)}" data-cmd="system-help" data-id="${h(system.id)}">${icon('circle-question-mark')}</button>` : '';
     const pages = Math.ceil(entries.length/6);
     const page = Math.min(this.pages.get(system.id) || 0,pages-1);
     const visible = entries.slice(page*6,page*6+6);
@@ -164,7 +189,7 @@ class VerifyDesk extends HTMLElement {
       const key = p.meta?.['v:highlight']?.split(/\s+/)[0];
       const field = key && things(a.variables,p.meta).find(t => t.name === key);
       const summary = field ? human(key) + ' ' + (field.items?.length ?? field.text) : '';
-      const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + ' actors' : summary || human(state || p.kind);
+      const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + (a.chart === 'project' ? ' repositories' : ' actors') : summary || human(state || p.kind);
       return `<button class="satellite ${many?'cluster':''}" data-cmd="${many?'cluster':'inspect'}" data-id="${h(many?id:a.id)}"
         style="left:${50+50*Math.cos(theta)}%;top:${50+50*Math.sin(theta)}%" title="${h(label+' · '+sub)}">
         <span class="planet" data-body="${h(a.id)}"></span>
@@ -173,8 +198,45 @@ class VerifyDesk extends HTMLElement {
     return `<section class="galaxy" style="--hue:${[176,229,36,278,332][index%5]}">
       <div class="ring"><div class="core">
       ${button(selected?'unfold':single && this.system?'home':'system',name,null,system.id)}
-      <small>${selected ? h(system.label) : count+(count===1?' actor':' actors')}</small></div>${nodes}</div>
-      ${pages>1 ? '<div class="pages">'+button('previous','‹',null,system.id)+ (page+1)+' / '+pages+button('next','›',null,system.id)+'</div>' : ''}
+      ${selected?'<small>'+h(system.label)+'</small>':''}${help}</div>${nodes}</div>
+      ${pager(page,pages,system.id)}
+      </section>`;
+  }
+
+  async drill(actor) {
+    if (!actor) return this.notify('Participant unavailable');
+    const chart = await orbitChart(this.s,actor);
+    if (this.s.actors.get(actor.id) !== actor) return;
+    this.dialog.close();
+    if (!chart.roots.length) {
+      this.notify('This chart has no state map. Opening the participant.');
+      return this.inspect(actor);
+    }
+    this.depth = {actor, chart, path:[], page:0};
+    this.show('overview');
+  }
+
+  stateOrbit() {
+    const {actor,chart,path,page} = this.depth;
+    const parent = path.at(-1);
+    const states = parent?.children ?? chart.roots;
+    const active = new Set(actor.configuration);
+    const lit = state => active.has(state.id) || state.children.some(lit);
+    const visible = states.slice(page*6,page*6+6);
+    const name = parent ? human(parent.id) : human(actor.chart);
+    const nodes = visible.map((state,i) => {
+      const angle = 2*Math.PI*i/visible.length + (visible.length===2 ? 0 : -Math.PI/2);
+      const nested = state.children.length > 0;
+      return `<button class="satellite moon" data-cmd="state" data-id="${h(state.id)}"
+        style="left:${50+50*Math.cos(angle)}%;top:${50+50*Math.sin(angle)}%" title="${h(state.id)}">
+        <span class="planet" data-moon="${h(state.id)}" data-owner="${h(actor.id)}" data-nested="${nested}" data-active="${lit(state)}"></span>
+        <span class="caption"><b>${h(human(state.id))}</b><small>${[lit(state) && 'Active',nested && 'Substates'].filter(Boolean).join(' · ')}</small></span></button>`;
+    }).join('');
+    return `<section class="galaxy structure" style="--hue:176">
+      <div class="ring"><div class="core">
+      <button data-cmd="${parent?'state':'inspect'}" data-id="${h(parent?.id ?? actor.id)}"><span class="planet" data-body="${h(actor.id)}"></span>${h(name)}</button>
+      <small>${parent?'State details':'Actor details'}</small></div>${nodes}</div>
+      ${pager(page,Math.ceil(states.length/6),'')}
       </section>`;
   }
 
@@ -187,13 +249,13 @@ class VerifyDesk extends HTMLElement {
     const last = choices.at(-1);
     const alerts = [...s.actors.values()].filter(a => a.variables?.denyNext).map(a => h(a.name)+' · Deny next sign-in');
     return `<div class="universe">
-      <div class="cosmos" data-count="${visible.length}">${visible.map(g => this.orbit(g,systems.indexOf(g),visible.length===1)).join('') ||
+      <div class="cosmos" data-count="${this.depth ? 1 : visible.length}">${this.depth ? this.stateOrbit() : visible.map(g => this.orbit(g,systems.indexOf(g),visible.length===1)).join('') ||
       '<p>Waiting for the first system to send traces…</p>'}</div>
       <aside class="telemetry"><details ${(this.expanded ?? (innerWidth>960)) ? 'open':''}>
-        <summary>${checks.filter(m=>m.actor).length} watching · ${s.findings.length} findings</summary>
-        <div class="checks">${checks.map(m => `<div class="${m.findings.length?'bad':m.actor?'watching':''}"><i></i><span>${h(m.label)}</span><b>${m.findings.length}</b></div>`).join('')}</div>
+        <summary>${icon('chevron-right')}Monitors${s.findings.length?' · '+s.findings.length+' findings':''}</summary>
+        <div class="checks">${checks.map(m => `<div class="${m.findings.length?'bad':m.actor?'watching':''}"><i></i><span>${h(m.label)}</span><b>${m.findings.length || ''}</b></div>`).join('')}</div>
       </details>${findings}${alerts.map(t=>'<div class="warn">'+t+'</div>').join('')}
-      ${last ? '<div class="decision">'+choices.length+' choices · '+h(last.question)+' → '+h(action(last.value))+'</div>' : ''}
+      ${last ? '<div class="decision">'+h(last.question)+icon('arrow-right')+h(action(last.value))+'</div>' : ''}
       </aside></div>`;
   }
 
@@ -219,7 +281,7 @@ class VerifyDesk extends HTMLElement {
       : this.s.mode === 'live' ? 'Waiting for live application events.'
       : this.s.mode === 'fuzz' ? 'Run the fuzzer to follow its next episode.' : 'Run the clock or choose an action to follow its effects.';
     return `<section class="waterfall">
-      <div class="wf-options"><h2>Waterfall <span>${visible.length} / ${selected.length}</span></h2>
+      <div class="wf-options"><h2>Waterfall ${selected.length>visible.length?'<span>Latest '+visible.length+'</span>':''}</h2>
         <select id="focus" aria-label="Focus participant">${option('','All participants')}${[...names.keys()].map(id =>
           `<option value="${h(id)}" ${focus === id ? 'selected' : ''}>${h(caption(id))}</option>`).join('')}</select>
         ${button('all',this.all ? 'Hide internals' : 'Show internals','layers')}
@@ -293,9 +355,9 @@ class VerifyDesk extends HTMLElement {
     const processor = s.part(l.to);
     const once = s.actors.get(l.actor)?.variables?.once;
     this.dialog.querySelector('.settings').innerHTML = `
-      <p>${h(l.from || 'Any caller')} → ${h(l.to)} · ${h(l.condition)}</p>
+      <p>${h(l.from || 'Any caller')} ${icon('arrow-right')} ${h(l.to)} · ${h(l.condition)}</p>
       ${l.chart === 'link' ? `<h3>Next matching request</h3>
-      ${once ? `<p class="warn">${h(once.event || 'Any event')} → ${h(once.outcome)}</p>` : ''}
+      ${once ? `<p class="warn">${h(once.event || 'Any event')} ${icon('arrow-right')} ${h(once.outcome)}</p>` : ''}
       <label>Event <input list="requests" id="eventName" placeholder="Any event" value="${h(once?.event)}"></label><datalist id="requests"></datalist>
       <label>Outcome <select id="outcome">${Object.entries(outcomes).map(([k,v]) => option(k,v)).join('')}</select></label>
       ${button('arm','Apply once','zap',id,'primary')}` : ''}
@@ -318,11 +380,11 @@ class VerifyDesk extends HTMLElement {
     const current = s.mode === 'live' && actor.ended == null && id.startsWith('support/');
     const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
     const trail = events.map(step => button('detail', clock(step.at) + ' · ' + (step.event?.name || 'Start'), 'activity', step.id)).join('');
-    const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(' → ') : 'State not reported';
+    const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(icon('chevron-right')) : 'State not reported';
     this.panel(s.mode === 'live' ? identity(actor) : actor.name || identity(actor), `
       ${s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' ? button('actions','Act','hand',id,'primary') : ''}
       ${s.mode === 'simulation' ? button('faults','Faults','zap',id) : ''}
-      ${button('focus','Zoom to actor','orbit',id)}${button('lane','Follow in waterfall','activity',id)}
+      ${button('drill','Explore states','orbit',id)}${button('lane','Follow in waterfall','activity',id)}
       <section class="reading"></section>
       <h3>Recent activity</h3>${trail || '<p>No recent events in this window</p>'}`);
     // Lift the actor into the inspection HUD, retaining its place in the sky.
@@ -371,7 +433,32 @@ class VerifyDesk extends HTMLElement {
     try {
       switch (cmd) {
         case 'close': return close();
+        case 'system-help': {
+          const system = galaxies(s).find(g => g.id === id);
+          return this.panel(system?.label ?? human(id),'<div class="manual">'+formatted(this.help.systems?.[id])+'</div>');
+        }
+        case 'drill': return await this.drill(a);
+        case 'up': {
+          const depth = this.depth;
+          if (depth.path.length) depth.page = depth.path.pop().previousPage;
+          else this.depth = null;
+          return this.show('overview');
+        }
+        case 'state':
+        case 'deeper': {
+          const depth = this.depth, state = depth?.chart.byID.get(id);
+          if (!state) return;
+          if (cmd === 'deeper' && state.children.length) {
+            close();
+            depth.path.push({...state,previousPage:depth.page});
+            depth.page = 0;
+            return this.show('overview');
+          }
+          const more = state.children.length && depth.path.at(-1)?.id !== id ? button('deeper','Explore substates','orbit',id) : '';
+          return this.panel(human(id),more+describe(state,this.help.charts?.[depth.actor.chart]));
+        }
         case 'home':
+          this.depth = null;
           this.cluster = this.system = null;
           this.pages.clear();
           return this.show('overview');
@@ -385,6 +472,10 @@ class VerifyDesk extends HTMLElement {
           return this.show('overview');
         case 'next':
         case 'previous':
+          if (this.depth) {
+            this.depth.page += cmd === 'next' ? 1 : -1;
+            return this.show('overview');
+          }
           this.pages.set(id,Math.max(0,(this.pages.get(id)||0)+(cmd==='next'?1:-1)));
           return this.render();
         case 'trace': this.start = null; return trace();

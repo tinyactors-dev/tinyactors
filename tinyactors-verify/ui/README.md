@@ -77,3 +77,37 @@ The world file may tune the picture with attributes on `<application>`, `<proces
 ## Pieces
 
 `components/`: `verify-app` (puts them together), `verify-canvas` (camera, levels, the frame loop), `verify-sky` (the WebGL shader), `verify-wires`, `verify-body`, `verify-link`, `verify-messages`, `verify-data` (what a body holds), `verify-inspector` (its whole value), `verify-actions` (what a tap can do), `verify-story` (a finding told), `verify-chart` (an actor's whole chart), `verify-palette`, `verify-timeline`, `verify-icon`. `lib/`: `store` (the protocol), `theater` (when each step is shown), `scene` and `layout` (where things are), `camera`, `charts` (scxmljs models of each actor's chart), `orbits` (a chart's states as nested moons), `labels` (names placed so none collide), `values` (data as keyed things), `icons`, `colors`. `examples/checkout/` is a world of a deep chart with a parallel state, for the orbits.
+
+## Exploring and documenting a chart
+
+Tap a planet to inspect it or double-tap to open its state orbit. The
+inspector also offers **Explore states**. Lit moons mark the active
+configuration. Tap a moon for its rules, or double-tap a compound state
+to explore its children. Back climbs one level. State exploration needs
+the chart source. It never executes the chart or sends actor events.
+
+Verify reads optional help from `ui/help/<world name>.json`. Each system
+uses its live host ID or simulation application name. Each chart uses
+its declared name. An example for a state named `ready` follows.
+
+```json
+{
+  "systems": { "shop": "<p>Follow a purchase from <strong>cart</strong> to delivery.</p>" },
+  "charts": {
+    "order": {
+      "states": { "ready": "<p>The customer can check out.</p>" },
+      "transitions": { "ready/0": "<p>Begin checkout.</p>" },
+      "guards": { "ready/0": "<p>The cart must contain an item.</p>" },
+      "actions": { "ready/0/0": "<p>Reserve the selected items.</p>" }
+    }
+  }
+}
+```
+
+Keys use zero-based document order. Count direct transitions of each
+state, then direct actions within each transition. Entry and exit actions
+use `ready/entry/0` and `ready/exit/0`. Review keys when reordering rules.
+Supported HTML tags are `p`, `strong`, `em`, `code`, `ol`, `ul`, `li` and
+`br`, without attributes. Other markup displays as text. Each documented
+element gets a Lucide question mark. The files are public to viewers,
+so keep secrets and private names out of the copy.

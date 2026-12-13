@@ -23,7 +23,8 @@
   display: block; list-style: none; cursor: pointer; padding: 4px 0; border-radius: 4px; color: #aebde5;
 }
 .presentation details.pv-row > summary::before, verify-story .payload > summary::before {
-  content: '›'; display: inline-block; color: #91a4d2; margin-right: .6em; font-weight: 700;
+  content: ''; width: 1em; height: 1em; vertical-align: middle; background: currentColor;
+  mask: url(/vendor/lucide-static/icons/chevron-right.svg) center/contain no-repeat; display: inline-block; color: #91a4d2; margin-right: .6em; font-weight: 700;
 }
 .presentation details.pv-row[open] > summary::before, verify-story .payload[open] > summary::before { transform: rotate(90deg); }
 .presentation details.pv-row > summary:hover, verify-story .payload > summary:hover { background: #aab9ff12; }
@@ -35,3 +36,4 @@ verify-story .payload > .presentation { max-height: 40vh; overflow: auto; }
 @media (pointer: coarse) {
   .presentation details.pv-row > summary, verify-story .payload > summary { min-height: 44px; padding-top: 10px; }
 }
+.presentation details[open] > summary .pv-count {display:none}

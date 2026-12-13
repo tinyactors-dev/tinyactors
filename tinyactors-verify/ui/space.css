@@ -70,3 +70,31 @@ verify-desk .waterfall {padding:0 2vw}
 verify-desk .panelHead verify-body {position:relative;margin:30px 34px 30px 24px;flex:none;pointer-events:none}
 verify-desk .panelHead h2 {overflow-wrap:anywhere}
 verify-desk dialog:has(.reading) {background:#0c1526f5;box-shadow:0 0 60px #0007}
+
+/* Actor and state orbits. The HUD reserves positions for engine bodies. */
+verify-desk {
+  & .satellite, & .core button {touch-action:manipulation}
+  & .core .help {display:flex;margin:auto;width:38px;min-height:34px;align-items:center;justify-content:center}
+  & .core .help verify-icon, & .explanation verify-icon {font-size:19px}
+  & .structure .core button {display:flex;flex-direction:column;align-items:center;margin:auto;gap:12px;font-size:clamp(14px,4cqw,21px)}
+  & .structure .core .planet {width:clamp(44px,11cqh,80px);height:auto;aspect-ratio:1}
+  & .structure .moon .planet {width:clamp(26px,7cqh,40px)}
+  & .moon .planet[data-active=true] + .caption small {color:var(--mint)}
+  & .pages button:disabled {opacity:.35;cursor:default}
+  & .telemetry summary,& .explanation summary {display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer}
+  & summary::-webkit-details-marker {display:none}
+  & .telemetry details[open] summary verify-icon {transform:rotate(90deg)}
+  & .rule {display:grid;grid-template-columns:70px 1fr auto;align-items:center;gap:5px;padding:5px 0;overflow-wrap:anywhere;min-height:38px}
+  & .rule section {margin:0}
+  & .rule > span verify-icon,& .reading > verify-icon,& .decision verify-icon,& p verify-icon {display:inline-block;vertical-align:middle;margin:0 7px;color:var(--mint)}
+  & .rule code {font:13px/1.5 var(--mono);color:#c5d1ff}
+  & .rules section {border-top:1px solid #344155;padding:8px 0}
+  & .rules h3 {margin:0;color:var(--mint)}
+  & .explanation {grid-column:3}
+  & .explanation summary {color:var(--mint);justify-content:center;width:40px;height:40px;margin-left:auto}
+  & .explanation[open] {grid-column:1/-1}
+  & .explanation[open] summary {margin-top:-44px;position:relative}
+  & .explanation[open] div {background:#192738;border-radius:10px;padding:12px 16px}
+  & :is(.manual,.explanation) :is(p,li) {color:#d4e2f6;line-height:1.6;margin:.5em 0}
+  & :is(.manual,.explanation) strong {color:#94f6d7}
+}

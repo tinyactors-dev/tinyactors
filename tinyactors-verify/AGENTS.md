@@ -242,3 +242,12 @@ Since then, also in the user's words: zoom goes down to the chart on the canvas 
 - `mise run test` here and `mise run check-acronyms` at the root pass before each commit.
 - `mise run deploy` publishes the current tree to https://ta-verify.exe.xyz (it needs `EXE_API_KEY`, which it gets through fnox). Deploy whenever there is something to look at.
 - Prose here follows the root `AGENTS.md`; XML is read and transformed with `sxml`, never grep or hand edits of generated XML.
+
+### State orbits and help
+
+Double-tapping an actor or compound state drills into its immediate
+children. Single taps retain inspection. Verify owns optional HTML help
+in `ui/help/<world name>.json` for systems, states, transitions, guards
+and actions. See [ui/README.md](ui/README.md) for keys and formatting.
+Keep the allowlist in `ui/lib/orbit-help.js` and the chart references in
+`test/orbit-chart.test.mjs` in sync. This adds no SCXML extension.

@@ -63,14 +63,14 @@ export function present(value, meta = {}) {
       const identity = record(v) && (array || keys.has(collection)) ? first(v, [keys.get(collection), ...identities].filter(Boolean)) : null;
       const title = identity ? text(v[identity]) : index;
       const heading = `<span class="pv-name" title="${escape(k)}">${escape(title)}</span>` +
-        (identity ? `<span class="pv-note">${escape(array ? index : k)}</span>` : '') +
+        (identity && !array ? `<span class="pv-note">${escape(k)}</span>` : '') +
         (change != null ? `<span class="pv-note">Changed at step ${escape(change)}</span>` : '');
       if (scalar(v)) return `<div class="${row}"><div>${heading}</div>${atom(v)}</div>`;
       const mark = record(v) && first(v, status);
       const summary = mark ? `${label(mark)} · ${text(v[mark])}` : count(v);
       const open = top && (important || Object.keys(v).length <= 5) ? ' open' : '';
       const key = nested.map(x => x.replaceAll('~', '~0').replaceAll('/', '~1')).join('/');
-      return `<details class="${row}" data-field="${escape(key)}"${open}><summary>${heading}<span class="pv-note">${escape(summary)}</span></summary>${fields(v, nested, k)}</details>`;
+      return `<details class="${row}" data-field="${escape(key)}"${open}><summary>${heading}<span class="pv-note${mark ? '' : ' pv-count'}">${escape(summary)}</span></summary>${fields(v, nested, k)}</details>`;
     });
     seen.delete(data);
     return `<div class="pv-fields">${rows.join('')}</div>`;

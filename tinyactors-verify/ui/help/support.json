@@ -1,0 +1,169 @@
+{
+  "systems": {
+    "support": "<p><strong>Support</strong> handles issues and news. The tracker routes reports to repositories. The newsroom routes drafts to posts, and the press builds and checks the site.</p><p>This view follows live activity. An actor appears when a trace arrives from its host.</p>",
+    "news": "<p><strong>News plugin</strong> follows a note from the writer's device to the live site. Follow the revision through the draft, publication request and final status check.</p>"
+  },
+  "charts": {
+    "tracker": {
+      "states": {
+        "running": "<p>The tracker does two jobs in parallel. <strong>Inventory</strong> keeps the list of repositories current. <strong>Serving</strong> routes requests to the right repository while that refresh runs.</p>",
+        "loading": "<p>Restore known repositories and their original slugs from the catalog. This keeps existing issue identifiers usable after a rebuild.</p>",
+        "pulling": "<p>Ask GitHub for the repositories available to the installation. The last <code>etag</code> lets GitHub report an unchanged list.</p>",
+        "idle": "<p>The inventory is up to date. The next scheduled refresh is ten minutes away when this state begins.</p>",
+        "waiting": "<p>GitHub could not supply the inventory. The tracker waits before retrying while the other region continues routing requests.</p>",
+        "serving": "<p>Check each issue request against the inventory. A request can go straight to its repository, wait for it to start, or return a refusal.</p>"
+      },
+      "transitions": {
+        "pulling/0": "<p>Apply a fresh inventory. Start actors for new repositories and tell existing ones about renames and archives.</p>",
+        "pulling/3": "<p>Thirty seconds passed without a usable reply. Schedule another attempt.</p>",
+        "serving/1": "<p>Keep this request with the pending repository startup. Once the project actor exists, it can receive the request.</p>",
+        "serving/2": "<p>Forward the original event to the project responsible for this repository.</p>",
+        "serving/6": "<p>Deliver the requests that accumulated while this repository was starting.</p>"
+      },
+      "guards": {
+        "serving/1": "<p>Does the repository already have a startup in progress? A second request must join that queue.</p>",
+        "serving/6": "<p>The reply must match a startup the tracker still remembers. A late or unrelated reply cannot release another project's queue.</p>",
+        "pulling/4": "<p>Only a failure of the inventory pull should delay the next refresh.</p>"
+      },
+      "actions": {
+        "loading/entry/0": "<p>Read the saved inventory before contacting GitHub.</p>",
+        "pulling/entry/1": "<p>Set a 30-second deadline for this GitHub request.</p>",
+        "pulling/exit/0": "<p>Cancel the old deadline so it cannot interrupt a later refresh.</p>",
+        "pulling/0/4": "<p>Save the updated project list in the catalog for the next rebuild.</p>",
+        "serving/1/0": "<p>Attach the request to the specific startup that will handle it.</p>"
+      }
+    },
+    "project": {
+      "states": {
+        "running": "<p>One actor represents a repository. It handles incoming reports while checking the repository for changes and fixes.</p>",
+        "loading": "<p>Restore the issue index and number allocation from the catalog before processing new reports.</p>",
+        "open": "<p>The repository can accept new reports.</p>",
+        "archived": "<p>The repository has been archived. New reports are refused.</p>"
+      },
+      "transitions": {
+        "loading/3": "<p>Keep the report in the queue until the issue index is ready.</p>"
+      },
+      "guards": {
+        "loading/1": "<p>This retry is for a failed catalog load.</p>"
+      },
+      "actions": {
+        "loading/entry/0": "<p>Read the issues already filed against this repository.</p>"
+      }
+    },
+    "issue": {
+      "states": {
+        "new": "<p>An issue has been filed and awaits triage.</p>",
+        "triaged": "<p>A maintainer has reviewed the issue.</p>",
+        "regressed": "<p>A subsequent report has reopened a problem previously marked fixed.</p>",
+        "checking": "<p>Compare the reported version with the fix before deciding whether the issue has returned.</p>"
+      },
+      "transitions": {
+        "new/0": "<p>Record the maintainer's triage decision and the issue title.</p>"
+      },
+      "actions": {
+        "new/0/1": "<p>Write the triage record to the ledger.</p>",
+        "settled/exit/0": "<p>Cancel automatic closure while the issue leaves this state.</p>"
+      }
+    },
+    "newsroom": {
+      "states": {
+        "loading": "<p>Recover posts from the catalog. Edits and publication requests that arrive during recovery wait in <code>early</code>.</p>",
+        "ready": "<p>Check the writer's permission and route work by post slug. The first save or image can create a post. Publishing needs an existing post.</p>"
+      },
+      "transitions": {
+        "loading/0": "<p>Queue this request until the newsroom has finished reading the catalog.</p>",
+        "ready/0": "<p>After a restart, compare the restored actors with the catalog. A save may have finished after the last snapshot.</p>",
+        "ready/3": "<p>Return a refusal before the request can change a post.</p>",
+        "ready/4": "<p>Send the request to the existing post that owns this slug.</p>",
+        "ready/5": "<p>Queue another save or image for the post that is starting.</p>",
+        "ready/6": "<p>Start a post for this new slug and keep its first request until startup finishes.</p>",
+        "ready/7": "<p>Record the new post and forward all requests waiting for it.</p>"
+      },
+      "guards": {
+        "ready/1": "<p>Only the reply to the recovery read can reconcile posts after a restart.</p>",
+        "ready/4": "<p>Does an actor already own this slug?</p>",
+        "ready/5": "<p>Is a post for this slug already starting? Two devices saving at once must share one post.</p>"
+      },
+      "actions": {
+        "loading/entry/0": "<p>Ask the catalog for the saved news posts.</p>",
+        "ready/entry/0": "<p>Send each queued request back through the normal permission and routing checks.</p>",
+        "ready/6/1": "<p>Remember which startup belongs to this slug and which request came first.</p>",
+        "ready/7/1": "<p>Forward the queued requests to the post in arrival order.</p>"
+      }
+    },
+    "post": {
+      "states": {
+        "ready": "<p>The post can accept another edit or publication request. Its publication status lives in <code>p.state</code>.</p>",
+        "writing": "<p>Wait for the catalog to confirm the change. Save later requests for this post until the write finishes.</p>"
+      },
+      "transitions": {
+        "ready/5": "<p>A second device has requested the same revision while it builds. Report the build in progress and avoid starting another one.</p>",
+        "ready/7": "<p>Prepare a build job for the requested revision and record the decision in the catalog.</p>",
+        "writing/1": "<p>The catalog write failed. Restore the previous version and discard the pending job.</p>"
+      },
+      "guards": {
+        "ready/5": "<p>Is this exact revision already on its way to the website? Compare the requested revision with the one being built.</p>"
+      },
+      "actions": {
+        "writing/entry/0": "<p>Append the change to the ledger before acknowledging it.</p>",
+        "writing/exit/0": "<p>Return requests received during the write to this post for processing.</p>"
+      }
+    },
+    "press": {
+      "states": {
+        "idle": "<p>Wait for at least one publication or removal to build.</p>",
+        "building": "<p>Take a batch of queued changes through preparation, push, deployment and verification. Later requests wait for the next batch.</p>",
+        "checking": "<p>The prepared site has no new change. Check whether the requested revisions are already live.</p>",
+        "verifying": "<p>Check the deployed site against every job in this batch before telling writers it succeeded.</p>",
+        "unsettled": "<p>The press cannot yet confirm the outcome. Schedule reconciliation so the posts can learn what happened.</p>"
+      },
+      "transitions": {
+        "pushing/2": "<p>The push may have succeeded even though its reply never arrived. Prepare again to check what the repository contains.</p>",
+        "verifying/0": "<p>Every job matches the live site. Report the completed build.</p>"
+      },
+      "guards": {
+        "verifying/0": "<p>All requested changes must be visible, including removals. One matching page does not settle the whole batch.</p>"
+      },
+      "actions": {
+        "building/entry/0": "<p>Collect the current queue into this build.</p>",
+        "verifying/entry/1": "<p>Read the deployed site to check the requested revisions.</p>"
+      }
+    },
+    "publication": {
+      "states": {
+        "active": "<p>Track one attempt to publish a note from this device, including uploads, retries and the wait for the website.</p>",
+        "start": "<p>Choose the first request. A note with no images goes straight to saving the draft.</p>",
+        "sending": "<p>The <code>step</code> identifies the request in flight. It can upload an image, save a draft, ask the server to publish or check the build.</p>",
+        "waiting": "<p>The last request failed or timed out. Retry after a growing delay. Going online can bring the next attempt forward.</p>",
+        "watching": "<p>The server accepted the publication. Check the post periodically until the requested revision is live or the build fails.</p>",
+        "published": "<p>The server has reported the publication live. Compare the revision with what the writer requested.</p>",
+        "failed": "<p>The plugin has stopped trying. Inspect the last response or timeout for the reason.</p>",
+        "cancelled": "<p>The writer stopped before the publication request went out.</p>",
+        "stopped-watching": "<p>The plugin stopped following the build. The server may still finish, so check the website before drawing a conclusion.</p>"
+      },
+      "transitions": {
+        "active/0": "<p>Stop watching a publication that may already have reached the server.</p>",
+        "sending/0": "<p>Ignore an answer or progress update for an earlier operation. A delayed draft reply must never count as a publication result.</p>",
+        "sending/3": "<p>Save the revision returned with the draft, then ask the server to publish that exact revision.</p>",
+        "sending/5": "<p>The server accepted the request. Begin checking the build.</p>",
+        "sending/6": "<p>The status check reports this revision live. Tell the writer the publication succeeded.</p>",
+        "sending/9": "<p>An image upload advanced. Give the next piece a fresh timeout.</p>",
+        "sending/14": "<p>No reply arrived before the deadline. Wait before trying the same operation again.</p>",
+        "waiting/1": "<p>The connection returned. Retry immediately.</p>"
+      },
+      "guards": {
+        "active/0": "<p>Has the plugin reached publication or build monitoring? At that point stopping locally cannot guarantee cancellation.</p>",
+        "sending/0": "<p>Compare the request identifier and the operation it belonged to. A retry of the same step and image can still have a useful answer.</p>",
+        "sending/6": "<p>A successful status response must say the post is published and identify the requested revision.</p>",
+        "sending/9": "<p>Only progress on the current upload extends its deadline.</p>"
+      },
+      "actions": {
+        "sending/entry/0": "<p>Send the request selected by the current step and remember its identifier.</p>",
+        "sending/exit/0": "<p>Cancel this request's timeout so the next step gets its own deadline.</p>",
+        "sending/3/0": "<p>Remember the server's revision so a later edit cannot silently change what gets published.</p>",
+        "waiting/entry/1": "<p>Schedule another attempt with increasing delay, up to five minutes.</p>",
+        "watching/entry/0": "<p>Schedule the next read of the post's status.</p>"
+      }
+    }
+  }
+}

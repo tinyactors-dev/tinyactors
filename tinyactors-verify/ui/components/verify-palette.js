@@ -57,7 +57,7 @@ class VerifyPalette extends HTMLElement {
     const { store } = this;
     if (c.group === 'links') {
       const link = store.links.get(c.args?.link);
-      return { key: `link:${c.args?.link}`, icon: CONDITION_ICONS[link?.condition] ?? 'cable', name: link ? (link.from ? `${link.from} → ${link.to}` : `→ ${link.to}`) : c.args?.link, row: c.args?.condition };
+      return { key: `link:${c.args?.link}`, icon: CONDITION_ICONS[link?.condition] ?? 'cable', name: link ? (link.from ? `${link.from} to ${link.to}` : `To ${link.to}`) : c.args?.link, row: c.args?.condition };
     }
     if (c.group === 'drivers') {
       const actor = store.actors.get(String(c.args?.actor));
