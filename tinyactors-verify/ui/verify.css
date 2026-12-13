@@ -107,13 +107,13 @@ verify-link .wave.go { animation: wave 1.1s ease-out; }
 
 /* names: the chart's and the world's own, under a body or a badge; the canvas fades them with zoom */
 verify-body .name, verify-link .name {
-  position: absolute; left: 0; top: calc(var(--size, 30px) / 2 + 5px); transform: translateX(-50%); width: max-content; max-width: 220px; border-radius: 0;
+  position: absolute; left: 0; top: 0; transform: translate(calc(-50% + var(--lx, 0px)), var(--ly, calc(var(--size, 30px) / 2 + 5px))); width: max-content; max-width: 220px; border-radius: 0;
   overflow: hidden; text-overflow: ellipsis; pointer-events: none; white-space: nowrap;
   font: 500 12px var(--font); letter-spacing: 0.01em; color: color-mix(in oklab, var(--body, #8fa3ff) 35%, #e6e9ff);
   text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.8); transition: opacity 200ms;
 }
-verify-body[kind=star] .name { font-weight: 600; font-size: 13px; top: calc(var(--size) * 0.72 + 8px); }
-verify-link .name { top: 20px; font: 11px var(--mono); color: color-mix(in oklab, var(--condition) 55%, #c9cfee); }
+verify-body[kind=star] .name { font-weight: 600; font-size: 13px; }
+verify-link .name { font: 11px var(--mono); color: color-mix(in oklab, var(--condition) 55%, #c9cfee); }
 
 /* Verify's own actors: a quieter layer, smaller and dimmer, forward while they act */
 verify-body[runtime] { z-index: 1; opacity: calc(0.38 * var(--depth, 1)); filter: saturate(0.4); transition: opacity 400ms, filter 400ms; }

@@ -270,6 +270,7 @@ class VerifyStory extends HTMLElement {
     if (e.delivered?.changed) { const w = el('div', 'there'); w.append(el('span', 'dim', 'there:'), this.#diff(e.delivered.changed)); x.append(w); }
     if (e.answer?.transitions?.length) { const m = el('div', 'moved'); const t = e.answer.transitions[0]; m.append(el('span', 'state', t.source), icon('arrow-right'), el('span', 'state', t.targets.join(' ') || t.source)); x.append(m); }
     if (e.answer?.changed) x.append(this.#diff(e.answer.changed));
+    if (e.effects?.length) { const w = el('div', 'there'); w.append(icon('corner-down-right', 'dir'), el('span', 'dim', 'reached')); for (const f of e.effects) { w.append(this.#who(f.actor), el('code', 'event', f.event ?? '?')); } x.append(w); }
     for (const n of e.then ?? []) if (depth < 4 && this.exchanges.get(n)) x.append(this.#exchange(this.exchanges.get(n), depth + 1));
     return x;
   }

@@ -15,6 +15,7 @@ class VerifyBody extends HTMLElement {
   attributeChangedCallback() { this.icon?.setAttribute('name', this.getAttribute('icon') ?? ''); }
 
   place(x, y, r) {
+    this.at = { x, y, r };
     this.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     const size = Math.round(r * 2);
     if (size !== this.size) {
@@ -25,12 +26,31 @@ class VerifyBody extends HTMLElement {
     }
   }
   // The name the chart or the world gives it, under the body; alpha fades it with zoom and depth.
+  // The canvas's label layout (lib/labels.js) then places it, or hides it where it would cover another.
   label(text, alpha) {
     const el = this.querySelector('.name');
     if (!el) return;
-    if (el.textContent !== text) el.textContent = text;
-    const a = alpha.toFixed(2);
-    if (a !== this._alpha) { this._alpha = a; el.style.opacity = a; el.hidden = alpha < 0.02; }
+    if (el.textContent !== text) { el.textContent = text; this.nameSize = undefined; }
+    this.nameAlpha = alpha;
+  }
+  // The name's size, measured once per text and font.
+  get nameBox() {
+    const el = this.querySelector('.name');
+    if (!this.nameSize && el && el.textContent) { const r = el.getBoundingClientRect(); if (r.width) this.nameSize = { w: r.width, h: r.height }; }
+    return this.nameSize ?? { w: (el?.textContent.length ?? 0) * 7, h: 15 };
+  }
+  // Where the layout put it: an offset of its centre-top from the body's centre, or hidden.
+  setName(dx, dy, shown) {
+    const el = this.querySelector('.name');
+    if (!el) return;
+    const a = shown ? this.nameAlpha : 0;
+    const key = `${dx.toFixed(0)},${dy.toFixed(0)},${a.toFixed(2)}`;
+    if (key === this._name) return;
+    this._name = key;
+    el.style.setProperty('--lx', `${dx.toFixed(0)}px`);
+    el.style.setProperty('--ly', `${dy.toFixed(0)}px`);
+    el.style.opacity = a.toFixed(2);
+    el.hidden = a < 0.02;
   }
   // How far it steps back behind the level in focus: 1 in front, 0 gone.
   set depth(d) { const v = d.toFixed(2); if (v !== this._depth) { this._depth = v; this.style.setProperty('--depth', v); } }

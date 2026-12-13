@@ -29,7 +29,8 @@ class VerifyMessages extends HTMLElement {
 
     this.flights = this.flights.filter((f) => now < f.arrive + IMPACT);
     ctx.globalCompositeOperation = 'lighter';
-    for (const f of this.flights) {
+    const spots = new Set();
+    for (const f of [...this.flights].reverse()) {
       if (now < f.depart) continue;
       const a = at(f.from); const b = at(f.to);
       if (!a || !b) continue;
@@ -61,7 +62,12 @@ class VerifyMessages extends HTMLElement {
         g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, color); g.addColorStop(1, 'transparent');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill();
         // the event it carries, by the chart's name, once the picture is close enough (or on a finding's path)
-        const named = f.name && !f.faint && (level !== 'systems' || path?.steps.has(f.step));
+        // a name per spot: flights that cross one place in the same moment show only the newest's
+        const spot = `${Math.round(x / 90)},${Math.round(y / 40)}`;
+        // not over a body, whose own name is there
+        const overBody = [...scene.pos.values()].some((p) => { const [px, py] = camera.toScreen(p.x, p.y); return Math.abs(px - x - 40) < 60 && Math.abs(py - y) < Math.max(18, p.r * camera.s + 14); });
+        const named = f.name && !f.faint && (level !== 'systems' || path?.steps.has(f.step)) && !spots.has(spot) && !overBody;
+        if (named) spots.add(spot);
         if (named) {
           ctx.globalCompositeOperation = 'source-over';
           ctx.font = '11px ui-monospace, "SF Mono", Menlo, monospace';

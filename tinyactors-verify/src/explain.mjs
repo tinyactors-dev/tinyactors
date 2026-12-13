@@ -114,6 +114,11 @@ export function story(run) {
     return run.kinds?.get(actor.group) ?? 'application';
   };
   const product = (id) => ['application', 'processor', 'driver'].includes(kindOf(id));
+  // a world processor's helper: an actor it spawned per request (the gateway's exchange), which stands for the
+  // processor's own code; its steps are told in the request it serves, never as rows of their own
+  const helper = (id) => helped.has(id);
+  const helped = new Set(); // filled from the spawners' `spawned` below
+  const helperOf = new Map(); // helper actor -> the far end's step that spawned it
   const choice = (step) => {
     const { question, value, ref } = step.event?.data ?? {};
     const options = byID.get(step.cause)?.event?.data?.options ?? [];
@@ -123,8 +128,17 @@ export function story(run) {
   // the step before s by cause. Two have none in the trace: a spawned child's first step (its parent's step
   // that spawned it is) and a spawner's `actor.done` (the child's last step before it is)
   const lastOf = (actor, at) => run.steps.filter((t) => t.actor === actor && t.at <= at).at(-1);
+  // A spawner's child (the gateway's exchange per request) has no parent in the trace either: the spawner's
+  // `spawned` names it, and the spawner's step before that is the request it serves.
+  const spawnedBy = new Map();
+  run.steps.forEach((t, i) => {
+    const child = t.event?.name === 'spawned' && /#_scxml_(\d+)$/.exec(t.event.data?.address ?? '')?.[1];
+    if (!child) return;
+    for (let j = i - 1; j >= 0; j--) if (run.steps[j].actor === t.actor && run.steps[j].event?.name !== 'spawned' && run.steps[j].event?.name !== 'actor.done') { spawnedBy.set(child, run.steps[j]); break; }
+  });
   const before = (s) => {
     if (s.cause) return byID.get(s.cause);
+    if (!s.event && spawnedBy.has(s.actor)) return spawnedBy.get(s.actor);
     if (!s.event && run.actors.get(s.actor)?.parent) return lastOf(run.actors.get(s.actor).parent, s.at);
     const session = /#_scxml_(\d+)$/.exec(s.event?.data?.address ?? '')?.[1];
     return session && lastOf(session, s.at);
@@ -184,6 +198,12 @@ export function story(run) {
     const ofLink = new Set(run.steps.filter((s) => s.actor === step.actor && (s.event?.data?.id === request.id || s.event?.data?.ref === request.id)).map((s) => s.id));
     ofLink.add(step.id);
     const far = run.steps.find((s) => ofLink.has(s.cause) && s.actor !== step.actor && product(s.actor));
+    // the far end's code done by a helper it spawned: the helper's steps belong to this request, and what the helper
+    // asked of an application is what the request did there
+    // (a spawner's `spawned` names the child: the far end's next step that took one, after this request)
+    const spawned = far && run.steps.find((t) => t.actor === far.actor && t.event?.name === 'spawned' && run.steps.indexOf(t) > run.steps.indexOf(far));
+    const served = spawned && /#_scxml_(\d+)$/.exec(spawned.event.data?.address ?? '')?.[1];
+    const helperSteps = served ? run.steps.filter((t) => t.actor === served) : [];
     const back = answered ?? refused;
     const answer = (back && run.steps.find((s) => s.cause === back.cause && s.actor === sender.actor))
       || run.steps.find((s) => ofLink.has(s.cause) && s.actor === sender.actor && s.event?.name === 'error.communication');
@@ -195,12 +215,24 @@ export function story(run) {
       ...(answer ? { answer: { step: answer.id, at: answer.at, ...stepFields(answer, run) } } : {}),
       ...(refused || answer?.event?.name === 'error.communication' ? { failed: true } : {}),
       ...(faults.length ? { faults } : {}),
-      steps: [...ofLink, ...(far ? [far.id] : []), ...(answer ? [answer.id] : [])],
+      ...(served ? { helper: served } : {}),
+      steps: [...ofLink, ...(far ? [far.id] : []), ...helperSteps.map((t) => t.id), ...(answer ? [answer.id] : [])],
     };
     exchanges.set(exchange.id, exchange);
     byRequest.set(sender.id, [...(byRequest.get(sender.id) ?? []), exchange.id]);
     if (answer) answers.set(answer.id, exchange);
     if (far && kindOf(far.actor) !== 'application') fars.set(far.id, exchange);
+    if (served) helped.add(served);
+    for (const t of helperSteps) { fars.set(t.id, exchange); helperOf.set(t.id, exchange); }
+  }
+  // what a helper's steps caused in an application (a direct send, no link): the request's effects there
+  for (const e of exchanges.values()) {
+    if (!e.helper) continue;
+    const ids = new Set(e.steps);
+    const effects = run.steps.filter((t) => ids.has(t.cause) && kindOf(t.actor) === 'application' && tells.has(t.id));
+    if (effects.length) e.effects = effects.map((t) => ({ step: t.id, actor: t.actor, at: t.at, event: t.event?.name }));
+    // the helper's own link requests (pieces to the blob store) are part of the exchange
+    for (const t of e.steps) for (const id of byRequest.get(t) ?? []) { const n = exchanges.get(id); if (n) n.within = e.id; }
   }
   const loud = (e) => !!(e.faults || e.failed);
   // a request worth an item: one answered, failed or bent, or one to an application; the rest (a notice shown, a
@@ -240,6 +272,7 @@ export function story(run) {
       continue;
     }
     if (fars.has(step.id)) continue;
+    if (helper(step.actor)) continue; // a helper's step outside any request it serves is still the processor's code
     const started = (byRequest.get(step.id) ?? []).map((id) => exchanges.get(id));
     if (!step.event && !started.some(worth)) continue; // an actor starting is news only when it asks something
     // a person's own doings (a timer, reading their notes) are their life, not the story: what the product told them is

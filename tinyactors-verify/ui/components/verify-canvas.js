@@ -4,6 +4,7 @@ import './verify-messages.js';
 import './verify-sky.js';
 import './verify-wires.js';
 import './verify-data.js';
+import { Labels } from '../lib/labels.js';
 import { chartModel, nodes } from '../lib/charts.js';
 import { CONDITION, isFailure, rgb } from '../lib/colors.js';
 import { Camera } from '../lib/camera.js';
@@ -226,6 +227,7 @@ class VerifyCanvas extends HTMLElement {
       if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); twoDown = performance.now(); }
     });
     this.addEventListener('pointermove', (e) => {
+      const box = this.getBoundingClientRect(); this.hover = { x: e.clientX - box.left, y: e.clientY - box.top };
       const prev = pointers.get(e.pointerId);
       if (!prev) { if (e.pointerType === 'mouse') this.#tip(hit(e), e); return; }
       const dx = e.clientX - prev[0]; const dy = e.clientY - prev[1];
@@ -251,6 +253,7 @@ class VerifyCanvas extends HTMLElement {
       if (dragged <= 6 && pointers.size === 0) this.#click(e);
     };
     this.addEventListener('pointerup', end);
+    this.addEventListener('pointerleave', () => { this.hover = undefined; });
     this.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); clearTimeout(press); });
     this.addEventListener('wheel', (e) => {
       if (e.target.closest('verify-palette, verify-timeline')) return;
@@ -442,7 +445,7 @@ class VerifyCanvas extends HTMLElement {
           at = rows ? [x, y + r + 34] : [x - reach - 18, y - 20];
         }
         else if (list.length === 1 && star && (part?.kind === 'processor' || part?.kind === 'driver')) { const [x, y] = camera.toScreen(star.x, star.y); const sr = Math.max(level === 'systems' ? 18 : 12, star.r * camera.s); at = [x, y + sr * 0.75 + 38]; }
-        if (!at || !onScreen(at, 120) || (level === 'systems' && roomy < 0.5)) continue;
+        if (!at || !onScreen(at, 120) || (level === 'systems' && room < 60)) continue;
         const el = this.#body(`data:${a.id}`, 'verify-data');
         el.show(a, { rows, meta: part?.meta ?? {} });
         el.toggleAttribute('left', !rows);
@@ -471,7 +474,7 @@ class VerifyCanvas extends HTMLElement {
       el.dataset.title = look.title ?? p.part.name;
       el.place(...xy, r);
       el.depth = 1 - 0.85 * ramp(PLANET * camera.s, 30, 70); // among moons, the stars step back
-      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1) * (level === 'systems' ? roomy : 1));
+      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1));
     }
 
     // link badges
@@ -508,7 +511,29 @@ class VerifyCanvas extends HTMLElement {
     }
 
     for (const [key, el] of this.bodies) if (!el.seen) { el.remove(); this.bodies.delete(key); }
-    const view = { camera, scene, store, now, dpr: devicePixelRatio || 1, level, selected: this.selected, focus, moons, fired: this.fired, populated, glows, path };
+    // names: laid out together, so none covers another or a body; the focus and the path first, then what acted
+    // how far a body's ring reaches (the halo's scale in verify.css while it is marked)
+    const halo = (el) => el.hasAttribute('telling') ? 1.9 : el.hasAttribute('onpath') ? 1.6 : el.hasAttribute('focus') || el.hasAttribute('selected') ? 1.5 : 1;
+    const labels = new Labels();
+    // the panels over the canvas hide what is under them, so a name never goes there
+    { const c = this.getBoundingClientRect(); for (const p of document.querySelectorAll('verify-story:not([hidden]), verify-inspector:not([hidden]), verify-timeline')) { const r = p.getBoundingClientRect(); if (r.width) labels.box(r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top); } }
+    for (const el of this.bodies.values()) {
+      if (el.localName === 'verify-data' && el.style.opacity !== '0') { const r = el.getBoundingClientRect(); const c = this.getBoundingClientRect(); if (r.width) labels.box(r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top); continue; }
+      if (el.nameAlpha === undefined || !el.setName) continue;
+      const at = el.at; if (!at) continue;
+      // a star's halo reaches past its disc
+      if (el.getAttribute('kind') !== 'question') labels.body(at.x, at.y, el.localName === 'verify-link' ? at.r : el.getAttribute('kind') === 'star' ? at.r * 1.45 : at.r * halo(el));
+      if (el.nameAlpha < 0.02) { el.setName(0, 0, false); continue; }
+      const kind = el.getAttribute('kind');
+      const priority = (el.hasAttribute('focus') || el.hasAttribute('selected') || el.hasAttribute('telling') ? 100 : 0)
+        + (el.hasAttribute('onpath') ? 50 : 0) + (el.hasAttribute('active') ? 20 : 0) + (el.hasAttribute('alarm') ? 40 : 0)
+        + (kind === 'question' ? 90 : kind === 'star' ? 30 : kind === 'planet' ? 25 : el.localName === 'verify-link' ? 10 : 15)
+        + 30 * (this.store.actors.get(el.dataset.key?.slice(6))?.heat ?? 0) + el.nameAlpha * 5 + Math.min(10, at.r / 4);
+      const { w, h } = el.nameBox;
+      labels.name({ x: at.x, y: at.y, r: el.localName === 'verify-link' ? 16 * (el.scale || 1) : kind === 'star' ? at.r * Math.max(1.45, halo(el)) : at.r * halo(el), w, h, priority, set: (dx, dy, shown) => el.setName(dx, dy, shown) });
+    }
+    labels.place();
+    const view = { camera, scene, store, now, dpr: devicePixelRatio || 1, level, selected: this.selected, focus, moons, fired: this.fired, populated, glows, path, hover: this.hover };
     this.sky.render(view);
     this.wires.render(view);
     this.messages.render(view);
