@@ -112,7 +112,7 @@ export async function loadWorld(path) {
     seed: Number(worldAttributes.seed),
     meta: worldMeta,
     runtime: null,
-    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [],
+    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [], observers: [],
     charts: {},
   };
   const surrounding = new Set();
@@ -160,6 +160,9 @@ export async function loadWorld(path) {
           watches: own.watches ? own.watches.split(/\s+/) : [], params: params(own.params, where), meta,
         });
         break;
+      case 'observer':
+        world.observers.push({ name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart), params: params(own.params, where), meta });
+        break;
     }
   }
 
@@ -169,7 +172,7 @@ export async function loadWorld(path) {
   // The parts' names are one namespace: links and monitors name them.
   // A link's `from` is a part, an application actor's name, or a prefix of
   // actors' names (`phone.*`), which only a run can check.
-  const parts = new Set([...world.applications, ...world.processors, ...world.drivers, ...world.monitors].map((part) => part.name));
+  const parts = new Set([...world.applications, ...world.processors, ...world.drivers, ...world.monitors, ...world.observers].map((part) => part.name));
   const actors = new Set(world.applications.flatMap((a) => a.actors.map((actor) => actor.name)));
   for (const link of world.links) {
     if (!parts.has(link.to)) throw new Error(`${file}: link ${link.id} names ${link.to}, which is no part of the world`);
@@ -202,7 +205,7 @@ export async function loadWorld(path) {
     const { image, charts } = await compilePart([...surrounding].join(' '), base);
     world.worldImage = image;
     const byFile = new Map(Object.entries(charts).map(([name, chart]) => [chart.file, name]));
-    for (const part of [...world.processors, ...world.drivers, ...world.monitors]) part.chart = byFile.get(part.file);
+    for (const part of [...world.processors, ...world.drivers, ...world.monitors, ...world.observers]) part.chart = byFile.get(part.file);
     for (const link of world.links) if (link.chartFile) link.chart = byFile.get(link.chartFile);
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'world' };
   }

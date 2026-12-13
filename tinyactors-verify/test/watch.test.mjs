@@ -140,3 +140,128 @@ test('a live host\'s traces are steps and observations: each request answered by
     await server.close();
   }
 });
+
+// Two live systems post to one watch, each named by its resource's
+// `service.name`: the shop's payments processor passes a charge to the
+// payments system with the send's trace context, and answers both of an
+// order's asks, which share one id. An observer turns the payer's steps
+// into observations, and the world's link is drawn, its asks on it.
+const BILLING = `<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="billing" initial="open">
+  <state id="open">
+    <transition event="checkout" target="charging"/>
+  </state>
+  <state id="charging">
+    <onentry>
+      <send type="payments" event="charge" id="pay"/>
+      <send type="payments" event="hold" id="pay"/>
+    </onentry>
+    <transition event="charged"/>
+    <transition event="held"/>
+  </state>
+</scxml>`;
+const PAYER = `<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="payer" initial="idle">
+  <state id="idle"><transition event="charge" target="billed"/></state>
+  <state id="billed"/>
+</scxml>`;
+const OBSERVER = `<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="billing-observer" initial="watching">
+  <datamodel><data id="episode" expr="null"/></datamodel>
+  <state id="watching">
+    <transition event="live.step" cond="_event.data.chart === 'payer' &amp;&amp; _event.data.event === 'charge'">
+      <send targetexpr="episode" event="observation"><content expr="({ kind: 'billed', key: _event.data.actor, system: _event.data.system })"/></send>
+    </transition>
+  </state>
+</scxml>`;
+
+test('several live systems in one watch: a send between them is one cause, an observer\'s observation is caused by the live step, and asks sharing an id are each answered', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'verify-watch-'));
+  writeFileSync(join(dir, 'billing.scxml'), BILLING);
+  writeFileSync(join(dir, 'payer.scxml'), PAYER);
+  writeFileSync(join(dir, 'observer.scxml'), OBSERVER);
+  writeFileSync(join(dir, 'world.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<world xmlns="https://tinyactors.dev/ns/verify" name="billing" system="verify">
+  <application name="shop" system="shop" src="billing.scxml"/>
+  <application name="payments" system="payments" src="payer.scxml"/>
+  <link id="card" from="shop" to="payments" type="payments"/>
+  <observer name="billing" chart="observer.scxml"/>
+</world>`);
+  const server = await serve(await loadWorld(dir), { port: 0, watch: true, speed: 10_000 });
+  const stream = await listen(server.url);
+  const posts = [];
+  const held = []; // the shop's requests, while `hold`
+  let hold = false;
+  const post = (bytes) => posts.push(fetch(`${server.url}/v1/traces`, { method: 'POST', body: bytes }));
+  const telemetry = (system) => ({
+    config: { telemetry: { flushInterval: 1, resource: { 'service.name': system } } },
+    telemetry: (signal, bytes) => { if (signal === 'traces') { if (hold && system === 'shop') held.push(bytes); else post(bytes); } },
+  });
+  const payerCharts = compileCharts([{ name: 'payer.scxml', text: PAYER }]);
+  const payments = new Host(payerCharts, { system: 'payments', ...telemetry('payments') });
+  payerCharts.close();
+  const shopCharts = compileCharts([{ name: 'billing.scxml', text: BILLING }]);
+  let payer;
+  const shop = new Host(shopCharts, {
+    system: 'shop', ...telemetry('shop'),
+    ioProcessors: { payments: { receive: (send) => {
+      if (send.event === 'charge') {
+        payments.send(payer, 'charge', {}, { traceparent: send.traceparent });
+        send.answer('charged');
+      } else send.answer('held');
+    } } },
+  });
+  shopCharts.close();
+  try {
+    await payments.traceConfigure({ detail: 'full', values: true });
+    await shop.traceConfigure({ detail: 'full', values: true });
+    payer = payments.spawn('payer', { name: 'payer' });
+    const order = shop.spawn('billing', { name: 'order' });
+    await Promise.all([payments.idle(), shop.idle()]);
+    await Promise.all(posts);
+    // the payer's spans first: its step's own microstep has the id of the
+    // order's microstep that caused it (same session and macrostep numbers,
+    // same trace), so the step must wait for its cause, not take itself
+    hold = true;
+    order.send('checkout');
+    await shop.idle(); await shop.traceEnd(); await shop.idle();
+    await payments.idle(); await payments.traceEnd(); await payments.idle();
+    await Promise.all(posts);
+    hold = false;
+    for (const bytes of held) post(bytes);
+    for (let i = 0; i < 2; i++) for (const host of [shop, payments]) { await host.idle(); await host.traceEnd(); await host.idle(); }
+    await Promise.all(posts);
+
+    const step = (chart, event) => stream.events.find((e) => e.type === 'step' && e.chart === chart && e.event?.name === event);
+    await until(() => stream.events.some((e) => e.type === 'observation' && e.kind === 'billed'), 'the observer\'s billed observation');
+    const described = await (await fetch(`${server.url}/api/world`)).json();
+    const actors = Object.fromEntries(described.actors.filter((a) => a.name).map((a) => [a.name, a.id]));
+    assert.match(actors.order, /^shop\/\d+$/);
+    assert.deepEqual(described.links.map((l) => [l.id, l.from, l.to, l.type, l.actor]), [['card', 'shop', 'payments', 'payments', null]], 'the world\'s link drawn, with no actor: the live systems connect on their own');
+    assert.ok(!described.actors.some((a) => a.chart === 'link'), 'no link chart runs');
+    assert.match(actors.payer, /^payments\/\d+$/, 'each live system\'s actors under its own name');
+    const checkout = step('billing', 'checkout');
+    const charge = step('payer', 'charge');
+    assert.equal(charge.actor, actors.payer);
+    assert.equal(charge.cause, checkout.id, 'the payer\'s step is caused by the order\'s step in the other system');
+
+    const billed = stream.events.find((e) => e.type === 'observation' && e.kind === 'billed');
+    assert.deepEqual(billed.data, { system: 'payments' });
+    assert.equal(billed.key, actors.payer);
+    const observing = stream.events.find((e) => e.type === 'step' && e.id === billed.cause);
+    assert.equal(observing.chart, 'billing-observer');
+    assert.equal(observing.cause, charge.id, 'the observer\'s step is caused by the live step it read');
+
+    const answered = () => stream.events.filter((e) => e.type === 'observation' && e.kind === 'answered').map((e) => [e.data.request, e.data.answer]);
+    await until(() => answered().length === 2, 'both answers');
+    assert.deepEqual(answered().sort(), [['charge', 'charged'], ['hold', 'held']]);
+    assert.deepEqual([...new Set(stream.events.filter((e) => e.type === 'observation' && (e.kind === 'forwarded' || e.kind === 'answered')).map((e) => e.data.link))], ['card'], 'each ask on the world\'s link');
+    await sleep(1000); // ten thousand seconds on Verify's clock: past the boundary monitors' patience
+    assert.deepEqual(stream.events.filter((e) => e.type === 'finding').map((e) => e.message), [], 'no ask left open: two asks of one id are both answered');
+  } finally {
+    shop.close();
+    payments.close();
+    stream.close();
+    await server.close();
+  }
+});

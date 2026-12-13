@@ -5,6 +5,8 @@
 // `cause` and `message`. `scxml.spawned` is an `actor`, `scxml.destroyed`
 // an `ended`.
 
+import { randomBytes } from 'node:crypto';
+
 const KIND = 'tinyactors.span.kind';
 const KEEP = 200_000; // spans remembered for causes; the oldest go first
 
@@ -36,9 +38,12 @@ export class Trace {
     this.ids = new Map();       // `${generation}/${span}` → the span's id here
     this.used = new Map();      // a span id → how many spans have had it
     this.latest = new Map();    // a span id → the id of the latest span that had it
+    this.aliases = new Map();   // a span id minted for a traceparent → the span's id here (`alias`)
+    this.inTrace = new Map();   // `${trace}/${span}` → [{ id, step }]: the spans of that id in that trace
     this.deferred = [];         // [{ span, microsteps }]: steps waiting for their cause's span
     this.seen = new Map();      // every span id read, as a set
     this.macroOf = new Map();   // microstep span → macrostep span
+    this.lastMicro = new Map(); // macrostep span → its last microstep span, a parent for what it caused outside the hosts
     this.actorOfStep = new Map(); // macrostep span → actor id
     this.sendsOf = new Map();   // microstep span → its sends
     this.relayedFrom = new Map(); // microstep span → [{ event, type, target }] from the relay
@@ -64,15 +69,41 @@ export class Trace {
     return id;
   }
 
-  // The span an id refers to (a parent, a traceparent): the latest span
-  // that had it, or the id as it is when its span has not come yet.
-  ref(span) {
-    return span && (this.latest.get(span) ?? span);
+  // The span an id refers to (a parent, a traceparent): the latest span of
+  // that id in `trace`; else, for a span's parent, `?<id>`, a span not
+  // read, until it comes (its step waits for it); else the latest span
+  // that had it, or the id as it is (a send's span, read later, keyed by
+  // the id it will most likely have). Hosts of different systems give the
+  // same ids (a span's id is its session's, macrostep's and microstep's),
+  // and a step another system's step caused shares its trace, and may its
+  // numbers: a step's cause is never its own microstep, and a microstep's
+  // parent is its own step (`self`: the span whose parent this is).
+  ref(span, trace, self) {
+    if (!span) return span;
+    if (this.aliases.has(span)) return this.aliases.get(span);
+    const step = self && this.stepKey(self);
+    const micro = self?.attributes[KIND] === 'microstep';
+    const found = trace && this.inTrace.get(`${trace}/${span}`)?.filter((c) => !self || (c.step === step) === micro).at(-1)?.id;
+    return found ?? (trace && self ? `?${span}` : this.latest.get(span) ?? span);
+  }
+
+  // A fresh span id for a traceparent that names the span `id` (a span
+  // id does not say which host's span it is).
+  alias(id) {
+    const minted = randomBytes(8).toString('hex');
+    remember(this.aliases, minted, id);
+    return minted;
+  }
+
+  // A span's host and step: `<generation> <session>:<macrostep>`.
+  stepKey(span) {
+    return `${span.generation ?? ''} ${span.attributes['scxml.session_id']}:${span.attributes['scxml.macrostep']}`;
   }
 
   // The id of the span a W3C traceparent names.
   idOf(traceparent) {
-    return this.ref(traceparent?.split('-')[2]);
+    const [, trace, span] = traceparent?.split('-') ?? [];
+    return this.ref(span, trace);
   }
 
   failed(sendSpan, sender, linkSpan) {
@@ -100,19 +131,27 @@ export class Trace {
     return this.macroOf.get(span) ?? (this.actorOfStep.has(span) ? span : undefined);
   }
 
-  // The steps still waiting for a cause that never came, emitted without it.
-  flush(now) {
-    if (this.deferred.length) this.ingest([], now, true);
+  // The steps still waiting for a cause that never came, emitted without
+  // it: those `which(span)` names (all by default).
+  flush(now, which = () => true) {
+    if (this.deferred.length) this.ingest([], now, which);
   }
 
+  // flush: false, or which waiting steps to emit without their cause.
   ingest(decoded, now, flush = false) {
     // each span's own id first, in the order they came, then its parent's
     const own = decoded.map((span) => this.id(span.generation ?? '', span.span));
-    const spans = decoded.map((span, i) => ({ ...span, span: own[i], parent: this.ref(span.parent) }));
+    decoded.forEach((span, i) => {
+      if (!span.trace) return;
+      const key = `${span.trace}/${span.span}`;
+      remember(this.inTrace, key, [...(this.inTrace.get(key) ?? []), { id: own[i], step: this.stepKey(span) }]);
+    });
+    const spans = decoded.map((span, i) => ({ ...span, span: own[i], raw: span.parent, parent: this.ref(span.parent, span.trace, span) }));
     for (const span of spans) remember(this.seen, span.span, true);
     const micro = new Map();
     const macro = [];
     for (const { span, microsteps } of this.deferred.splice(0)) {
+      span.parent = this.ref(span.raw, span.trace, span) ?? span.parent; // its cause's span may have come since
       macro.push(span);
       micro.set(span.span, microsteps);
     }
@@ -120,6 +159,7 @@ export class Trace {
       const kind = span.attributes[KIND];
       if (kind === 'microstep') {
         remember(this.macroOf, span.span, span.parent);
+        remember(this.lastMicro, span.parent, span.span);
         if (!micro.has(span.parent)) micro.set(span.parent, []);
         micro.get(span.parent).push(span);
       } else if (kind === 'macrostep') {
@@ -154,7 +194,7 @@ export class Trace {
       let ready = !before || emit(before);
       const parent = this.parentOf(span);
       const cause = parent && this.macroOf.get(parent);
-      if (parent && !this.seen.has(parent) && !flush) ready = false;
+      if (parent && !this.seen.has(parent) && !(flush && flush(span))) ready = false;
       if (cause && (pending.has(cause) || held.has(cause))) ready = emit(pending.get(cause) ?? { span: cause }) && ready;
       if (!ready) {
         held.add(span.span);
@@ -214,6 +254,10 @@ export class Trace {
       });
       remember(this.sendsOf, micro.span, own);
       sends.push(...own);
+      // what the step assigned, when the trace carries values: the last value of each location
+      for (const event of micro.events.filter((ev) => ev.name === 'scxml.assign' && ev.attributes['scxml.value'] !== undefined)) {
+        (step.assigned ??= {})[event.attributes['scxml.location']] = json(event.attributes['scxml.value']);
+      }
     }
     if (parent && step.event) {
       const candidates = this.sendsOf.get(parent) ?? [];

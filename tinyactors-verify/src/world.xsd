@@ -110,6 +110,14 @@
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>
+          <xs:element name="observer">
+            <xs:complexType>
+              <xs:attribute name="name" type="v:name"/>
+              <xs:attribute name="chart" type="xs:string" use="required"/>
+              <xs:attribute name="params" type="xs:string"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
         </xs:choice>
       </xs:sequence>
       <xs:attribute name="name" type="v:name" use="required"/>
@@ -118,7 +126,7 @@
       <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
     </xs:complexType>
     <xs:unique name="part-names">
-      <xs:selector xpath="v:application|v:processor|v:driver|v:monitor"/>
+      <xs:selector xpath="v:application|v:processor|v:driver|v:monitor|v:observer"/>
       <xs:field xpath="@name"/>
     </xs:unique>
   </xs:element>

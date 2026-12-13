@@ -118,11 +118,16 @@ export class Simulation extends EventEmitter {
     this.requests = [];
     this.clock = new SimulatedClock();
     this.time = new Clock(this);
+    // `live`: watch mode's hooks (src/watch.mjs), for the live host's spans
+    // read by this same trace, so a cause crosses from a live step to the
+    // observer's and on to a monitor's
+    this.live = null;
     this.trace = new Trace({
-      actorOf: (target) => this.actorOf(target),
+      actorOf: (target) => this.live?.actorOf(target) ?? this.actorOf(target),
+      timeOf: (span) => (span.host === 'live' ? this.live?.timeOf(span) : undefined),
       on: {
-        actor: (actor) => this.onActor(actor),
-        step: (step) => this.onStep(step),
+        actor: (actor) => (actor.host === 'live' ? this.live.onActor(actor) : this.onActor(actor)),
+        step: (step) => (this.live?.isLive(step.actor) ? this.live.onStep(step) : this.onStep(step)),
         ended: (ended) => this.onEnded(ended),
       },
     });
@@ -222,7 +227,6 @@ export class Simulation extends EventEmitter {
 
   async boot() {
     const { world } = this;
-    if (this.watch) this.links.clear(); // a live system's connections are its own
     const hosted = (key, system, applications) => ({ key, system, applications, index: this.hosts.size, generation: 0, snapshot: null, snapshotAt: null, images: [] });
     this.hosts.set(WORLD, hosted(WORLD, this.system, []));
     for (const application of this.watch ? [] : world.applications) {
@@ -268,7 +272,7 @@ export class Simulation extends EventEmitter {
       this.episode = String(spawn('episode', 'episode', 'verify', {
         chooser: common.chooser,
         monitors: monitors.map((name) => this.address(name)),
-        links: [...this.links.values()].map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
+        links: (this.watch ? [] : [...this.links.values()]).map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
         budget: this.fuzz ? `${Math.ceil(this.fuzz.horizon / 1000)}s` : FOREVER,
         stopAtFirst: false,   // fuzz decides which finding ends a run (src/episode.mjs)
       }).id);
@@ -285,6 +289,8 @@ export class Simulation extends EventEmitter {
       for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
     }
     for (const monitor of world.monitors) spawn(monitor.chart, monitor.name, monitor.name, { ...common, ...monitor.params });
+    // watch mode's observers: a live system's steps as observations (src/watch.mjs)
+    if (this.watch) for (const observer of world.observers) spawn(observer.chart, observer.name, observer.name, { ...common, ...observer.params });
     for (const entry of this.hosts.values()) this.startApplications(entry);
     await this.settle();
   }
@@ -484,7 +490,7 @@ export class Simulation extends EventEmitter {
       }
       const spans = this.requests.splice(0).flatMap(({ key, generation, data }) => decodeTraces(data).map((span) => ({ ...span, host: key, generation })));
       if (spans.length) this.trace.ingest(spans, this.clock.now);
-      else this.trace.flush(this.clock.now);
+      else this.trace.flush(this.clock.now, (span) => span.host !== 'live'); // a live step waits for watch mode's own flush
       // a host that changed snapshots its delay later (`<application snapshots>`)
       for (const key of new Set(spans.map((span) => span.host))) {
         const entry = this.hosts.get(key);
