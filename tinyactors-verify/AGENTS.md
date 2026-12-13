@@ -51,6 +51,53 @@ All of these are events between actors in one host. Names and fields here are th
 - `GET /api/commands`: every action a person can take now, each `{ name, args, icon, group }`: each link's conditions, each driver's accepted events, time (pause, step, run, fast, next timer), rewind. The command palette is built from this list, so a new fault appears in it without UI changes.
 - `POST /api/command` `{ name, args }`: does one of them.
 
+### The shapes
+
+What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in `@tinyactors/node`, as decimal text). Times (`at`, `now`, `delay`) are the simulated clock's milliseconds. A field the server cannot fill yet is left out, never invented; the UI draws what it gets. `ui/mock/` serves a hand-made stream in these shapes (`node ui/mock/server.mjs`) and is the example to check against.
+
+`/api/world`:
+
+```json
+{
+  "name": "obsidian",
+  "applications": [{ "name": "plugin", "meta": {} }],
+  "processors":   [{ "name": "site", "chart": "site", "meta": {} }],
+  "drivers":      [{ "name": "writer", "chart": "writer", "count": 2, "meta": {} }],
+  "monitors":     [{ "name": "live-at-revision", "chart": "live-at-revision", "watches": ["site"], "meta": {} }],
+  "links":        [{ "id": "plugin>server", "from": "plugin", "to": "server", "type": "http", "actor": "7", "condition": "up", "conditions": ["up", "down", "slow", "failing", "lossy", "duplicating", "reordering"] }],
+  "charts":       { "publication": { "source": "<scxml ...>" } },
+  "actors":       [{ "id": "12", "chart": "publication", "group": "plugin", "parent": "3", "configuration": ["idle"] }],
+  "clock":        { "now": 0, "running": false, "speed": 1 }
+}
+```
+
+- An actor's `group` is the part it belongs to: an application's, processor's, driver's or monitor's `name`, a link's `id` (its link actor), or `verify` (the chooser, the episode). `parent` is the actor that spawned it, absent for one the host started.
+- `meta` holds the picture's metadata from the world file: the attributes of that element in the HTML, SVG and Verify namespaces, keyed by prefix (`"html:title"`, `"svg:fill"`, `"v:icon"`). The vocabulary is in `ui/README.md`.
+
+`/api/stream` sends one JSON object per `data:` line, with a `type`:
+
+```json
+{ "type": "step", "id": "s41", "at": 1200, "actor": "12", "chart": "publication",
+  "event": { "name": "publish", "data": {} }, "cause": "s40", "message": "m17",
+  "exited": ["idle"], "entered": ["uploading"],
+  "transitions": [{ "source": "idle", "event": "publish", "targets": ["uploading"] }],
+  "sends": [{ "id": "m18", "event": "news.publish", "type": "http", "target": "7", "delay": 0 }],
+  "configuration": ["uploading"] }
+{ "type": "actor", "id": "13", "chart": "post", "group": "server", "parent": "12", "configuration": ["draft"] }
+{ "type": "ended", "id": "13", "at": 5000 }
+{ "type": "link", "id": "plugin>server", "condition": "down", "at": 1300, "cause": "s42" }
+{ "type": "observation", "at": 1400, "actor": "4", "kind": "live", "key": "hello", "data": {} }
+{ "type": "finding", "at": 1500, "actor": "9", "promise": "live-at-revision", "key": "hello", "message": "...", "cause": "s44" }
+{ "type": "clock", "now": 1500, "running": true, "speed": 1 }
+{ "type": "choice", "id": "q3", "actor": "5", "question": "...", "options": [{ "value": "a", "weight": 1 }] }
+{ "type": "world" }
+```
+
+- A step's `cause` is the step that sent the event it took (absent for a person's or the host's input), and `message` is the id of that send; `sends[].target` is the actor the send reaches in this host (the link actor for a relayed send), absent when it leaves the host. With them the UI draws a message from the step that sent it to the step that took it.
+- `world` tells the UI to read `/api/world` again: after a rewind, or when the world was loaded anew.
+
+A command is `{ "name": "link.condition", "args": { "link": "plugin>server", "condition": "down" }, "icon": "wifi-off", "group": "links", "title": "plugin to server: down", "target": "7" }`: `icon` a Lucide name, `title` the palette's text, `target` the actor it acts on (the palette offers a selected body's commands first, and the picture animates there). `POST /api/command` answers `{ "ok": true }` or `{ "ok": false, "error": "..." }`.
+
 ## The visualization
 
 What the user asked for, in their words: an infinite canvas with shaders; actors are planets or stars; zooming in semantically goes a level lower to their child states, until the lowest level; scxmljs (`@tinyactors/scxmljs`, https://scxmljs.tinyactors.dev) for overlays; web components and import maps; Lucide icons (`lucide-static`); no text or labels by default, but icons and visual hierarchy to communicate and guide focus; think of z layers and time, and animate actions when they become relevant; a command palette for every fault and action. Cause and effect must be visible at every zoom level: a message travels from the step that sent it, a lost answer visibly ends at its link.
