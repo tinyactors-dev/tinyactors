@@ -22,6 +22,13 @@ const later = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.r
 // keys that only route a message: they become the arrow, not fields
 const ENVELOPE = new Set(['via', 'sender', 'from', 'id', 'ref', 'caller', 'address', 'sid', 'sendid']);
 const plumbing = (v) => typeof v === 'string' && /^(tinyactors|https?):\/\//.test(v);
+// what a monitor promises, in its chart's own words (the comment that opens it)
+function promised(store, name) {
+  const source = store.charts?.[name]?.source ?? '';
+  // the chart's first comment of some length, before or just inside <scxml>
+  const comment = [...source.matchAll(/<!--([\s\S]*?)-->/g)].map((m) => m[1]).find((c) => c.trim().length > 60) ?? '';
+  return comment.replace(/\s+/g, ' ').trim();
+}
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const icon = (name, cls) => { const i = document.createElement('verify-icon'); i.setAttribute('name', name); if (cls) i.className = cls; return i; };
 
@@ -31,8 +38,10 @@ class VerifyStory extends HTMLElement {
     this.innerHTML = `<header><verify-icon name="shield-alert" class="mark"></verify-icon><b class="promise"></b>
       <button type="button" class="again" title="Play the story" aria-label="Play the story"><verify-icon name="play"></verify-icon></button>
       <button type="button" class="x" title="Close" aria-label="Close"><verify-icon name="x"></verify-icon></button></header>
-      <div class="body"><section class="facts"></section><section class="decision"></section><section class="lanes"></section><ol class="moments"></ol></div>`;
+      <div class="body"><p class="promises"></p><section class="facts"></section><section class="decision"></section><section class="lanes"></section><ol class="moments"></ol></div>`;
     this.querySelector('.x').addEventListener('click', () => this.close());
+    this.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    for (const t of ['pointerdown', 'pointermove', 'pointerup']) this.addEventListener(t, (e) => e.stopPropagation());
     this.querySelector('.again').addEventListener('click', () => (this.timer ? this.#stop() : this.#play(0)));
   }
   get isOpen() { return !this.hidden; }
@@ -41,6 +50,7 @@ class VerifyStory extends HTMLElement {
     this.finding = finding; this.store = store;
     const story = finding.story;
     this.querySelector('.promise').textContent = finding.promise;
+    this.querySelector('.promises').textContent = promised(store, finding.promise);
     if (!story) { this.querySelector('.facts').replaceChildren(el('p', 'message', finding.message ?? '')); this.hidden = false; return; }
     this.story = story;
     this.exchanges = new Map(story.exchanges.map((e) => [e.id, e]));
@@ -79,7 +89,7 @@ class VerifyStory extends HTMLElement {
       const e = this.story.entities?.[v];
       if (e) {
         const c = el('span', 'entity');
-        c.append(icon(e.device === 'phone' ? 'smartphone' : e.device === 'desktop' ? 'laptop' : 'git-commit-horizontal'), el('span', '', `${e.key} as ${e.device} pressed it at ${clock(e.at)}`));
+        c.append(icon(e.device === 'phone' ? 'smartphone' : e.device === 'desktop' ? 'laptop' : 'git-commit-horizontal'), el('span', '', `${e.key} as ${e.device} pressed it at ${clock(e.at)}`), el('code', 'hash', v.slice(0, 7)));
         c.title = v;
         return c;
       }
@@ -100,11 +110,22 @@ class VerifyStory extends HTMLElement {
       if (ENVELOPE.has(k) || plumbing(v) || k === 'markdown' || k === 'body' && depth > 0) continue;
       const f = el('span', 'field');
       f.append(el('i', '', k));
-      if (v && typeof v === 'object' && depth < 1 && Object.keys(v).length && Object.keys(v).length <= 6) f.append(this.#fields(v, depth + 1));
+      if (v && typeof v === 'object' && !Array.isArray(v) && depth < 1 && Object.keys(v).length && Object.keys(v).length <= 6) f.append(this.#fields(v, depth + 1));
       else f.append(this.#value(v));
       box.append(f);
     }
     return box;
+  }
+  // the identities a step's data carries (revisions, commits), so a moment says which version it moves
+  #identities(data) {
+    const out = new Set();
+    const walk = (v, k, depth) => {
+      if (depth > 3 || out.size >= 3) return;
+      if (typeof v === 'string' && (/^[0-9a-f]{12,}$/i.test(v) || /^(revision|commit|publishedRevision)$/.test(k ?? '') && v.length < 40)) out.add(v);
+      else if (v && typeof v === 'object') for (const [kk, x] of Object.entries(v)) if (kk !== 'markdown' && !ENVELOPE.has(kk)) walk(x, kk, depth + 1);
+    };
+    walk(data, '', 0);
+    return [...out];
   }
   #raw(value) {
     const d = el('details', 'raw');
@@ -117,7 +138,8 @@ class VerifyStory extends HTMLElement {
     const box = this.querySelector('.facts');
     const cards = this.story.facts.map((f) => {
       const card = el('div', `fact ${f.told ? 'told' : 'true'}`);
-      card.append(el('span', 'tag', f.told ? 'was told' : 'is true'));
+      // what a person was told (an outcome, a message), what they asked for themselves, or what is so
+      card.append(el('span', 'tag', f.told ? (f.data.outcome || f.data.message ? 'was told' : 'asked for') : 'is true'));
       if (f.actor) card.append(this.#who(f.actor));
       const what = el('div', 'what');
       const { outcome, message, revision, device, status, ...rest } = f.data;
@@ -151,7 +173,9 @@ class VerifyStory extends HTMLElement {
       const model = chartModel(this.store, d.chart, render);
       const node = model?.byId.get(t?.source);
       const all = (node?.transitions ?? []).filter((x) => x.events?.includes(d.event));
-      const taken = all.find((x) => (x.targets ?? []).join(' ') === (t?.targets ?? []).join(' ') && x.cond) ?? all.find((x) => (x.targets ?? []).join(' ') === (t?.targets ?? []).join(' '));
+      const ids = (x) => (x.targets ?? []).map((n) => n.id ?? n).join(' '); // a model's targets are its state nodes
+      const want = (t?.targets ?? []).join(' ');
+      const taken = all.find((x) => ids(x) === want && x.cond) ?? all.find((x) => ids(x) === want);
       if (taken && !taken.cond) { const g = el('div', 'guard'); g.append(el('span', 'tag', 'because'), el('span', 'dim', `it takes every ${d.event} in ${t?.source}, whatever it carries`)); parts.push(g); }
       if (taken?.cond) {
         const g = el('div', 'guard');
@@ -172,7 +196,7 @@ class VerifyStory extends HTMLElement {
       if (others.length) {
         const alt = el('div', 'alt');
         alt.append(el('span', 'tag', 'other ways out'));
-        for (const x of others.slice(0, 4)) { const r = el('div', 'way'); r.append(icon('corner-down-right'), el('span', 'state', x.targets.join(' ')), el('span', 'dim', 'if'), el('code', '', x.cond)); alt.append(r); }
+        for (const x of others.slice(0, 4)) { const r = el('div', 'way'); r.append(icon('corner-down-right'), el('span', 'state', ids(x)), el('span', 'dim', 'if'), el('code', '', x.cond)); alt.append(r); }
         parts.push(alt);
       }
       if (d.changed) parts.push(this.#diff(d.changed));
@@ -203,7 +227,8 @@ class VerifyStory extends HTMLElement {
     for (const p of this.story.participants) add(p.actor);
     this.laneOrder = order;
     const head = this.querySelector('.lanes');
-    head.replaceChildren(...order.map((l) => { const s = el('span', 'lane'); const who = this.story.participants.find((p) => this.#lane(p.actor) === l); s.append(icon(who ? this.#iconOf(who.actor) : 'circle')); s.title = l; s.append(el('small', '', l)); return s; }));
+    head.replaceChildren(...order.map((l) => { const s = el('span', 'lane'); const who = this.story.participants.find((p) => this.#lane(p.actor) === l); s.append(icon(who ? this.#iconOf(who.actor) : 'circle')); s.title = l; return s; }),
+      el('span', 'legend', order.join(' · ')));
     head.style.setProperty('--lanes', order.length);
   }
   #laneX(id) { return this.laneOrder.indexOf(this.#lane(id)); }
@@ -274,6 +299,7 @@ class VerifyStory extends HTMLElement {
     } else {
       body.append(this.#who(row.actor));
       if (row.event) body.append(el('span', 'dim', 'takes'), el('code', 'event', row.event));
+      for (const v of this.#identities(row.data)) body.append(this.#value(v));
       const t = row.transitions?.find((x) => x.targets?.length && !x.targets.includes(x.source));
       if (t) { const m = el('span', 'moved'); m.append(el('span', 'state', t.source ?? 'start'), icon('arrow-right'), el('span', 'state', t.targets.join(' '))); body.append(m); }
     }
@@ -287,7 +313,7 @@ class VerifyStory extends HTMLElement {
       if (row.data !== undefined) more.append(this.#raw(row.data));
       if (more.children.length) li.append(more);
     }
-    li.addEventListener('click', (e) => { if (e.target.closest('details, button')) return; e.stopPropagation(); this.#show(row.step, row.actor); this.#mark(li); });
+    li.addEventListener('click', (e) => { if (e.target.closest('details, button')) return; e.stopPropagation(); this.#stop(); this.#show(row.step, row.actor); this.#mark(li, true); });
     return li;
   }
 
@@ -312,10 +338,11 @@ class VerifyStory extends HTMLElement {
       before = g.at;
       const lead = g.rows.find((r) => r.type === 'fault') ?? g.rows.find((r) => r.type === 'act') ?? g.rows.find((r) => r.type === 'operator') ?? g.rows[0];
       s.append(el('span', 'lead', this.#summary(lead)));
-      if (g.rows.length > 1) s.append(el('span', 'count', `${g.rows.length}`));
+      if (g.rows.length > 1) { const c = el('span', 'count', `+${g.rows.length - 1}`); c.title = `${g.rows.length - 1} more steps in this moment`; s.append(c); }
       s.addEventListener('click', () => { this.#stop(); this.#go(i, { open: false }); });
       const list = el('ol', 'rows');
-      list.append(...g.rows.map((r) => this.#row(r)));
+      // a moment of one fault says it all in its heading
+      list.append(...g.rows.filter((r) => !(g.rows.length === 1 && r.type === 'fault')).map((r) => this.#row(r)));
       d.append(s, list);
       li.append(d);
       return li;
@@ -323,7 +350,11 @@ class VerifyStory extends HTMLElement {
   }
   #summary(r) {
     if (r.type === 'fault') return `${r.link} turns ${r.value}`;
-    if (r.type === 'act') { const v = r.choice; return `${this.#name(r.actor)} chose ${v && typeof v === 'object' ? Object.values(v).join(' ') : v}`; }
+    if (r.type === 'act') {
+      const v = r.choice; const what = v && typeof v === 'object' ? Object.values(v).join(' ') : v;
+      const same = this.groups?.find((g) => g.rows.includes(r))?.rows.filter((x) => x.type === 'act' && JSON.stringify(x.choice) === JSON.stringify(v)) ?? [r];
+      return `${same.map((x) => this.#name(x.actor)).join(' and ')} chose ${what}`;
+    }
     if (r.type === 'operator') return `${r.application} ${r.action}`;
     if (r.type === 'arrival') return `${this.#name(r.actor)} finally hears back`;
     const e = r.exchanges?.length && this.exchanges.get(r.exchanges[0]);
@@ -332,7 +363,12 @@ class VerifyStory extends HTMLElement {
 
   // ── acting on it ──
   #show(step, actor) { if (step) this.dispatchEvent(new CustomEvent('step', { detail: { step, actor } })); }
-  #mark(li) { for (const x of this.querySelectorAll('li.row[now]')) x.removeAttribute('now'); li?.setAttribute('now', ''); }
+  // the row being told: its details open; a second tap closes them
+  #mark(li, toggle = false) {
+    const again = toggle && li?.hasAttribute('now');
+    for (const x of this.querySelectorAll('li.row[now]')) x.removeAttribute('now');
+    if (li && !again) li.setAttribute('now', '');
+  }
   #play(from) {
     this.#stop();
     this.querySelector('.again verify-icon').setAttribute('name', 'pause');

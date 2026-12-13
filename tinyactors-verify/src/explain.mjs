@@ -259,21 +259,32 @@ export function story(run) {
     for (const e of started) fold(row, e);
   }
 
-  // the decisive step: the application step that decided what the person was told (else what the monitor judged last)
-  // (a person's own action, such as pressing publish, leads back to no application step: then the other fact's)
-  let decisive;
-  for (const fact of [...headline.filter((f) => f.told), trigger, ...earlier]) {
-    for (let s = fact && byID.get(fact.step); s && !decisive; s = before(s)) {
-      if (kindOf(s.actor) === 'application' && s.transitions.length) decisive = s;
-    }
-    if (decisive) break;
-  }
-
   // entities: each revision a device pressed, by the key and device, so a hash reads as the version it is
   const entities = {};
   for (const o of run.observations) {
     const { revision, device } = o.data ?? {};
     if (o.kind === 'pressed' && typeof revision === 'string' && !entities[revision]) entities[revision] = { kind: 'revision', key: o.key, device, at: o.at };
+  }
+
+  // the decisive step: the application step that decided what the person was told (else what the monitor judged last)
+  // (a person's own action, such as pressing publish, leads back to no application step: then the other fact's)
+  // first, the value the contradiction turns on (in the last fact, not in the one it contradicts): the last
+  // application step on the story that wrote it decided it
+  const leaves = (v, out = new Set()) => { if (typeof v === 'string' && v.length > 3) out.add(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) leaves(x, out); return out; };
+  const theirs = leaves(against?.data ?? {});
+  // an identity (a revision, a hash, an id), not a word: a word such as `orders` is everywhere
+  const wrong = [...leaves(trigger?.data ?? {})].filter((v) => !theirs.has(v) && /^[0-9a-f]{12,}$/i.test(v) && !entities[v]);
+  // the first step that made it without being given it: where data was read, a variable it changed to it; else the first request an application step sent
+  // that carried it (a step's sends say what it computed, and the trace keeps them where it reads no data)
+  const carries = (v) => wrong.some((w) => JSON.stringify(v ?? null).includes(w));
+  const onStory = run.steps.filter((s) => tells.has(s.id) && kindOf(s.actor) === 'application' && s.at <= (trigger?.at ?? Infinity));
+  let decisive = wrong.length ? (onStory.filter((s) => !carries(s.event?.data) && Object.values(run.changed?.get(s.id) ?? {}).some((c) => carries(c.after) && !carries(c.before))).at(0)
+    ?? onStory.find((s) => !carries(s.event?.data) && [...exchanges.values()].some((e) => e.request.step === s.id && carries(e.request.data)))) : undefined;
+  for (const fact of decisive ? [] : [...headline.filter((f) => f.told), trigger, ...earlier]) {
+    for (let s = fact && byID.get(fact.step); s && !decisive; s = before(s)) {
+      if (kindOf(s.actor) === 'application' && s.transitions.length) decisive = s;
+    }
+    if (decisive) break;
   }
 
   const used = new Set();
