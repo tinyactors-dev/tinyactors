@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An order that refunds its payment when asked (`refund`). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="order">
+  <state id="paid">
+    <transition event="refund" target="refunding">
+      <send type="refunds" event="refund"><content expr="({ amount: 12 })"/></send>
+    </transition>
+  </state>
+  <state id="refunding">
+    <transition event="refunded error.communication" target="paid"/>
+  </state>
+</scxml>

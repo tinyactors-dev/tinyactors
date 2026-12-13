@@ -4,7 +4,7 @@
 // answer with the options it was chosen from), and the run's fingerprint
 // up to the finding.
 
-import { Simulation } from './simulation.mjs';
+import { Runaway, Simulation } from './simulation.mjs';
 
 // The run as steps a replay must take again: each actor by its name, the
 // event it took and the states it left and entered (no ids, no times).
@@ -20,7 +20,9 @@ export function label(actor, id) {
 }
 
 // Answers { seed, finding, steps (in order), actors, observations, journal,
-// diverged, fingerprint, at }.
+// diverged, fingerprint, at, runaway }: `runaway` the Runaway's detail
+// when a host did not go idle (src/simulation.mjs, RUNAWAY), which ends
+// the episode there, without a finding.
 // A journal's inputs (a person's commands, `input: true`, src/simulation.mjs
 // `record`) are re-issued at their simulated time; one whose run has not
 // taken as many steps by then as the run it was recorded in counts in
@@ -47,6 +49,7 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
   const asked = [];
   const prints = [];
   let finding = null;
+  let runaway = null;
   simulation.on('event', (event) => {
     if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group, ...(event.parent ? { parent: event.parent } : {}) });
     else if (event.type === 'observation') observations.push(event);
@@ -64,16 +67,23 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
     }
   });
   try {
-    await simulation.boot();
-    await issue();
-    while (!finding && simulation.clock.now < horizon && (simulation.nextDeadline !== undefined || next < inputs.length)) {
-      const toInput = next < inputs.length ? inputs[next].at - simulation.clock.now : Infinity;
-      await simulation.advance(Math.min(simulation.nextDeadline ?? Infinity, horizon - simulation.clock.now, toInput) || 1);
+    try {
+      await simulation.boot();
       await issue();
+      while (!finding && simulation.clock.now < horizon && (simulation.nextDeadline !== undefined || next < inputs.length)) {
+        const toInput = next < inputs.length ? inputs[next].at - simulation.clock.now : Infinity;
+        await simulation.advance(Math.min(simulation.nextDeadline ?? Infinity, horizon - simulation.clock.now, toInput) || 1);
+        await issue();
+      }
+    } catch (error) {
+      if (!(error instanceof Runaway)) throw error;
+      runaway = error.detail;
+      finding = null;
     }
-    const { made, diverged } = await simulation.choices();
+    // a runaway run is not replayed or shrunk: no journal
+    const { made, diverged } = runaway ? { made: [], diverged: 0 } : await simulation.choices();
     return {
-      seed, finding, steps, actors, observations, diverged: diverged + missed, missed, fingerprint: prints, at: simulation.clock.now,
+      seed, finding, runaway, steps, actors, observations, diverged: diverged + missed, missed, fingerprint: prints, at: simulation.clock.now,
       // each answer with the options it was chosen from (the chooser keeps
       // them: the trace's copy of a large event's data is cut short)
       journal: [...made.map((entry, i) => ({ question: entry.question, value: entry.value, options: entry.options ?? asked[i]?.options ?? [] })), ...inputs],

@@ -72,6 +72,27 @@ function filler(slot) {
 // not what): each is an input of the run's journal.
 export const INPUTS = new Set(['link.condition', 'driver.send']);
 
+// A host that does not go idle: a chart that answers its own errors
+// inside one macrostep, or actors that hand an event back and forth with
+// no delay. The core bounds no run, so idle() would never come. A settle
+// still waiting after `poll` ms reads the host's counters, and stops once
+// a chart turned more than `macrosteps` macrosteps, raised more than
+// `errors` errors or burned more than `fuel` fuel since. Obsidian's busiest
+// settle, in eight hour-long episodes: 80 macrosteps of one chart, 44
+// errors (the links telling an episode that had ended), 2,383 fuel.
+export const RUNAWAY = { poll: 100, macrosteps: 10_000, errors: 1_000, fuel: 1_000_000 };
+
+// The run stopped by RUNAWAY: `detail` {host, chart, actors, event,
+// transitions, macrosteps, errors, fuel, message}.
+export class Runaway extends Error {
+  constructor(detail) { super(detail.message); this.detail = detail; }
+}
+
+const counters = (stats) => Object.fromEntries(stats.charts.map((c) => [c.name, {
+  macrosteps: c.macrosteps, fuel: c.fuel, execution: c.errorsExecution, communication: c.errorsCommunication,
+  errors: c.errorsExecution + c.errorsCommunication + c.errorsPlatform,
+}]));
+
 export class Simulation extends EventEmitter {
   // world: loadWorld's; seed: the chooser's and the trace IDs' (default
   // the world's); fuzz: the episode changes the links' weather and stops at
@@ -484,9 +505,9 @@ export class Simulation extends EventEmitter {
   async settle() {
     for (let round = 0; round < 1000; round++) {
       for (const entry of this.hosts.values()) {
-        await entry.host.idle();
+        await this.idle(entry);
         await entry.host.traceEnd();
-        await entry.host.idle();
+        await this.idle(entry);
       }
       const spans = this.requests.splice(0).flatMap(({ key, generation, data }) => decodeTraces(data).map((span) => ({ ...span, host: key, generation })));
       if (spans.length) this.trace.ingest(spans, this.clock.now);
@@ -507,6 +528,65 @@ export class Simulation extends EventEmitter {
       }
     }
     throw new Error('the world did not settle in 1000 rounds');
+  }
+
+  // The host's idle(), bounded (RUNAWAY): throws Runaway naming the chart
+  // that kept the host from going idle.
+  async idle(entry) {
+    let settled = false, failure = null;
+    const idle = entry.host.idle().then(() => { settled = true; }, (error) => { settled = true; failure = error; });
+    let base = null, baseAt = 0;
+    while (!settled) {
+      await Promise.race([idle, new Promise((resolve) => setTimeout(resolve, RUNAWAY.poll))]);
+      if (settled) break;
+      const now = counters(await entry.host.hostStats());
+      if (settled) break;
+      if (!base) { base = now; baseAt = Date.now(); continue; }
+      const over = Object.entries(now).map(([chart, c]) => {
+        const b = base[chart] ?? { macrosteps: 0, fuel: 0, errors: 0, execution: 0, communication: 0 };
+        return { chart, macrosteps: c.macrosteps - b.macrosteps, errors: c.errors - b.errors, fuel: c.fuel - b.fuel,
+                 execution: c.execution - b.execution, communication: c.communication - b.communication };
+      }).filter((d) => d.macrosteps > RUNAWAY.macrosteps || d.errors > RUNAWAY.errors || d.fuel > RUNAWAY.fuel)
+        .sort((a, b) => b.fuel - a.fuel);
+      if (over.length) throw new Runaway(await this.runaway(entry, { ...over[0], ms: Date.now() - baseAt }));
+    }
+    if (failure) throw failure;
+  }
+
+  // What kept a host from going idle: the chart, its actors, the event and
+  // the transitions it repeats. Actors handing an event back and forth
+  // finish their macrosteps, so the trace names the event and transition;
+  // a macrostep that never ends leaves no span, so its event is the error
+  // its counters raise and its transitions those of the chart that take it.
+  async runaway(entry, over) {
+    const host = entry.host;
+    const actors = [];
+    for (let page = await host.actorList({ limit: 512 }); ; page = await host.actorList({ limit: 512, cursor: page.cursor })) {
+      for (const session of page.sessions) {
+        const actor = await host.actorGet({ session: BigInt(session) });
+        if (actor.chart === over.chart) actors.push(this.actors.get(String(session))?.name ?? this.spawnedNames.get(String(session)) ?? String(session));
+      }
+      if (page.cursor === null) break;
+    }
+    let event = null, transitions = [];
+    if (over.macrosteps > RUNAWAY.macrosteps) {
+      await host.traceEnd();
+      await new Promise((resolve) => setImmediate(resolve));
+      const spans = this.requests.filter((r) => r.key === entry.key).slice(-4).flatMap((r) => decodeTraces(r.data))
+        .filter((span) => span.attributes['tinyactors.chart.name'] === over.chart && span.attributes['tinyactors.span.kind'] === 'microstep');
+      event = spans.map((span) => span.attributes['scxml.event.name']).filter(Boolean).at(-1) ?? null;
+      transitions = [...new Set(spans.slice(-8).flatMap((span) => span.attributes['scxml.transition'] ?? []))];
+    } else {
+      event = over.execution >= over.communication ? 'error.execution' : 'error.communication';
+      let chart = this.world.acceptance?.[over.chart];
+      for (const image of chart ? [] : entry.images) chart ??= (await acceptance(image).catch(() => ({})))[over.chart];
+      transitions = (chart?.transitions ?? []).filter((t) => t.events.some((e) => e === '*' || event === e || event.startsWith(e.replace(/\.?\*?$/, '.'))))
+        .map((t) => `${t.source} on ${t.events.join(' ')}`);
+    }
+    const counts = `${over.macrosteps} macrosteps, ${over.errors} errors and ${over.fuel} fuel in ${over.ms} ms of wall time`;
+    const message = `the ${entry.key} host did not go idle: ${over.chart} (${actors.join(', ') || 'no live actor'}) ` +
+      `${event ? `takes ${event}` : 'runs'}${transitions.length ? ` by ${transitions.join(', ')}` : ''}, again and again: ${counts}`;
+    return { host: entry.key, chart: over.chart, actors, event, transitions, macrosteps: over.macrosteps, errors: over.errors, fuel: over.fuel, at: this.clock.now, message };
   }
 
   // The chooser's questions for a person and their answers, as the

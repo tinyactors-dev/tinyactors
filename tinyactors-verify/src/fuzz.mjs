@@ -34,7 +34,7 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
   const failing = regressions.filter((r) => r.outcome === 'reproduced');
   const fixed = regressions.filter((r) => r.outcome === 'fixed');
   if (keep) for (const r of fixed) rmSync(r.file, { force: true });
-  const result = { regressions, harness, failing, fixed, findings: [], episodes: 0, missing: null };
+  const result = { regressions, harness, failing, fixed, findings: [], runaways: [], episodes: 0, missing: null };
   if (harness.length) return result;
 
   const known = new Set(failing.map((r) => keyOf(r.record)));
@@ -45,6 +45,11 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
     run.horizon = horizon;
     result.episodes++;
     tally(searched, run);
+    // a host that did not go idle: the harness's finding, once per chart and event; the search goes on
+    if (run.runaway) {
+      if (!result.runaways.some((r) => r.chart === run.runaway.chart && r.event === run.runaway.event)) result.runaways.push({ ...run.runaway, seed: s });
+      continue;
+    }
     if (!run.finding) continue;
     const shrunk = await shrink(world, run, { horizon, episodes: shrinkEpisodes, known, log });
     shrunk.run.horizon = horizon;
@@ -97,6 +102,10 @@ export function report(result, { from = process.cwd() } = {}) {
     for (const line of explain(found.run)) lines.push(`  ${line}`);
     if (found.saved?.kept) lines.push(`  kept as ${path(found.saved.file)}: every verify fuzz replays it first`);
   }
+  for (const r of result.runaways) {
+    lines.push('', `harness finding: ${r.message}`);
+    lines.push(`  found by seed ${r.seed} at ${r.at} ms; that episode stopped there. A world processor's catch-all that answers its own errors, or actors that answer each other at once, keep a host from going idle (tinyactors-verify/AGENTS.md).`);
+  }
   if (result.missing) {
     const named = describeMissing(result.missing, result.episodes);
     if (named.length) lines.push('', ...named);
@@ -111,7 +120,7 @@ export function report(result, { from = process.cwd() } = {}) {
 // the lines the command writes to standard error (`verify: no far end:
 // ...`, or why the world did not load), `text` the report it writes to
 // standard output, `status` its exit status (1 a finding or a kept one
-// that still fails, 3 a harness error, 0 none; 1 a world that does not
+// that still fails, 3 a harness error or a host that did not go idle, 0 none; 1 a world that does not
 // load).
 export async function fuzzCommand(path, { seed, budget = 5000, horizon = 600_000, keep = true, log = () => {} } = {}) {
   let world;
@@ -125,6 +134,6 @@ export async function fuzzCommand(path, { seed, budget = 5000, horizon = 600_000
   }
   const notes = describeUnconnected(world.unconnected).map((line) => `verify: no far end: ${line}`);
   const result = await fuzz(world, { seed: seed ?? world.seed, budget, horizon, keep, log });
-  const status = result.harness.length ? 3 : result.failing.length || result.findings.length ? 1 : 0;
+  const status = result.harness.length || result.runaways.length ? 3 : result.failing.length || result.findings.length ? 1 : 0;
   return { notes, text: report(result), status, result };
 }

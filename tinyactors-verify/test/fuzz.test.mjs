@@ -15,6 +15,7 @@ import { isDefault, runEpisode, sameFinding } from '../src/episode.mjs';
 import { explain } from '../src/explain.mjs';
 import { shrink } from '../src/shrink.mjs';
 import { fuzz, report } from '../src/fuzz.mjs';
+import { Runaway, Simulation } from '../src/simulation.mjs';
 
 const SHOP = fileURLToPath(new URL('./worlds/shop/', import.meta.url));
 const VERIFY = fileURLToPath(new URL('../bin/verify.mjs', import.meta.url));
@@ -183,4 +184,25 @@ test('a healthy link: no finding', async () => {
   const healthy = await fuzz(await loadWorld(SHOP), { budget: 300, keep: false });
   assert.deepEqual(healthy.findings, []);
   assert.ok(healthy.episodes >= 1);
+});
+
+// A host that never goes idle (test/worlds/loop): fuzz stops that
+// episode, names the chart, its actor, the event and the transition it
+// repeats, keeps searching, and exits 3. A pair of actors answering each
+// other at once is stopped the same way, named by the trace.
+test('a host that does not go idle stops its episode with a harness finding naming the loop; the search goes on', async () => {
+  const run = spawnSync(process.execPath, [VERIFY, 'fuzz', new URL('./worlds/loop/', import.meta.url).pathname, '--budget', '1000', '--no-keep'],
+    { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' }, timeout: 60_000 });
+  assert.equal(run.status, 3, run.stdout + run.stderr);
+  assert.match(run.stdout, /^no new findings in ([2-9]|\d\d+) episodes/m, 'more episodes after the first stopped');
+  assert.match(run.stdout, /^harness finding: the \(world\) host did not go idle: refunds \(refunds\) takes error\.execution by serving on \*, again and again/m);
+  assert.equal(run.stdout.match(/^harness finding/gm).length, 1, 'once per chart and event');
+
+  const world = await loadWorld(new URL('./worlds/loop/', import.meta.url).pathname);
+  const s = await Simulation.start(world, { seed: 1 });
+  s.host.actor('ledger').send('start');
+  await assert.rejects(s.settle(), (error) => error instanceof Runaway && error.detail.chart === 'ledger'
+    && error.detail.event === 'entry' && error.detail.transitions.includes('open on start entry')
+    && error.detail.actors.includes('ledger') && error.detail.actors.includes('auditor'));
+  s.close();
 });
