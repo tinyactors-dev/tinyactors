@@ -13,6 +13,9 @@
     <data id="catalog" expr="null"/>
     <data id="vault" expr="null"/>
     <data id="blobs" expr="null"/>
+    <data id="oauth" expr="null"/>
+    <data id="login" expr="null"/>
+    <data id="episode" expr="null"/>
     <data id="n" expr="0"/>
   </datamodel>
   <script>
@@ -32,7 +35,7 @@
       <send type="spawn" event="spawn">
         <content expr="({ chart: 'exchange', name: device + '.exchange.' + n, params: {
           link: _event.origin, id: _event.sendid, request: _event.name, data: _event.data, slug: slugOf(_event),
-          caller: caller, newsroom: newsroom, catalog: catalog, vault: vault, blobs: blobs } })"/>
+          caller: caller, newsroom: newsroom, catalog: catalog, vault: vault, blobs: blobs, oauth: oauth, login: login, device: device, episode: episode } })"/>
       </send>
     </transition>
     <transition event="spawned"/>

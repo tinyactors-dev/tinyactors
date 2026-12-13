@@ -3,12 +3,18 @@
      (`store`: the releases kept in versions/<version>/) and the running
      plugin (`plugin`).
 
-       store   stage {version, name, sha256}  staged
+       store   stage {version, name, sha256}  staged, or corrupt: the file is
+                                      already kept (here or in another kept
+                                      release), or downloaded from `releases`
+                                      (src/updates.js stage: site.file), whose
+                                      bytes may not be the file's (a proxy
+                                      that cut them short)
                release {version}              release {release}, or fails: not kept here
                install {version}              installed
                prune {current, keep}          a notification
        plugin  quiet                          quiet, or busy while publications are on their way
-               load-charts {version}          charts-loaded, or charts-refused {message}
+               load-charts {version, check}   charts-loaded, or charts-refused {message};
+                                              with check (a code release) only compiled
                reload, remember, report       notifications
 
      The writer driver tells it `publishing` and `settled`, as the plugin's
@@ -25,39 +31,85 @@
   <datamodel>
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
-    <data id="kept" expr="({})"/>      <!-- version -> files -->
+    <data id="kept" expr="({ '1.0.0': { 'main.js': { sha256: 'm1', compiles: true }, 'publication.scxml': { sha256: 'p1', compiles: true } } })"/>  <!-- version -> files: the installed one too -->
     <data id="busy" expr="0"/>
     <data id="migrates" expr="false"/>   <!-- a charts-only release loads the plugin's next image -->
     <data id="loading" expr="[]"/>     <!-- [{to, id}]: load-charts waiting for the deploy -->
+    <data id="releases" expr="null"/>
+    <data id="staging" expr="null"/>   <!-- {to, id, data}: a stage waiting for its download -->
+    <data id="installedVersion" expr="'1.0.0'"/>
+    <data id="loaded" expr="'1.0.0'"/>   <!-- the version whose charts the running plugin took -->
     <data id="reply"/>
   </datamodel>
   <script>
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    // the file is kept already: in some kept release, with this hash
+    function have(d) {
+      return Object.keys(kept).some(function (v) { return kept[v][d.name] &amp;&amp; kept[v][d.name].sha256 === d.sha256; })
+        ;
+    }
+    function compilesOf(d) {
+      var v = Object.keys(kept).filter(function (k) { return kept[k][d.name] &amp;&amp; kept[k][d.name].sha256 === d.sha256; })[0];
+      return v ? kept[v][d.name].compiles !== false : true;
+    }
+    // why the plugin refuses a release's charts (src/updates.js: loadCharts throws), or null
+    function refusal(version) {
+      var files = kept[version] || {};
+      var bad = Object.keys(files).filter(function (n) { return /\.scxml$/.test(n) &amp;&amp; files[n].compiles === false; });
+      return bad.length ? bad[0] + ' does not compile' : null;
+    }
     function answer(ev) {
       var d = ev.data || {};
       switch (ev.name) {
         case 'stage':
-          kept = put(kept, d.version, put(kept[d.version] || {}, d.name, { sha256: d.sha256 }));
+          // kept already (src/updates.js stage: copied from the kept release that has it)
+          kept = put(kept, d.version, put(kept[d.version] || {}, d.name, { sha256: d.sha256, compiles: compilesOf(d) }));
           return { event: 'staged', data: {} };
         case 'release':
           return kept[d.version] ? { event: 'release', data: { release: { version: d.version, files: kept[d.version] } } } : null;
-        case 'install': return { event: 'installed', data: {} };
+        case 'install':
+          installedVersion = d.version;
+          return { event: 'installed', data: {} };
         case 'quiet': return { event: busy &gt; 0 ? 'busy' : 'quiet', data: {} };
-        case 'load-charts': return { event: 'charts-loaded', data: {} };
+        case 'load-charts': return refusal(d.version) ? { event: 'charts-refused', data: { message: refusal(d.version) } } : { event: 'charts-loaded', data: {} };
       }
       return { event: null, data: null };
     }
   </script>
   <state id="serving">
-    <transition event="load-charts" cond="migrates">
-      <assign location="loading" expr="loading.concat([{ to: _event.origin, id: _event.sendid }])"/>
+    <!-- facts, for the writer's Switch: the versions kept here -->
+    <transition event="kept.facts">
+      <send targetexpr="_event.origin" event="kept"><content expr="({ versions: Object.keys(kept).sort() })"/></send>
+    </transition>
+    <!-- a file not kept yet: downloaded first -->
+    <transition event="stage" cond="releases &amp;&amp; !have(_event.data)">
+      <assign location="staging" expr="({ to: _event.origin, id: _event.sendid, data: _event.data })"/>
+      <send targetexpr="releases" event="file"><content expr="({ version: _event.data.version, name: _event.data.name, sha256: _event.data.sha256 })"/></send>
+    </transition>
+    <transition event="file" cond="staging">
+      <if cond="_event.data.bytes !== staging.data.sha256">
+        <send targetexpr="staging.to" event="world.answer"><content expr="({ id: staging.id, event: 'corrupt', data: {} })"/></send>
+      <else/>
+        <assign location="kept" expr="put(kept, staging.data.version, put(kept[staging.data.version] || {}, staging.data.name, { sha256: staging.data.sha256, compiles: _event.data.compiles !== false }))"/>
+        <send targetexpr="staging.to" event="world.answer"><content expr="({ id: staging.id, event: 'staged', data: {} })"/></send>
+      </if>
+      <assign location="staging" expr="null"/>
+    </transition>
+    <transition event="load-charts" cond="migrates &amp;&amp; refusal(_event.data.version)">
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'charts-refused', data: { message: refusal(_event.data.version) } })"/></send>
+    </transition>
+    <transition event="load-charts" cond="migrates &amp;&amp; !_event.data.check">
+      <assign location="loading" expr="loading.concat([{ to: _event.origin, id: _event.sendid, version: _event.data.version }])"/>
       <send type="operator" event="deploy"><content expr="({ application: device + '.plugin', migrate: false })"/></send>
     </transition>
     <transition event="operator.done operator.refused">
       <foreach array="loading" item="reply">
-        <send targetexpr="reply.to" event="world.answer">
-          <content expr="_event.name === 'operator.done' || /no next version/.test(_event.data.reason)                          ? { id: reply.id, event: 'charts-loaded', data: {} }                          : { id: reply.id, event: 'charts-refused', data: { message: _event.data.reason } }"/>
-        </send>
+        <if cond="_event.name === 'operator.done' || /no next version/.test(_event.data.reason)">
+          <send targetexpr="reply.to" event="world.answer"><content expr="({ id: reply.id, event: 'charts-loaded', data: {} })"/></send>
+          <assign location="loaded" expr="reply.version"/>
+        <else/>
+          <send targetexpr="reply.to" event="world.answer"><content expr="({ id: reply.id, event: 'charts-refused', data: { message: _event.data.reason } })"/></send>
+        </if>
       </foreach>
       <assign location="loading" expr="[]"/>
     </transition>
@@ -71,7 +123,13 @@
         <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
       </if>
       <if cond="episode &amp;&amp; _event.name === 'report'">
-        <send targetexpr="episode" event="observation"><content expr="({ kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null })"/></send>
+        <send targetexpr="episode" event="observation">
+          <content expr="({ kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null,
+                            installed: installedVersion, loaded: loaded, files: kept[_event.data.version] || null })"/>
+        </send>
+      </if>
+      <if cond="_event.name === 'load-charts' &amp;&amp; !_event.data.check &amp;&amp; reply &amp;&amp; reply.event === 'charts-loaded'">
+        <assign location="loaded" expr="_event.data.version"/>
       </if>
     </transition>
   </state>

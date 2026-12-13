@@ -55,9 +55,11 @@ export async function awaited(world) {
 // each chart's transitions on `observation` (`tinyactors transitions`): a
 // condition that names `kind === 'x'` reads x, one that names no kind (or
 // none at all) reads every kind (`*`). `condition` is Verify's own (a
-// link's weather).
+// link's weather); a kind the world names in <picture observations> is
+// shown, not judged, for the reason it gives.
 export async function readers(world) {
-  const read = new Set(['condition']);
+  // and those the world file says are only for the picture (<picture observations>)
+  const read = new Set(['condition', ...(world.picture ?? []).flatMap((p) => p.observations)]);
   for (const image of [world.runtimeImage, world.worldImage].filter(Boolean)) {
     for (const chart of await readImage(image, 'transitions')) {
       if (chart.name === 'episode') continue;

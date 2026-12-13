@@ -8,7 +8,15 @@
        exchange {code, state}  response {status, expiresIn} (200, or 400 for a code it did not issue)
        refresh                 response {status, expiresIn} (400 once the grant is revoked)
        whoami                  response {status, login, maintainerOf} (401 without tokens)
-       forget                  a notification: the tokens deleted -->
+       forget                  a notification: the tokens deleted
+       Observation: `tokens` {key: device, held, fresh} after each change.
+
+       token.check             token {valid}: whether the access token the plugin
+                               holds now is one the server takes (the gateway)
+
+     The access token expires (`expire`, from the token driver: it lived its
+     hour, or the server revoked it); a refresh gives a new one. Signed
+     out, there is none. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="oauth" initial="serving">
   <datamodel>
@@ -17,6 +25,9 @@
     <data id="tokens" expr="true"/>          <!-- tokens kept on the device -->
     <data id="expiresIn" expr="3600 * 1000"/>
     <data id="issued" expr="0"/>
+    <data id="fresh" expr="true"/>           <!-- the access token is one the server takes -->
+    <data id="device" expr="'phone'"/>
+    <data id="episode" expr="null"/>
     <data id="reply"/>
   </datamodel>
   <script>
@@ -29,23 +40,34 @@
         case 'exchange':
           if (d.code !== 'code-' + d.state) return { event: 'response', data: { status: 400, error: 'invalid_grant' } };
           tokens = true;
+          fresh = true;
           return { event: 'response', data: { status: 200, expiresIn: expiresIn } };
         case 'refresh':
           if (!tokens) return { event: 'response', data: { status: 400, error: 'invalid_grant' } };
+          fresh = true;
           return { event: 'response', data: { status: 200, expiresIn: expiresIn } };
         case 'whoami':
-          if (!tokens) return { event: 'response', data: { status: 401 } };
+          if (!tokens || !fresh) return { event: 'response', data: { status: 401 } };
           return { event: 'response', data: { status: 200, login: login, maintainerOf: maintainerOf } };
         case 'forget':
           tokens = false;
+          fresh = false;
           return { event: null, data: null };
       }
       return { event: 'response', data: { status: 404 } };
     }
   </script>
   <state id="serving">
+    <transition event="expire"><assign location="fresh" expr="false"/></transition>
+    <transition event="token.check">
+      <send targetexpr="_event.origin" event="token"><content expr="({ valid: tokens &amp;&amp; fresh })"/></send>
+    </transition>
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
+      <!-- what the device holds now: a token the server takes, or none -->
+      <if cond="episode &amp;&amp; (_event.name === 'exchange' || _event.name === 'refresh' || _event.name === 'forget')">
+        <send targetexpr="episode" event="observation"><content expr="({ kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+      </if>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
     </transition>
   </state>

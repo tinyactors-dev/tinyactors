@@ -235,3 +235,113 @@ test('a note\'s image goes to the site whole, also when an upload\'s answer is l
     [['orders', 'a.png is missing'], ['payments', 'x.png was not in the note'], ['offers', 'c.png is not stored whole (k-c)']]);
   t.close();
 });
+
+// "An update installs what it says, whole": a release whose publication
+// chart does not compile, code or charts only, is refused on each device
+// and leaves 1.0.0 installed; a download cut short is fetched again. Found
+// by fuzz, fixed in updater.scxml: a code release went to installing
+// without its charts compiled, and said "updated".
+test('a release whose charts do not compile is never installed, code or charts only; a cut download is fetched again', async () => {
+  for (const charts of [false, true]) {
+    const s = await Simulation.start(world, { seed: 1, journal: [{ question: 'releases download', value: 'cut' }] });
+    const reports = [];
+    s.on('event', (e) => { if (e.type === 'step' && e.chart === 'installation' && e.event?.name === 'report') reports.push(e.event.data.state); });
+    const corrupt = [];
+    s.on('event', (e) => { if (e.type === 'step' && e.chart === 'updater' && e.event?.name === 'corrupt') corrupt.push(e.at); });
+    s.host.actor('operator').send('act', { action: 'ship', charts, broken: true });
+    await s.advance(120_000);
+    assert.deepEqual((await s.host.actor('episode').context()).variables.findings, [], `charts only: ${charts}`);
+    for (const device of ['phone', 'desktop'])
+      assert.equal((await s.host.actor(`${device}.store`).context()).variables.installedVersion, '1.0.0', `${device}, charts only: ${charts}`);
+    assert.ok(!reports.includes('updated') && reports.includes('failed'), `charts only: ${charts}: ${reports}`);
+    assert.equal(corrupt.length, 1, 'the cut download was found corrupt once, then fetched again');
+    s.close();
+  }
+
+  // the monitor itself
+  const t = await Simulation.start(world, { seed: 1 });
+  const monitor = t.host.actor('updates');
+  const ok = { 'main.js': { sha256: 'm2', compiles: true }, 'publication.scxml': { sha256: 'p2', compiles: true } };
+  monitor.send('observation', { kind: 'updater', key: 'phone', state: 'updated', version: '1.0.1', installed: '1.0.1', files: ok });
+  monitor.send('observation', { kind: 'updater', key: 'phone', state: 'updated', version: '1.0.2', installed: '1.0.1', files: ok });
+  monitor.send('observation', { kind: 'updater', key: 'desktop', state: 'updated', version: '1.0.1', installed: '1.0.1',
+    files: { ...ok, 'publication.scxml': { sha256: 'p2', compiles: false } } });
+  monitor.send('observation', { kind: 'updater', key: 'desktop', state: 'failed', version: '1.0.3', installed: '1.0.1', files: ok });
+  await t.advance(1_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.promise, f.key, f.message.replace(/^.*?, and /, '')]),
+    [['updates-whole', 'phone', 'the device still has 1.0.1 installed'], ['updates-whole', 'desktop', 'publication.scxml does not compile, and it was installed']]);
+  t.close();
+});
+
+// A device's access token expires: the publish is answered 401 once, the
+// plugin asks its login actor for a fresh token, and the request is tried
+// again and goes through.
+test('an expired token is refreshed and the request tried again; the settings never say signed in without tokens', async () => {
+  const { s, act, vars, findings } = await start();
+  const steps = [];
+  s.on('event', (e) => { if (e.type === 'step' && e.chart === 'exchange') steps.push(...e.entered); });
+  act('phone', 'write', 'orders');
+  await s.advance(1_000);
+  s.host.actor('phone.oauth').send('expire');
+  act('phone', 'publish', 'orders');
+  await s.advance(600_000);
+  assert.ok(steps.includes('refreshing'), 'a request found the token stale');
+  assert.ok((await vars('site')).live.orders, 'the post went live on the fresh token');
+  assert.deepEqual((await vars('phone.writer')).running, {}, 'the publication ended');
+  assert.deepEqual(await findings(), []);
+  s.close();
+
+  // the monitor itself
+  const t = await Simulation.start(world, { seed: 1 });
+  const monitor = t.host.actor('signed');
+  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-in', login: 'dario' });
+  monitor.send('observation', { kind: 'tokens', key: 'phone', held: false, fresh: false });
+  monitor.send('observation', { kind: 'signed', key: 'desktop', state: 'signed-in', login: 'dario' });
+  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-out' });
+  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-in', login: 'dario' });
+  await t.advance(1_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.promise, f.key]), [['signed-in-holds-tokens', 'phone']]);
+  t.close();
+});
+
+// An image's pieces each move the upload on: the publication hears
+// `image.progress` per piece under its request, before the answer.
+test('each piece of an image the server takes reaches the publication as progress', async () => {
+  const { s, act, findings } = await start();
+  const progress = [];
+  s.on('event', (e) => { if (e.type === 'step' && e.chart === 'publication' && e.event?.name === 'image.progress') progress.push(e.event.data); });
+  act('phone', 'write', 'orders');
+  act('phone', 'attach', 'orders');
+  act('phone', 'publish', 'orders');
+  await s.advance(600_000);
+  // three pieces: their bytes, each further on, the last the whole image
+  const total = progress[0]?.total;
+  assert.deepEqual(progress.map((p) => [p.sent, p.total]), [[total / 3, total], [2 * total / 3, total], [total, total]]);
+  assert.deepEqual(await findings(), []);
+  s.close();
+});
+
+// "A stopped publication says what it did": the monitor alone.
+test('Stop told cancelled after the server took that device\'s publish is a finding; before, or after another device\'s, is not', async () => {
+  const t = await Simulation.start(world, { seed: 1 });
+  const monitor = t.host.actor('stopped');
+  const o = (data) => monitor.send('observation', data);
+  o({ kind: 'pressed', key: 'orders', device: 'phone', revision: 'r1' });
+  o({ kind: 'taken', key: 'orders', device: 'phone', revision: 'r1' });
+  o({ kind: 'stopped', key: 'orders', device: 'phone', revision: 'r1' });
+  o({ kind: 'outcome', key: 'orders', device: 'phone', outcome: 'cancelled' });
+  o({ kind: 'pressed', key: 'payments', device: 'phone', revision: 'r2' });
+  o({ kind: 'taken', key: 'payments', device: 'desktop', revision: 'r2' });
+  o({ kind: 'stopped', key: 'payments', device: 'phone', revision: 'r2' });
+  o({ kind: 'outcome', key: 'payments', device: 'phone', outcome: 'cancelled' });
+  o({ kind: 'pressed', key: 'offers', device: 'phone', revision: 'r3' });
+  o({ kind: 'taken', key: 'offers', device: 'phone', revision: 'r3' });
+  o({ kind: 'stopped', key: 'offers', device: 'phone', revision: 'r3' });
+  o({ kind: 'outcome', key: 'offers', device: 'phone', outcome: 'stopped-watching' });
+  await t.advance(1_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.promise, f.key]), [['stop-says-what-it-did', 'orders']]);
+  t.close();
+});

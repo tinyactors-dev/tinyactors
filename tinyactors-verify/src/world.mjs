@@ -112,7 +112,7 @@ export async function loadWorld(path) {
     seed: Number(worldAttributes.seed),
     meta: worldMeta,
     runtime: null,
-    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [], observers: [],
+    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [], observers: [], picture: [],
     charts: {},
   };
   const surrounding = new Set();
@@ -154,6 +154,9 @@ export async function loadWorld(path) {
         break;
       case 'driver':
         world.drivers.push({ name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart), count: Number(own.count), params: params(own.params, where), meta });
+        break;
+      case 'picture':
+        world.picture.push({ observations: own.observations.split(/\s+/), reason: own.reason });
         break;
       case 'monitor':
         world.monitors.push({

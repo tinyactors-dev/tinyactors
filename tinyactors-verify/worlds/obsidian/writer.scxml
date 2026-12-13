@@ -28,6 +28,7 @@
     <data id="notes" expr="({})"/>
     <data id="running" expr="({})"/>        <!-- slug -> the revision pressed -->
     <data id="edits" expr="0"/>
+    <data id="kept" expr="[]"/>             <!-- the plugin versions kept on this device, for Switch -->
     <data id="pictured" expr="({})"/>       <!-- slug -> true: the note shows its chart -->
     <data id="drawn" expr="0"/>
     <data id="act" expr="null"/>
@@ -55,6 +56,7 @@
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
     function slugOf(name) { return String(name || '').slice((device + '.publication.').length); }
+    function plugin(name) { return 'tinyactors://' + device + '/@' + device + '.' + name; }
     function addressOf(slug) { return 'tinyactors://' + device + '/@' + device + '.publication.' + slug; }
     // What the writer may do now; the first is the simplest (nothing).
     function options() {
@@ -66,6 +68,14 @@
       });
       Object.keys(running).sort().forEach(function (s) { out.push({ value: { action: 'stop', slug: s }, weight: 1 }); });
       if (Object.keys(running).length) out.push({ value: { action: 'online' }, weight: 1 });
+      // the settings: the account and the plugin's updates (src/main.js's commands and settings tab)
+      out.push({ value: { action: 'sign-out' }, weight: 0.3 });
+      out.push({ value: { action: 'sign-in' }, weight: 0.3 });
+      out.push({ value: { action: 'cancel-sign-in' }, weight: 0.2 });
+      out.push({ value: { action: 'auto', auto: false }, weight: 0.2 });
+      out.push({ value: { action: 'auto', auto: true }, weight: 0.2 });
+      out.push({ value: { action: 'check' }, weight: 0.3 });
+      kept.forEach(function (v) { out.push({ value: { action: 'switch', version: v }, weight: 0.2 }); });
       Object.keys(notes).sort().forEach(function (s) { out.push({ value: { action: 'attach', slug: s }, weight: 1 }); });
       return out;
     }
@@ -93,6 +103,16 @@
       <elseif cond="act.action === 'unpublish'"/>
         <send type="http" event="post.unpublish"><content expr="({ slug: act.slug })"/></send>
         <send targetexpr="episode" event="observation"><content expr="({ kind: 'unpublish', key: act.slug, device: device })"/></send>
+      <elseif cond="act.action === 'sign-out' || act.action === 'sign-in'"/>
+        <send targetexpr="plugin('login')" eventexpr="act.action"/>
+      <elseif cond="act.action === 'cancel-sign-in'"/>
+        <send targetexpr="plugin('login')" event="cancel"/>
+      <elseif cond="act.action === 'auto'"/>
+        <send targetexpr="plugin('updater')" event="set-auto"><content expr="({ auto: act.auto })"/></send>
+      <elseif cond="act.action === 'check'"/>
+        <send targetexpr="plugin('updater')" event="check"><content expr="({ force: false })"/></send>
+      <elseif cond="act.action === 'switch'"/>
+        <send targetexpr="plugin('updater')" event="switch"><content expr="({ version: act.version })"/></send>
       <elseif cond="act.action === 'online'"/>
         <foreach array="Object.keys(running)" item="item">
           <send targetexpr="addressOf(item)" event="online"/>
@@ -136,9 +156,13 @@
     </state>
     <state id="looking">
       <onentry><send targetexpr="vault" event="note.facts"/></onentry>
-      <transition event="notes" target="writing">
+      <transition event="notes">
         <assign location="notes" expr="_event.data.notes"/>
         <script>Object.keys(notes).forEach(function (s) { if (notes[s].indexOf('](' + chartOf(s) + ')') &gt;= 0) pictured[s] = true; });</script>
+        <send targetexpr="installation" event="kept.facts"/>
+      </transition>
+      <transition event="kept" target="writing">
+        <assign location="kept" expr="_event.data.versions"/>
         <send targetexpr="chooser" event="choose">
           <content expr="({ question: device + ' writer', options: options(), ref: device + ' writer' })"/>
         </send>

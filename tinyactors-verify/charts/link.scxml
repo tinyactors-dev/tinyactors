@@ -11,6 +11,11 @@
      `link.answer` {id, event, data} or `link.fail` {id}: to replyTo when
      given, else through the relay (<send type="relay">). A world.answer
      without an event was a notification: the requester hears nothing.
+     Before its answer, the far end may report progress, `world.progress`
+     {id, event, data} (an upload's pieces): the requester hears it as
+     `link.progress` under its request, which stays open. Progress is the
+     connection's too: a request whose answer is lost or dropped reports
+     none, one answered late reports it on time.
 
      The condition (`link.condition` {condition}) says which outcomes a
      request may have; when it allows more than one, the chooser picks:
@@ -170,6 +175,16 @@
         <send event="link.release" delayexpr="holdFor"/>
         <else/>
         <raise event="link.answering"/>
+      </if>
+    </transition>
+    <!-- progress before the answer: on its way, unless the connection lost what it carried -->
+    <transition event="world.progress" cond="has(pending, String(_event.data.id)) &amp;&amp; !pending[String(_event.data.id)].copy
+                                            &amp;&amp; pending[String(_event.data.id)].outcome !== 'lose'">
+      <assign location="a" expr="({ request: pending[String(_event.data.id)].request })"/>
+      <if cond="a.request.replyTo">
+        <send targetexpr="a.request.replyTo" event="link.progress"><content expr="({ id: a.request.id, event: _event.data.event, data: _event.data.data })"/></send>
+      <else/>
+        <send type="relay" event="link.progress"><content expr="({ id: a.request.id, event: _event.data.event, data: _event.data.data })"/></send>
       </if>
     </transition>
     <!-- a far end that is gone: the request failed there -->

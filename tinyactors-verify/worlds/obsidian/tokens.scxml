@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Time, for the devices' access tokens: every `pace` the chooser may let
+     one device's token expire (it lived its hour, or the server revoked it),
+     which its oauth far end then refuses until a refresh. The next request
+     the plugin makes gets a 401 and asks its login actor for a fresh one
+     (`token.stale`). -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="tokens" initial="ticking">
+  <datamodel>
+    <data id="tokens" expr="[]"/>     <!-- each device's oauth far end -->
+    <data id="chooser" expr="null"/>
+    <data id="pace" expr="'420s'"/>
+  </datamodel>
+  <script>
+    function options() {
+      return [{ value: -1, weight: 4 }].concat(tokens.map(function (_, i) { return { value: i, weight: 1 }; }));
+    }
+  </script>
+  <state id="ticking">
+    <onentry><send event="tick" delayexpr="pace"/></onentry>
+    <transition event="tick" target="ticking">
+      <send targetexpr="chooser" event="choose"><content expr="({ question: 'token expires', options: options(), ref: 'tokens' })"/></send>
+    </transition>
+    <transition event="chosen" cond="_event.data.ref === 'tokens' &amp;&amp; _event.data.value &gt;= 0">
+      <send targetexpr="tokens[_event.data.value]" event="expire"/>
+    </transition>
+  </state>
+</scxml>

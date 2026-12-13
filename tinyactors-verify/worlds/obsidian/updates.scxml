@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "An update installs what it says, whole": when a device's updater
+     reports `updated` to a version (`updater` {key: device, state, version,
+     installed, loaded, files}), that version is the one installed on the
+     device, every file of it was kept whole (staged with its hash), and its
+     charts are ones the plugin could load (none that did not compile): a
+     corrupt download or a refused chart never ends in "updated". A version
+     that changed only charts is also the one whose charts the running
+     plugin took. Keyed by device. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="updates" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="wrong" expr="null"/>
+  </datamodel>
+  <script>
+    function problem(o) {
+      if (o.installed !== o.version) return 'the device still has ' + o.installed + ' installed';
+      if (!o.files) return 'no file of it was kept';
+      var bad = Object.keys(o.files).filter(function (n) { return o.files[n].compiles === false; });
+      if (bad.length) return bad[0] + ' does not compile, and it was installed';
+      return null;
+    }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'updater' &amp;&amp; _event.data.state === 'updated'">
+      <assign location="wrong" expr="problem(_event.data)"/>
+      <if cond="wrong">
+        <send targetexpr="episode" event="finding">
+          <content expr="({ promise: 'updates-whole', key: _event.data.key,
+            message: _event.data.key + ' says it updated to ' + _event.data.version + ', and ' + wrong })"/>
+        </send>
+      </if>
+    </transition>
+  </state>
+</scxml>

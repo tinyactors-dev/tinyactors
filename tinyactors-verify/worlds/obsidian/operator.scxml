@@ -2,7 +2,8 @@
 <!-- The operator: restarts the support server, gracefully (a snapshot as it stops,
      restored as it starts, as at SIGTERM) or by a crash (back to its last
      snapshot, what came after lost), and ships a release of
-     the plugin, charts only or code too. A restart is a host operation, the
+     the plugin, charts only or code too, or one whose publication chart
+     does not compile (a build gone wrong). A restart is a host operation, the
      `operator` processor's `restart` {application}. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="operator" initial="resting">
   <datamodel>
@@ -13,7 +14,9 @@
   </datamodel>
   <script>
     var OPTIONS = [{ value: { action: 'rest' }, weight: 6 }, { value: { action: 'restart' }, weight: 1 }, { value: { action: 'crash' }, weight: 1 },
-                   { value: { action: 'ship', charts: true }, weight: 1 }, { value: { action: 'ship', charts: false }, weight: 1 }];
+                   { value: { action: 'ship', charts: true }, weight: 1 }, { value: { action: 'ship', charts: false }, weight: 1 },
+                   { value: { action: 'ship', charts: true, broken: true }, weight: 0.5 },
+                   { value: { action: 'ship', charts: false, broken: true }, weight: 0.5 }];
   </script>
   <state id="operator">
     <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'operator'">
@@ -21,7 +24,7 @@
       <if cond="act.action === 'restart' || act.action === 'crash'">
         <send type="operator" eventexpr="act.action"><content expr="({ application: 'server' })"/></send>
       <elseif cond="act.action === 'ship'"/>
-        <send targetexpr="releases" event="ship"><content expr="({ charts: act.charts })"/></send>
+        <send targetexpr="releases" event="ship"><content expr="({ charts: act.charts, broken: !!act.broken })"/></send>
       </if>
     </transition>
     <state id="resting">

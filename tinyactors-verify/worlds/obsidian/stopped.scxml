@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A stopped publication says what it did": when a writer presses Stop on
+     a publication, the plugin tells them `cancelled` ("the site is as it
+     was") only if no publish of that revision has reached the server, and
+     otherwise `stopped-watching` ("the post may still go live"). Judged
+     from the writer's `stopped` {key, device, revision} and `outcome`, and
+     the gateway's `taken` {key, device}: the server answered this device's
+     publish 202 (whether or not the answer reached the plugin), since the
+     device last pressed Publish on the post. Keyed by post.
+
+     live-at-revision judges what the site does after a `cancelled`; this
+     judges the words: a Stop answered `cancelled` after the server took
+     that device's publish is broken here, so it is found even when the
+     build then fails or another device's publish explains the page. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="stopped" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="stops" expr="({})"/>       <!-- slug -> {device, revision}: Stop pressed, no outcome yet -->
+    <data id="taken" expr="({})"/>       <!-- 'slug device' -> true: the server took this press's publish -->
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function broken(o) {
+      var s = stops[o.key];
+      return !!s &amp;&amp; s.device === o.device &amp;&amp; o.outcome === 'cancelled' &amp;&amp; !!s.taken;
+    }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'stopped'">
+      <assign location="stops" expr="put(stops, _event.data.key, { device: _event.data.device, revision: _event.data.revision })"/>
+      <script>stops[_event.data.key].taken = !!taken[_event.data.key + ' ' + _event.data.device];</script>
+    </transition>
+    <!-- the server took this device's publish (the gateway answered 202) -->
+    <transition event="observation" cond="_event.data.kind === 'taken'">
+      <assign location="taken" expr="put(taken, _event.data.key + ' ' + _event.data.device, true)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'pressed'">
+      <assign location="taken" expr="drop(taken, _event.data.key + ' ' + _event.data.device)"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'outcome'">
+      <if cond="broken(_event.data)">
+        <send targetexpr="episode" event="finding">
+          <content expr="({ promise: 'stop-says-what-it-did', key: _event.data.key,
+            message: _event.data.device + ' pressed Stop on ' + _event.data.key + ' at ' + stops[_event.data.key].revision +
+                     ' and was told it was cancelled, but the server had taken its publish' })"/>
+        </send>
+      </if>
+      <assign location="stops" expr="stops[_event.data.key] &amp;&amp; stops[_event.data.key].device === _event.data.device ? drop(stops, _event.data.key) : stops"/>
+    </transition>
+  </state>
+</scxml>

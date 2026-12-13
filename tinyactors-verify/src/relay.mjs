@@ -74,8 +74,17 @@ export class Relay {
       request.answered = true;
       return;
     }
-    if (send.event === 'link.answer' || send.event === 'link.fail') return; // an answer to a request no longer open
-    this.notice(`actor ${send.session} sent ${send.event} to the relay, which takes link.answer and link.fail`);
+    // Progress before the answer (an upload's pieces): an event under the
+    // request's sendid, the request still open, as a processor that streams does.
+    if (send.event === 'link.progress' && request) {
+      if (!request.forgotten && !request.answered) {
+        const options = send.traceparent ? { traceparent: send.traceparent } : {};
+        request.send.host.send(request.sender, data.event, data.data ?? undefined, { ...options, ...(request.sendid ? { sendid: request.sendid } : {}) });
+      }
+      return;
+    }
+    if (send.event === 'link.answer' || send.event === 'link.fail' || send.event === 'link.progress') return; // an answer to a request no longer open
+    this.notice(`actor ${send.session} sent ${send.event} to the relay, which takes link.answer, link.progress and link.fail`);
     send.fail();
   }
 }
