@@ -108,6 +108,11 @@ class VerifyPalette extends HTMLElement {
   }
   async #run(command) {
     if (!command) return;
+    if (command.name === 'driver.send' && this.store.mode === 'simulation') {
+      this.close();
+      const desk = this.closest('verify-app').querySelector('verify-desk');
+      return desk.edit(command).catch(error => desk.notify(error.message));
+    }
     const answer = await this.store.run(command.name, command.args);
     if (answer.ok === false) {
       const p = this.querySelector('.error');

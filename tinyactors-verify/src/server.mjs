@@ -8,6 +8,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Simulation } from './simulation.mjs';
+import { actionSchemas } from './action-schemas.mjs';
 import { Snapshots } from './snapshots.mjs';
 import { Watch } from './watch.mjs';
 import { keepSession } from './session.mjs';
@@ -121,11 +122,13 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   const watcher = watch ? await Watch.start(world, { log, speed }) : null;
   if (drive) await drive.seed();
   attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, fuzz, drive, log }));
+  const schemas = !watch && actionSchemas(world);
   if (drive) simulation.time.run(1);
   else if (!watcher && !paused) simulation.time.run(speed);
 
   const api = {
     'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}), ...(drive ? { driving: drive.target } : {}) }),
+    'GET /api/schemas': () => schemas ? schemas.catalog : {},
     'GET /api/sources': () => [...sources.keys()],
     'GET /api/world': () => ({
       ...simulation.describe(), sources: [...sources.keys()], episodes,
@@ -142,7 +145,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     }),
     // beside the simulation's own: keeping a person's session that found something
     'GET /api/commands': () => (watcher ? [] : sampling ? simulation.commands().filter(c => ['clock.run', 'clock.pause'].includes(c.name)) : [...simulation.commands(), ...(!simulation.found.length ? [] : [
-      { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])]),
+      { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])]).map(c => schemas.describe(simulation,c)),
     'POST /v1/traces': async (request) => {
       if (!watcher) throw new Error('not watching: verify watch takes traces');
       const chunks = [];
@@ -158,6 +161,15 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
       if (watcher) throw new Error('a live system takes no commands from Verify');
+      const validate = () => {
+        const issues = schemas.validate(simulation,name,args);
+        if (!issues) return;
+        const first = issues[0];
+        const error = new Error((first.instancePath || 'Input')+' '+first.message);
+        error.issues = issues;
+        throw error;
+      };
+      if (name !== 'driver.send' && name !== 'processor.send') validate();
       if (sampling) {
         if (name === 'fuzz.next') {
           const current = simulation;
@@ -185,7 +197,10 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
         stream.send({ type: 'world' });
         return { ok: true, file, kept };
       }
-      await simulation.exclusive(() => simulation.apply(name, args));
+      await simulation.exclusive(() => {
+        if (name === 'driver.send' || name === 'processor.send') validate();
+        return simulation.apply(name, args);
+      });
       return { ok: true };
     },
   };
@@ -264,7 +279,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
             response.end();
           } else reply(response, 200, answer);
         } catch (error) {
-          reply(response, request.method === 'POST' ? 400 : 500, { ok: false, error: error.message });
+          reply(response, request.method === 'POST' ? 400 : 500, { ok: false, error: error.message, issues:error.issues });
         }
         return;
       }

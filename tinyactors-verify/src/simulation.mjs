@@ -960,7 +960,7 @@ export class Simulation extends EventEmitter {
         const actor = this.actors.get(String(args.actor));
         if (!this.scenarios(actor).includes(args.event)) throw new Error('scenario unavailable in this state');
         this.record(name, args);
-        this.host.send(BigInt(actor.id), args.event, {});
+        this.host.send(BigInt(actor.id), args.event, args.data ?? {});
         await this.settle();
         return;
       }

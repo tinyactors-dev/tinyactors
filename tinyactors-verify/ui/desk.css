@@ -137,9 +137,6 @@ verify-desk .state {display:inline-block;background:#21364a;color:#8eead5;paddin
 verify-desk .person {min-height:44px}
 verify-desk .person:hover {background:#8099ee16}
 verify-desk .presentation {margin:12px 0}
-verify-desk .fieldsInput fieldset {display:grid;grid-template-columns:1fr 1fr;gap:6px;border:0;padding:8px 0}
-verify-desk .fieldsInput input {min-width:0;cursor:text}
-verify-desk .fieldsInput select {min-width:0}
 verify-desk dialog:has(.reading) {margin:0;top:calc(var(--head) + 8px);left:auto;right:12px;max-height:calc(100dvh - var(--head) - 24px)}
 verify-desk dialog:has(.reading)::backdrop {background:#03071936;backdrop-filter:none}
 @media (pointer:fine) and (min-width:641px) {

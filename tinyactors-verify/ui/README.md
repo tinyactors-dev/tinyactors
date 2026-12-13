@@ -115,3 +115,55 @@ Supported HTML tags are `p`, `strong`, `em`, `code`, `ol`, `ul`, `li` and
 `br`, without attributes. Other markup displays as text. Each documented
 element gets a Lucide question mark. The files are public to viewers,
 so keep secrets and private names out of the copy.
+
+## Custom simulation inputs
+
+Select the phone Writer and **Custom note or action**. Use an example
+or enter a slug, title, description and body. Changing the action keeps
+each unsent draft while the form is open. Reset clears the current draft.
+Write saves on the selected device. Use the waterfall's Publish button
+to send the note to the simulated server, then Server copy to read it.
+The writer fills omitted text from its fixture. Plain text gets an
+introductory paragraph and a Details heading for the publisher.
+
+An optional `actions.json` next to the world XML can provide schemas.
+The outer keys of `events` are chart names, then event names. The event
+must belong to the chart. This example gives the customer chart a checkout form.
+
+```json
+{
+  "documents": {
+    "quantities.json": {
+      "$defs": {
+        "quantity": { "type": "integer", "minimum": 1, "maximum": 20 }
+      }
+    }
+  },
+  "events": {
+    "customer": {
+      "checkout": {
+        "type": "object",
+        "title": "Check out",
+        "properties": {
+          "quantity": { "$ref": "quantities.json#/$defs/quantity" },
+          "gift": { "type": "boolean", "default": false }
+        },
+        "required": ["quantity"],
+        "additionalProperties": false,
+        "examples": [{ "quantity": 2, "gift": true }]
+      }
+    }
+  }
+}
+```
+
+Use local JSON Pointers, including `#/$defs/name`, or named documents
+in the registry. Remote URLs are never fetched. Forms support nested
+records, arrays, typed extra properties, enumerations, defaults, named
+alternatives with `oneOf` or `anyOf`, and lazy optional recursive fields.
+Use `x-widget: textarea` for long text and `x-valuesFrom` to suggest
+keys from a driver variable. A constant action name is supplied by the
+form. Internal event schemas use `x-internal: true` to put them under
+Internal events. The server uses Ajv for the full schema validation.
+An undeclared driver event has an open object form. A schema describes
+inputs only. The receiving chart decides how to use them.

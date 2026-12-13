@@ -261,3 +261,23 @@ for Publish. Deliver the intent through `driver.send` or an outstanding
 `choice.answer` using its exact offered value. The chart generates the
 note and revision. Match receipts to observations after the command
 by actor, key and revision. Live and Fuzzer have no direct controls.
+
+### Action schemas
+
+`GET /api/commands` includes a JSON Schema draft 2020-12 `schema` for
+each command's arguments. `GET /api/schemas` returns command schemas by
+name, event schemas by chart and event, and shared documents. Register
+documents relative to `https://verify.invalid/` and events by their
+`$id` before resolving references. This base is an identifier only.
+The HTTP server validates arguments and event data before delivery.
+A rejected input returns HTTP 400 with `issues` whose `instancePath`
+points to the invalid field in the input. No input is journalled then.
+`processor.send` can include `data` for an enabled scenario event.
+Only the offered values of an open question are valid answers.
+
+Built-in definitions live in `src/schemas/`. A world's optional
+`actions.json` overrides individual events and can add documents.
+See [ui/README.md](ui/README.md) for authoring and examples.
+The simulation builds forms for free inputs. Preset commands, clock
+controls and chooser answers remain direct controls. Live remains
+read-only and Fuzzer retains control of its drivers.

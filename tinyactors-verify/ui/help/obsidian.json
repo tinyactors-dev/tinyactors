@@ -9,7 +9,8 @@
     "writer": {
       "controls": {
         "title": "Notes",
-        "hint": "Write saves a generated note on this device. Publish sends it to the simulated server.",
+        "compose": "Custom note or action",
+        "hint": "Write your own note or use a sample. Publish sends the saved note to the simulated server.",
         "event": "act",
         "parameter": "slug",
         "buttons": [

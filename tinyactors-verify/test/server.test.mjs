@@ -75,7 +75,7 @@ test('the protocol: health, world, commands, the stream, a command and a rewind'
     await stream.until((events) => events.some((e) => e.type === 'clock'));
     const commands = await (await fetch(`${server.url}/api/commands`)).json();
     const checkout = commands.find((c) => c.name === 'driver.send' && c.args.event === 'checkout');
-    assert.deepEqual(Object.keys(checkout).sort(), ['args', 'group', 'icon', 'name', 'target', 'title']);
+    assert.deepEqual(Object.keys(checkout).sort(), ['args', 'group', 'icon', 'name', 'schema', 'target', 'title']);
     assert.deepEqual(await post(server.url, { name: checkout.name, args: checkout.args }), [200, { ok: true }]);
     await stream.until((events) => events.some((e) => e.type === 'step' && e.chart === 'order' && e.event?.name === 'charged'));
     const steps = stream.events.filter((e) => e.type === 'step');
