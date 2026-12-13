@@ -172,3 +172,26 @@ test('a rebuild spawns every post again from the catalog', async () => {
   assert.equal(r.event, 'already.published');
   await again.support.close();
 });
+
+test('a publish of the revision a build is already publishing is accepted; another revision is refused until it ends', async () => {
+  const s = await stack();
+  const plain = NOTE.replace(/!\[[^\n]*\n/g, '').replace('share_image: memory-by-population.png\n', '').replace('mood_image: carts-at-rest.jpg\n', '');
+  const saved = await ask(s, 'news.save', { slug: SLUG, markdown: plain });
+  s.site.hold();
+  assert.equal((await ask(s, 'news.publish', { slug: SLUG, revision: saved.data.revision })).event, 'publishing');
+  for (let i = 0; i < 100 && !s.site.calls.includes('site.prepare'); i++) await new Promise((r) => setImmediate(r));
+  // the same note published from a second device while the build runs
+  const again = await ask(s, 'news.publish', { slug: SLUG, revision: saved.data.revision });
+  assert.equal(again.event, 'publishing', JSON.stringify(again.data));
+  assert.equal(again.data.revision, saved.data.revision);
+  // a different revision (the note edited meanwhile) waits for the build
+  const edited = await ask(s, 'news.save', { slug: SLUG, markdown: plain.replace('Most carts', 'Many carts') });
+  const other = await ask(s, 'news.publish', { slug: SLUG, revision: edited.data.revision });
+  assert.equal(other.event, 'refused');
+  assert.match(other.data.reason, /a build of hibernating-carts is running/);
+  s.site.release();
+  await s.idle();
+  assert.equal(s.site.main.length, 1, 'built once');
+  assert.equal(s.catalog.news(SLUG).publishedRevision, saved.data.revision);
+  await s.support.close();
+});

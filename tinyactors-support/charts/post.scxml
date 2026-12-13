@@ -60,6 +60,10 @@
     <transition event="news.publish" cond="post.alreadyPublished(p, _event.data.revision)">
       <send targetexpr="post.replyTo(_event)" event="already.published"><content expr="post.view(p)"/></send>
     </transition>
+    <!-- the build of that very revision is running: accepted, as the first was -->
+    <transition event="news.publish" cond="post.alreadyPublishing(p, _event.data.revision)">
+      <send targetexpr="post.replyTo(_event)" event="publishing"><content expr="post.view(p)"/></send>
+    </transition>
     <transition event="news.publish" cond="post.publishRefusal(p, _event.data.revision) !== null">
       <send targetexpr="post.replyTo(_event)" event="refused">
         <param name="reason" expr="post.publishRefusal(p, _event.data.revision)"/>

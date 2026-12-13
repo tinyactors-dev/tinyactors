@@ -173,6 +173,9 @@ export function publishRefusal(p, asked) {
   if (p.draft) return 'the front matter says draft: true';
   return null;
 }
+// A publish of the revision a build is publishing now (the same note,
+// published from a second device): the build already does what it asks.
+export function alreadyPublishing(p, asked) { return p.state === 'publishing' && p.asked === asked; }
 export function alreadyPublished(p, asked) { return p.state === 'published' && p.publishedRevision === asked && asked === p.revision; }
 
 export function unpublishRefusal(p) {
