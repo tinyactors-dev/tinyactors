@@ -9,8 +9,8 @@ import { serve } from '../src/server.mjs';
 const SHOP = fileURLToPath(new URL('./worlds/shop/', import.meta.url));
 
 // The stream's events as they come, read until `until(events)` holds.
-async function listen(url) {
-  const response = await fetch(`${url}/api/stream`);
+async function listen(url, query = '') {
+  const response = await fetch(`${url}/api/stream${query}`);
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   const events = [];
   let buffer = '';
@@ -235,5 +235,39 @@ test('the three sources isolate commands, clocks and findings', async () => {
     assert.equal(replay.found[0].promise, sim.found[0].promise);
     replay.close();
     assert.equal((await read('/live')).findings.length, 0);
+  } finally { await server.close(); }
+});
+
+test('snapshot streams start fresh on connection, seed changes and reconnect', async () => {
+  const server = await serve(await loadWorld(SHOP), { port: 0, paused: true });
+  const url = server.url + '/fuzz';
+  const first = await listen(url, '?snapshot=1');
+  try {
+    await first.until(events => events.length);
+    const initial = first.events[0];
+    assert.equal(initial.type, 'snapshot');
+    assert.equal(initial.world.mode, 'fuzz');
+    await post(url, { name: 'fuzz.next' });
+    await first.until(events => events.length === 2);
+    assert.equal(first.events[1].world.seed, initial.world.seed + 1);
+    const second = await listen(url, '?snapshot=1');
+    await second.until(events => events.length);
+    assert.equal(second.events[0].world.seed, initial.world.seed + 1);
+    await second.close();
+  } finally { await first.close(); await server.close(); }
+});
+
+test('attested peer only posts traces, other peers and anonymous ingestion are refused', async () => {
+  const world = await loadWorld(SHOP);
+  const server = await serve(world, { port: 0, paused: true, liveWorld: world, trustedPeer: 'support' });
+  const status = async (path, peer, method='POST') => (await fetch(server.url + path,
+    { method, headers: peer ? { 'X-Exedev-Source-Vm': peer } : {} })).status;
+  try {
+    assert.equal(await status('/live/v1/traces','support'),200);
+    assert.equal(await status('/live/v1/traces','other'),403);
+    assert.equal(await status('/live/v1/traces'),403);
+    assert.equal(await status('/api/command','support'),403);
+    assert.equal(await status('/live/api/world','support','GET'),403);
+    assert.equal(await status('/api/world',null,'GET'),200);
   } finally { await server.close(); }
 });

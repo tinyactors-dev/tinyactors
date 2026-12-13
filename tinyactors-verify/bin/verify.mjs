@@ -76,6 +76,7 @@ if (command === 'mcp') {
     const server = await serve(world, { host: values.host, port: Number(values.port), watch: command === 'watch', drive, log,
       ...(command === 'server' ? { speed: Number(values.speed), paused: values.paused,
         liveWorld: process.env.VERIFY_WATCH_WORLD ? await loadWorld(process.env.VERIFY_WATCH_WORLD) : undefined,
+        trustedPeer: process.env.VERIFY_EXE_PEER,
         livePort: Number(process.env.VERIFY_WATCH_PORT ?? 0) } : {}) });
     process.stderr.write(`verify: ${world.name} at ${server.url}\n`);
     if (drive) process.stderr.write(`verify: driving ${values.target} through ${world.drives.flatMap((d) => d.links).join(', ')}\n`);

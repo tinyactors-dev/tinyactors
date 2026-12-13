@@ -40,6 +40,7 @@ class VerifyDesk extends HTMLElement {
     });
     s.addEventListener('world', () => {
       this.start = this.focusLane = null;
+      this.controls();
       this.dialog.close();
       this.render();
     });

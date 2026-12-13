@@ -539,6 +539,7 @@ export class Simulation extends EventEmitter {
     const actor = this.actors.get(id);
     const key = actor?.name && `${this.hosts.get(actor.host)?.system} ${actor.name}`;
     if (key && this.names.get(key) === id) this.names.delete(key);
+    if (actor) actor.ended = at;
     this.actors.delete(id);
     this.values.delete(id); this.touched.delete(id);
     this.emit('event', { type: 'ended', id, at });

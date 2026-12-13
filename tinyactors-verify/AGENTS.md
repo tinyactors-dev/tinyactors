@@ -204,9 +204,12 @@ and, with `VERIFY_WATCH_WORLD`, a read-only watch at `/live/api/`.
 `GET /api/sources` lists them. Each world reports its mode, seed,
 episode count, boundary monitors, recent steps and observations.
 `fuzz.next` starts the next seed paused. Sampling pauses on findings
-and every twentieth episode. Only the loopback watch port or a collector
-authenticated with `VERIFY_INGEST_KEY` at `POST /live/v1/traces` can
-feed the embedded watch.
+and every twentieth episode. Feed the embedded watch through the loopback watch port or through
+`POST /live/v1/traces` with a collector key or the configured exe.dev
+peer. The peer can only post traces. Set `VERIFY_EXE_PEER` only behind
+the exe.dev proxy which authenticates the source VM. Browsers subscribe
+to `/api/stream?snapshot=1` for a snapshot on connection and every reset.
+The snapshot includes metadata for ended actors in the recent history.
 
 `link.once` takes a link, optional event and outcome (null clears it).
 `processor.send` accepts only active `scenario.*` events. The chooser

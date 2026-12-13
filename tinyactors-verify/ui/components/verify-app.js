@@ -47,6 +47,7 @@ class VerifyApp extends HTMLElement {
 
     // actions on the things themselves: a link's conditions around its badge, a person's buttons beside them
     canvas.addEventListener('link', async (e) => {
+      if (store.mode === 'live' || store.mode === 'fuzz') return;
       const { link, x, y } = e.detail;
       const current = store.links.get(link)?.condition;
       const commands = (await store.commands()).filter((c) => c.name === 'link.condition' && c.args?.link === link);
@@ -54,6 +55,7 @@ class VerifyApp extends HTMLElement {
       this.actions.open({ x, y, ring: true, items: [up, ...commands].map((c) => ({ icon: c.icon, label: c.args.condition, on: c.args.condition === current, run: () => this.#act(c) })) });
     });
     canvas.addEventListener('act', async (e) => {
+      if (store.mode === 'live' || store.mode === 'fuzz') return;
       const { actor, x, y } = e.detail;
       const all = await store.commands();
       // what a person can do as this driver: answer its open question (its chart's own choices, publish orders),
@@ -92,7 +94,7 @@ class VerifyApp extends HTMLElement {
       this.actions.open({ x: r.right - 16, y: r.bottom + 60, items: commands.map((c) => ({ icon: c.icon, label: c.title, run: () => time(c) })) });
     });
     const clock = () => { this.querySelector('.clock span').textContent = duration(store.clock.now); this.querySelector('.clock').toggleAttribute('running', !!store.clock.running); };
-    store.addEventListener('clock', clock); store.addEventListener('step', clock); clock();
+    store.addEventListener('clock', clock); store.addEventListener('step', clock); store.addEventListener('world', clock); clock();
     canvas.addEventListener('choice', (e) => this.openPalette({ choice: e.detail.choice }));
     canvas.addEventListener('path', (e) => timeline.showPath(e.detail));
     timeline.addEventListener('choice', () => {
@@ -160,15 +162,20 @@ class VerifyApp extends HTMLElement {
   async openFinding() {
     const { store, canvas, story } = this;
     if (story.isOpen) return story.close();
-    if (!store.findings.length && store.kept.length) {
+    if (!store.findings.length && store.kept.length && store.mode === 'simulation') {
       // replaying a kept finding takes seconds: the button says so while it does
       const button = this.querySelector('verify-timeline .findings');
+      if (button?.hasAttribute('busy')) return;
       button?.setAttribute('busy', '');
-      const world = new Promise((resolve) => store.addEventListener('world', resolve, { once: true }));
-      await store.run('finding.open', { id: store.kept[0].id });
-      await world;
-      await new Promise((resolve) => setTimeout(resolve, 400)); // the picture lays the new world out
-      button?.removeAttribute('busy');
+      try {
+        await store.replayFinding(store.kept[0].id);
+        await new Promise((resolve) => setTimeout(resolve, 400)); // the picture lays the new world out
+      } catch (error) {
+        this.querySelector('verify-desk').notify(error.message);
+        return;
+      } finally {
+        button?.removeAttribute('busy');
+      }
     }
     const f = await store.finding();
     if (!f) return;
@@ -179,6 +186,7 @@ class VerifyApp extends HTMLElement {
   // From a link's badge: its faults first. From a question: only its answers.
   openPalette({ link, choice } = {}) {
     const { store, canvas } = this;
+    if (store.mode === 'live') return;
     const linkActor = link && store.links.get(link)?.actor;
     const only = choice && ((c) => c.name === 'choice.answer' && c.args?.id === choice);
     this.palette.open({ store, targets: [linkActor, canvas.selected, canvas.focus], only });

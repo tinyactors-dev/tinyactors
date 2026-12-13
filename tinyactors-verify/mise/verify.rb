@@ -145,6 +145,7 @@ module Verify
       Environment=NODE_NO_WARNINGS=1
       Environment=VERIFY_WATCH_WORLD=tinyactors-verify/worlds/support
       Environment=VERIFY_WATCH_PORT=8100
+      Environment=VERIFY_EXE_PEER=ta-mcp
       EnvironmentFile=-#{HOME}/verify/ingest.env
       Environment=VERIFY_DATA=#{HOME}/verify/data
       Environment=TINYACTORS=/opt/tinyactors/bin/tinyactors

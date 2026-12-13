@@ -52,18 +52,24 @@ async function body(request) {
 // The stream's subscribers: every event of the current simulation to each.
 class Stream {
   constructor() { this.clients = new Set(); }
-  add(response) {
+  add(response, snapshot) {
     response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     response.write(': verify\n\n');
     const keepalive = setInterval(() => response.write(': keepalive\n\n'), KEEPALIVE);
-    const client = { response, keepalive };
+    const client = { response, keepalive, snapshot };
     this.clients.add(client);
     response.on('close', () => { clearInterval(keepalive); this.clients.delete(client); });
     return client;
   }
   send(event, to = this.clients) {
     const line = `data: ${json(event)}\n\n`;
-    for (const client of to) client.response.write(line);
+    let snapshot;
+    for (const client of to) {
+      if (client.snapshot && event.type === 'world') {
+        snapshot ??= `data: ${json({ type: 'snapshot', world: client.snapshot() })}\n\n`;
+        client.response.write(snapshot);
+      } else client.response.write(line);
+    }
   }
   close() { for (const client of this.clients) { clearInterval(client.keepalive); client.response.end(); } }
 }
@@ -78,7 +84,7 @@ class Stream {
 // `drive`: a Drive (src/drive.mjs): the driven links' requests go to the
 // live system too, on a clock that runs in real time; no rewind, since the
 // live system does not go back.
-export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, liveWorld, livePort = 0, sampling = false, drive = null, speed = 1, paused = false, log = () => {} } = {}) {
+export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, liveWorld, livePort = 0, trustedPeer, sampling = false, drive = null, speed = 1, paused = false, log = () => {} } = {}) {
   // Each source has its own clock, state, stream and command boundary.
   // Only the private loopback listener accepts production telemetry.
   const sources = new Map();
@@ -124,6 +130,12 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
       mode: watcher ? 'live' : sampling ? 'fuzz' : drive ? 'drive' : 'simulation',
       // Recent history also lets a person join an already running source.
       recent: simulation.history.slice(-1500),
+      recentActors: [...new Set(simulation.history.slice(-1500).map(step => step.actor))]
+        .filter(id => !simulation.actors.has(id) && simulation.known.has(id))
+        .map(id => {
+          const { name, chart, group, ended } = simulation.known.get(id);
+          return { id, name, chart, group, ended: ended ?? simulation.clock.now };
+        }),
       observations: simulation.observations.slice(-300),
     }),
     // beside the simulation's own: keeping a person's session that found something
@@ -179,8 +191,17 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://verify');
     try {
-      // Production ingress requires both the VM's private HTTPS access
-      // and the collector secret. Browsers never receive either value.
+      // Only enable this on a private exe.dev VM behind its HTTPS proxy.
+      // The proxy strips caller-supplied headers and attests the peer.
+      // Even an authenticated peer may only contribute traces.
+      const peer = request.headers['x-exedev-source-vm'];
+      if (peer && trustedPeer) {
+        if (peer !== trustedPeer || request.method !== 'POST' || url.pathname !== '/live/v1/traces' || !sources.has('live')) {
+          return reply(response, 403, { ok: false });
+        }
+        request.url = '/v1/traces';
+        return sources.get('live').handle(request, response);
+      }
       if (request.method === 'POST' && url.pathname === '/live/v1/traces' && sources.has('live')) {
         const key = process.env.VERIFY_INGEST_KEY;
         if (!key || request.headers.authorization !== 'Bearer ' + key) return reply(response, 403, { ok: false });
@@ -190,7 +211,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
       const source = /^\/(live|fuzz)(\/api\/.*)$/.exec(url.pathname);
       if (source && sources.has(source[1])) {
         if (source[1] === 'live' && request.method !== 'GET') return reply(response, 405, { ok: false, error: 'read only' });
-        request.url = source[2];
+        request.url = source[2] + url.search;
         return sources.get(source[1]).handle(request, response);
       }
       // a chart's source by its hash, cached for good; a finding in full by its index
@@ -221,8 +242,11 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
         return;
       }
       if (request.method === 'GET' && url.pathname === '/api/stream') {
-        const client = stream.add(response);
-        stream.send({ type: 'clock', ...simulation.time.state() }, [client]);
+        // First message after every (re)connection is an atomic snapshot.
+        // Existing trace clients continue to receive the clock alone.
+        const snapshot = url.searchParams.get('snapshot') === '1' ? api['GET /api/world'] : null;
+        const client = stream.add(response, snapshot);
+        stream.send(snapshot ? { type: 'world' } : { type: 'clock', ...simulation.time.state() }, [client]);
         return;
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') return reply(response, 405, { ok: false, error: 'method not allowed' });

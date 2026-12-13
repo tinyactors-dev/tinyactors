@@ -1,5 +1,5 @@
 // The world as the server reports it (AGENTS.md, "The server's protocol"):
-// /api/world once, then /api/stream. Every piece of the picture reads it and
+// /api/world once, then /api/stream?snapshot=1. Every piece of the picture reads it and
 // listens to its events: `world` (read anew), `step`, `actor`, `ended`,
 // `link`, `observation`, `finding`, `clock`, `choice`, `chosen`, `command`, `connection`.
 import { KIND } from './colors.js';
@@ -29,7 +29,12 @@ export class Store extends EventTarget {
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
 
   async load() {
-    const w = await (await fetch(api('world'))).json();
+    this.#replace(await (await fetch(api('world'))).json());
+  }
+
+  // The snapshot and subsequent changes arrive in order on one stream,
+  // including after a disconnect or a change of seed.
+  #replace(w) {
     if (!w.name) throw new Error(w.error || 'Source unavailable');
     this.mode = w.mode;
     this.boundary = w.boundary ?? [];
@@ -39,7 +44,7 @@ export class Store extends EventTarget {
     this.name = w.name ?? '';
     this.parts.clear(); this.links.clear(); this.actors.clear();
     this.steps.clear(); this.stepList = []; this.findings = [...(w.findings ?? [])]; this.observations = []; this.conditionChanges = []; this.choices.clear();
-    this.kept = w.kept ?? []; // the world's kept findings, each one a run `finding.open` replays
+    this.kept = this.mode === 'simulation' ? w.kept ?? [] : [];
     for (const q of w.choices ?? []) this.choices.set(q.id, q); // questions open before we connected
     this.taken = new Set((w.taken ?? []).map(String)); // the drivers a person acts for
     const add = (list, kind) => { for (const p of list ?? []) this.parts.set(p.name, { ...p, kind, meta: p.meta ?? {} }); };
@@ -50,6 +55,7 @@ export class Store extends EventTarget {
       this.parts.set(`link:${l.id}`, { name: l.id, kind: 'link', meta: l.meta ?? {}, link: l.id });
     }
     this.charts = w.charts ?? {};
+    for (const a of w.recentActors ?? []) this.#actor(a);
     for (const a of w.actors ?? []) this.#actor(a);
     for (const step of w.recent ?? []) {
       this.steps.set(step.id, step);
@@ -75,10 +81,9 @@ export class Store extends EventTarget {
 
   connect() {
     this.source?.close();
-    this.source = new EventSource(api('stream'));
-    this.source.onopen = () => { this.online = true; this.emit('connection', true); };
+    this.source = new EventSource(api('stream?snapshot=1'));
     this.source.onerror = () => { this.online = false; this.emit('connection', false); };
-    this.source.onmessage = (e) => { try { this.#on(JSON.parse(e.data)); } catch (error) { console.error('verify: stream', error, e.data); } };
+    this.source.onmessage = (e) => { try { this.#on(JSON.parse(e.data)); } catch (error) { console.error('verify: stream', error); } };
   }
 
   #on(m) {
@@ -117,7 +122,10 @@ export class Store extends EventTarget {
       case 'choice': this.choices.set(m.id, m); return this.emit('choice', m);
       case 'chosen': this.choices.delete(m.id); return this.emit('chosen', m);
       case 'turn': return this.emit('turn', m); // `clock.step`'s turn has streamed all its steps
-      case 'world': return this.load();
+      case 'snapshot':
+        this.#replace(m.world);
+        if (!this.online) { this.online = true; this.emit('connection', true); }
+        return;
     }
   }
 
@@ -146,6 +154,24 @@ export class Store extends EventTarget {
     const whole = await fetch(`${prefix}/api/findings/${i}`).then((r) => (r.ok ? r.json() : f)).catch(() => f);
     if (this.findings[i] === f) this.findings[i] = whole;
     return whole;
+  }
+
+  async replayFinding(id) {
+    if (this.mode !== 'simulation') throw new Error('Replay is available in Simulation only');
+    // The stream can deliver the replacement world before the HTTP response.
+    const controller = new AbortController();
+    const world = new Promise(resolve => this.addEventListener('world', resolve, { once: true, signal: controller.signal }));
+    let timer;
+    try {
+      const answer = await this.run('finding.open', { id });
+      if (!answer.ok) throw new Error(answer.error || 'Could not replay this finding');
+      await Promise.race([world, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Waiting for replay timed out. Reconnect and try again.')), 15000);
+      })]);
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
   }
 
   async run(name, args = {}) {
