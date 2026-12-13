@@ -105,6 +105,14 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
     assert.ok(finding.path.includes(lost.cause), 'the link step that lost the first answer');
     const charges = finding.path.map((id) => steps.get(id)).filter((s) => s?.chart === 'payments' && s.event?.name === 'charge');
     assert.equal(charges.length, 2, 'both charges');
+    // the payments' data, streamed as it changes: its charges counted 1, then 2, each by the step that charged
+    const counts = stream.events.filter((e) => e.type === 'data' && e.actor === charges[0].actor && e.changed.includes('charges'));
+    assert.deepEqual(counts.map((e) => e.variables.charges), [1, 2]);
+    assert.deepEqual(counts.map((e) => e.step), charges.map((s) => s.id));
+    // the explanation `verify fuzz` prints, step by step, with what each step assigned
+    const second = finding.explanation.find((entry) => entry.step === charges[1].id);
+    assert.match(second.text, /payments took charge/);
+    assert.deepEqual(second.assigned, { charges: 2 });
   } finally {
     stream.close();
     await server.close();

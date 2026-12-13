@@ -21,12 +21,14 @@
 // seed and its journal (`replay`).
 
 import { EventEmitter } from 'node:events';
+import { basename } from 'node:path';
 import { Address, decodeTraces, Host, SimulatedClock, Spawner } from '@tinyactors/node';
 import { Clock } from './clock.mjs';
 import { Operator } from './operator.mjs';
+import { kept } from './regressions.mjs';
 import { Relay, RELAY_TYPE } from './relay.mjs';
 import { acceptance, accepted } from './surface.mjs';
-import { dependencies } from './explain.mjs';
+import { dependencies, explained } from './explain.mjs';
 import { Trace } from './trace.mjs';
 import { CONDITIONS } from './world.mjs';
 
@@ -60,7 +62,8 @@ export class Simulation extends EventEmitter {
   // its first finding, else a person sets conditions and it never stops;
   // journal: the chooser's answers to replay ([{ question, value }]), past
   // whose end it answers each question's first option.
-  constructor(world, { seed = world.seed, fuzz = null, journal = null, log = () => {} } = {}) {
+  // data: read each actor's data after every settle and stream `data` (a person watching; fuzz has no use for it).
+  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, log = () => {} } = {}) {
     super();
     this.world = world;
     this.seed = seed;
@@ -80,7 +83,14 @@ export class Simulation extends EventEmitter {
     this.links = new Map(world.links.map((link) => [link.id, { ...link, actorID: null }]));
     this.errorCounts = new Map();
     this.history = []; // every step so far (the last HISTORY), for a finding's path
-    this.groups = new Map(); // actor id → group, kept after the actor ends
+    this.observations = []; // what the episode took, for a finding's explanation (the last HISTORY)
+    this.found = [];   // this run's findings, for a UI that connects (or rewinds) after them
+    this.data = data;
+    this.values = new Map();   // actor id → { text, variables }: its data as last streamed
+    this.touched = new Map();  // actor id → its last step since the data was read
+    this.assigned = new Map(); // step id → { variable: value } it changed (the last HISTORY)
+    this.pendingFindings = []; // findings of the settle under way, emitted after its data is read
+    this.asks = new Map();     // driver actor id → its last question to the chooser { ref, question, options }
     this.requests = [];
     this.clock = new SimulatedClock();
     this.time = new Clock(this);
@@ -330,7 +340,6 @@ export class Simulation extends EventEmitter {
     actor.group = this.groupOf(actor);
     this.actors.set(id, actor);
     this.known.set(id, actor);
-    this.groups.set(id, { group: actor.group });
     const event = { type: 'actor', id, chart, group: actor.group, at };
     if (name) event.name = name;
     if (parent) event.parent = parent;
@@ -341,6 +350,13 @@ export class Simulation extends EventEmitter {
   onStep(step) {
     const actor = this.actors.get(step.actor);
     if (actor) actor.configuration = step.configuration;
+    if (this.data) this.touched.set(step.actor, step.id);
+    // a driver's question to the chooser: what it may do now, for a person to answer (`driver.act`)
+    if (step.chart === 'chooser' && step.event?.name === 'choose' && step.cause) {
+      const asker = this.trace.actorOfStep.get(step.cause);
+      const { ref, question, options } = step.event.data ?? {};
+      if (asker && Array.isArray(options)) this.asks.set(asker, { ref, question, options });
+    }
     this.history.push(step);
     if (this.history.length > HISTORY) this.history.splice(0, this.history.length - HISTORY);
     this.emit('event', step);
@@ -356,11 +372,14 @@ export class Simulation extends EventEmitter {
     const from = step.cause && this.trace.actorOfStep.get(step.cause);
     const base = { at: step.at, ...(from ? { actor: from } : {}), ...(step.cause ? { cause: step.cause } : {}) };
     if (name === 'finding') {
-      // the steps the finding depends on, as `verify fuzz` explains them
-      const path = dependencies({ steps: this.history, actors: this.groups }, step.cause).map((s) => s.id);
-      this.emit('event', { type: 'finding', ...base, promise, key, message, path });
+      // with data, emitted once the settle has read it, so each step of its explanation carries what it assigned;
+      // fuzz reads none, and its run ends at the finding's step
+      const emit = () => this.emitFinding(step, base, { promise, key, message });
+      if (this.data) this.pendingFindings.push(emit); else emit();
       return;
     }
+    this.observations.push({ kind, cause: step.cause });
+    if (this.observations.length > HISTORY) this.observations.splice(0, this.observations.length - HISTORY);
     const link = kind === 'condition' && this.links.get(rest.link);
     if (link) {
       link.condition = rest.condition;
@@ -370,11 +389,29 @@ export class Simulation extends EventEmitter {
     this.emit('event', { type: 'observation', ...base, kind, key, data: rest });
   }
 
+  // A finding: the steps it depends on, and the ones `verify fuzz` explains it with, each with the values it assigned.
+  emitFinding(step, base, { promise, key, message }) {
+    const run = { steps: this.history, actors: this.known, observations: this.observations, finding: { cause: step.cause } };
+    const path = dependencies(run, step.cause).map((s) => s.id);
+    const { earlier, steps } = explained(run);
+    const explanation = steps.map(({ step: s, text }) => {
+      const entry = { step: s.id, at: s.at, actor: s.actor, text };
+      if (s.event?.name) entry.event = s.event.name;
+      if (s.cause) { entry.cause = s.cause; const from = this.trace.actorOfStep.get(s.cause); if (from) entry.from = from; }
+      if (this.assigned.has(s.id)) entry.assigned = this.assigned.get(s.id);
+      return entry;
+    });
+    const finding = { type: 'finding', ...base, promise, key, message, path, explanation, ...(earlier ? { earlier } : {}) };
+    this.found.push(finding);
+    this.emit('event', finding);
+  }
+
   onEnded({ id, at }) {
     const actor = this.actors.get(id);
     const key = actor?.name && `${this.hosts.get(actor.host)?.system} ${actor.name}`;
     if (key && this.names.get(key) === id) this.names.delete(key);
     this.actors.delete(id);
+    this.values.delete(id); this.touched.delete(id);
     this.emit('event', { type: 'ended', id, at });
   }
 
@@ -396,9 +433,37 @@ export class Simulation extends EventEmitter {
       let more = spans.length > 0;
       if (!more) for (const send of this.operator.take()) { await this.operate(send); more = true; }
       if (await this.observeErrors()) more = true;
-      if (!more) return;
+      if (!more) {
+        await this.readData();
+        for (const emit of this.pendingFindings.splice(0)) emit();
+        return;
+      }
     }
     throw new Error('the world did not settle in 1000 rounds');
+  }
+
+  // The data of each actor a step touched since the last read, streamed as
+  // `data` when it changed: the step that changed it (the actor's last of
+  // the settle), the whole value and the names of the variables that changed.
+  async readData() {
+    if (!this.data || !this.touched.size) return;
+    const touched = [...this.touched]; this.touched.clear();
+    for (const [id, step] of touched) {
+      const entry = this.hosts.get(this.actors.get(id)?.host);
+      if (!entry?.host) continue;
+      let variables;
+      try { ({ variables } = await entry.host.actorContext({ session: BigInt(id) })); } catch { continue; }
+      const text = JSON.stringify(variables);
+      const before = this.values.get(id);
+      if (before?.text === text) continue;
+      const changed = Object.keys(variables).filter((k) => JSON.stringify(variables[k]) !== JSON.stringify(before?.variables[k]));
+      this.values.set(id, { text, variables });
+      if (before) {
+        this.assigned.set(step, Object.fromEntries(changed.map((k) => [k, variables[k]])));
+        if (this.assigned.size > HISTORY) this.assigned.delete(this.assigned.keys().next().value);
+      }
+      this.emit('event', { type: 'data', actor: id, step, at: this.clock.now, variables, changed });
+    }
   }
 
   async observeErrors() {
@@ -562,13 +627,17 @@ export class Simulation extends EventEmitter {
           title: `${link.from ?? 'every part'} to ${link.to} (${link.type}): ${condition}`, target: link.actorID });
       }
     }
-    for (const driver of this.world.drivers) {
-      for (const actor of this.actors.values()) {
-        if (actor.chart !== driver.chart) continue;
-        for (const event of accepted(this.world.acceptance[actor.chart], actor.configuration)) {
-          list.push({ name: 'driver.send', args: { actor: actor.id, event }, icon: 'hand', group: 'drivers',
-            title: `${actor.name ?? driver.name}: ${event}`, target: actor.id });
-        }
+    const drivers = new Set(this.world.drivers.map((d) => d.chart));
+    for (const actor of this.actors.values()) {
+      if (!drivers.has(actor.chart)) continue;
+      // what the driver asked the chooser it may do now (its first option, the simplest, is doing nothing)
+      for (const option of (this.asks.get(actor.id)?.options ?? []).slice(1)) {
+        list.push({ name: 'driver.act', args: { actor: actor.id, value: option.value }, icon: 'hand', group: 'drivers',
+          title: `${actor.name ?? actor.chart}: ${words(option.value)}`, target: actor.id });
+      }
+      for (const event of accepted(this.world.acceptance[actor.chart], actor.configuration)) {
+        list.push({ name: 'driver.send', args: { actor: actor.id, event }, icon: 'hand', group: 'drivers',
+          title: `${actor.name ?? actor.chart}: ${event}`, target: actor.id });
       }
     }
     if (this.time.running) list.push({ name: 'clock.pause', args: {}, icon: 'pause', group: 'time', title: 'Pause' });
@@ -578,6 +647,9 @@ export class Simulation extends EventEmitter {
     list.push({ name: 'rewind', args: { at: 0, before: 0 }, icon: 'rotate-ccw', group: 'time', title: 'Start again' });
     for (const entry of this.journal) {
       list.push({ name: 'rewind', args: { at: entry.at, before: entry.index }, icon: 'history', group: 'rewind', title: `Back to before ${entry.name} at ${duration(entry.at)}` });
+    }
+    for (const { file, record } of kept(this.world)) {
+      list.push({ name: 'finding.open', args: { id: basename(file, '.json') }, icon: 'shield-alert', group: 'findings', title: `${record.promise}: ${record.message}` });
     }
     return list;
   }
@@ -610,6 +682,16 @@ export class Simulation extends EventEmitter {
         await this.settle();
         return;
       }
+      case 'driver.act': {
+        // a person answers the driver's question in the chooser's place: the `chosen` the chooser would send
+        const actor = this.actors.get(String(args.actor));
+        const ask = actor && this.asks.get(actor.id);
+        if (!ask) throw new Error(`driver ${args.actor} asked nothing`);
+        this.record(name, args);
+        this.host.send(BigInt(actor.id), 'chosen', { ref: ask.ref, question: ask.question, value: args.value });
+        await this.settle();
+        return;
+      }
       case 'clock.next': await this.time.next(); return;
       case 'clock.run': this.time.run(Number(args.speed ?? 1)); return;
       case 'clock.pause': this.time.pause(); return;
@@ -625,13 +707,26 @@ export class Simulation extends EventEmitter {
   // before index `before` (all of them when absent) replayed, its clock at
   // `at`. Its journal is the inputs it replayed.
   async replay({ at, before = this.journal.length } = {}) {
-    const next = await Simulation.start(this.world, { seed: this.seed, fuzz: this.fuzz, log: this.log });
+    const next = await Simulation.start(this.world, { seed: this.seed, fuzz: this.fuzz, journal: this.chooserJournal, data: this.data, log: this.log });
     for (const entry of this.journal.slice(0, before)) {
       if (entry.at > at) break;
       await next.advanceTo(entry.at);
       await next.apply(entry.name, entry.args);
     }
     await next.advanceTo(at);
+    return next;
+  }
+
+  // A kept finding (its file's base name) replayed in a new simulation of
+  // its seed and journal, run to its finding (or its horizon), paused.
+  async openFinding(id) {
+    const found = kept(this.world).find(({ file }) => basename(file, '.json') === id);
+    if (!found) throw new Error(`no kept finding ${id}`);
+    const { seed, journal, horizon = 600_000 } = found.record;
+    const next = await Simulation.start(this.world, { seed, journal, fuzz: { horizon }, data: this.data, log: this.log });
+    while (!next.found.length && next.clock.now < horizon && next.nextDeadline !== undefined) {
+      await next.advance(Math.min(next.nextDeadline, horizon - next.clock.now) || 1);
+    }
     return next;
   }
 
@@ -651,7 +746,9 @@ export class Simulation extends EventEmitter {
         return link;
       }),
       charts: Object.fromEntries(Object.entries(world.charts).map(([name, chart]) => [name, { source: chart.source, group: chart.group }])),
-      actors: [...this.actors.values()].map(({ segment, ...actor }) => actor),
+      actors: [...this.actors.values()].map(({ segment, ...actor }) => (this.values.has(actor.id) ? { ...actor, variables: this.values.get(actor.id).variables } : actor)),
+      findings: this.found,
+      kept: kept(world).map(({ file, record }) => ({ id: basename(file, '.json'), promise: record.promise, key: record.key, message: record.message, at: record.at })),
       unconnected: world.unconnected ?? [],
       clock: this.time.state(),
     };
@@ -665,5 +762,8 @@ export class Simulation extends EventEmitter {
     for (const entry of this.hosts.values()) entry.host?.close();
   }
 }
+
+// An option's value as a person reads it: { action: 'publish', slug: 'orders' } is "publish orders".
+const words = (value) => (value && typeof value === 'object' ? Object.values(value).map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ') : String(value));
 
 const ICONS = { up: 'wifi', down: 'wifi-off', slow: 'snail', failing: 'triangle-alert', lossy: 'mail-x', duplicating: 'copy', reordering: 'shuffle' };

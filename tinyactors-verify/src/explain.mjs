@@ -76,8 +76,8 @@ function line(step, run, observed) {
   return `${String(step.at).padStart(8)} ms  ${who} ${what}${reported}${moved}`;
 }
 
-// The lines that explain run.finding.
-export function explain(run) {
+// The steps that explain run.finding, each with its line: [{ step, text }].
+export function explained(run) {
   const observed = new Map();
   for (const o of run.observations) {
     if (!o.cause || o.kind === 'forwarded' || o.kind === 'answered') continue;
@@ -89,7 +89,13 @@ export function explain(run) {
     if (actor?.group === 'verify') return false;       // the chooser, the episode, the boundary monitors
     return step.transitions.length > 0;                 // a step that took no transition did nothing
   });
-  const lines = shown.slice(-LIMIT).map((step) => line(step, run, observed));
-  if (shown.length > LIMIT) lines.unshift(`         (${shown.length - LIMIT} earlier steps)`);
+  return { earlier: Math.max(0, shown.length - LIMIT), steps: shown.slice(-LIMIT).map((step) => ({ step, text: line(step, run, observed) })) };
+}
+
+// The lines that explain run.finding.
+export function explain(run) {
+  const { earlier, steps } = explained(run);
+  const lines = steps.map(({ text }) => text);
+  if (earlier) lines.unshift(`         (${earlier} earlier steps)`);
   return lines;
 }

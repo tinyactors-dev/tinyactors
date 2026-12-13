@@ -70,7 +70,8 @@ test('fuzz finds the charge a restart repeats, and the restart is the one choice
   assert.equal(calm.finding, null, 'without a restart the card is charged once');
   assert.ok(calm.journal.length > 10 && calm.journal.every((entry) => entry.value === 'snapshot'));
 
-  const result = await fuzz(shop, { budget: 1000, horizon: 120_000, keep: false });
+  // the finding comes at the 4th seed (about 250 ms an episode): the budget leaves room for a busy machine; fuzz stops at it
+  const result = await fuzz(shop, { budget: 8000, horizon: 120_000, keep: false });
   assert.deepEqual(result.findings.map((f) => f.finding.promise), ['charged-once']);
   const faults = result.findings[0].journal.filter((entry) => entry.value !== entry.options[0]?.value);
   assert.deepEqual(faults.map((entry) => [entry.question, entry.value]), [['operator shop', 'restart']]);

@@ -73,7 +73,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
     simulation = next;
     simulation.on('event', (event) => stream.send(event));
   };
-  attach(await Simulation.start(world, { log }));
+  attach(await Simulation.start(world, { data: true, log }));
 
   const api = {
     'GET /api/health': () => ({ ok: true, world: world.name }),
@@ -81,10 +81,11 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
     'GET /api/commands': () => simulation.commands(),
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
-      if (name === 'rewind') {
+      // a new simulation in place of the current one: a rewind, or a kept finding replayed to its finding
+      if (name === 'rewind' || name === 'finding.open') {
         const current = simulation;
         await current.exclusive(async () => {
-          const next = await current.replay({ at: Number(args.at ?? 0), before: args.before });
+          const next = name === 'rewind' ? await current.replay({ at: Number(args.at ?? 0), before: args.before }) : await current.openFinding(String(args.id));
           current.close();
           attach(next);
         });
