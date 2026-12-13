@@ -103,7 +103,8 @@ export function explained(run) {
 // run: { steps, actors, observations ({ kind, key, cause, at, actor, data }),
 // finding: { cause, actor, key }, kinds: Map group -> part kind, changed:
 // Map step id -> { variable: { before, after } } }.
-export function story(run) {
+export function story(given) {
+  const run = { ...given, changed: changes(given) };
   const path = dependencies(run, run.finding.cause);
   const byID = new Map(run.steps.map((step) => [step.id, step]));
   const kindOf = (id) => {
@@ -295,8 +296,19 @@ export function story(run) {
   // entities: each revision a device pressed, by the key and device, so a hash reads as the version it is
   const entities = {};
   for (const o of run.observations) {
-    const { revision, device } = o.data ?? {};
-    if (o.kind === 'pressed' && typeof revision === 'string' && !entities[revision]) entities[revision] = { kind: 'revision', key: o.key, device, at: o.at };
+    const { revision, device, images } = o.data ?? {};
+    const pictures = Object.fromEntries(Object.entries(images ?? {}).map(([file, i]) => [file, i?.sha256]).filter(([, sha]) => sha));
+    if (o.kind === 'pressed' && typeof revision === 'string' && !entities[revision]) entities[revision] = { kind: 'revision', key: o.key, device, at: o.at, ...(Object.keys(pictures).length ? { images: pictures } : {}) };
+  }
+
+  // a revision nobody pressed that the server made (one device's text with another's pictures): whose text it
+  // holds, from the stored rows, which carry each revision's markdown
+  const texts = new Map();
+  for (const o of run.observations) if (o.kind === 'row' && typeof o.data?.revision === 'string' && typeof o.data.markdown === 'string' && !texts.has(o.data.revision)) texts.set(o.data.revision, o);
+  for (const [revision, o] of texts) {
+    if (entities[revision]) continue;
+    const same = Object.entries(entities).find(([r, e]) => e.device && texts.get(r)?.data.markdown === o.data.markdown);
+    entities[revision] = { kind: 'revision', key: o.key, at: o.at, ...(same ? { text: same[1].device } : {}) };
   }
 
   // the decisive step: the application step that decided what the person was told (else what the monitor judged last)
@@ -306,7 +318,7 @@ export function story(run) {
   const leaves = (v, out = new Set()) => { if (typeof v === 'string' && v.length > 3) out.add(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) leaves(x, out); return out; };
   const theirs = leaves(against?.data ?? {});
   // an identity (a revision, a hash, an id), not a word: a word such as `orders` is everywhere
-  const wrong = [...leaves(trigger?.data ?? {})].filter((v) => !theirs.has(v) && /^[0-9a-f]{12,}$/i.test(v) && !entities[v]);
+  const wrong = [...leaves(trigger?.data ?? {})].filter((v) => !theirs.has(v) && /^[0-9a-f]{12,}$/i.test(v) && !entities[v]?.device);
   // the first step that made it without being given it: where data was read, a variable it changed to it; else the first request an application step sent
   // that carried it (a step's sends say what it computed, and the trace keeps them where it reads no data)
   const carries = (v) => wrong.some((w) => JSON.stringify(v ?? null).includes(w));
@@ -333,6 +345,38 @@ export function story(run) {
     ...(decisive ? { decisive: { step: decisive.id, actor: decisive.actor, at: decisive.at, ...stepFields(decisive, run) } } : {}),
     entities,
   };
+}
+
+// What each step changed: the trace's assignments (`step.assigned`), each against the value the actor's earlier
+// steps assigned (`before` absent when no earlier step did), and where the trace has none for a variable, the
+// server's data reads (run.changed, a settle's change put on the actor's last step of it).
+function changes(run) {
+  const out = new Map();
+  const known = new Map(); // actor -> Map variable -> value
+  const traced = new Set(); // `${actor} ${at} ${variable}` the trace accounted for
+  for (const step of run.steps) {
+    if (!step.assigned) continue;
+    const values = known.get(step.actor) ?? new Map();
+    known.set(step.actor, values);
+    for (const [k, after] of Object.entries(step.assigned)) {
+      traced.add(`${step.actor} ${step.at} ${k}`);
+      const had = values.has(k);
+      if (had && JSON.stringify(values.get(k)) === JSON.stringify(after)) continue;
+      const c = out.get(step.id) ?? {};
+      c[k] = had ? { before: values.get(k), after } : { after };
+      out.set(step.id, c);
+      values.set(k, after);
+    }
+  }
+  const byID = new Map(run.steps.map((step) => [step.id, step]));
+  for (const [id, read] of run.changed ?? []) {
+    const step = byID.get(id);
+    for (const [k, c] of Object.entries(read)) {
+      if (step && traced.has(`${step.actor} ${step.at} ${k}`)) continue;
+      out.set(id, { ...out.get(id), [k]: c });
+    }
+  }
+  return out;
 }
 
 // What a step took and did, for a row: its event and data, transitions, states and the variables it changed.

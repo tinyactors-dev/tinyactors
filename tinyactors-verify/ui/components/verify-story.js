@@ -87,6 +87,7 @@ class VerifyStory extends HTMLElement {
   #value(v) {
     if (typeof v === 'string') {
       const e = this.story.entities?.[v];
+      if (e && !e.device) { const c = el('span', 'entity made'); c.append(icon('server'), el('span', '', `${e.key} as the server made it${e.text ? ` from ${e.text}'s text` : ''}`), el('code', 'hash', v.slice(0, 7))); c.title = v; return c; }
       if (e) {
         const c = el('span', 'entity');
         c.append(icon(e.device === 'phone' ? 'smartphone' : e.device === 'desktop' ? 'laptop' : 'git-commit-horizontal'), el('span', '', `${e.key} as ${e.device} pressed it at ${clock(e.at)}`), el('code', 'hash', v.slice(0, 7)));
@@ -134,6 +135,21 @@ class VerifyStory extends HTMLElement {
   }
 
   // ── 1. the contradiction ──
+  // what the site serves of one post: its revision, whose text that is and whose pictures it shows
+  // ("orders at e7a466d, desktop's text with phone's image"), from the revisions the devices pressed
+  #serves(slug, rev, images) {
+    const line = el('div', 'serves');
+    line.append(el('span', '', `serves ${slug} at`), el('code', 'hash', rev.slice(0, 7)));
+    const entities = Object.values(this.story.entities ?? {});
+    const text = this.story.entities?.[rev]?.device ?? this.story.entities?.[rev]?.text;
+    const pictures = [...new Set(Object.values(images ?? {}).map((i) => entities.find((e) => Object.values(e.images ?? {}).includes(i?.sha256))?.device ?? '?'))];
+    if (text || pictures.length) {
+      const whose = [text ? `${text}'s text` : 'text nobody pressed', ...pictures.map((d) => d === '?' ? 'an image nobody pressed' : `${d}'s image`)];
+      line.append(el('span', `origin${pictures.some((d) => d !== text) ? ' mixed' : ''}`, `(${whose[0]}${whose.length > 1 ? ` with ${whose.slice(1).join(', ')}` : ''})`));
+    }
+    line.title = rev;
+    return line;
+  }
   #facts() {
     const box = this.querySelector('.facts');
     const cards = this.story.facts.map((f) => {
@@ -146,9 +162,10 @@ class VerifyStory extends HTMLElement {
       if (outcome) what.append(el('b', `outcome ${outcome}`, outcome));
       if (message) what.append(el('span', 'quote', `“${message}”`));
       if (f.kind === 'live') what.append(el('span', '', `serves ${f.key}`));
+      else if (f.kind === 'commit' && rest.revisions) for (const [slug, rev] of Object.entries(rest.revisions)) what.append(this.#serves(slug, rev, rest.images?.[slug]));
       else if (!outcome) what.append(el('span', '', `${f.kind} ${f.key ?? ''}`));
       if (revision) { what.append(el('span', 'dim', 'at')); what.append(this.#value(revision)); }
-      const shown = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'images' && k !== 'author'));
+      const shown = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'images' && k !== 'author' && !(f.kind === 'commit' && ['revisions', 'slugs', 'by'].includes(k))));
       if (Object.keys(shown).length) what.append(this.#fields(shown));
       card.append(what, el('time', '', clock(f.at)));
       card.addEventListener('click', () => this.#show(f.step, f.actor));
@@ -210,9 +227,12 @@ class VerifyStory extends HTMLElement {
   // the variables a step changed, before → after
   #diff(changed) {
     const box = el('div', 'diff');
-    for (const [k, { before, after }] of Object.entries(changed)) {
+    for (const [k, c] of Object.entries(changed)) {
       const r = el('span', 'change');
-      r.append(el('i', '', k), this.#value(before), icon('arrow-right'), this.#value(after));
+      r.append(el('i', '', k));
+      if ('before' in c) r.append(this.#value(c.before), icon('arrow-right'));
+      else r.append(el('span', 'dim', '='));
+      r.append(this.#value(c.after));
       box.append(r);
     }
     return box;
