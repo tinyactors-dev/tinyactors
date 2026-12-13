@@ -236,6 +236,10 @@ export class Simulation extends EventEmitter {
     return {
       system: entry.system,
       clock: this.clock,
+      // every datamodel an application may declare; the "node" charts' modules
+      // are those its applications name (<application modules>)
+      datamodels: { ecmascript: {}, node: {} },
+      modules: Object.assign({}, ...entry.applications.map((application) => application.moduleSet ?? {})),
       ioProcessors,
       config: { system: { ticksPerSecond: 1000, traceSeed: this.traceSeed(entry) }, telemetry: { values: true, valueLimit: 65536, renderBytes: 262144 } },
       telemetry: (signal, data) => { if (signal === 'traces') this.requests.push({ key: entry.key, generation: `${entry.key}#${generation}`, data }); },

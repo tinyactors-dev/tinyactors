@@ -7,7 +7,7 @@
 // explained; the search goes on to its budget.
 
 import { relative } from 'node:path';
-import { isDefault, runEpisode } from './episode.mjs';
+import { divergence, isDefault, runEpisode } from './episode.mjs';
 import { explain } from './explain.mjs';
 import { rmSync } from 'node:fs';
 import { awaited, describe as describeMissing, missing, readers, seen, tally } from './missing.mjs';
@@ -35,7 +35,7 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
   const failing = regressions.filter((r) => r.outcome === 'reproduced');
   const fixed = regressions.filter((r) => r.outcome === 'fixed');
   if (keep) for (const r of fixed) rmSync(r.file, { force: true });
-  const result = { regressions, harness, failing, fixed, findings: [], runaways: [], episodes: 0, missing: null };
+  const result = { regressions, harness, failing, fixed, findings: [], runaways: [], nondeterministic: [], episodes: 0, missing: null };
   if (harness.length) return result;
 
   const known = new Set(failing.map((r) => keyOf(r.record)));
@@ -51,6 +51,11 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
       if (!result.runaways.some((r) => r.chart === run.runaway.chart && r.event === run.runaway.event)) result.runaways.push({ ...run.runaway, seed: s });
       continue;
     }
+    // a sample replayed (the first, then every REPLAY_EVERY-th): one that takes another way is the harness's
+    if ((result.episodes - 1) % REPLAY_EVERY === 0) {
+      const diverged = await divergence(world, run, { horizon, known, log });
+      if (diverged) { result.nondeterministic.push({ seed: s, ...diverged }); continue; }
+    }
     if (!run.finding) continue;
     const shrunk = await shrink(world, run, { horizon, episodes: shrinkEpisodes, known, log });
     shrunk.run.horizon = horizon;
@@ -61,6 +66,9 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
   result.missing = missing({ awaited: world.awaited, read: world.read }, searched);
   return result;
 }
+
+// Episodes replayed to check that a run follows from its seed and journal.
+export const REPLAY_EVERY = 10;
 
 // What makes a finding the same one: its promise and its key.
 export const keyOf = (finding) => `${finding.promise}\u0000${finding.key ?? ''}`;
@@ -103,6 +111,11 @@ export function report(result, { from = process.cwd() } = {}) {
     for (const line of explain(found.run)) lines.push(`  ${line}`);
     if (found.saved?.kept) lines.push(`  kept as ${path(found.saved.file)}: every verify fuzz replays it first`);
   }
+  for (const r of result.nondeterministic) {
+    lines.push('', `harness error: seed ${r.seed}'s episode does not replay from its seed and journal: at line ${r.at} of its steps and observations it ran`);
+    lines.push(`    ${r.expected}`, '  and the replay', `    ${r.got}`);
+    lines.push('  A chart or a module that reads real time or randomness (a "node" chart runs in the host\'s own engine), or an unwrapped processor, makes runs that cannot be replayed or shrunk.');
+  }
   for (const r of result.runaways) {
     lines.push('', harnessText(r));
   }
@@ -134,6 +147,6 @@ export async function fuzzCommand(path, { seed, budget = 5000, horizon = 600_000
   }
   const notes = describeUnconnected(world.unconnected).map((line) => `verify: no far end: ${line}`);
   const result = await fuzz(world, { seed: seed ?? world.seed, budget, horizon, keep, log });
-  const status = result.harness.length || result.runaways.length ? 3 : result.failing.length || result.findings.length ? 1 : 0;
+  const status = result.harness.length || result.runaways.length || result.nondeterministic.length ? 3 : result.failing.length || result.findings.length ? 1 : 0;
   return { notes, text: report(result), status, result };
 }

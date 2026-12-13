@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compileCharts, compileSystem } from '@tinyactors/node';
 import { chartName, readValid, rootName } from './xml.mjs';
 
@@ -131,6 +131,7 @@ export async function loadWorld(path) {
           name: own.name, src: own.src, next: own.next ?? null, system: own.system ?? null, meta,
           snapshots: own.snapshots ? milliseconds(own.snapshots) : null,
           restored: own.restored ?? null,
+          modules: own.modules ? resolve(base, own.modules) : null,
           actors: element.children.map((actor) => {
             const { own: a, meta: m } = split(actor);
             return { chart: a.chart, name: a.name, params: params(a.params, where), reads: params(a.reads, where), meta: m };
@@ -199,6 +200,15 @@ export async function loadWorld(path) {
   for (const seed of world.drives.flatMap((drive) => drive.seeds)) {
     for (const name of seed.into) if (!world.processors.some((p) => p.name === name)) throw new Error(`${file}: <seed path="${seed.path}"> seeds ${name}, which is no processor of the world`);
     if (seed.token && !world.links.some((link) => link.id === seed.token)) throw new Error(`${file}: <seed path="${seed.path}"> takes the token of ${seed.token}, which the world does not have`);
+  }
+
+  // An application's modules: the `modules` export of the file it names,
+  // what its own host gives its "node" charts ({ name: { function } }).
+  for (const application of world.applications.filter((a) => a.modules)) {
+    if (!existsSync(application.modules)) throw new Error(`${file}: <application name="${application.name}"> names the modules ${application.modules}, which does not exist`);
+    const exported = (await import(pathToFileURL(application.modules).href)).modules;
+    if (!exported || typeof exported !== 'object') throw new Error(`${file}: ${application.modules} exports no \`modules\` object for <application name="${application.name}">`);
+    application.moduleSet = exported;
   }
 
   // Images: each application's, then Verify's runtime charts, then the world's own.

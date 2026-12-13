@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An order on the "node" datamodel: its total comes from the host's
+     `pricing` module (the world's <application modules>), and the order
+     charges it through the payments link. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="node" name="order" initial="open">
+  <datamodel>
+    <data id="items" expr="[{ sku: 'mug', price: 1200, quantity: 2 }, { sku: 'tea', price: 650, quantity: 1 }]"/>
+    <data id="total" expr="0"/>
+  </datamodel>
+  <state id="open">
+    <transition event="checkout" target="charging">
+      <assign location="total" expr="pricing.total(items)"/>
+      <send type="payments" event="charge"><param name="amount" expr="total"/></send>
+    </transition>
+  </state>
+  <state id="charging">
+    <transition event="charged" target="paid"/>
+    <transition event="error.communication" target="open"/>
+  </state>
+  <final id="paid"/>
+</scxml>

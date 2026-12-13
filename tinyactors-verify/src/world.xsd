@@ -63,6 +63,7 @@
               <xs:attribute name="next" type="xs:string"/>
               <xs:attribute name="snapshots" type="v:duration"/>
               <xs:attribute name="restored" type="v:name"/>
+              <xs:attribute name="modules" type="xs:string"/>
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>

@@ -11,10 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadWorld } from '../src/world.mjs';
-import { isDefault, runEpisode, sameFinding } from '../src/episode.mjs';
+import { divergence, isDefault, runEpisode, sameFinding } from '../src/episode.mjs';
 import { explain } from '../src/explain.mjs';
 import { shrink } from '../src/shrink.mjs';
-import { fuzz, report } from '../src/fuzz.mjs';
+import { fuzz, fuzzCommand, report } from '../src/fuzz.mjs';
 import { Runaway, Simulation } from '../src/simulation.mjs';
 
 const SHOP = fileURLToPath(new URL('./worlds/shop/', import.meta.url));
@@ -205,4 +205,24 @@ test('a host that does not go idle stops its episode with a harness finding nami
     && error.detail.event === 'entry' && error.detail.transitions.includes('open on start entry')
     && error.detail.actors.includes('ledger') && error.detail.actors.includes('auditor'));
   s.close();
+});
+
+// An application on the "node" datamodel runs with the modules its world
+// names (<application modules>), and fuzz replays a sample of its
+// episodes: a module that keeps state between calls makes a run that does
+// not replay, a harness error (exit 3), never a pass.
+test('a "node" chart runs with its application\'s modules; a run that does not replay is a harness error', async () => {
+  const PRICING = fileURLToPath(new URL('./worlds/pricing/', import.meta.url));
+  const world = await loadWorld(PRICING);
+  const run = await runEpisode(world, { seed: 3, horizon: 10_000 });
+  assert.deepEqual(run.observations.filter((o) => o.kind === 'charged').map((o) => o.data.amount), [2 * 1200 + 650], 'priced by the module');
+  assert.equal(await divergence(world, run, { horizon: 10_000 }), null);
+  const clean = await fuzz(world, { budget: 1, horizon: 10_000, keep: false });
+  assert.deepEqual(clean.nondeterministic, []);
+
+  const { text, status, result } = await fuzzCommand(join(PRICING, 'drifting.xml'), { budget: 1, horizon: 10_000, keep: false });
+  assert.equal(result.nondeterministic.length, 1);
+  assert.match(result.nondeterministic[0].expected, /^observation \d+ charged order \{"amount":\d+\}$/);
+  assert.equal(status, 3);
+  assert.match(text, /harness error: seed 1's episode does not replay from its seed and journal/);
 });

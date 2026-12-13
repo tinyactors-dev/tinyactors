@@ -99,3 +99,18 @@ export const isDefault = (entry) => entry.options.length > 0 && JSON.stringify(e
 
 // Whether two findings are the same promise broken for the same key.
 export const sameFinding = (a, b) => !!a && !!b && a.promise === b.promise && a.key === b.key;
+
+// Where a run, replayed from its seed and journal, takes another way: the
+// first step or observation that differs, `{ at, expected, got }`, or
+// null when the replay takes every step again with the same values. What
+// a "node" chart's engine or an unwrapped processor reads of real time or
+// randomness shows up here (the proposal's "Determinism").
+export async function divergence(world, run, { horizon = 600_000, known = null, log = () => {} } = {}) {
+  const again = await runEpisode(world, { seed: run.seed, journal: run.journal, horizon, known, log });
+  const lines = (r) => [...r.fingerprint, ...r.observations.map((o) => `observation ${o.at} ${o.kind} ${o.key} ${JSON.stringify(o.data)}`)];
+  const expected = lines(run), got = lines(again);
+  for (let i = 0; i < Math.max(expected.length, got.length); i++) {
+    if (expected[i] !== got[i]) return { at: i + 1, expected: expected[i] ?? '(nothing: the run had ended)', got: got[i] ?? '(nothing: the replay ended)' };
+  }
+  return null;
+}
