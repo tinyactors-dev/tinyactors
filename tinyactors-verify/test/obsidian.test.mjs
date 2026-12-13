@@ -391,6 +391,31 @@ test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.f
   s.close();
 });
 
+// Found by fuzz in the world, fixed in browser.scxml and writer.scxml: a
+// reload mid sign-in ended the publication in flight, and the world's
+// plugin never picked it up again, so the writer heard nothing (a
+// told-why finding). The plugin's main.js publishes each outbox entry
+// again when it loads; the writer, standing for main.js, now does.
+test('a plugin reloaded with a publication in flight publishes it again, and the writer is told how it went', async () => {
+  // the site's answers 40 minutes late: the build is in flight when the plugin reloads
+  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: true },
+    ...Array(20).fill({ question: 'link site slow', value: 'late' })]);
+  await s.apply('link.condition', { link: 'site', condition: 'slow' });
+  const seen = [];
+  s.on('event', (e) => { if (e.type === 'observation' && e.data?.device === 'phone' && (e.kind === 'pressed' || e.kind === 'outcome')) seen.push(e.kind); });
+  act('phone', 'write', 'orders');
+  act('phone', 'publish', 'orders');
+  await s.advance(5_000);
+  act('phone', 'sign-in');
+  await s.advance(60_000);
+  assert.deepEqual(seen, ['pressed', 'pressed'], 'published again by the new instance');
+  for (let i = 0; i < 40; i++) await s.advance(60_000);
+  assert.deepEqual(seen, ['pressed', 'pressed', 'outcome']);
+  assert.deepEqual((await vars('phone.writer')).running, {});
+  assert.deepEqual(await findings(), []);
+  s.close();
+});
+
 // "A writer waiting on publishing is told why within 30 minutes": the
 // site's deploys answer 40 minutes late, so the build does not settle. The
 // plugin's watching shows the server's reason, and the monitor is quiet;

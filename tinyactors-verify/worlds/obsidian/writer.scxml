@@ -132,6 +132,16 @@
       </send>
     </transition>
     <transition event="spawned"/>
+    <!-- the plugin reloaded: its publications ended with the old instance,
+         and the new one publishes each note its outbox holds again, as the
+         note is now (src/main.js resumePublications) -->
+    <transition event="reloaded">
+      <foreach array="Object.keys(running)" item="item">
+        <send targetexpr="installation" event="settled"/>
+        <send targetexpr="vault" event="note.prepare"><content expr="({ slug: item })"/></send>
+      </foreach>
+      <assign location="running" expr="({})"/>
+    </transition>
     <!-- a publication ended: what the plugin tells the writer -->
     <transition event="actor.done" cond="has(running, slugOf(_event.data.name))">
       <send targetexpr="episode" event="observation">

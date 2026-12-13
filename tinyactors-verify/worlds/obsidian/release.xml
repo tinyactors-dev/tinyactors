@@ -28,8 +28,8 @@
   <processor type="vault" name="desktop.vault" chart="vault.scxml" v:icon="notebook" params="{&quot;peers&quot;: [&quot;tinyactors://verify/@phone.vault&quot;]}"/>
   <processor type="oauth" name="phone.oauth" chart="oauth.scxml" v:icon="key-round" params="{&quot;device&quot;: &quot;phone&quot;, &quot;signer&quot;: &quot;tinyactors://phone/@phone.login&quot;}"/>
   <processor type="oauth" name="desktop.oauth" chart="oauth.scxml" v:icon="key-round" params="{&quot;device&quot;: &quot;desktop&quot;, &quot;signer&quot;: &quot;tinyactors://desktop/@desktop.login&quot;}"/>
-  <processor type="obsidian" name="phone.browser" chart="browser.scxml" v:icon="app-window" params="{&quot;device&quot;: &quot;phone&quot;, &quot;login&quot;: &quot;tinyactors://phone/@phone.login&quot;}"/>
-  <processor type="obsidian" name="desktop.browser" chart="browser.scxml" v:icon="app-window" params="{&quot;device&quot;: &quot;desktop&quot;, &quot;login&quot;: &quot;tinyactors://desktop/@desktop.login&quot;}"/>
+  <processor type="obsidian" name="phone.browser" chart="browser.scxml" v:icon="app-window" params="{&quot;device&quot;: &quot;phone&quot;, &quot;login&quot;: &quot;tinyactors://phone/@phone.login&quot;, &quot;writer&quot;: &quot;tinyactors://verify/@phone.writer&quot;}"/>
+  <processor type="obsidian" name="desktop.browser" chart="browser.scxml" v:icon="app-window" params="{&quot;device&quot;: &quot;desktop&quot;, &quot;login&quot;: &quot;tinyactors://desktop/@desktop.login&quot;, &quot;writer&quot;: &quot;tinyactors://verify/@desktop.writer&quot;}"/>
   <processor type="progress" name="phone.notices" chart="notices.scxml" v:icon="bell" params="{&quot;device&quot;: &quot;phone&quot;}"/>
   <processor type="progress" name="desktop.notices" chart="notices.scxml" v:icon="bell" params="{&quot;device&quot;: &quot;desktop&quot;}"/>
   <processor type="store" name="phone.store" chart="installation.scxml" v:icon="hard-drive" params="{&quot;device&quot;: &quot;phone&quot;, &quot;releases&quot;: &quot;tinyactors://verify/@releases&quot;, &quot;migrates&quot;: true}"/>

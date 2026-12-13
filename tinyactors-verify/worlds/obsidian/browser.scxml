@@ -10,12 +10,15 @@
      applied, the plugin turned off and on): the callback reaches the
      running login, which asks for tokens, and the operator then rebuilds
      the device's plugin, so the old instance's token request is still on
-     its way when the new instance starts. -->
+     its way when the new instance starts. The new instance picks up the
+     publications its outbox holds (src/main.js resumePublications): the
+     writer, which stands for main.js, hears `reloaded`. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="browser" initial="serving">
   <datamodel>
     <data id="device" expr="'phone'"/>
     <data id="login" expr="null"/>        <!-- the login actor -->
+    <data id="writer" expr="null"/>       <!-- the writer driver: main.js, which resumes the outbox -->
     <data id="episode" expr="null"/>
     <data id="takes" expr="'20s'"/>
     <data id="chooser" expr="null"/>
@@ -45,6 +48,9 @@
       <if cond="_event.data.value">
         <send type="operator" event="rebuild"><content expr="({ application: device + '.plugin' })"/></send>
       </if>
+    </transition>
+    <transition event="operator.done" cond="_event.data.action === 'rebuild' &amp;&amp; !!writer">
+      <send targetexpr="writer" event="reloaded"/>
     </transition>
     <transition event="report">
       <if cond="episode">
