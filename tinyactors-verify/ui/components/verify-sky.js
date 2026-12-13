@@ -26,7 +26,7 @@ void main() {
   vec2 uv = (px - size * 0.5) / size.y;
   float zoom = pow(cam.z, 0.25);
   vec2 far = uv / zoom + cam.xy * 0.00012;
-  float n = fbm(far * 2.2 + vec2(time * 0.004, 0.0));
+  float n = fbm(far * 2.2);
   float n2 = fbm(far * 4.0 - 3.7);
   vec3 col = vec3(0.012, 0.016, 0.035);
   col += vec3(0.10, 0.06, 0.22) * smoothstep(0.35, 0.9, n) * 0.9;
@@ -76,6 +76,12 @@ class VerifySky extends HTMLElement {
     const w = Math.round(camera.w * scale); const h = Math.round(camera.h * scale);
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; gl.viewport(0, 0, w, h); }
     const n = Math.min(MAX, glows.length);
+    // drawn again only when something it shows changed: the camera at once, a glow's pulse at most every 50 ms;
+    // an idle picture costs nothing
+    const view = `${w} ${h} ${camera.x.toFixed(1)} ${camera.y.toFixed(1)} ${camera.s.toFixed(4)}`;
+    const lights = glows.slice(0, n).map((g) => `${g.x | 0},${g.y | 0},${g.r | 0},${g.heat.toFixed(2)}`).join(';');
+    if (view === this.view && (lights === this.lights || now - this.drawn < 50)) return;
+    this.view = view; this.lights = lights; this.drawn = now;
     for (let i = 0; i < n; i++) {
       const g = glows[i];
       this.bodies.set([g.x * scale, g.y * scale, g.r * scale, g.heat], i * 4);

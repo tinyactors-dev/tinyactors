@@ -114,6 +114,23 @@ export class Store extends EventTarget {
   async commands() {
     try { return await (await fetch('/api/commands')).json(); } catch { return []; }
   }
+  // A chart's SCXML source, fetched once by its hash (the server says the browser may keep it for good).
+  #sources = new Map();
+  chartSource(name) {
+    const hash = this.charts[name]?.hash;
+    if (!hash) return Promise.reject(new Error(`no chart ${name}`));
+    if (!this.#sources.has(hash)) this.#sources.set(hash, fetch(`/api/charts/${hash}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText)))).then((c) => c.source));
+    return this.#sources.get(hash);
+  }
+  // A finding whole (its path, explanation and story): /api/world lists summaries, a live one streams whole.
+  async finding(i = this.findings.length - 1) {
+    const f = this.findings[i];
+    if (!f || f.story) return f;
+    const whole = await fetch(`/api/findings/${i}`).then((r) => (r.ok ? r.json() : f)).catch(() => f);
+    if (this.findings[i] === f) this.findings[i] = whole;
+    return whole;
+  }
+
   async run(name, args = {}) {
     const res = await fetch('/api/command', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args }) });
     const answer = await res.json().catch(() => ({ ok: false, error: res.statusText }));

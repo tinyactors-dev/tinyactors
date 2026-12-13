@@ -165,7 +165,7 @@ class VerifyApp extends HTMLElement {
       await new Promise((resolve) => setTimeout(resolve, 400)); // the picture lays the new world out
       button?.removeAttribute('busy');
     }
-    const f = store.findings.at(-1);
+    const f = await store.finding();
     if (!f) return;
     canvas.showPath(f);
     story.tell(f, store);

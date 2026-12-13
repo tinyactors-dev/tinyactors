@@ -22,12 +22,13 @@ const later = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} min` : `${Math.r
 // keys that only route a message: they become the arrow, not fields
 const ENVELOPE = new Set(['via', 'sender', 'from', 'id', 'ref', 'caller', 'address', 'sid', 'sendid']);
 const plumbing = (v) => typeof v === 'string' && /^(tinyactors|https?):\/\//.test(v);
-// what a monitor promises, in its chart's own words (the comment that opens it)
-function promised(store, name) {
-  const source = store.charts?.[name]?.source ?? '';
-  // the chart's first comment of some length, before or just inside <scxml>
-  const comment = [...source.matchAll(/<!--([\s\S]*?)-->/g)].map((m) => m[1]).find((c) => c.trim().length > 60) ?? '';
-  return comment.replace(/\s+/g, ' ').trim();
+// what a monitor promises, in its chart's own words: its first comment of some length
+async function promised(store, name) {
+  const source = await store.chartSource(name).catch(() => '');
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  const walker = doc.createTreeWalker(doc, NodeFilter.SHOW_COMMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.data.trim().length > 60) return n.data.replace(/\s+/g, ' ').trim();
+  return '';
 }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const icon = (name, cls) => { const i = document.createElement('verify-icon'); i.setAttribute('name', name); if (cls) i.className = cls; return i; };
@@ -50,7 +51,8 @@ class VerifyStory extends HTMLElement {
     this.finding = finding; this.store = store;
     const story = finding.story;
     this.querySelector('.promise').textContent = finding.promise;
-    this.querySelector('.promises').textContent = promised(store, finding.promise);
+    const promises = this.querySelector('.promises'); promises.textContent = '';
+    promised(store, finding.promise).then((text) => { if (this.finding === finding) promises.textContent = text; });
     if (!story) { this.querySelector('.facts').replaceChildren(el('p', 'message', finding.message ?? '')); this.hidden = false; return; }
     this.story = story;
     this.exchanges = new Map(story.exchanges.map((e) => [e.id, e]));
