@@ -5,7 +5,8 @@
 
        note.write {slug, markdown, images?}  the writer typed or attached (a driver);
                                       images: {name: {sha256, size, type, pieces}}
-       note.prepare {slug}            Publish pressed: prepared {slug, markdown, images: [file]}
+       note.prepare {slug}            Publish pressed: prepared {slug, markdown, images: [file]},
+                                      the attached images the note shows
        note.prepared {slug}           note {markdown}: what the plugin sends (the gateway)
        note.image {slug, index}       image {file}: the prepared note's image at index, its
                                       bytes as `pieces` of 64 KiB (the gateway)
@@ -24,9 +25,11 @@
   <script>
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function get(map, key) { return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : ''; }
+    // the images the note shows, as the plugin's prepare() takes them
     function files(slug) {
       var map = attached[slug] || {};
-      return Object.keys(map).sort().map(function (name) { var f = { name: name }; for (var k in map[name]) f[k] = map[name][k]; return f; });
+      var text = get(notes, slug);
+      return Object.keys(map).sort().filter(function (name) { return text.indexOf('](' + name + ')') &gt;= 0; }).map(function (name) { var f = { name: name }; for (var k in map[name]) f[k] = map[name][k]; return f; });
     }
     function kept(d) { return d.images ? put(attached, d.slug, d.images) : attached; }
   </script>

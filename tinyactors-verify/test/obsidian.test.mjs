@@ -106,7 +106,8 @@ test('a stranger\'s writes are refused and change nothing; a server that let one
   stranger.send('act', { action: 'draft', slug: 'offers' });
   await s.advance(30_000);
   assert.deepEqual(await findings(), []);
-  assert.deepEqual((await vars('site')).live.orders, { revision, title: 'How the orders actor waits', images: {} }, 'the post is as the maintainer left it');
+  const { asked: _, ...page } = (await vars('site')).live.orders;
+  assert.deepEqual(page, { revision, title: 'How the orders actor waits', images: {} }, 'the post is as the maintainer left it');
   s.close();
 
   // the same requests to a server that takes the stranger for a maintainer

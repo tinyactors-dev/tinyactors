@@ -12,12 +12,17 @@
        site.verify {checks}         site.verified {results: [{slug, ok, status}]}
        github.push {author, files}  pushed: a person's commit on main (a driver)
 
-     A post's file is {revision, title, images: {name: {key, sha256}}}; null
+     A post's file is {revision, asked, title, images: {name: {key, sha256}}}:
+     `revision` the hash of its content as a writer's note gives it, `asked`
+     the server's revision the press built; null
      removes it. Observations: `commit` {key, by, author, slugs, revisions,
      images} for each commit on main, `live`
      {key: slug, revision} for each page the deploy changed. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="site" initial="serving">
+  <script src="../../../tinyactors-support/lib/news/post.mjs"/>
+  <script src="../../../tinyactors-support/lib/news/markdown.mjs"/>
+  <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
   <datamodel>
     <data id="episode" expr="null"/>
     <data id="main" expr="[]"/>        <!-- [{id, by, author, files}] -->
@@ -38,9 +43,17 @@
       (j.images || []).forEach(function (i) { out[i.name] = { key: i.key, sha256: i.sha256 }; });
       return out;
     }
+    // a page by what it holds: its Markdown and the images the build got,
+    // hashed as the writer hashes the note it pressed (the server's
+    // revision also covers images the post keeps that the note no longer shows)
+    function contentOf(j) {
+      var hashes = {};
+      (j.images || []).forEach(function (i) { hashes[i.name] = { sha256: i.sha256 }; });
+      return post.revision(j.markdown, hashes);
+    }
     function filesOf(jobs) {
       var out = {};
-      jobs.forEach(function (j) { out[j.slug] = j.action === 'unpublish' ? null : { revision: j.revision, title: j.title, images: imagesOf(j) }; });
+      jobs.forEach(function (j) { out[j.slug] = j.action === 'unpublish' ? null : { revision: contentOf(j), asked: j.revision, title: j.title, images: imagesOf(j) }; });
       return out;
     }
     function prepare(d) {
