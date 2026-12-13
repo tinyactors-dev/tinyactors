@@ -42,7 +42,7 @@ export class Relay {
   receive(send) {
     if (send.type === RELAY_TYPE) return this.fromLink(send);
     const from = this.partOf(send.session);
-    const sender = this.nameOf(send.session) ?? null;
+    const sender = this.nameOf(send.session) ?? send.sender ?? null;
     const link = this.route(from, send.type, sender);
     if (!link) {
       send.fail();

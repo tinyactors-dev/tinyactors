@@ -318,6 +318,9 @@ export class Simulation extends EventEmitter {
         links: (this.watch ? [] : [...this.links.values()]).map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
         budget: this.fuzz ? `${Math.ceil(this.fuzz.horizon / 1000)}s` : FOREVER,
         stopAtFirst: false,   // fuzz decides which finding ends a run (src/episode.mjs)
+        // how often the links' weather changes, and up's weight against each fault's (default the chart's)
+        ...(this.fuzz?.weather ? { weather: `${Math.ceil(this.fuzz.weather / 1000)}s` } : {}),
+        ...(this.fuzz?.calm ? { calm: this.fuzz.calm } : {}),
       }).id);
     }
     const may = Object.fromEntries(world.processors.filter((p) => Object.keys(p.answers).length).map((p) => [p.type, p.answers]));
