@@ -20,7 +20,8 @@
              prune {current, keep}         notification
     plugin   quiet                         answers `quiet` or `busy`: are publications
                                            on their way?
-             load-charts {version}         answers `charts-loaded`, or `charts-refused`
+             load-charts {version, check}  answers `charts-loaded`, or `charts-refused`;
+                                           with check, the charts are only compiled
              reload                        the plugin is unloaded and loaded again;
                                            this actor ends with it
              remember {skip}               notification: kept in the plugin's data
@@ -58,6 +59,7 @@
     <data id="force" expr="false"/>
     <data id="target" expr="null"/>
     <data id="leaving" expr="null"/>
+    <data id="chartsOnly" expr="false"/>
     <data id="names" expr="[]"/>
     <data id="index" expr="0"/>
     <data id="attempts" expr="0"/>
@@ -236,24 +238,28 @@
 
   <!-- Charts only, or code? -->
   <state id="deciding">
-    <transition cond="sameCode(target.files, installed)" target="loading-charts"/>
-    <transition target="waiting-for-quiet"/>
+    <transition target="loading-charts">
+      <assign location="chartsOnly" expr="sameCode(target.files, installed)"/>
+    </transition>
   </state>
 
-  <!-- The new charts, compiled and taken by the running plugin before any
-       file of the installed plugin changes: a chart that does not compile
-       changes nothing. -->
+  <!-- The new charts, compiled before any file of the installed plugin
+       changes: a chart that does not compile changes nothing. A charts-only
+       release has them taken by the running plugin; a code release only has
+       them checked, since its charts run with its own code after the reload. -->
   <state id="loading-charts">
     <onentry>
       <send type="plugin" event="load-charts" idlocation="request">
         <param name="version" expr="target.version"/>
+        <param name="check" expr="!chartsOnly"/>
       </send>
       <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
     </onentry>
     <onexit>
       <cancel sendid="request-timeout"/>
     </onexit>
-    <transition event="charts-loaded" cond="_event.sendid === request" target="installing"/>
+    <transition event="charts-loaded" cond="_event.sendid === request &amp;&amp; chartsOnly" target="installing"/>
+    <transition event="charts-loaded" cond="_event.sendid === request" target="waiting-for-quiet"/>
     <transition event="charts-refused" cond="_event.sendid === request" target="idle">
       <send type="plugin" event="report">
         <param name="state" expr="'failed'"/>

@@ -263,6 +263,19 @@ describe("updating", () => {
     w.updater.close();
   });
 
+  test("a code release whose charts do not compile is never installed either", async () => {
+    const v1 = release("first", base);
+    const w = await world(v1);
+    w.site.publish(release("new code, broken chart", { ...base, "main.js": "code v2", "publication.scxml": "<scxml>not a chart" }));
+    await w.run(5 * 60_000);
+    assert.ok(String(w.plugin.last("failed")?.message).includes("charts do not load"), JSON.stringify(w.plugin.reports.at(-1)));
+    assert.equal(w.plugin.last("updated"), undefined, "never said updated");
+    assert.equal(installedVersion(w.folder), v1.release.version);
+    assert.equal(w.folder.text("main.js"), "code v1");
+    assert.equal(w.plugin.reloads, 0);
+    w.updater.close();
+  });
+
   test("three releases are kept: the installed one and the two newest others", async () => {
     const v1 = release("first", base);
     const w = await world(v1);

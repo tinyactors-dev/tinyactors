@@ -173,7 +173,8 @@ async function startUpdater({ chart, folder, site, plugin, settings = {}, server
           for (const name of Object.keys(release.files).filter((n) => n.endsWith(".scxml")))
             charts[name] = text(await folder.read(`${VERSIONS}/${data.version}/${name}`));
           try {
-            await plugin.loadCharts(charts);
+            if (data.check) for (const [name, chart] of Object.entries(charts)) compile(name, chart).close();
+            else await plugin.loadCharts(charts);
           } catch (error) {
             return ["charts-refused", { message: String((error && error.message) || error) }];
           }
