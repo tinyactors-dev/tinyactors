@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Two applications in one host: the desk's chart names the support
+     server by its own system's address, as tinyactors-support's charts do. -->
+<world xmlns="https://tinyactors.dev/ns/verify" name="systems" system="verify">
+  <application name="desk" src="desk/"><actor chart="desk" name="desk"/></application>
+  <application name="support" system="support" src="support/"><actor chart="pong" name="pong"/></application>
+</world>

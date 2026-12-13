@@ -1,0 +1,71 @@
+// The relay: the one I/O processor of Verify's host. It decides nothing.
+//
+// A send of a wrapped type from any actor becomes `link.request`
+// `{ id, from, type, event, data }` for the link actor of that connection,
+// continuing the send's trace, and the send stays open (its handler returns
+// a promise). The link answers with `<send type="relay" event="link.answer">`
+// `{ id, event, data }` or `link.fail` `{ id }`: the first answer is
+// `send.answer()` continuing the link's step's trace, so the answer's cause
+// is the link's step; a later one with the same id is delivered again (a
+// duplicate); a failure is `send.fail()`.
+//
+// What the runtime reports (observations, findings) goes to the episode
+// actor, between charts; the server reads it from the episode's steps.
+
+const SETTLED = Promise.resolve();
+export const RELAY_TYPE = 'relay';
+export const spanOf = (traceparent) => traceparent?.split('-')[2];
+
+export class Relay {
+  // route(from, type) → { actor } or undefined; partOf(session) → a part's name;
+  // relayed(span, { event, type, target }) records where a step's send went;
+  // notice(text) for the log.
+  // failed(sendSpan, sender, linkSpan): the link's step failed the send.
+  constructor({ route, partOf, relayed, failed, notice }) {
+    Object.assign(this, { route, partOf, relayed, failed, notice });
+    this.requests = new Map();
+    this.next = 0;
+  }
+
+  receive(send) {
+    if (send.type === RELAY_TYPE) return this.fromLink(send);
+    const from = this.partOf(send.session);
+    const link = this.route(from, send.type);
+    if (!link) {
+      send.fail();
+      return undefined;
+    }
+    const id = `r${++this.next}`;
+    this.requests.set(id, { send, sender: send.session, sendid: send.sendid, traceparent: send.traceparent, answered: false });
+    this.relayed(spanOf(send.traceparent), { event: send.event, type: send.type, target: String(link.actor) });
+    const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
+    send.host.send(link.actor, 'link.request', { id, from, type: send.type, event: send.event, data: send.data ?? null }, options);
+    // A promise keeps the send open past its batch: the link answers later.
+    return SETTLED;
+  }
+
+  fromLink(send) {
+    const data = send.data ?? {};
+    const request = this.requests.get(String(data.id));
+    if ((send.event === 'link.answer' || send.event === 'link.fail') && request) {
+      const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
+      if (send.event === 'link.answer') {
+        this.relayed(spanOf(send.traceparent), { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        if (!request.answered) request.send.answer(data.event, data.data ?? undefined, options);
+        else send.host.send(request.sender, data.event, data.data ?? undefined, { ...options, ...(request.sendid ? { sendid: request.sendid } : {}) });
+      } else if (!request.answered) {
+        // send.fail() takes no trace context, so the core parents the
+        // sender's error.communication under the sender's own send: tell
+        // the trace that the link's step caused it.
+        this.relayed(spanOf(send.traceparent), { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        this.failed(spanOf(request.traceparent), String(request.sender), spanOf(send.traceparent));
+        request.send.fail();
+      }
+      request.answered = true;
+      return;
+    }
+    if (send.event === 'link.answer' || send.event === 'link.fail') return; // an answer to a request no longer open
+    this.notice(`actor ${send.session} sent ${send.event} to the relay, which takes link.answer and link.fail`);
+    send.fail();
+  }
+}

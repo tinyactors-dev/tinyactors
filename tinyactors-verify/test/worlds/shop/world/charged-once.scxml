@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The promise that a card is charged once, judged from the payments
+     service's observations. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="charged-once" initial="watching">
+  <datamodel><data id="episode" expr="null"/></datamodel>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'charged' &amp;&amp; _event.data.count &gt; 1" target="broken">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'charged-once', key: _event.data.key, message: 'the card was charged ' + _event.data.count + ' times' })"/>
+      </send>
+    </transition>
+  </state>
+  <state id="broken"/>
+</scxml>

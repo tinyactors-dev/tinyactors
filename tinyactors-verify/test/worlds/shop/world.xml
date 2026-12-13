@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A test world: a shop's order charging a card through the payments link,
+     a payments service that remembers what it charged, a customer and the
+     promise that a card is charged once. -->
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:html="http://www.w3.org/1999/xhtml"
+       xmlns:v="https://tinyactors.dev/ns/verify" name="shop">
+  <application name="shop" src="app/" html:title="The shop's order">
+    <actor chart="order" name="order"/>
+  </application>
+  <processor type="payments" chart="world/payments.scxml" v:icon="credit-card"/>
+  <link from="shop" type="payments" to="payments"/>
+  <driver name="customer" chart="world/customer.scxml" params='{"order": "tinyactors://verify/@order"}' v:icon="user"/>
+  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments"/>
+</world>

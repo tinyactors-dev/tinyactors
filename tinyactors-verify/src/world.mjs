@@ -1,0 +1,189 @@
+// Loading a world: the world file read (src/world.xsd), each application's
+// charts compiled into one image (a directory, charts listed by path, a
+// system manifest, or a .tai image), the charts that surround them
+// compiled into one more, and every chart's source kept for the picture.
+
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileCharts, compileSystem } from '@tinyactors/node';
+import { chartName, readValid, rootName } from './xml.mjs';
+
+const SCHEMA = readFileSync(new URL('./world.xsd', import.meta.url), 'utf8');
+export const VERIFY_NS = 'https://tinyactors.dev/ns/verify';
+const PREFIXES = { 'http://www.w3.org/1999/xhtml': 'html', 'http://www.w3.org/2000/svg': 'svg', [VERIFY_NS]: 'v' };
+export const CONDITIONS = ['up', 'down', 'slow', 'failing', 'lossy', 'duplicating', 'reordering'];
+// Verify's own runtime charts, when the world names none.
+const RUNTIME = fileURLToPath(new URL('../charts/', import.meta.url));
+
+// An element's own attributes, and its metadata (attributes in the HTML,
+// SVG and Verify namespaces) keyed by prefix.
+function split(element) {
+  const own = {};
+  const meta = {};
+  for (const [key, value] of Object.entries(element.attributes)) {
+    const match = /^\{(.*)\}(.*)$/.exec(key);
+    if (!match) own[key] = value;
+    else meta[`${PREFIXES[match[1]] ?? match[1]}:${match[2]}`] = value;
+  }
+  return { own, meta };
+}
+
+const params = (text, where) => {
+  if (text === undefined) return {};
+  try { return JSON.parse(text); } catch (error) { throw new Error(`${where}: params is not JSON: ${error.message}`); }
+};
+
+// The .scxml files under a directory, sorted by path (compileDir's order).
+function scxmlUnder(dir) {
+  const files = [];
+  const walk = (at) => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.scxml')) files.push(path);
+    }
+  };
+  walk(dir);
+  return files.sort((a, b) => (relative(dir, a) < relative(dir, b) ? -1 : 1));
+}
+
+// Charts compiled together, `src` read relative to the document that names it.
+function compileFiles(files) {
+  const sources = files.map((path) => ({ name: path, text: readFileSync(path, 'utf8') }));
+  const resolver = (base, source) => readFileSync(resolve(dirname(base || files[0]), source), 'utf8');
+  return compileCharts(sources, { resolver });
+}
+
+// The charts of a part as { image, charts: { name: { source, file } } }.
+async function compilePart(src, base) {
+  const paths = src.trim().split(/\s+/).map((path) => resolve(base, path));
+  for (const path of paths) if (!existsSync(path)) throw new Error(`${path} does not exist`);
+  if (paths.length === 1 && paths[0].endsWith('.tai')) {
+    // An image carries no SCXML text: the picture draws it from its structure.
+    return { image: new Uint8Array(readFileSync(paths[0])), charts: {} };
+  }
+  let files;
+  let compiled;
+  if (paths.length === 1 && statSync(paths[0]).isDirectory()) {
+    files = scxmlUnder(paths[0]);
+    if (!files.length) throw new Error(`${paths[0]} holds no .scxml`);
+    compiled = compileFiles(files);
+  } else if (paths.length === 1 && (await rootName(readFileSync(paths[0], 'utf8'))) === 'system') {
+    const manifest = paths[0];
+    files = [];
+    compiled = compileSystem({ name: manifest, text: readFileSync(manifest, 'utf8') }, {
+      resolver: (from, source) => {
+        const path = resolve(dirname(from || manifest), source);
+        if (path.endsWith('.scxml')) files.push(path);
+        return readFileSync(path, 'utf8');
+      },
+    });
+  } else {
+    files = paths;
+    compiled = compileFiles(files);
+  }
+  const image = compiled.image;
+  compiled.close();
+  const charts = {};
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    charts[(await chartName(source)) ?? basename(file, '.scxml')] = { source, file };
+  }
+  return { image, charts };
+}
+
+// The world: what /api/world describes, the images to add, and what to spawn.
+export async function loadWorld(path) {
+  const file = statSync(path).isDirectory() ? join(path, 'world.xml') : path;
+  const base = dirname(resolve(file));
+  const root = await readValid(file, SCHEMA);
+  const { own: worldAttributes, meta: worldMeta } = split(root);
+  const world = {
+    file, base,
+    name: worldAttributes.name,
+    system: worldAttributes.system,   // the host's; else the first application's, else verify
+    seed: Number(worldAttributes.seed),
+    meta: worldMeta,
+    runtime: null,
+    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [],
+    charts: {},
+  };
+  const surrounding = new Set();
+  const chartFile = (chart) => {
+    const path = resolve(base, chart);
+    surrounding.add(path);
+    return path;
+  };
+  for (const element of root.children) {
+    const { own, meta } = split(element);
+    const where = `${file}: <${element.name}${own.name ? ` name="${own.name}"` : ''}>`;
+    switch (element.name) {
+      case 'runtime': world.runtime = resolve(base, own.src); break;
+      case 'application':
+        world.applications.push({
+          name: own.name, src: own.src, system: own.system ?? null, meta,
+          actors: element.children.map((actor) => {
+            const { own: a, meta: m } = split(actor);
+            return { chart: a.chart, name: a.name, params: params(a.params, where), meta: m };
+          }),
+        });
+        break;
+      case 'processor':
+        world.processors.push({ type: own.type, name: own.name ?? own.type, file: chartFile(own.chart), params: params(own.params, where), answers: params(own.answers, where), meta });
+        break;
+      case 'builtin': world.builtins.push({ type: own.type, processor: own.processor }); break;
+      case 'link':
+        world.links.push({
+          id: own.id ?? `${own.from ?? '*'}>${own.to}`,
+          type: own.type, from: own.from ?? null, to: own.to, actor: own.actor ?? null,
+          chartFile: own.chart ? chartFile(own.chart) : null,
+          condition: own.condition, meta,
+        });
+        break;
+      case 'driver':
+        world.drivers.push({ name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart), count: Number(own.count), params: params(own.params, where), meta });
+        break;
+      case 'monitor':
+        world.monitors.push({
+          name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart),
+          watches: own.watches ? own.watches.split(/\s+/) : [], params: params(own.params, where), meta,
+        });
+        break;
+    }
+  }
+
+  world.system ??= world.applications.find((a) => a.system)?.system ?? 'verify';
+  for (const application of world.applications) application.system ??= world.system;
+
+  // The parts' names are one namespace: links and monitors name them.
+  const parts = new Set([...world.applications, ...world.processors, ...world.drivers, ...world.monitors].map((part) => part.name));
+  for (const link of world.links) {
+    for (const end of [link.from, link.to]) if (end !== null && !parts.has(end)) throw new Error(`${file}: link ${link.id} names ${end}, which is no part of the world`);
+  }
+  if (new Set(world.links.map((link) => link.id)).size !== world.links.length) throw new Error(`${file}: two links have one id (give one an id)`);
+
+  // Images: each application's, then Verify's runtime charts, then the world's own.
+  for (const application of world.applications) {
+    const { image, charts } = await compilePart(application.src, base);
+    application.image = image;
+    application.charts = Object.keys(charts);
+    for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: application.name };
+  }
+  const runtimeDir = world.runtime ?? RUNTIME;
+  if (existsSync(runtimeDir) && scxmlUnder(runtimeDir).length) {
+    const { image, charts } = await compilePart(runtimeDir, base);
+    world.runtimeImage = image;
+    for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'verify' };
+  }
+  if (surrounding.size) {
+    const { image, charts } = await compilePart([...surrounding].join(' '), base);
+    world.worldImage = image;
+    const byFile = new Map(Object.entries(charts).map(([name, chart]) => [chart.file, name]));
+    for (const part of [...world.processors, ...world.drivers, ...world.monitors]) part.chart = byFile.get(part.file);
+    for (const link of world.links) if (link.chartFile) link.chart = byFile.get(link.chartFile);
+    for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'world' };
+  }
+  for (const link of world.links) link.chart ??= 'link';
+  return world;
+}

@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The world file: what Verify loads (AGENTS.md, "Loading an application:
+     the world file"). Paths are relative to the world file. Attributes in
+     other namespaces (html:, svg:, v:) are the picture's metadata. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:v="https://tinyactors.dev/ns/verify"
+           targetNamespace="https://tinyactors.dev/ns/verify"
+           elementFormDefault="qualified">
+
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="names">
+    <xs:list itemType="v:name"/>
+  </xs:simpleType>
+  <xs:simpleType name="condition">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="up"/><xs:enumeration value="down"/><xs:enumeration value="slow"/>
+      <xs:enumeration value="failing"/><xs:enumeration value="lossy"/>
+      <xs:enumeration value="duplicating"/><xs:enumeration value="reordering"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="spawn">
+    <xs:attribute name="chart" type="xs:string" use="required"/>
+    <xs:attribute name="name" type="v:name"/>
+    <xs:attribute name="params" type="xs:string"/>
+    <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+  </xs:complexType>
+
+  <xs:element name="world">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="runtime" minOccurs="0">
+          <xs:complexType>
+            <xs:attribute name="src" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element name="application">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="actor" type="v:spawn" minOccurs="0" maxOccurs="unbounded"/>
+              </xs:sequence>
+              <xs:attribute name="name" type="v:name" use="required"/>
+              <xs:attribute name="src" type="xs:string" use="required"/>
+              <xs:attribute name="system" type="v:name"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="processor">
+            <xs:complexType>
+              <xs:attribute name="type" type="xs:string" use="required"/>
+              <xs:attribute name="chart" type="xs:string" use="required"/>
+              <xs:attribute name="name" type="v:name"/>
+              <xs:attribute name="params" type="xs:string"/>
+              <xs:attribute name="answers" type="xs:string"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="builtin">
+            <xs:complexType>
+              <xs:attribute name="type" type="xs:string" use="required"/>
+              <xs:attribute name="processor" use="required">
+                <xs:simpleType>
+                  <xs:restriction base="xs:string"><xs:enumeration value="spawner"/></xs:restriction>
+                </xs:simpleType>
+              </xs:attribute>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="link">
+            <xs:complexType>
+              <xs:attribute name="id" type="xs:string"/>
+              <xs:attribute name="type" type="xs:string" use="required"/>
+              <xs:attribute name="from" type="v:name"/>
+              <xs:attribute name="to" type="v:name" use="required"/>
+              <xs:attribute name="actor" type="v:name"/>
+              <xs:attribute name="chart" type="xs:string"/>
+              <xs:attribute name="condition" type="v:condition" default="up"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="driver">
+            <xs:complexType>
+              <xs:attribute name="name" type="v:name"/>
+              <xs:attribute name="chart" type="xs:string" use="required"/>
+              <xs:attribute name="count" type="xs:positiveInteger" default="1"/>
+              <xs:attribute name="params" type="xs:string"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="monitor">
+            <xs:complexType>
+              <xs:attribute name="name" type="v:name"/>
+              <xs:attribute name="chart" type="xs:string" use="required"/>
+              <xs:attribute name="watches" type="v:names"/>
+              <xs:attribute name="params" type="xs:string"/>
+              <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:choice>
+      </xs:sequence>
+      <xs:attribute name="name" type="v:name" use="required"/>
+      <xs:attribute name="system" type="v:name"/>
+      <xs:attribute name="seed" type="xs:nonNegativeInteger" default="1"/>
+      <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
+    </xs:complexType>
+    <xs:unique name="part-names">
+      <xs:selector xpath="v:application|v:processor|v:driver|v:monitor"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>
