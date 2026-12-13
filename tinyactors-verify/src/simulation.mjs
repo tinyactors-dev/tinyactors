@@ -444,7 +444,7 @@ export class Simulation extends EventEmitter {
           break;
         case 'restart': detail = shared ? this.rebuildShared(name) : await this.restart(entry, entry.snapshot); break;
         case 'rebuild': detail = shared ? this.rebuildShared(name) : await this.restart(entry, null); break;
-        case 'deploy': detail = this.deploy(entry); break;
+        case 'deploy': detail = this.deploy(entry, { migrate: send.data?.migrate !== false }); break;
         default: throw new Error(`the operator does snapshot, restart, rebuild and deploy, not ${action}`);
       }
       this.recordOperation(action, name, cause, detail);
@@ -509,15 +509,15 @@ export class Simulation extends EventEmitter {
 
   // The application's next version (`<application next>`) added to its
   // host, and every running actor moved to it.
-  deploy(entry) {
+  deploy(entry, { migrate = true } = {}) {
     const next = entry.applications.filter((a) => a.nextImage && !entry.images.includes(a.nextImage));
     if (!next.length) throw new Error('no next version to deploy (<application next>)');
     for (const application of next) {
       entry.host.addImage(application.nextImage);
       entry.images.push(application.nextImage);
     }
-    entry.host.migrate({ wake: true });
-    return { versions: next.map((a) => a.name) };
+    if (migrate) entry.host.migrate({ wake: true });
+    return { versions: next.map((a) => a.name), migrated: migrate };
   }
 
   emitClock() {

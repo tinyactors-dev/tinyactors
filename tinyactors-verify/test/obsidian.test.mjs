@@ -154,3 +154,42 @@ test('Unpublish takes the post off the site and keeps its draft; a page left up 
   assert.match(found[1].message, /payments was unpublished, and its draft went from r1 to r0 \(no Markdown left\)/);
   t.close();
 });
+
+// A plugin release mid-run (worlds/obsidian/release.xml): the plugin as
+// released, then a release whose charts changed, which the updater has the
+// plugin load. A publication on its way finishes on the version it started
+// on; one started after runs the new one. Stop after the server took the
+// publish tells them apart: `cancelled` on the old chart, `stopped-watching`
+// on the new one.
+test('a plugin release mid-run: a publication on its way finishes on its version, the next one runs the new chart', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  const dir = new URL('../worlds/obsidian/', import.meta.url).pathname;
+  const derived = execFileSync('mise', ['exec', '--', 'sxml', 'xquery', 'release.xq'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(readFileSync(`${dir}release.xml`, 'utf8'), derived, 'release.xml is release.xq run on world.xml: run it again');
+
+  const release = await loadWorld(`${dir}release.xml`);
+  for (const driver of release.drivers) if (driver.chart === 'writer') driver.params = { ...driver.params, drives: false };
+  // the site's deploys answered 40 minutes late: every build stays in flight
+  const s = await Simulation.start(release, { seed: 1, journal: Array.from({ length: 20 }, () => ({ question: 'link site slow', value: 'late' })) });
+  const operations = [];
+  s.on('event', (e) => { if (e.type === 'operator') operations.push([e.action, e.application, e.migrated]); });
+  await s.apply('link.condition', { link: 'site', condition: 'slow' });
+  const act = (action, slug) => s.host.actor('phone.writer').send('act', { action, slug });
+  const told = async (slug) => (await s.host.actor('live-at-revision').context()).variables.told[slug]?.outcome;
+  act('write', 'orders');
+  act('publish', 'orders');
+  await s.advance(5_000);
+  s.host.actor('operator').send('act', { action: 'ship', charts: true });
+  await s.advance(120_000);   // the updater's first check finds it and loads its charts
+  assert.deepEqual(operations, [['deploy', 'plugin', false]], 'the release\'s charts loaded, nothing migrated');
+  act('write', 'payments');
+  act('publish', 'payments');
+  await s.advance(30_000);
+  act('stop', 'orders');
+  act('stop', 'payments');
+  await s.advance(1_000);
+  assert.equal(await told('orders'), 'cancelled', 'started before the release: the old chart');
+  assert.equal(await told('payments'), 'stopped-watching', 'started after it: the new chart');
+  s.close();
+});
