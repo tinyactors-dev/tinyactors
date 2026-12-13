@@ -11,7 +11,8 @@ export function chartModel(store, name, onReady) {
     const entry = { model: undefined, waiting: [] };
     models.set(name, entry);
     Promise.resolve()
-      .then(() => compile(parseSCXML(source), { source }))
+      // the picture needs the state tree, not the scripts a chart loads (`<script src>`), which the browser cannot fetch
+      .then(() => compile(parseSCXML(source), { source, loader: () => '' }))
       .then((model) => { entry.model = model; for (const f of entry.waiting) f(model); entry.waiting = []; })
       .catch((error) => console.warn(`verify: chart ${name} does not compile`, error));
   }

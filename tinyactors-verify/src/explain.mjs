@@ -93,6 +93,213 @@ export function explained(run) {
   return { earlier: Math.max(0, shown.length - LIMIT), steps: shown.slice(-LIMIT).map((step) => ({ step, text: line(step, run, observed) })) };
 }
 
+// A finding as a story a person reads: what the monitor judged, the
+// exchanges between the product's parts, the faults that bent them, and the
+// application step that drew the wrong conclusion. Verify's machinery (the
+// links, the chooser, the episode, the monitors) is folded into the items it
+// affected: a link's request and answer are one exchange, its chooser's
+// answers marks on it.
+//
+// run: { steps, actors, observations ({ kind, key, cause, at, actor, data }),
+// finding: { cause, actor, key }, kinds: Map group -> part kind, changed:
+// Map step id -> { variable: { before, after } } }.
+export function story(run) {
+  const path = dependencies(run, run.finding.cause);
+  const byID = new Map(run.steps.map((step) => [step.id, step]));
+  const kindOf = (id) => {
+    const actor = run.actors.get(id);
+    if (!actor) return undefined;
+    if (actor.group === 'verify') return 'verify';
+    if (actor.name?.startsWith('link:')) return 'link';
+    return run.kinds?.get(actor.group) ?? 'application';
+  };
+  const product = (id) => ['application', 'processor', 'driver'].includes(kindOf(id));
+  const choice = (step) => {
+    const { question, value, ref } = step.event?.data ?? {};
+    const options = byID.get(step.cause)?.event?.data?.options ?? [];
+    const fault = options.length > 0 && JSON.stringify(value) !== JSON.stringify(options[0].value);
+    return { question, value, ref, fault };
+  };
+  // the step before s by cause. Two have none in the trace: a spawned child's first step (its parent's step
+  // that spawned it is) and a spawner's `actor.done` (the child's last step before it is)
+  const lastOf = (actor, at) => run.steps.filter((t) => t.actor === actor && t.at <= at).at(-1);
+  const before = (s) => {
+    if (s.cause) return byID.get(s.cause);
+    if (!s.event && run.actors.get(s.actor)?.parent) return lastOf(run.actors.get(s.actor).parent, s.at);
+    const session = /#_scxml_(\d+)$/.exec(s.event?.data?.address ?? '')?.[1];
+    return session && lastOf(session, s.at);
+  };
+
+  // the facts the monitor judged: its observations of the finding's key that took a transition, the latest of each
+  // kind; the headline is the latest and the one it contradicts (what a person was told, when they were)
+  const facts = new Map();
+  for (const step of path) {
+    if (step.actor !== run.finding.actor || step.event?.name !== 'observation' || !step.transitions.length) continue;
+    const { kind, key, ...data } = step.event.data ?? {};
+    // of the finding's key, or naming it (a commit of several slugs); the one that broke the promise in any case
+    if (step.id !== run.finding.cause && key !== run.finding.key && !JSON.stringify(data).includes(JSON.stringify(run.finding.key))) continue;
+    const reported = byID.get(byID.get(step.cause)?.cause);
+    facts.delete(kind);
+    facts.set(kind, { kind, key, at: step.at, data, ...(reported ? { actor: reported.actor, step: reported.id, told: kindOf(reported.actor) === 'driver' } : {}) });
+  }
+  const list = [...facts.values()];
+  const trigger = list.at(-1);
+  const earlier = list.slice(0, -1).reverse();
+  const against = earlier.find((f) => f.told && !trigger?.told) ?? earlier.find((f) => f.kind !== trigger?.kind);
+  const headline = [against, trigger].filter(Boolean);
+
+  // what the story tells: the steps the facts follow from by cause, and an application actor's earlier steps (its
+  // state is what it decided from); a person's or a world part's earlier steps only where they caused one of those
+  const previous = new Map(); const last = new Map();
+  for (const step of run.steps) { if (last.has(step.actor)) previous.set(step.id, last.get(step.actor)); last.set(step.actor, step.id); }
+  const tells = new Set();
+  const stack = [run.finding.cause, ...headline.map((f) => f.step)];
+  while (stack.length) {
+    const s = byID.get(stack.pop());
+    if (!s || tells.has(s.id)) continue;
+    tells.add(s.id);
+    const up = before(s);
+    const application = kindOf(s.actor) === 'application';
+    // a send to itself (a person's timer) is its own history: followed, like its previous step, only for an application
+    if (up && (up.actor !== s.actor || application)) stack.push(up.id);
+    if (application) stack.push(previous.get(s.id));
+  }
+  const told = run.steps.filter((s) => tells.has(s.id));
+
+  // exchanges: a link's request, the far end's step that took it, the requester's step that took the answer (or
+  // its failure), the chooser's answers that bent it, and the exchanges the answer started in turn
+  const exchanges = new Map();
+  const byRequest = new Map(); // requester step id -> [exchange id]
+  const answers = new Map();   // answer step id -> exchange
+  const fars = new Map();      // far end's step id -> exchange
+  for (const step of run.steps) {
+    if (kindOf(step.actor) !== 'link' || step.event?.name !== 'link.request' || !tells.has(step.cause)) continue;
+    const request = step.event.data;
+    const sender = byID.get(step.cause);
+    if (!sender || typeof request !== 'object' || request === null) continue;
+    const link = run.actors.get(step.actor).name.slice(5);
+    const mine = (o) => o.data?.link === link && o.data?.id === request.id;
+    const answered = run.observations.find((o) => o.kind === 'answered' && mine(o));
+    const refused = run.observations.find((o) => o.kind === 'refused' && mine(o));
+    const ofLink = new Set(run.steps.filter((s) => s.actor === step.actor && (s.event?.data?.id === request.id || s.event?.data?.ref === request.id)).map((s) => s.id));
+    ofLink.add(step.id);
+    const far = run.steps.find((s) => ofLink.has(s.cause) && s.actor !== step.actor && product(s.actor));
+    const back = answered ?? refused;
+    const answer = (back && run.steps.find((s) => s.cause === back.cause && s.actor === sender.actor))
+      || run.steps.find((s) => ofLink.has(s.cause) && s.actor === sender.actor && s.event?.name === 'error.communication');
+    const faults = run.steps.filter((s) => s.actor === step.actor && s.event?.name === 'chosen' && s.event.data?.ref === request.id).map(choice).filter((c) => c.fault).map((c) => c.value);
+    const exchange = {
+      id: `${link} ${request.id}`, link, from: sender.actor, ...(far ? { to: far.actor } : {}),
+      request: { step: sender.id, event: request.event, ...(request.data !== undefined && request.data !== null ? { data: request.data } : {}), at: step.at },
+      ...(far ? { delivered: { step: far.id, at: far.at, ...(run.changed?.has(far.id) ? { changed: run.changed.get(far.id) } : {}) } } : {}),
+      ...(answer ? { answer: { step: answer.id, at: answer.at, ...stepFields(answer, run) } } : {}),
+      ...(refused || answer?.event?.name === 'error.communication' ? { failed: true } : {}),
+      ...(faults.length ? { faults } : {}),
+      steps: [...ofLink, ...(far ? [far.id] : []), ...(answer ? [answer.id] : [])],
+    };
+    exchanges.set(exchange.id, exchange);
+    byRequest.set(sender.id, [...(byRequest.get(sender.id) ?? []), exchange.id]);
+    if (answer) answers.set(answer.id, exchange);
+    if (far && kindOf(far.actor) !== 'application') fars.set(far.id, exchange);
+  }
+  const loud = (e) => !!(e.faults || e.failed);
+  // a request worth an item: one answered, failed or bent, or one to an application; the rest (a notice shown, a
+  // vault written) are quiet marks on the item that sent them
+  const worth = (e) => e.answer || loud(e) || kindOf(e.to) === 'application';
+  for (const e of exchanges.values()) {
+    const next = e.answer && (byRequest.get(e.answer.step) ?? []).map((id) => exchanges.get(id));
+    if (next?.length) { e.then = next.filter(worth).map((n) => n.id); const quiet = next.filter((n) => !worth(n)).map((n) => n.id); if (quiet.length) e.quiet = quiet; if (!e.then.length) delete e.then; }
+  }
+
+  // rows: a product step that did something, a person's choice, a fault of the weather, an operator's action;
+  // an exchange's answer is part of its item, and an `arrival` row of its own when it came at a later moment
+  const rows = [];
+  const rowOf = new Map(); // step id -> the row whose item tells it
+  const fold = (row, e) => { for (const id of [e.request.step, e.delivered?.step, e.answer?.step].filter(Boolean)) if (!rowOf.has(id)) rowOf.set(id, row); for (const n of e.then ?? []) fold(row, exchanges.get(n)); };
+  for (const step of run.steps) {
+    if (step.type === 'operator') { rows.push({ type: 'operator', at: step.at, step: step.id, action: step.action, application: step.application, ...(step.from !== undefined ? { from: step.from } : {}) }); continue; }
+    const kind = kindOf(step.actor);
+    const decided = step.event?.name === 'chosen' && choice(step).fault; // a choice that is not its simplest
+    if (kind === 'verify') {
+      const weather = decided && /^weather (\S+)/.exec(choice(step).question ?? '');
+      if (weather) rows.push({ type: 'fault', at: step.at, step: step.id, link: weather[1], value: choice(step).value });
+      continue;
+    }
+    if (!product(step.actor)) continue;
+    if (kind === 'driver' && step.event?.name === 'chosen') {
+      if (decided) rows.push({ type: 'act', at: step.at, step: step.id, actor: step.actor, choice: choice(step).value });
+      continue;
+    }
+    if (!tells.has(step.id) && !fars.has(step.id)) continue;
+    // the far end taking a request, or the requester taking its answer: told in the exchange's item, and an
+    // arrival of its own when it came at a later moment
+    const exchange = answers.get(step.id) ?? fars.get(step.id);
+    const item = exchange && rowOf.get(exchange.request.step);
+    if (item) {
+      if (step.at > item.at) rows.push({ type: 'arrival', at: step.at, step: step.id, actor: step.actor, exchange: exchange.id, ...(fars.get(step.id) === exchange ? { delivery: true } : {}) });
+      continue;
+    }
+    if (fars.has(step.id)) continue;
+    const started = (byRequest.get(step.id) ?? []).map((id) => exchanges.get(id));
+    if (!step.event && !started.some(worth)) continue; // an actor starting is news only when it asks something
+    // a person's own doings (a timer, reading their notes) are their life, not the story: what the product told them is
+    if (kind === 'driver' && step.cause && kindOf(byID.get(step.cause)?.actor) !== 'application') continue;
+    if (!step.transitions.length && !started.some(worth)) continue;
+    // a world part serving as it always does (a piece stored, a fact read) is context, not a row: one that changed state is
+    const moved = step.transitions.some((t) => t.targets.length && !t.targets.includes(t.source));
+    if (kind === 'processor' && !moved && !started.some(worth)) continue;
+    // a step its own part caused in the same moment is part of that step's item (newsroom hands a save to post.orders)
+    const parent = rowOf.get(step.cause);
+    const row = { type: 'step', at: step.at, step: step.id, actor: step.actor, ...stepFields(step, run),
+      ...(parent && parent.at === step.at && run.actors.get(parent.actor)?.group === run.actors.get(step.actor)?.group ? { within: parent.within ?? parent.step } : {}),
+      ...(started.some(worth) ? { exchanges: started.filter(worth).map((e) => e.id) } : {}),
+      ...(started.some((e) => !worth(e)) ? { quiet: started.filter((e) => !worth(e)).map((e) => e.id) } : {}) };
+    rows.push(row);
+    rowOf.set(step.id, row);
+    for (const e of started) fold(row, e);
+  }
+
+  // the decisive step: the application step that decided what the person was told (else what the monitor judged last)
+  // (a person's own action, such as pressing publish, leads back to no application step: then the other fact's)
+  let decisive;
+  for (const fact of [...headline.filter((f) => f.told), trigger, ...earlier]) {
+    for (let s = fact && byID.get(fact.step); s && !decisive; s = before(s)) {
+      if (kindOf(s.actor) === 'application' && s.transitions.length) decisive = s;
+    }
+    if (decisive) break;
+  }
+
+  // entities: each revision a device pressed, by the key and device, so a hash reads as the version it is
+  const entities = {};
+  for (const o of run.observations) {
+    const { revision, device } = o.data ?? {};
+    if (o.kind === 'pressed' && typeof revision === 'string' && !entities[revision]) entities[revision] = { kind: 'revision', key: o.key, device, at: o.at };
+  }
+
+  const used = new Set();
+  const use = (id) => { const e = exchanges.get(id); if (!e || used.has(id)) return; used.add(id); for (const n of [...(e.then ?? []), ...(e.quiet ?? [])]) use(n); };
+  for (const r of rows) for (const id of [...(r.exchanges ?? []), ...(r.quiet ?? []), ...(r.exchange ? [r.exchange] : [])]) use(id);
+  const shown = [...exchanges.values()].filter((e) => used.has(e.id));
+  const actors = [...new Set([...rows.map((r) => r.actor), ...shown.flatMap((e) => [e.from, e.to])].filter((id) => id && product(id)))];
+  return {
+    facts: headline,
+    participants: actors.map((id) => ({ actor: id, name: run.actors.get(id)?.name, group: run.actors.get(id)?.group, kind: kindOf(id) })),
+    exchanges: shown,
+    rows,
+    ...(decisive ? { decisive: { step: decisive.id, actor: decisive.actor, at: decisive.at, ...stepFields(decisive, run) } } : {}),
+    entities,
+  };
+}
+
+// What a step took and did, for a row: its event and data, transitions, states and the variables it changed.
+function stepFields(step, run) {
+  return {
+    chart: step.chart, event: step.event?.name, ...(step.event?.data !== undefined ? { data: step.event.data } : {}),
+    transitions: step.transitions, exited: step.exited, entered: step.entered,
+    ...(run.changed?.has(step.id) ? { changed: run.changed.get(step.id) } : {}),
+  };
+}
+
 // The lines that explain run.finding.
 export function explain(run) {
   const { earlier, steps } = explained(run);

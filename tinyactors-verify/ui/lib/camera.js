@@ -1,7 +1,7 @@
 // The infinite canvas's camera: a point in the world at the centre of the
 // screen, and a scale. It zooms around a point, pans, and flies.
 export const MIN_SCALE = 0.06;
-export const MAX_SCALE = 60;
+export const MAX_SCALE = 2000;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 

@@ -48,7 +48,7 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
   const prints = [];
   let finding = null;
   simulation.on('event', (event) => {
-    if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group });
+    if (event.type === 'actor') actors.set(event.id, { name: event.name, chart: event.chart, group: event.group, ...(event.parent ? { parent: event.parent } : {}) });
     else if (event.type === 'observation') observations.push(event);
     else if (event.type === 'finding' && !finding && !known?.has(`${event.promise}\u0000${event.key ?? ''}`)) finding = event;
     else if (event.type === 'operator') {

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The payments service: charges every request and keeps each charge. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="payments" initial="open">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="charges" expr="[]"/>
+  </datamodel>
+  <state id="open">
+    <transition event="charge">
+      <assign location="charges" expr="charges.concat([{ id: 'ch' + (charges.length + 1), amount: _event.data.amount }])"/>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'charged', data: { charge: 'ch' + charges.length } })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

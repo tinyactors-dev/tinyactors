@@ -30,7 +30,7 @@ class VerifyTimeline extends HTMLElement {
       const at = this.#simAt(e.clientX - r.left);
       this.canvas.title = at === undefined ? '' : `${(at / 1000).toFixed(1)} s`;
     });
-    this.querySelector('.findings').addEventListener('click', () => this.dispatchEvent(new CustomEvent('findings', { bubbles: true, detail: { finding: this.store.findings.at(-1) } })));
+    this.querySelector('.findings').addEventListener('click', () => this.dispatchEvent(new CustomEvent('findings', { bubbles: true })));
     this.canvas.addEventListener('click', (e) => {
       const r = this.canvas.getBoundingClientRect();
       const x = e.clientX - r.left; const y = e.clientY - r.top;
@@ -51,6 +51,7 @@ class VerifyTimeline extends HTMLElement {
     store.addEventListener('command', () => this.refresh());
     const questions = () => { this.querySelector('.choice').hidden = !store.choices.size; };
     store.addEventListener('choice', questions); store.addEventListener('chosen', questions); store.addEventListener('world', questions);
+    this.#findings(); questions(); // the world arrived before the timeline attached
     this.refresh();
     const frame = () => { this.#draw(); requestAnimationFrame(frame); };
     requestAnimationFrame(frame);
@@ -64,8 +65,12 @@ class VerifyTimeline extends HTMLElement {
   #push(e) { e.t = this.frozen ?? performance.now(); e.at = e.step?.at ?? e.finding?.at ?? e.change?.at ?? this.store.clock.now; this.events.push(e); while (this.events.length && e.t - this.events[0].t > WINDOW) this.events.shift(); }
   #findings() {
     const b = this.querySelector('.findings');
-    b.hidden = !this.store.findings.length;
-    b.querySelector('b').textContent = this.store.findings.length || '';
+    // the run's findings, or else the world's kept ones: the best first tour, so it shows from the start
+    const n = this.store.findings.length || this.store.kept.length;
+    b.hidden = !n;
+    b.toggleAttribute('kept', !this.store.findings.length);
+    b.title = this.store.findings.length ? 'What went wrong, and why' : 'A kept finding: what went wrong, and why';
+    b.querySelector('b').textContent = n || '';
     b.classList.remove('new'); void b.offsetWidth; b.classList.add('new');
   }
   #clock() {

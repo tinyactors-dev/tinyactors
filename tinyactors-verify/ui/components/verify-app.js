@@ -2,9 +2,15 @@ import './verify-canvas.js';
 import './verify-icon.js';
 import './verify-palette.js';
 import './verify-timeline.js';
+import './verify-actions.js';
+import './verify-inspector.js';
+import './verify-story.js';
 import { forgetCharts } from '../lib/charts.js';
 import { Store } from '../lib/store.js';
 import { Theater } from '../lib/theater.js';
+import { CONDITION } from '../lib/colors.js';
+
+const duration = (ms) => (ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
 
 // <verify-app>: the whole picture, put together: the canvas, the timeline
 // and the command palette, over one store (the server's world and stream)
@@ -12,14 +18,17 @@ import { Theater } from '../lib/theater.js';
 class VerifyApp extends HTMLElement {
   async connectedCallback() {
     this.innerHTML = `<verify-canvas></verify-canvas>
-      <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span></div>
-      <verify-timeline></verify-timeline><verify-palette></verify-palette>`;
+      <div class="corner"><button type="button" class="home" title="Whole world (Esc)" aria-label="Whole world"><verify-icon name="orbit"></verify-icon></button><span class="online" title="Stream"></span><button type="button" class="clock" title="Time"><verify-icon name="clock"></verify-icon><span></span></button></div>
+      <verify-timeline></verify-timeline><verify-story></verify-story><verify-inspector></verify-inspector><verify-actions></verify-actions><verify-palette></verify-palette>`;
     const canvas = this.querySelector('verify-canvas');
     const palette = this.querySelector('verify-palette');
     const timeline = this.querySelector('verify-timeline');
     const store = new Store();
     const theater = new Theater(store);
-    Object.assign(this, { store, theater, canvas, palette, timeline });
+    const actions = this.querySelector('verify-actions');
+    const inspector = this.querySelector('verify-inspector');
+    const story = this.querySelector('verify-story');
+    Object.assign(this, { store, theater, canvas, palette, timeline, actions, inspector, story });
     window.verify = this; // for the console, and for screenshots
 
     store.addEventListener('world', () => forgetCharts());
@@ -30,7 +39,45 @@ class VerifyApp extends HTMLElement {
     store.connect();
     store.addEventListener('connection', (e) => this.querySelector('.online').toggleAttribute('on', e.detail));
 
-    canvas.addEventListener('link', (e) => this.openPalette({ link: e.detail.link }));
+    // actions on the things themselves: a link's conditions around its badge, a person's buttons beside them
+    canvas.addEventListener('link', async (e) => {
+      const { link, x, y } = e.detail;
+      const current = store.links.get(link)?.condition;
+      const commands = (await store.commands()).filter((c) => c.name === 'link.condition' && c.args?.link === link);
+      const up = { name: 'link.condition', args: { link, condition: current }, icon: CONDITION[current]?.icon, title: current };
+      this.actions.open({ x, y, ring: true, items: [up, ...commands].map((c) => ({ icon: c.icon, label: c.args.condition, on: c.args.condition === current, run: () => this.#act(c) })) });
+    });
+    canvas.addEventListener('act', async (e) => {
+      const { actor, x, y } = e.detail;
+      const all = await store.commands();
+      // what a person can do as this driver: answer its open question (its chart's own choices, publish orders),
+      // send an event it accepts, then take it over or let it go
+      const mine = (c) => String(c.target ?? c.args?.actor) === String(actor) || (c.name === 'choice.answer' && String(store.choices.get(c.args?.id)?.actor) === String(actor));
+      const order = { 'choice.answer': 0, 'driver.send': 1, 'driver.take': 2, 'driver.release': 3 };
+      const items = all.filter((c) => c.name in order && mine(c)).sort((a, b) => order[a.name] - order[b.name])
+        .map((c) => ({ icon: c.icon ?? 'hand', label: c.title.slice(c.title.indexOf(': ') + 2), run: () => this.#act(c) }));
+      const who = store.actors.get(actor);
+      const head = { icon: store.look(store.part(who?.group)).icon, label: who?.name ?? who?.chart, on: true, run: () => canvas.goToActor(actor) };
+      this.actions.open({ x, y, items: [head, ...(items.length ? items : [{ icon: 'hourglass', label: 'nothing to do now', run: () => {} }])] });
+    });
+    // a question for a driver a person acts for: its answers open beside it, and the clock waits
+    store.addEventListener('choice', (e) => {
+      const q = e.detail;
+      if (!store.taken?.has(String(q.actor)) || this.actions.isOpen) return;
+      const p = canvas.scene.pos.get(q.actor) ?? canvas.scene.layout.parts.get(store.actors.get(q.actor)?.group);
+      if (!p) return;
+      const [px, py] = canvas.camera.toScreen(p.x, p.y);
+      canvas.dispatchEvent(new CustomEvent('act', { detail: { actor: q.actor, x: px, y: py } }));
+    });
+    canvas.addEventListener('data', (e) => { const a = store.actors.get(e.detail.actor); if (a) this.inspector.show(a); });
+    store.addEventListener('data', (e) => { if (this.inspector.isOpen && this.inspector.actor?.id === e.detail.actor) this.inspector.show(this.inspector.actor); });
+    this.querySelector('.clock').addEventListener('click', async (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const commands = (await store.commands()).filter((c) => c.group === 'time');
+      this.actions.open({ x: r.right - 16, y: r.bottom + 60, items: commands.map((c) => ({ icon: c.icon, label: c.title, run: () => this.#act(c) })) });
+    });
+    const clock = () => { this.querySelector('.clock span').textContent = duration(store.clock.now); this.querySelector('.clock').toggleAttribute('running', !!store.clock.running); };
+    store.addEventListener('clock', clock); store.addEventListener('step', clock); clock();
     canvas.addEventListener('choice', (e) => this.openPalette({ choice: e.detail.choice }));
     canvas.addEventListener('path', (e) => timeline.showPath(e.detail));
     timeline.addEventListener('choice', () => {
@@ -40,10 +87,18 @@ class VerifyApp extends HTMLElement {
     timeline.addEventListener('actor', (e) => canvas.goToActor(e.detail.actor));
     timeline.addEventListener('palette', () => this.openPalette());
     // a finding: its cause, the path the server computed, lit across the picture (again: off)
-    timeline.addEventListener('findings', (e) => {
-      const f = e.detail?.finding ?? store.findings.at(-1);
-      canvas.showPath(canvas.path?.finding === f ? undefined : f);
+    // a finding: the run's own, or else the world's kept one replayed; its cause told step by step
+    timeline.addEventListener('findings', () => this.openFinding());
+    story.addEventListener('step', (e) => canvas.tellStep(e.detail.step, e.detail.actor));
+    // from a person's choice in the story: act in their place from here on
+    story.addEventListener('take', async (e) => {
+      const take = (await store.commands()).find((c) => c.name === 'driver.take' && String(c.args?.actor) === String(e.detail.actor));
+      if (take) await this.#act(take);
+      story.close();
+      canvas.goToActor(e.detail.actor, { open: false });
     });
+    story.addEventListener('close', () => canvas.showPath(undefined));
+    canvas.addEventListener('path', (e) => { if (!e.detail) story.close(); });
     palette.addEventListener('run', (e) => this.#ran(e.detail.command));
     this.querySelector('.home').addEventListener('click', () => canvas.up());
 
@@ -53,6 +108,30 @@ class VerifyApp extends HTMLElement {
         palette.isOpen ? palette.close() : this.openPalette();
       } else if (e.key === 'Escape' && !palette.isOpen) canvas.up();
     });
+  }
+
+  // A command run from a thing on the canvas: the beckoning stops, and the picture follows what it acted on.
+  async #act(command) {
+    this.canvas.acted = true;
+    await this.store.run(command.name, command.args).catch((error) => console.error('verify:', error));
+    if (command.name === 'driver.take') this.store.taken.add(String(command.args.actor));
+    if (command.name === 'driver.release') this.store.taken.delete(String(command.args.actor));
+    this.#ran(command);
+  }
+
+  // The run's latest finding, or the world's first kept one, replayed to it; told step by step. Again: off.
+  async openFinding() {
+    const { store, canvas, story } = this;
+    if (story.isOpen) return story.close();
+    if (!store.findings.length && store.kept.length) {
+      await store.run('finding.open', { id: store.kept[0].id });
+      await new Promise((resolve) => store.addEventListener('world', resolve, { once: true }));
+      await new Promise((resolve) => setTimeout(resolve, 400)); // the picture lays the new world out
+    }
+    const f = store.findings.at(-1);
+    if (!f) return;
+    canvas.showPath(f);
+    story.tell(f, store);
   }
 
   // From a link's badge: its faults first. From a question: only its answers.

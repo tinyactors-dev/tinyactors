@@ -113,6 +113,15 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
     const second = finding.explanation.find((entry) => entry.step === charges[1].id);
     assert.match(second.text, /payments took charge/);
     assert.deepEqual(second.assigned, { charges: 2 });
+    // the story: the charge as one exchange of the shop with payments, the link's lost answer a fault on it, the
+    // second charge's change before and after; the link and the chooser are no participants
+    const { story } = finding;
+    const asked = story.exchanges.filter((e) => e.request.event === 'charge' && e.to === charges[0].actor);
+    assert.deepEqual(asked.map((e) => e.faults ?? []), [['lose'], []], 'the first charge lost by the link, the second not');
+    assert.deepEqual(asked[1].delivered.changed, { charges: { before: 1, after: 2 } });
+    assert.equal(asked[1].answer.event, 'charged');
+    assert.deepEqual(story.participants.map((p) => p.kind).sort(), ['application', 'processor']);
+    assert.equal(story.facts.at(-1).data.count, 2);
   } finally {
     stream.close();
     await server.close();

@@ -28,7 +28,7 @@ import { Operator } from './operator.mjs';
 import { kept } from './regressions.mjs';
 import { Relay, RELAY_TYPE } from './relay.mjs';
 import { acceptance, accepted } from './surface.mjs';
-import { dependencies, explained } from './explain.mjs';
+import { dependencies, explained, story } from './explain.mjs';
 import { Trace } from './trace.mjs';
 import { CONDITIONS } from './world.mjs';
 
@@ -104,7 +104,7 @@ export class Simulation extends EventEmitter {
     this.data = data;
     this.values = new Map();   // actor id → { text, variables }: its data as last streamed
     this.touched = new Map();  // actor id → its last step since the data was read
-    this.assigned = new Map(); // step id → { variable: value } it changed (the last HISTORY)
+    this.assigned = new Map(); // step id → { variable: { before, after } } it changed (the last HISTORY)
     this.pendingFindings = []; // findings of the settle under way, emitted after its data is read
     this.taken = new Set();    // the driver actors a person holds (`driver.take`)
     this.inputs = [];          // a person's commands as journal entries (`record`)
@@ -427,7 +427,7 @@ export class Simulation extends EventEmitter {
       if (this.data) this.pendingFindings.push(emit); else emit();
       return;
     }
-    this.observations.push({ kind, cause: step.cause });
+    this.observations.push({ kind, key, cause: step.cause, at: step.at, ...(from ? { actor: from } : {}), data: rest });
     if (this.observations.length > HISTORY) this.observations.splice(0, this.observations.length - HISTORY);
     const link = kind === 'condition' && this.links.get(rest.link);
     if (link) {
@@ -440,17 +440,19 @@ export class Simulation extends EventEmitter {
 
   // A finding: the steps it depends on, and the ones `verify fuzz` explains it with, each with the values it assigned.
   emitFinding(step, base, { promise, key, message }) {
-    const run = { steps: this.history, actors: this.known, observations: this.observations, finding: { cause: step.cause } };
+    const kinds = new Map([...this.world.applications.map((a) => [a.name, 'application']), ...this.world.processors.map((p) => [p.name, 'processor']),
+      ...this.world.drivers.map((d) => [d.name, 'driver']), ...this.world.monitors.map((m) => [m.name, 'monitor'])]);
+    const run = { steps: this.history, actors: this.known, observations: this.observations, finding: { cause: step.cause, actor: base.actor, key }, kinds, changed: this.assigned };
     const path = dependencies(run, step.cause).map((s) => s.id);
     const { earlier, steps } = explained(run);
     const explanation = steps.map(({ step: s, text }) => {
       const entry = { step: s.id, at: s.at, actor: s.actor, text };
       if (s.event?.name) entry.event = s.event.name;
       if (s.cause) { entry.cause = s.cause; const from = this.trace.actorOfStep.get(s.cause); if (from) entry.from = from; }
-      if (this.assigned.has(s.id)) entry.assigned = this.assigned.get(s.id);
+      if (this.assigned.has(s.id)) entry.assigned = Object.fromEntries(Object.entries(this.assigned.get(s.id)).map(([k, v]) => [k, v.after]));
       return entry;
     });
-    const finding = { type: 'finding', ...base, promise, key, message, path, explanation, ...(earlier ? { earlier } : {}) };
+    const finding = { type: 'finding', ...base, promise, key, message, path, explanation, ...(earlier ? { earlier } : {}), story: story(run) };
     this.found.push(finding);
     this.emit('event', finding);
   }
@@ -534,7 +536,7 @@ export class Simulation extends EventEmitter {
       const changed = Object.keys(variables).filter((k) => JSON.stringify(variables[k]) !== JSON.stringify(before?.variables[k]));
       this.values.set(id, { text, variables });
       if (before) {
-        this.assigned.set(step, Object.fromEntries(changed.map((k) => [k, variables[k]])));
+        this.assigned.set(step, Object.fromEntries(changed.map((k) => [k, { before: before.variables[k], after: variables[k] }])));
         if (this.assigned.size > HISTORY) this.assigned.delete(this.assigned.keys().next().value);
       }
       this.emit('event', { type: 'data', actor: id, step, at: this.clock.now, variables, changed });

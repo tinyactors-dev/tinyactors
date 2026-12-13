@@ -14,6 +14,7 @@ export class Store extends EventTarget {
   steps = new Map();
   stepList = [];
   findings = [];
+  kept = [];
   observations = [];
   conditionChanges = [];
   choices = new Map();
@@ -27,7 +28,10 @@ export class Store extends EventTarget {
     const w = await (await fetch('/api/world')).json();
     this.name = w.name ?? '';
     this.parts.clear(); this.links.clear(); this.actors.clear();
-    this.steps.clear(); this.stepList = []; this.findings = []; this.observations = []; this.conditionChanges = []; this.choices.clear();
+    this.steps.clear(); this.stepList = []; this.findings = [...(w.findings ?? [])]; this.observations = []; this.conditionChanges = []; this.choices.clear();
+    this.kept = w.kept ?? []; // the world's kept findings, each one a run `finding.open` replays
+    for (const q of w.choices ?? []) this.choices.set(q.id, q); // questions open before we connected
+    this.taken = new Set((w.taken ?? []).map(String)); // the drivers a person acts for
     const add = (list, kind) => { for (const p of list ?? []) this.parts.set(p.name, { ...p, kind, meta: p.meta ?? {} }); };
     add(w.applications, 'application'); add(w.processors, 'processor'); add(w.drivers, 'driver'); add(w.monitors, 'monitor');
     for (const l of w.links ?? []) {
@@ -68,7 +72,7 @@ export class Store extends EventTarget {
         if (this.stepList.length > KEEP) this.steps.delete(this.stepList.shift().id);
         const actor = this.actors.get(m.actor) ?? this.#actor({ id: m.actor, chart: m.chart, group: 'verify' });
         // the step that ends an actor leaves it in no state: it stays in the final state it entered
-        if (m.configuration) actor.configuration = m.configuration.length ? m.configuration : (m.entered ?? []);
+        if (m.configuration) actor.configuration = m.configuration.length ? m.configuration : (m.entered ?? []).slice(-1);
         actor.last = m; // the picture warms it when it shows the step (theater.js)
         if (m.at !== undefined && m.at > this.clock.now) this.clock.now = m.at;
         return this.emit('step', m);
@@ -83,6 +87,15 @@ export class Store extends EventTarget {
       }
       case 'observation': this.observations.push(m); return this.emit('observation', m);
       case 'finding': this.findings.push(m); return this.emit('finding', m);
+      case 'data': {
+        // an actor's data model, streamed when a step changed it; `changed` remembers when each variable did
+        const actor = this.actors.get(m.actor);
+        if (!actor) return;
+        actor.variables = m.variables;
+        actor.changed ??= {};
+        for (const name of m.changed ?? []) actor.changed[name] = { at: performance.now(), step: m.step };
+        return this.emit('data', m);
+      }
       case 'clock': this.clock = { ...this.clock, ...m }; return this.emit('clock', this.clock);
       case 'choice': this.choices.set(m.id, m); return this.emit('choice', m);
       case 'chosen': this.choices.delete(m.id); return this.emit('chosen', m);

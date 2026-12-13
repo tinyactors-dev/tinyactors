@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A customer: pays when a person acting as them does. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="customer" initial="browsing">
+  <datamodel><data id="checkout" expr="null"/></datamodel>
+  <state id="browsing">
+    <transition event="pay" target="waiting"><send targetexpr="checkout" event="pay"/></transition>
+  </state>
+  <state id="waiting"/>
+</scxml>

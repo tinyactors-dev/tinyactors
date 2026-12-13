@@ -6,8 +6,8 @@ export const STAR = { application: 34, processor: 28, driver: 22, monitor: 20, v
 export const PLANET = 12;
 export const ORBIT = 96;
 const RANK = 560;
-const ROW = 360;
-const COLUMN = 5;
+const ROW = 500;
+const COLUMN = 4;
 
 // The part a link's sends come from. `from` is a part, an actor's name, or a
 // prefix of actors' names ending in `*` (`phone.*`); absent, any part may send.
@@ -46,8 +46,8 @@ export function layout(store) {
   for (const r of [...ranks.keys()].sort((a, b) => a - b)) {
     const list = ranks.get(r);
     const cols = Math.ceil(list.length / COLUMN); const per = Math.ceil(list.length / cols);
-    for (let c = 0; c < cols; c++) columns.push({ x: x + c * RANK * 0.85, list: list.slice(c * per, (c + 1) * per) });
-    x += (cols - 1) * RANK * 0.85 + RANK;
+    for (let c = 0; c < cols; c++) columns.push({ x: x + c * RANK * 1.05, list: list.slice(c * per, (c + 1) * per) });
+    x += (cols - 1) * RANK * 1.05 + RANK;
   }
   const mid = (x - RANK) / 2;
   for (const col of columns)
@@ -57,11 +57,12 @@ export function layout(store) {
   const top = Math.min(0, ...ys) - ROW;
   const bottom = Math.max(0, ...ys) + ROW * 0.8;
   const monitors = parts.filter((p) => p.kind === 'monitor');
-  monitors.forEach((p, i) => {
-    const watched = (p.watches ?? []).map((w) => pos.get(w)).filter(Boolean);
-    const x = watched.length ? watched.reduce((s, w) => s + w.x, 0) / watched.length : 0;
-    pos.set(p.name, { x: x + i * 90, y: top, r: STAR.monitor, part: p });
-  });
+  // monitors in a row above what they watch, apart enough for their names
+  const above = monitors.map((p) => { const watched = (p.watches ?? []).map((w) => pos.get(w)).filter(Boolean); return watched.length ? watched.reduce((s, w) => s + w.x, 0) / watched.length : 0; });
+  const order = monitors.map((p, i) => i).sort((a, b) => above[a] - above[b]);
+  const centre = above.length ? above.reduce((a, b) => a + b, 0) / above.length : 0;
+  order.forEach((i, k) => pos.set(monitors[i].name, { x: centre + (k - (order.length - 1) / 2) * 560, y: top, r: STAR.monitor, part: monitors[i] }));
+
   const rest = parts.filter((p) => !pos.has(p.name));
   rest.forEach((p, i) => pos.set(p.name, { x: (i - (rest.length - 1) / 2) * 260, y: bottom, r: STAR[p.kind] ?? STAR.verify, part: p }));
 
@@ -79,7 +80,7 @@ export function layout(store) {
     const dx = b.x - a.x; const dy = b.y - a.y; const len = Math.hypot(dx, dy) || 1;
     const bend = n * 70 * (n % 2 ? 1 : -1);
     // just before its far end, so a sender's many links fan out around their targets, not over each other
-    const k = l.from ? Math.min(0.5, (b.r + 78) / len) : 1;
+    const k = l.from ? Math.min(0.5, (b.r + 130) / len) : 1;
     linkPos.set(l.id, { x: b.x + (a.x - b.x) * k - (dy / len) * bend, y: b.y + (a.y - b.y) * k + (dx / len) * bend, from: l.from, to: l.to });
   }
 
