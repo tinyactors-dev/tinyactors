@@ -899,6 +899,7 @@ export class Simulation extends EventEmitter {
       processors: world.processors.map((p) => ({ name: p.name, type: p.type, chart: p.chart, meta: p.meta })),
       drivers: world.drivers.map((d) => ({ name: d.name, chart: d.chart, count: d.count, meta: d.meta })),
       monitors: world.monitors.map((m) => ({ name: m.name, chart: m.chart, watches: m.watches, meta: m.meta })),
+      ...(this.watch ? { observers: world.observers.map((o) => ({ name: o.name, chart: o.chart, meta: o.meta })) } : {}),
       links: [...this.links.values()].map((l) => {
         const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: l.conditions, notifications: l.notifications, meta: l.meta };
         if (l.from === null) delete link.from;

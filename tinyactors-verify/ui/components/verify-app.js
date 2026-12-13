@@ -74,7 +74,7 @@ class VerifyApp extends HTMLElement {
     this.querySelector('.clock').addEventListener('click', async (e) => {
       const r = e.currentTarget.getBoundingClientRect();
       const commands = (await store.commands()).filter((c) => c.group === 'time');
-      this.actions.open({ x: r.right - 16, y: r.bottom + 60, items: commands.map((c) => ({ icon: c.icon, label: c.title, run: () => this.#act(c) })) });
+      this.actions.open({ x: r.right - 16, y: r.bottom + 60, items: commands.map((c) => ({ icon: c.icon, label: c.title, run: () => time(c) })) });
     });
     const clock = () => { this.querySelector('.clock span').textContent = duration(store.clock.now); this.querySelector('.clock').toggleAttribute('running', !!store.clock.running); };
     store.addEventListener('clock', clock); store.addEventListener('step', clock); clock();
@@ -86,6 +86,18 @@ class VerifyApp extends HTMLElement {
     });
     timeline.addEventListener('actor', (e) => canvas.goToActor(e.detail.actor));
     timeline.addEventListener('palette', () => this.openPalette());
+    // time: a step is one turn of the host, played a step at a time; the next step waits until it is played
+    const time = async (command) => {
+      if (command.name === 'clock.step') {
+        if (theater.playing) return;
+        theater.stepping();
+        timeline.toggleAttribute('stepping', true);
+      }
+      await store.run(command.name, command.args).catch((error) => console.error('verify:', error));
+      timeline.refresh();
+    };
+    timeline.addEventListener('time', (e) => time(e.detail.command));
+    theater.addEventListener('played', () => { timeline.removeAttribute('stepping'); timeline.refresh(); });
     // a finding: its cause, the path the server computed, lit across the picture (again: off)
     // a finding: the run's own, or else the world's kept one replayed; its cause told step by step
     timeline.addEventListener('findings', () => this.openFinding());

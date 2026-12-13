@@ -329,6 +329,7 @@ verify-timeline .findings { color: var(--failure); width: auto; padding: 0 9px; 
 verify-timeline .findings b { font: 600 12px var(--mono); }
 verify-timeline .findings.new { animation: flash 1s ease-out; }
 verify-timeline .findings[kept] { animation: beckon 2.6s ease-in-out infinite; }
+verify-timeline[stepping] .time button[data-name="clock.step"] { opacity: 0.4; pointer-events: none; }
 verify-timeline .findings[busy] verify-icon { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes flash { from { background: rgba(244, 63, 94, 0.45); } }

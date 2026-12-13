@@ -93,7 +93,7 @@ class VerifyTimeline extends HTMLElement {
         const b = document.createElement('button');
         b.type = 'button'; b.title = c.title ?? c.name; b.dataset.name = c.name; b.dataset.speed = c.args?.speed ?? '';
         b.innerHTML = `<verify-icon name="${c.icon}"></verify-icon>`;
-        b.addEventListener('click', () => this.store.run(c.name, c.args).then(() => this.refresh()));
+        b.addEventListener('click', () => this.dispatchEvent(new CustomEvent('time', { bubbles: true, detail: { command: c } })));
         time.append(b);
       }
     }

@@ -33,7 +33,7 @@ export class Store extends EventTarget {
     for (const q of w.choices ?? []) this.choices.set(q.id, q); // questions open before we connected
     this.taken = new Set((w.taken ?? []).map(String)); // the drivers a person acts for
     const add = (list, kind) => { for (const p of list ?? []) this.parts.set(p.name, { ...p, kind, meta: p.meta ?? {} }); };
-    add(w.applications, 'application'); add(w.processors, 'processor'); add(w.drivers, 'driver'); add(w.monitors, 'monitor');
+    add(w.applications, 'application'); add(w.processors, 'processor'); add(w.drivers, 'driver'); add(w.monitors, 'monitor'); add(w.observers, 'verify'); // watch mode's observers are Verify's own machinery
     for (const l of w.links ?? []) {
       this.links.set(l.id, { ...l });
       // a link's id may be a part's name too (link `site` to processor `site`): its part is keyed apart
@@ -99,6 +99,7 @@ export class Store extends EventTarget {
       case 'clock': this.clock = { ...this.clock, ...m }; return this.emit('clock', this.clock);
       case 'choice': this.choices.set(m.id, m); return this.emit('choice', m);
       case 'chosen': this.choices.delete(m.id); return this.emit('chosen', m);
+      case 'turn': return this.emit('turn', m); // `clock.step`'s turn has streamed all its steps
       case 'world': return this.load();
     }
   }

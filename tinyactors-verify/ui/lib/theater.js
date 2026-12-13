@@ -5,15 +5,25 @@
 // step's actor in between. A backlog shortens the flights, so the picture
 // never falls far behind the simulation.
 //
+// A turn a person steps (`clock.step`) is played slower still, one step at a
+// a time by cause, so each wave can be read: `playing` says whether one is
+// being played, and `played` fires once its last step is shown. An input
+// mid-turn (an answer, an act) shows the rest of it at once: it has already
+// happened in the host.
+//
 // Events, in the order the picture shows them: `flight` { step, from, to,
 // depart, arrive }, `step` { step }, `observation` { observation },
-// `finding` { finding }, `link` { change }.
+// `finding` { finding }, `link` { change }, `played`.
+const STEP_PACE = 900; // ms between the steps of a stepped turn
 export class Theater extends EventTarget {
   #store;
   #shown = new Map(); // step id -> when it is shown (performance.now())
   #queue = [];
   #actorAt = new Map();
   #latest = 0;
+  #stepping = false; // a `clock.step` is out: its steps play at the stepping pace
+  #turnEnd = 0;      // when the stepped turn's last step is shown
+  #turnStart = 0;
 
   constructor(store) {
     super();
@@ -22,10 +32,23 @@ export class Theater extends EventTarget {
     store.addEventListener('finding', (e) => this.#later('finding', { finding: e.detail }, (this.#shown.get(e.detail.cause) ?? performance.now()) + 180));
     store.addEventListener('observation', (e) => this.#later('observation', { observation: e.detail }, (this.#shown.get(e.detail.cause) ?? performance.now()) + 60));
     store.addEventListener('link', (e) => this.#later('link', { change: e.detail }, performance.now()));
-    store.addEventListener('world', () => { this.#queue = []; this.#shown.clear(); this.#actorAt.clear(); this.#latest = 0; });
+    store.addEventListener('world', () => { this.#queue = []; this.#shown.clear(); this.#actorAt.clear(); this.#latest = 0; this.#stepping = false; });
+    store.addEventListener('turn', () => { if (this.#stepping) { this.#stepping = false; this.#later('played', {}, Math.max(this.#turnEnd, performance.now()) + 200); } });
+    // an input mid-turn: the rest of the turn already happened, so it shows now, not at the pace
+    store.addEventListener('command', (e) => { if (e.detail.name !== 'clock.step' && this.playing) this.#hurry(); });
   }
 
   get backlog() { return Math.max(0, this.#latest - performance.now()); }
+  get playing() { return this.#stepping || this.#queue.some((q) => q.type === 'played'); }
+  // A person steps one turn: its steps, as they stream, play one at a time.
+  stepping() { this.#stepping = true; this.#turnStart = this.#turnEnd = performance.now(); }
+  #hurry() {
+    const now = performance.now();
+    for (const q of this.#queue) q.at = Math.min(q.at, now);
+    for (const [id, at] of this.#shown) if (at > now) this.#shown.set(id, now);
+    if (this.#stepping && !this.#queue.some((q) => q.type === 'played')) this.#later('played', {}, now);
+    this.#stepping = false; this.#turnEnd = now;
+  }
   shownAt(stepID) { return this.#shown.get(stepID); }
 
   #travel() {
@@ -38,7 +61,14 @@ export class Theater extends EventTarget {
     const causeAt = step.cause ? this.#shown.get(step.cause) : undefined;
     const cause = step.cause ? this.#store.steps.get(step.cause) : undefined;
     let at = now;
-    if (causeAt !== undefined && cause) {
+    if (this.#stepping) {
+      // in waves by cause: a step shows one pace after its cause (the turn's start for one that has none in it),
+      // its flight between, so siblings move together and the turn takes as many beats as its chain is deep
+      const depart = Math.max(now, causeAt !== undefined && causeAt >= this.#turnStart ? causeAt : this.#turnStart, (this.#actorAt.get(step.actor) ?? 0));
+      at = depart + STEP_PACE;
+      if (cause) this.#later('flight', { step, cause, from: cause.actor, to: step.actor, depart, arrive: at }, depart);
+      this.#turnEnd = Math.max(this.#turnEnd, at);
+    } else if (causeAt !== undefined && cause) {
       const depart = Math.max(now, causeAt);
       at = depart + this.#travel();
       at = Math.max(at, (this.#actorAt.get(step.actor) ?? 0) + 40);
