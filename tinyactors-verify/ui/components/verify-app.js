@@ -124,9 +124,14 @@ class VerifyApp extends HTMLElement {
     const { store, canvas, story } = this;
     if (story.isOpen) return story.close();
     if (!store.findings.length && store.kept.length) {
+      // replaying a kept finding takes seconds: the button says so while it does
+      const button = this.querySelector('verify-timeline .findings');
+      button?.setAttribute('busy', '');
+      const world = new Promise((resolve) => store.addEventListener('world', resolve, { once: true }));
       await store.run('finding.open', { id: store.kept[0].id });
-      await new Promise((resolve) => store.addEventListener('world', resolve, { once: true }));
+      await world;
       await new Promise((resolve) => setTimeout(resolve, 400)); // the picture lays the new world out
+      button?.removeAttribute('busy');
     }
     const f = store.findings.at(-1);
     if (!f) return;

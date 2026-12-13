@@ -329,6 +329,8 @@ verify-timeline .findings { color: var(--failure); width: auto; padding: 0 9px; 
 verify-timeline .findings b { font: 600 12px var(--mono); }
 verify-timeline .findings.new { animation: flash 1s ease-out; }
 verify-timeline .findings[kept] { animation: beckon 2.6s ease-in-out infinite; }
+verify-timeline .findings[busy] verify-icon { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes flash { from { background: rgba(244, 63, 94, 0.45); } }
 
 /* ── the palette ── */
@@ -371,7 +373,12 @@ verify-palette .error { margin: 0; padding: 8px 14px; color: var(--failure); bor
   verify-palette li { min-height: 44px; }
   verify-actions button { min-height: 44px; }
   verify-inspector { left: 8px; right: 8px; width: auto; top: auto; bottom: 120px; max-height: 46vh; }
-  verify-story { left: 0; right: 0; width: auto; top: 30vh; bottom: 0; border-radius: 16px 16px 0 0; }
+  verify-story { left: 0; right: 0; width: auto; top: 34vh; bottom: 0; border-radius: 16px 16px 0 0; z-index: 60; font-size: 12.5px; }
+  verify-story .row, verify-story .row[now], verify-story .row.decisive, verify-story .row.bent { display: flex; flex-direction: column; align-items: stretch; }
+  verify-story svg.strip { display: none; }
+  verify-story .row .more { grid-column: auto; }
+  verify-story .moment .lead { white-space: normal; }
+  verify-story .lanes { display: none; }
   verify-story .facts { grid-template-columns: 1fr; } verify-story .vs { justify-self: center; }
   verify-palette input { font-size: 16px; }
 }

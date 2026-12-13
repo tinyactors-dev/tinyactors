@@ -172,7 +172,14 @@ class VerifyCanvas extends HTMLElement {
     path.told = { steps, actors };
     path.now = actor;
     this.bodies.get(`actor:${actor}`)?.pulse();
-    if (actor && this.scene.pos.has(actor)) this.camera.flyTo(() => this.scene.pos.get(actor) ?? this.camera, Math.max(this.camera.s, this.camera.fitScale * 1.6), 700);
+    if (!actor || !this.scene.pos.has(actor)) return;
+    // into the space the story panel leaves: right of it on a wide screen, above it on a phone
+    const panel = document.querySelector('verify-story:not([hidden])')?.getBoundingClientRect();
+    const s = Math.max(this.camera.s, this.camera.fitScale * 1.6);
+    const wide = panel && panel.width < this.camera.w * 0.6;
+    const dx = panel ? (wide ? -(panel.right / 2) : 0) / s : 0;
+    const dy = panel && !wide ? (this.camera.h - panel.top) / 2 / s : 0;
+    this.camera.flyTo(() => { const p = this.scene.pos.get(actor) ?? this.camera; return { x: p.x + dx, y: p.y + dy }; }, s, 700);
   }
 
   // ── selection and the camera ──
@@ -322,6 +329,9 @@ class VerifyCanvas extends HTMLElement {
     scene.frame(now);
     for (const el of this.bodies.values()) el.seen = false;
     const level = this.level;
+    // how far apart neighbouring stars stand on screen: names and data read only when there is room for them
+    const room = Math.min(240, ...(() => { const xs = [...scene.layout.parts.values()].filter((p) => p.part.kind !== 'verify'); const out = []; for (const a of xs) { let best = Infinity; for (const b of xs) if (a !== b && Math.abs(a.y - b.y) < 60) best = Math.min(best, Math.abs(a.x - b.x)); if (best < Infinity) out.push(best); } return out.length ? [out.sort((x, y) => x - y)[Math.floor(out.length / 2)]] : [240]; })()) * camera.s;
+    const roomy = ramp(room, 70, 110); // a name needs about 90 px
     this.dataset.level = level;
     const decay = Math.exp(-dt / 700);
     const glows = [];
@@ -432,7 +442,7 @@ class VerifyCanvas extends HTMLElement {
           at = rows ? [x, y + r + 34] : [x - reach - 18, y - 20];
         }
         else if (list.length === 1 && star && (part?.kind === 'processor' || part?.kind === 'driver')) { const [x, y] = camera.toScreen(star.x, star.y); const sr = Math.max(level === 'systems' ? 18 : 12, star.r * camera.s); at = [x, y + sr * 0.75 + 38]; }
-        if (!at || !onScreen(at, 120)) continue;
+        if (!at || !onScreen(at, 120) || (level === 'systems' && roomy < 0.5)) continue;
         const el = this.#body(`data:${a.id}`, 'verify-data');
         el.show(a, { rows, meta: part?.meta ?? {} });
         el.toggleAttribute('left', !rows);
@@ -461,7 +471,7 @@ class VerifyCanvas extends HTMLElement {
       el.dataset.title = look.title ?? p.part.name;
       el.place(...xy, r);
       el.depth = 1 - 0.85 * ramp(PLANET * camera.s, 30, 70); // among moons, the stars step back
-      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1));
+      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1) * (level === 'systems' ? roomy : 1));
     }
 
     // link badges
