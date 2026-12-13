@@ -67,6 +67,11 @@ function filler(slot) {
   return fillers[slot];
 }
 
+// The commands that change a run beside the chooser's answers (a person's
+// answers are the chooser's own; who holds a driver changes who answers,
+// not what): each is an input of the run's journal.
+export const INPUTS = new Set(['link.condition', 'driver.send']);
+
 export class Simulation extends EventEmitter {
   // world: loadWorld's; seed: the chooser's and the trace IDs' (default
   // the world's); fuzz: the episode changes the links' weather and stops at
@@ -101,8 +106,9 @@ export class Simulation extends EventEmitter {
     this.touched = new Map();  // actor id → its last step since the data was read
     this.assigned = new Map(); // step id → { variable: value } it changed (the last HISTORY)
     this.pendingFindings = []; // findings of the settle under way, emitted after its data is read
-    this.asks = new Map();     // driver actor id → its last question to the chooser { ref, question, options }
     this.taken = new Set();    // the driver actors a person holds (`driver.take`)
+    this.inputs = [];          // a person's commands as journal entries (`record`)
+    this.stepCount = 0;        // the steps taken so far (as a replay takes them), where an input happened
     this.questions = new Map(); // id → a person's open question, the stream's `choice`
     this.told = [];            // what the chooser sent the person this settle, streamed at its end
     this.requests = [];
@@ -392,15 +398,12 @@ export class Simulation extends EventEmitter {
   }
 
   onStep(step) {
+    // the chooser's steps that hand questions to a person and back are who
+    // answers, not what happens: a replay from the journal has none
+    if (!(step.chart === 'chooser' && ['take', 'release', 'choice.answer'].includes(step.event?.name))) this.stepCount++;
     const actor = this.actors.get(step.actor);
     if (actor) actor.configuration = step.configuration;
     if (this.data) this.touched.set(step.actor, step.id);
-    // a driver's question to the chooser: what it may do now, for a person to answer (`driver.act`)
-    if (step.chart === 'chooser' && step.event?.name === 'choose' && step.cause) {
-      const asker = this.trace.actorOfStep.get(step.cause);
-      const { ref, question, options } = step.event.data ?? {};
-      if (asker && Array.isArray(options)) this.asks.set(asker, { ref, question, options });
-    }
     this.history.push(step);
     if (this.history.length > HISTORY) this.history.splice(0, this.history.length - HISTORY);
     this.emit('event', step);
@@ -730,14 +733,9 @@ export class Simulation extends EventEmitter {
     const drivers = new Set(this.world.drivers.map((d) => d.chart));
     for (const actor of this.actors.values()) {
       if (!drivers.has(actor.chart)) continue;
-      // what the driver asked the chooser it may do now (its first option, the simplest, is doing nothing)
       list.push(this.taken.has(actor.id)
         ? { name: 'driver.release', args: { actor: actor.id }, icon: 'hand-helping', group: 'drivers', title: `${actor.name ?? actor.chart}: let it act on its own`, target: actor.id }
         : { name: 'driver.take', args: { actor: actor.id }, icon: 'hand', group: 'drivers', title: `${actor.name ?? actor.chart}: act in its place`, target: actor.id });
-      for (const option of (this.taken.has(actor.id) ? [] : this.asks.get(actor.id)?.options ?? []).slice(1)) {
-        list.push({ name: 'driver.act', args: { actor: actor.id, value: option.value }, icon: 'hand', group: 'drivers',
-          title: `${actor.name ?? actor.chart}: ${words(option.value)}`, target: actor.id });
-      }
       for (const event of accepted(this.world.acceptance[actor.chart], actor.configuration)) {
         list.push({ name: 'driver.send', args: { actor: actor.id, event }, icon: 'hand', group: 'drivers',
           title: `${actor.name ?? actor.chart}: ${event}`, target: actor.id });
@@ -792,16 +790,6 @@ export class Simulation extends EventEmitter {
         await this.settle();
         return;
       }
-      case 'driver.act': {
-        // a person answers the driver's question in the chooser's place: the `chosen` the chooser would send
-        const actor = this.actors.get(String(args.actor));
-        const ask = actor && this.asks.get(actor.id);
-        if (!ask) throw new Error(`driver ${args.actor} asked nothing`);
-        this.record(name, args);
-        this.host.send(BigInt(actor.id), 'chosen', { ref: ask.ref, question: ask.question, value: args.value });
-        await this.settle();
-        return;
-      }
       case 'driver.take':
       case 'driver.release': {
         // a person holds the driver's questions to the chooser, or hands them back
@@ -830,8 +818,17 @@ export class Simulation extends EventEmitter {
     }
   }
 
+  // A person's command, for a rewind (`journal`); one that changes the run
+  // beside the chooser's answers is also an input of the run's journal
+  // (`inputs`): at its simulated time, after the steps taken so far, with
+  // "nothing" as its first option, so a replay re-issues it there and a
+  // shrink can drop it like any fault (src/episode.mjs).
   record(name, args) {
     this.journal.push({ index: this.journal.length, at: this.clock.now, name, args });
+    if (INPUTS.has(name)) {
+      const value = { name, args };
+      this.inputs.push({ question: `person ${name}`, value, options: [{ value: null }, { value }], input: true, at: this.clock.now, after: this.stepCount });
+    }
   }
 
   // A new simulation of the same world and seed with the journal's inputs

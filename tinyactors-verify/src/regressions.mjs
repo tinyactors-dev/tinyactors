@@ -41,7 +41,7 @@ export function save(world, { run }) {
   const file = join(findingsDir(world), `${slug(world.name)}.${slug(promise)}.${slug(key)}.json`);
   if (existsSync(file)) return { file, kept: false };
   const record = { world: world.name, promise, key, message, at: run.finding.at, seed: run.seed, horizon: run.horizon, images: imageHashes(world),
-    journal: run.journal.map(({ question, value, options }) => ({ question, value, options })), steps: run.fingerprint };
+    journal: run.journal.map(({ question, value, options, input, at, after }) => (input ? { question, value, options, input, at, after } : { question, value, options })), steps: run.fingerprint };
   writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
   return { file, kept: true };
 }
@@ -71,10 +71,18 @@ export async function replay(world, { file, record }, { log = () => {} } = {}) {
     // situation, and says nothing about a fix. Past the last fault every
     // answer is the simplest anyway, so a run that asks less there is fine.
     const same = (a, b) => a && b && a.question === b.question && JSON.stringify(a.value) === JSON.stringify(b.value);
-    const missed = record.journal.findIndex((entry, i) => !isDefault(entry) && !same(run.journal[i], entry));
+    // A person's input (`input`) must have come at the step it came in the
+    // kept run, for the same reason.
+    const answers = (journal) => journal.filter((entry) => !entry.input);
+    const kept = answers(record.journal);
+    const made = answers(run.journal);
+    const missed = kept.findIndex((entry, i) => !isDefault(entry) && !same(made[i], entry));
     if (missed >= 0) {
-      const got = run.journal[missed];
-      return { ...result, outcome: 'diverged', reason: `on the changed images (${changed.join(', ')}) the replay could not make answer ${missed + 1}, ${record.journal[missed].question}: ${JSON.stringify(record.journal[missed].value)} (it was asked ${got ? `${got.question}: ${JSON.stringify(got.value)}` : 'nothing'}), so it cannot tell whether the finding is fixed` };
+      const got = made[missed];
+      return { ...result, outcome: 'diverged', reason: `on the changed images (${changed.join(', ')}) the replay could not make answer ${missed + 1}, ${kept[missed].question}: ${JSON.stringify(kept[missed].value)} (it was asked ${got ? `${got.question}: ${JSON.stringify(got.value)}` : 'nothing'}), so it cannot tell whether the finding is fixed` };
+    }
+    if (run.missed > 0) {
+      return { ...result, outcome: 'diverged', reason: `on the changed images (${changed.join(', ')}) ${run.missed} of the person's inputs came at another step than in the kept run, so it cannot tell whether the finding is fixed` };
     }
     return { ...result, outcome: 'fixed' };
   }

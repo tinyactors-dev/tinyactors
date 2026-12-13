@@ -21,10 +21,26 @@ export function label(actor, id) {
 
 // Answers { seed, finding, steps (in order), actors, observations, journal,
 // diverged, fingerprint, at }.
+// A journal's inputs (a person's commands, `input: true`, src/simulation.mjs
+// `record`) are re-issued at their simulated time; one whose run has not
+// taken as many steps by then as the run it was recorded in counts in
+// `diverged` and in `missed`. The returned journal is the chooser's answers, then the
+// inputs as given (a dropped one's value null).
 // known: keys (fuzz's keyOf) of findings to run past, so the episode's
 // finding is the first one not in it.
 export async function runEpisode(world, { seed = world.seed, journal = null, horizon = 600_000, known = null, log = () => {} } = {}) {
-  const simulation = new Simulation(world, { seed, journal, fuzz: { horizon }, log });
+  const inputs = (journal ?? []).filter((entry) => entry.input);
+  const simulation = new Simulation(world, { seed, journal: journal && journal.filter((entry) => !entry.input), fuzz: { horizon }, log });
+  let next = 0;
+  let missed = 0;
+  const issue = async () => {
+    while (next < inputs.length && inputs[next].at <= simulation.clock.now) {
+      const { value, after } = inputs[next++];
+      if (value === null) continue;
+      if (simulation.stepCount !== after) missed++;
+      try { await simulation.apply(value.name, value.args); } catch { missed++; }
+    }
+  };
   const steps = [];
   const actors = new Map();
   const observations = [];
@@ -49,15 +65,18 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
   });
   try {
     await simulation.boot();
-    while (!finding && simulation.clock.now < horizon && simulation.nextDeadline !== undefined) {
-      await simulation.advance(Math.min(simulation.nextDeadline, horizon - simulation.clock.now) || 1);
+    await issue();
+    while (!finding && simulation.clock.now < horizon && (simulation.nextDeadline !== undefined || next < inputs.length)) {
+      const toInput = next < inputs.length ? inputs[next].at - simulation.clock.now : Infinity;
+      await simulation.advance(Math.min(simulation.nextDeadline ?? Infinity, horizon - simulation.clock.now, toInput) || 1);
+      await issue();
     }
     const { made, diverged } = await simulation.choices();
     return {
-      seed, finding, steps, actors, observations, diverged, fingerprint: prints, at: simulation.clock.now,
+      seed, finding, steps, actors, observations, diverged: diverged + missed, missed, fingerprint: prints, at: simulation.clock.now,
       // each answer with the options it was chosen from (the chooser keeps
       // them: the trace's copy of a large event's data is cut short)
-      journal: made.map((entry, i) => ({ question: entry.question, value: entry.value, options: entry.options ?? asked[i]?.options ?? [] })),
+      journal: [...made.map((entry, i) => ({ question: entry.question, value: entry.value, options: entry.options ?? asked[i]?.options ?? [] })), ...inputs],
     };
   } finally {
     simulation.close();

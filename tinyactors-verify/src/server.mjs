@@ -8,7 +8,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Simulation } from './simulation.mjs';
-import { keepSession, unkeepable } from './session.mjs';
+import { keepSession } from './session.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const UI = join(ROOT, 'ui');
@@ -80,7 +80,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, log = () =
     'GET /api/health': () => ({ ok: true, world: world.name }),
     'GET /api/world': () => simulation.describe(),
     // beside the simulation's own: keeping a person's session that found something
-    'GET /api/commands': () => [...simulation.commands(), ...(unkeepable(simulation) ? [] : [
+    'GET /api/commands': () => [...simulation.commands(), ...(!simulation.found.length ? [] : [
       { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])],
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
