@@ -12,7 +12,9 @@
      appends it to the ledger and applies it to the catalog (every issue
      in full: its title, body, reports, workaround, files) in one
      transaction; the answer waits in answers, keyed by that send's
-     sendid. The actor keeps only what its decisions need: its state, its
+     sendid. A file's record (attached, expired, purged) has nobody
+     waiting on it, so one the ledger refuses is written again after 30
+     seconds, until it is taken. The actor keeps only what its decisions need: its state, its
      title (for its reporters' news), how many reports it has, who
      reported it, its fix, why it was declined, and its files' keys. Readers
      read the catalog, which wakes no actor. A change of state goes to the
@@ -43,6 +45,7 @@
     <data id="pending" expr="null"/>     <!-- the report a compare is checking -->
     <data id="linking" expr="({})"/>     <!-- commit.get sendid -> {to, repoID, by, note}: a maintainer's mark_fixed -->
     <data id="answers" expr="({})"/>     <!-- ledger sendid -> {to, event, data} -->
+    <data id="unwritten" expr="({})"/>   <!-- ledger sendid -> the record: a file's record nobody waits on, until the catalog takes it -->
     <data id="lsid"/>
     <data id="item"/>
     <data id="state" expr="'new'"/>      <!-- the index's name for where it is -->
@@ -368,7 +371,8 @@
     <transition event="attachment.added">
       <assign location="files" expr="issueLib.put(files, _event.data.upload, _event.data.key)"/>
       <assign location="uploading" expr="issueLib.drop(uploading, _event.data.upload)"/>
-      <send type="catalog" event="ledger.append"><content expr="issueLib.record('attached', repoID, slug, n, _event.data)"/></send>
+      <send type="catalog" event="ledger.append" idlocation="lsid"><content expr="issueLib.record('attached', repoID, slug, n, _event.data)"/></send>
+      <assign location="unwritten" expr="issueLib.put(unwritten, lsid, issueLib.record('attached', repoID, slug, n, _event.data))"/>
       <!-- a file from someone who does not maintain the repository goes after its retention -->
       <if cond="_event.data.retention !== null">
         <send event="attachment.expire" delayexpr="_event.data.retention + 's'"><param name="upload" expr="_event.data.upload"/></send>
@@ -407,7 +411,8 @@
     <!-- a file's retention is over: its bytes and its entry go -->
     <transition event="attachment.expire" cond="issueLib.has(files, _event.data.upload)">
       <send type="blobs" event="blob.delete"><param name="key" expr="files[_event.data.upload]"/></send>
-      <send type="catalog" event="ledger.append"><content expr="issueLib.record('expired', repoID, slug, n, { upload: _event.data.upload })"/></send>
+      <send type="catalog" event="ledger.append" idlocation="lsid"><content expr="issueLib.record('expired', repoID, slug, n, { upload: _event.data.upload })"/></send>
+      <assign location="unwritten" expr="issueLib.put(unwritten, lsid, issueLib.record('expired', repoID, slug, n, { upload: _event.data.upload }))"/>
       <assign location="files" expr="issueLib.drop(files, _event.data.upload)"/>
     </transition>
     <!-- 90 days after closing: the bytes go, the descriptions stay -->
@@ -416,7 +421,8 @@
         <send type="blobs" event="blob.delete"><param name="key" expr="files[item]"/></send>
       </foreach>
       <assign location="purged" expr="true"/>
-      <send type="catalog" event="ledger.append"><content expr="issueLib.record('purged', repoID, slug, n, { files: Object.keys(files).length })"/></send>
+      <send type="catalog" event="ledger.append" idlocation="lsid"><content expr="issueLib.record('purged', repoID, slug, n, { files: Object.keys(files).length })"/></send>
+      <assign location="unwritten" expr="issueLib.put(unwritten, lsid, issueLib.record('purged', repoID, slug, n, { files: Object.keys(files).length }))"/>
     </transition>
 
     <!-- the change is written: its answer goes now (when it was filed and last
@@ -426,6 +432,19 @@
         <content expr="answers[_event.sendid].data"/>
       </send>
       <assign location="answers" expr="issueLib.drop(answers, _event.sendid)"/>
+    </transition>
+    <!-- a file's record nobody waits on: written again until the catalog takes it,
+         or get_issue would never show the file (or show one that expired) -->
+    <transition event="ledger.written" cond="issueLib.has(unwritten, _event.sendid)">
+      <assign location="unwritten" expr="issueLib.drop(unwritten, _event.sendid)"/>
+    </transition>
+    <transition event="error.communication" cond="issueLib.has(unwritten, _event.sendid)">
+      <send event="ledger.again" delay="30s"><content expr="unwritten[_event.sendid]"/></send>
+      <assign location="unwritten" expr="issueLib.drop(unwritten, _event.sendid)"/>
+    </transition>
+    <transition event="ledger.again">
+      <send type="catalog" event="ledger.append" idlocation="lsid"><content expr="_event.data"/></send>
+      <assign location="unwritten" expr="issueLib.put(unwritten, lsid, _event.data)"/>
     </transition>
     <transition event="error.communication" cond="issueLib.has(answers, _event.sendid)">
       <send targetexpr="answers[_event.sendid].to" event="failed">

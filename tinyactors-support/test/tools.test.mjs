@@ -404,6 +404,23 @@ describe('attachments by role, and roles asked again', () => {
     assert.equal((await s.tool(await token('code-bob'), 'get_issue', { id: filed.id })).attachments.length, 11, 'a maintainer\'s files stay');
   });
 
+  // Found by verify fuzz (tinyactors-verify/worlds/attachments): a file's
+  // `attached` record the ledger refused was dropped, so get_issue never
+  // listed a file the server had answered 201 for and attached.
+  it('writes a file\'s record again when the ledger refuses it: get_issue lists the file', async () => {
+    const t = await stack();
+    const ann = (await t.signIn('code-ann')).access_token;
+    const filed = await t.tool(ann, 'report_issue', report);
+    t.catalog.failing = 1;   // the next append, the file's `attached`, is refused
+    const put = await t.attach(ann, filed.id, 'payments.log', 'text/plain', Buffer.from('charge declined\n'));
+    assert.equal(put.put.status, 201, JSON.stringify(put.slot));
+    await t.advance(1000);
+    assert.equal((await t.tool(ann, 'get_issue', { id: filed.id })).attachments.length, 0, 'refused: not in the catalog yet');
+    await t.advance(31_000);
+    assert.deepEqual((await t.tool(ann, 'get_issue', { id: filed.id })).attachments.map((a) => a.name), ['payments.log']);
+    await t.support.close();
+  });
+
   it('asks GitHub again on whoami: a role given or taken shows at once, and a GitHub that fails keeps the roles', async () => {
     const cy = await token('code-cy');
     assert.deepEqual((await s.tool(cy, 'whoami')).maintainerOf, []);
