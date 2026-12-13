@@ -10,7 +10,9 @@ import { relative } from 'node:path';
 import { isDefault, runEpisode } from './episode.mjs';
 import { explain } from './explain.mjs';
 import { rmSync } from 'node:fs';
-import { describe as describeMissing, missing, seen, tally } from './missing.mjs';
+import { awaited, describe as describeMissing, missing, readers, seen, tally } from './missing.mjs';
+import { describe as describeUnconnected, unconnected } from './surface.mjs';
+import { loadWorld } from './world.mjs';
 import { kept, replay, save } from './regressions.mjs';
 import { shrink } from './shrink.mjs';
 
@@ -100,4 +102,29 @@ export function report(result, { from = process.cwd() } = {}) {
     if (named.length) lines.push('', ...named);
   }
   return lines.join('\n');
+}
+
+// `verify fuzz <world>` as a function, for the command and the MCP tool
+// (src/mcp.mjs): the world loaded and checked (the sends no link serves,
+// the events its applications wait for, the observations monitors read),
+// searched, and reported. Answers { notes, text, status, result }: `notes`
+// the lines the command writes to standard error (`verify: no far end:
+// ...`, or why the world did not load), `text` the report it writes to
+// standard output, `status` its exit status (1 a finding or a kept one
+// that still fails, 3 a harness error, 0 none; 1 a world that does not
+// load).
+export async function fuzzCommand(path, { seed, budget = 5000, horizon = 600_000, keep = true, log = () => {} } = {}) {
+  let world;
+  try {
+    world = await loadWorld(path);
+    world.unconnected = await unconnected(world);
+    world.awaited = await awaited(world);
+    world.read = await readers(world);
+  } catch (error) {
+    return { notes: [`verify: ${error.message}`], text: '', status: 1, result: null };
+  }
+  const notes = describeUnconnected(world.unconnected).map((line) => `verify: no far end: ${line}`);
+  const result = await fuzz(world, { seed: seed ?? world.seed, budget, horizon, keep, log });
+  const status = result.harness.length ? 3 : result.failing.length || result.findings.length ? 1 : 0;
+  return { notes, text: report(result), status, result };
 }

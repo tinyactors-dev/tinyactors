@@ -1,7 +1,8 @@
 # TinyActors Verify
 
 Verify simulates, fuzzes and shows any tinyactors application. An agent
-calls `verify fuzz` while it writes the charts; a person opens
+calls `verify fuzz` (or the `verify` tool of `verify mcp`, an MCP
+server on stdio) while it writes the charts; a person opens
 `verify server` and acts in the simulation, breaks what the application
 depends on, and watches cause and effect. Every part of the runtime
 (services, people, promises, connections, choices) is a statechart run

@@ -12,6 +12,7 @@
     "verify": "./bin/verify.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "@tinyactors/node": "0.6.0",
     "@tinyactors/scxmljs": "0.6.0",
     "@tinyactors/sxml": "0.7.0",
