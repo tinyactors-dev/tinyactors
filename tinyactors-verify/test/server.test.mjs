@@ -60,7 +60,15 @@ test('the protocol: health, world, commands, the stream, a command and a rewind'
     assert.deepEqual(world.actors.map((a) => a.name).sort(),
       ['answers', 'charged-once', 'chooser', 'customer', 'episode', 'errors', 'link:shop>payments', 'order', 'payments', 'unanswered']);
     assert.deepEqual(world.actors.find((a) => a.name === 'link:shop>payments').group, 'shop>payments');
-    assert.match(world.charts.order.source, /name="order"/);
+    // a chart by its hash, for good: the world names it, the source comes once
+    assert.equal(world.charts.order.source, undefined);
+    const chart = await fetch(`${server.url}/api/charts/${world.charts.order.hash}`);
+    assert.equal(chart.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    const { name, source } = await chart.json();
+    assert.equal(name, 'order');
+    assert.match(source, /name="order"/);
+    assert.equal(world.charts.payments.hash === world.charts.order.hash, false);
+    assert.equal((await fetch(`${server.url}/api/charts/${'0'.repeat(64)}`)).status, 404);
     assert.deepEqual(world.clock, { now: 0, running: false, speed: 1 });
 
     const stream = await listen(server.url);
@@ -133,6 +141,12 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
     assert.equal(asked[1].answer.event, 'charged');
     assert.deepEqual(story.participants.map((p) => p.kind).sort(), ['application', 'processor']);
     assert.equal(story.facts.at(-1).data.count, 2);
+    // the world holds the finding's summary; the whole of it is fetched by its index
+    const world = await (await fetch(`${server.url}/api/world`)).json();
+    assert.deepEqual(world.findings.at(-1), { type: 'finding', at: finding.at, actor: finding.actor, cause: finding.cause, promise: finding.promise, key: finding.key, message: finding.message });
+    const whole = await (await fetch(`${server.url}/api/findings/${world.findings.length - 1}`)).json();
+    assert.deepEqual(whole.story, finding.story);
+    assert.equal((await fetch(`${server.url}/api/findings/${world.findings.length}`)).status, 404);
   } finally {
     stream.close();
     await server.close();

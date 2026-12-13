@@ -133,6 +133,19 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://verify');
     try {
+      // a chart's source by its hash, cached for good; a finding in full by its index
+      const chart = request.method === 'GET' && /^\/api\/charts\/([0-9a-f]{64})$/.exec(url.pathname);
+      if (chart) {
+        const found = simulation.chart(chart[1]);
+        if (!found) return reply(response, 404, { ok: false, error: 'no chart of that hash' });
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' });
+        return response.end(JSON.stringify(found));
+      }
+      const finding = request.method === 'GET' && /^\/api\/findings\/(\d+)$/.exec(url.pathname);
+      if (finding) {
+        const found = simulation.finding(Number(finding[1]));
+        return found ? reply(response, 200, found) : reply(response, 404, { ok: false, error: 'no finding of that index' });
+      }
       const route = api[`${request.method} ${url.pathname}`];
       if (route) {
         try {

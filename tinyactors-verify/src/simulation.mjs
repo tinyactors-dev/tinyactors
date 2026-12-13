@@ -20,6 +20,7 @@
 // the clock only moves deadline by deadline, so a run is replayed from its
 // seed and its journal (`replay`).
 
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { basename } from 'node:path';
 import { Address, compileCharts, decodeTraces, Host, SimulatedClock, Spawner } from '@tinyactors/node';
@@ -1017,6 +1018,17 @@ export class Simulation extends EventEmitter {
     return next;
   }
 
+  // A chart's source by its hash (`describe`'s charts), or undefined.
+  chart(hash) {
+    const [name, chart] = Object.entries(this.world.charts).find(([, c]) => hashOf(c) === hash) ?? [];
+    return chart && { name, source: chart.source };
+  }
+
+  // The run's finding `n` in full (`describe`'s findings are summaries), or undefined.
+  finding(n) {
+    return this.found[n];
+  }
+
   describe() {
     const { world } = this;
     return {
@@ -1033,9 +1045,9 @@ export class Simulation extends EventEmitter {
         if (l.from === null) delete link.from;
         return link;
       }),
-      charts: Object.fromEntries(Object.entries(world.charts).map(([name, chart]) => [name, { source: chart.source, group: chart.group }])),
+      charts: Object.fromEntries(Object.entries(world.charts).map(([name, chart]) => [name, { group: chart.group, hash: hashOf(chart) }])),
       actors: [...this.actors.values()].map(({ segment, ...actor }) => (this.values.has(actor.id) ? { ...actor, variables: this.values.get(actor.id).variables } : actor)),
-      findings: this.found,
+      findings: this.found.map(({ type, at, actor, cause, promise, key, message }) => ({ type, at, actor, cause, promise, key, message })),
       kept: kept(world).map(({ file, record }) => ({ id: basename(file, '.json'), promise: record.promise, key: record.key, message: record.message, at: record.at })),
       unconnected: world.unconnected ?? [],
       taken: [...this.taken],
@@ -1052,6 +1064,9 @@ export class Simulation extends EventEmitter {
     for (const entry of this.hosts.values()) entry.host?.close();
   }
 }
+
+// A chart's hash: the sha256 of its source, kept on the chart.
+const hashOf = (chart) => (chart.hash ??= createHash('sha256').update(chart.source ?? '').digest('hex'));
 
 // An option's value as a person reads it: { action: 'publish', slug: 'orders' } is "publish orders".
 const words = (value) => (value && typeof value === 'object' ? Object.values(value).map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ') : String(value));
