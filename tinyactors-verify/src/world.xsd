@@ -126,6 +126,34 @@
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>
+          <xs:element name="drive">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="request" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:attribute name="event" type="xs:string" use="required"/>
+                    <xs:attribute name="method" use="required">
+                      <xs:simpleType>
+                        <xs:restriction base="xs:string">
+                          <xs:enumeration value="GET"/>
+                          <xs:enumeration value="PUT"/>
+                          <xs:enumeration value="POST"/>
+                          <xs:enumeration value="DELETE"/>
+                          <xs:enumeration value="PATCH"/>
+                        </xs:restriction>
+                      </xs:simpleType>
+                    </xs:attribute>
+                    <xs:attribute name="path" type="xs:string" use="required"/>
+                    <xs:attribute name="body" type="xs:string"/>
+                    <xs:attribute name="type" type="xs:string"/>
+                    <xs:attribute name="json" type="xs:string"/>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+              <xs:attribute name="links" type="xs:string" use="required"/>
+              <xs:attribute name="answer" type="xs:string" default="response"/>
+            </xs:complexType>
+          </xs:element>
         </xs:choice>
       </xs:sequence>
       <xs:attribute name="name" type="v:name" use="required"/>

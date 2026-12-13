@@ -32,7 +32,7 @@ test('a world names its parts, links them, and keeps their metadata by prefix', 
   assert.deepEqual(world.monitors.map((m) => [m.name, m.watches]), [['charged-once', ['payments']]]);
   // every chart's source, its group: the application's, Verify's runtime, the world's
   assert.deepEqual(Object.fromEntries(Object.entries(world.charts).map(([n, c]) => [n, c.group])),
-    { order: 'shop', answers: 'verify', chooser: 'verify', episode: 'verify', errors: 'verify', link: 'verify', unanswered: 'verify',
+    { order: 'shop', answers: 'verify', chooser: 'verify', episode: 'verify', errors: 'verify', link: 'verify', shadow: 'verify', unanswered: 'verify',
       payments: 'world', customer: 'world', shopper: 'world', 'charged-once': 'world', impatient: 'world', operator: 'world', deployer: 'world' });
   assert.equal(world.system, 'verify');
   assert.match(world.charts.order.source, /<scxml/);

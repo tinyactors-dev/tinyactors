@@ -72,7 +72,10 @@ class Stream {
 // `watch`: a live system's traces instead of a simulation (src/watch.mjs):
 // `POST /v1/traces` takes its OTLP/HTTP requests, and a person has no
 // commands (the live system is not Verify's to drive).
-export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, speed = 1, log = () => {} } = {}) {
+// `drive`: a Drive (src/drive.mjs): the driven links' requests go to the
+// live system too, on a clock that runs in real time; no rewind, since the
+// live system does not go back.
+export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, drive = null, speed = 1, log = () => {} } = {}) {
   const stream = new Stream();
   let simulation;
   const attach = (next) => {
@@ -80,10 +83,11 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     simulation.on('event', (event) => stream.send(event));
   };
   const watcher = watch ? await Watch.start(world, { log, speed }) : null;
-  attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, log }));
+  attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, drive, log }));
+  if (drive) simulation.time.run(speed);
 
   const api = {
-    'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}) }),
+    'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}), ...(drive ? { driving: drive.target } : {}) }),
     'GET /api/world': () => simulation.describe(),
     // beside the simulation's own: keeping a person's session that found something
     'GET /api/commands': () => (watcher ? [] : [...simulation.commands(), ...(!simulation.found.length ? [] : [
@@ -99,6 +103,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
       const { name, args = {} } = await body(request);
       if (watcher) throw new Error('a live system takes no commands from Verify');
       // a new simulation in place of the current one: a rewind, or a kept finding replayed to its finding
+      if (drive && (name === 'rewind' || name === 'finding.open')) throw new Error('a driven live system does not go back: no rewind in drive mode');
       if (name === 'rewind' || name === 'finding.open') {
         const current = simulation;
         await current.exclusive(async () => {

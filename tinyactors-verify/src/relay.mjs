@@ -12,6 +12,13 @@
 //
 // What the runtime reports (observations, findings) goes to the episode
 // actor, between charts; the server reads it from the episode's steps.
+//
+// Drive mode: a request on a driven link (the world file's <drive>) goes
+// to the link as above, the shadow, and to the live system (`perform`,
+// src/drive.mjs). The requester hears the live system's answer, reported
+// as a `real` observation; the link's answer is not delivered but
+// reported as `predicted`, each { key: <link> <id>, link, id, type,
+// request, answer, data }, for the `shadow` monitor.
 
 const SETTLED = Promise.resolve();
 export const RELAY_TYPE = 'relay';
@@ -22,8 +29,12 @@ export class Relay {
   // relayed(traceparent, { event, type, target }) records where a step's send went;
   // notice(text) for the log.
   // failed(sendTraceparent, sender, linkTraceparent): the link's step failed the send.
-  constructor({ route, partOf, nameOf, relayed, failed, notice }) {
-    Object.assign(this, { route, partOf, nameOf, relayed, failed, notice });
+  // driven(link) whether a link is driven; perform(link, event, data) the
+  // live system's answer, a promise of { event, data }; observe(data,
+  // traceparent) an observation for the episode; deliver(fn) runs fn in
+  // its own turn of the hosts.
+  constructor({ route, partOf, nameOf, relayed, failed, notice, driven = () => false, perform, observe, deliver }) {
+    Object.assign(this, { route, partOf, nameOf, relayed, failed, notice, driven, perform, observe, deliver });
     this.requests = new Map();
     this.next = 0;
   }
@@ -42,6 +53,7 @@ export class Relay {
     this.relayed(send.traceparent, { event: send.event, type: send.type, target: String(link.actor) });
     const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
     link.host.send(link.actor, 'link.request', { id, from, sender, type: send.type, event: send.event, data: send.data ?? null }, options);
+    if (this.driven(link.id)) this.toLive(this.requests.get(id), { id, link: link.id, type: send.type, request: send.event });
     // A promise keeps the send open past its batch: the link answers later.
     return SETTLED;
   }
@@ -54,9 +66,36 @@ export class Relay {
     }
   }
 
+  // A driven request made of the live system: its answer is the requester's.
+  toLive(request, about) {
+    request.driven = about;
+    const real = (answer, extra = {}) => this.observe({ kind: 'real', key: `${about.link} ${about.id}`, ...about, ...answer, ...extra }, request.traceparent);
+    this.perform(about.link, request.send.event, request.send.data ?? null).then(
+      ({ event, data }) => this.deliver(() => {
+        if (!request.answered && !request.forgotten) request.send.answer(event, data ?? undefined);
+        request.answered = true;
+        real({ answer: event, data: data ?? null });
+      }),
+      (error) => this.deliver(() => {
+        if (!request.answered && !request.forgotten) request.send.fail();
+        request.answered = true;
+        real({ answer: 'error.communication', data: null }, { reason: String(error?.message ?? error) });
+      }),
+    );
+  }
+
   fromLink(send) {
     const data = send.data ?? {};
     const request = this.requests.get(String(data.id));
+    if ((send.event === 'link.answer' || send.event === 'link.fail') && request?.driven) {
+      // the shadow's answer: a prediction, which nobody hears (its first only)
+      if (!request.predicted) {
+        request.predicted = true;
+        const answer = send.event === 'link.answer' ? { answer: data.event, data: data.data ?? null } : { answer: 'error.communication', data: null };
+        this.observe({ kind: 'predicted', key: `${request.driven.link} ${request.driven.id}`, ...request.driven, ...answer }, send.traceparent);
+      }
+      return;
+    }
     if ((send.event === 'link.answer' || send.event === 'link.fail') && request) {
       const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
       if (send.event === 'link.answer') {

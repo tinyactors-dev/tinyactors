@@ -102,9 +102,13 @@ export class Simulation extends EventEmitter {
   // data: read each actor's data after every settle and stream `data` (a person watching; fuzz has no use for it).
   // `watch`: Verify's runtime and the world's monitors only, for a live
   // system's trace (src/watch.mjs): no application, processor, link or driver.
-  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, watch = false, log = () => {} } = {}) {
+  // `drive`: a Drive (src/drive.mjs): the world's driven links' requests
+  // also go to the live system, whose answers the requesters hear, and the
+  // shadow's answers are predictions the `shadow` monitor holds them to.
+  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, watch = false, drive = null, log = () => {} } = {}) {
     super();
     this.watch = watch;
+    this.drive = drive;
     this.world = world;
     this.seed = seed;
     this.chooserJournal = journal;
@@ -121,6 +125,8 @@ export class Simulation extends EventEmitter {
     this.hosts = new Map();  // key → { key, system, host, applications, generation, snapshot, images }
     this.operations = [];    // the operator's actions done, as the stream's `operator` events
     this.links = new Map(world.links.map((link) => [link.id, { ...link, actorID: null }]));
+    // a driven link's weather is the live network's, not Verify's
+    for (const link of this.links.values()) if (drive?.drives(link.id)) Object.assign(link, { condition: 'up', conditions: ['up'] });
     this.errorCounts = new Map();
     this.history = []; // every step so far (the last HISTORY), for a finding's path
     this.observations = []; // what the episode took, for a finding's explanation (the last HISTORY)
@@ -163,6 +169,10 @@ export class Simulation extends EventEmitter {
       relayed: (traceparent, record) => this.trace.relayed(this.trace.idOf(traceparent), record),
       failed: (sent, sender, link) => this.trace.failed(this.trace.idOf(sent), sender, this.trace.idOf(link)),
       notice: (text) => this.log(text),
+      driven: (link) => !!this.drive?.drives(link),
+      perform: (link, event, data) => this.drive.perform(link, event, data),
+      observe: (data, traceparent) => this.host.send(BigInt(this.episode), 'observation', data, traceparent ? { traceparent } : undefined),
+      deliver: (fn) => this.exclusive(async () => { if (this.closed) return; fn(); await this.settle(); }).catch((error) => this.log(`drive: ${error.stack ?? error}`)),
     });
   }
 
@@ -283,7 +293,7 @@ export class Simulation extends EventEmitter {
     const runtime = (chart) => world.charts[chart]?.group === 'verify';
     const spawn = (chart, name, part, params) => this.spawn(chart, name, part, params);
     const common = { chooser: this.address('chooser'), episode: this.address('episode') };
-    const boundary = BOUNDARY.filter(runtime);
+    const boundary = [...BOUNDARY, ...(this.drive ? ['shadow'] : [])].filter(runtime);
     const monitors = [...world.monitors.map((m) => m.name), ...boundary];
     if (runtime('chooser')) {
       const journal = this.chooserJournal && this.chooserJournal.map(({ question, value }) => ({ question, value }));
@@ -349,7 +359,7 @@ export class Simulation extends EventEmitter {
     const links = [...this.links.values()].filter((link) => link.type === type);
     const named = (l) => sender && (l.from === sender || (l.from?.endsWith('*') && sender.startsWith(l.from.slice(0, -1))));
     const link = links.find((l) => l.from === sender && sender) ?? links.find(named) ?? links.find((l) => l.from === from) ?? links.find((l) => l.from === null);
-    return link && { actor: BigInt(link.actorID), host: this.host };
+    return link && { actor: BigInt(link.actorID), host: this.host, id: link.id };
   }
 
   // An actor Verify spawns in `entry`'s host (the world host's by default),

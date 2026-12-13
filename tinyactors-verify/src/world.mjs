@@ -112,7 +112,7 @@ export async function loadWorld(path) {
     seed: Number(worldAttributes.seed),
     meta: worldMeta,
     runtime: null,
-    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [], observers: [], picture: [],
+    applications: [], processors: [], builtins: [], links: [], drivers: [], monitors: [], observers: [], picture: [], drives: [],
     charts: {},
   };
   const surrounding = new Set();
@@ -164,6 +164,13 @@ export async function loadWorld(path) {
           watches: own.watches ? own.watches.split(/\s+/) : [], params: params(own.params, where), meta,
         });
         break;
+      case 'drive':
+        world.drives.push({
+          links: own.links.split(/\s+/), answer: own.answer ?? 'response',
+          requests: element.children.map((request) => split(request).own)
+            .map((r) => ({ event: r.event, method: r.method, path: r.path, body: r.body ?? null, type: r.type ?? null, json: r.json ? r.json.split(/\s+/) : null })),
+        });
+        break;
       case 'observer':
         world.observers.push({ name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart), params: params(own.params, where), meta });
         break;
@@ -184,6 +191,9 @@ export async function loadWorld(path) {
       throw new Error(`${file}: link ${link.id} names ${link.from}, which is no part or actor of the world`);
   }
   if (new Set(world.links.map((link) => link.id)).size !== world.links.length) throw new Error(`${file}: two links have one id (give one an id)`);
+  for (const id of world.drives.flatMap((drive) => drive.links)) {
+    if (!world.links.some((link) => link.id === id)) throw new Error(`${file}: <drive> names the link ${id}, which the world does not have`);
+  }
 
   // Images: each application's, then Verify's runtime charts, then the world's own.
   for (const application of world.applications) {

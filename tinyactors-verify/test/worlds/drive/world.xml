@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Drive mode's test world: a client's requests over a driven link go to an api processor, the shadow, and to a live system the test fakes. -->
+<world xmlns="https://tinyactors.dev/ns/verify" name="drive">
+  <application name="app" src="app/">
+    <actor chart="client" name="client"/>
+  </application>
+  <processor type="api" name="api" chart="world/api.scxml"/>
+  <link id="client>api" from="app" type="api" to="api"/>
+  <drive links="client>api" answer="response">
+    <request event="count" method="POST" path="/api/counts/{name}" json="by"/>
+    <request event="note" method="PUT" path="/api/notes/{name}" body="text" type="text/markdown"/>
+  </drive>
+</world>

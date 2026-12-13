@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The shadow of an HTTP API: counts `count` by `by` and answers { status, body } as a gateway does; takes `note` and never answers. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="api">
+  <datamodel>
+    <data id="n" expr="0"/>
+  </datamodel>
+  <state id="s">
+    <transition event="count">
+      <assign location="n" expr="n + _event.data.by"/>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'response', data: { status: 200, body: { answer: 'counted', n: n } } })"/>
+      </send>
+    </transition>
+    <transition event="note"/>
+  </state>
+</scxml>
