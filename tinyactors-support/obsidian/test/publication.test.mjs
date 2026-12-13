@@ -21,7 +21,7 @@ const chart = readFileSync(new URL("../charts/publication.scxml", import.meta.ur
 // bytes the server holds) and its pieces (PUT ...&offset=N), as the server
 // takes them (lib/gateway.mjs).
 function standIn({ script = [], builds = 2, buildFails = false } = {}) {
-  const server = { images: new Map(), pieces: new Map(), sizes: {}, draft: null, revision: null, state: "draft", published: null, polls: 0, log: [] };
+  const server = { images: new Map(), pieces: new Map(), sizes: {}, draft: null, revision: null, state: "draft", published: null, polls: 0, log: [], buildFails };
   const pending = [];
   const slow = []; // [due, answer]
   let clock = null;
@@ -50,7 +50,9 @@ function standIn({ script = [], builds = 2, buildFails = false } = {}) {
       server.draft = options.body;
       server.revision = `r${server.draft.length}`;
       const problems = /BAD/.test(server.draft) ? [{ line: 7, message: "a heading of more than 8 words" }] : [];
-      return { status: 200, body: { revision: server.revision, problems, preview: {} } };
+      // the post as the server shows it: a failed build's failure stays on it until the next build
+      const failure = server.state === "failed" ? { stage: "build", problems: [{ line: 3, message: "a sentence of 31 words" }] } : null;
+      return { status: 200, body: { revision: server.revision, problems, preview: {}, state: server.state, failure } };
     }
     if (method === "POST") {
       const { revision } = JSON.parse(options.body);
@@ -62,8 +64,8 @@ function standIn({ script = [], builds = 2, buildFails = false } = {}) {
     }
     if (method === "GET") {
       if (server.state === "publishing" && ++server.polls >= builds) {
-        server.state = buildFails ? "failed" : "published";
-        if (!buildFails) server.published = server.revision;
+        server.state = server.buildFails ? "failed" : "published";
+        if (!server.buildFails) server.published = server.revision;
       }
       return { status: 200, body: { slug: "x", state: server.state, revision: server.revision, publishedRevision: server.published,
                                     problems: server.state === "failed" ? [{ line: 3, message: "a sentence of 31 words" }] : [] } };
@@ -230,6 +232,17 @@ test("a build that fails is the publication's failure, with the build's problems
   const done = await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: prepared(), readBinary }));
   assert.equal(done.outcome, "failed");
   assert.deepEqual(done.problems, ["line 3: a sentence of 31 words"]);
+  publications.close();
+});
+
+test("after a failed build, publishing again is not failed by that build's problems: they are not the note's", async () => {
+  const net = standIn({ buildFails: true });
+  const { clock, publications } = await start(net);
+  const first = await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary }));
+  assert.equal(first.outcome, "failed", "the first build fails");
+  net.server.buildFails = false;
+  const again = await run(clock, publications.host, publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary }));
+  assert.equal(again.outcome, "published", again.message);
   publications.close();
 });
 

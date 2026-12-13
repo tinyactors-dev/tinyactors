@@ -108,7 +108,14 @@
     // The server's problems, as lines: each {line, message} or a string;
     // a failed build's are its failure's.
     function problemsOf(body) {
-      var list = (body &amp;&amp; body.problems &amp;&amp; body.problems.length ? body.problems : body &amp;&amp; body.failure &amp;&amp; body.failure.problems) || [];
+      return lines((body &amp;&amp; body.problems &amp;&amp; body.problems.length ? body.problems : body &amp;&amp; body.failure &amp;&amp; body.failure.problems) || []);
+    }
+    // The note's own problems, as the draft's answer gives them: an earlier
+    // build's failure, which the post shows until the next build, is not one.
+    function noteProblemsOf(body) {
+      return lines((body &amp;&amp; body.problems) || []);
+    }
+    function lines(list) {
       return list.map(function (p) {
         if (typeof p === 'string') return p;
         return (p.line ? 'line ' + p.line + ': ' : '') + (p.message || JSON.stringify(p));
@@ -188,8 +195,8 @@
       <transition event="response image.progress" cond="_event.sendid !== request &amp;&amp; sentFor[_event.sendid] !== step + ':' + index"/>
 
       <!-- The draft: its revision, and whether the server finds problems. -->
-      <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; problemsOf(_event.data.body).length &gt; 0" target="failed">
-        <assign location="problem" expr="({ status: _event.data.status, message: 'the server found problems in the note', problems: problemsOf(_event.data.body) })"/>
+      <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; noteProblemsOf(_event.data.body).length &gt; 0" target="failed">
+        <assign location="problem" expr="({ status: _event.data.status, message: 'the server found problems in the note', problems: noteProblemsOf(_event.data.body) })"/>
       </transition>
       <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; !(_event.data.body &amp;&amp; _event.data.body.revision)" target="failed">
         <assign location="problem" expr="({ status: _event.data.status, message: 'the server saved the draft but gave no revision to publish', problems: [] })"/>
