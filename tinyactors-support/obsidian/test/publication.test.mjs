@@ -252,7 +252,8 @@ test("a server that never answers: given up after a day; online cuts a wait shor
   assert.equal(done.outcome, "failed");
   assert.match(done.message, /gave up after a day of trying: a.png \(1\/2\) never got through/);
 
-  const net2 = standIn({ script: ["fail"] });
+  // the request online sends again reaches the server and its answer is lost: Stop comes at the first image
+  const net2 = standIn({ script: ["fail", "lose"] });
   const second = await start(net2);
   const outcome = second.publications.publish({ key: "k", path: "k", slug: "y", prepared: prepared(), readBinary });
   await second.publications.host.idle();
@@ -266,6 +267,19 @@ test("a server that never answers: given up after a day; online cuts a wait shor
   assert.equal((await run(second.clock, second.publications.host, outcome)).outcome, "cancelled");
   publications.close();
   second.publications.close();
+});
+
+test("Stop after the server took the publish ends only the watching here: the build goes on and may still go live", async () => {
+  const net = standIn({ builds: 1000 });
+  const { clock, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary });
+  for (let i = 0; i < 120 && net.server.state !== "publishing"; i++) await tick(net, clock, publications.host, 1);
+  assert.equal(net.server.state, "publishing", "the server took the publish (202)");
+  publications.cancel("x");
+  const done = await run(clock, publications.host, outcome);
+  assert.equal(done.outcome, "stopped-watching", "not cancelled: the site may still change");
+  assert.equal(done.revision, net.server.revision, "the revision that may still go live");
+  publications.close();
 });
 
 test("each image's progress names it, its place and its size, for the panel's label", async () => {

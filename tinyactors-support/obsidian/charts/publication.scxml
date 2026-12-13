@@ -50,7 +50,9 @@
   good. An answer to another step's request is always dropped.
 
   Outcomes, as donedata: published, failed (with the server's problems),
-  cancelled.
+  cancelled (Stop before the server took the publish: the site is as it
+  was), stopped-watching (Stop after it took it, with the revision: the
+  build goes on, and the post may still go live).
 -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="publication" initial="active">
@@ -139,6 +141,9 @@
       <cancel sendid="give-up"/>
     </onexit>
 
+    <!-- Stop: once the server took the publish (202), its build runs
+         whatever this device does; only the watching here ends. -->
+    <transition event="cancel" cond="step === 'watching'" target="stopped-watching"/>
     <transition event="cancel" target="cancelled"/>
     <transition event="give-up" target="failed">
       <assign location="problem" expr="({ status: 0, message: 'gave up after a day of trying: ' + describe(step) + ' never got through', problems: [] })"/>
@@ -323,6 +328,13 @@
   <final id="cancelled">
     <donedata>
       <param name="outcome" expr="'cancelled'"/>
+    </donedata>
+  </final>
+
+  <final id="stopped-watching">
+    <donedata>
+      <param name="outcome" expr="'stopped-watching'"/>
+      <param name="revision" expr="revision"/>
     </donedata>
   </final>
 

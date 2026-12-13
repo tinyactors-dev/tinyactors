@@ -170,7 +170,8 @@ const settledByPublish = (row) => UNUPLOADED.test(row.message);
  *   local     the publication in flight: { phase } or { event, data }, or null
  *   last      the last publish of this note from here: { outcome, message,
  *             problems, lines, at }, outcome "failed", "published",
- *             "cancelled" or "refused" (the note's own problems)
+ *             "cancelled", "stopped-watching" (Stop after the server took
+ *             the publish) or "refused" (the note's own problems)
  *   lines     prepare()'s map for the note as it is now, or null
  *   preview   the share preview last fetched, or null for the post's own
  *   draft     the last save as you type that did not go through: { problems }

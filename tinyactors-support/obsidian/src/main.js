@@ -412,6 +412,8 @@ class NewsPlugin extends obsidian.Plugin {
       });
       this.last.set(file.path, { outcome: outcome.outcome, message: outcome.message || null, problems: outcome.problems || [], lines, at: Date.now() });
       if (outcome.outcome === "cancelled") return new obsidian.Notice("Publishing stopped. The post on the site is as it was.");
+      if (outcome.outcome === "stopped-watching")
+        return new obsidian.Notice("Stopped watching here. The server took the publish, so the post may still go live: the news panel shows its state and can unpublish it.", 8000);
       if (outcome.outcome === "failed") return new obsidian.Notice(panel.failureNotice((outcome.problems || []).length, outcome.message), 8000);
       const previous = this.settings.published[file.path];
       this.settings.published[file.path] = prepared.slug;
@@ -1129,6 +1131,7 @@ class NewsPanelView extends obsidian.ItemView {
       row("Here:", model.local.label, model.local.retrying ? "tinyactors-news-panel__retrying" : "");
       bar(model.local.progress);
     } else if (model.outcome && model.outcome.outcome === "cancelled") row("Here:", "stopped; the post on the site is as it was", "");
+    else if (model.outcome && model.outcome.outcome === "stopped-watching") row("Here:", "stopped watching; the post may still go live", "");
 
     if (model.saving) {
       row("Draft:", model.saving, "");
