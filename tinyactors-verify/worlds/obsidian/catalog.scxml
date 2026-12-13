@@ -5,10 +5,14 @@
 
        ledger.append {kind, key, record}  ledger.written {seq}
        news.load                          news.loaded {posts}: every post as last recorded
-       news.get {slug}                    news.row {post}: the gateway's read, null for none -->
+       news.get {slug}                    news.row {post}: the gateway's read, null for none
+
+     Observation: `row` {key: slug, state, revision, publishedRevision,
+     markdown} for each post's record appended. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="catalog" initial="serving">
   <datamodel>
+    <data id="episode" expr="null"/>
     <data id="rows" expr="({})"/>   <!-- key -> record -->
     <data id="seq" expr="0"/>
   </datamodel>
@@ -21,6 +25,12 @@
   <state id="serving">
     <transition event="ledger.append">
       <script>seq += 1; var copy = {}; for (var k in rows) copy[k] = rows[k]; copy[_event.data.key] = _event.data.record; rows = copy;</script>
+      <if cond="episode &amp;&amp; _event.data.key.indexOf('news:') === 0">
+        <send targetexpr="episode" event="observation">
+          <content expr="({ kind: 'row', key: _event.data.record.slug, state: _event.data.record.state, revision: _event.data.record.revision,
+                            publishedRevision: _event.data.record.publishedRevision, markdown: _event.data.record.markdown })"/>
+        </send>
+      </if>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'ledger.written', data: { seq: seq } })"/></send>
     </transition>
     <transition event="news.load">

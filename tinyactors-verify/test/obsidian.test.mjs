@@ -84,9 +84,73 @@ test('a run is explained with every request named by its event and sender', asyn
   // a run fuzz once kept: both devices publish payments
   const record = JSON.parse(readFileSync(new URL('./runs/two-devices-publish.json', import.meta.url), 'utf8'));
   const run = await runEpisode(full, { seed: record.seed, journal: record.journal, horizon: record.horizon });
-  // no finding since the fix: explain what the site's last step depends on
-  const cause = run.steps.findLast((step) => run.actors.get(step.actor)?.name === 'site').id;
+  // no finding since the fix: explain what the site's last deploy depends on
+  const cause = run.steps.findLast((step) => run.actors.get(step.actor)?.name === 'site' && step.event?.name === 'site.deploy').id;
   const lines = explain({ ...run, finding: { cause } });
   assert.ok(lines.some((l) => /link catalog took ledger\.append from post\.payments/.test(l)), lines.join('\n'));
   assert.deepEqual(lines.filter((l) => /undefined|cut short/.test(l)), []);
+});
+
+// "Only a maintainer changes the site": a stranger's draft, publish and
+// unpublish are each refused (403), and nothing changes on the site.
+test('a stranger\'s writes are refused and change nothing; a server that let one through is a finding', async () => {
+  const { s, act, vars, findings } = await start();
+  act('phone', 'write', 'orders');
+  act('phone', 'publish', 'orders');
+  await s.advance(240_000);
+  const { revision } = (await vars('site')).live.orders;
+  const stranger = s.host.actor('stranger');
+  stranger.send('act', { action: 'draft', slug: 'orders' });
+  stranger.send('act', { action: 'publish', slug: 'orders', revision });
+  stranger.send('act', { action: 'unpublish', slug: 'orders' });
+  stranger.send('act', { action: 'draft', slug: 'offers' });
+  await s.advance(30_000);
+  assert.deepEqual(await findings(), []);
+  assert.deepEqual((await vars('site')).live.orders, { revision, title: 'How the orders actor waits' }, 'the post is as the maintainer left it');
+  s.close();
+
+  // the same requests to a server that takes the stranger for a maintainer
+  const lax = structuredClone(world);
+  lax.processors.find((p) => p.name === 'stranger.gateway').params.caller.maintainerOf = ['1001'];
+  const t = await Simulation.start(lax, { seed: 1 });
+  t.host.actor('stranger').send('act', { action: 'draft', slug: 'offers' });
+  await t.advance(30_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.promise, f.key]), [['maintainer-only', 'offers']]);
+  assert.match(found[0].message, /mallory, not a maintainer, was answered 200 to put\.draft of offers/);
+  t.close();
+});
+
+// "Unpublish takes it off and keeps the draft".
+test('Unpublish takes the post off the site and keeps its draft; a page left up or a draft lost is a finding', async () => {
+  const { s, act, vars, findings } = await start();
+  act('phone', 'write', 'orders');
+  act('phone', 'publish', 'orders');
+  await s.advance(240_000);
+  assert.ok((await vars('site')).live.orders, 'published first');
+  act('phone', 'unpublish', 'orders');
+  await s.advance(240_000);
+  assert.deepEqual(await findings(), []);
+  assert.equal((await vars('site')).live.orders, undefined, 'off the site');
+  const row = (await vars('catalog')).rows['news:orders'];
+  assert.equal(row.state, 'draft');
+  assert.match(row.markdown, /How the orders actor waits/, 'the draft is kept');
+  s.close();
+
+  // the monitor itself, told of an unpublish that left the page up, and one that lost the draft
+  const t = await Simulation.start(world, { seed: 1 });
+  const monitor = t.host.actor('unpublish-keeps-draft');
+  const row1 = { kind: 'row', key: 'orders', state: 'unpublishing', revision: 'r1', publishedRevision: 'r1', markdown: '# orders' };
+  monitor.send('observation', { kind: 'live', key: 'orders', revision: 'r1' });
+  monitor.send('observation', row1);
+  monitor.send('observation', { ...row1, state: 'draft', publishedRevision: null });
+  monitor.send('observation', { kind: 'live', key: 'payments', revision: null });
+  monitor.send('observation', { ...row1, key: 'payments' });
+  monitor.send('observation', { ...row1, key: 'payments', state: 'draft', publishedRevision: null, markdown: '', revision: 'r0' });
+  await t.advance(1_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.promise, f.key]), [['unpublish-keeps-draft', 'orders'], ['unpublish-keeps-draft', 'payments']]);
+  assert.match(found[0].message, /orders was unpublished, and the site still serves r1/);
+  assert.match(found[1].message, /payments was unpublished, and its draft went from r1 to r0 \(no Markdown left\)/);
+  t.close();
 });

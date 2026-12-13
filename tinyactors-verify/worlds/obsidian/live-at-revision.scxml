@@ -5,6 +5,9 @@
                  plugin says published, the site serves that revision;
      cancelled   "Stop leaves the site as it was": the revision stopped
                  never goes live;
+     stopped-watching  Stop after the server took the publish: the plugin
+                 says the post may still go live, so its going live
+                 breaks nothing;
      failed      a publication that failed never goes live either (the
                  writer publishes again, or gives up on it).
 
@@ -39,7 +42,7 @@
     function judgedLive(o) {
       var t = told[o.key];
       if (edited[o.key]) return null;
-      if (!t || o.revision !== t.revision || t.outcome === 'published') return null;
+      if (!t || o.revision !== t.revision || t.outcome === 'published' || t.outcome === 'stopped-watching') return null;
       return { promise: t.outcome === 'cancelled' ? 'stop-leaves-site' : 'failed-leaves-site', key: o.key,
                message: t.device + ' was told ' + o.key + ' at ' + t.revision + ' ' + (t.outcome === 'cancelled' ? 'was stopped and the site is as it was' : 'failed (' + t.message + ')') +
                         ', and the site now serves ' + t.revision };

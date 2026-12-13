@@ -5,6 +5,7 @@
      `response` {status, body}, as the plugin's http processor answers.
 
        put.draft       PUT /api/news/:slug      news.save, the Markdown from the vault's prepared note
+                                                (or the request's `markdown`, for a direct call)
        post.publish    POST .../publish         news.publish {revision}
        post.unpublish  DELETE (unpublish_news)  news.unpublish
        get.state       GET /api/news/:slug      the catalog's row (reads wake no actor)
@@ -54,6 +55,10 @@
   </script>
 
   <state id="routing">
+    <!-- a direct call (not the plugin) carries its Markdown -->
+    <transition cond="request === 'put.draft' &amp;&amp; data &amp;&amp; typeof data.markdown === 'string'" target="asking">
+      <assign location="ask" expr="asking('news.save', { markdown: data.markdown })"/>
+    </transition>
     <transition cond="request === 'put.draft'" target="reading"/>
     <transition cond="request === 'post.publish'" target="asking">
       <assign location="ask" expr="asking('news.publish', { revision: String(data.revision) })"/>

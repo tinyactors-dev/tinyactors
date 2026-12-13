@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Someone who is not a maintainer, signed in with GitHub, calling the
+     news API directly (the requests the plugin makes, the MCP tools'
+     equivalents): saves a draft of a post that exists or one of their own,
+     publishes a revision they saw, unpublishes a post on the site. Every
+     `pace` they read the site and the chooser picks; the server must refuse
+     each write. Each answer is reported: `stranger` {key, request, revision, status, by}. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="stranger" initial="resting">
+  <datamodel>
+    <data id="login" expr="'mallory'"/>
+    <data id="site" expr="null"/>
+    <data id="chooser" expr="null"/>
+    <data id="episode" expr="null"/>
+    <data id="pace" expr="'300s'"/>
+    <data id="live" expr="({})"/>
+    <data id="asked" expr="({})"/>   <!-- sendid -> {key, request} -->
+    <data id="act" expr="null"/>
+    <data id="sent" expr="null"/>
+  </datamodel>
+  <script>
+    function options() {
+      var out = [{ value: { action: 'rest' }, weight: 4 }, { value: { action: 'draft', slug: 'offers' }, weight: 1 }];
+      Object.keys(live).sort().forEach(function (s) {
+        out.push({ value: { action: 'draft', slug: s }, weight: 1 });
+        out.push({ value: { action: 'publish', slug: s, revision: live[s].revision }, weight: 1 });
+        out.push({ value: { action: 'unpublish', slug: s }, weight: 1 });
+      });
+      return out;
+    }
+    function request(a) { return { draft: 'put.draft', publish: 'post.publish', unpublish: 'post.unpublish' }[a.action]; }
+    function body(a) {
+      if (a.action === 'draft') return { slug: a.slug, markdown: '---\ntitle: Cheap ' + a.slug + '\ndescription: "Not from a maintainer."\n---\n\nBuy now.\n' };
+      if (a.action === 'publish') return { slug: a.slug, revision: a.revision };
+      return { slug: a.slug };
+    }
+  </script>
+  <state id="stranger">
+    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'stranger ' + login">
+      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
+      <if cond="act.action !== 'rest'">
+        <send type="http" eventexpr="request(act)" idlocation="sent"><content expr="body(act)"/></send>
+        <script>asked[sent] = { key: act.slug, request: request(act), revision: act.revision || null };</script>
+      </if>
+    </transition>
+    <transition event="response" cond="asked[_event.sendid]">
+      <send targetexpr="episode" event="observation">
+        <content expr="({ kind: 'stranger', key: asked[_event.sendid].key, request: asked[_event.sendid].request, revision: asked[_event.sendid].revision, status: _event.data.status, by: login })"/>
+      </send>
+    </transition>
+    <transition event="response error.communication"/>
+    <state id="resting">
+      <onentry><send event="tick" delayexpr="pace"/></onentry>
+      <transition event="tick" target="looking"/>
+    </state>
+    <state id="looking">
+      <onentry><send targetexpr="site" event="site.facts"/></onentry>
+      <transition event="site.facts" target="resting">
+        <assign location="live" expr="_event.data.live"/>
+        <send targetexpr="chooser" event="choose">
+          <content expr="({ question: 'stranger ' + login, options: options(), ref: 'stranger ' + login })"/>
+        </send>
+      </transition>
+    </state>
+  </state>
+</scxml>
