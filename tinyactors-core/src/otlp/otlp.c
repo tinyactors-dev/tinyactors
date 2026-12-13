@@ -841,6 +841,9 @@ static void otlp_sent_attributes(const otlp_reading *reading, otlp_out *out,
     const ta_trace_sent *sent = (const ta_trace_sent *)ta_trace_body(record);
     otlp_kv_string(otlp, out, F_EVENT_ATTRIBUTES, TEXT("scxml.event.name"),
                    otlp_reading_string(reading, sent->name));
+    if (sent->type != TA_NIL)
+        otlp_kv_string(otlp, out, F_EVENT_ATTRIBUTES, TEXT("scxml.send.type"),
+                       otlp_reading_string(reading, sent->type));
     if (sent->target != TA_NIL)
         otlp_kv_string(otlp, out, F_EVENT_ATTRIBUTES, TEXT("scxml.send.target"),
                        otlp_reading_string(reading, sent->target));

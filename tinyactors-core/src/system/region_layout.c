@@ -777,6 +777,8 @@ static const layout_member trace_sent_members[] = {
     MEMBER(ta_trace_sent, sendid, "u32", "string"),
     MEMBER(ta_trace_sent, delay, "u64", 0),
     MEMBER(ta_trace_sent, context, "ta_trace_context", 0),
+    MEMBER(ta_trace_sent, type, "u32", "string"),
+    MEMBER(ta_trace_sent, pad, "u32", 0),
 };
 static const layout_member trace_invoked_members[] = {
     MEMBER(ta_trace_invoked, type, "u32", "string"),

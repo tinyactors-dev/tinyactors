@@ -1067,19 +1067,34 @@ static uint32_t evaluated_string(ta_core *core, ta_string_view s, int *too_long)
     return *too_long ? TA_NIL : ta_shared_string_new(core, s.pointer, s.length);
 }
 
-static void trace_sent(kernel_context *kernel, const ta_event *event, uint32_t target,
-                       uint64_t delay) {
+typedef struct send_trace {
+    uint32_t target;
+    uint32_t type;
+    uint32_t io_processor;
+    uint64_t delay;
+} send_trace;
+
+static void trace_sent(kernel_context *kernel, const ta_event *event, const send_trace *info) {
     ta_core *core = kernel->core;
     ta_trace_record *record =
         trace_step(kernel, TA_TRACE_SENT, (uint32_t)(sizeof *record + sizeof(ta_trace_sent)), 0);
     if (!record) return;
     ta_trace_sent *sent = (ta_trace_sent *)ta_trace_record_body(record);
-    sent->target = target;
+    sent->target = info->target;
     sent->name = event->name;
     sent->name_id = event->name_id;
     sent->sendid = event->sendid;
-    sent->delay = delay;
+    sent->delay = info->delay;
     sent->context = ta_trace_context_value(core, event->trace);
+    if (info->io_processor == TA_NIL) {
+        sent->type = TA_NIL;
+    } else if (info->type != TA_NIL) {
+        sent->type = info->type;
+    } else {
+        ta_string_view text = core->io_processors[info->io_processor].type;
+        sent->type = ta_shared_string_new(core, text.pointer, text.length);
+    }
+    sent->pad = 0;
     ta_shared_string_retain(core, sent->target);
     ta_shared_string_retain(core, sent->name);
     ta_shared_string_retain(core, sent->sendid);
@@ -1108,12 +1123,18 @@ static uint32_t opcode_send(kernel_context *kernel, uint32_t index) {
         core->timers->refused = 1; /* what ta_system_exhausted names */
         return TA_STEP_EXHAUSTED;
     }
-    /* nor room for the strings it may make: its id, its name, its target and
-     * that target made local */
-    if (!strings_room(kernel, (send->idlocation != TA_NIL) + (send->eventexpr != TA_NIL) +
-                                  2u * (send->target_kind == TA_SEND_TARGET_EXPRESSION ||
-                                        send->target_kind == TA_SEND_TARGET_STRING)))
-        return TA_STEP_EXHAUSTED;
+    /* nor room for the strings it may make: its id, its name, its type (for a
+     * traced typeexpr send), its target and that target made local */
+    {
+        uint32_t trace_type = send->type == TA_NIL && send->typeexpr != TA_NIL && core->journal &&
+                              (core->trace_kinds & TA_TRACE_BIT(TA_TRACE_SENT)) &&
+                              (ta_core_kinds_of(core, kernel->instance) & TA_TRACE_BIT(TA_TRACE_SENT));
+        if (!strings_room(kernel, (send->idlocation != TA_NIL) + (send->eventexpr != TA_NIL) +
+                                      trace_type +
+                                      2u * (send->target_kind == TA_SEND_TARGET_EXPRESSION ||
+                                            send->target_kind == TA_SEND_TARGET_STRING)))
+            return TA_STEP_EXHAUSTED;
+    }
 
     /* send id: first, so an error the send raises at its own step carries it
      * (SCXML 5.10.1), as one raised when it is routed does */
@@ -1288,7 +1309,8 @@ static uint32_t opcode_send(kernel_context *kernel, uint32_t index) {
         event->datamodel = core->chart_datamodel[kernel->instance->chart];
         event->trace = ta_core_step_context(core, kernel->instance);
         kernel->workspace->instruction += 2;
-        trace_sent(kernel, event, target, delay);
+        send_trace traced = {target, send->type, io_processor_index, delay};
+        trace_sent(kernel, event, &traced);
         if (internal) {
             if (target != TA_NIL && TA_STRING_REF_IS_SLAB(target))
                 ta_shared_string_release(core, target);

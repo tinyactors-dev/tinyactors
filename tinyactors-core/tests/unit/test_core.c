@@ -699,7 +699,7 @@ static void test_trace_records(void) {
     /* the send in microstep 3: the new event's cause is that microstep */
     const ta_trace_sent *sent = ta_trace_body(r[6]);
     CHECK_EQUAL(r[6]->key.microstep, 3);
-    CHECK(sent->target == TA_NIL && sent->delay == 0);
+    CHECK(sent->target == TA_NIL && sent->type == TA_NIL && sent->delay == 0);
     CHECK(sent->context.trace.high == 0x1111 && sent->context.trace.low == 0x2222);
     CHECK_EQUAL(sent->context.parent, ta_step_key_span_id((ta_step_key){1, 1, 3, 0}));
     CHECK_EQUAL(d.last_send.parent, sent->context.parent);
@@ -816,6 +816,97 @@ static void test_trace_journal_full(void) {
     drv_free(&d);
 }
 
+static void check_trace_string(const driver *d, uint32_t reference, const char *expected) {
+    ta_string_view text = ta_shared_string_get(&d->core, reference);
+    CHECK_EQUAL(text.length, (uint32_t)strlen(expected));
+    CHECK(text.pointer != NULL && memcmp(text.pointer, expected, text.length) == 0);
+}
+
+/* Traced sends record the I/O processor type (image string for static type,
+ * slab string for typeexpr, TA_NIL for SCXML), reserve slab room before
+ * evaluating typeexpr, and release their dynamic string on ack. */
+static void test_trace_sent_type(void) {
+    static const char order_chart[] =
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='ecmascript' name='order' "
+        "initial='open'>"
+        "<datamodel><data id='evals' expr='0'/></datamodel>"
+        "<state id='open'>"
+        "<onentry>"
+        "<send type='payments' event='charge'/>"
+        "<send typeexpr='(evals++, \"github\")' target='https://api.github.com/repos' "
+        "event='issue.open'/>"
+        "<send typeexpr='\"scxml\"' event='local'/>"
+        "</onentry>"
+        "<transition event='local' target='done'/>"
+        "</state>"
+        "<final id='done'><onentry><log expr='evals'/></onentry></final>"
+        "</scxml>";
+    static const ta_io_processor_entry processors[] = {
+        {{"payments", 8}, {"", 0}},
+        {{"github", 6}, {"", 0}},
+    };
+    driver d;
+    CHECK(driver_init_datamodel(&d, order_chart, 1, 32, 1));
+    d.core.io_processors = processors;
+    d.core.io_processor_count = 2;
+    drv_trace(&d, 1u << 16, TA_TRACE_FULL);
+    ta_instance *instance = drv_spawn(&d, 0);
+    instance->trace =
+        ta_trace_context_new(&d.core, (ta_trace_id){9, 10}, TA_TRACE_FLAG_SAMPLED,
+                             (ta_step_key){0, 0, 0, 0});
+
+    /* Fill every slab page so the traced typeexpr send must report EXHAUSTED
+     * before evaluating its expression (evals stays 0 until retried). */
+    uint32_t fillers[32];
+    uint32_t filler_count = 0;
+    while (ta_slab_free_pages(&d.slab) > 0 && filler_count < 32) {
+        uint32_t offset = ta_slab_alloc(&d.slab, TA_SLAB_PAGE - 64u);
+        CHECK(offset != TA_NIL);
+        fillers[filler_count++] = offset;
+    }
+    CHECK_EQUAL(ta_slab_free_pages(&d.slab), 0);
+    CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_EXHAUSTED);
+    CHECK_EQUAL(d.slab.refused, 1);
+
+    /* Free the fillers and finish: typeexpr evaluates once and all three sends
+     * are recorded with the right types. */
+    for (uint32_t i = 0; i < filler_count; i++)
+        ta_slab_free(&d.slab, fillers[i]);
+    d.slab.refused = 0;
+    CHECK_EQUAL(drv_run(&d, 0, 1000, 100), TA_STEP_DONE);
+
+    const unsigned char *bytes;
+    uint32_t length = ta_journal_peek(&d.journal, &bytes), cursor = 0, sent_count = 0;
+    ta_trace_view view = {bytes, length, 0, (const unsigned char *)ta_slab_pointer(&d.slab, 0)};
+    const ta_trace_record *record;
+    while ((record = ta_trace_next(&view, &cursor))) {
+        if (record->kind != TA_TRACE_SENT) continue;
+        const ta_trace_sent *sent = (const ta_trace_sent *)ta_trace_body(record);
+        if (sent_count == 0) {
+            check_trace_string(&d, sent->name, "charge");
+            CHECK(sent->type != TA_NIL && !(sent->type & TA_TRACE_STRING_DYNAMIC));
+            check_trace_string(&d, sent->type, "payments");
+            CHECK_EQUAL(sent->target, TA_NIL);
+        } else if (sent_count == 1) {
+            check_trace_string(&d, sent->name, "issue.open");
+            CHECK(sent->type != TA_NIL && (sent->type & TA_TRACE_STRING_DYNAMIC));
+            check_trace_string(&d, sent->type, "github");
+            check_trace_string(&d, sent->target, "https://api.github.com/repos");
+        } else if (sent_count == 2) {
+            check_trace_string(&d, sent->name, "local");
+            CHECK_EQUAL(sent->type, TA_NIL);
+        }
+        sent_count++;
+    }
+    CHECK_EQUAL(sent_count, 3);
+
+    /* typeexpr evaluated exactly once despite the slab-exhausted retry */
+    CHECK(!strcmp(d.log, "1;"));
+
+    /* drv_free drains and releases records, then asserts zero slab pages used */
+    drv_free(&d);
+}
+
 int main(void) {
     RUN(test_duration_saturates);
     RUN(test_basic_transition);
@@ -834,5 +925,6 @@ int main(void) {
     RUN(test_trace_delivery);
     RUN(test_trace_unwanted_kinds);
     RUN(test_trace_journal_full);
+    RUN(test_trace_sent_type);
     TEST_MAIN_END();
 }

@@ -181,6 +181,7 @@ void ta_core_trace_release(ta_core *core, const ta_trace_record *record) {
         ta_shared_string_release(core, sent->target);
         ta_shared_string_release(core, sent->name);
         ta_shared_string_release(core, sent->sendid);
+        ta_shared_string_release(core, sent->type);
         break;
     }
     case TA_TRACE_INVOKED: {

@@ -269,6 +269,8 @@ typedef struct ta_trace_sent {
     uint32_t sendid;          /* a string, TA_NIL if none */
     uint64_t delay;           /* nanoseconds */
     ta_trace_context context; /* the new event's; no trace if untraced */
+    uint32_t type;            /* a string, TA_NIL for the SCXML processor */
+    uint32_t pad;
 } ta_trace_sent;
 
 typedef struct ta_trace_invoked {

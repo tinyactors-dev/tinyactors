@@ -445,8 +445,10 @@ static void test_granary_vocabulary(void) {
     CHECK(!strcmp(text_of(opened_micro->attributes, "tinyactors.span.kind"), "microstep"));
     CHECK(opened_micro->start >= opened->start && opened_micro->end <= opened->end);
     ta_otlp_event event;
+    ta_otlp_value absent;
     CHECK(event_named(opened_micro, "scxml.sent", &event));
     CHECK(!strcmp(text_of(event.attributes, "scxml.event.name"), "allowlist.check"));
+    CHECK(!attribute(event.attributes, "scxml.send.type", &absent));
     CHECK(event_named(opened_micro, "scxml.assign", &event));
     CHECK(!strcmp(text_of(event.attributes, "scxml.location"), "login"));
     CHECK(!strcmp(text_of(event.attributes, "scxml.value"), "\"mallory\""));
@@ -761,10 +763,10 @@ static void test_fixed_bytes(void) {
     uint64_t hash = 0xcbf29ce484222325ull;
     for (size_t i = 0; i < size; i++)
         hash = (hash ^ request[i]) * 0x100000001b3ull;
-    if (hash != 0x3dbbd33d361ae083ull)
+    if (hash != 0x22208a9e60dbf0a2ull)
         fprintf(stderr, "  request: %zu bytes, FNV-1a %016llx\n", size, (unsigned long long)hash);
     CHECK_EQUAL(size, 984);
-    CHECK_EQUAL(hash, 0x3dbbd33d361ae083ull);
+    CHECK_EQUAL(hash, 0x22208a9e60dbf0a2ull);
     free(request);
     w.otlp = t.otlp;
     synthetic_close(&t, &w);
@@ -1391,6 +1393,113 @@ static void test_span_metrics(void) {
     world_close(&w);
 }
 
+static int sent_event_for(const ta_otlp_span *span, const char *event_name, ta_otlp_event *out) {
+    uint32_t at = 0;
+    while (ta_otlp_next_event(span->events, &at, out) == 1) {
+        if (is(out->name, "scxml.sent") &&
+            !strcmp(text_of(out->attributes, "scxml.event.name"), event_name))
+            return 1;
+    }
+    return 0;
+}
+
+/* scxml.sent carries scxml.send.type for non-SCXML I/O processors (static type
+ * and dynamic typeexpr, with and without target) and omits it for SCXML sends. */
+static void test_send_type(void) {
+    static const char order_chart[] =
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='ecmascript' name='order' "
+        "initial='open'>"
+        "<datamodel>"
+        "<data id='processor' expr='\"payments\"'/>"
+        "<data id='event_name' expr='\"refund\"'/>"
+        "</datamodel>"
+        "<state id='open'>"
+        "<transition event='checkout' target='paying'/>"
+        "</state>"
+        "<state id='paying'>"
+        "<onentry>"
+        "<send type='github' event='issue.create'/>"
+        "<send type='payments' target='charges' event='charge' id='pay'/>"
+        "<send typeexpr='processor' eventexpr='event_name'/>"
+        "<send typeexpr='\"scxml\"' event='local.note'/>"
+        "<send event='payment.timeout' delay='1s'/>"
+        "</onentry>"
+        "</state>"
+        "</scxml>";
+    static const ta_io_processor_entry processors[] = {
+        {{"github", 6}, {"", 0}},
+        {{"payments", 8}, {"", 0}},
+    };
+    const char *charts[] = {order_chart};
+    world w;
+    memset(&w, 0, sizeof w);
+    size_t length;
+    w.bytes = compile_charts(charts, 1, &length);
+    CHECK(w.bytes && ta_image_open((ta_bytes){w.bytes, length}, &w.image) == TA_OK);
+    w.ecmascript = ta_datamodel_ecmascript_new(NULL);
+    w.binding = ta_datamodel_ecmascript_binding(w.ecmascript);
+    ta_system_config system_config;
+    memset(&system_config, 0, sizeof system_config);
+    system_config.size = sizeof system_config;
+    system_config.ticks_per_second = 1000;
+    system_config.max_actors = 16;
+    system_config.io_processors = processors;
+    system_config.io_processor_count = 2;
+    static ta_trace_policy policy;
+    ta_trace_policy_default(&policy);
+    policy.kinds[TA_TRACE_DETAIL_SAMPLED] = TA_TRACE_FULL;
+    system_config.trace_policy = &policy;
+    size_t need;
+    ta_system_layout(&w.image, &system_config, &need);
+    w.memory = malloc(need);
+    CHECK_EQUAL(ta_system_init(&(ta_system_setup){{w.memory, need},
+                                                  &w.image,
+                                                  &system_config,
+                                                  &w.binding,
+                                                  1,
+                                                  0,
+                                                  NULL},
+                               &w.system),
+                TA_OK);
+    ta_otlp_config otlp_config;
+    memset(&otlp_config, 0, sizeof otlp_config);
+    otlp_config.size = sizeof otlp_config;
+    world_otlp(&w, &otlp_config);
+    w.wall = 1700000000000000000ull;
+
+    uint32_t actor = world_spawn(&w, "order", NULL);
+    world_settle(&w);
+    world_send(&w, actor, "checkout", NULL, NULL);
+    world_settle(&w);
+    world_flush(&w);
+
+    const ta_otlp_span *micro = span_by_id(&w, span_of(session_of(&w, actor), 2, 1));
+    CHECK(micro != NULL);
+    if (micro) {
+        ta_otlp_event event;
+        ta_otlp_value value;
+        CHECK(sent_event_for(micro, "issue.create", &event));
+        CHECK(!strcmp(text_of(event.attributes, "scxml.send.type"), "github"));
+        CHECK(!attribute(event.attributes, "scxml.send.target", &value));
+
+        CHECK(sent_event_for(micro, "charge", &event));
+        CHECK(!strcmp(text_of(event.attributes, "scxml.send.type"), "payments"));
+        CHECK(!strcmp(text_of(event.attributes, "scxml.send.target"), "charges"));
+        CHECK(!strcmp(text_of(event.attributes, "scxml.event.sendid"), "pay"));
+
+        CHECK(sent_event_for(micro, "refund", &event));
+        CHECK(!strcmp(text_of(event.attributes, "scxml.send.type"), "payments"));
+        CHECK(!attribute(event.attributes, "scxml.send.target", &value));
+
+        CHECK(sent_event_for(micro, "local.note", &event));
+        CHECK(!attribute(event.attributes, "scxml.send.type", &value));
+
+        CHECK(sent_event_for(micro, "payment.timeout", &event));
+        CHECK(!attribute(event.attributes, "scxml.send.type", &value));
+    }
+    world_close(&w);
+}
+
 int main(void) {
     RUN(test_granary_vocabulary);
     RUN(test_open_across_runs);
@@ -1405,5 +1514,6 @@ int main(void) {
     RUN(test_metrics_roundtrip);
     RUN(test_metrics_stats);
     RUN(test_span_metrics);
+    RUN(test_send_type);
     TEST_MAIN_END();
 }

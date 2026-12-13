@@ -2776,11 +2776,19 @@
         {
           "name": "context",
           "type": "ta_trace_context"
+        },
+        {
+          "name": "type",
+          "type": "uint32_t"
+        },
+        {
+          "name": "pad",
+          "type": "uint32_t"
         }
       ],
       "layout": {
         "x86_64": {
-          "size": 56,
+          "size": 64,
           "align": 8,
           "offsets": {
             "target": 0,
@@ -2788,11 +2796,13 @@
             "name_id": 8,
             "sendid": 12,
             "delay": 16,
-            "context": 24
+            "context": 24,
+            "type": 56,
+            "pad": 60
           }
         },
         "aarch64": {
-          "size": 56,
+          "size": 64,
           "align": 8,
           "offsets": {
             "target": 0,
@@ -2800,11 +2810,13 @@
             "name_id": 8,
             "sendid": 12,
             "delay": 16,
-            "context": 24
+            "context": 24,
+            "type": 56,
+            "pad": 60
           }
         },
         "wasm32": {
-          "size": 56,
+          "size": 64,
           "align": 8,
           "offsets": {
             "target": 0,
@@ -2812,7 +2824,9 @@
             "name_id": 8,
             "sendid": 12,
             "delay": 16,
-            "context": 24
+            "context": 24,
+            "type": 56,
+            "pad": 60
           }
         }
       }

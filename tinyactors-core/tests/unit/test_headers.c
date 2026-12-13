@@ -160,7 +160,7 @@ ABI_CHECK(offsetof(ta_trace_record, trace) == 40, trace_record_trace_offset);
 ABI_CHECK(offsetof(ta_trace_record, fuel) == 72, trace_record_fuel_offset);
 ABI_CHECK(sizeof(ta_trace_macrostep_begin) == 72, trace_macrostep_begin_size);
 ABI_CHECK(sizeof(ta_trace_microstep) == 24, trace_microstep_size);
-ABI_CHECK(sizeof(ta_trace_sent) == 56, trace_sent_size);
+ABI_CHECK(sizeof(ta_trace_sent) == 64, trace_sent_size);
 ABI_CHECK(sizeof(ta_trace_invoked) == 24, trace_invoked_size);
 ABI_CHECK(sizeof(ta_trace_view) == 8 + 2 * sizeof(void *), trace_view_size);
 ABI_CHECK(offsetof(ta_otlp_config, size) == 0, otlp_config_size_first);
