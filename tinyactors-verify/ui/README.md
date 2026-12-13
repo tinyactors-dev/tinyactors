@@ -12,7 +12,7 @@ Names are the chart's and the world's own: part names on stars, actor names on p
 
 | Zoom | Shows |
 |---|---|
-| systems | each part (application, world processor, driver, monitor) as a star; links between them with their condition as an icon, colour and line pattern |
+| systems | the system as a person would draw it: each device a place (its person beside its application, the device's own services smaller under them), the services the devices call between them and the server, what only the server uses beyond it, the people who act on the server above it; promises small by what they watch, Verify's own below. Parts of one `v:group` are one star with one link per caller. What has not acted lately recedes; a promise lights only when broken. Links carry their condition as an icon, colour and line pattern; a device's own service's links show from the actors level on, unless their condition changed |
 | actors | each actor as a planet in orbit around its part; messages fly from the step that sent them to the step that took them; a timer is an arc closing around its actor; an answer a link loses (its `lost` observation) bursts on the link; Verify's own actors (the chooser, the episode, the boundary monitors) sit smaller and dimmer below the world's and come forward while they act; an actor that ended stays, dimmed |
 | states | orbits all the way down: an actor's top-level states are moons of its planet, a compound state's children moons of that moon, down to the atomic states; a parallel state's regions are dashed rings of their own, final and history states carry their icon. The active configuration is lit at every depth. A transition is a path between two bodies, around the body they both orbit; it lights when a step takes it and its event's name travels along it. Zoom is continuous, and only the level in focus and the one above it read |
 
@@ -40,6 +40,7 @@ The world file may tune the picture with attributes on `<application>`, `<proces
 | `v:icon` | a part, a link | the Lucide icon (a name from lucide.dev) for it. Without it a part gets its kind's icon |
 | `svg:fill` | a part | its colour (any CSS colour) |
 | `html:title` | a part, a link | the text on hover, in place of its name |
+| `v:group` | a processor | the name of the one thing several processors are, seen from several callers (`v:group="api"` on each device's gateway to the same HTTP API): the picture draws them as one star, with one link per caller. Leave it off parts that are really separate (each device's vault) |
 | `v:key` | a part | which field keys the items of a collection, as `variable=field` pairs separated by spaces (`v:key="files=slug live=slug"`). Without it the first of `id`, `slug`, `key`, `name`, `path`, `sha`, `commit` a record has, else its key in the object or its place in the array |
 
 `v` is `https://tinyactors.dev/ns/verify`, `svg` is `http://www.w3.org/2000/svg` and `html` is `http://www.w3.org/1999/xhtml`.

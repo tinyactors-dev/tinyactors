@@ -16,7 +16,7 @@ export class Scene {
   pos = new Map(); // actor id -> { x, y, r, actor, onLink, runtime }
   constructor(store) { this.store = store; this.relayout(); }
   relayout() { this.layout = layout(this.store); }
-  anchor(group) { return group?.startsWith('link:') ? this.layout.links.get(group.slice(5)) : this.layout.parts.get(group); }
+  anchor(group) { return group?.startsWith('link:') ? this.layout.links.get(group.slice(5)) : this.layout.of.get(group); }
 
   // The level the camera shows: systems near the whole world's fit, states once
   // a planet is big enough that its moons read, actors between.

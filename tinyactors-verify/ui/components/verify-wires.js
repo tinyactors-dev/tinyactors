@@ -27,7 +27,7 @@ class VerifyWires extends HTMLElement {
     if (level === 'actors') {
       ctx.lineWidth = 1;
       for (const p of scene.layout.parts.values()) {
-        if (!view.populated.has(p.part.name) || p.part.kind === 'verify') continue;
+        if (!(p.part.members ?? [p.part.name]).some((m) => view.populated.has(m)) || p.part.kind === 'verify') continue;
         const [x, y] = S(p);
         ctx.strokeStyle = 'rgba(160,180,255,0.07)';
         for (const ring of [ORBIT, ORBIT + 26]) {
@@ -39,7 +39,7 @@ class VerifyWires extends HTMLElement {
     // links
     for (const link of store.links.values()) {
       const at = scene.layout.links.get(link.id);
-      const a = at && scene.layout.parts.get(at.from); const b = scene.layout.parts.get(link.to);
+      const a = at && scene.layout.of.get(at.from); const b = scene.layout.of.get(link.to);
       if (!at || !b) continue;
       const c = CONDITION[link.condition] ?? CONDITION.up;
       const [bx, by] = S(b); const [mx, my] = S(at);

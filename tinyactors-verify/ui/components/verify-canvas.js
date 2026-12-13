@@ -9,7 +9,7 @@ import { chartModel, nodes } from '../lib/charts.js';
 import { CONDITION, isFailure, rgb } from '../lib/colors.js';
 import { Camera } from '../lib/camera.js';
 import { Scene } from '../lib/scene.js';
-import { PLANET } from '../lib/layout.js';
+import { PLANET, STAR } from '../lib/layout.js';
 import { arrivesAsFailure } from './verify-messages.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -451,7 +451,7 @@ class VerifyCanvas extends HTMLElement {
         const a = p.actor;
         if (!a.variables) continue;
         const r = p.r * camera.s;
-        const star = scene.layout.parts.get(group);
+        const star = scene.layout.of.get(group);
         let at; let rows = 1; let alpha = 1;
         if (r >= 9) {
           const [x, y] = camera.toScreen(p.x, p.y); rows = r >= 60 ? 0 : 1; alpha = ramp(r, 9, 16);
@@ -459,7 +459,7 @@ class VerifyCanvas extends HTMLElement {
           const reach = rows ? 0 : Math.max(p.r, ...(scene.statesOf(a.id)?.bodies ?? []).map((b) => Math.hypot(b.x - p.x, b.y - p.y) + b.r)) * camera.s;
           at = rows ? [x, y + r + 34] : [x - reach - 18, y - 20];
         }
-        else if (list.length === 1 && star && (part?.kind === 'processor' || part?.kind === 'driver')) { const [x, y] = camera.toScreen(star.x, star.y); const sr = Math.max(level === 'systems' ? 18 : 12, star.r * camera.s); at = [x, y + sr * 0.75 + 38]; }
+        else if (list.length === 1 && star && (part?.kind === 'processor' || part?.kind === 'driver') && !(level === 'systems' && star.r < STAR.processor - 4)) { const [x, y] = camera.toScreen(star.x, star.y); const sr = Math.max(level === 'systems' ? 18 : 12, star.r * camera.s); at = [x, y + sr * 0.75 + 38]; }
         if (!at || !onScreen(at, 120) || (level === 'systems' && room < 60)) continue;
         const el = this.#body(`data:${a.id}`, 'verify-data');
         el.show(a, { rows, meta: part?.meta ?? {} });
@@ -474,8 +474,10 @@ class VerifyCanvas extends HTMLElement {
       const look = store.look(p.part);
       const runtime = p.part.kind === 'verify';
       const xy = camera.toScreen(p.x, p.y);
-      const r = runtime ? Math.max(7, p.r * camera.s * 0.6) : Math.max(level === 'systems' ? 18 : 12, p.r * camera.s);
-      const h = (heat.get(p.part.name) ?? 0) * 0.7;
+      // a device's own service (smaller in the layout) and a promise stay small: what a person draws first is bigger
+      const minor = p.part.kind === 'monitor' || p.r < STAR.processor - 4;
+      const r = runtime ? Math.max(7, p.r * camera.s * 0.6) : Math.max(level === 'systems' ? (minor ? 10 : 18) : minor ? 8 : 12, p.r * camera.s);
+      const h = Math.max(0, ...(p.part.members ?? [p.part.name]).map((m) => heat.get(m) ?? 0)) * 0.7;
       if (!runtime || h > 0.1) glows.unshift({ x: xy[0], y: xy[1], r: r * 1.8, heat: h, color: rgb(look.fill) });
       if (!onScreen(xy, r)) continue;
       const el = this.#body(`part:${p.part.name}`);
@@ -484,18 +486,22 @@ class VerifyCanvas extends HTMLElement {
       el.toggleAttribute('actionable', p.part.kind === 'driver' && !this.acted);
       el.toggleAttribute('runtime', runtime);
       el.toggleAttribute('awake', runtime && h > 0.1);
+      // the rest recede until they act: a promise lights up when it judges, a part when one of its actors steps
+      el.toggleAttribute('minor', minor);
+      el.toggleAttribute('quiet', !runtime && (p.part.kind === 'monitor' || h < 0.08)); // a promise judges all the time: it lights only when broken
       el.setAttribute('icon', look.icon);
       el.color = look.fill;
       el.dataset.title = look.title ?? p.part.name;
       el.place(...xy, r);
       el.depth = 1 - 0.85 * ramp(PLANET * camera.s, 30, 70); // among moons, the stars step back
-      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1));
+      el.label(p.part.name, (level === 'states' ? 0.15 : 1) * (runtime ? 0.45 : 1) * (minor && level === 'systems' ? 0.8 : 1));
     }
 
     // link badges
     for (const link of store.links.values()) {
       const at = scene.layout.links.get(link.id);
       if (!at) continue;
+      if (level === 'systems' && (link.condition ?? 'up') === 'up' && (scene.layout.of.get(link.to)?.r ?? 99) < STAR.processor - 4) continue;
       const xy = camera.toScreen(at.x, at.y);
       if (!onScreen(xy, 30)) continue;
       const el = this.#body(`link:${link.id}`, 'verify-link');

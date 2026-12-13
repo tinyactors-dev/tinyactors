@@ -61,6 +61,10 @@ verify-body[kind=star] .disc {
 verify-body[kind=star] .halo { opacity: 1; border: 1px solid color-mix(in oklab, var(--body) 35%, transparent); transform: scale(1.45); animation: corona 6s linear infinite; border-style: dashed; }
 verify-body[kind=star][part=monitor] .disc { border-radius: 30%; transform: rotate(45deg); }
 verify-body[kind=star][part=monitor] .disc verify-icon { transform: rotate(-45deg); }
+/* what has not acted lately recedes; a promise stays a quiet mark until it judges */
+verify-body[kind=star][quiet]:not([selected]):not([onpath]):not([alarm]) { opacity: calc(0.62 * var(--depth, 1)); filter: saturate(0.55); transition: opacity 500ms, filter 500ms; }
+verify-body[kind=star][part=monitor][quiet]:not([selected]):not([onpath]):not([alarm]) { opacity: calc(0.42 * var(--depth, 1)); filter: saturate(0.3); }
+verify-body[kind=star][minor] .name { font-size: 11px; font-weight: 500; }
 verify-body[kind=star][part=driver] .disc { border-radius: 42%; }
 @keyframes corona { to { transform: scale(1.45) rotate(360deg); } }
 

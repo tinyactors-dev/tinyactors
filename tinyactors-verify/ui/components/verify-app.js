@@ -75,7 +75,7 @@ class VerifyApp extends HTMLElement {
     store.addEventListener('choice', (e) => {
       const q = e.detail;
       if (!store.taken?.has(String(q.actor)) || this.actions.isOpen) return;
-      const p = canvas.scene.pos.get(q.actor) ?? canvas.scene.layout.parts.get(store.actors.get(q.actor)?.group);
+      const p = canvas.scene.pos.get(q.actor) ?? canvas.scene.layout.of.get(store.actors.get(q.actor)?.group);
       if (!p) return;
       const [px, py] = canvas.camera.toScreen(p.x, p.y);
       canvas.dispatchEvent(new CustomEvent('act', { detail: { actor: q.actor, x: px, y: py } }));
