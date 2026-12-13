@@ -22,7 +22,10 @@
      nothing of the network) leaves every other question's answers in
      place. Otherwise, and past a question's last answer, it answers the
      question's first option, which by convention is the simplest (no
-     fault, the default); each such answer counts in `diverged`. A shrinker
+     fault, the default); each such answer counts in `diverged`. With
+     `rest` 'sample', it samples there instead and counts nothing: the
+     guided search replays a journal up to an answer it changed, and
+     samples the run from there. A shrinker
      simplifies entries of a journal and replays it. A question with one
      option is not asked by the charts.
 
@@ -40,6 +43,8 @@
   <datamodel>
     <data id="seed" expr="1"/>
     <data id="journal" expr="null"/>
+    <data id="rest" expr="'first'"/>
+    <!-- replay, past a question's answers: 'first' its first option, 'sample' by weight -->
     <!-- replay: [{question, value}] -->
     <data id="state" expr="0"/>
     <!-- the generator's state -->
@@ -87,6 +92,7 @@
       asked[question] = n + 1;
       var answers = queues[question] || [];
       if (n &lt; answers.length &amp;&amp; offers(options, answers[n])) return answers[n];
+      if (rest === 'sample') return sample(options);
       diverged += 1;
       return options[0].value;
     }

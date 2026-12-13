@@ -112,13 +112,14 @@ export class Simulation extends EventEmitter {
   // `drive`: a Drive (src/drive.mjs): the world's driven links' requests
   // also go to the live system, whose answers the requesters hear, and the
   // shadow's answers are predictions the `shadow` monitor holds them to.
-  constructor(world, { seed = world.seed, fuzz = null, journal = null, data = false, watch = false, drive = null, log = () => {} } = {}) {
+  constructor(world, { seed = world.seed, fuzz = null, journal = null, rest = null, data = false, watch = false, drive = null, log = () => {} } = {}) {
     super();
     this.watch = watch;
     this.drive = drive;
     this.world = world;
     this.seed = seed;
     this.chooserJournal = journal;
+    this.rest = rest; // the chooser past a journal's answers: 'first' (default) or 'sample'
     this.fuzz = fuzz;
     this.log = log;
     this.closed = false;
@@ -313,7 +314,7 @@ export class Simulation extends EventEmitter {
     const monitors = [...world.monitors.map((m) => m.name), ...boundary];
     if (runtime('chooser')) {
       const journal = this.chooserJournal && this.chooserJournal.map(({ question, value }) => ({ question, value }));
-      spawn('chooser', 'chooser', 'verify', { seed: this.seed, ...(journal ? { journal } : {}) });
+      spawn('chooser', 'chooser', 'verify', { seed: this.seed, ...(journal ? { journal } : {}), ...(this.rest ? { rest: this.rest } : {}) });
     }
     if (runtime('episode')) {
       this.episode = String(spawn('episode', 'episode', 'verify', {

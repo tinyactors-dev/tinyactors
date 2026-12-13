@@ -45,36 +45,106 @@
 // its journal's answers (past its end, each question's first option, the
 // calmest), as `verify fuzz` replays a world's kept findings: a bug found
 // once stays found in one cheap episode, while the search looks further.
+//
+// `strategy` is 'sampling' (default) or 'guided'. Guided keeps the
+// episodes that reached a transition, or a pair of one actor's
+// consecutive transitions, that no earlier episode reached (in Verify's
+// host: the project's own host is not traced), replays one of them to an
+// answer that had other options, gives another there and samples the
+// rest; with probability `explore` (default 0.3) it samples a fresh
+// episode instead. `stopAtFirst` ends the search at its first finding.
 import { loadWorld } from './world.mjs';
 import { Simulation } from './simulation.mjs';
 
-export async function search(world, { seed, episodes = 100, replay = [], horizon = 600_000, step = 1000, weather = 5000, calm = 6, after = 60_000, application, log = () => {} } = {}) {
+export async function search(world, { seed, episodes = 100, replay = [], strategy = 'sampling', explore = 0.3, stopAtFirst = false, horizon = 600_000, step = 1000, weather = 5000, calm = 6, after = 60_000, application, log = () => {} } = {}) {
   if (typeof world === 'string') world = await loadWorld(world);
   if (typeof application !== 'function') throw new Error('search: `application` starts the project for an episode');
   const first = seed ?? world.seed;
   const result = { episodes: 0, findings: [] };
   const known = new Set();
-  const runs = [...replay.map((kept) => ({ seed: kept.seed, journal: kept.journal ?? [] })), ...Array.from({ length: episodes }, (_, i) => ({ seed: first + i, journal: null }))];
+  if (strategy !== 'sampling' && strategy !== 'guided') throw new Error(`search: no strategy ${strategy}`);
+  const guide = strategy === 'guided' ? new Guide(first, explore) : null;
+  const runs = [...replay.map((kept) => ({ seed: kept.seed, journal: kept.journal ?? [] })), ...Array.from({ length: episodes }, (_, i) => ({ seed: first + i, journal: null, searching: true }))];
   for (const run of runs) {
-    const { findings, journal } = await episode(world, { ...run, horizon, step, weather, calm, after, application, log });
+    const planned = run.searching && guide ? guide.next() : null;
+    const { findings, journal, coverage } = await episode(world, { seed: run.seed, journal: planned ?? run.journal, rest: planned ? 'sample' : null, horizon, step, weather, calm, after, application, log });
+    guide?.taken(journal, coverage);
+    result.episodes++;
     for (const finding of findings) {
       const key = `${finding.promise}\u0000${finding.key ?? ''}`;
       if (known.has(key)) continue;
       known.add(key);
-      result.findings.push({ seed: run.seed, journal, promise: finding.promise, key: finding.key ?? null, message: finding.message, at: finding.at });
+      result.findings.push({ seed: run.seed, journal: journal.map(({ question, value }) => ({ question, value })), promise: finding.promise, key: finding.key ?? null, message: finding.message, at: finding.at });
     }
-    result.episodes++;
+    if (stopAtFirst && result.findings.length) break;
   }
   return result;
 }
 
+// The guided strategy: coverage-guided search over journals. An episode
+// whose steps take a transition no earlier episode took, or one right
+// after another for the first time in an actor, keeps its journal in the
+// corpus. Each later episode, but for a share `explore` sampled afresh,
+// replays a corpus journal (the newest finds first, by weight) up to an
+// answer, gives that question another of its options, and samples the
+// rest of the run: a variation of a run that reached something new.
+class Guide {
+  constructor(seed, explore) {
+    this.state = seed | 0;
+    this.explore = explore;
+    this.corpus = []; // [{ journal, gain }]
+    this.seen = new Set();
+  }
+
+  random() { // mulberry32, as the chooser's
+    this.state = (this.state + 0x6D2B79F5) | 0;
+    let t = Math.imul(this.state ^ (this.state >>> 15), 1 | this.state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  // The next episode's journal, or null to sample afresh.
+  next() {
+    if (!this.corpus.length || this.random() < this.explore) return null;
+    const total = this.corpus.reduce((sum, entry, i) => sum + entry.gain * (i + 1), 0);
+    let at = this.random() * total;
+    const entry = this.corpus.find((e, i) => (at -= e.gain * (i + 1)) < 0) ?? this.corpus.at(-1);
+    const changeable = entry.journal.map((answer, i) => [answer, i]).filter(([answer]) => (answer.options ?? []).length > 1);
+    if (!changeable.length) return null;
+    const [answer, cut] = changeable[Math.floor(this.random() * changeable.length)];
+    const others = answer.options.filter((o) => JSON.stringify(o.value) !== JSON.stringify(answer.value));
+    const other = others[Math.floor(this.random() * others.length)].value;
+    return [...entry.journal.slice(0, cut).map(({ question, value }) => ({ question, value })), { question: answer.question, value: other }];
+  }
+
+  // An episode's journal and coverage: kept when it reached something new.
+  taken(journal, coverage) {
+    let gain = 0;
+    for (const key of coverage) if (!this.seen.has(key)) { this.seen.add(key); gain++; }
+    if (gain) this.corpus.push({ journal, gain });
+  }
+}
+
 // One seed (and journal): the world and the project side by side until
-// the horizon or the first finding. Its findings, and the chooser's answers.
-async function episode(world, { seed, journal: replayed, horizon, step, weather, calm, after, application, log }) {
-  const simulation = new Simulation(world, { seed, journal: replayed, fuzz: { horizon, weather, calm }, log });
+// the horizon or the first finding. Its findings, the chooser's answers
+// (with their options), and its coverage: each transition taken, by chart,
+// and each pair of transitions one actor took in a row.
+async function episode(world, { seed, journal: replayed, rest, horizon, step, weather, calm, after, application, log }) {
+  const simulation = new Simulation(world, { seed, journal: replayed, rest, fuzz: { horizon, weather, calm }, log });
   const findings = [];
+  const coverage = new Set();
+  const last = new Map(); // actor → its last transition's key
   let journal = [];
-  simulation.on('event', (event) => { if (event.type === 'finding') findings.push(event); });
+  simulation.on('event', (event) => {
+    if (event.type === 'finding') findings.push(event);
+    if (event.type !== 'step' || event.chart === 'chooser' || event.chart === 'episode') return;
+    for (const t of event.transitions ?? []) {
+      const key = `${event.chart}|${t.source}|${t.event ?? ''}|${(t.targets ?? []).join(' ')}`;
+      coverage.add(key);
+      if (last.has(event.actor)) coverage.add(`${last.get(event.actor)} > ${key}`);
+      last.set(event.actor, key);
+    }
+  });
   let project = null;
   try {
     await simulation.boot();
@@ -102,10 +172,10 @@ async function episode(world, { seed, journal: replayed, horizon, step, weather,
       await project.tick(step);
       await simulation.exclusive(() => simulation.advance(step));
     }
-    journal = (await simulation.choices()).made.map(({ question, value }) => ({ question, value }));
+    journal = (await simulation.choices()).made;
   } finally {
     await project?.close?.();
     simulation.close();
   }
-  return { findings, journal };
+  return { findings, journal, coverage };
 }

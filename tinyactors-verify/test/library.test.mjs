@@ -78,3 +78,13 @@ test('a request is answered when the link delivers, never when it loses or drops
   assert.deepEqual(outcomes, ['pending', 'pending', 'counted 2', 'error.communication'],
     'the lost one was counted and not answered, the dropped one never arrived, the third was counted second');
 });
+
+test('a guided search finds the same bug and is reproducible from its seed', async () => {
+  const run = () => search(world, { strategy: 'guided', seed: 3, episodes: 30, horizon: 120_000, calm: 1, stopAtFirst: true, application: counting });
+  const first = await run();
+  assert.equal(first.findings.length, 1);
+  assert.equal(first.findings[0].promise, 'once');
+  const second = await run();
+  assert.equal(second.episodes, first.episodes, 'the same seed reaches its finding after the same episodes');
+  assert.deepEqual(second.findings[0].journal, first.findings[0].journal);
+});
