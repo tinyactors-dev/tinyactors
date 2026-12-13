@@ -86,7 +86,7 @@ class VerifyApp extends HTMLElement {
       const [px, py] = canvas.camera.toScreen(p.x, p.y);
       canvas.dispatchEvent(new CustomEvent('act', { detail: { actor: q.actor, x: px, y: py } }));
     });
-    canvas.addEventListener('data', (e) => { const a = store.actors.get(e.detail.actor); if (a) this.inspector.show(a); });
+    canvas.addEventListener('data', (e) => { const a = store.actors.get(e.detail.actor); if (a) { if (store.mode === 'live') desk.inspect(a); else this.inspector.show(a); } });
     store.addEventListener('data', (e) => { if (this.inspector.isOpen && this.inspector.actor?.id === e.detail.actor) this.inspector.show(this.inspector.actor); });
     this.querySelector('.clock').addEventListener('click', async (e) => {
       const r = e.currentTarget.getBoundingClientRect();

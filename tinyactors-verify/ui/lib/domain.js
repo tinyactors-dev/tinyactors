@@ -1,10 +1,11 @@
+import { text } from './presentation.js';
 // The overview and waterfall share a definition of the participants.
 // The full trace stays in Store even when a relay is folded away.
 export const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const human = text => String(text ?? '').replace(/[._-]/g, ' ').replace(/^./, c => c.toUpperCase());
 export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
-export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? JSON.stringify(v) : v).join(' ') : String(value);
+export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? text(v) : v).join(' ') : String(value);
 export const boundary = {
   unanswered: 'Requests receive an answer in time', answers: 'Replies match the service contract',
   errors: 'Charts run without execution errors', shadow: 'Live replies match the simulation',
@@ -22,7 +23,7 @@ export function participants(store) {
   for (const a of store.actors.values()) {
     if (a.ended != null || !important(store, a)) continue;
     const part = store.part(a.group);
-    const label = part.kind === 'processor' ? part.meta['html:title'] || a.group : group(a);
+    const label = store.mode === 'live' && part.kind === 'application' ? a.chart : part.kind === 'processor' ? part.meta['html:title'] || a.group : group(a);
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(a);
   }

@@ -206,7 +206,14 @@ episode count, boundary monitors, recent steps and observations.
 `fuzz.next` starts the next seed paused. Sampling pauses on findings
 and every twentieth episode. Feed the embedded watch through the loopback watch port or through
 `POST /live/v1/traces` with a collector key or the configured exe.dev
-peer. The peer can only post traces. Set `VERIFY_EXE_PEER` only behind
+peer. The peer can post traces and poll and answer requests at
+`/live/snapshots` (GET and POST). A browser can request a current
+reading for an observed Support actor with `GET /live/api/snapshot?actor=support%2F1`.
+Concurrent reads coalesce. Responses expire after delivery and unanswered
+reads time out after nine seconds. Support selects shareable fields.
+The three views share the canvas. Overview and Waterfall position the
+actor bodies at HUD anchors. Render values with the structured presenter,
+including metadata when available. Set `VERIFY_EXE_PEER` only behind
 the exe.dev proxy which authenticates the source VM. Browsers subscribe
 to `/api/stream?snapshot=1` for a snapshot on connection and every reset.
 The snapshot includes metadata for ended actors in the recent history.

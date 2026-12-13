@@ -1,3 +1,5 @@
+import { text } from './presentation.js';
+
 // An actor's data model as things: a collection of records (posts, notes,
 // commits, an outbox) becomes items keyed by their identity, each with the
 // one field that says where it is (its revision, status or state).
@@ -50,7 +52,7 @@ export function things(variables, meta = {}) {
     } else if (typeof value === 'object' && isMap(value)) {
       out.push({ name, kind: 'collection', items: Object.entries(value).map(([k, v]) => ({ key: String(short(k)), mark: mark(v), value: v })) });
     } else if (typeof value === 'object') {
-      out.push({ name, kind: 'value', text: mark(value) || '{…}', value });
+      out.push({ name, kind: 'value', text: mark(value) || text(value), value });
     } else {
       out.push({ name, kind: 'value', text: String(mark(value)), value });
     }

@@ -8,6 +8,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Simulation } from './simulation.mjs';
+import { Snapshots } from './snapshots.mjs';
 import { Watch } from './watch.mjs';
 import { keepSession } from './session.mjs';
 
@@ -91,6 +92,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   if (liveWorld) sources.set('live', await serve(liveWorld, { port: livePort, watch: true, log }));
   if (!watch && !drive && !sampling) sources.set('fuzz', await serve(world, { port: 0, sampling: true, paused: true, log }));
   const stream = new Stream();
+  const snapshots = liveWorld && trustedPeer ? new Snapshots() : null;
   const fuzz = sampling ? { horizon: 600_000 } : null;
   let episodes = 1;
   async function nextSeed(current, speed) {
@@ -193,8 +195,24 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     try {
       // Only enable this on a private exe.dev VM behind its HTTPS proxy.
       // The proxy strips caller-supplied headers and attests the peer.
-      // Even an authenticated peer may only contribute traces.
+      // The peer can send traces and answer targeted snapshot requests.
       const peer = request.headers['x-exedev-source-vm'];
+      if (snapshots && peer === trustedPeer && url.pathname === '/live/snapshots') {
+        if (request.method === 'GET') return reply(response, 200, await snapshots.poll());
+        if (request.method === 'POST') {
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of request) {
+            size += chunk.length;
+            if (size > 65536) return reply(response, 413, { ok: false });
+            chunks.push(chunk);
+          }
+          let result;
+          try { result = snapshots.receive(JSON.parse(Buffer.concat(chunks).toString())); }
+          catch { return reply(response, 400, { ok: false }); }
+          return reply(response, 200, result);
+        }
+      }
       if (peer && trustedPeer) {
         if (peer !== trustedPeer || request.method !== 'POST' || url.pathname !== '/live/v1/traces' || !sources.has('live')) {
           return reply(response, 403, { ok: false });
@@ -207,6 +225,15 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
         if (!key || request.headers.authorization !== 'Bearer ' + key) return reply(response, 403, { ok: false });
         request.url = '/v1/traces';
         return sources.get('live').handle(request, response);
+      }
+      if (snapshots && request.method === 'GET' && url.pathname === '/live/api/snapshot') {
+        const actor = url.searchParams.get('actor');
+        const live = sources.get('live').simulation();
+        if (!/^support\/[1-9]\d*$/.test(actor) || !live.actors.has(actor)) return reply(response, 404, { error: 'Actor is no longer active' });
+        let pending;
+        try { pending = snapshots.request(actor); }
+        catch { return reply(response, 429, { error: 'Too many readings in progress' }); }
+        return reply(response, 200, await pending);
       }
       const source = /^\/(live|fuzz)(\/api\/.*)$/.exec(url.pathname);
       if (source && sources.has(source[1])) {
@@ -271,6 +298,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     simulation: () => simulation,
     handle: server.listeners('request')[0],
     async close() {
+      snapshots?.close();
       for (const child of sources.values()) await child.close();
       clearTimeout(watcher?.late);
       simulation.close();

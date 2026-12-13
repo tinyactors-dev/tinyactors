@@ -8,6 +8,12 @@ The visualization `verify server` serves at `/`: web components, an import map, 
 
 ## Following a run
 
+All three views use the same canvas. The HUD places actors next to their
+labels in Overview and at lane heads in Waterfall. Select a participant
+for structured values and recent events. Live requests a fresh reading
+from Support on selection or Refresh. Last observed state comes from
+traces and remains available when a current reading is unavailable.
+
 Overview groups people and application actors by device or service.
 `v:highlight="notes running edits"` names important variables and includes
 a processor in the overview. Put the promise in a monitor’s `html:title`.

@@ -1,5 +1,5 @@
 verify-app { --head: 62px; --tools: 60px; }
-verify-app:not([data-view=engine]) > :not(verify-desk) { visibility: hidden; pointer-events: none; }
+verify-app:not([data-view=engine]) > :not(verify-desk,verify-canvas) { visibility: hidden; pointer-events: none; }
 verify-app[data-view=engine] .corner { top: calc(var(--head) + 12px); }
 verify-app[data-view=engine] verify-desk :is(.tools,main) { display:none }
 verify-desk {
@@ -27,7 +27,7 @@ verify-desk {
   & .bad i {background:#ff758e}
   & .tools {top:var(--head);height:var(--tools);background:#101725}
   & .time, & time, & .checks b, & .metric strong {font-family:var(--mono);font-variant-numeric:tabular-nums}
-  & main {top:calc(var(--head) + var(--tools));bottom:0;overflow:auto;padding-bottom:45px; background:radial-gradient(ellipse at 20% -15%,#172539,transparent 60%),#0a101b}
+  & main {top:calc(var(--head) + var(--tools));bottom:0;overflow:auto;padding-bottom:45px; background:transparent}
   & .summary {padding:34px 0 24px;gap:4vw}
   & .summary>div:first-child {margin-right:auto}
   & .eyebrow {font-size:10px;color:var(--mint);text-transform:uppercase;letter-spacing:2px;font-weight:700}
@@ -43,15 +43,15 @@ verify-desk {
   & .spark i {width:3px;background:var(--mint)}
   & .workspace {display:grid;grid-template-columns:minmax(0,1fr) minmax(304px,29%);gap:24px}
   & .clusters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:14px;align-items:start}
-  & article {background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  & article {background:#10162685;border:1px solid #a4bcf333;border-radius:14px;overflow:hidden}
   & .participant {padding:13px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;align-items:center;overflow-wrap:anywhere}
   & .participant+.participant {border-top:1px solid #202a3a}
   & .person {justify-content:start;background:none;border:none;padding:3px 0;text-align:left;gap:10px}
   & .person:hover {color:var(--mint)}
-  & .planet {width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 30% 24%,#ecf4ff,#8c94fe 43%,#4539a6);box-shadow:0 0 12px #7582ed55;flex-shrink:0}
-  & .driver .planet {background:radial-gradient(circle at 30% 24%,#fff3c9,#efaf58 46%,#954c2c)}
+  & .planet {width:32px;height:32px;flex:none}
+
   & em {font:11px var(--mono);color:#a9baff;line-height:1.6}
-  & .fields, & .recent {grid-column:1/-1;padding-left:25px}
+  & .fields, & .recent {grid-column:1/-1;padding-left:42px}
   & .fields:empty {display:none}
   & .fields small {margin-right:12px;display:inline-block}
   & .fields b {color:#ddeafe;font-weight:500}
@@ -65,11 +65,11 @@ verify-desk {
   & .notices, & .filters {flex-wrap:wrap}
   & .filters {padding:12px 0}
   & .filters h2 {margin-right:auto}
-  & .trace {overflow:auto;height:calc(100% - 80px);border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  & .trace {overflow:auto;height:calc(100% - 80px);border:1px solid var(--line);border-radius:12px;background:#0b102394}
   & .trace p {padding:24px}
   & .lanes {display:flex;position:sticky;top:0;background:#1c2637;z-index:2}
-  & .lanes b, & .lanes span {width:176px;text-align:center; font:12px var(--mono);padding:16px 5px;overflow:hidden;text-overflow:ellipsis}
-  & .lanes span {width:95px}
+  & .lanes b, & .lanes > span {width:176px;text-align:center; font:12px var(--mono);padding:16px 5px;overflow:hidden;text-overflow:ellipsis}
+  & .lanes > span {width:95px}
   & .moment {width:100%;height:62px;position:relative;border-radius:0;border:none;border-bottom:1px solid #ffffff08;
     background-image:repeating-linear-gradient(90deg,transparent 0 175px,#38445b 175px 176px);background-position:8px 0;background-color:transparent}
   & .moment:hover {background-color:#1c2637}
@@ -121,4 +121,27 @@ verify-app[data-mode=live] :is(.corner .clock,verify-timeline .palette) {display
   verify-desk button,verify-desk select {min-height:44px}
   verify-app {--head:108px;--tools:96px}
   verify-desk nav {height:46px}
+}
+
+/* Every projection shares the same sky, actors and message layer. */
+verify-app:not([data-view=engine]) verify-canvas {pointer-events:none}
+verify-app:not([data-view=engine]) verify-canvas .bodies,
+verify-app:not([data-view=engine]) verify-messages {z-index:62;pointer-events:none}
+verify-app:not([data-view=engine]) verify-canvas .bodies * {pointer-events:none}
+verify-app:not([data-view=engine]) verify-desk header,
+verify-app:not([data-view=engine]) verify-desk .tools {z-index:64}
+verify-desk .lanes button {width:176px;justify-content:start;min-height:54px;border:none;border-radius:0;background:transparent}
+verify-desk .lanes button span:last-child {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+verify-desk .lanes button:hover {background:#38445b}
+verify-desk .state {display:inline-block;background:#21364a;color:#8eead5;padding:4px 10px;border-radius:14px;margin-bottom:10px}
+verify-desk .person {min-height:44px}
+verify-desk .person:hover {background:#8099ee16}
+verify-desk .presentation {margin:12px 0}
+verify-desk .fieldsInput fieldset {display:grid;grid-template-columns:1fr 1fr;gap:6px;border:0;padding:8px 0}
+verify-desk .fieldsInput input {min-width:0;cursor:text}
+verify-desk .fieldsInput select {min-width:0}
+verify-desk dialog:has(.reading) {margin:0;top:calc(var(--head) + 8px);left:auto;right:12px;max-height:calc(100dvh - var(--head) - 24px)}
+verify-desk dialog:has(.reading)::backdrop {background:#03071936;backdrop-filter:none}
+@media (pointer:fine) and (min-width:641px) {
+  verify-app[data-view=engine] :is(verify-inspector,verify-chart,verify-story) {top:calc(var(--head) + 10px)}
 }

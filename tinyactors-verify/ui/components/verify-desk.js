@@ -1,3 +1,4 @@
+import { present } from '../lib/presentation.js';
 import { action, clock, escape as h, human, monitors, participants, waterfall } from '../lib/domain.js';
 import { things } from '../lib/values.js';
 import { CONDITION } from '../lib/colors.js';
@@ -26,12 +27,15 @@ class VerifyDesk extends HTMLElement {
       <section class="tools"><b>${h(human(s.name))}</b><span class="time"></span><span class="controls"></span></section>
       <main></main><dialog></dialog><output role="status" hidden></output>`;
     this.main = this.querySelector('main');
+    this.main.addEventListener('scroll', () => app.canvas.invalidateProjection(), true);
+    new ResizeObserver(() => app.canvas.invalidateProjection()).observe(this.main);
     this.dialog = this.querySelector('dialog');
     const source = this.querySelector('.source');
     source.value = s.mode;
     source.onchange = () => { location.search = source.value === 'simulation' ? '' : '?source=' + source.value; };
     this.addEventListener('click', e => {
       const b = e.target.closest('[data-cmd]');
+      if (b?.dataset.cmd === 'remove') return b.closest('fieldset').remove();
       if (b && !this.busy) this.act(b.dataset.cmd,b.dataset.id).catch(error => this.notify(error.message));
     });
     this.addEventListener('change', e => {
@@ -76,6 +80,7 @@ class VerifyDesk extends HTMLElement {
 
   show(view) {
     this.view = this.app.dataset.view = view;
+    this.app.canvas.project(view === 'engine' ? null : this.main);
     for (const b of this.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.dataset.id === view));
     this.main.scrollTop = 0;
     this.controls();
@@ -113,6 +118,7 @@ class VerifyDesk extends HTMLElement {
     this.html = html;
     this.lastView = this.view;
     this.main.innerHTML = html;
+    this.app.canvas.invalidateProjection();
     const trace = this.main.querySelector('.trace');
     if (trace) {
       trace.scrollLeft = left;
@@ -136,12 +142,12 @@ class VerifyDesk extends HTMLElement {
       return `<small>${h(human(t.name))} <b>${h(value || '0')}</b></small>`;
     }).join('');
     const held = s.taken.has(a.id);
-    const label = a.name?.split('.').at(-1) || a.chart;
+    const label = s.mode === 'live' ? a.name || a.chart + ' ' + a.id.split('/').at(-1) : a.name?.split('.').at(-1) || a.chart;
     const state = a.configuration.filter(x => x !== a.chart).join(' · ') || a.configuration.at(-1);
     const last = a.last?.event;
     const recent = last?.name === 'chosen' ? action(last.data?.value) : last?.name;
     return `<div class="participant ${driver ? 'driver' : ''}">
-      <button class="person" data-cmd="inspect" data-id="${h(a.id)}"><span class="planet"></span>
+      <button class="person" data-cmd="inspect" data-id="${h(a.id)}"><span class="planet" data-body="${h(a.id)}"></span>
       <span>${h(human(label))}</span><em>${h(state || 'active')}</em></button>
       ${driver && s.mode === 'simulation' ? button('actions',held ? 'Answer' : 'Act','hand',a.id) : ''}
       <div class="fields">${detail}</div>${recent ? `<small class="recent">${h(recent)}</small>` : ''}</div>`;
@@ -190,6 +196,7 @@ class VerifyDesk extends HTMLElement {
     const selected = this.focusLane ? rows.filter(r => [r.from,r.to].includes(this.focusLane)) : rows;
     const visible = selected.slice(-250);
     const lanes = names(visible);
+    const byLane = new Map(visible.map(r => [r.to,r.step.actor]));
     const origin = selected[0]?.step.at || 0;
     const lane = name => 95 + lanes.indexOf(name) * 176 + 88;
     return `<div class="filters"><h2>Waterfall <span>${visible.length} / ${selected.length}</span></h2>
@@ -199,7 +206,7 @@ class VerifyDesk extends HTMLElement {
       ${this.start ? button('history','Earlier steps','history') : ''}
       ${button('follow',this.follow ? 'Following' : 'Follow latest','arrow-down')}</div>
       <div class="trace">${visible.length ? `<div style="width:${95+176*lanes.length}px">
-      <div class="lanes"><span>Elapsed</span>${lanes.map(n => `<b>${h(n)}</b>`).join('')}</div>
+      <div class="lanes"><span>Elapsed</span>${lanes.map(n => byLane.has(n) ? `<button data-cmd="inspect" data-id="${h(byLane.get(n))}" title="${h(n)}"><span class="planet" data-body="${h(byLane.get(n))}"></span><span>${h(n)}</span></button>` : `<b>${h(n)}</b>`).join('')}</div>
       ${visible.map(({step,from,to,label,fault,parent}) => {
         const x = lane(from), y = lane(to);
         const elapsed = step.at - origin;
@@ -272,6 +279,37 @@ class VerifyDesk extends HTMLElement {
     }).catch(() => {});
   }
 
+  inspect(actor) {
+    if (!actor) return this.notify('This participant has left the run');
+    const s = this.s, id = actor.id;
+    const meta = s.part(actor.group)?.meta;
+    const current = s.mode === 'live' && actor.ended == null && id.startsWith('support/');
+    const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
+    const trail = events.map(step => button('detail', clock(step.at) + ' · ' + (step.event?.name || 'Start'), 'activity', step.id)).join('');
+    const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(' → ') : 'State not reported';
+    this.panel(actor.name || actor.chart + ' · ' + id.split('/').at(-1), `
+      ${button('focus','Zoom to actor','orbit',id)}${button('lane','Follow in waterfall','activity',id)}
+      <section class="reading"></section>
+      <h3>Recent activity</h3>${trail || '<p>No recent events in this window</p>'}`);
+    const reading = this.dialog.querySelector('.reading');
+    const observed = `<p>Last observed · ${h(actor.chart)}</p>${config(actor.configuration)}`;
+    if (!current) {
+      reading.innerHTML = observed + (actor.variables ? present(actor.variables,meta) : '<p>No variables recorded for this participant.</p>');
+      return;
+    }
+    reading.innerHTML = observed + '<p role="status">Requesting current state from Support…</p>';
+    // Update the original reading only. A later tap may have opened another actor.
+    fetch('/live/api/snapshot?actor=' + encodeURIComponent(id), { cache: 'no-store', signal: AbortSignal.timeout(11000) })
+      .then(r => r.json()).then(result => {
+        if (!reading.isConnected) return;
+        if (result.actor !== id || !result.variables) throw new Error();
+        reading.innerHTML = `<p>Support · Read at ${h(new Date(result.at).toLocaleTimeString())}</p>
+          ${config(result.configuration)}${present(result.variables,meta)}${button('inspect','Refresh','refresh-cw',id)}`;
+      }).catch(() => {
+        reading.innerHTML = observed + '<p>Current reading unavailable. This actor may be private, offline or finished.</p>' + button('inspect','Try again','refresh-cw',id);
+      });
+  }
+
   async act(cmd,id) {
     const s = this.s, a = s.actors.get(id);
     const select = q => this.dialog.querySelector(q).value;
@@ -290,8 +328,7 @@ class VerifyDesk extends HTMLElement {
         case 'seed': return await this.run('fuzz.next');
         case 'keep': await this.run('finding.keep'); return this.notify('Saved for regression testing');
         case 'focus': close(); this.show('engine'); return requestAnimationFrame(() => this.app.canvas.goToActor(id,{open:false}));
-        case 'inspect':
-          return this.panel(a.name || a.chart,`<p>${h(a.configuration.join(' → '))}</p>${button('focus','Show in engine','orbit',id)}${button('lane','Follow in waterfall','activity',id)}<pre>${h(JSON.stringify(a.variables ?? {},null,2))}</pre>`);
+        case 'inspect': return this.inspect(a);
         case 'lane': this.focusLane = a.name || a.chart; this.start = null; close(); return this.show('waterfall');
         case 'finding': {
           const f = await s.finding(Number(id));
@@ -305,7 +342,10 @@ class VerifyDesk extends HTMLElement {
           return this.panel(step.event?.name || step.chart,`
             ${s.steps.has(step.cause) ? button('detail','Previous cause','corner-up-left',step.cause) : ''}
             ${s.actors.has(step.actor) ? button('focus','Show in engine','orbit',step.actor) : ''}
-            <pre>${h(JSON.stringify(step,null,2))}</pre>`);
+            ${s.actors.has(step.actor) ? button('inspect','Participant','scan-eye',step.actor) : ''}
+            <p>${h(s.actors.get(step.actor)?.name || step.chart)} · ${clock(step.at)}</p>
+            ${present({ ...step.event?.data && { input: step.event.data }, entered: step.entered, exited: step.exited,
+              changes: step.assigned, sent: step.sends, transitions: step.transitions }, { 'v:highlight':'entered changes' })}`);
         }
         case 'all': this.all = !this.all; this.focusLane = null; return this.render();
         case 'history': this.start = null; return this.render();
@@ -349,14 +389,27 @@ class VerifyDesk extends HTMLElement {
         }
         case 'event': {
           this.pending = this.commands[id];
-          this.panel(this.pending.title,`<label>Optional event data (JSON)<textarea id="payload" placeholder="{}"></textarea></label>${button('send','Send event','send','','primary')}`);
+          this.panel(this.pending.title,`<h3>Event fields</h3><div class="fieldsInput"></div>${button('field','Add field','plus')}${button('send','Send event','send','','primary')}`);
           return;
         }
+        case 'field':
+          this.dialog.querySelector('.fieldsInput').insertAdjacentHTML('beforeend', `<fieldset>
+            <input aria-label="Field name" placeholder="Name"><select aria-label="Type"><option>Text</option><option>Number</option><option>Yes</option><option>No</option></select>
+            <input aria-label="Value" placeholder="Value">${button('remove','Remove','x')}</fieldset>`);
+          return;
         case 'choose':
         case 'send': {
           const c = cmd === 'choose' ? this.commands[id] : this.pending;
           const args = {...c.args};
-          if (cmd === 'send' && select('#payload').trim()) args.data = JSON.parse(select('#payload'));
+          if (cmd === 'send') {
+            const fields = [...this.dialog.querySelectorAll('fieldset')].map(row => {
+              const [key,type,value] = [...row.querySelectorAll('input,select')].map(el => el.value);
+              if (!key.trim()) throw new Error('Enter a field name');
+              if (type === 'Number' && (!value.trim() || !Number.isFinite(Number(value)))) throw new Error('Enter a number');
+              return [key.trim(),type === 'Number' ? Number(value) : type === 'Text' ? value : type === 'Yes'];
+            });
+            if (fields.length) args.data = Object.fromEntries(fields);
+          }
           this.start = s.stepList.at(-1)?.id;
           await this.run(c.name,args);
           trace();

@@ -1,4 +1,5 @@
 import './verify-icon.js';
+import { present } from '../lib/presentation.js';
 
 // <verify-inspector>: the whole of an actor's data, as its chart names it: a
 // tree where an object or array opens and closes, a value that a step just
@@ -13,33 +14,19 @@ class VerifyInspector extends HTMLElement {
   }
   get isOpen() { return !this.hidden; }
   show(actor) {
+    const tree = this.querySelector('.tree');
+    const updating = this.isOpen && this.actor?.id === actor.id;
+    const opened = new Map();
+    if (updating) for (const d of tree.querySelectorAll('details')) opened.set(d.dataset.field, d.open);
+    const scroll = updating ? tree.scrollTop : 0;
     this.actor = actor;
     this.querySelector('.who').textContent = actor.name ?? actor.chart;
-    const tree = this.querySelector('.tree');
-    tree.replaceChildren(...Object.entries(actor.variables ?? {}).map(([k, v]) => this.#node(k, v, 0, actor.changed?.[k])));
+    const meta = this.closest('verify-app')?.store?.part(actor.group)?.meta;
+    tree.innerHTML = present(actor.variables ?? {}, { ...meta, changed: actor.changed });
+    for (const d of tree.querySelectorAll('details')) if (opened.has(d.dataset.field)) d.open = opened.get(d.dataset.field);
     this.hidden = false;
+    tree.scrollTop = scroll;
   }
   close() { this.hidden = true; }
-  #node(key, value, depth, changed) {
-    const open = depth < 1;
-    if (value && typeof value === 'object') {
-      const d = document.createElement('details');
-      d.open = open && Object.keys(value).length <= 12;
-      const s = document.createElement('summary');
-      s.innerHTML = '<b></b> <i></i>';
-      s.querySelector('b').textContent = key;
-      s.querySelector('i').textContent = Array.isArray(value) ? `[${value.length}]` : `{${Object.keys(value).length}}`;
-      if (changed) { s.classList.add('changed'); s.title = `changed by step ${changed.step}`; }
-      d.append(s, ...Object.entries(value).map(([k, v]) => this.#node(k, v, depth + 1)));
-      return d;
-    }
-    const row = document.createElement('div');
-    row.className = 'leaf';
-    row.innerHTML = '<b></b> <span></span>';
-    row.querySelector('b').textContent = key;
-    row.querySelector('span').textContent = typeof value === 'string' ? JSON.stringify(value) : String(value);
-    if (changed) { row.classList.add('changed'); row.title = `changed by step ${changed.step}`; }
-    return row;
-  }
 }
 customElements.define('verify-inspector', VerifyInspector);

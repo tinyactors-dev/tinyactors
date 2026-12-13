@@ -341,3 +341,37 @@ test('scxml.send.type identifies I/O processor sends without image disassembly, 
     watch.close();
   }
 });
+
+test('the authenticated Support peer can answer a live actor inspection through the server', async () => {
+  const model = await world();
+  model.applications[0].system = 'support';
+  const server = await serve(model, {port:0, paused:true, liveWorld:model, trustedPeer:'ta-mcp'});
+  const headers = {'X-Exedev-Source-Vm':'ta-mcp'};
+  const queue = server.url + '/live/snapshots';
+  const snapshot = server.url + '/live/api/snapshot?actor=';
+  try {
+    assert.equal((await fetch(queue)).status,404);
+    assert.equal((await fetch(snapshot + 'support/1')).status,404);
+    const image = compileCharts([{name:'order.scxml',text:ORDER}]);
+    const batches = [];
+    const source = new Host(image,{system:'support',config:{telemetry:{flushInterval:1, resource:{'service.name':'support'}}},
+      telemetry:(signal,bytes)=>{if(signal==='traces')batches.push(fetch(server.url+'/live/v1/traces',{method:'POST',headers,body:bytes}));}});
+    image.close();
+    try {
+      await source.traceConfigure({detail:'full',values:true});
+      source.spawn('order',{name:'active'});
+      await source.idle();
+      await source.traceEnd();
+      await Promise.all(batches);
+      const state = await (await fetch(server.url+'/live/api/world')).json();
+      const actor = state.actors.find(a=>a.id.startsWith('support/'));
+      assert.ok(actor);
+      const reading = fetch(snapshot+encodeURIComponent(actor.id));
+      const { requests } = await (await fetch(queue,{headers})).json();
+      assert.equal(requests[0].actor,actor.id);
+      const result = await fetch(queue,{method:'POST',headers,body:JSON.stringify({...requests[0],variables:{orders:1}})});
+      assert.equal((await result.json()).accepted,true);
+      assert.equal((await (await reading).json()).variables.orders,1);
+    } finally { source.close(); }
+  } finally { await server.close(); }
+});

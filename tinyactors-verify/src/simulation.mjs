@@ -1112,6 +1112,6 @@ export class Simulation extends EventEmitter {
 const hashOf = (chart) => (chart.hash ??= createHash('sha256').update(chart.source ?? '').digest('hex'));
 
 // An option's value as a person reads it: { action: 'publish', slug: 'orders' } is "publish orders".
-const words = (value) => (value && typeof value === 'object' ? Object.values(value).map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ') : String(value));
+const words = (value) => (value && typeof value === 'object' ? Object.values(value).map((v) => (typeof v === 'object' ? words(v) : String(v))).join(' ') : String(value));
 
 const ICONS = { up: 'wifi', down: 'wifi-off', slow: 'snail', failing: 'triangle-alert', lossy: 'mail-x', duplicating: 'copy', reordering: 'shuffle' };

@@ -1,4 +1,5 @@
 import './verify-icon.js';
+import { present, text } from '../lib/presentation.js';
 import { chartModel } from '../lib/charts.js';
 import { CONDITION } from '../lib/colors.js';
 import { placeOf } from '../lib/scene.js';
@@ -11,7 +12,7 @@ import { placeOf } from '../lib/scene.js';
 //   3. the story: one lane per place (phone, desktop, server, site), one item per exchange between parts, the
 //      chosen faults loudest; steps of one moment fold into that moment.
 // Tapping a moment or item moves the canvas there; play tells the story moment by moment; a person's own
-// choice offers to act in that person's place. Raw data is behind "raw", never the default.
+// choice offers to act in that person's place. Event data expands in place.
 // It reads the finding's `story` (the server's; see AGENTS.md, "finding").
 //   tell(finding, store)   close()   Events: `step` { step, actor }, `close`, `take` { actor }.
 const PACE = 1400;
@@ -130,9 +131,16 @@ class VerifyStory extends HTMLElement {
     walk(data, '', 0);
     return [...out];
   }
-  #raw(value) {
-    const d = el('details', 'raw');
-    d.append(el('summary', '', 'raw'), el('pre', '', JSON.stringify(value, null, 1)));
+  #payload(value, actor) {
+    const d = el('details', 'payload');
+    d.append(el('summary', '', 'Event data'));
+    // A long story can contain many copies of the same event.
+    // Build each field tree only if somebody opens it.
+    d.addEventListener('toggle', () => {
+      if (!d.open || d.childElementCount > 1) return;
+      const group = this.#actor(actor)?.group ?? this.story.participants.find(p => p.actor === actor)?.group;
+      d.insertAdjacentHTML('beforeend', present(value, this.store.part(group)?.meta));
+    });
     return d;
   }
 
@@ -219,7 +227,7 @@ class VerifyStory extends HTMLElement {
         parts.push(alt);
       }
       if (d.changed) parts.push(this.#diff(d.changed));
-      parts.push(this.#raw(d.data));
+      if (d.data !== undefined) parts.push(this.#payload(d.data, d.actor));
       box.replaceChildren(...parts);
     };
     render();
@@ -309,10 +317,10 @@ class VerifyStory extends HTMLElement {
     } else if (row.type === 'act') {
       body.append(this.#who(row.actor), el('span', 'dim', 'chose'));
       const v = row.choice;
-      if (v && typeof v === 'object') { body.append(el('b', '', v.action ?? Object.values(v)[0])); for (const [k, x] of Object.entries(v)) if (k !== 'action') body.append(this.#value(x)); } else body.append(el('b', '', String(v)));
+      if (v && typeof v === 'object') { body.append(el('b', '', v.action ?? text(v))); for (const [k, x] of Object.entries(v)) if (k !== 'action') body.append(this.#value(x)); } else body.append(el('b', '', String(v)));
       const take = el('button', 'take'); take.type = 'button'; take.append(icon('hand'), el('span', '', 'do something else')); take.title = `Act in ${this.#name(row.actor)}'s place`;
       take.addEventListener('click', (e) => { e.stopPropagation(); this.dispatchEvent(new CustomEvent('take', { detail: { actor: row.actor, at: row.at } })); });
-      body.append(take);
+      if (this.store.mode === 'simulation') body.append(take);
     } else if (row.type === 'operator') {
       body.append(icon('wrench', 'loud'), el('b', 'loud', `${row.application} ${row.action === 'crash' ? 'crashed' : row.action}`), el('span', 'dim', row.from === null || row.from === undefined ? 'with nothing kept' : `back to its snapshot of ${clock(row.from)}`));
     } else if (row.type === 'arrival') {
@@ -333,7 +341,7 @@ class VerifyStory extends HTMLElement {
       for (const id of row.exchanges ?? []) more.append(this.#exchange(this.exchanges.get(id)));
       if (row.changed) more.append(this.#diff(row.changed));
       if (row.quiet?.length) more.append(el('span', 'quiet', `also told ${row.quiet.map((id) => this.exchanges.get(id)?.to).filter(Boolean).map((id) => this.#name(id)).join(', ')}`));
-      if (row.data !== undefined) more.append(this.#raw(row.data));
+      if (row.data !== undefined) more.append(this.#payload(row.data, row.actor));
       if (more.children.length) li.append(more);
     }
     li.addEventListener('click', (e) => { if (e.target.closest('details, button')) return; e.stopPropagation(); this.#stop(); this.#show(row.step, row.actor); this.#mark(li, true); });
@@ -374,7 +382,7 @@ class VerifyStory extends HTMLElement {
   #summary(r) {
     if (r.type === 'fault') return `${r.link} turns ${r.value}`;
     if (r.type === 'act') {
-      const v = r.choice; const what = v && typeof v === 'object' ? Object.values(v).join(' ') : v;
+      const v = r.choice; const what = v && typeof v === 'object' ? Object.values(v).map(text).join(' ') : v;
       const same = this.groups?.find((g) => g.rows.includes(r))?.rows.filter((x) => x.type === 'act' && JSON.stringify(x.choice) === JSON.stringify(v)) ?? [r];
       return `${same.map((x) => this.#name(x.actor)).join(' and ')} chose ${what}`;
     }

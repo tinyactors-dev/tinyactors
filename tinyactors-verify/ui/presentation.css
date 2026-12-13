@@ -1,0 +1,37 @@
+/* The same chart data appears on the desk, in a story and in the inspector. */
+.presentation {
+  min-width: 0;
+  font: 13px/1.55 var(--font);
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: #e6edf8;
+}
+.presentation .pv-fields { min-width: 0; }
+.presentation .pv-row { padding: 7px 0; margin: 0; }
+.presentation .pv-row + .pv-row { border-top: 1px solid #aab9ff1c; }
+.presentation div.pv-row { display: grid; grid-template-columns: minmax(0, 35%) minmax(0, 1fr); gap: 10px; }
+.presentation .pv-name { color: #becaf5; font-weight: 550; }
+.presentation .pv-important > :first-child .pv-name { color: #6ee5cb; }
+.presentation .pv-changed > :first-child { background: #ffd47917; border-radius: 5px; }
+.presentation .pv-changed > :first-child .pv-note { color: #ffd479; }
+.presentation .pv-note { font-size: 11px; margin-left: .65em; color: #a4b1cb; }
+.presentation .pv-value { white-space: pre-wrap; min-width: 0; font-variant-numeric: tabular-nums; }
+.presentation .pv-number { font-family: var(--mono); }
+.presentation .pv-empty { color: #9eabc4; font-style: italic; }
+.presentation .pv-boolean { color: #a5c7ff; }
+.presentation details.pv-row > summary, verify-story .payload > summary {
+  display: block; list-style: none; cursor: pointer; padding: 4px 0; border-radius: 4px; color: #aebde5;
+}
+.presentation details.pv-row > summary::before, verify-story .payload > summary::before {
+  content: '›'; display: inline-block; color: #91a4d2; margin-right: .6em; font-weight: 700;
+}
+.presentation details.pv-row[open] > summary::before, verify-story .payload[open] > summary::before { transform: rotate(90deg); }
+.presentation details.pv-row > summary:hover, verify-story .payload > summary:hover { background: #aab9ff12; }
+.presentation .pv-row > .pv-fields { padding-left: 10px; border-left: 1px solid #aab9ff33; }
+.presentation .pv-fields .pv-fields .pv-fields .pv-fields { padding-left: 3px; }
+verify-inspector .tree .presentation details { margin: 0; }
+verify-story .payload { min-width: 0; }
+verify-story .payload > .presentation { max-height: 40vh; overflow: auto; }
+@media (pointer: coarse) {
+  .presentation details.pv-row > summary, verify-story .payload > summary { min-height: 44px; padding-top: 10px; }
+}

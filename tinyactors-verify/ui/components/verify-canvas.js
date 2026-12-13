@@ -85,6 +85,7 @@ class VerifyCanvas extends HTMLElement {
   // A new world, or the same one rewound: a rewind keeps the camera and the selection, so a replay plays where you look.
   #reset() {
     const keep = this.camera.fitScale && this.level !== 'systems' ? { x: this.camera.x, y: this.camera.y, s: this.camera.s, selected: this.selected } : undefined;
+    this.invalidateProjection();
     this.scene.relayout();
     this.messages?.clear();
     for (const el of this.bodies.values()) el.remove();
@@ -297,7 +298,11 @@ class VerifyCanvas extends HTMLElement {
     if (kind === 'actor' && driverOf(this.store.actors.get(id)?.group)) return tell('act', { actor: id });
     if (kind === 'data') return tell('data', { actor: id });
     if (kind === 'part') return this.goToPart(id);
-    if (kind === 'actor') return this.goToActor(id);
+    if (kind === 'actor') {
+      this.goToActor(id);
+      if (this.store.mode === 'live') tell('data', { actor:id });
+      return;
+    }
     if (kind === 'link') return tell('link', { link: id });
     if (kind === 'choice') return this.dispatchEvent(new CustomEvent('choice', { detail: { choice: id } }));
     if (kind === 'state') {
@@ -339,11 +344,65 @@ class VerifyCanvas extends HTMLElement {
     return el;
   }
 
+  // Overview and Waterfall reserve screen locations for the same planets
+  // that orbit their services in Engine. The HUD provides the text and
+  // touch targets, while the sky, pulses and flights stay on this canvas.
+  project(hud) {
+    this.hud = hud;
+    this.projected = null;
+    this.wires.hidden = !!hud;
+    this.tip.hidden = true;
+    if (!hud) this.scene.frame(performance.now());
+  }
+
+  invalidateProjection() { this.projected = null; }
+
+  #projectFrame(now, dt) {
+    const { w, h } = this.camera;
+    const camera = { w, h, x:w/2, y:h/2, s:1, toScreen:(x,y) => [x,y] };
+    if (!this.projected) {
+      const pos = new Map();
+      const bounds = this.hud.getBoundingClientRect();
+      const trace = this.hud.querySelector('.trace')?.getBoundingClientRect();
+      for (const slot of this.hud.querySelectorAll('[data-body]')) {
+        const id = slot.dataset.body;
+        const rect = slot.getBoundingClientRect();
+        if (rect.top < bounds.top || rect.bottom > bounds.bottom || rect.left < (trace?.left ?? 0) || rect.right > (trace?.right ?? w)) continue;
+        const actor = this.store.actors.get(id);
+        if (actor) pos.set(id, { x:rect.left + rect.width/2, y:rect.top + rect.height/2, r:rect.width/2, actor });
+      }
+      for (const [key,el] of this.bodies) {
+        if (!key.startsWith('actor:') || !pos.has(key.slice(6))) { el.remove(); this.bodies.delete(key); }
+      }
+      for (const [id,p] of pos) {
+        const body = this.#body('actor:' + id);
+        body.setAttribute('kind','planet');
+        body.setAttribute('icon',this.store.look(this.store.part(p.actor.group)).icon);
+        body.removeAttribute('runtime');
+        body.removeAttribute('focus');
+        body.color = this.store.look(this.store.part(p.actor.group)).fill;
+        body.depth = 1;
+        body.place(p.x,p.y,p.r);
+        body.setName(0,0,false);
+      }
+      this.projected = { pos };
+    }
+    const glows = [];
+    for (const p of this.projected.pos.values()) {
+      p.actor.heat *= Math.exp(-dt / 700);
+      const color = this.store.look(this.store.part(p.actor.group)).fill;
+      glows.push({ x:p.x, y:p.y, r:p.r*2, heat:0.3+p.actor.heat*0.65, color:rgb(color) });
+    }
+    const view = { camera, scene:this.projected, now, dpr:devicePixelRatio || 1, glows, level:'actors' };
+    this.sky.render(view);
+    this.messages.render(view);
+  }
+
   #frame(now, dt) {
     const { camera, scene, store } = this;
     if (!camera.w) return;
     this.theater.tick(now);
-    if (this.closest('verify-app')?.dataset.view !== 'engine') return;
+    if (this.hud) return this.#projectFrame(now,dt);
     camera.tick(now);
     scene.frame(now);
     for (const el of this.bodies.values()) el.seen = false;
