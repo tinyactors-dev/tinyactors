@@ -32,7 +32,7 @@ module Verify
   ].freeze
   # What the service runs, relative to the release: `verify server` with
   # the world it opens. Change WORLD when the deployed world changes.
-  WORLD = 'tinyactors-verify/test/worlds/shop' # worlds/obsidian once it lands
+  WORLD = 'tinyactors-verify/worlds/obsidian'
   # The core's command, which reads the images (tinyactors-verify/mise.toml
   # pins the same version): the release's static Linux binary, checked
   # against the release's SHA256SUMS.
