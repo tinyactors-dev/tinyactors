@@ -140,8 +140,8 @@ test('a deploy without the Cloudflare token is refused; the pages are read from 
   assert.deepEqual(pagesOf(join(w.seed, 'website', 'content')), { '/guides/hibernation/': 'guide-hibernation' });
 });
 
-test("a post keyed <site>.<slug> is written, built and deployed in that site's directory, for its audiences", async () => {
-  const w = world();
+// A second site, tinyscript.tinyactors.dev, on main; a post of it.
+function withTinyscript(w) {
   const tinyscript = join(w.seed, 'website', 'sites', 'tinyscript');
   mkdirSync(join(tinyscript, 'content', 'pages'), { recursive: true });
   mkdirSync(join(tinyscript, 'content', 'images'), { recursive: true });
@@ -157,7 +157,12 @@ test("a post keyed <site>.<slug> is written, built and deployed in that site's d
 
   const note = NOTE.replace('slug: hibernating-carts', 'slug: first-release')
     .replace('https://tinyactors.dev/guides/hibernation/#a-store-and-a-bound', 'https://tinyscript.tinyactors.dev/architecture/');
-  const jobs = [{ ...job(undefined, note), slug: 'tinyscript.first-release', url: 'https://tinyscript.tinyactors.dev/news/first-release/' }];
+  return [{ ...job(undefined, note), slug: 'tinyscript.first-release', url: 'https://tinyscript.tinyactors.dev/news/first-release/' }];
+}
+
+test("a post keyed <site>.<slug> is written, built and deployed in that site's directory, for its audiences", async () => {
+  const w = world();
+  const jobs = withTinyscript(w);
   const prepared = await w.site.processor('site.prepare', { jobs, commit: commitOf(jobs) });
   assert.equal(prepared.event, 'site.prepared', JSON.stringify(prepared));
   const checkout = join(w.root, 'checkout'), site = join(checkout, 'website', 'sites', 'tinyscript');
@@ -173,4 +178,29 @@ test("a post keyed <site>.<slug> is written, built and deployed in that site's d
   assert.equal(existsSync(join(checkout, 'website', 'sites', 'deployed')), true, 'tinyscript deployed (its deploy writes ../deployed)');
   assert.equal(existsSync(join(checkout, 'deployed')), false, 'tinyactors.dev not deployed');
   assert.deepEqual(Site.sitesOf(['website/content/news/a.xml', 'website/sites/tinyscript/content/news/b.xml', 'README.md']), ['tinyactors', 'tinyscript']);
+});
+
+// The press deploys main as it is when main has the posts already (an
+// earlier push landed, its answer lost): main's head then is whatever came
+// last, here another maintainer's commit, whose diff names no site. The
+// posts' keys name the sites to deploy.
+test("a deploy of main's head deploys the sites of the posts it names, beyond what its last commit changed", async () => {
+  const w = world();
+  const jobs = withTinyscript(w);
+  const prepared = await w.site.processor('site.prepare', { jobs, commit: commitOf(jobs) });
+  assert.equal(prepared.event, 'site.prepared');
+  assert.equal((await w.site.processor('site.push', {})).event, 'site.pushed');
+  writeFileSync(join(w.seed, 'README.md'), 'another change\n');
+  git(w.seed, 'pull', '--quiet', '--rebase', w.origin, 'main');
+  git(w.seed, 'add', '.');
+  git(w.seed, 'commit', '--quiet', '-m', 'docs: another change');
+  git(w.seed, 'push', '--quiet', w.origin, 'main');
+
+  const unchanged = await w.site.processor('site.prepare', { jobs, commit: commitOf(jobs) });
+  assert.equal(unchanged.event, 'site.unchanged', JSON.stringify(unchanged));
+  assert.equal(unchanged.data.commit, git(w.root, '--git-dir', w.origin, 'rev-parse', 'main'), "it names main's head");
+  const deployed = await w.site.processor('site.deploy', { commit: unchanged.data.commit, keys: jobs.map((j) => j.slug) });
+  assert.equal(deployed.event, 'site.deployed', JSON.stringify(deployed));
+  const checkout = join(w.root, 'checkout');
+  assert.equal(readFileSync(join(checkout, 'website', 'sites', 'deployed'), 'utf8').trim(), unchanged.data.commit, "tinyscript deployed at main's head");
 });

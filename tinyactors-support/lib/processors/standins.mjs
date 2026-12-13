@@ -237,7 +237,7 @@ export class FakeSite {
         }
         if (problems.length) return this.#answer({ event: 'site.refused', data: { stage: 'convert', problems } });
         const changed = Object.keys(files).some((slug) => JSON.stringify(files[slug]) !== JSON.stringify(this.files[slug] ?? null));
-        if (!changed) return this.#answer({ event: 'site.unchanged', data: {} });
+        if (!changed) return this.#answer({ event: 'site.unchanged', data: { commit: this.main.at(-1)?.commit ?? null } });
         this.pending = { commit: `c${this.main.length + 1}`, subject: data.commit.subject, author: data.commit.author, files };
         return this.#answer({ event: 'site.prepared', data: { commit: this.pending.commit } });
       }
@@ -247,6 +247,8 @@ export class FakeSite {
         this.pending = null;
         this.main.push(build);
         for (const [slug, file] of Object.entries(build.files)) { if (file) this.files[slug] = file; else delete this.files[slug]; }
+        // pushed, and the answer lost on its way back (faults.pushLost)
+        if (this.#fail('pushLost')) return null;
         return this.#answer({ event: 'site.pushed', data: { commit: build.commit } });
       }
       case 'site.deploy': {

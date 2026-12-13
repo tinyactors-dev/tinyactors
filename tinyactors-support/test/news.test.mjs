@@ -158,6 +158,34 @@ test('a failed build: the post is failed with the build\'s problems; a deploy is
   await s.support.close();
 });
 
+async function published(s) {
+  await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
+  const last = await image(s, 'memory-by-population.png');
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  assert.equal(s.catalog.news(SLUG).state, 'published');
+  return last.data.revision;
+}
+
+// Found by TinyActors Verify (unpublish-keeps-draft, seed 28): the push of
+// an unpublish landed and its answer was lost. The press took that for a
+// failed push, so the writer unpublished again; prepare found main
+// unchanged, the press said done without a deploy, and the page stayed up.
+test('a push whose answer is lost after it landed: main says so, and the live site is made to agree before the writer is told', async () => {
+  const s = await stack();
+  await published(s);
+  s.site.faults.pushLost = 1;
+  assert.equal((await ask(s, 'news.unpublish', { slug: SLUG })).event, 'unpublishing');
+  await s.idle();
+  const row = s.catalog.news(SLUG);
+  assert.equal(row.state, 'draft', JSON.stringify(row.failure));
+  assert.equal(s.site.live[SLUG], undefined, 'the page is gone');
+  assert.equal(s.site.main.length, 2, 'pushed once');
+  await s.support.close();
+});
+
 test('a rebuild spawns every post again from the catalog', async () => {
   const s = await stack();
   await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });

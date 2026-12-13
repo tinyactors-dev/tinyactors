@@ -4,9 +4,9 @@
 // with the writer as author, pushes with the GitHub App's installation
 // token, deploys with the Cloudflare token and fetches the live pages.
 //
-//   site.prepare {jobs, commit}  -> site.prepared {commit} | site.unchanged | site.refused {stage, problems}
+//   site.prepare {jobs, commit}  -> site.prepared {commit} | site.unchanged {commit} | site.refused {stage, problems}
 //   site.push {commit}           -> site.pushed {commit} | site.refused {stage, problems}
-//   site.deploy {commit}         -> site.deployed {} | site.refused {stage, problems}
+//   site.deploy {commit, keys}   -> site.deployed {} | site.refused {stage, problems}
 //   site.verify {checks}         -> site.verified {results: [{slug, ok, status}]}
 //
 // A failed build leaves main as origin has it (the checkout reset, nothing
@@ -17,8 +17,10 @@
 //
 // A post's key names its site (lib/news/post.mjs, SITES): its files go to
 // that site's directory, each site a build touched is built, and each site
-// the pushed commit changed is deployed, so a deploy tried again after a
-// restart knows its sites from the commit alone.
+// the commit changed is deployed, with the sites of the posts the deploy
+// names (`keys`): a deploy of main as it is (unchanged, main has the
+// posts from an earlier push) is of commit main's head, whose diff may not
+// cover them. `site.unchanged` names main's head.
 
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -202,7 +204,7 @@ export class Site {
     // only the paths there are: git add refuses a pathspec that matches nothing
     await this.#git(['add', '-A', '--', ...Site.paths().filter((path) => existsSync(join(this.checkout, path)))]);
     const staged = await this.#git(['diff', '--cached', '--quiet']);
-    if (staged.code === 0) return { event: 'site.unchanged', data: {} };
+    if (staged.code === 0) return { event: 'site.unchanged', data: { commit: await this.#head() } };
     const who = commit.author ?? COMMITTER;
     const committed = await this.#git(['commit', '--quiet', '-m', `${commit.subject}\n\n${commit.body ?? ''}`.trimEnd()], {
       env: { GIT_AUTHOR_NAME: who.name, GIT_AUTHOR_EMAIL: who.email },
@@ -235,10 +237,16 @@ export class Site {
     return { event: 'site.pushed', data: { commit: await this.#head() } };
   }
 
-  async deploy() {
+  // `commit`: what to deploy (checked out when the checkout is elsewhere);
+  // absent, the checkout's HEAD. `keys`: the posts it carries.
+  async deploy({ commit = null, keys = [] } = {}) {
     if (!this.cloudflareToken) return { event: 'site.refused', data: { stage: 'deploy', problems: [{ line: 0, message: 'no CLOUDFLARE_API_TOKEN on the server' }] } };
+    if (commit && commit !== await this.#head()) {
+      const checked = await this.#git(['checkout', '--quiet', commit]);
+      if (checked.code !== 0) return { event: 'site.refused', data: { stage: 'deploy', problems: [{ line: 0, message: `git checkout ${commit}: ${tail(checked).join(' ')}` }] } };
+    }
     const changed = await this.#git(['diff', '--name-only', 'HEAD~1', 'HEAD']);
-    const sites = Site.sitesOf(changed.stdout.split('\n').filter(Boolean));
+    const sites = [...new Set([...Site.sitesOf(changed.stdout.split('\n').filter(Boolean)), ...(keys ?? []).map((key) => parseKey(key).site)])].sort();
     for (const site of sites.length ? sites : [DEFAULT]) {
       const deployed = await this.run(this.deployCommand[0], this.deployCommand[1], { cwd: this.directory(site), env: { CLOUDFLARE_API_TOKEN: this.cloudflareToken } });
       if (deployed.code !== 0) return { event: 'site.refused', data: { stage: 'deploy', problems: tail(deployed).slice(-10).map((message) => ({ line: 0, message: `${site}: ${message}` })) } };

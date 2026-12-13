@@ -6,10 +6,17 @@
      is folded into the next, one job a post, the newest. A build is the
      site processor's steps: prepare (the checkout at origin/main, the
      posts' files written, the website built, one commit), push, deploy
-     and verify (the live pages fetched). A build or a push that fails
-     fails the build, with nothing pushed; a deploy or a verification that
-     fails is tried again with backoff, four times. Each post of the build
-     is told how it went (press.outcome). It never ends.
+     and verify (the live pages fetched).
+
+     The press takes neither main for what is live nor its memory of a
+     failure for the site's state: it learns both from the site. A build
+     the site refuses fails, with nothing pushed. A push whose answer did
+     not come may have landed: the build is prepared again, and main says
+     which (unchanged: it landed). When main already has the posts
+     (unchanged), their pages are checked, and main is deployed if the
+     live site differs. A deploy or a verification that fails is tried
+     again with backoff, four times. Each post of the build is told how it
+     went (press.outcome). It never ends.
 
      A portable chart (QuickJS): its logic is lib/news/press.mjs. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
@@ -23,6 +30,7 @@
     <data id="result" expr="null"/>    <!-- {ok, stage, problems, results} -->
     <data id="item"/>
     <data id="tries" expr="4"/>
+    <data id="pushes" expr="0"/>       <!-- pushes of this build whose answer did not come -->
     <data id="limit" expr="'1800s'"/>  <!-- a step that takes longer has failed -->
   </datamodel>
 
@@ -42,6 +50,7 @@
       <assign location="queue" expr="({})"/>
       <assign location="commit" expr="null"/>
       <assign location="result" expr="null"/>
+      <assign location="pushes" expr="0"/>
       <log label="press" expr="'building ' + jobs.map(function (j) { return j.action + ' ' + j.slug; }).join(', ')"/>
     </onentry>
 
@@ -54,11 +63,17 @@
         <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
       </onentry>
       <onexit><cancel sendid="step-timeout"/></onexit>
+      <!-- prepared again after pushes that did not answer, and main still
+           lacks the posts: none of them landed -->
+      <transition event="site.prepared" cond="pushes &gt;= tries" target="finished">
+        <assign location="result" expr="({ ok: false, stage: 'push', problems: [{ line: 0, message: 'the push did not finish' }] })"/>
+      </transition>
       <transition event="site.prepared" target="pushing">
         <assign location="commit" expr="_event.data.commit"/>
       </transition>
-      <transition event="site.unchanged" target="finished">
-        <assign location="result" expr="({ ok: true, stage: null, problems: [], results: [] })"/>
+      <!-- main has the posts already (an earlier push landed): is the live site as main says? -->
+      <transition event="site.unchanged" target="checking">
+        <assign location="commit" expr="(_event.data &amp;&amp; _event.data.commit) || null"/>
       </transition>
       <transition event="site.refused" target="finished">
         <assign location="result" expr="({ ok: false, stage: _event.data.stage || 'build', problems: _event.data.problems || [] })"/>
@@ -81,16 +96,35 @@
       <transition event="site.refused" target="finished">
         <assign location="result" expr="({ ok: false, stage: 'push', problems: _event.data.problems || [] })"/>
       </transition>
-      <transition event="error.communication step.timeout" target="finished">
-        <assign location="result" expr="({ ok: false, stage: 'push', problems: [{ line: 0, message: 'the push did not finish' }] })"/>
+      <!-- the push may have landed: main says, when the build is prepared again -->
+      <transition event="error.communication step.timeout" target="preparing">
+        <assign location="pushes" expr="pushes + 1"/>
       </transition>
     </state>
 
-    <!-- once pushed, main has the posts: the deploy and the check are tried again -->
+    <!-- main has the posts: their pages checked once; any that differ, main deployed -->
+    <state id="checking">
+      <onentry>
+        <send type="site" event="site.verify" id="step"><param name="checks" expr="press.checks(jobs)"/></send>
+        <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
+      </onentry>
+      <onexit><cancel sendid="step-timeout"/></onexit>
+      <transition event="site.verified" cond="press.allLive(_event.data.results)" target="finished">
+        <assign location="result" expr="({ ok: true, stage: null, problems: [], results: _event.data.results })"/>
+      </transition>
+      <transition event="site.verified error.communication step.timeout" target="deploying">
+        <assign location="attempt" expr="0"/>
+      </transition>
+    </state>
+
+    <!-- main has the posts: the deploy and the check are tried again -->
     <state id="deploying">
       <onentry>
         <assign location="attempt" expr="attempt + 1"/>
-        <send type="site" event="site.deploy" id="step"><param name="commit" expr="commit"/></send>
+        <send type="site" event="site.deploy" id="step">
+          <param name="commit" expr="commit"/>
+          <param name="keys" expr="jobs.map(function (j) { return j.slug; })"/>
+        </send>
         <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
       </onentry>
       <onexit><cancel sendid="step-timeout"/></onexit>
@@ -128,6 +162,7 @@
       <onentry><send event="retry" id="retry" delayexpr="press.delay(attempt)"/></onentry>
       <transition event="retry" target="verifying"/>
     </state>
+
 
     <state id="finished">
       <onentry>
