@@ -109,6 +109,7 @@ export class Simulation extends EventEmitter {
     this.taken = new Set();    // the driver actors a person holds (`driver.take`)
     this.inputs = [];          // a person's commands as journal entries (`record`)
     this.stepCount = 0;        // the steps taken so far (as a replay takes them), where an input happened
+    this.streamedSteps = 0;    // every step streamed, for a turn's `turn` event
     this.questions = new Map(); // id → a person's open question, the stream's `choice`
     this.told = [];            // what the chooser sent the person this settle, streamed at its end
     this.requests = [];
@@ -398,6 +399,7 @@ export class Simulation extends EventEmitter {
   }
 
   onStep(step) {
+    this.streamedSteps++;
     // the chooser's steps that hand questions to a person and back are who
     // answers, not what happens: a replay from the journal has none
     if (!(step.chart === 'chooser' && ['take', 'release', 'choice.answer'].includes(step.event?.name))) this.stepCount++;
@@ -751,6 +753,7 @@ export class Simulation extends EventEmitter {
     if (this.time.running) list.push({ name: 'clock.pause', args: {}, icon: 'pause', group: 'time', title: 'Pause' });
     if (!this.time.running || this.time.speed !== 1) list.push({ name: 'clock.run', args: { speed: 1 }, icon: 'play', group: 'time', title: 'Run' });
     if (!this.time.running || this.time.speed === 1) list.push({ name: 'clock.run', args: { speed: 10 }, icon: 'fast-forward', group: 'time', title: 'Run ten times as fast' });
+    if (!this.time.running && this.nextDeadline !== undefined) list.push({ name: 'clock.step', args: {}, icon: 'step-forward', group: 'time', title: 'One turn (its steps one by one)' });
     if (this.nextDeadline !== undefined) list.push({ name: 'clock.next', args: {}, icon: 'skip-forward', group: 'time', title: `Next timer (in ${duration(this.nextDeadline)})` });
     list.push({ name: 'rewind', args: { at: 0, before: 0 }, icon: 'rotate-ccw', group: 'time', title: 'Start again' });
     for (const entry of this.journal) {
@@ -809,6 +812,22 @@ export class Simulation extends EventEmitter {
         this.record(name, args);
         this.host.send(BigInt(this.idOf('chooser')), 'choice.answer', { id: choice.id, value: args.value });
         await this.settle();
+        return;
+      }
+      case 'clock.step': {
+        // one turn: the clock moved to the next deadline that takes a step;
+        // the hosts run all of its macrosteps (they cannot stop between
+        // two), and the UI plays them one at a time from the stream, up
+        // to this `turn` event
+        if (this.time.running) this.time.pause();
+        const from = this.streamedSteps;
+        while (this.streamedSteps === from) {
+          if (!(await this.time.next())) {
+            if (this.streamedSteps === from) throw new Error('nothing is due: no turn to take');
+            break;
+          }
+        }
+        this.emit('event', { type: 'turn', at: this.clock.now, steps: this.streamedSteps - from });
         return;
       }
       case 'clock.next': await this.time.next(); return;

@@ -118,3 +118,36 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
     await server.close();
   }
 });
+
+// One turn: the clock moves to the next deadline that takes a step, the
+// hosts run every macrostep due then, and a `turn` event ends them, so the
+// UI plays that turn's steps one at a time and asks for the next turn
+// only when they are played.
+test('clock.step streams one turn: its steps, all at one time, then turn with their count', async () => {
+  const server = await serve(await loadWorld(SHOP), { port: 0 });
+  const stream = await listen(server.url);
+  try {
+    await stream.until((events) => events.some((e) => e.type === 'clock'));
+    const commands = await (await fetch(`${server.url}/api/commands`)).json();
+    assert.ok(commands.some((c) => c.name === 'clock.step' && c.group === 'time'));
+    const turns = [];
+    for (let n = 1; n <= 2; n++) {
+      const from = stream.events.length;
+      assert.deepEqual(await post(server.url, { name: 'clock.step' }), [200, { ok: true }]);
+      await stream.until((events) => events.slice(from).some((e) => e.type === 'turn'));
+      const events = stream.events.slice(from);
+      const turn = events.find((e) => e.type === 'turn');
+      const steps = events.slice(0, events.indexOf(turn)).filter((e) => e.type === 'step');
+      assert.equal(turn.steps, steps.length);
+      assert.ok(steps.length > 0);
+      assert.deepEqual([...new Set(steps.map((s) => s.at))], [turn.at], 'one turn: every step at the time it was due');
+      assert.equal((await (await fetch(`${server.url}/api/world`)).json()).clock.now, turn.at, 'the clock stops at the turn');
+      turns.push(turn);
+    }
+    assert.ok(turns[1].at > turns[0].at, 'the next step is the next turn');
+    assert.ok(turns[0].steps > 1, 'a turn holds several macrosteps (the checkout reaches the payments and back)');
+  } finally {
+    stream.close();
+    await server.close();
+  }
+});
