@@ -21,7 +21,7 @@ import { shrink } from './shrink.mjs';
 // saved }. A finding is new when no kept or earlier finding has its
 // promise and key; an episode runs past the ones it knows, so a known bug
 // does not hide another. The search runs to the budget.
-export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 600_000, shrinkEpisodes = 200, keep = true, log = () => {} } = {}) {
+export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 600_000, shrinkEpisodes = 1000, keep = true, log = () => {} } = {}) {
   const regressions = [];
   for (const finding of kept(world)) regressions.push(await replay(world, finding, { log }));
   const harness = regressions.filter((r) => r.outcome === 'diverged');
@@ -75,7 +75,7 @@ export function report(result, { from = process.cwd() } = {}) {
     lines.push('', `finding: ${f.promise}${f.key ? ` (${f.key})` : ''}: ${f.message}`);
     const before = found.original.journal.filter((e) => !isDefault(e)).length;
     const after = found.journal.filter((e) => !isDefault(e)).length;
-    lines.push(`  found by seed ${found.run.seed}; shrunk from ${before} chosen fault${before === 1 ? '' : 's'} to ${after} in ${found.shrunk.episodes} replays`);
+    lines.push(`  found by seed ${found.run.seed}; shrunk from ${before} chosen fault${before === 1 ? '' : 's'} to ${after} in ${found.shrunk.episodes} replays${found.shrunk.minimal ? '; simplifying any one of them loses the finding' : ', when the replays ran out: it may shrink further'}`);
     const faults = found.journal.map((entry, i) => [i + 1, entry]).filter(([, entry]) => !isDefault(entry));
     lines.push(faults.length ? '  the choices that break it (every other answer is the simplest):' : '  no choice breaks it: every answer is the simplest');
     for (const [i, entry] of faults) lines.push(`    answer ${i}, ${choice(entry)}`);

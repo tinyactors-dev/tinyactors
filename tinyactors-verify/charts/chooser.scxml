@@ -15,12 +15,16 @@
      simplifies an answer to its question's first option.
 
      Replaying and shrinking: given `journal` (a run's `made`), the n-th
-     question is answered with the journal's n-th value when the journal
-     asks the same question and still offers that value. Otherwise, and
-     past the journal's end, it answers the question's first option, which
-     by convention is the simplest (no fault, the default); each such answer
-     counts in `diverged`. A shrinker simplifies entries of a journal and
-     replays it. A question with one option is not asked by the charts. -->
+     time a question is asked it is answered with the journal's n-th answer
+     to that question, when the question still offers that value. Answers
+     are matched by question, not by position, so a simplified answer that
+     makes a chart ask fewer questions of its own (a writer who rests asks
+     nothing of the network) leaves every other question's answers in
+     place. Otherwise, and past a question's last answer, it answers the
+     question's first option, which by convention is the simplest (no
+     fault, the default); each such answer counts in `diverged`. A shrinker
+     simplifies entries of a journal and replays it. A question with one
+     option is not asked by the charts. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="chooser" initial="choosing">
   <datamodel>
@@ -29,6 +33,8 @@
     <data id="state" expr="0"/>        <!-- the generator's state -->
     <data id="made" expr="[]"/>        <!-- every answer given: [{question, value}] -->
     <data id="diverged" expr="0"/>
+    <data id="queues" expr="({})"/>    <!-- replay: question -> its answers in the order asked -->
+    <data id="asked" expr="({})"/>     <!-- replay: question -> how many times it was asked -->
     <data id="value"/>
   </datamodel>
 
@@ -55,8 +61,10 @@
       return options.some(function (o) { return JSON.stringify(o.value) === JSON.stringify(v); });
     }
     function replayed(question, options) {
-      var entry = journal[made.length];
-      if (entry &amp;&amp; entry.question === question &amp;&amp; offers(options, entry.value)) return entry.value;
+      var n = asked[question] || 0;
+      asked[question] = n + 1;
+      var answers = queues[question] || [];
+      if (n &lt; answers.length &amp;&amp; offers(options, answers[n])) return answers[n];
       diverged += 1;
       return options[0].value;
     }
@@ -72,6 +80,10 @@
   <state id="choosing">
     <onentry>
       <assign location="state" expr="Number(seed) | 0"/>
+      <foreach array="journal || []" item="value">
+        <script>(queues[value.question] = queues[value.question] || []).push(value.value);</script>
+      </foreach>
+      <assign location="value" expr="undefined"/>
     </onentry>
     <transition event="choose">
       <assign location="value" expr="answer(_event.data)"/>

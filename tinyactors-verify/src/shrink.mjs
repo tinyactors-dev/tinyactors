@@ -1,8 +1,9 @@
 // Shrinking a finding: the chooser's journal of a failing run replayed
-// with answers removed or simplified, keeping each change while the same
-// monitor still reports the same finding (its promise and key), until no
-// change keeps it. Past a journal's end, and where a question no longer
-// matches, the chooser answers the first option, the simplest (no fault).
+// with answers simplified, keeping each change while the same monitor
+// still reports the same finding (its promise and key), until no single
+// answer can be simplified any more. Past a question's last answer, and
+// where it no longer offers the answer, the chooser answers the first
+// option, the simplest (no fault).
 //
 // A journal is smaller when it has fewer answers that are not their
 // question's first option, then when it is shorter. What is kept is the
@@ -21,38 +22,48 @@ export function trimmed(journal) {
   return journal.slice(0, end);
 }
 
-// Every simpler journal to try, the biggest steps first: a prefix, one
-// answer removed, one answer simplified to its first option.
-function candidates(journal) {
-  const out = [];
-  for (let keep = 0; keep < journal.length; keep = keep === 0 ? 1 : keep * 2) out.push(journal.slice(0, keep));
-  journal.forEach((_, i) => out.push([...journal.slice(0, i), ...journal.slice(i + 1)]));
-  journal.forEach((entry, i) => {
-    if (!isDefault(entry)) out.push(journal.map((e, j) => (j === i ? { ...e, value: e.options[0].value } : e)));
-  });
-  return out;
-}
+// The journal with the answers at `indices` simplified to their question's first option.
+const simplified = (journal, indices) => journal.map((e, i) => (indices.has(i) ? { ...e, value: e.options[0].value } : e));
 
-// run: a failing runEpisode result. Answers { run, journal, episodes }:
-// the smallest failing run found within `episodes` replays.
-export async function shrink(world, run, { horizon = 600_000, episodes = 200, known = null, log = () => {} } = {}) {
+// run: a failing runEpisode result. Answers { run, journal, episodes,
+// minimal }: the smallest failing run found within `episodes` replays, and
+// whether it is 1-minimal (simplifying any one of its faults loses the
+// finding) or the replays ran out first.
+//
+// Delta debugging over the faults (answers that are not their question's
+// first option): simplify a whole share of them at once, halves first,
+// then quarters, down to one at a time; a share whose simplification still
+// breaks the same promise is kept simplified, and the search goes on with
+// what is left. The chooser matches answers by question, so a simplified
+// answer that makes a chart ask fewer questions leaves the others' answers
+// in place.
+export async function shrink(world, run, { horizon = 600_000, episodes = 1000, known = null, log = () => {} } = {}) {
   let best = run;
   let journal = trimmed(run.journal);
   let tried = 0;
-  for (let improved = true; improved && tried < episodes;) {
-    improved = false;
-    for (const candidate of candidates(journal)) {
-      if (!smaller(candidate, journal)) continue;
-      if (++tried > episodes) break;
-      const replay = await runEpisode(world, { seed: run.seed, journal: candidate, horizon, known, log });
-      if (!sameFinding(replay.finding, run.finding)) continue;
-      const made = trimmed(replay.journal);
-      if (!smaller(made, journal)) continue;
-      best = replay;
-      journal = made;
-      improved = true;
-      break;
+  const attempt = async (candidate) => {
+    tried++;
+    const replay = await runEpisode(world, { seed: run.seed, journal: candidate, horizon, known, log });
+    if (!sameFinding(replay.finding, run.finding)) return false;
+    const made = trimmed(replay.journal);
+    if (!smaller(made, journal)) return false;
+    best = replay;
+    journal = made;
+    return true;
+  };
+  let shares = 2;
+  for (;;) {
+    const faults = journal.flatMap((e, i) => (isDefault(e) ? [] : [i]));
+    if (faults.length === 0) return { run: best, journal, episodes: tried, minimal: true };
+    shares = Math.min(shares, faults.length);
+    const size = Math.ceil(faults.length / shares);
+    let kept = false;
+    for (let from = 0; from < faults.length && !kept; from += size) {
+      if (tried >= episodes) return { run: best, journal, episodes: tried, minimal: false };
+      kept = await attempt(simplified(journal, new Set(faults.slice(from, from + size))));
     }
+    if (kept) shares = Math.max(shares - 1, 2);
+    else if (size === 1) return { run: best, journal, episodes: tried, minimal: true };
+    else shares = Math.min(shares * 2, faults.length);
   }
-  return { run: best, journal, episodes: tried };
 }

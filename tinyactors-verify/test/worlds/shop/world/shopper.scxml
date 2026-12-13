@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A shopper browsing the catalog beside the order, unrelated to it: every
+     200 ms, four times, the chooser decides whether they look at a product,
+     and a look asks which page and which size as well. A look adds two questions to the
+     journal, so a chooser that replayed answers by position would lose its
+     place when a shrinker simplifies one. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="shopper" initial="browsing">
+  <datamodel>
+    <data id="chooser" expr="null"/>
+    <data id="ticks" expr="0"/>
+  </datamodel>
+  <state id="browsing">
+    <onentry><send event="tick" delay="200ms"/></onentry>
+    <transition event="tick" cond="ticks &lt; 4">
+      <assign location="ticks" expr="ticks + 1"/>
+      <send targetexpr="chooser" event="choose">
+        <content expr="({ question: 'shopper', options: [{ value: 'rest' }, { value: 'look' }], ref: 'shopper' })"/>
+      </send>
+      <send event="tick" delay="200ms"/>
+    </transition>
+    <transition event="chosen" cond="_event.data.ref === 'shopper' &amp;&amp; _event.data.value === 'look'">
+      <send targetexpr="chooser" event="choose">
+        <content expr="({ question: 'shopper page', options: [{ value: 1 }, { value: 2 }, { value: 3 }], ref: 'page' })"/>
+      </send>
+      <send targetexpr="chooser" event="choose">
+        <content expr="({ question: 'shopper size', options: [{ value: 'M' }, { value: 'S' }, { value: 'L' }], ref: 'size' })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

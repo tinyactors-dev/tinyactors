@@ -57,6 +57,25 @@ test('the shrinker keeps only the faults the finding needs, and the shrunk run s
   assert.ok(sameFinding(again.finding, run.finding));
 });
 
+test('the shrinker reaches the one fault a finding needs past faults that add questions of their own', async () => {
+  // a shopper beside the order: each look asks a page and a size as well, so simplifying a look removes two questions
+  const world = await loadWorld(join(SHOP, 'noisy.xml'));
+  const ask = (question, value) => ({ question, value });
+  const journal = [
+    ask('shopper', 'look'), ask('shopper page', 3), ask('shopper size', 'L'), ask('shopper', 'look'), ask('shopper page', 2), ask('shopper size', 'S'),
+    ask('shopper', 'look'), ask('shopper page', 2), ask('shopper size', 'L'), ask('shopper', 'look'), ask('shopper page', 3), ask('shopper size', 'S'),
+    ask('link shop>payments lossy', 'lose'),
+  ];
+  const run = await runEpisode(world, { seed: 1, journal });
+  assert.deepEqual(run.journal.slice(0, journal.length).map(({ question, value }) => ({ question, value })), journal, 'the hand-made journal replays as written');
+  assert.equal(run.finding?.promise, 'charged-once');
+  assert.equal(faults(run.journal).length, 13);
+  const shrunk = await shrink(world, run);
+  assert.deepEqual(faults(shrunk.journal), [['link shop>payments lossy', 'lose']], 'the lost answer is all the finding needs');
+  assert.ok(shrunk.minimal, 'every remaining fault was tried');
+  assert.ok(sameFinding((await runEpisode(world, { seed: 1, journal: shrunk.journal })).finding, run.finding));
+});
+
 test('a finding is kept beside the world and replayed first; a fixed chart makes it fixed and deletes its file', async () => {
   const dir = shopCopy();
   const first = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 3000 });
