@@ -125,6 +125,15 @@ export function restore(slug, row) {
   return current(p);
 }
 
+// A post after its host was restored from a snapshot, given its catalog
+// row: the row is the truth (it is written before any answer), so a post
+// that differs from it, having lost what came after the snapshot, takes
+// it as a rebuild would; one that matches it stays as it is.
+export function reconcile(p, row) {
+  if (!row || JSON.stringify(row) === JSON.stringify(p)) return p;
+  return restore(p.slug, row);
+}
+
 // A post as the rules of this server see it: a draft saved under older
 // rules is checked again, so its problems and preview are today's.
 export function current(p) { return p && p.markdown ? checked(p) : p; }

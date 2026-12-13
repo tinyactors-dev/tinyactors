@@ -195,3 +195,34 @@ test('a publish of the revision a build is already publishing is accepted; anoth
   assert.equal(s.catalog.news(SLUG).publishedRevision, saved.data.revision);
   await s.support.close();
 });
+
+test('a crash after a save the snapshot lacks: each post takes its catalog row again, which holds every acknowledged save', async () => {
+  const s = await stack();
+  await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
+  await s.idle();
+  await s.support.snapshot();
+  // acknowledged and written to the catalog, then the host crashes before its next snapshot
+  const last = await image(s, 'memory-by-population.png');
+  assert.equal(last.event, 'news.image.saved');
+  // a post the snapshot does not know at all
+  await ask(s, 'news.save', { slug: 'payments', markdown: NOTE.replace(/^title: .*$/m, 'title: Payments') });
+  await s.idle();
+  clearTimeout(s.support.timer);
+  clearInterval(s.support.periodic);
+  s.support.host.close();
+  s.support.store.close();
+
+  const again = await stack({ data: s.data, shared: s });
+  assert.equal(again.support.restored, true);
+  await again.idle();
+  const ask2 = (event, data) => again.support.request('newsroom', event, { repoID: 1001, caller: bob, at: new Date(again.support.wallNow()).toISOString(), ...data });
+  const r = await ask2('news.publish', { slug: SLUG, revision: last.data.revision });
+  assert.equal(r.event, 'publishing', JSON.stringify(r.data));
+  assert.deepEqual(r.data.images.map((i) => i.name).sort(), ['cart-states.png', 'carts-at-rest.jpg', 'memory-by-population.png']);
+  const other = await ask2('news.save', { slug: 'payments', markdown: NOTE.replace(/^title: .*$/m, 'title: Payments, again') });
+  assert.equal(other.event, 'news.saved', 'the post made after the snapshot is there again');
+  await again.idle();
+  await again.support.close();
+});

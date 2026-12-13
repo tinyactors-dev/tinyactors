@@ -309,6 +309,10 @@ The maintainer's rules (2026-11-27), and what they rest on:
   actors over a restart of the same build only: a new build of
   `@tinyactors/node` refuses both, so a deploy that upgrades the package
   starts with `mise run rebuild`. Nothing may be in the snapshot alone.
+  A crash restores the last snapshot, which may lack the last seconds'
+  saves; after a restore the newsroom is told `restored` and each post
+  takes its catalog row again (`news.reconcile`), so a save that was
+  answered is never lost.
   **Open:** users, grants and logins still are (a rebuild signs everyone
   out); once they are rows in a database, the rebuild is the only start,
   and the snapshot and the store leave the backups.

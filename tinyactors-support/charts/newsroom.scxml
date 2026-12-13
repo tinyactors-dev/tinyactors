@@ -8,6 +8,9 @@
      decides. A first save or image makes the post; a publish or an
      unpublish needs one. Started on a host with no posts (a rebuild), it
      spawns every post the catalog has, each where the catalog says it is.
+     Told `restored` (the host came back from a snapshot, which may lack
+     the last saves), it reads the catalog again: each post it has gets its
+     row (`news.reconcile`), and a post only the catalog has is spawned.
      It never ends.
 
      A portable chart (QuickJS): its logic is lib/news/, modules of the
@@ -40,9 +43,28 @@
     </transition>
     <!-- no catalog: no posts it knows of; they come back at the next start -->
     <transition event="error.communication" target="ready"/>
+    <!-- restored while it loaded: the load reads the catalog as it is now -->
+    <transition event="restored"/>
   </state>
 
   <state id="ready">
+    <transition event="restored">
+      <send type="catalog" event="news.load" id="reconcile"/>
+    </transition>
+    <transition event="news.loaded" cond="_event.sendid === 'reconcile'">
+      <foreach array="_event.data.posts" item="item">
+        <if cond="post.has(posts, item.slug)">
+          <send targetexpr="post.addr('post.' + item.slug)" event="news.reconcile"><content expr="({ record: item })"/></send>
+        <else/>
+          <assign location="posts" expr="post.put(posts, item.slug, true)"/>
+          <send type="spawn" event="post" idlocation="sid">
+            <content expr="({ chart: 'post', name: 'post.' + item.slug, params: { slug: item.slug, restored: item } })"/>
+          </send>
+        </if>
+      </foreach>
+    </transition>
+    <!-- no catalog to reconcile with: the posts stay as restored -->
+    <transition event="error.communication" cond="_event.sendid === 'reconcile'"/>
     <onentry>
       <foreach array="early" item="item">
         <send targetexpr="post.addr('newsroom')" eventexpr="item.event"><content expr="item.data"/></send>

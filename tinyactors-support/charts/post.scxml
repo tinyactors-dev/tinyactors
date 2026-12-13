@@ -40,6 +40,11 @@
   </state>
 
   <state id="ready">
+    <!-- the host came back from a snapshot: the catalog's row is the truth -->
+    <transition event="news.reconcile">
+      <log label="post" expr="slug + (post.reconcile(p, _event.data.record) === p ? ': as the catalog has it' : ': taken from the catalog after a restore')"/>
+      <assign location="p" expr="post.reconcile(p, _event.data.record)"/>
+    </transition>
     <transition event="news.save" target="writing">
       <assign location="before" expr="p"/>
       <assign location="p" expr="post.saved(p, _event.data.markdown, _event.data.caller, _event.data.at)"/>
@@ -129,7 +134,7 @@
         <send targetexpr="answer.to" event="failed"><param name="reason" expr="'the catalog could not record it: try again'"/></send>
       </if>
     </transition>
-    <transition event="news.save news.image news.publish news.unpublish press.outcome press.lost">
+    <transition event="news.save news.image news.publish news.unpublish press.outcome press.lost news.reconcile">
       <assign location="held" expr="held.concat([{ event: _event.name, data: post.forwarded(_event) }])"/>
     </transition>
     <onexit>

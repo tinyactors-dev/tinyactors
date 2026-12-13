@@ -92,9 +92,13 @@ export class Support {
 
   // Charts deployed since the snapshot are a new version: every actor moves
   // to it. A step of its own, so the server can read the old actors first.
+  // Then the newsroom is told: a snapshot may lack the last saves, which
+  // the catalog holds (written before each answer), and the posts take
+  // their rows again.
   upgrade() {
     if (!this.restored) return;
     try { this.host.migrate({ wake: true }); } catch (error) { this.log(`no migration: ${error.message}`); }
+    this.post('newsroom', 'restored', {});
   }
 
   now() { return this.host.now(); }
