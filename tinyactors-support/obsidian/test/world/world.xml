@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The world a publication meets, for test/publication-verify.test.mjs:
+     tinyactors-support's news charts behind the gateway of Verify's
+     Obsidian world (tinyactors-verify/worlds/obsidian), its site, catalog
+     and blobs, and the network between: one `http` link, whose weather
+     Verify's search chooses (up, slow: answers late, lossy: requests or
+     answers lost). The publication runs in its own host
+     (src/publications.js), and its news API client goes through the link.
+     The monitor holds the promise the writer is given: told published,
+     the site serves that revision. -->
+<world xmlns="https://tinyactors.dev/ns/verify" name="publication" system="verify">
+  <application name="server" system="support" src="../../../charts/newsroom.scxml ../../../charts/post.scxml ../../../charts/press.scxml">
+    <actor chart="newsroom" name="newsroom"/>
+    <actor chart="press" name="press"/>
+  </application>
+  <builtin type="spawn" processor="children"/>
+  <processor type="site" chart="../../../../tinyactors-verify/worlds/obsidian/site.scxml"/>
+  <processor type="catalog" chart="../../../../tinyactors-verify/worlds/obsidian/catalog.scxml"/>
+  <processor type="blobs" chart="../../../../tinyactors-verify/worlds/obsidian/blobs.scxml"/>
+  <processor type="http" name="gateway" chart="../../../../tinyactors-verify/worlds/obsidian/gateway.scxml" params="{&quot;device&quot;: &quot;writer&quot;, &quot;caller&quot;: {&quot;githubID&quot;: 900, &quot;login&quot;: &quot;dario&quot;, &quot;maintainerOf&quot;: [&quot;1001&quot;]}, &quot;newsroom&quot;: &quot;tinyactors://support/@newsroom&quot;, &quot;catalog&quot;: &quot;tinyactors://verify/@catalog&quot;, &quot;vault&quot;: null, &quot;blobs&quot;: &quot;tinyactors://verify/@blobs&quot;}"/>
+  <link id="catalog" from="server" type="catalog" to="catalog" conditions="up"/>
+  <link id="site" from="server" type="site" to="site" conditions="up"/>
+  <link id="network" type="http" to="gateway" conditions="up slow lossy"/>
+  <monitor name="live-at-revision" chart="../../../../tinyactors-verify/worlds/obsidian/live-at-revision.scxml"/>
+</world>
