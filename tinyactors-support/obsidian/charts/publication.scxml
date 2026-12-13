@@ -45,8 +45,9 @@
   cut short by `online` or by a piece of the last attempt going through
   after all. Only attempts without progress count. A day after it started it gives up. Only an
   answer to the request in flight counts: an answer to an earlier attempt,
-  arriving late, is recognised by its sendid and dropped, unless it says
-  that attempt worked, which is as good.
+  arriving late, is recognised by its sendid and dropped, unless it is an
+  attempt at the same step (and image) and says it worked, which is as
+  good. An answer to another step's request is always dropped.
 
   Outcomes, as donedata: published, failed (with the server's problems),
   cancelled.
@@ -69,6 +70,7 @@
     <data id="attempts" expr="0"/>
     <data id="watches" expr="0"/>
     <data id="request" expr="null"/>
+    <data id="sentFor" expr="({})"/>   <!-- each request's sendid -> the step it was sent for -->
     <data id="revision" expr="null"/>
     <data id="post" expr="null"/>
     <data id="problem" expr="null"/>
@@ -161,6 +163,7 @@
           <param name="index" expr="index"/>
           <param name="revision" expr="revision"/>
         </send>
+        <script>sentFor[request] = step + ':' + index;</script>
         <send event="request.timeout" id="request-timeout" delayexpr="requestTimeout + 'ms'"/>
         <send type="progress" event="sending">
           <param name="step" expr="step"/>
@@ -172,6 +175,12 @@
       <onexit>
         <cancel sendid="request-timeout"/>
       </onexit>
+
+      <!-- An answer to a request of another step (the draft's, arriving
+           while the publish is in flight) says nothing about this one:
+           dropped before any transition below reads it. An earlier attempt
+           at this same step that worked is as good, and goes on. -->
+      <transition event="response image.progress" cond="_event.sendid !== request &amp;&amp; sentFor[_event.sendid] !== step + ':' + index"/>
 
       <!-- The draft: its revision, and whether the server finds problems. -->
       <transition event="response" cond="step === 'draft' &amp;&amp; succeeded(_event.data.status) &amp;&amp; problemsOf(_event.data.body).length &gt; 0" target="failed">

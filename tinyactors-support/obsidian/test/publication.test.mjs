@@ -377,3 +377,25 @@ test("a piece of a timed-out attempt that goes through after all cuts the backof
   assert.equal((await run(clock, publications.host, outcome)).outcome, "published");
   publications.close();
 });
+
+test("a late answer to an earlier step is not the answer to the request in flight", async () => {
+  // The draft's first attempt is answered 90 s later, after its timeout;
+  // the second goes through, and the publish is lost on the way. The late
+  // 200 to the draft arrives while the publish is in flight: it says
+  // nothing about the publish, so the publication must not end there.
+  const net = standIn({ script: [{ after: 90_000 }, "ok", "drop"] });
+  const { clock, publications } = await start(net);
+  let ended = null;
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: { markdown: "---\ntitle: x\n---\n\nHello\n", images: [] }, readBinary });
+  outcome.then((done) => { ended = done; });
+  await settle(publications.host);
+  await tick(net, clock, publications.host, 95);
+  await settle(publications.host);
+  assert.deepEqual(net.server.log, ["PUT /api/news/x", "PUT /api/news/x"], "the draft twice; the publish lost on the way");
+  assert.equal(ended, null, "not told published by the draft's late answer");
+  const done = await run(clock, publications.host, outcome);
+  assert.equal(done.outcome, "published");
+  assert.equal(net.server.published, net.server.revision, "published because the server built it");
+  assert.ok(net.server.log.includes("POST /api/news/x/publish"), "the publish was sent again, and reached the server");
+  publications.close();
+});
