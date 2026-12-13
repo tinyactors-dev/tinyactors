@@ -88,6 +88,12 @@ export class Runaway extends Error {
   constructor(detail) { super(detail.message); this.detail = detail; }
 }
 
+// A runaway as `verify fuzz` reports it (with the episode's `seed`) and
+// `verify server` streams it.
+export function harnessText(detail) {
+  return `harness finding: ${detail.message}\n  found ${detail.seed === undefined ? '' : `by seed ${detail.seed} `}at ${detail.at} ms; that episode stopped there. A world processor's catch-all that answers its own errors, or actors that answer each other at once, keep a host from going idle (tinyactors-verify/AGENTS.md).`;
+}
+
 const counters = (stats) => Object.fromEntries(stats.charts.map((c) => [c.name, {
   macrosteps: c.macrosteps, fuel: c.fuel, execution: c.errorsExecution, communication: c.errorsCommunication,
   errors: c.errorsExecution + c.errorsCommunication + c.errorsPlatform,
@@ -115,6 +121,7 @@ export class Simulation extends EventEmitter {
     this.fuzz = fuzz;
     this.log = log;
     this.closed = false;
+    this.stopped = null;   // a Runaway's detail: the episode stopped there
     this.journal = [];
     this.actors = new Map(); // id → { id, name, chart, group, parent, host, configuration }
     this.known = new Map();  // id → every actor ever seen, for a restore that brings one back
@@ -530,6 +537,7 @@ export class Simulation extends EventEmitter {
   // the hosts' error counters go to the episode as `error` observations
   // (the errors monitor's): both are more work, so turn again.
   async settle() {
+    if (this.stopped) throw new Runaway(this.stopped);
     for (let round = 0; round < 1000; round++) {
       for (const entry of this.hosts.values()) {
         await this.idle(entry);
@@ -575,7 +583,15 @@ export class Simulation extends EventEmitter {
                  execution: c.execution - b.execution, communication: c.communication - b.communication };
       }).filter((d) => d.macrosteps > RUNAWAY.macrosteps || d.errors > RUNAWAY.errors || d.fuel > RUNAWAY.fuel)
         .sort((a, b) => b.fuel - a.fuel);
-      if (over.length) throw new Runaway(await this.runaway(entry, { ...over[0], ms: Date.now() - baseAt }));
+      if (over.length) {
+        // the episode stops here: the clock pauses, the stream says why
+        // (`harness`), and every later turn is refused until a rewind
+        this.stopped = await this.runaway(entry, { ...over[0], ms: Date.now() - baseAt });
+        this.time.running = false;
+        this.emit('event', { type: 'harness', ...this.stopped, text: harnessText(this.stopped) });
+        this.emitClock();
+        throw new Runaway(this.stopped);
+      }
     }
     if (failure) throw failure;
   }
@@ -894,6 +910,7 @@ export class Simulation extends EventEmitter {
 
   // One input. Rewind is the server's (it replaces the simulation).
   async apply(name, args = {}) {
+    if (this.stopped && name !== 'clock.pause') throw new Runaway(this.stopped);
     switch (name) {
       case 'link.condition': {
         const link = this.links.get(args.link);

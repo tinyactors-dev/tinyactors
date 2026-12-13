@@ -160,3 +160,31 @@ test('clock.step streams one turn: its steps, all at one time, then turn with th
     await server.close();
   }
 });
+
+// A host that never goes idle (test/worlds/loop) in a person's session:
+// the episode stops, and the stream carries the harness finding as fuzz
+// reports it, not a raw error; later turns are refused, a rewind goes on.
+test('a runaway stops the person\'s episode and streams the harness finding; a rewind starts again', async () => {
+  const server = await serve(await loadWorld(fileURLToPath(new URL('./worlds/loop/', import.meta.url))), { port: 0 });
+  const stream = await listen(server.url);
+  try {
+    await stream.until((events) => events.some((e) => e.type === 'clock'));
+    const [status] = await post(server.url, { name: 'clock.run', args: { speed: 1000 } });
+    assert.equal(status, 200);
+    await stream.until((events) => events.some((e) => e.type === 'harness'), 30_000);
+    const harness = stream.events.find((e) => e.type === 'harness');
+    assert.equal(harness.chart, 'refunds');
+    assert.equal(harness.event, 'error.execution');
+    assert.deepEqual(harness.transitions, ['serving on *']);
+    assert.match(harness.text, /^harness finding: the \(world\) host did not go idle: refunds \(refunds\) takes error\.execution by serving on \*, again and again/);
+    await stream.until((events) => events.some((e) => e.type === 'clock' && !e.running && e.now >= harness.at));
+    const [refused, answer] = await post(server.url, { name: 'clock.next' });
+    assert.equal(refused, 400);
+    assert.match(answer.error, /did not go idle/);
+    assert.equal((await post(server.url, { name: 'rewind', args: { at: 0 } }))[0], 200);
+    assert.equal(server.simulation().stopped, null, 'the rewound episode runs');
+  } finally {
+    stream.close();
+    await server.close();
+  }
+});

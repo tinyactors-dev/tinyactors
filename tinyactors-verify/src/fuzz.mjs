@@ -12,6 +12,7 @@ import { explain } from './explain.mjs';
 import { rmSync } from 'node:fs';
 import { awaited, describe as describeMissing, missing, readers, seen, tally } from './missing.mjs';
 import { describe as describeUnconnected, unconnected } from './surface.mjs';
+import { harnessText } from './simulation.mjs';
 import { loadWorld } from './world.mjs';
 import { kept, replay, save } from './regressions.mjs';
 import { shrink } from './shrink.mjs';
@@ -103,8 +104,7 @@ export function report(result, { from = process.cwd() } = {}) {
     if (found.saved?.kept) lines.push(`  kept as ${path(found.saved.file)}: every verify fuzz replays it first`);
   }
   for (const r of result.runaways) {
-    lines.push('', `harness finding: ${r.message}`);
-    lines.push(`  found by seed ${r.seed} at ${r.at} ms; that episode stopped there. A world processor's catch-all that answers its own errors, or actors that answer each other at once, keep a host from going idle (tinyactors-verify/AGENTS.md).`);
+    lines.push('', harnessText(r));
   }
   if (result.missing) {
     const named = describeMissing(result.missing, result.episodes);

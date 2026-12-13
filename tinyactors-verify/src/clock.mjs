@@ -29,7 +29,8 @@ export class Clock {
     this.speed = speed;
     if (!this.running) {
       this.running = true;
-      this.loop().catch((error) => { this.running = false; this.simulation.log(`the clock stopped: ${error.stack}`); });
+      // a runaway stops the episode and is streamed as `harness`, not logged
+      this.loop().catch((error) => { this.running = false; if (!this.simulation.stopped) this.simulation.log(`the clock stopped: ${error.stack}`); });
     }
     this.simulation.emitClock();
   }
