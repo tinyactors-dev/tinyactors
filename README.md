@@ -70,9 +70,8 @@ Two rules follow from the table:
 
 ## Repository layout
 
-- [TinyActors Verify](tinyactors-verify/) is the book on verifying applications
-  with statecharts. Follow two agents reporting the same problem to
-  `tinyactors-support` and run the accompanying experiments.
+- [TinyActors Verify](tinyactors-verify/) simulates, fuzzes and shows any
+  tinyactors application ([the proposal](docs/proposals/verify.md)).
 - `tinyactors-core/` is the runtime: the C layers above and the torture
   chamber (`tools/torture/`).
 - `tinyxml/` is a freestanding XML reader and writer.

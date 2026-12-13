@@ -3,7 +3,7 @@
 **Status:** Sketch (2026-12-13). Supersedes [the model checker](model-checking.md),
 whose TLA+ results and measured costs it keeps by reference. Nothing here is decided.
 **Touches:** tinyactors-verify (an application and a library: its charts, its
-host, its visualization, its book), the core's tracing (checked, not
+host, its visualization), the core's tracing (checked, not
 changed, unless the spike says otherwise), tinyactors-support and its
 Obsidian plugin (the first worlds), the `using-tinyactors` skill.
 
@@ -219,7 +219,7 @@ a snapshot, rebuild, migrate to a new image.
 
 ### Monitors: promises judged from outside
 
-Monitors are the book's promise charts, keyed by business identity (a
+Monitors are promise charts, keyed by business identity (a
 post on a site, a copy for a reader), fed by world processors'
 observations and what drivers see. "The site shows the revision the
 writer pressed Publish on" reads the site's world state and the writer's
@@ -329,7 +329,7 @@ Verify would otherwise ask the author for (`tinyactors-core/docs/cli.md`,
 - **A deploy is a driver's action.** The operator driver migrates the
   application from the old image to the new one in the middle of a run,
   with actors waiting on sends and world processors remembering the old
-  keys: the case `book/guides/recovery.md` describes.
+  keys.
 - **A finding is a seed, a journal and a snapshot.** A snapshot pack
   carries every live segment's image, the host's time and its regions;
   the image's hash pins the build, so a replay refuses another one.
@@ -477,16 +477,6 @@ answers per processor, which world processor charts replace, and leaves
 the generic properties about charts (an event dropped in one state while
 it can be in flight) to lint and a future exhaustive strategy of the
 chooser.
-
-## The book
-
-`tinyactors-verify/book/` is written as if Verify existed. Where it
-differs from this proposal, this proposal wins: `t.intercept` becomes link
-charts, processors become world processor charts, generators become the
-chooser and read world facts, the episode function becomes an episode
-chart, and the adapter interface shrinks to the live modes. The book is
-rewritten once a version of this is accepted, with the visualization as
-its first chapter.
 
 ## Open questions
 
