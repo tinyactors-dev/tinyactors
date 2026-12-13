@@ -115,6 +115,9 @@
     </transition>
     <transition event="publishing"><assign location="busy" expr="busy + 1"/></transition>
     <transition event="settled"><assign location="busy" expr="Math.max(0, busy - 1)"/></transition>
+    <!-- an error (a send to an actor that ended, such as the episode after its
+         budget) is the trace's to report; answering it would raise another -->
+    <transition event="error"/>
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
       <if cond="reply === null">

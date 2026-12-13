@@ -9,6 +9,9 @@
     <data id="episode" expr="null"/>
   </datamodel>
   <state id="showing">
+    <!-- an error (a send to an actor that ended, such as the episode after its
+         budget) is the trace's to report; answering it would raise another -->
+    <transition event="error"/>
     <transition event="*">
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
     </transition>

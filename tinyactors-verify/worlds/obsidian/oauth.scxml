@@ -62,6 +62,9 @@
     <transition event="token.check">
       <send targetexpr="_event.origin" event="token"><content expr="({ valid: tokens &amp;&amp; fresh })"/></send>
     </transition>
+    <!-- an error (a send to an actor that ended, such as the episode after its
+         budget) is the trace's to report; answering it would raise another -->
+    <transition event="error"/>
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
       <!-- what the device holds now: a token the server takes, or none -->

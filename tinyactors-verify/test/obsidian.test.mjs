@@ -345,3 +345,21 @@ test('Stop told cancelled after the server took that device\'s publish is a find
   assert.deepEqual(found.map((f) => [f.promise, f.key]), [['stop-says-what-it-did', 'orders']]);
   t.close();
 });
+
+// Found by fuzz hanging: after the episode's budget, a world processor's
+// observation to the ended episode raised error.communication, which its
+// catch-all transition answered to no origin, raising error.execution, and
+// so on, inside one macrostep: the world host never went idle. A world
+// processor leaves errors to the trace.
+test('a world processor that tells an ended episode goes on; its errors raise no others', { timeout: 30_000 }, async () => {
+  const s = await Simulation.start(world, { seed: 1, fuzz: { horizon: 1_000 } });
+  await s.advance(2_000);
+  s.host.actor('phone.store').send('report', { state: 'checked' });
+  s.host.actor('phone.oauth').send('forget', {});
+  s.host.actor('phone.notices').send('notice', { message: 'hello' });
+  await s.advance(1_000);
+  const stats = await s.host.hostStats();
+  for (const chart of ['installation', 'oauth', 'notices'])
+    assert.ok(stats.charts.find((c) => c.name === chart).errorsExecution < 10, chart);
+  s.close();
+});
