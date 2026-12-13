@@ -143,9 +143,12 @@ module Verify
       User=exedev
       WorkingDirectory=#{HOME}/verify/current
       Environment=NODE_NO_WARNINGS=1
+      Environment=VERIFY_WATCH_WORLD=tinyactors-verify/worlds/support
+      Environment=VERIFY_WATCH_PORT=8100
+      EnvironmentFile=-#{HOME}/verify/ingest.env
       Environment=VERIFY_DATA=#{HOME}/verify/data
       Environment=TINYACTORS=/opt/tinyactors/bin/tinyactors
-      ExecStart=/opt/node/bin/node tinyactors-verify/bin/verify.mjs server #{WORLD} --host 0.0.0.0 --port #{PORT}
+      ExecStart=/opt/node/bin/node tinyactors-verify/bin/verify.mjs server #{WORLD} --host 0.0.0.0 --port #{PORT} --paused
       KillSignal=SIGTERM
       TimeoutStopSec=30
       Restart=always

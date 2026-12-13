@@ -213,3 +213,27 @@ test('a runaway stops the person\'s episode and streams the harness finding; a r
     await server.close();
   }
 });
+
+test('the three sources isolate commands, clocks and findings', async () => {
+  const world = await loadWorld(SHOP);
+  const server = await serve(world, { port: 0, paused: true, liveWorld: world });
+  const read = async (source = '') => (await fetch(server.url + source + '/api/world')).json();
+  try {
+    const start = await read();
+    assert.equal((await read('/live')).mode, 'live');
+    assert.equal((await post(server.url + '/live', { name: 'clock.run' }))[0], 405);
+    assert.equal((await post(server.url + '/fuzz', { name: 'driver.take' }))[0], 400);
+    assert.equal((await post(server.url + '/fuzz', { name: 'fuzz.next' }))[0], 200);
+    assert.equal((await read('/fuzz')).seed, start.seed + 1);
+    assert.equal((await read()).clock.now, 0);
+    const sim = server.simulation();
+    await sim.apply('link.once', { link: 'shop>payments', outcome: 'lose', event: 'charge' });
+    await sim.advanceTo(120000);
+    assert.equal(sim.observations.filter(o => o.kind === 'lost').length, 1);
+    assert.ok(sim.found.length);
+    const replay = await sim.replay({ at: 120000 });
+    assert.equal(replay.found[0].promise, sim.found[0].promise);
+    replay.close();
+    assert.equal((await read('/live')).findings.length, 0);
+  } finally { await server.close(); }
+});

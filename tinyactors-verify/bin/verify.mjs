@@ -74,7 +74,9 @@ if (command === 'mcp') {
     const tokens = Object.fromEntries(values.token.map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
     const drive = command === 'drive' ? new Drive(world, { target: values.target, tokens }) : null;
     const server = await serve(world, { host: values.host, port: Number(values.port), watch: command === 'watch', drive, log,
-      ...(command === 'server' ? { speed: Number(values.speed), paused: values.paused } : {}) });
+      ...(command === 'server' ? { speed: Number(values.speed), paused: values.paused,
+        liveWorld: process.env.VERIFY_WATCH_WORLD ? await loadWorld(process.env.VERIFY_WATCH_WORLD) : undefined,
+        livePort: Number(process.env.VERIFY_WATCH_PORT ?? 0) } : {}) });
     process.stderr.write(`verify: ${world.name} at ${server.url}\n`);
     if (drive) process.stderr.write(`verify: driving ${values.target} through ${world.drives.flatMap((d) => d.links).join(', ')}\n`);
     if (command === 'watch') process.stderr.write(`verify: watching: send the live host's OTLP traces to ${server.url}/v1/traces\n`);

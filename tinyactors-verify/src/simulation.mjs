@@ -71,7 +71,7 @@ function filler(slot) {
 // The commands that change a run beside the chooser's answers (a person's
 // answers are the chooser's own; who holds a driver changes who answers,
 // not what): each is an input of the run's journal.
-export const INPUTS = new Set(['link.condition', 'driver.send']);
+export const INPUTS = new Set(['link.condition', 'link.once', 'driver.send']);
 
 // A host that does not go idle: a chart that answers its own errors
 // inside one macrostep, or actors that hand an event back and forth with
@@ -925,6 +925,16 @@ export class Simulation extends EventEmitter {
   async apply(name, args = {}) {
     if (this.stopped && name !== 'clock.pause') throw new Runaway(this.stopped);
     switch (name) {
+      case 'link.once': {
+        const link = this.links.get(args.link);
+        if (!link || link.chart !== 'link' || this.drive) throw new Error('requires a simulated standard link');
+        if (![null, 'refuse', 'drop', 'lose', 'late', 'duplicate', 'hold'].includes(args.outcome)) throw new Error('invalid outcome');
+        if (args.event !== undefined && typeof args.event !== 'string') throw new Error('invalid event');
+        this.record(name, args);
+        this.host.send(BigInt(link.actorID), name, args);
+        await this.settle();
+        return;
+      }
       case 'link.condition': {
         const link = this.links.get(args.link);
         if (!link) throw new Error(`no link ${args.link}`);
@@ -942,15 +952,18 @@ export class Simulation extends EventEmitter {
         await this.settle();
         return;
       }
+      case 'processor.take':
+      case 'processor.release':
       case 'driver.take':
       case 'driver.release': {
         // a person holds the driver's questions to the chooser, or hands them back
         const actor = this.actors.get(String(args.actor));
-        if (!actor || !this.world.drivers.some((d) => d.chart === actor.chart)) throw new Error(`no driver actor ${args.actor}`);
-        if ((name === 'driver.take') === this.taken.has(actor.id)) throw new Error(`driver ${actor.name ?? actor.id} is ${name === 'driver.take' ? 'taken' : 'not taken'} already`);
+        const parts = name.startsWith('processor.') ? this.world.processors : this.world.drivers;
+        if (!actor || !parts.some((d) => d.name === actor.group && d.chart === actor.chart)) throw new Error(`no matching participant ${args.actor}`);
+        if ((name.endsWith('.take')) === this.taken.has(actor.id)) throw new Error(`driver ${actor.name ?? actor.id} is ${name.endsWith('.take') ? 'taken' : 'not taken'} already`);
         this.record(name, args);
-        if (name === 'driver.take') this.taken.add(actor.id); else this.taken.delete(actor.id);
-        this.host.send(BigInt(this.idOf('chooser')), name === 'driver.take' ? 'take' : 'release', { asker: Address.fromSession(this.system, BigInt(actor.id)).text });
+        if (name.endsWith('.take')) this.taken.add(actor.id); else this.taken.delete(actor.id);
+        this.host.send(BigInt(this.idOf('chooser')), name.endsWith('.take') ? 'take' : 'release', { asker: Address.fromSession(this.system, BigInt(actor.id)).text });
         await this.settle();
         return;
       }
@@ -1042,6 +1055,8 @@ export class Simulation extends EventEmitter {
     return {
       name: world.name,
       system: world.system,
+      seed: this.seed,
+      boundary: [...BOUNDARY, ...(this.drive ? ['shadow'] : [])].filter(name => this.idOf(name)),
       meta: world.meta,
       applications: world.applications.map((a) => ({ name: a.name, system: a.system, charts: a.charts, meta: a.meta })),
       processors: world.processors.map((p) => ({ name: p.name, type: p.type, chart: p.chart, meta: p.meta })),

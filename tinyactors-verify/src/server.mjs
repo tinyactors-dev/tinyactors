@@ -78,35 +78,81 @@ class Stream {
 // `drive`: a Drive (src/drive.mjs): the driven links' requests go to the
 // live system too, on a clock that runs in real time; no rewind, since the
 // live system does not go back.
-export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, drive = null, speed = 1, paused = false, log = () => {} } = {}) {
+export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, liveWorld, livePort = 0, sampling = false, drive = null, speed = 1, paused = false, log = () => {} } = {}) {
+  // Each source has its own clock, state, stream and command boundary.
+  // Only the private loopback listener accepts production telemetry.
+  const sources = new Map();
+  if (liveWorld) sources.set('live', await serve(liveWorld, { port: livePort, watch: true, log }));
+  if (!watch && !drive && !sampling) sources.set('fuzz', await serve(world, { port: 0, sampling: true, paused: true, log }));
   const stream = new Stream();
+  const fuzz = sampling ? { horizon: 600_000 } : null;
+  let episodes = 1;
+  async function nextSeed(current, speed) {
+    if (current !== simulation || current.closed) return;
+    const next = await Simulation.start(world, { data: true, seed: current.seed + 1, fuzz, log });
+    current.close();
+    episodes++;
+    attach(next);
+    stream.send({ type: 'world' });
+    if (speed) next.time.run(speed);
+  }
   let simulation;
   const attach = (next) => {
     simulation = next;
-    simulation.on('event', (event) => stream.send(event));
+    simulation.on('event', (event) => {
+      stream.send(event);
+      if (!sampling || !next.time.running) return;
+      if (event.type === 'finding') next.time.pause();
+      if (event.type === 'clock' && next.clock.now >= fuzz.horizon) {
+        const speed = next.time.speed;
+        next.time.pause();
+        if (episodes % 20) next.exclusive(() => nextSeed(next, speed)).catch(error => log(error.message));
+      }
+    });
   };
   const watcher = watch ? await Watch.start(world, { log, speed }) : null;
   if (drive) await drive.seed();
-  attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, drive, log }));
+  attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, fuzz, drive, log }));
   if (drive) simulation.time.run(1);
   else if (!watcher && !paused) simulation.time.run(speed);
 
   const api = {
     'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}), ...(drive ? { driving: drive.target } : {}) }),
-    'GET /api/world': () => simulation.describe(),
+    'GET /api/sources': () => [...sources.keys()],
+    'GET /api/world': () => ({
+      ...simulation.describe(), sources: [...sources.keys()], episodes,
+      mode: watcher ? 'live' : sampling ? 'fuzz' : drive ? 'drive' : 'simulation',
+      // Recent history also lets a person join an already running source.
+      recent: simulation.history.slice(-1500),
+      observations: simulation.observations.slice(-300),
+    }),
     // beside the simulation's own: keeping a person's session that found something
-    'GET /api/commands': () => (watcher ? [] : [...simulation.commands(), ...(!simulation.found.length ? [] : [
+    'GET /api/commands': () => (watcher ? [] : sampling ? simulation.commands().filter(c => ['clock.run', 'clock.pause'].includes(c.name)) : [...simulation.commands(), ...(!simulation.found.length ? [] : [
       { name: 'finding.keep', args: {}, icon: 'save', group: 'findings', title: `Keep this run: ${simulation.found[0].promise}: ${simulation.found[0].message}` }])]),
     'POST /v1/traces': async (request) => {
       if (!watcher) throw new Error('not watching: verify watch takes traces');
       const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
+      let size = 0;
+      for await (const chunk of request) {
+        size += chunk.length;
+        if (size > 8388608) throw new Error('trace batch exceeds 8 MiB');
+        chunks.push(chunk);
+      }
       await watcher.receive(new Uint8Array(Buffer.concat(chunks)));
       return PROTOBUF_EMPTY;
     },
     'POST /api/command': async (request) => {
       const { name, args = {} } = await body(request);
       if (watcher) throw new Error('a live system takes no commands from Verify');
+      if (sampling) {
+        if (name === 'fuzz.next') {
+          const current = simulation;
+          await current.exclusive(() => nextSeed(current));
+          return { ok: true };
+        }
+        if (!['clock.pause', 'clock.run', 'finding.keep'].includes(name)) throw new Error('the fuzzer controls its drivers and links');
+        if (name === 'clock.run' && simulation.clock.now >= fuzz.horizon) throw new Error('advance to the next seed');
+      }
       // a new simulation in place of the current one: a rewind, or a kept finding replayed to its finding
       if (drive && (name === 'rewind' || name === 'finding.open')) throw new Error('a driven live system does not go back: no rewind in drive mode');
       if (name === 'rewind' || name === 'finding.open') {
@@ -133,6 +179,20 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://verify');
     try {
+      // Production ingress requires both the VM's private HTTPS access
+      // and the collector secret. Browsers never receive either value.
+      if (request.method === 'POST' && url.pathname === '/live/v1/traces' && sources.has('live')) {
+        const key = process.env.VERIFY_INGEST_KEY;
+        if (!key || request.headers.authorization !== 'Bearer ' + key) return reply(response, 403, { ok: false });
+        request.url = '/v1/traces';
+        return sources.get('live').handle(request, response);
+      }
+      const source = /^\/(live|fuzz)(\/api\/.*)$/.exec(url.pathname);
+      if (source && sources.has(source[1])) {
+        if (source[1] === 'live' && request.method !== 'GET') return reply(response, 405, { ok: false, error: 'read only' });
+        request.url = source[2];
+        return sources.get(source[1]).handle(request, response);
+      }
       // a chart's source by its hash, cached for good; a finding in full by its index
       const chart = request.method === 'GET' && /^\/api\/charts\/([0-9a-f]{64})$/.exec(url.pathname);
       if (chart) {
@@ -185,7 +245,9 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   return {
     url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${bound}`,
     simulation: () => simulation,
+    handle: server.listeners('request')[0],
     async close() {
+      for (const child of sources.values()) await child.close();
       clearTimeout(watcher?.late);
       simulation.close();
       stream.close();

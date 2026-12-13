@@ -39,6 +39,7 @@
     <data id="chooser" expr="null"/>
     <data id="episode" expr="null"/>
     <!-- where observations go; none: kept to itself -->
+    <data id="once" expr="null"/>
     <data id="condition" expr="'up'"/>
     <data id="lateBy" expr="'120s'"/>
     <data id="holdFor" expr="'30s'"/>
@@ -94,6 +95,17 @@
           <content expr="({ kind: 'condition', key: name, link: name, condition: condition })"/>
         </send>
       </if>
+    </transition>
+
+    <!-- An intervention applies to exactly one matching request, even
+         when several requests settle in the same host turn. -->
+    <transition event="link.once">
+      <assign location="once" expr="_event.data.outcome ? _event.data : null"/>
+    </transition>
+    <transition event="link.request" cond="once &amp;&amp; (!once.event || once.event === _event.data.event)">
+      <assign location="r" expr="({ request: _event.data, outcome: once.outcome })"/>
+      <assign location="once" expr="null"/>
+      <raise event="link.outcome"/>
     </transition>
 
     <!-- a request: one outcome, the chooser's when there is a choice -->
