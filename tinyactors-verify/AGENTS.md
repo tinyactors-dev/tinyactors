@@ -251,3 +251,13 @@ in `ui/help/<world name>.json` for systems, states, transitions, guards
 and actions. See [ui/README.md](ui/README.md) for keys and formatting.
 Keep the allowlist in `ui/lib/orbit-help.js` and the chart references in
 `test/orbit-chart.test.mjs` in sync. This adds no SCXML extension.
+
+### Direct driver controls
+
+An optional `charts.<chart>.controls` in the Verify help file describes
+shortcuts for simulation drivers. The Obsidian writer binds `slug` from
+the current `slugs` list for Write and from `notes` excluding `running`
+for Publish. Deliver the intent through `driver.send` or an outstanding
+`choice.answer` using its exact offered value. The chart generates the
+note and revision. Match receipts to observations after the command
+by actor, key and revision. Live and Fuzzer have no direct controls.

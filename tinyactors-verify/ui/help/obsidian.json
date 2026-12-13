@@ -7,9 +7,29 @@
   },
   "charts": {
     "writer": {
+      "controls": {
+        "title": "Notes",
+        "hint": "Write saves a generated note on this device. Publish sends it to the simulated server.",
+        "event": "act",
+        "parameter": "slug",
+        "buttons": [
+          { "action": "publish", "label": "Publish", "icon": "send", "items": "notes", "exclude": "running",
+            "receipt": {
+              "start": "pressed", "end": "outcome", "record": "row", "pending": "Waiting for the server",
+              "stages": [
+                { "kind": "live", "label": "Published on the simulated site" },
+                { "kind": "row", "state": "published", "label": "Server marked this revision published" },
+                { "kind": "row", "label": "Received by the server" }
+              ]
+            }
+          },
+          { "action": "write", "label": "Write", "icon": "pencil", "items": "slugs",
+            "savedIn": "notes", "success": "Saved on this device", "next": "publish" }
+        ]
+      },
       "states": {
         "writer": "<p>This writer acts on one device. A choice can edit a note, start or stop a publication, change accounts or switch plugin versions.</p>",
-        "writing": "<p>The writer is between decisions. Try <strong>Write orders</strong> first. Once the note exists, the next choice can include <strong>Publish orders</strong>.</p>",
+        "writing": "<p>The writer is between decisions. Try <strong>Write orders</strong> first. Once the note exists, select <strong>Publish orders</strong>.</p>",
         "looking": "<p>Read the current vault and installed versions before offering actions. Notes that synced from another device can appear here.</p>"
       },
       "transitions": {

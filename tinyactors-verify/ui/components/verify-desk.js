@@ -1,8 +1,9 @@
+import { controls as shortcuts, receipt } from '../lib/driver-controls.js';
 import { loadHelp, formatted, describe } from '../lib/orbit-help.js';
 import { orbitChart } from '../lib/orbit-chart.js';
 import { galaxies, identity } from '../lib/galaxies.js';
 import { present } from '../lib/presentation.js';
-import { action, clock, escape as h, human, monitors, waterfall } from '../lib/domain.js';
+import { action, clock, eventName, escape as h, human, monitors, waterfall } from '../lib/domain.js';
 import { things } from '../lib/values.js';
 import { CONDITION } from '../lib/colors.js';
 
@@ -27,7 +28,10 @@ class VerifyDesk extends HTMLElement {
     this.app = app;
     const s = this.s = app.store;
     this.app.dataset.mode = s.mode;
-    const available = await fetch('/api/sources').then(r => r.json()).catch(() => []);
+    const [available,help] = await Promise.all([
+      fetch('/api/sources').then(r => r.json()).catch(() => []), loadHelp(s.name),
+    ]);
+    this.help = help;
     const modes = available.length ? ['simulation', ...available] : [s.mode];
     this.innerHTML = `<header><strong>${icon('orbit')} Verify</strong>
       <div class="navigation"></div>
@@ -41,8 +45,6 @@ class VerifyDesk extends HTMLElement {
     const source = this.querySelector('.source');
     source.value = s.mode;
     source.onchange = () => { location.search = source.value === 'simulation' ? '' : '?source=' + source.value; };
-    this.help = {};
-    loadHelp(s.name).then(help => { this.help = help; this.render(); });
     this.addEventListener('click', e => {
       const b = e.target.closest('[data-cmd]');
       // A second tap on the same center must not immediately zoom back out.
@@ -74,7 +76,7 @@ class VerifyDesk extends HTMLElement {
       if (e.target.id === 'focus') { this.focusLane = e.target.value; this.render(); }
     });
     s.addEventListener('world', () => {
-      this.start = this.focusLane = this.depth = null;
+      this.start = this.focusLane = this.depth = this.task = null;
       clearTimeout(this.tap?.timer);
       this.tap = null;
       this.controls();
@@ -104,6 +106,7 @@ class VerifyDesk extends HTMLElement {
 
   show(view) {
     if (view !== 'overview') this.depth = null;
+    if (view !== 'waterfall') this.task = null;
     this.view = this.app.dataset.view = view;
     this.app.canvas.project(view === 'engine' ? null : this.main);
     this.querySelector('.navigation').innerHTML = view === 'overview' ?
@@ -126,7 +129,7 @@ class VerifyDesk extends HTMLElement {
     let controls = '';
     if (s.mode === 'simulation') controls += button('reset','Reset','rotate-ccw') +
       button('faults','Faults' + (active.length ? ' · ' + active.length : ''),'zap','',active.length ? 'warn' : '') +
-      button('actions',s.choices.size ? 'Answer · ' + s.choices.size : 'Act','hand','','primary');
+      button('actions',s.choices.size ? 'Answer · ' + s.choices.size : 'Actions','hand','','primary');
     if (s.mode === 'fuzz') controls += button('seed','Next seed','shuffle') + (s.findings.length ? button('keep','Keep finding','save') : '');
     if (['fuzz','simulation'].includes(s.mode)) {
       if (!running && s.mode === 'simulation') controls += button('step','Step','step-forward');
@@ -188,7 +191,8 @@ class VerifyDesk extends HTMLElement {
       const state = a.configuration?.filter(v => v !== a.chart).at(-1);
       const key = p.meta?.['v:highlight']?.split(/\s+/)[0];
       const field = key && things(a.variables,p.meta).find(t => t.name === key);
-      const summary = field ? human(key) + ' ' + (field.items?.length ?? field.text) : '';
+      const summary = s.mode !== 'live' && field?.items?.length ? field.items.map(i => i.value?.slug || i.key).join(', ') :
+        field && !field.items ? human(key) + ' ' + field.text : '';
       const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + (a.chart === 'project' ? ' repositories' : ' actors') : summary || human(state || p.kind);
       return `<button class="satellite ${many?'cluster':''}" data-cmd="${many?'cluster':'inspect'}" data-id="${h(many?id:a.id)}"
         style="left:${50+50*Math.cos(theta)}%;top:${50+50*Math.sin(theta)}%" title="${h(label+' · '+sub)}">
@@ -251,12 +255,40 @@ class VerifyDesk extends HTMLElement {
     return `<div class="universe">
       <div class="cosmos" data-count="${this.depth ? 1 : visible.length}">${this.depth ? this.stateOrbit() : visible.map(g => this.orbit(g,systems.indexOf(g),visible.length===1)).join('') ||
       '<p>Waiting for the first system to send traces…</p>'}</div>
-      <aside class="telemetry"><details ${(this.expanded ?? (innerWidth>960)) ? 'open':''}>
+      <aside class="telemetry">${this.depth ? this.quick(this.depth.actor,true) : ''}<details ${(this.expanded ?? (innerWidth>960)) ? 'open':''}>
         <summary>${icon('chevron-right')}Monitors${s.findings.length?' · '+s.findings.length+' findings':''}</summary>
         <div class="checks">${checks.map(m => `<div class="${m.findings.length?'bad':m.actor?'watching':''}"><i></i><span>${h(m.label)}</span><b>${m.findings.length || ''}</b></div>`).join('')}</div>
       </details>${findings}${alerts.map(t=>'<div class="warn">'+t+'</div>').join('')}
       ${last ? '<div class="decision">'+h(last.question)+icon('arrow-right')+h(action(last.value))+'</div>' : ''}
       </aside></div>`;
+  }
+
+  shortcut(item) {
+    return button('shortcut',item.label,item.rule.icon,
+      JSON.stringify([item.actor,item.rule.action,item.key]),'primary');
+  }
+
+  quick(actor,compact = false) {
+    const items = shortcuts(this.s,actor,this.help);
+    if (!items.length) return '';
+    const spec = this.help.charts[actor.chart].controls;
+    return `<div class="quick">${compact ? '' : '<strong>'+h(spec.title)+'</strong><p>'+h(spec.hint)+'</p>'}
+      <div>${items.map(item => this.shortcut(item)).join('')}</div></div>`;
+  }
+
+  result() {
+    const task = this.task;
+    if (!task) return '';
+    const actor = this.s.actors.get(task.actor);
+    if (!actor) return '';
+    const next = shortcuts(this.s,actor,this.help).find(item => item.key === task.key && item.rule.action === task.rule.next);
+    const {message,record} = receipt(this.s,task);
+    const nextRule = this.help.charts[actor.chart].controls.buttons.find(r => r.action === task.rule.next);
+    const inFlight = nextRule?.exclude && actor.variables?.[nextRule.exclude]?.[task.key];
+    const view = record ? button('record','Server copy','file-text') : button('inspect',human(actor.name),'orbit',actor.id);
+    return `<div class="receipt" role="status"><div><strong>${h(human(actor.name))} · ${h(task.label)}</strong>
+      <span>${h(message)}${inFlight ? ' · A publication is in progress. Press Run to continue.' : ''}</span></div>
+      ${next ? this.shortcut(next) : view}</div>`;
   }
 
   diagram() {
@@ -281,7 +313,7 @@ class VerifyDesk extends HTMLElement {
       : this.s.mode === 'live' ? 'Waiting for live application events.'
       : this.s.mode === 'fuzz' ? 'Run the fuzzer to follow its next episode.' : 'Run the clock or choose an action to follow its effects.';
     return `<section class="waterfall">
-      <div class="wf-options"><h2>Waterfall ${selected.length>visible.length?'<span>Latest '+visible.length+'</span>':''}</h2>
+      <div class="wf-options">${this.result()}<h2>Waterfall ${selected.length>visible.length?'<span>Latest '+visible.length+'</span>':''}</h2>
         <select id="focus" aria-label="Focus participant">${option('','All participants')}${[...names.keys()].map(id =>
           `<option value="${h(id)}" ${focus === id ? 'selected' : ''}>${h(caption(id))}</option>`).join('')}</select>
         ${button('all',this.all ? 'Hide internals' : 'Show internals','layers')}
@@ -313,6 +345,7 @@ class VerifyDesk extends HTMLElement {
   }
 
   panel(title,body) {
+    this.dialog.scrollTop = 0;
     this.dialog.innerHTML = `<div class="panelHead"><h2>${h(title)}</h2>${button('close','Close','x')}</div>${body}`;
     if (!this.dialog.open) this.dialog.showModal();
   }
@@ -335,17 +368,19 @@ class VerifyDesk extends HTMLElement {
       const taken = s.taken.has(a.id);
       const driver = s.part(a.group).kind === 'driver';
       const answers = choices.filter(c => s.choices.get(c.args.id)?.actor === a.id);
-      const events = this.commands.filter(c => c.name === 'driver.send' && c.args.actor === a.id && !/\.(due|timeout)$/.test(c.args.event));
+      const quick = this.quick(a,true);
+      const events = this.commands.filter(c => c.name === 'driver.send' && c.args.actor === a.id && (!quick || c.args.event !== this.help.charts[a.chart].controls.event) && !/\.(due|timeout)$/.test(c.args.event));
       return `<section class="actRow"><h3>${h(a.name || a.chart)} <span>${h(a.configuration.at(-1))}</span></h3>
+        ${answers.length ? '' : quick}
         ${answers.length ? `<p>${h(s.choices.get(answers[0].args.id).question)}</p>` : ''}
         ${answers.map(c => button('choose',human(action(c.args.value)),null,this.commands.indexOf(c),'primary')).join('')}
-        ${driver && !answers.length && a.variables?.chooser ? button('ask','Choose next action','hand',a.id) : ''}
+        ${driver && !answers.length && a.variables?.chooser ? button('ask',quick ? 'Other choices at next turn' : 'Choose next action','hand',a.id) : ''}
         ${!driver && !taken ? button('take','Choose next reply','hand',a.id) : ''}
         ${taken ? button('release','Return control','undo-2',a.id) : ''}
         ${events.length && !answers.length ? `<details ${a.variables?.chooser ? '' : 'open'}><summary>Accepted events</summary>
           ${events.map(c => button('event',human(c.args.event),null,this.commands.indexOf(c))).join('')}</details>` : ''}</section>`;
     };
-    this.panel('Act in the simulation',`<p>Choose next action advances time to the participant’s next question. Other drivers keep acting.</p>
+    this.panel('Simulation actions',`<p>Direct actions run now. Asking for the next turn advances time for all participants.</p>
       ${drivers.map(row).join('')}${!id && services.length ? '<h2>Service replies</h2>' + services.map(row).join('') : ''}`);
   }
 
@@ -379,10 +414,12 @@ class VerifyDesk extends HTMLElement {
     const meta = s.part(actor.group)?.meta;
     const current = s.mode === 'live' && actor.ended == null && id.startsWith('support/');
     const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
-    const trail = events.map(step => button('detail', clock(step.at) + ' · ' + (step.event?.name || 'Start'), 'activity', step.id)).join('');
+    const trail = events.map(step => button('detail', clock(step.at) + ' · ' + eventName(step.event), 'activity', step.id)).join('');
     const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(icon('chevron-right')) : 'State not reported';
-    this.panel(s.mode === 'live' ? identity(actor) : actor.name || identity(actor), `
-      ${s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' ? button('actions','Act','hand',id,'primary') : ''}
+    const quick = this.quick(actor);
+    this.panel(s.mode === 'live' ? identity(actor) : human(actor.name || identity(actor)), `
+      ${quick}
+      ${s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' ? button('actions',quick ? 'More actions' : 'Choose action','hand',id,quick ? '' : 'primary') : ''}
       ${s.mode === 'simulation' ? button('faults','Faults','zap',id) : ''}
       ${button('drill','Explore states','orbit',id)}${button('lane','Follow in waterfall','activity',id)}
       <section class="reading"></section>
@@ -407,7 +444,8 @@ class VerifyDesk extends HTMLElement {
     const reading = this.dialog.querySelector('.reading');
     const observed = `<p>Last observed · ${h(actor.chart)}</p>${config(actor.configuration)}`;
     if (!current) {
-      reading.innerHTML = observed + (actor.variables ? present(actor.variables,meta) : '<p>No variables recorded for this participant.</p>');
+      const data = actor.variables ? present(actor.variables,meta) : '<p>No variables recorded for this participant.</p>';
+      reading.innerHTML = quick ? '<details><summary>'+icon('chevron-right')+'Driver state</summary>'+observed+data+'</details>' : observed+data;
       return;
     }
     reading.innerHTML = observed + '<p role="status">Requesting current state from Support…</p>';
@@ -455,7 +493,7 @@ class VerifyDesk extends HTMLElement {
             return this.show('overview');
           }
           const more = state.children.length && depth.path.at(-1)?.id !== id ? button('deeper','Explore substates','orbit',id) : '';
-          return this.panel(human(id),more+describe(state,this.help.charts?.[depth.actor.chart]));
+          return this.panel(human(id),this.quick(depth.actor,true)+more+describe(state,this.help.charts?.[depth.actor.chart]));
         }
         case 'home':
           this.depth = null;
@@ -478,7 +516,7 @@ class VerifyDesk extends HTMLElement {
           }
           this.pages.set(id,Math.max(0,(this.pages.get(id)||0)+(cmd==='next'?1:-1)));
           return this.render();
-        case 'trace': this.start = null; return trace();
+        case 'trace': this.start = this.task = null; return trace();
         case 'play': return await this.run('clock.run',{speed:s.mode === 'fuzz' ? 100 : 10});
         case 'pause': return await this.run('clock.pause');
         case 'step': return await this.run('clock.step');
@@ -487,7 +525,7 @@ class VerifyDesk extends HTMLElement {
         case 'keep': await this.run('finding.keep'); return this.notify('Saved for regression testing');
         case 'focus': close(); this.show('engine'); if (!id) return; return requestAnimationFrame(() => this.app.canvas.goToActor(id,{open:false}));
         case 'inspect': return this.inspect(a);
-        case 'lane': this.focusLane = a.id; this.start = null; close(); return this.show('waterfall');
+        case 'lane': this.task = null; this.focusLane = a.id; this.start = null; close(); return this.show('waterfall');
         case 'finding': {
           const f = await s.finding(Number(id));
           this.show('engine');
@@ -497,7 +535,7 @@ class VerifyDesk extends HTMLElement {
         case 'detail': {
           const step = s.steps.get(id);
           if (!step) return this.notify('Step is outside the retained history');
-          return this.panel(step.event?.name || step.chart,`
+          return this.panel(eventName(step.event),`
             ${s.steps.has(step.cause) ? button('detail','Previous cause','corner-up-left',step.cause) : ''}
             ${s.actors.has(step.actor) ? button('focus','Zoom to actor','orbit',step.actor) : ''}
             ${s.actors.has(step.actor) ? button('inspect','Participant','scan-eye',step.actor) : ''}
@@ -529,6 +567,35 @@ class VerifyDesk extends HTMLElement {
           await this.run('link.once',{link:id,event:select('#eventName').trim(),outcome:outcome === 'clear' ? null : outcome});
           close();
           return this.notify(outcome === 'clear' ? 'Intervention cleared' : 'Armed on ' + id);
+        }
+        case 'record': {
+          const record = this.task && receipt(s,this.task).record;
+          if (!record) return this.notify('The copy is outside retained history.');
+          const {markdown,state,revision} = record.data;
+          const title = markdown.match(/^title: (.+)$/m)?.[1] || human(record.key);
+          const lines = markdown.replace(/^---\n[\s\S]*?\n---\n/,'').trim().split(/\n{2,}/);
+          return this.panel('Server copy · '+human(record.key),`<div class="manual">
+            <span class="state">${h(human(state))}</span><h2>${h(title)}</h2>
+            ${lines.map(line => line.startsWith('## ') ? '<h3>'+h(line.slice(3))+'</h3>' : '<p>'+h(line)+'</p>').join('')}
+            <small>Revision ${h(revision)} · ${clock(record.at)}</small></div>`);
+        }
+        case 'shortcut': {
+          const [actorID,verb,key] = JSON.parse(id);
+          if (s.mode !== 'simulation') return;
+          if (s.clock.running) await this.run('clock.pause');
+          const actor = s.actors.get(actorID);
+          const item = shortcuts(s,actor,this.help).find(t => t.key === key && t.rule.action === verb);
+          if (!item) {
+            if (actor) this.inspect(actor);
+            return this.notify('The available actions changed. Choose again.');
+          }
+          const task = {...item, since:s.observations.at(-1), before:actor.variables[item.rule.savedIn]?.[key]};
+          const start = s.stepList.at(-1)?.id;
+          await this.run(item.command.name,item.command.args);
+          this.task = task;
+          this.start = start;
+          trace();
+          return;
         }
         case 'actions':
           if (s.clock.running) await this.run('clock.pause');
@@ -570,6 +637,7 @@ class VerifyDesk extends HTMLElement {
             });
             if (fields.length) args.data = Object.fromEntries(fields);
           }
+          this.task = null;
           this.start = s.stepList.at(-1)?.id;
           await this.run(c.name,args);
           trace();

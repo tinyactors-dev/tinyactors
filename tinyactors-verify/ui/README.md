@@ -26,7 +26,11 @@ In Simulation, open Faults before acting. A one-time outcome applies to
 the next request matching the connection and optional event. Persistent
 conditions instead sample their outcomes. A world processor can declare
 a `scenario.*` transition for a service decision such as rejecting the next
-sign-in. Use Act on a driver to advance to its next chart-defined choice.
+sign-in. In the Obsidian simulation, tap the phone Writer and choose **Write orders**.
+Select **Publish orders** above the waterfall, then **Server copy** to
+read the recorded note. A write is local until publication. Direct actions
+pause the clock. Use Run to advance delayed requests and retries.
+Other choices at next turn advances to the driver's next question.
 Answering opens Waterfall. Select a step to follow its cause, or reveal
 internals. The display shows the latest 250 matching steps.
 

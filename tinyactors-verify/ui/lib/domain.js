@@ -15,6 +15,10 @@ export function identity(actor) {
 
 export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
 export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? text(v) : v).join(' ') : String(value);
+export function eventName(event) {
+  if (event?.name === 'act' && event.data?.action) return human(action(event.data));
+  return event?.name || 'start';
+}
 export const boundary = {
   unanswered: 'Requests receive an answer in time', answers: 'Replies match the service contract',
   errors: 'Charts run without execution errors', shadow: 'Live replies match the simulation',
@@ -78,7 +82,8 @@ export function waterfall(store, { all = false, start, focus } = {}) {
     const actor = store.actors.get(step.actor);
     const fault = faults.get(step.id);
     const label = fault ? [fault.data?.request, fault.kind === 'forwarded' ? fault.data.outcome : fault.kind].filter(Boolean).join(' · ') :
-      step.event?.name === 'chosen' ? action(step.event.data?.value) : step.event?.name || 'start';
+      step.event?.name === 'chosen' ? action(step.event.data?.value) :
+      eventName(step.event);
     const fromID = String(parent?.actor ?? step.actor);
     const toID = String(step.actor);
     if (focus != null && focus !== '' && fromID !== String(focus) && toID !== String(focus)) continue;

@@ -54,6 +54,7 @@ test('Verify help points to existing states, transitions, guards and actions', a
       const valid = {states:[...byID.keys()], transitions:transitions.map(t => t.key),
         guards:transitions.filter(t => t.guard).map(t => t.key), actions:actions.map(a => a.key)};
       for (const [kind,items] of Object.entries(help)) {
+        if (kind === 'controls') continue;
         for (const key of Object.keys(items)) assert.ok(valid[kind].includes(key), [world,chart,kind,key].join(' '));
       }
     }

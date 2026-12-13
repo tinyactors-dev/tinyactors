@@ -98,3 +98,18 @@ verify-desk {
   & :is(.manual,.explanation) :is(p,li) {color:#d4e2f6;line-height:1.6;margin:.5em 0}
   & :is(.manual,.explanation) strong {color:#94f6d7}
 }
+
+verify-desk {
+  & .quick {margin:4px 0 12px}
+  & .quick p {margin:4px 0 12px;line-height:1.5}
+  & .quick>div {display:flex;flex-wrap:wrap;gap:6px}
+  & .quick button {margin:0;min-height:42px}
+  & .telemetry .quick {padding:10px;margin:0}
+  & .telemetry .quick button {flex:1;padding:7px;white-space:nowrap}
+  & .receipt {width:100%;display:flex;justify-content:space-between;gap:8px;align-items:center;padding:9px 12px;background:#122433bd;border:1px solid #31515c;border-radius:12px}
+  & .receipt span {display:block;font-size:13px;color:var(--mint)}
+  & .receipt button {flex-shrink:0}
+}
+verify-desk .reading details:not(.pv-row)>summary {cursor:pointer;margin:14px 0;color:var(--soft)}
+verify-desk .reading details:not(.pv-row)>summary {display:flex;align-items:center;gap:6px}
+verify-desk .reading details[open]:not(.pv-row)>summary verify-icon {transform:rotate(90deg)}
