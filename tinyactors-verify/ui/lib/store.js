@@ -1,0 +1,121 @@
+// The world as the server reports it (AGENTS.md, "The server's protocol"):
+// /api/world once, then /api/stream. Every piece of the picture reads it and
+// listens to its events: `world` (read anew), `step`, `actor`, `ended`,
+// `link`, `observation`, `finding`, `clock`, `choice`, `chosen`, `command`, `connection`.
+import { KIND } from './colors.js';
+
+const KEEP = 4000; // steps kept for causes and the timeline
+
+export class Store extends EventTarget {
+  parts = new Map(); // name -> { name, kind, meta, chart?, watches? }
+  links = new Map(); // id -> { id, from, to, type, actor, condition, conditions }
+  actors = new Map(); // id -> { id, chart, group, parent, configuration, ended, last, heat }
+  charts = {};
+  steps = new Map();
+  stepList = [];
+  findings = [];
+  observations = [];
+  conditionChanges = [];
+  choices = new Map();
+  clock = { now: 0, running: false, speed: 1 };
+  name = '';
+  online = false;
+
+  emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
+
+  async load() {
+    const w = await (await fetch('/api/world')).json();
+    this.name = w.name ?? '';
+    this.parts.clear(); this.links.clear(); this.actors.clear();
+    this.steps.clear(); this.stepList = []; this.findings = []; this.observations = []; this.conditionChanges = []; this.choices.clear();
+    const add = (list, kind) => { for (const p of list ?? []) this.parts.set(p.name, { ...p, kind, meta: p.meta ?? {} }); };
+    add(w.applications, 'application'); add(w.processors, 'processor'); add(w.drivers, 'driver'); add(w.monitors, 'monitor');
+    for (const l of w.links ?? []) {
+      this.links.set(l.id, { ...l });
+      this.parts.set(l.id, { name: l.id, kind: 'link', meta: l.meta ?? {}, link: l.id });
+    }
+    this.charts = w.charts ?? {};
+    for (const a of w.actors ?? []) this.#actor(a);
+    if (w.clock) this.clock = w.clock;
+    this.emit('world');
+  }
+
+  #actor(a) {
+    if (!this.parts.has(a.group)) this.parts.set(a.group, { name: a.group, kind: a.group === 'verify' ? 'verify' : 'application', meta: {} });
+    const known = this.actors.get(a.id);
+    const actor = Object.assign(known ?? { heat: 0, born: performance.now() }, a, { configuration: a.configuration ?? known?.configuration ?? [] });
+    this.actors.set(a.id, actor);
+    return actor;
+  }
+
+  connect() {
+    this.source?.close();
+    this.source = new EventSource('/api/stream');
+    this.source.onopen = () => { this.online = true; this.emit('connection', true); };
+    this.source.onerror = () => { this.online = false; this.emit('connection', false); };
+    this.source.onmessage = (e) => { try { this.#on(JSON.parse(e.data)); } catch (error) { console.error('verify: stream', error, e.data); } };
+  }
+
+  #on(m) {
+    switch (m.type) {
+      case 'step': {
+        this.steps.set(m.id, m);
+        this.stepList.push(m);
+        if (this.stepList.length > KEEP) this.steps.delete(this.stepList.shift().id);
+        const actor = this.actors.get(m.actor) ?? this.#actor({ id: m.actor, chart: m.chart, group: 'verify' });
+        if (m.configuration) actor.configuration = m.configuration;
+        actor.last = m; // the picture warms it when it shows the step (theater.js)
+        if (m.at !== undefined && m.at > this.clock.now) this.clock.now = m.at;
+        return this.emit('step', m);
+      }
+      case 'actor': return this.emit('actor', this.#actor(m));
+      case 'ended': { const a = this.actors.get(m.id); if (a) a.ended = m.at ?? this.clock.now; return this.emit('ended', m); }
+      case 'link': {
+        const link = this.links.get(m.id);
+        if (link) link.condition = m.condition;
+        this.conditionChanges.push(m);
+        return this.emit('link', m);
+      }
+      case 'observation': this.observations.push(m); return this.emit('observation', m);
+      case 'finding': this.findings.push(m); return this.emit('finding', m);
+      case 'clock': this.clock = { ...this.clock, ...m }; return this.emit('clock', this.clock);
+      case 'choice': this.choices.set(m.id, m); return this.emit('choice', m);
+      case 'chosen': this.choices.delete(m.id); return this.emit('chosen', m);
+      case 'world': return this.load();
+    }
+  }
+
+  // What part an actor, a link or a name belongs to, and how it looks.
+  part(name) { return this.parts.get(name); }
+  look(part) {
+    const kind = KIND[part?.kind] ?? KIND.verify;
+    return { fill: part?.meta?.['svg:fill'] ?? kind.fill, icon: part?.meta?.['v:icon'] ?? kind.icon, title: part?.meta?.['html:title'] ?? part?.name };
+  }
+
+  // The steps that led to this one, newest first.
+  causes(step, limit = 64) {
+    const chain = [];
+    for (let s = step; s && chain.length < limit; s = s.cause && this.steps.get(s.cause)) chain.push(s);
+    return chain;
+  }
+  // The steps this one caused, breadth first.
+  effects(step, limit = 64) {
+    const out = [];
+    const ids = new Set([step.id]);
+    for (const s of this.stepList) {
+      if (s.at !== undefined && step.at !== undefined && s.at < step.at) continue;
+      if (s.cause && ids.has(s.cause) && !ids.has(s.id)) { ids.add(s.id); out.push(s); if (out.length >= limit) break; }
+    }
+    return out;
+  }
+
+  async commands() {
+    try { return await (await fetch('/api/commands')).json(); } catch { return []; }
+  }
+  async run(name, args = {}) {
+    const res = await fetch('/api/command', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, args }) });
+    const answer = await res.json().catch(() => ({ ok: false, error: res.statusText }));
+    this.emit('command', { name, args, answer });
+    return answer;
+  }
+}
