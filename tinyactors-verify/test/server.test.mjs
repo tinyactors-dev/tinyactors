@@ -40,8 +40,19 @@ const post = async (url, command) => {
   return [response.status, await response.json()];
 };
 
+test('a simulation starts running at its speed, with nobody pressing anything; paused only when asked', async () => {
+  const server = await serve(await loadWorld(SHOP), { port: 0, speed: 10 });
+  try {
+    const before = (await (await fetch(`${server.url}/api/world`)).json()).clock;
+    assert.equal(before.running, true);
+    assert.equal(before.speed, 10);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok((await (await fetch(`${server.url}/api/world`)).json()).clock.now >= before.now + 1000, 'simulated time moves on its own, ten times as fast');
+  } finally { await server.close(); }
+});
+
 test('the protocol: health, world, commands, the stream, a command and a rewind', async () => {
-  const server = await serve(await loadWorld(SHOP), { port: 0 });
+  const server = await serve(await loadWorld(SHOP), { port: 0, paused: true });
   try {
     assert.deepEqual(await (await fetch(`${server.url}/api/health`)).json(), { ok: true, world: 'shop' });
     const world = await (await fetch(`${server.url}/api/world`)).json();
@@ -77,7 +88,7 @@ test('the protocol: health, world, commands, the stream, a command and a rewind'
 });
 
 test('the UI\'s packages are served from node_modules, and nothing outside them', async () => {
-  const server = await serve(await loadWorld(SHOP), { port: 0 });
+  const server = await serve(await loadWorld(SHOP), { port: 0, paused: true });
   try {
     const scxmljs = await fetch(`${server.url}/vendor/@tinyactors/scxmljs/package.json`);
     assert.equal(scxmljs.status, 200);
@@ -93,7 +104,7 @@ test('the UI\'s packages are served from node_modules, and nothing outside them'
 
 test("a finding carries its path: the steps it depends on, the link's lost answer among them", async () => {
   const world = await loadWorld(fileURLToPath(new URL('./worlds/shop/lossy.xml', import.meta.url)));
-  const server = await serve(world, { port: 0 });
+  const server = await serve(world, { port: 0, paused: true });
   const stream = await listen(server.url);
   try {
     await post(server.url, { name: 'clock.run', args: { speed: 10 } });
@@ -133,7 +144,7 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
 // UI plays that turn's steps one at a time and asks for the next turn
 // only when they are played.
 test('clock.step streams one turn: its steps, all at one time, then turn with their count', async () => {
-  const server = await serve(await loadWorld(SHOP), { port: 0 });
+  const server = await serve(await loadWorld(SHOP), { port: 0, paused: true });
   const stream = await listen(server.url);
   try {
     await stream.until((events) => events.some((e) => e.type === 'clock'));
@@ -165,7 +176,7 @@ test('clock.step streams one turn: its steps, all at one time, then turn with th
 // the episode stops, and the stream carries the harness finding as fuzz
 // reports it, not a raw error; later turns are refused, a rewind goes on.
 test('a runaway stops the person\'s episode and streams the harness finding; a rewind starts again', async () => {
-  const server = await serve(await loadWorld(fileURLToPath(new URL('./worlds/loop/', import.meta.url))), { port: 0 });
+  const server = await serve(await loadWorld(fileURLToPath(new URL('./worlds/loop/', import.meta.url))), { port: 0, paused: true });
   const stream = await listen(server.url);
   try {
     await stream.until((events) => events.some((e) => e.type === 'clock'));

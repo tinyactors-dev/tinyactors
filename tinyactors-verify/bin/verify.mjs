@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// verify server <world> [--host H] [--port P]
+// verify server <world> [--host H] [--port P] [--speed N] [--paused]
 // verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]
 // verify watch <world> [--host H] [--port P]
 // verify drive <world> --target URL [--token LINK=TOKEN]... [--host H] [--port P]
 // verify mcp
 //
+// server starts the simulation running, --speed N times as fast as real
+// time (default 10), its drivers sampling; --paused starts it paused.
 // fuzz replays the world's kept findings first, then searches; it exits
 // with 1 for a finding, 3 for a harness error (a kept finding that no
 // longer replays), 0 for none.
@@ -28,7 +30,7 @@ import { fuzzCommand } from '../src/fuzz.mjs';
 import { serveMCP } from '../src/mcp.mjs';
 import { Drive } from '../src/drive.mjs';
 
-const USAGE = `usage: verify server <world> [--host H] [--port P]
+const USAGE = `usage: verify server <world> [--host H] [--port P] [--speed N] [--paused]
        verify watch <world> [--host H] [--port P]
        verify drive <world> --target URL [--token LINK=TOKEN]... [--host H] [--port P]
        verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]
@@ -52,6 +54,7 @@ if (command === 'mcp') {
       seed: { type: 'string' }, budget: { type: 'string', default: '5000' }, horizon: { type: 'string', default: '600000' },
       verbose: { type: 'boolean', short: 'v', default: false },
       'no-keep': { type: 'boolean', default: false },
+      speed: { type: 'string', default: '10' }, paused: { type: 'boolean', default: false },
       target: { type: 'string' }, token: { type: 'string', multiple: true, default: [] },
     } });
   } catch (error) { fail(`${error.message}\n${USAGE}`); }
@@ -70,7 +73,8 @@ if (command === 'mcp') {
     if (command !== 'watch') for (const line of describe(world.unconnected)) process.stderr.write(`verify: no far end: ${line}\n`);
     const tokens = Object.fromEntries(values.token.map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
     const drive = command === 'drive' ? new Drive(world, { target: values.target, tokens }) : null;
-    const server = await serve(world, { host: values.host, port: Number(values.port), watch: command === 'watch', drive, log });
+    const server = await serve(world, { host: values.host, port: Number(values.port), watch: command === 'watch', drive, log,
+      ...(command === 'server' ? { speed: Number(values.speed), paused: values.paused } : {}) });
     process.stderr.write(`verify: ${world.name} at ${server.url}\n`);
     if (drive) process.stderr.write(`verify: driving ${values.target} through ${world.drives.flatMap((d) => d.links).join(', ')}\n`);
     if (command === 'watch') process.stderr.write(`verify: watching: send the live host's OTLP traces to ${server.url}/v1/traces\n`);

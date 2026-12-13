@@ -72,10 +72,13 @@ class Stream {
 // `watch`: a live system's traces instead of a simulation (src/watch.mjs):
 // `POST /v1/traces` takes its OTLP/HTTP requests, and a person has no
 // commands (the live system is not Verify's to drive).
+// A simulation starts running at `speed` (simulated milliseconds per real
+// one), its drivers sampling, so a person who opens the page sees the world
+// at work; `paused` starts it paused.
 // `drive`: a Drive (src/drive.mjs): the driven links' requests go to the
 // live system too, on a clock that runs in real time; no rewind, since the
 // live system does not go back.
-export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, drive = null, speed = 1, log = () => {} } = {}) {
+export async function serve(world, { host = '127.0.0.1', port = 8000, watch = false, drive = null, speed = 1, paused = false, log = () => {} } = {}) {
   const stream = new Stream();
   let simulation;
   const attach = (next) => {
@@ -85,7 +88,8 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   const watcher = watch ? await Watch.start(world, { log, speed }) : null;
   if (drive) await drive.seed();
   attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, drive, log }));
-  if (drive) simulation.time.run(speed);
+  if (drive) simulation.time.run(1);
+  else if (!watcher && !paused) simulation.time.run(speed);
 
   const api = {
     'GET /api/health': () => ({ ok: true, world: world.name, ...(watcher ? { watching: true, spans: watcher.spans } : {}), ...(drive ? { driving: drive.target } : {}) }),
