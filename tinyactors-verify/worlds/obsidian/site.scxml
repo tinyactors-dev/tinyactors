@@ -4,11 +4,11 @@
      anyone else who pushes. FakeSite (lib/processors/standins.mjs) as a
      chart, with the one thing the stand-in lacked: main moves.
 
-       site.prepare {jobs, commit}  site.prepared {commit} | site.unchanged | site.refused {stage, problems}
+       site.prepare {jobs, commit}  site.prepared {commit} | site.unchanged {commit: main's head} | site.refused {stage, problems}
        site.push {commit}           site.pushed {commit} | site.refused {stage, problems}
                                     (main moved: rebased once; a commit since the build that
                                     touched one of its posts does not rebase: refused)
-       site.deploy {commit}         site.deployed: the live site is main
+       site.deploy {commit, keys}   site.deployed: the live site is main
        site.verify {checks}         site.verified {results: [{slug, ok, status}]}
        github.push {author, files}  pushed: a person's commit on main (a driver)
 
@@ -60,7 +60,7 @@
       var asked = filesOf(d.jobs || []);
       var next = {};
       Object.keys(asked).forEach(function (s) { if (!same(asked[s], files[s])) next[s] = asked[s]; });
-      if (!Object.keys(next).length) return { event: 'site.unchanged', data: {} };
+      if (!Object.keys(next).length) return { event: 'site.unchanged', data: { commit: main.length ? main[main.length - 1].id : null } };
       made += 1;
       pending = { id: 'c' + made, base: main.length, author: d.commit &amp;&amp; d.commit.author, files: next };
       return { event: 'site.prepared', data: { commit: pending.id } };
