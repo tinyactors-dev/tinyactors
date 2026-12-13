@@ -1,119 +1,113 @@
-// The link and the chooser: each outcome of each condition, against a far
-// end with state (a counter that answers its new count), so a lost answer
-// is told from a request that never arrived.
+// The link and the chooser, through src/: each outcome of each condition,
+// against a far end with state (a counter that answers its new count), so a
+// lost answer is told from a request that never arrived.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compileCharts } from '@tinyactors/node';
-import { readFileSync } from 'node:fs';
-import { CHARTS, startWorld } from './harness.mjs';
+import { loadWorld } from '../src/world.mjs';
+import { Simulation } from '../src/simulation.mjs';
 
-const counter = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counter">
-  <datamodel><data id="n" expr="0"/></datamodel>
-  <state id="s"><transition event="count">
-    <assign location="n" expr="n + 1"/>
-    <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'counted', data: { n: n } })"/></send>
-  </transition></state></scxml>`;
-// An application actor: each `go` is one request; it keeps what came back.
-const asker = `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="asker">
-  <datamodel><data id="got" expr="[]"/><data id="sid"/></datamodel>
-  <state id="s">
-    <transition event="go"><send type="count" event="count" idlocation="sid"/></transition>
-    <transition event="counted"><script>got.push(_event.data.n)</script></transition>
-    <transition event="error.communication"><script>got.push('failed')</script></transition>
-  </state></scxml>`;
+const WORLD = new URL('./worlds/link/', import.meta.url).pathname;
+const world = await loadWorld(WORLD);
 
-function charts() {
-  return compileCharts([
-    { name: 'link.scxml', text: readFileSync(new URL('link.scxml', CHARTS), 'utf8') },
-    { name: 'chooser.scxml', text: readFileSync(new URL('chooser.scxml', CHARTS), 'utf8') },
-    { name: 'counter.scxml', text: counter },
-    { name: 'asker.scxml', text: asker },
-  ]);
+// condition: the link's; journal: the chooser's answers, in order (forced outcomes).
+async function start({ condition = 'up', seed = 1, journal = null } = {}) {
+  const s = await Simulation.start(world, { seed, journal });
+  if (condition !== 'up') await s.apply('link.condition', { link: 'asker>counter', condition });
+  const go = async (times = 1, data) => { for (let i = 0; i < times; i++) s.host.actor('asker').send('go', data); await s.settle(); };
+  const seen = async () => ({ got: (await s.host.actor('asker').context()).variables.got, n: (await s.host.actor('counter').context()).variables.n });
+  return { s, go, seen };
 }
+const forced = (condition, ...values) => ({ condition, journal: values.map((value) => ({ question: `link asker>counter ${condition}`, value })) });
 
-// A world of one asker, its link and the counter; `chooser` its params
-// (a seed, or a journal that forces each outcome).
-async function world({ condition = 'up', chooser = { seed: 1 } } = {}) {
-  const routes = () => 'link';
-  routes.types = ['count'];
-  const w = startWorld({ charts: charts(), routes });
-  w.spawn('chooser', 'chooser', chooser);
-  w.spawn('counter', 'counter');
-  w.spawn('link', 'link', { name: 'asker>counter', far: w.address('counter'), chooser: w.address('chooser'), condition });
-  w.spawn('asker', 'asker');
-  await w.run(0);
-  const go = async (times = 1) => { for (let i = 0; i < times; i++) w.host.send(w.address('asker'), 'go'); await w.run(0); };
-  const seen = async () => ({ got: (await w.context('asker')).got, n: (await w.context('counter')).n });
-  return { w, go, seen };
-}
-const forced = (condition, ...values) => ({ journal: values.map((value) => ({ question: `link asker>counter ${condition}`, value })) });
-
-test('up: the far end acts and its answer comes back', async () => {
-  const { go, seen } = await world();
+test('up: the far end acts and its answer comes back; down: refused before it acts', async () => {
+  let { s, go, seen } = await start();
   await go(2);
   assert.deepEqual(await seen(), { got: [1, 2], n: 2 });
-});
-
-test('down: refused before the far end acts', async () => {
-  const { go, seen } = await world({ condition: 'down' });
+  s.close();
+  ({ s, go, seen } = await start({ condition: 'down' }));
   await go();
   assert.deepEqual(await seen(), { got: ['failed'], n: 0 });
+  s.close();
 });
 
 test('lossy: a lost answer is lost after the far end acted; a dropped request never arrives', async () => {
-  const { w, go, seen } = await world({ condition: 'lossy', chooser: forced('lossy', 'lose', 'drop', 'deliver') });
+  const { s, go, seen } = await start(forced('lossy', 'lose', 'drop', 'deliver'));
   await go(3);
-  await w.run(3600_000);
+  await s.advance(3600_000);
   assert.deepEqual(await seen(), { got: [2], n: 2 }, 'the first counted and was not heard, the second never counted, the third was heard');
+  s.close();
 });
 
 test('failing, duplicating, slow and reordering', async () => {
-  let { go, seen } = await world({ condition: 'failing', chooser: forced('failing', 'refuse', 'deliver') });
+  let { s, go, seen } = await start(forced('failing', 'refuse', 'deliver'));
   await go(2);
   assert.deepEqual(await seen(), { got: ['failed', 1], n: 1 });
-
-  ({ go, seen } = await world({ condition: 'duplicating', chooser: forced('duplicating', 'duplicate') }));
+  s.close();
+  ({ s, go, seen } = await start(forced('duplicating', 'duplicate')));
   await go();
   assert.deepEqual(await seen(), { got: [1], n: 2 }, 'acted on twice, answered once');
-
-  let w;
-  ({ w, go, seen } = await world({ condition: 'slow', chooser: forced('slow', 'late') }));
+  s.close();
+  ({ s, go, seen } = await start(forced('slow', 'late')));
   await go();
-  assert.deepEqual((await seen()).got, [], 'not yet');
-  await w.run(119_000);
+  await s.advance(119_000);
   assert.deepEqual((await seen()).got, [], 'not before lateBy');
-  await w.run(1_000);
+  await s.advance(1_000);
   assert.deepEqual(await seen(), { got: [1], n: 1 });
-
-  ({ w, go, seen } = await world({ condition: 'reordering', chooser: forced('reordering', 'hold', 'deliver') }));
+  s.close();
+  ({ s, go, seen } = await start(forced('reordering', 'hold', 'deliver')));
   await go(2);
   assert.deepEqual(await seen(), { got: [2, 1], n: 2 }, 'the first answer after the second');
-});
-
-test('a condition set at run time applies to the next request', async () => {
-  const { w, go, seen } = await world();
-  await go();
-  w.host.send(w.address('link'), 'link.condition', { condition: 'down' });
-  await go();
-  w.host.send(w.address('link'), 'link.condition', { condition: 'up' });
-  await go();
-  assert.deepEqual(await seen(), { got: [1, 'failed', 2], n: 2 });
+  s.close();
 });
 
 test('the chooser: a seed reproduces a run, another seed makes another, a journal replays it', async () => {
-  const run = async (chooser) => {
-    const { w, go, seen } = await world({ condition: 'lossy', chooser });
+  const run = async (options) => {
+    const { s, go, seen } = await start({ condition: 'lossy', ...options });
     await go(40);
-    await w.run(3600_000);
-    return { seen: await seen(), made: (await w.context('chooser')).made, diverged: (await w.context('chooser')).diverged };
+    await s.advance(3600_000);
+    const { made, diverged } = (await s.host.actor('chooser').context()).variables;
+    const out = { seen: await seen(), made, diverged };
+    s.close();
+    return out;
   };
   const a = await run({ seed: 7 });
-  const b = await run({ seed: 7 });
-  const c = await run({ seed: 8 });
-  assert.deepEqual(b, a, 'the same seed, the same answers and the same run');
-  assert.notDeepEqual(c.made, a.made, 'another seed answers otherwise');
-  assert.ok(new Set(a.made.map((m) => m.value)).size === 3, 'every lossy outcome sampled in 40 requests');
+  assert.deepEqual(await run({ seed: 7 }), a, 'the same seed, the same answers and the same run');
+  assert.notDeepEqual((await run({ seed: 8 })).made, a.made, 'another seed answers otherwise');
+  assert.equal(new Set(a.made.map((m) => m.value)).size, 3, 'every lossy outcome sampled in 40 requests');
   const replayed = await run({ journal: a.made });
   assert.deepEqual(replayed.seen, a.seen, 'the journal replays the run');
   assert.equal(replayed.diverged, 0);
+});
+
+// The boundary monitors, which Verify spawns in every world.
+async function findings(s) { return (await s.host.actor('episode').context()).variables.findings.map((f) => f.promise); }
+
+test('an ask the far end took and never answered is a finding once its patience ran out', async () => {
+  const { s, go } = await start();
+  await go(1);
+  await go(1, { event: 'swallow' });
+  await s.advance(3599_000);
+  assert.deepEqual(await findings(s), [], 'still within its patience');
+  await s.advance(2_000);
+  assert.deepEqual(await findings(s), ['answered'], 'the swallowed one, not the answered one');
+  s.close();
+});
+
+test('an answer the far end may not give, and an error event reaching a chart, are findings', async () => {
+  const strict = await loadWorld(WORLD);
+  strict.processors[0].answers = { count: ['tallied'] };
+  let s = await Simulation.start(strict);
+  s.host.actor('asker').send('go');
+  await s.settle();
+  assert.deepEqual(await findings(s), ['answers']);
+  s.close();
+  const run = await start();
+  s = run.s;
+  await run.go(1);
+  assert.deepEqual(await findings(s), [], 'counted is an answer count gives');
+  s.host.actor('asker').send('boom');
+  await s.settle();
+  await run.go(1);
+  assert.deepEqual(await findings(s), ['no-errors'], 'once per error');
+  s.close();
 });

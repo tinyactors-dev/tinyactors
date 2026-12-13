@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The link's and the boundary monitors' test world: an asker, its link and a counter. -->
+<world xmlns="https://tinyactors.dev/ns/verify" name="link">
+  <application name="app" src="app/"><actor chart="asker" name="asker"/></application>
+  <processor type="count" name="counter" chart="world/counter.scxml" answers='{"count": ["counted"]}'/>
+  <link id="asker>counter" from="app" type="count" to="counter"/>
+</world>

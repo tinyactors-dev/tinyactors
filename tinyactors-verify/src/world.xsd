@@ -13,6 +13,13 @@
   <xs:simpleType name="names">
     <xs:list itemType="v:name"/>
   </xs:simpleType>
+  <!-- a link's `from`: a part, an actor's name, or a prefix of actors' names ending in * -->
+  <xs:simpleType name="sender">
+    <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*\*?"/></xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="conditions">
+    <xs:list itemType="v:condition"/>
+  </xs:simpleType>
   <xs:simpleType name="condition">
     <xs:restriction base="xs:string">
       <xs:enumeration value="up"/><xs:enumeration value="down"/><xs:enumeration value="slow"/>
@@ -63,7 +70,9 @@
               <xs:attribute name="type" type="xs:string" use="required"/>
               <xs:attribute name="processor" use="required">
                 <xs:simpleType>
-                  <xs:restriction base="xs:string"><xs:enumeration value="spawner"/></xs:restriction>
+                  <xs:restriction base="xs:string">
+                    <xs:enumeration value="spawner"/><xs:enumeration value="children"/><xs:enumeration value="operator"/>
+                  </xs:restriction>
                 </xs:simpleType>
               </xs:attribute>
             </xs:complexType>
@@ -72,11 +81,13 @@
             <xs:complexType>
               <xs:attribute name="id" type="xs:string"/>
               <xs:attribute name="type" type="xs:string" use="required"/>
-              <xs:attribute name="from" type="v:name"/>
+              <xs:attribute name="from" type="v:sender"/>
               <xs:attribute name="to" type="v:name" use="required"/>
               <xs:attribute name="actor" type="v:name"/>
               <xs:attribute name="chart" type="xs:string"/>
               <xs:attribute name="condition" type="v:condition" default="up"/>
+              <xs:attribute name="conditions" type="v:conditions"/>
+              <xs:attribute name="params" type="xs:string"/>
               <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
             </xs:complexType>
           </xs:element>

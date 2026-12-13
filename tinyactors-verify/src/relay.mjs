@@ -1,7 +1,8 @@
 // The relay: the one I/O processor of Verify's host. It decides nothing.
 //
 // A send of a wrapped type from any actor becomes `link.request`
-// `{ id, from, type, event, data }` for the link actor of that connection,
+// `{ id, from, sender, type, event, data }` (from: the sender's part,
+// sender: its name, when it has one) for the link actor of that connection,
 // continuing the send's trace, and the send stays open (its handler returns
 // a promise). The link answers with `<send type="relay" event="link.answer">`
 // `{ id, event, data }` or `link.fail` `{ id }`: the first answer is
@@ -17,12 +18,13 @@ export const RELAY_TYPE = 'relay';
 export const spanOf = (traceparent) => traceparent?.split('-')[2];
 
 export class Relay {
-  // route(from, type) → { actor } or undefined; partOf(session) → a part's name;
+  // route(from, type, sender) → { actor } or undefined; partOf(session) → a
+  // part's name; nameOf(session) → the actor's name, or undefined;
   // relayed(span, { event, type, target }) records where a step's send went;
   // notice(text) for the log.
   // failed(sendSpan, sender, linkSpan): the link's step failed the send.
-  constructor({ route, partOf, relayed, failed, notice }) {
-    Object.assign(this, { route, partOf, relayed, failed, notice });
+  constructor({ route, partOf, nameOf, relayed, failed, notice }) {
+    Object.assign(this, { route, partOf, nameOf, relayed, failed, notice });
     this.requests = new Map();
     this.next = 0;
   }
@@ -30,7 +32,8 @@ export class Relay {
   receive(send) {
     if (send.type === RELAY_TYPE) return this.fromLink(send);
     const from = this.partOf(send.session);
-    const link = this.route(from, send.type);
+    const sender = this.nameOf(send.session) ?? null;
+    const link = this.route(from, send.type, sender);
     if (!link) {
       send.fail();
       return undefined;
@@ -39,7 +42,7 @@ export class Relay {
     this.requests.set(id, { send, sender: send.session, sendid: send.sendid, traceparent: send.traceparent, answered: false });
     this.relayed(spanOf(send.traceparent), { event: send.event, type: send.type, target: String(link.actor) });
     const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
-    send.host.send(link.actor, 'link.request', { id, from, type: send.type, event: send.event, data: send.data ?? null }, options);
+    send.host.send(link.actor, 'link.request', { id, from, sender, type: send.type, event: send.event, data: send.data ?? null }, options);
     // A promise keeps the send open past its batch: the link answers later.
     return SETTLED;
   }

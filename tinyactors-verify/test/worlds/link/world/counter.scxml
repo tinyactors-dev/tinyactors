@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A far end with state: counts `count` and answers the new count; takes `swallow` and never answers. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counter">
+  <datamodel><data id="n" expr="0"/></datamodel>
+  <state id="s">
+    <transition event="count"><assign location="n" expr="n + 1"/>
+      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'counted', data: { n: n } })"/></send></transition>
+    <transition event="swallow"><assign location="n" expr="n + 1"/></transition>
+  </state>
+</scxml>

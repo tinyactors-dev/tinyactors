@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An application actor: each `go` is one request of the event it names; it keeps what came back. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="asker">
+  <datamodel><data id="got" expr="[]"/></datamodel>
+  <state id="s">
+    <transition event="go"><send type="count" eventexpr="(_event.data &amp;&amp; _event.data.event) || 'count'"/></transition>
+    <transition event="boom"><assign location="undeclared" expr="1"/></transition>
+    <transition event="counted"><script>got.push(_event.data.n)</script></transition>
+    <transition event="error.communication"><script>got.push('failed')</script></transition>
+  </state>
+</scxml>

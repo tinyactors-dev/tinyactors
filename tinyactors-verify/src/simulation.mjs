@@ -46,6 +46,8 @@ export class Simulation extends EventEmitter {
     this.actors = new Map(); // id → { id, name, chart, group, parent, configuration }
     this.names = new Map();  // name → id
     this.parts = new Map();  // session id → part, for the actors Verify spawned
+    this.spawnedNames = new Map(); // session id → name, known at once (the trace's come a turn later)
+    this.children = new Map(); // session id → the actor that asked for it (builtin `children`)
     this.links = new Map(world.links.map((link) => [link.id, { ...link, actorID: null }]));
     this.errorCounts = new Map();
     this.requests = [];
@@ -60,8 +62,9 @@ export class Simulation extends EventEmitter {
       },
     });
     this.relay = new Relay({
-      route: (from, type) => this.route(from, type),
+      route: (from, type, sender) => this.route(from, type, sender),
       partOf: (session) => this.parts.get(String(session)) ?? this.actors.get(String(session))?.group,
+      nameOf: (session) => this.spawnedNames.get(String(session)) ?? this.actors.get(String(session))?.name,
       relayed: (span, record) => this.trace.relayed(span, record),
       failed: (sendSpan, sender, linkSpan) => this.trace.failed(sendSpan, sender, linkSpan),
       notice: (text) => this.log(text),
@@ -82,7 +85,7 @@ export class Simulation extends EventEmitter {
   async boot() {
     const { world } = this;
     const ioProcessors = Object.fromEntries([RELAY_TYPE, ...world.links.map((link) => link.type)].map((type) => [type, this.relay]));
-    for (const builtin of world.builtins) ioProcessors[builtin.type] = new Spawner();
+    for (const builtin of world.builtins) ioProcessors[builtin.type] = this.builtin(builtin.processor);
     const images = [...world.applications.map((a) => a.image), world.runtimeImage, world.worldImage].filter(Boolean);
     this.segments = [...world.applications.map((a) => a.name), ...(world.runtimeImage ? ['verify'] : []), ...(world.worldImage ? ['world'] : [])];
     // Applications whose charts name their own system share this host:
@@ -103,16 +106,13 @@ export class Simulation extends EventEmitter {
       log: (entry) => this.log(`[${entry.session}${entry.label ? ` ${entry.label}` : ''}] ${entry.text}`),
       onHandlerError: (error) => this.log(`a handler failed: ${error?.stack ?? error}`),
       onError: (actor, error) => this.log(`actor ${actor.id} faulted: ${error.message}`),
+      onDone: (actor, data) => this.onDone(actor, data),
     });
     await this.host.traceConfigure({ detail: 'full', values: true });
     world.acceptance ??= world.worldImage ? await acceptance(world.worldImage) : {};
 
     const runtime = (chart) => world.charts[chart]?.group === 'verify';
-    const spawn = (chart, name, part, params) => {
-      const actor = this.host.spawn(chart, { name, params });
-      this.parts.set(String(actor.id), part);
-      return actor;
-    };
+    const spawn = (chart, name, part, params) => this.spawn(chart, name, part, params);
     const common = { chooser: this.address('chooser'), episode: this.address('episode') };
     const boundary = BOUNDARY.filter(runtime);
     const monitors = [...world.monitors.map((m) => m.name), ...boundary];
@@ -124,7 +124,7 @@ export class Simulation extends EventEmitter {
       this.episode = String(spawn('episode', 'episode', 'verify', {
         chooser: common.chooser,
         monitors: monitors.map((name) => this.address(name)),
-        links: [...this.links.values()].map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? CONDITIONS : [] })),
+        links: [...this.links.values()].map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
         budget: this.fuzz ? `${Math.ceil(this.fuzz.horizon / 1000)}s` : FOREVER,
         stopAtFirst: !!this.fuzz,
       }).id);
@@ -134,7 +134,7 @@ export class Simulation extends EventEmitter {
     for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params });
     for (const link of this.links.values()) {
       const far = this.address(link.actor ?? link.to);
-      link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, name: link.id, far, condition: link.condition }).id);
+      link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition }).id);
     }
     for (const driver of world.drivers) {
       for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
@@ -147,11 +147,75 @@ export class Simulation extends EventEmitter {
     await this.settle();
   }
 
-  // The link actor of a send of `type` from `part`: one from that part first.
-  route(from, type) {
+  // The link actor of a send of `type` from the actor `sender` of part
+  // `from`: a link from that actor's name first, then from a prefix of it
+  // (`phone.*`), then from its part, then from any part.
+  route(from, type, sender) {
     const links = [...this.links.values()].filter((link) => link.type === type);
-    const link = links.find((l) => l.from === from) ?? links.find((l) => l.from === null);
+    const named = (l) => sender && (l.from === sender || (l.from?.endsWith('*') && sender.startsWith(l.from.slice(0, -1))));
+    const link = links.find((l) => l.from === sender && sender) ?? links.find(named) ?? links.find((l) => l.from === from) ?? links.find((l) => l.from === null);
     return link && { actor: BigInt(link.actorID) };
+  }
+
+  // An actor Verify spawns, its part and name known before its first send.
+  spawn(chart, name, part, params) {
+    const actor = this.host.spawn(chart, { name, params });
+    this.parts.set(String(actor.id), part);
+    if (name) this.spawnedNames.set(String(actor.id), name);
+    return actor;
+  }
+
+  // The processors a builtin names: the package's Spawner; `children`, a
+  // spawner whose spawner hears `actor.done` {name, address, data} when
+  // the child reaches a final state; `operator`, the host's operations on
+  // an application (`restart` {application}: its actors end, and those the
+  // world file names start again, from what its world processors kept).
+  builtin(kind) {
+    if (kind === 'spawner') return new Spawner();
+    if (kind === 'children') {
+      return { receive: (send) => {
+        const { chart, name, params } = send.data ?? {};
+        let actor;
+        try {
+          const group = this.world.charts[chart]?.group;
+          const part = this.world.applications.some((a) => a.name === group) ? group : (this.parts.get(String(send.session)) ?? group);
+          actor = this.spawn(chart, name, part, params);
+        } catch { send.fail(); return; }
+        this.children.set(String(actor.id), send.session);
+        send.answer('spawned', { name, address: Address.fromSession(this.world.system, actor.id).text });
+      } };
+    }
+    if (kind === 'operator') {
+      return { receive: (send) => {
+        if (send.event !== 'restart') { send.fail(); return; }
+        this.restart(send.data?.application);
+      } };
+    }
+    throw new Error(`no builtin processor ${kind}`);
+  }
+
+  onDone(actor, data) {
+    const parent = this.children.get(String(actor.id));
+    if (parent === undefined) return;
+    this.children.delete(String(actor.id));
+    const name = this.spawnedNames.get(String(actor.id));
+    try {
+      this.host.send(parent, 'actor.done', { name: name ?? null, address: Address.fromSession(this.world.system, actor.id).text, data: data ?? null });
+    } catch { /* the spawner ended */ }
+  }
+
+  // The application's actors end and start again, as a server's process
+  // does: what they held is gone, what the world processors kept is not.
+  restart(name) {
+    const application = this.world.applications.find((a) => a.name === name);
+    if (!application) return;
+    for (const [session, part] of [...this.parts]) {
+      if (part !== application.name) continue;
+      this.parts.delete(session);
+      this.children.delete(session);
+      try { this.host.terminate(BigInt(session)); } catch { /* ended already */ }
+    }
+    for (const actor of application.actors) this.spawn(actor.chart, actor.name, application.name, actor.params);
   }
 
   // The actor a send's target text names in this host, or undefined.
@@ -376,7 +440,7 @@ export class Simulation extends EventEmitter {
       drivers: world.drivers.map((d) => ({ name: d.name, chart: d.chart, count: d.count, meta: d.meta })),
       monitors: world.monitors.map((m) => ({ name: m.name, chart: m.chart, watches: m.watches, meta: m.meta })),
       links: [...this.links.values()].map((l) => {
-        const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: CONDITIONS, meta: l.meta };
+        const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: l.conditions, meta: l.meta };
         if (l.from === null) delete link.from;
         return link;
       }),

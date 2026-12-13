@@ -2,11 +2,11 @@
 <!-- A link: one connection between a sender and its far end, and the
      outside world between them.
 
-     `link.request` {id, from, type, event, data, replyTo} comes from the
-     relay (an application's <send type>) or from a world chart that makes
-     requests of its own (replyTo: its address). The link forwards the
-     original event to `far` with the original data and `via` {link, from}
-     added, and the far end answers `world.answer` {id, event, data} with
+     `link.request` {id, from, sender, type, event, data, replyTo} comes
+     from the relay (a <send type>; from: the sender's part, sender: its
+     name) or from a chart that makes requests of its own (replyTo: its
+     address). The link forwards the original event to `far` with the
+     original data and `via` {link, from, sender} added, and the far end answers `world.answer` {id, event, data} with
      id its `_event.sendid` (or `world.fail` {id}). The requester hears
      `link.answer` {id, event, data} or `link.fail` {id}: to replyTo when
      given, else through the relay (<send type="relay">). A world.answer
@@ -60,7 +60,7 @@
     function options() { return OUTCOMES[condition] || OUTCOMES.up; }
     function withVia(request) {
       var d = request.data;
-      var via = { link: name, from: request.from === undefined ? null : request.from };
+      var via = { link: name, from: request.from === undefined ? null : request.from, sender: request.sender || null };
       if (d === null || d === undefined) return { via: via };
       if (typeof d !== 'object' || Array.isArray(d)) return d;
       var out = {};

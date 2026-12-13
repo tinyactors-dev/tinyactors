@@ -53,11 +53,14 @@ export async function sendTypes(image) {
 
 // The sends no far end serves: [{ part, chart, type, events }]. A send is
 // served when it is the relay's own (`relay`), a built-in processor has its type,
-// or a link of its type starts at its part (or at any part).
+// or a link of its type starts at its part (or at any part). A link from
+// actors' names (`phone.*`) serves every part: only a run tells which
+// actors it matches.
 export async function unconnected(world) {
+  const parts = new Set([...world.applications, ...world.processors, ...world.drivers, ...world.monitors].map((part) => part.name));
   const served = (part, type) => type === RELAY_TYPE
     || world.builtins.some((builtin) => builtin.type === type)
-    || world.links.some((link) => link.type === type && (link.from === null || link.from === part));
+    || world.links.some((link) => link.type === type && (link.from === null || link.from === part || !parts.has(link.from)));
   const missing = [];
   const check = (part, chart, send) => {
     if (!served(part, send.type)) missing.push({ part, chart, type: send.type, events: send.events });

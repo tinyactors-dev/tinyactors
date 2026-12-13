@@ -47,8 +47,9 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
     const { made, diverged } = await simulation.choices();
     return {
       seed, finding, steps, actors, observations, diverged, fingerprint: prints, at: simulation.clock.now,
-      // each answer with the options it was chosen from, in the order asked
-      journal: made.map((entry, i) => ({ question: entry.question, value: entry.value, options: asked[i]?.options ?? [] })),
+      // each answer with the options it was chosen from (the chooser keeps
+      // them: the trace's copy of a large event's data is cut short)
+      journal: made.map((entry, i) => ({ question: entry.question, value: entry.value, options: entry.options ?? asked[i]?.options ?? [] })),
     };
   } finally {
     simulation.close();

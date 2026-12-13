@@ -138,7 +138,9 @@ export async function loadWorld(path) {
           id: own.id ?? `${own.from ?? '*'}>${own.to}`,
           type: own.type, from: own.from ?? null, to: own.to, actor: own.actor ?? null,
           chartFile: own.chart ? chartFile(own.chart) : null,
-          condition: own.condition, meta,
+          condition: own.condition,
+          conditions: own.conditions ? own.conditions.split(/\s+/) : CONDITIONS,
+          params: params(own.params, where), meta,
         });
         break;
       case 'driver':
@@ -157,9 +159,14 @@ export async function loadWorld(path) {
   for (const application of world.applications) application.system ??= world.system;
 
   // The parts' names are one namespace: links and monitors name them.
+  // A link's `from` is a part, an application actor's name, or a prefix of
+  // actors' names (`phone.*`), which only a run can check.
   const parts = new Set([...world.applications, ...world.processors, ...world.drivers, ...world.monitors].map((part) => part.name));
+  const actors = new Set(world.applications.flatMap((a) => a.actors.map((actor) => actor.name)));
   for (const link of world.links) {
-    for (const end of [link.from, link.to]) if (end !== null && !parts.has(end)) throw new Error(`${file}: link ${link.id} names ${end}, which is no part of the world`);
+    if (!parts.has(link.to)) throw new Error(`${file}: link ${link.id} names ${link.to}, which is no part of the world`);
+    if (link.from !== null && !link.from.endsWith('*') && !parts.has(link.from) && !actors.has(link.from))
+      throw new Error(`${file}: link ${link.id} names ${link.from}, which is no part or actor of the world`);
   }
   if (new Set(world.links.map((link) => link.id)).size !== world.links.length) throw new Error(`${file}: two links have one id (give one an id)`);
 
@@ -175,6 +182,11 @@ export async function loadWorld(path) {
     const { image, charts } = await compilePart(runtimeDir, base);
     world.runtimeImage = image;
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'verify' };
+  }
+  // A world's charts may spawn charts of their own (a gateway its
+  // exchanges): every chart beside one the file names is compiled with it.
+  for (const path of [...surrounding]) {
+    for (const sibling of readdirSync(dirname(path)).filter((f) => f.endsWith('.scxml')).sort()) surrounding.add(join(dirname(path), sibling));
   }
   if (surrounding.size) {
     const { image, charts } = await compilePart([...surrounding].join(' '), base);

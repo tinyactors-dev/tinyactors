@@ -11,6 +11,9 @@
      that used them would not replay). The same seed and the same inputs
      give the same answers.
 
+     Each answer in `made` keeps the options it was chosen from: a shrinker
+     simplifies an answer to its question's first option.
+
      Replaying and shrinking: given `journal` (a run's `made`), the n-th
      question is answered with the journal's n-th value when the journal
      asks the same question and still offers that value. Otherwise, and
@@ -61,7 +64,7 @@
       var options = (data &amp;&amp; data.options) || [];
       if (options.length === 0) return null;
       var v = journal ? replayed(data.question, options) : sample(options);
-      made.push({ question: data.question, value: v });
+      made.push({ question: data.question, value: v, options: options });
       return v;
     }
   </script>
