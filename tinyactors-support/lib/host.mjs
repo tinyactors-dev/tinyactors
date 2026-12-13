@@ -35,7 +35,9 @@ export class Support {
   // data: a directory for the snapshot and the store, or null (in memory, tests)
   // rebuild: start from the catalog, the snapshot and the store set aside
   // (renamed with the time: never deleted)
-  constructor({ processors, data = null, clock, resident = 1000, log = () => {}, snapshotDelay = 2000, rebuild = false }) {
+  // telemetry: `(bytes) => ...`, given each OTLP traces request of the
+  // host (every macrostep in full, about a second after it); none: no trace
+  constructor({ processors, data = null, clock, resident = 1000, log = () => {}, snapshotDelay = 2000, rebuild = false, telemetry = null }) {
     this.log = log;
     this.data = data;
     this.snapshotDelay = snapshotDelay;
@@ -63,6 +65,10 @@ export class Support {
       onDone: (actor, donedata) => this.onDone?.(actor, donedata),
       onError: (actor, error) => log(`an actor faulted: ${error.message}`),
       onHandlerError: (error) => log(`a handler failed: ${error?.stack ?? error}`),
+      ...(telemetry ? {
+        config: { telemetry: { flushInterval: 1e9 } }, // one second at the default nanosecond clock
+        telemetry: (signal, bytes) => { if (signal === 'traces') telemetry(bytes); },
+      } : {}),
     };
     const snapshotPath = data && join(data, 'host.snapshot');
     if (snapshotPath && existsSync(snapshotPath)) {
@@ -82,6 +88,7 @@ export class Support {
         this.host.spawn(name, { name });
       }
     }
+    if (telemetry) this.host.traceConfigure({ detail: 'full', values: true }).catch((error) => log(`telemetry: ${error.message}`));
     this.snapshotPath = snapshotPath;
     this.timer = null;
     // What actors do on their own (a pull from GitHub, a delayed send) is

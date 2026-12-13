@@ -21,6 +21,8 @@
 //                         (mise) and the App's Contents: write. Without the GitHub App, the
 //                         stand-in site.
 //   CLOUDFLARE_API_TOKEN  the website's deploy (mise run deploy in website/)
+//   OTLP_TRACES_URL       an OTLP/HTTP traces endpoint the host's traces go to
+//                         (TinyActors Verify's `verify watch`); unset, none
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -64,8 +66,15 @@ const site = app
   ? new Site({ checkout: env.SITE_CHECKOUT ?? join(data, 'site'), token: () => github.installationToken(),
                cloudflareToken: env.CLOUDFLARE_API_TOKEN ?? null, blobs, log })
   : new FakeSite();
+// OTLP_TRACES_URL (OTLP/HTTP, such as TinyActors Verify's watch mode at
+// http://127.0.0.1:8100/v1/traces): the host's traces posted there; unset,
+// no trace is kept
+const traces = env.OTLP_TRACES_URL;
 const support = new Support({
   data, log, rebuild: env.REBUILD === '1',
+  telemetry: traces ? (bytes) => fetch(traces, { method: 'POST', headers: { 'content-type': 'application/x-protobuf' }, body: bytes })
+    .then((response) => { if (!response.ok) log(`telemetry: ${traces} answered ${response.status}`); })
+    .catch((error) => log(`telemetry: ${error.message}`)) : null,
   processors: { github: github.processor, catalog: catalog.processor, decide: new Jev({ key: env.TYPESAFE_API_KEY }).processor,
                 blobs: blobs.processor, scan: new Scanner(blobs, env.TINYACTORS_CLI).processor, site: site.processor },
 });
