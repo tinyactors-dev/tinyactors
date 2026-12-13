@@ -70,9 +70,12 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
   // `image.progress` {sent, total} under the request's sendid, which
   // restarts its timeout. A newer attempt at an image (after a timeout)
   // takes over: the older one sends nothing more and answers nothing.
-  async function perform(job, { event, data, sendid, actor }) {
+  async function perform(job, { event, data, sendid, traceparent, actor }) {
     const { index, revision } = data || {};
-    const client = api();
+    // each request carries the step's trace (the traceparent header), so
+    // the server's actors join it
+    const plain = api();
+    const client = traceparent ? { ...plain, send: (method, path, options = {}) => plain.send(method, path, { ...options, traceparent }) } : plain;
     const path = client.news(job.slug);
     if (event === "put.image") {
       const image = job.prepared.images[index];

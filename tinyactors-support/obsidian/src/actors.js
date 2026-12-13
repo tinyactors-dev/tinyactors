@@ -20,7 +20,7 @@ function deferred(host, work) {
   return {
     receive(send) {
       const actor = send.sender;
-      const copy = { event: send.event, data: send.data, sendid: send.sendid, session: send.session, actor };
+      const copy = { event: send.event, data: send.data, sendid: send.sendid, session: send.session, traceparent: send.traceparent, actor };
       Promise.resolve()
         .then(() => work(copy))
         .then(

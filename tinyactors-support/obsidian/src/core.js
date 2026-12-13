@@ -390,17 +390,18 @@ function parseJSON(text) {
  *
  * `send` answers every status as {status, body}, for the publication actor,
  * whose chart decides what each means; `call` throws a NewsError for
- * anything but success, for the commands.
+ * anything but success, for the commands. An option `traceparent` goes as
+ * the W3C header, so the server's actors join the sending step's trace.
  */
 function client({ server, request, token, refresh = async () => false }) {
   const base = String(server).replace(/\/+$/, "");
-  const once = async (method, path, { body, contentType, accept } = {}) => {
+  const once = async (method, path, { body, contentType, accept, traceparent } = {}) => {
     const response = await request({
       url: base + path,
       method,
       body,
       contentType,
-      headers: { ...(token() ? { Authorization: `Bearer ${token()}` } : {}), ...(accept ? { Accept: accept } : {}) },
+      headers: { ...(token() ? { Authorization: `Bearer ${token()}` } : {}), ...(accept ? { Accept: accept } : {}), ...(traceparent ? { traceparent } : {}) },
       throw: false
     });
     return response;

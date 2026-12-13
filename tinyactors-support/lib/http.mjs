@@ -24,6 +24,7 @@ import * as z from 'zod/v4';
 import { INSTRUCTIONS, TOOLS } from './gateway.mjs';
 import { APP_URI, REPOSITORIES_URI, summarize } from './tools.mjs';
 import { APP, REPOSITORIES_APP } from './app/index.mjs';
+import { requestTrace } from './host.mjs';
 import { CACHE_SCOPE, contentOf, EXTENSION, resourceOf, TTL_MS } from './skills.mjs';
 
 const VERSION = '0.1.0';
@@ -539,7 +540,9 @@ export function serve({ support, gateway, port = 0, clientsPath = ':memory:', st
 
   const server = createServer((request, response) => {
     response.on('finish', () => trace(request, response));
-    route(request, response).catch((error) => {
+    // the caller's trace, for the asks the request makes (lib/host.mjs)
+    const traceparent = typeof request.headers.traceparent === 'string' ? request.headers.traceparent : undefined;
+    requestTrace.run(traceparent, () => route(request, response)).catch((error) => {
       log(`${request.method} ${request.url}: ${error.stack ?? error}`);
       if (!response.headersSent) send(response, error.status ?? 500, { error: error.status ? error.message : 'internal error' });
       else response.end();

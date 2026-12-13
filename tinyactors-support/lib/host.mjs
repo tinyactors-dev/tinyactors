@@ -11,7 +11,9 @@
 // project and issue again from it; logins, users and grants are not in
 // it, so people sign in again.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { Host, SQLiteStore, Spawner, StaleError, StateError } from '@tinyactors/node';
 import { compile, modules } from './charts.mjs';
@@ -29,6 +31,13 @@ class DeferredStore {
   flush() { for (const session of this.deleted) this.store.delete(session); this.deleted.clear(); }
   close() { this.store.close?.(); }
 }
+
+// The trace an HTTP request carried (its W3C traceparent header), for the
+// asks made while it is handled (lib/http.mjs), so the actor's step joins
+// the caller's trace. @tinyactors/node takes an ask's traceparent from 0.6.1.
+export const requestTrace = new AsyncLocalStorage();
+const [major, minor, patch] = createRequire(import.meta.url)('@tinyactors/node/package.json').version.split('.').map(Number);
+const askTakesTrace = major > 0 || minor > 6 || (minor === 6 && patch >= 1);
 
 export class Support {
   // processors: {github, catalog, decide, blobs, scan, site}, each `(event, data) => answer`
@@ -126,7 +135,8 @@ export class Support {
       throw error;
     }
     try {
-      const [answered, value] = await actor.ask(event, data, { signal: AbortSignal.timeout(timeout) });
+      const traceparent = askTakesTrace ? requestTrace.getStore() : undefined;
+      const [answered, value] = await actor.ask(event, data, { signal: AbortSignal.timeout(timeout), ...(traceparent ? { traceparent } : {}) });
       this.changed();
       return { event: answered, data: value };
     } catch (error) {
