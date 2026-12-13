@@ -32,7 +32,8 @@ export class Store extends EventTarget {
     add(w.applications, 'application'); add(w.processors, 'processor'); add(w.drivers, 'driver'); add(w.monitors, 'monitor');
     for (const l of w.links ?? []) {
       this.links.set(l.id, { ...l });
-      this.parts.set(l.id, { name: l.id, kind: 'link', meta: l.meta ?? {}, link: l.id });
+      // a link's id may be a part's name too (link `site` to processor `site`): its part is keyed apart
+      this.parts.set(`link:${l.id}`, { name: l.id, kind: 'link', meta: l.meta ?? {}, link: l.id });
     }
     this.charts = w.charts ?? {};
     for (const a of w.actors ?? []) this.#actor(a);
@@ -41,6 +42,9 @@ export class Store extends EventTarget {
   }
 
   #actor(a) {
+    // a link's actor (the link's `actor`) has the link's id as its group; it belongs to the link's part
+    const link = [...this.links.values()].find((l) => String(l.actor) === String(a.id));
+    if (link) a = { ...a, group: `link:${link.id}` };
     if (!this.parts.has(a.group)) this.parts.set(a.group, { name: a.group, kind: a.group === 'verify' ? 'verify' : 'application', meta: {} });
     const known = this.actors.get(a.id);
     const actor = Object.assign(known ?? { heat: 0, born: performance.now() }, a, { configuration: a.configuration ?? known?.configuration ?? [] });

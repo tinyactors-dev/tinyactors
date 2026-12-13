@@ -38,11 +38,11 @@ class VerifyWires extends HTMLElement {
     // links
     for (const link of store.links.values()) {
       const at = scene.layout.links.get(link.id);
-      const a = scene.layout.parts.get(link.from); const b = scene.layout.parts.get(link.to);
-      if (!at || !a || !b) continue;
+      const a = at && scene.layout.parts.get(at.from); const b = scene.layout.parts.get(link.to);
+      if (!at || !b) continue;
       const c = CONDITION[link.condition] ?? CONDITION.up;
-      const [ax, ay] = S(a); const [bx, by] = S(b); const [mx, my] = S(at);
-      const ra = a.r * camera.s + 6; const rb = b.r * camera.s + 6;
+      const [bx, by] = S(b); const [mx, my] = S(at);
+      const rb = b.r * camera.s + 6;
       ctx.save();
       ctx.strokeStyle = c.color;
       ctx.lineWidth = Math.max(1.2, Math.min(3, camera.s * 2.4));
@@ -61,7 +61,7 @@ class VerifyWires extends HTMLElement {
         }
       };
       const gap = link.condition === 'down' ? 34 : 14;
-      half(ax, ay, ra, mx, my, gap);
+      if (a) { const [ax, ay] = S(a); half(ax, ay, a.r * camera.s + 6, mx, my, gap); } // a link from any part has no near end
       half(bx, by, rb, mx, my, gap);
       ctx.restore();
     }

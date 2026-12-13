@@ -22,7 +22,7 @@ export class Scene {
   pos = new Map(); // actor id -> { x, y, r, actor, onLink, runtime }
   constructor(store) { this.store = store; this.relayout(); }
   relayout() { this.layout = layout(this.store); layouts.clear(); }
-  anchor(group) { return this.layout.parts.get(group) ?? this.layout.links.get(group); }
+  anchor(group) { return group?.startsWith('link:') ? this.layout.links.get(group.slice(5)) : this.layout.parts.get(group); }
 
   // The level the camera shows: systems near the whole world's fit, states once
   // the focused chart would fill a good part of the screen, actors between.
@@ -46,7 +46,7 @@ export class Scene {
       const anchor = this.anchor(group);
       if (!anchor) continue;
       members.sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
-      const onLink = this.store.links.has(group);
+      const onLink = group.startsWith('link:');
       const runtime = group === 'verify';
       members.forEach((actor, i) => {
         if (onLink && members.length === 1) return this.pos.set(actor.id, { x: anchor.x, y: anchor.y, r: PLANET * 0.8, actor, onLink });
