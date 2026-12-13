@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { compileCharts, Host } from '@tinyactors/node';
 import { loadWorld } from '../src/world.mjs';
 import { serve } from '../src/server.mjs';
+import { Watch } from '../src/watch.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -266,5 +267,77 @@ test('several live systems in one watch: a send between them is one cause, an ob
     payments.close();
     stream.close();
     await server.close();
+  }
+});
+
+test('scxml.send.type identifies I/O processor sends without image disassembly, even with targets or unknown charts', async () => {
+  const watch = await Watch.start(await world(), { speed: 1 });
+  const events = [];
+  watch.simulation.on('event', (event) => events.push(event));
+  const trace = '00000000000000000000000000000001';
+  try {
+    // A chart not in world.applications (so watch.typed has no entry for it):
+    // one typed send with a target and sendid, one typed send without sendid,
+    // and one SCXML send (no scxml.send.type) to self.
+    await watch.simulation.exclusive(async () => {
+      watch.simulation.trace.ingest([
+        {
+          trace, span: '0000000000000001', parent: '', start: '1000000000', host: 'live', generation: 'live:shop',
+          attributes: {
+            'tinyactors.span.kind': 'macrostep',
+            'scxml.session_id': 'shop/7',
+            'tinyactors.chart.name': 'checkout',
+            'scxml.macrostep': 1,
+            'scxml.event.name': 'submit',
+            'scxml.state': ['charging'],
+          },
+          events: [],
+        },
+        {
+          trace, span: '0000000000000002', parent: '0000000000000001', start: '1000000100', host: 'live', generation: 'live:shop',
+          attributes: {
+            'tinyactors.span.kind': 'microstep',
+            'scxml.session_id': 'shop/7',
+            'scxml.macrostep': 1,
+            'scxml.microstep': 1,
+          },
+          events: [
+            { name: 'scxml.sent', attributes: { 'scxml.event.name': 'charge', 'scxml.send.type': 'payments', 'scxml.send.target': 'charges', 'scxml.event.sendid': 'pay-1' } },
+            { name: 'scxml.sent', attributes: { 'scxml.event.name': 'audit', 'scxml.send.type': 'ledger' } },
+            { name: 'scxml.sent', attributes: { 'scxml.event.name': 'local.ping' } },
+          ],
+        },
+        {
+          trace, span: '0000000000000003', parent: '0000000000000002', start: '1000500000', host: 'live', generation: 'live:shop',
+          attributes: {
+            'tinyactors.span.kind': 'macrostep',
+            'scxml.session_id': 'shop/7',
+            'tinyactors.chart.name': 'checkout',
+            'scxml.macrostep': 2,
+            'scxml.event.name': 'charged',
+            'scxml.event.sendid': 'pay-1',
+            'scxml.state': ['paid'],
+          },
+          events: [],
+        },
+      ], 0);
+      await watch.simulation.settle();
+    });
+
+    const steps = events.filter((e) => e.type === 'step' && e.chart === 'checkout');
+    assert.equal(steps.length, 2);
+    const [submit, charged] = steps;
+    assert.deepEqual(submit.sends, [
+      { id: '0000000000000002.0', event: 'charge', sendid: 'pay-1', type: 'payments' },
+      { id: '0000000000000002.1', event: 'audit', type: 'ledger' },
+      { id: '0000000000000002.2', event: 'local.ping', target: 'shop/7' },
+    ]);
+    assert.equal(charged.message, '0000000000000002.0', 'answer links back to the typed send by sendid');
+
+    const observed = (kind) => events.filter((e) => e.type === 'observation' && e.kind === kind).map((e) => [e.data.type, e.data.request, e.data.answer]);
+    assert.deepEqual(observed('forwarded'), [['payments', 'charge', undefined], ['ledger', 'audit', undefined]]);
+    assert.deepEqual(observed('answered'), [['payments', 'charge', 'charged']]);
+  } finally {
+    watch.close();
   }
 });

@@ -238,11 +238,14 @@ export class Trace {
         const e = event.attributes;
         const send = { id: `${micro.span}.${index}`, event: e['scxml.event.name'] };
         if (e['scxml.event.sendid'] !== undefined) send.sendid = e['scxml.event.sendid'];
-        const through = relayed.findIndex((record) => record.event === send.event);
+        const through = relayed.findIndex((record) => record.event === send.event
+          && (e['scxml.send.type'] === undefined || record.type === e['scxml.send.type']));
         if (through >= 0) {
           const [record] = relayed.splice(through, 1);
           send.type = record.type;
           send.target = record.target;
+        } else if (e['scxml.send.type'] !== undefined) {
+          send.type = e['scxml.send.type'];
         } else if (e['scxml.send.target'] !== undefined) {
           const target = this.actorOf(e['scxml.send.target']);
           if (target) send.target = target;
@@ -261,9 +264,10 @@ export class Trace {
     }
     if (parent && step.event) {
       const candidates = this.sendsOf.get(parent) ?? [];
-      const message = (step.event.sendid === undefined ? undefined : candidates.find((s) => s.target === actor && s.sendid === step.event.sendid))
+      const forActor = (s) => s.target === actor || (s.type !== undefined && s.target === undefined);
+      const message = (step.event.sendid === undefined ? undefined : candidates.find((s) => forActor(s) && s.sendid === step.event.sendid))
         ?? candidates.find((s) => s.target === actor && s.event === step.event.name)
-        ?? candidates.find((s) => s.target === actor)
+        ?? candidates.find((s) => forActor(s))
         ?? candidates.find((s) => s.event === step.event.name);
       if (message) step.message = message.id;
     }

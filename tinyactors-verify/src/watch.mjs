@@ -17,12 +17,11 @@
 //
 // - a live actor's id is `<system>/<session>`, its system the host's;
 // - a send on an I/O processor is a `forwarded` observation {key, link:
-//   its type, id: the send's id, type, request, actor}. The core's trace
-//   does not name a send's type (tinyactors:tinyactors:24), so it is read
-//   from the world's images: a send of the application's charts that the
-//   disassembly shows with a type, of that event (any event the chart
-//   does not send by name, when it sends one of that type by `eventexpr`),
-//   without a target;
+//   its type, id: the send's id, type, request, actor}. The trace names
+//   its type as `scxml.send.type`, falling back to the world's images'
+//   disassembly for hosts built before tinyactors:tinyactors:24 (a send
+//   of the application's charts that the disassembly shows with a type,
+//   of that event—or `*` when sent by `eventexpr`—without a target);
 // - the step that takes the processor's answer is its `answered`
 //   observation, with `answer` the event it took: the answer carries the
 //   send's sendid back to the actor that sent it, and the send's trace
@@ -121,8 +120,10 @@ export class Watch {
       }, { traceparent: this.traceparent(step) });
     }
     for (const send of step.sends) {
-      const type = this.typed.get(`${system} ${step.chart} ${send.event}`) ?? this.typed.get(`${system} ${step.chart} *`);
-      if (!type || send.target !== step.actor || send.delay !== undefined) continue;
+      const type = send.type ?? (send.target === step.actor
+        ? (this.typed.get(`${system} ${step.chart} ${send.event}`) ?? this.typed.get(`${system} ${step.chart} *`))
+        : undefined);
+      if (!type || send.delay !== undefined) continue;
       const link = this.linkOf(system, type);
       const observation = { kind: 'forwarded', key: `${type} ${send.id}`, link, id: send.id, type, request: send.event, actor: step.actor, notification: !!this.simulation.links.get(link)?.notifications };
       this.open.push({ actor: step.actor, step: step.id, sendid: send.sendid, observation });
