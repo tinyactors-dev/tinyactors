@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A boundary monitor: an error event reaching a chart.
+
+     The host counts, per chart, the error.execution and error.platform
+     events its actors got and the actors it had to end (hostStats); the
+     relay reports each increase as an `error` observation {key: the
+     chart, event, count}. Any of them is a finding: an expression that
+     threw, a send no processor serves, data of a shape the chart did not
+     expect. error.communication is a link's or a far end's answer, judged
+     by the charts that handle it, and is not reported here. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="errors" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+  </datamodel>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'error'">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'no-errors', key: _event.data.key,
+          message: _event.data.key + ' got ' + _event.data.event + ' (' + _event.data.count + ' so far)' })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

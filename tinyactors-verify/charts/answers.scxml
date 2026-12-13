@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A boundary monitor: an answer the far end may not give.
+
+     `may` names, per processor type and request event, the answers a
+     real far end gives: {site: {'site.push': ['site.pushed',
+     'site.refused']}}. A link's `answered` observation outside that list
+     is a world processor (or another application) answering what its real
+     counterpart never would, so a run that depends on it proves nothing.
+     error.communication (the far end failed the request) is always
+     allowed; a type or a request `may` does not name is not judged. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="answers" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="may" expr="({})"/>
+  </datamodel>
+  <script>
+    function judged(o) { return !!may[o.type] &amp;&amp; Object.prototype.hasOwnProperty.call(may[o.type], o.request); }
+    function allowed(o) { return o.answer === 'error.communication' || may[o.type][o.request].indexOf(o.answer) &gt;= 0; }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'answered' &amp;&amp; judged(_event.data) &amp;&amp; !allowed(_event.data)">
+      <send targetexpr="episode" event="finding">
+        <content expr="({ promise: 'answers', key: _event.data.key,
+          message: _event.data.link + ': ' + _event.data.request + ' was answered ' + _event.data.answer + ', which ' + _event.data.type + ' never answers (it answers ' + may[_event.data.type][_event.data.request].join(', ') + ')' })"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

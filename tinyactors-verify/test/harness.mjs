@@ -85,15 +85,34 @@ export function startWorld({ charts, system = 'support', routes, operator = () =
   world.host = host;
   world.spawn = (chart, name, params) => host.spawn(chart, { name, params });
 
+  // The host's error counters per chart, as `error` observations for the
+  // episode (the errors monitor): each increase is one.
+  const counted = new Map();
+  world.episode = null;
+  async function errorsObserved() {
+    if (!world.episode) return;
+    const { charts } = await host.hostStats();
+    for (const c of charts) {
+      for (const [field, event] of [['errorsExecution', 'error.execution'], ['errorsPlatform', 'error.platform'], ['faults', 'fault']]) {
+        const key = `${c.name} ${field}`;
+        if (c[field] > (counted.get(key) ?? 0)) {
+          counted.set(key, c[field]);
+          try { host.send(address(world.episode), 'observation', { kind: 'error', key: c.name, event, count: c[field] }); } catch { /* over */ }
+        }
+      }
+    }
+  }
+  const settle = async () => { await host.idle(); await errorsObserved(); await host.idle(); };
+
   // Runs until `until()` or `ms` of simulated time passed, a deadline at a time.
   world.run = async (ms, until = () => false) => {
     const end = clock.now + ms;
-    await host.idle();
+    await settle();
     while (!until() && clock.now < end) {
       const due = host.nextDeadline;
       const step = due === undefined ? end - clock.now : Math.max(1, Math.min(due, end - clock.now));
       clock.increment(step);
-      await host.idle();
+      await settle();
     }
   };
   world.context = async (name) => (await host.actor(name).context()).variables;
