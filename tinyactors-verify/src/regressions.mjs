@@ -3,18 +3,35 @@
 // chooser's journal and the run's fingerprint up to the finding), and
 // every `verify fuzz` replays them first.
 //
-// A replay must take the recorded steps again, one for one, and make
-// every recorded answer. Where it does not, the world changed since the
-// run was kept (a chart, a world file, Verify's own charts): the run no
-// longer says anything, so that is a harness error naming the first step
-// that differs, never a pass.
+// A record keeps the hash of every image the run had (each application's,
+// Verify's runtime charts, the world's, and the world file with its links
+// and conditions). A replay on the same images must
+// take the recorded steps again, one for one, make every recorded answer
+// and break the same promise; where it does not, Verify or the host is not
+// deterministic, a harness error naming the first step that differs, never
+// a pass. On changed images (a chart was fixed) the replay is judged by
+// its promise alone: still broken is `reproduced`, no longer broken is
+// `fixed`, and its file is then deleted by whoever reads the report. A
+// record without hashes (kept before they were) counts as changed.
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runEpisode, sameFinding } from './episode.mjs';
 
 const slug = (text) => String(text ?? 'none').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'none';
 export const findingsDir = (world) => join(world.base, 'findings');
+
+// The images a run of this world loads, each by its SHA-256.
+export function imageHashes(world) {
+  const hash = (image) => createHash('sha256').update(image).digest('hex');
+  const out = {};
+  for (const application of world.applications) out[application.name] = hash(application.image);
+  if (world.runtimeImage) out.verify = hash(world.runtimeImage);
+  if (world.worldImage) out.world = hash(world.worldImage);
+  out['world file'] = hash(readFileSync(world.file));
+  return out;
+}
 
 // A shrunk run kept: its whole journal (every answer the run made, the
 // simplest ones too), so a replay answers every question it asks.
@@ -23,7 +40,7 @@ export function save(world, { run }) {
   mkdirSync(findingsDir(world), { recursive: true });
   const file = join(findingsDir(world), `${slug(world.name)}.${slug(promise)}.${slug(key)}.json`);
   if (existsSync(file)) return { file, kept: false };
-  const record = { world: world.name, promise, key, message, at: run.finding.at, seed: run.seed, horizon: run.horizon,
+  const record = { world: world.name, promise, key, message, at: run.finding.at, seed: run.seed, horizon: run.horizon, images: imageHashes(world),
     journal: run.journal.map(({ question, value, options }) => ({ question, value, options })), steps: run.fingerprint };
   writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
   return { file, kept: true };
@@ -39,10 +56,14 @@ export function kept(world) {
 }
 
 // Replays one kept finding: { file, record, run, outcome: 'reproduced' |
-// 'diverged', step, expected, got, reason }.
+// 'fixed' | 'diverged', changed (the parts whose image changed), step,
+// expected, got, reason }.
 export async function replay(world, { file, record }, { log = () => {} } = {}) {
   const run = await runEpisode(world, { seed: record.seed, journal: record.journal, horizon: record.horizon, log });
-  const result = { file, record, run };
+  const now = imageHashes(world);
+  const changed = record.images ? Object.keys({ ...now, ...record.images }).filter((part) => now[part] !== record.images[part]).sort() : Object.keys(now);
+  const result = { file, record, run, changed };
+  if (changed.length) return { ...result, outcome: sameFinding(run.finding, record) ? 'reproduced' : 'fixed' };
   const steps = run.fingerprint;
   const length = Math.max(steps.length, record.steps.length);
   for (let i = 0; i < length; i++) {

@@ -1,7 +1,8 @@
 // verify fuzz: a finding explained by everything it depends on, shrunk to
 // the fewest faults that still break the same promise, kept beside the
-// world, and replayed first on every later call; a kept run that no
-// longer replays is a harness error, never a pass.
+// world, and replayed first on every later call; fixed when a changed
+// chart no longer breaks the promise, a harness error when it does not
+// replay on its own images, never a pass.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -56,7 +57,7 @@ test('the shrinker keeps only the faults the finding needs, and the shrunk run s
   assert.ok(sameFinding(again.finding, run.finding));
 });
 
-test('a finding is kept beside the world and replayed first; a changed chart makes the replay a harness error, not a pass', async () => {
+test('a finding is kept beside the world and replayed first; a fixed chart makes it fixed and deletes its file', async () => {
   const dir = shopCopy();
   const first = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 3000 });
   assert.deepEqual(first.findings.map((f) => [f.finding.promise, f.saved.kept]), [['charged-once', true]], 'one new finding, kept; the same one again is not new');
@@ -74,28 +75,47 @@ test('a finding is kept beside the world and replayed first; a changed chart mak
   // another world beside it does not replay it
   assert.equal((await fuzz(await loadWorld(join(dir, 'world.xml')), { budget: 200 })).regressions.length, 0);
 
-  // the order no longer retries: the kept run cannot happen any more
+  // a chart that still double-charges is not fixed: the changed image alone does not clear it
   const order = join(dir, 'app', 'order.scxml');
-  writeFileSync(order, readFileSync(order, 'utf8').replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
-  const changed = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 5000 });
-  assert.deepEqual(changed.findings, []);
-  assert.equal(changed.episodes, 0, 'no search past a harness error');
-  assert.deepEqual(changed.harness.map((h) => [h.outcome, h.expected, h.got]),
-    [['diverged', 'order charge.timeout charging>charging', 'order charge.timeout charging>failed']]);
-  assert.match(report(changed), /^harness error: .*shop-lossy\.charged-once\.card\.json no longer replays/);
-  assert.match(report(changed), /the replay ended without the finding/);
+  const source = readFileSync(order, 'utf8');
+  writeFileSync(order, source.replace('<scxml ', '<!-- touched -->\n<scxml '));
+  const touched = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 200 });
+  assert.deepEqual(touched.failing.map((r) => [r.record.promise, r.changed]), [['charged-once', ['shop']]]);
+  assert.deepEqual(readdirSync(join(dir, 'findings')), ['shop-lossy.charged-once.card.json']);
+
+  // the order no longer retries: the kept run no longer charges twice
+  writeFileSync(order, source.replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
+  const fixed = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 2000 });
+  assert.deepEqual(fixed.harness, []);
+  assert.deepEqual(fixed.fixed.map((r) => [r.record.promise, r.changed]), [['charged-once', ['shop']]]);
+  assert.deepEqual(fixed.findings, []);
+  assert.ok(fixed.episodes > 1, 'a fixed finding does not stop the search');
+  assert.deepEqual(readdirSync(join(dir, 'findings')), [], 'its file is deleted');
+  assert.match(report(fixed), /^0 of 1 kept finding still fail:\n  fixed  charged-once \(card\)/);
+  assert.match(report(fixed), /changed images \(shop\), so its file is deleted/);
 });
 
-test('a kept run whose answers the chooser can no longer give is a harness error', async () => {
+test('a kept run that does not replay on its own images is a harness error, not a pass', async () => {
   const dir = shopCopy();
-  await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 5000 });
-  // the link's question changes (another condition): the same steps, but the recorded answer cannot be given
+  await fuzz(await loadWorld(join(dir, 'lossy.xml')), { seed: 5, budget: 3000 });
+  const file = join(dir, 'findings', 'shop-lossy.charged-once.card.json');
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  // the same images, but a step the run did not take: Verify or the host would not be deterministic
+  const step = record.steps.findIndex((s) => s.startsWith('order '));
+  const expected = record.steps[step] = `${record.steps[step]} (not taken)`;
+  writeFileSync(file, JSON.stringify(record));
+  const result = await fuzz(await loadWorld(join(dir, 'lossy.xml')), { budget: 2000 });
+  assert.deepEqual(result.harness.map((h) => [h.outcome, h.step, h.expected]), [['diverged', step + 1, expected]]);
+  assert.equal(result.episodes, 0, 'no search past a harness error');
+  assert.deepEqual(readdirSync(join(dir, 'findings')), ['shop-lossy.charged-once.card.json'], 'a harness error deletes nothing');
+  assert.match(report(result), /^harness error: .*shop-lossy\.charged-once\.card\.json does not replay on the images it was kept with/);
+
+  // the link's question changes (a condition in the world file): the world changed, so it is judged by its promise
   const lossy = join(dir, 'lossy.xml');
   writeFileSync(lossy, readFileSync(lossy, 'utf8').replace('condition="lossy"', 'condition="failing"'));
-  // a world of the same name, so it replays the kept run
-  const result = await fuzz(await loadWorld(lossy), { budget: 2000 });
-  assert.equal(result.harness.length, 1);
-  assert.deepEqual(result.findings, []);
+  const changed = await fuzz(await loadWorld(lossy), { budget: 200, keep: false });
+  assert.deepEqual(changed.harness, []);
+  assert.deepEqual(changed.regressions.map((r) => r.changed), [['world file']]);
 });
 
 test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () => {
@@ -105,11 +125,16 @@ test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () 
   assert.equal(found.status, 1, found.stderr);
   assert.match(found.stdout, /^1 new finding in \d+ episodes?:\n\nfinding: charged-once \(card\): the card was charged 2 times/m);
   assert.equal(run('world.xml').status, 0);
-  const order = join(dir, 'app', 'order.scxml');
-  writeFileSync(order, readFileSync(order, 'utf8').replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
+  const file = join(dir, 'findings', 'shop-lossy.charged-once.card.json');
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  record.steps[0] += ' (not taken)';
+  writeFileSync(file, JSON.stringify(record));
   const broken = run('lossy.xml');
   assert.equal(broken.status, 3, broken.stdout);
-  assert.match(broken.stdout, /step \d+: expected "order charge\.timeout charging>charging", got "order charge\.timeout charging>failed"/);
+  assert.match(broken.stdout, /step 1: expected ".* \(not taken\)"/);
+  const order = join(dir, 'app', 'order.scxml');
+  writeFileSync(order, readFileSync(order, 'utf8').replaceAll('attempts &lt; 3', 'attempts &lt; 1'));
+  assert.equal(run('lossy.xml').status, 0, 'a fixed finding is not a failure');
 });
 
 test('a healthy link: no finding', async () => {
