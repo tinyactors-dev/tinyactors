@@ -116,8 +116,8 @@ async function startPublications({ wasm, chart, api, outbox, onProgress = () => 
      * Publishes a prepared note. Resolves with the actor's donedata:
      *   { outcome: "published", revision, post }
      *   { outcome: "failed", status, message, problems }
-     *   { outcome: "cancelled" }                    Stop before the server took the publish
-     *   { outcome: "stopped-watching", revision }   Stop after: the post may still go live
+     *   { outcome: "cancelled" }                    Stop before the publish was sent
+     *   { outcome: "stopped-watching", revision }   Stop after it was sent: the post may still go live
      * Publishing a note that is already on its way joins that publication.
      */
     publish({ key, path, slug, prepared, readBinary }) {

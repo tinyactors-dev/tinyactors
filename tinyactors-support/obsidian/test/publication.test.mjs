@@ -295,6 +295,20 @@ test("Stop after the server took the publish ends only the watching here: the bu
   publications.close();
 });
 
+test("Stop once the publish is sent, before its answer: the server may have taken it, so the post may still go live", async () => {
+  // two images of one piece (a slot and a piece each), the draft, then the publish, whose answer is lost
+  const net = standIn({ script: ["ok", "ok", "ok", "ok", "ok", "lose"], builds: 1000 });
+  const { clock, publications } = await start(net);
+  const outcome = publications.publish({ key: "k", path: "k", slug: "x", prepared: small(), readBinary });
+  for (let i = 0; i < 30 && net.server.state !== "publishing"; i++) await tick(net, clock, publications.host, 1);
+  assert.equal(net.server.state, "publishing", "the server took the publish; the plugin never heard");
+  publications.cancel("x");
+  const done = await run(clock, publications.host, outcome);
+  assert.equal(done.outcome, "stopped-watching", "not cancelled: the site may still change");
+  assert.equal(done.revision, net.server.revision);
+  publications.close();
+});
+
 test("each image's progress names it, its place and its size, for the panel's label", async () => {
   const { localLabel } = require("../src/panel.js");
   const net = standIn();

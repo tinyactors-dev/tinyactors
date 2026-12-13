@@ -63,7 +63,7 @@ tokens.
 | New news post on tinyscript.tinyactors.dev | The same, in `<news folder>/tinyscript/`. |
 | Open news panel | Opens the news panel in the right sidebar (below). Also in the ribbon. |
 | Publish current note | Sends the note's images, then the draft, then publishes that revision, then watches the website build until the post is live, and opens the news panel to show how it goes. Also in the ribbon, in a news note's file menu and in the panel. |
-| Stop publishing current note | Cancels a publication on its way. Before the server takes the publish, the post on the site stays as it was; after, the server's build goes on, the post may still go live, and Unpublish takes it off. |
+| Stop publishing current note | Cancels a publication on its way. Before the publish is sent, the post on the site stays as it was; after, the server may have taken it, its build goes on, the post may still go live, and Unpublish takes it off. |
 | Unpublish current note | After a confirmation, takes the post off the site. The draft stays on the server, and the note is not changed. |
 | Open current note on the site | Opens `https://tinyactors.dev/news/<slug>/`, or the post's page on its own site. |
 | Import posts from the site | Makes a note, and downloads the images, for every post on the server that the vault does not have. It never overwrites a note. |
