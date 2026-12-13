@@ -18,17 +18,22 @@
      removes it. Observations: `commit` {key, by, author, slugs, revisions,
      images} for each commit on main, `live`
      {key: slug, revision} for each page the deploy changed. -->
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="site" initial="serving">
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="site" initial="serving">
   <script src="../../../tinyactors-support/lib/news/post.mjs"/>
   <script src="../../../tinyactors-support/lib/news/markdown.mjs"/>
   <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
   <datamodel>
     <data id="episode" expr="null"/>
-    <data id="main" expr="[]"/>        <!-- [{id, by, author, files}] -->
-    <data id="files" expr="({})"/>     <!-- slug -> file, on main -->
-    <data id="live" expr="({})"/>      <!-- slug -> file, as the site serves it -->
-    <data id="pending" expr="null"/>   <!-- {base, author, files}: the prepared build -->
+    <data id="news" expr="null"/>
+    <!-- drive mode's seed: the live server's posts, {posts: [GET /api/news/{slug}]} -->
+    <data id="main" expr="[]"/>
+    <!-- [{id, by, author, files}] -->
+    <data id="files" expr="({})"/>
+    <!-- slug -> file, on main -->
+    <data id="live" expr="({})"/>
+    <!-- slug -> file, as the site serves it -->
+    <data id="pending" expr="null"/>
+    <!-- {base, author, files}: the prepared build -->
     <data id="made" expr="0"/>
     <data id="answer"/>
     <data id="item"/>
@@ -109,37 +114,74 @@
       });
       return { kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
     }
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    // a published post as the live server reads it, as its page's file
+    function published(d) {
+      var images = {};
+      (d.images || []).forEach(function (i) { images[i.name] = { key: null, sha256: i.sha256 }; });
+      return { revision: d.publishedRevision, asked: d.publishedRevision, title: d.title || '', images: images };
+    }
   </script>
 
   <state id="serving">
+    <onentry>
+      <foreach array="news ? news.posts : []" item="item">
+        <if cond="item.publishedRevision">
+          <assign location="files" expr="put(files, item.slug, published(item))"/>
+          <assign location="live" expr="put(live, item.slug, published(item))"/>
+        </if>
+      </foreach>
+    </onentry>
     <transition event="site.prepare">
       <assign location="answer" expr="prepare(_event.data)"/>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/></send>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/>
+      </send>
     </transition>
     <transition event="site.push">
       <assign location="answer" expr="push()"/>
       <if cond="answer.event === 'site.pushed' &amp;&amp; episode">
-        <send targetexpr="episode" event="observation"><content expr="last()"/></send>
+        <send targetexpr="episode" event="observation">
+          <content expr="last()"/>
+        </send>
       </if>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/></send>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/>
+      </send>
     </transition>
     <transition event="site.deploy">
       <foreach array="deploy()" item="item">
-        <if cond="episode"><send targetexpr="episode" event="observation"><content expr="item"/></send></if>
+        <if cond="episode">
+          <send targetexpr="episode" event="observation">
+            <content expr="item"/>
+          </send>
+        </if>
       </foreach>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'site.deployed', data: {} })"/></send>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'site.deployed', data: {} })"/>
+      </send>
     </transition>
     <transition event="site.verify">
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'site.verified', data: { results: verify(_event.data.checks) } })"/></send>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'site.verified', data: { results: verify(_event.data.checks) } })"/>
+      </send>
     </transition>
     <transition event="github.push">
       <script>made += 1; commit({ id: 'c' + made, by: 'person', author: _event.data.author, files: _event.data.files });</script>
-      <if cond="episode"><send targetexpr="episode" event="observation"><content expr="last()"/></send></if>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'pushed', data: { commit: 'c' + made } })"/></send>
+      <if cond="episode">
+        <send targetexpr="episode" event="observation">
+          <content expr="last()"/>
+        </send>
+      </if>
+      <send targetexpr="_event.origin" event="world.answer">
+        <content expr="({ id: _event.sendid, event: 'pushed', data: { commit: 'c' + made } })"/>
+      </send>
     </transition>
     <!-- facts, for drivers: what is on main -->
     <transition event="site.facts">
-      <send targetexpr="_event.origin" event="site.facts"><content expr="({ files: files, live: live })"/></send>
+      <send targetexpr="_event.origin" event="site.facts">
+        <content expr="({ files: files, live: live })"/>
+      </send>
     </transition>
   </state>
 </scxml>

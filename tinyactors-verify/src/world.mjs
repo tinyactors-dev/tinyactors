@@ -167,8 +167,10 @@ export async function loadWorld(path) {
       case 'drive':
         world.drives.push({
           links: own.links.split(/\s+/), answer: own.answer ?? 'response',
-          requests: element.children.map((request) => split(request).own)
+          requests: element.children.filter((child) => child.name === 'request').map((request) => split(request).own)
             .map((r) => ({ event: r.event, method: r.method, path: r.path, body: r.body ?? null, type: r.type ?? null, json: r.json ? r.json.split(/\s+/) : null })),
+          seeds: element.children.filter((child) => child.name === 'seed').map((seed) => split(seed).own)
+            .map((s) => ({ path: s.path, into: s.into.split(/\s+/), param: s.param, each: s.each ?? null, detail: s.detail ?? null, token: s.token ?? null })),
         });
         break;
       case 'observer':
@@ -193,6 +195,10 @@ export async function loadWorld(path) {
   if (new Set(world.links.map((link) => link.id)).size !== world.links.length) throw new Error(`${file}: two links have one id (give one an id)`);
   for (const id of world.drives.flatMap((drive) => drive.links)) {
     if (!world.links.some((link) => link.id === id)) throw new Error(`${file}: <drive> names the link ${id}, which the world does not have`);
+  }
+  for (const seed of world.drives.flatMap((drive) => drive.seeds)) {
+    for (const name of seed.into) if (!world.processors.some((p) => p.name === name)) throw new Error(`${file}: <seed path="${seed.path}"> seeds ${name}, which is no processor of the world`);
+    if (seed.token && !world.links.some((link) => link.id === seed.token)) throw new Error(`${file}: <seed path="${seed.path}"> takes the token of ${seed.token}, which the world does not have`);
   }
 
   // Images: each application's, then Verify's runtime charts, then the world's own.

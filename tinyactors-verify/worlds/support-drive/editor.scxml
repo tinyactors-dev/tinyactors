@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A maintainer at work on the news API, as the plugin and the MCP tools
+     call it: a plan, one step every `pace` after the last answer. Its own
+     post `slug`: a draft, read, published, read, unpublished, read. Each
+     post the site serves at the start: read, unpublished, read, published
+     again, read; each publish and unpublish is reported as the plugin's
+     writer reports it (`pressed` {key, revision}, `unpublish` {key}). A publish names the revision of the read before it, so in
+     drive mode the live system's (the requester hears the live answers).
+     Ends when the plan is done. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="editor" initial="starting">
+  <datamodel>
+    <data id="site" expr="null"/>
+    <data id="episode" expr="null"/>
+    <data id="chooser" expr="null"/>
+    <data id="slug" expr="'drive-notes'"/>
+    <data id="pace" expr="'5s'"/>
+    <data id="plan" expr="[]"/>
+    <!-- [{{request, slug}}] -->
+    <data id="seen" expr="null"/>
+    <!-- the last read's body -->
+  </datamodel>
+  <script>
+    function planned(live) {
+      var steps = ['put.draft', 'get.state', 'post.publish', 'get.state', 'post.unpublish', 'get.state'].map(function (r) { return { request: r, slug: slug }; });
+      live.forEach(function (s) {
+        ['get.state', 'post.unpublish', 'get.state', 'post.publish', 'get.state'].forEach(function (r) { steps.push({ request: r, slug: s }); });
+      });
+      return steps;
+    }
+    function body(step) {
+      if (step.request === 'put.draft') return { slug: step.slug, markdown: '---\ntitle: Notes from a driven run\ndescription: "A post Verify writes, publishes and takes down again."\n---\n\nVerify drove this post through the news API.\n\n## What it did\n\nIt saved a draft, published it and took it down again.\n' };
+      if (step.request === 'post.publish') return { slug: step.slug, revision: seen ? seen.revision : null };
+      return { slug: step.slug };
+    }
+  </script>
+  <state id="starting">
+    <onentry>
+      <send targetexpr="site" event="site.facts"/>
+    </onentry>
+    <transition event="site.facts" target="resting">
+      <assign location="plan" expr="planned(Object.keys(_event.data.live).sort())"/>
+    </transition>
+  </state>
+  <state id="resting">
+    <onentry>
+      <send event="tick" delayexpr="pace"/>
+    </onentry>
+    <transition event="tick" cond="plan.length === 0" target="done"/>
+    <transition event="tick" target="asking"/>
+  </state>
+  <state id="asking">
+    <onentry>
+      <send type="http" eventexpr="plan[0].request">
+        <content expr="body(plan[0])"/>
+      </send>
+      <!-- what a maintainer asked for, as the plugin's writer reports it -->
+      <if cond="plan[0].request === 'post.publish'">
+        <send targetexpr="episode" event="observation">
+          <content expr="({ kind: 'pressed', key: plan[0].slug, revision: seen ? seen.revision : null, by: 'bob' })"/>
+        </send>
+        <elseif cond="plan[0].request === 'post.unpublish'"/>
+        <send targetexpr="episode" event="observation">
+          <content expr="({ kind: 'unpublish', key: plan[0].slug, by: 'bob' })"/>
+        </send>
+      </if>
+    </onentry>
+    <transition event="response error.communication" target="resting">
+      <if cond="plan[0].request === 'get.state' &amp;&amp; _event.name === 'response'">
+        <assign location="seen" expr="_event.data.body"/>
+      </if>
+      <assign location="plan" expr="plan.slice(1)"/>
+    </transition>
+  </state>
+  <final id="done"/>
+</scxml>

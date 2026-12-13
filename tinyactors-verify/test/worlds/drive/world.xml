@@ -7,6 +7,7 @@
   <processor type="api" name="api" chart="world/api.scxml"/>
   <link id="client>api" from="app" type="api" to="api"/>
   <drive links="client>api" answer="response">
+    <seed path="/api/counts" each="counts" detail="/api/counts/{name}" into="api" param="start" token="client>api"/>
     <request event="count" method="POST" path="/api/counts/{name}" json="by"/>
     <request event="note" method="PUT" path="/api/notes/{name}" body="text" type="text/markdown"/>
   </drive>

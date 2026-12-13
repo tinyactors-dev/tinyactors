@@ -317,7 +317,7 @@ export class Simulation extends EventEmitter {
     }
     const may = Object.fromEntries(world.processors.filter((p) => Object.keys(p.answers).length).map((p) => [p.type, p.answers]));
     for (const name of boundary) spawn(name, name, 'verify', { ...common, ...(name === 'answers' ? { may } : {}) });
-    if (!this.watch) for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params });
+    if (!this.watch) for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params, ...this.drive?.seeded[processor.name] });
     for (const link of this.watch ? [] : this.links.values()) {
       const application = world.applications.find((a) => a.name === link.to);
       const far = this.address(link.actor ?? link.to, application?.system);

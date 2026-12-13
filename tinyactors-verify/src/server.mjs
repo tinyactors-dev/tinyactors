@@ -83,6 +83,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
     simulation.on('event', (event) => stream.send(event));
   };
   const watcher = watch ? await Watch.start(world, { log, speed }) : null;
+  if (drive) await drive.seed();
   attach(watcher ? watcher.simulation : await Simulation.start(world, { data: true, drive, log }));
   if (drive) simulation.time.run(speed);
 

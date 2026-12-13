@@ -3,29 +3,39 @@
      the world file"). Paths are relative to the world file. Attributes in
      other namespaces (html:, svg:, v:) are the picture's metadata. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:v="https://tinyactors.dev/ns/verify" targetNamespace="https://tinyactors.dev/ns/verify" elementFormDefault="qualified">
-
   <xs:simpleType name="name">
-    <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*"/></xs:restriction>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*"/>
+    </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="names">
     <xs:list itemType="v:name"/>
   </xs:simpleType>
   <!-- a link's `from`: a part, an actor's name, or a prefix of actors' names ending in * -->
   <xs:simpleType name="sender">
-    <xs:restriction base="xs:string"><xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*\*?"/></xs:restriction>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]*\*?"/>
+    </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="conditions">
     <xs:list itemType="v:condition"/>
   </xs:simpleType>
-  <xs:simpleType name="duration"><xs:restriction base="xs:string"><xs:pattern value="\d+(\.\d+)?(ms|s|min)"/></xs:restriction></xs:simpleType>
-  <xs:simpleType name="condition">
+  <xs:simpleType name="duration">
     <xs:restriction base="xs:string">
-      <xs:enumeration value="up"/><xs:enumeration value="down"/><xs:enumeration value="slow"/>
-      <xs:enumeration value="failing"/><xs:enumeration value="lossy"/>
-      <xs:enumeration value="duplicating"/><xs:enumeration value="reordering"/>
+      <xs:pattern value="\d+(\.\d+)?(ms|s|min)"/>
     </xs:restriction>
   </xs:simpleType>
-
+  <xs:simpleType name="condition">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="up"/>
+      <xs:enumeration value="down"/>
+      <xs:enumeration value="slow"/>
+      <xs:enumeration value="failing"/>
+      <xs:enumeration value="lossy"/>
+      <xs:enumeration value="duplicating"/>
+      <xs:enumeration value="reordering"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:complexType name="spawn">
     <xs:attribute name="chart" type="xs:string" use="required"/>
     <xs:attribute name="name" type="v:name"/>
@@ -33,7 +43,6 @@
     <xs:attribute name="reads" type="xs:string"/>
     <xs:anyAttribute namespace="##targetNamespace http://www.w3.org/1999/xhtml http://www.w3.org/2000/svg" processContents="lax"/>
   </xs:complexType>
-
   <xs:element name="world">
     <xs:complexType>
       <xs:sequence>
@@ -73,7 +82,9 @@
               <xs:attribute name="processor" use="required">
                 <xs:simpleType>
                   <xs:restriction base="xs:string">
-                    <xs:enumeration value="spawner"/><xs:enumeration value="children"/><xs:enumeration value="operator"/>
+                    <xs:enumeration value="spawner"/>
+                    <xs:enumeration value="children"/>
+                    <xs:enumeration value="operator"/>
                   </xs:restriction>
                 </xs:simpleType>
               </xs:attribute>
@@ -128,8 +139,8 @@
           </xs:element>
           <xs:element name="drive">
             <xs:complexType>
-              <xs:sequence>
-                <xs:element name="request" maxOccurs="unbounded">
+              <xs:choice maxOccurs="unbounded">
+                <xs:element name="request">
                   <xs:complexType>
                     <xs:attribute name="event" type="xs:string" use="required"/>
                     <xs:attribute name="method" use="required">
@@ -149,7 +160,17 @@
                     <xs:attribute name="json" type="xs:string"/>
                   </xs:complexType>
                 </xs:element>
-              </xs:sequence>
+                <xs:element name="seed">
+                  <xs:complexType>
+                    <xs:attribute name="path" type="xs:string" use="required"/>
+                    <xs:attribute name="into" type="xs:string" use="required"/>
+                    <xs:attribute name="param" type="xs:string" use="required"/>
+                    <xs:attribute name="each" type="xs:string"/>
+                    <xs:attribute name="detail" type="xs:string"/>
+                    <xs:attribute name="token" type="xs:string"/>
+                  </xs:complexType>
+                </xs:element>
+              </xs:choice>
               <xs:attribute name="links" type="xs:string" use="required"/>
               <xs:attribute name="answer" type="xs:string" default="response"/>
             </xs:complexType>

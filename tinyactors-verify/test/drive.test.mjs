@@ -10,27 +10,32 @@ import { Drive } from '../src/drive.mjs';
 
 const world = await loadWorld(new URL('./worlds/drive/', import.meta.url).pathname);
 
-// The live system: counts like the shadow until the third count, which it
-// refuses with 409; answers notes, which the shadow never answers.
+// The live system: starts at 10 (the seed reads it), counts like the
+// shadow until the third count, which it refuses with 409; answers notes,
+// which the shadow never answers.
 function live() {
   const requests = [];
-  let n = 0;
+  let n = 10;
   const fetch = async (url, { method, headers, body }) => {
     requests.push({ url, method, headers, body });
     const path = new URL(url).pathname;
     const answer = (status, value) => ({ status, text: async () => JSON.stringify(value) });
+    if (path === '/api/counts') return answer(200, { counts: [{ name: 'carts' }] });
+    if (path === '/api/counts/carts' && method === 'GET') return answer(200, { name: 'carts', n });
     if (path.startsWith('/api/notes/')) return answer(200, { answer: 'noted' });
-    if (requests.filter((r) => r.url.includes('/api/counts/')).length === 3) return answer(409, { answer: 'conflict' });
+    if (requests.filter((r) => r.method === 'POST').length === 3) return answer(409, { answer: 'conflict' });
     n += JSON.parse(body).by;
     return answer(200, { answer: 'counted', n, live: true });
   };
   return { requests, fetch };
 }
 
-test('the requester hears the live system, and the shadow monitor finds where the prediction differs', async () => {
+test('the shadow starts from the live system, the requester hears it, and the shadow monitor finds where the prediction differs', async () => {
   const system = live();
   const drive = new Drive(world, { target: 'http://live.test/', tokens: { 'client>api': 'secret' }, fetch: system.fetch });
+  await drive.seed();
   const s = await Simulation.start(world, { drive });
+  assert.equal((await s.host.actor('api').context()).variables.n, 10, 'the shadow starts where the live system is');
   const events = [];
   s.on('event', (event) => events.push(event));
   const go = async (event, data) => {
@@ -45,14 +50,16 @@ test('the requester hears the live system, and the shadow monitor finds where th
   await go('note', { name: 'carts', text: '# Carts' });
 
   assert.deepEqual((await s.host.actor('client').context()).variables.got, [
-    { answer: 'counted', n: 1, live: true },
-    { answer: 'counted', n: 3, live: true },
+    { answer: 'counted', n: 11, live: true },
+    { answer: 'counted', n: 13, live: true },
     { answer: 'conflict' },
     { answer: 'noted' },
   ], 'the live system\'s answers, not the shadow\'s');
-  assert.equal((await s.host.actor('api').context()).variables.n, 8, 'the shadow acted on every count');
+  assert.equal((await s.host.actor('api').context()).variables.n, 18, 'the shadow acted on every count');
 
   assert.deepEqual(system.requests.map(({ url, method, headers, body }) => [method, url, headers.authorization, headers['content-type'], body]), [
+    ['GET', 'http://live.test/api/counts', 'Bearer secret', undefined, undefined],
+    ['GET', 'http://live.test/api/counts/carts', 'Bearer secret', undefined, undefined],
     ['POST', 'http://live.test/api/counts/carts', 'Bearer secret', 'application/json', '{"by":1}'],
     ['POST', 'http://live.test/api/counts/carts', 'Bearer secret', 'application/json', '{"by":2}'],
     ['POST', 'http://live.test/api/counts/carts', 'Bearer secret', 'application/json', '{"by":5}'],

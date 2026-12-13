@@ -11,6 +11,14 @@
 // names the field sent as the body (`type` its content type, text by
 // default); `json` the fields sent as a JSON object. The body answered is
 // JSON when it parses, else its text.
+//
+// A <seed> starts the shadow where the live system is: before the run,
+// `seed()` reads its `path` (with the `token` link's token) and, when
+// `each` names an array of the answer and `detail` a path, reads each
+// item's detail in its place ({field} from the item). The answer is the
+// spawn param `param` of each processor `into` names.
+//
+//   <seed path="/api/news" each="posts" detail="/api/news/{slug}" into="catalog site" param="news"/>
 
 export class Drive {
   // target: the live system's base URL; tokens: { link id: bearer token }
@@ -19,7 +27,25 @@ export class Drive {
     this.tokens = tokens;
     this.fetch = fetching;
     this.byLink = new Map();
+    this.seeds = world.drives.flatMap((drive) => drive.seeds);
+    this.seeded = {}; // processor name → { param: value }
     for (const drive of world.drives) for (const link of drive.links) this.byLink.set(link, drive);
+  }
+
+  // Reads every <seed> of the live system; a refusal (not 2xx) throws.
+  async seed() {
+    for (const seed of this.seeds) {
+      const read = async (path) => {
+        const headers = seed.token && this.tokens[seed.token] ? { authorization: `Bearer ${this.tokens[seed.token]}` } : {};
+        const response = await this.fetch(`${this.target}${path}`, { method: 'GET', headers });
+        const text = await response.text();
+        if (response.status < 200 || response.status > 299) throw new Error(`drive: seed ${path} answered ${response.status}: ${text.slice(0, 200)}`);
+        return JSON.parse(text);
+      };
+      const value = await read(seed.path);
+      if (seed.each && seed.detail) value[seed.each] = await Promise.all((value[seed.each] ?? []).map((item) => read(fill(seed.detail, item))));
+      for (const name of seed.into) this.seeded[name] = { ...this.seeded[name], [seed.param]: value };
+    }
   }
 
   drives(link) {
@@ -33,7 +59,7 @@ export class Drive {
     const request = drive.requests.find((r) => r.event === event);
     if (!request) throw new Error(`drive: ${link} has no <request event="${event}">`);
     const fields = data && typeof data === 'object' ? data : {};
-    const path = request.path.replace(/\{([^}]+)\}/g, (_, name) => encodeURIComponent(String(fields[name] ?? '')));
+    const path = fill(request.path, fields);
     const headers = {};
     if (this.tokens[link]) headers.authorization = `Bearer ${this.tokens[link]}`;
     let body;
@@ -51,3 +77,6 @@ export class Drive {
     return { event: drive.answer, data: { status: response.status, body: parsed } };
   }
 }
+
+// A path's {field}s from `fields`, URL-encoded.
+const fill = (path, fields) => path.replace(/\{([^}]+)\}/g, (_, name) => encodeURIComponent(String(fields[name] ?? '')));
