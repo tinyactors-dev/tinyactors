@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The blob store behind the gateway (lib/gateway.mjs's #pieces and
+     this.blobs): an image's bytes arrive in pieces of 64 KiB, kept by the
+     image's identity until the last one, and the whole image is stored
+     under news/<slug>/<sha256>. A piece the store holds already is taken
+     again without harm (a resent piece after a lost answer); a piece past
+     the bytes held is refused with where they end.
+
+       piece {key, offset, pieces}   held {received}, or refused {received}
+                                     the last piece: stored {key}
+
+     Observation: `blob` {key, received, pieces} for each image stored. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="blobs" initial="serving">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="held" expr="({})"/>     <!-- key -> pieces received -->
+    <data id="stored" expr="({})"/>   <!-- key -> {pieces} -->
+    <data id="d"/>
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function count(key) { return held[key] || 0; }
+  </script>
+  <state id="serving">
+    <transition event="piece" cond="_event.data.offset &gt; count(_event.data.key)">
+      <send targetexpr="_event.origin" event="refused"><content expr="({ received: count(_event.data.key) })"/></send>
+    </transition>
+    <transition event="piece">
+      <assign location="d" expr="_event.data"/>
+      <assign location="held" expr="put(held, d.key, Math.max(count(d.key), d.offset + 1))"/>
+      <if cond="count(d.key) &lt; d.pieces">
+        <send targetexpr="_event.origin" event="held"><content expr="({ received: count(d.key) })"/></send>
+      <else/>
+        <assign location="stored" expr="put(stored, d.key, { pieces: d.pieces })"/>
+        <if cond="episode">
+          <send targetexpr="episode" event="observation"><content expr="({ kind: 'blob', key: d.key, received: count(d.key), pieces: d.pieces })"/></send>
+        </if>
+        <send targetexpr="_event.origin" event="stored"><content expr="({ key: d.key })"/></send>
+      </if>
+    </transition>
+  </state>
+</scxml>

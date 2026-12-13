@@ -106,7 +106,7 @@ test('a stranger\'s writes are refused and change nothing; a server that let one
   stranger.send('act', { action: 'draft', slug: 'offers' });
   await s.advance(30_000);
   assert.deepEqual(await findings(), []);
-  assert.deepEqual((await vars('site')).live.orders, { revision, title: 'How the orders actor waits' }, 'the post is as the maintainer left it');
+  assert.deepEqual((await vars('site')).live.orders, { revision, title: 'How the orders actor waits', images: {} }, 'the post is as the maintainer left it');
   s.close();
 
   // the same requests to a server that takes the stranger for a maintainer
@@ -192,4 +192,43 @@ test('a plugin release mid-run: a publication on its way finishes on its version
   assert.equal(await told('orders'), 'cancelled', 'started before the release: the old chart');
   assert.equal(await told('payments'), 'stopped-watching', 'started after it: the new chart');
   s.close();
+});
+
+// "Images arrive whole": a note with its chart, published; the upload's
+// answer lost once after the store kept every piece, so it is sent again.
+test('a note\'s image goes to the site whole, also when an upload\'s answer is lost; a missing or partial one is a finding', async () => {
+  const q = (condition) => `link phone.http ${condition}`;
+  const { s, act, vars, findings } = await start([{ question: q('lossy'), value: 'lose' }]);
+  await s.apply('link.condition', { link: 'phone.http', condition: 'lossy' });
+  act('phone', 'write', 'orders');
+  act('phone', 'attach', 'orders');
+  act('phone', 'publish', 'orders');
+  await s.advance(600_000);
+  assert.deepEqual(await findings(), []);
+  const { main, live } = await vars('site');
+  const commit = main.find((c) => c.by === 'press');
+  const images = commit.files.orders.images;
+  assert.deepEqual(Object.keys(images), ['orders-chart.png']);
+  assert.equal(images['orders-chart.png'].key, `news/orders/${images['orders-chart.png'].sha256}`);
+  assert.deepEqual((await vars('blobs')).stored, { [images['orders-chart.png'].key]: { pieces: 3 } });
+  assert.ok(live.orders, 'live');
+  s.close();
+
+  // the monitor itself: an image the note had missing, one not in the note, one stored in part
+  const t = await Simulation.start(world, { seed: 1 });
+  const monitor = t.host.actor('images-whole');
+  const sha = (c) => c.repeat(64);
+  monitor.send('observation', { kind: 'pressed', key: 'orders', revision: 'r1', images: { 'a.png': { sha256: sha('a') } } });
+  monitor.send('observation', { kind: 'pressed', key: 'payments', revision: 'r2', images: { 'b.png': { sha256: sha('b') } } });
+  monitor.send('observation', { kind: 'pressed', key: 'offers', revision: 'r3', images: { 'c.png': { sha256: sha('c') } } });
+  monitor.send('observation', { kind: 'blob', key: 'k-b', received: 3, pieces: 3 });
+  monitor.send('observation', { kind: 'blob', key: 'k-c', received: 2, pieces: 3 });
+  monitor.send('observation', { kind: 'commit', key: 'c1', by: 'press', slugs: ['orders', 'payments', 'offers'],
+    revisions: { orders: 'r1', payments: 'r2', offers: 'r3' },
+    images: { orders: {}, payments: { 'b.png': { key: 'k-b', sha256: sha('b') }, 'x.png': { key: 'k-b', sha256: sha('b') } }, offers: { 'c.png': { key: 'k-c', sha256: sha('c') } } } });
+  await t.advance(1_000);
+  const found = (await t.host.actor('episode').context()).variables.findings;
+  assert.deepEqual(found.map((f) => [f.key, f.message.replace(/.*, and /, '')]),
+    [['orders', 'a.png is missing'], ['payments', 'x.png was not in the note'], ['offers', 'c.png is not stored whole (k-c)']]);
+  t.close();
 });

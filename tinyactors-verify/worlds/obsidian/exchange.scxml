@@ -9,6 +9,9 @@
        post.publish    POST .../publish         news.publish {revision}
        post.unpublish  DELETE (unpublish_news)  news.unpublish
        get.state       GET /api/news/:slug      the catalog's row (reads wake no actor)
+       put.image       POST .../images/:name    the prepared note's image at `index`: its slot,
+                       and PUT per piece        its pieces to the blob store from the bytes it
+                                                holds, then news.image {name, sha256, size, type, key}
 
      The newsroom is given ten seconds, as the gateway's request is; after
      that the answer is 503 whatever the newsroom does next. -->
@@ -25,6 +28,9 @@
     <data id="newsroom" expr="null"/>
     <data id="catalog" expr="null"/>
     <data id="vault" expr="null"/>
+    <data id="blobs" expr="null"/>
+    <data id="file" expr="null"/>       <!-- put.image: the vault's file -->
+    <data id="sent" expr="0"/>          <!-- put.image: the next piece -->
     <data id="ask" expr="null"/>        <!-- {event, data} for the newsroom -->
     <data id="status" expr="0"/>
     <data id="body" expr="null"/>
@@ -67,6 +73,7 @@
       <assign location="ask" expr="asking('news.unpublish', {})"/>
     </transition>
     <transition cond="request === 'get.state'" target="looking"/>
+    <transition cond="request === 'put.image'" target="imaging"/>
     <transition target="answering">
       <assign location="status" expr="404"/>
       <assign location="body" expr="({ answer: 'refused', reason: 'no ' + request + ' in this world' })"/>
@@ -78,6 +85,29 @@
     <onentry><send targetexpr="vault" event="note.prepared"><content expr="({ slug: slug })"/></send></onentry>
     <transition event="note" target="asking">
       <assign location="ask" expr="asking('news.save', { markdown: _event.data.markdown || '' })"/>
+    </transition>
+  </state>
+
+  <!-- an image: the file the plugin read, its pieces, then the post's -->
+  <state id="imaging">
+    <onentry><send targetexpr="vault" event="note.image"><content expr="({ slug: slug, index: data.index })"/></send></onentry>
+    <transition event="image" cond="!_event.data.file" target="answering">
+      <assign location="status" expr="404"/>
+      <assign location="body" expr="({ answer: 'refused', reason: 'no image ' + data.index + ' in the note' })"/>
+    </transition>
+    <transition event="image" target="uploading">
+      <assign location="file" expr="_event.data.file"/>
+    </transition>
+  </state>
+  <state id="uploading">
+    <onentry>
+      <send targetexpr="blobs" event="piece"><content expr="({ key: 'news/' + slug + '/' + file.sha256, offset: sent, pieces: file.pieces })"/></send>
+    </onentry>
+    <transition event="held refused" target="uploading">
+      <assign location="sent" expr="_event.data.received"/>
+    </transition>
+    <transition event="stored" target="asking">
+      <assign location="ask" expr="asking('news.image', { name: file.name, sha256: file.sha256, size: file.size, type: file.type, key: _event.data.key })"/>
     </transition>
   </state>
 

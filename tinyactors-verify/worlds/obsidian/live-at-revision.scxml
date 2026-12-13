@@ -2,7 +2,9 @@
 <!-- The site shows what the writer was told, per post (keyed by slug):
 
      published   "the post goes live at the revision pressed": when the
-                 plugin says published, the site serves that revision;
+                 plugin says published, the site serves or served that
+                 revision (a later publish from another device may have
+                 replaced it since: the post went live, as promised);
      cancelled   "Stop leaves the site as it was": the revision stopped
                  never goes live;
      stopped-watching  Stop after the server took the publish: the plugin
@@ -23,6 +25,7 @@
     <data id="last" expr="({})"/>    <!-- slug -> {device, revision}: the newest press -->
     <data id="told" expr="({})"/>    <!-- slug -> {outcome, revision, device} -->
     <data id="live" expr="({})"/>    <!-- slug -> the revision the site serves (null: none) -->
+    <data id="went" expr="({})"/>    <!-- slug -> {revision: true}: every revision the site served -->
     <data id="edited" expr="({})"/>  <!-- slug -> true: a person changed its page on main since the press last did -->
     <data id="verdict" expr="null"/>
   </datamodel>
@@ -34,7 +37,7 @@
       var l = last[o.key];
       if (edited[o.key]) return null;
       if (!l || l.device !== o.device || l.revision !== o.revision) return null;
-      if (o.outcome === 'published' &amp;&amp; shown(o.key) !== o.revision)
+      if (o.outcome === 'published' &amp;&amp; !(went[o.key] &amp;&amp; went[o.key][o.revision]))
         return { promise: 'live-at-revision', key: o.key,
                  message: o.device + ' was told ' + o.key + ' is published at ' + o.revision + ', and the site shows ' + (shown(o.key) || 'nothing') };
       return null;
@@ -78,6 +81,7 @@
     </transition>
     <transition event="observation" cond="_event.data.kind === 'live'">
       <assign location="live" expr="put(live, _event.data.key, _event.data.revision)"/>
+      <assign location="went" expr="put(went, _event.data.key, put(went[_event.data.key] || {}, _event.data.revision, true))"/>
       <assign location="verdict" expr="judgedLive(_event.data)"/>
       <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
     </transition>

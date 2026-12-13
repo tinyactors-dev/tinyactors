@@ -16,6 +16,7 @@
                 oauth     DEVICE.oauth       PKCE, tokens, whoami
                 obsidian  DEVICE.browser     the browser login, the settings
                 site      releases           /obsidian/latest.json (the updater's site)
+                (http put.image: DEVICE.gateway, the pieces to `blobs`, the gateway's store)
                 store     DEVICE.store       the plugin's folder
                 plugin    DEVICE.store       the running plugin
        drivers  http      DEVICE.gateway     the writer's Unpublish
@@ -46,13 +47,14 @@
   <processor type="catalog" chart="catalog.scxml" v:icon="database"
              answers='{"ledger.append": ["ledger.written"], "news.load": ["news.loaded"]}'/>
   <processor type="releases" chart="releases.scxml" v:icon="package"/>
+  <processor type="blobs" chart="blobs.scxml" v:icon="hard-drive-upload"/>
   <processor type="http" name="phone.gateway" chart="gateway.scxml" v:icon="server"
-             answers='{"put.draft": ["response"], "post.publish": ["response"], "get.state": ["response"], "post.unpublish": ["response"]}'
+             answers='{"put.image": ["response"], "put.draft": ["response"], "post.publish": ["response"], "get.state": ["response"], "post.unpublish": ["response"]}'
              params='{"device": "phone", "caller": {"githubID": 900, "login": "dario", "maintainerOf": ["1001"]},
-                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": "tinyactors://support/@phone.vault"}'/>
+                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": "tinyactors://support/@phone.vault", "blobs": "tinyactors://support/@blobs"}'/>
   <processor type="http" name="desktop.gateway" chart="gateway.scxml" v:icon="server"
              params='{"device": "desktop", "caller": {"githubID": 900, "login": "dario", "maintainerOf": ["1001"]},
-                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": "tinyactors://support/@desktop.vault"}'/>
+                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": "tinyactors://support/@desktop.vault", "blobs": "tinyactors://support/@blobs"}'/>
   <processor type="vault" name="phone.vault" chart="vault.scxml" v:icon="notebook" params='{"peers": ["tinyactors://support/@desktop.vault"]}'/>
   <processor type="vault" name="desktop.vault" chart="vault.scxml" v:icon="notebook" params='{"peers": ["tinyactors://support/@phone.vault"]}'/>
   <processor type="oauth" name="phone.oauth" chart="oauth.scxml" v:icon="key-round"/>
@@ -65,7 +67,7 @@
   <processor type="store" name="desktop.store" chart="installation.scxml" v:icon="hard-drive" params='{"device": "desktop"}'/>
   <processor type="http" name="stranger.gateway" chart="gateway.scxml" v:icon="server"
              params='{"device": "stranger", "caller": {"githubID": 901, "login": "mallory", "maintainerOf": []},
-                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": null}'/>
+                      "newsroom": "tinyactors://support/@newsroom", "catalog": "tinyactors://support/@catalog", "vault": null, "blobs": "tinyactors://support/@blobs"}'/>
 
   <!-- the server's own: in-process, so they fail, or take longer than the press waits, but lose nothing -->
   <link id="catalog" from="server" type="catalog" to="catalog" conditions="up failing"/>
@@ -101,4 +103,5 @@
   <monitor name="one-build" chart="one-build.scxml" watches="site"/>
   <monitor name="unpublish-keeps-draft" chart="unpublish-keeps-draft.scxml" watches="catalog site"/>
   <monitor name="maintainer-only" chart="maintainer-only.scxml" watches="site stranger"/>
+  <monitor name="images-whole" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer"/>
 </world>

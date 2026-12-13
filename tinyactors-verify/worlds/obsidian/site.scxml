@@ -12,8 +12,9 @@
        site.verify {checks}         site.verified {results: [{slug, ok, status}]}
        github.push {author, files}  pushed: a person's commit on main (a driver)
 
-     A post's file is {revision, title}; null removes it. Observations:
-     `commit` {key, by, author, slugs, revisions} for each commit on main, `live`
+     A post's file is {revision, title, images: {name: {key, sha256}}}; null
+     removes it. Observations: `commit` {key, by, author, slugs, revisions,
+     images} for each commit on main, `live`
      {key: slug, revision} for each page the deploy changed. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="site" initial="serving">
@@ -30,10 +31,16 @@
 
   <script>
     function same(a, b) { return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b); }
-    // a commit holds only the pages that change, as git's does
+    // a commit holds only the pages that change, as git's does; a page
+    // keeps its images by name: {key, sha256}
+    function imagesOf(j) {
+      var out = {};
+      (j.images || []).forEach(function (i) { out[i.name] = { key: i.key, sha256: i.sha256 }; });
+      return out;
+    }
     function filesOf(jobs) {
       var out = {};
-      jobs.forEach(function (j) { out[j.slug] = j.action === 'unpublish' ? null : { revision: j.revision, title: j.title }; });
+      jobs.forEach(function (j) { out[j.slug] = j.action === 'unpublish' ? null : { revision: j.revision, title: j.title, images: imagesOf(j) }; });
       return out;
     }
     function prepare(d) {
@@ -82,8 +89,12 @@
     function last() {
       var c = main[main.length - 1];
       var revisions = {};
-      Object.keys(c.files).forEach(function (s) { revisions[s] = c.files[s] ? c.files[s].revision : null; });
-      return { kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions };
+      var images = {};
+      Object.keys(c.files).forEach(function (s) {
+        revisions[s] = c.files[s] ? c.files[s].revision : null;
+        images[s] = c.files[s] ? (c.files[s].images || {}) : null;
+      });
+      return { kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
     }
   </script>
 

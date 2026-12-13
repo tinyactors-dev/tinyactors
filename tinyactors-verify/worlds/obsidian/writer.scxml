@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The writer on one device: edits notes in the vault, presses Publish,
-     Stop, Unpublish, and comes back online. Every `pace` it reads its
+<!-- The writer on one device: edits notes in the vault, attaches a chart
+     to one, presses Publish, Stop, Unpublish, and comes back online. Every `pace` it reads its
      vault (the notes it has, Obsidian Sync's included) and asks the
      chooser what to do; a person who takes the writer over sends `act`
      {action, slug} instead.
@@ -8,7 +8,8 @@
      Publish is what the plugin's src/publications.js does: the note
      prepared as it is now, then a publication actor of the plugin's chart,
      <device>.publication.<slug>, while the plugin's publications map holds
-     it (the installation hears `publishing` and `settled`). Unpublish is
+     it (the installation hears `publishing` and `settled`); a note's
+     attached images go with it, uploaded first (`images`). Unpublish is
      the plugin's own request (src/main.js), a <send type="http">. What the writer sees is reported: `pressed`, `outcome`,
      `stopped`, `unpublishing`. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
@@ -29,6 +30,8 @@
     <data id="notes" expr="({})"/>
     <data id="running" expr="({})"/>        <!-- slug -> the revision pressed -->
     <data id="edits" expr="0"/>
+    <data id="pictured" expr="({})"/>       <!-- slug -> true: the note shows its chart -->
+    <data id="drawn" expr="0"/>
     <data id="act" expr="null"/>
     <data id="item"/>
   </datamodel>
@@ -40,6 +43,17 @@
         'Every ' + slug + ' waits for an answer. This is edit ' + k + '.\n\n## What it waits for\n\nIt holds its state until the answer comes.\n';
     }
     function has(map, key) { return Object.prototype.hasOwnProperty.call(map, key); }
+    function chartOf(slug) { return slug + '-chart.png'; }
+    function shown(slug, k) {
+      return markdown(slug, k) + (pictured[slug] ? '\n![The ' + slug + ' actor, waiting](' + chartOf(slug) + ')\n' : '');
+    }
+    // A new drawing of the chart: its bytes are three pieces of 64 KiB, named by their hash.
+    function chart(slug) {
+      var file = {};
+      file[chartOf(slug)] = { sha256: sha256.sha256('chart ' + slug + ' ' + drawn), size: 3 * 65536, type: 'image/png', pieces: 3 };
+      return file;
+    }
+    function hashes(images) { var m = {}; (images || []).forEach(function (f) { m[f.name] = { sha256: f.sha256 }; }); return m; }
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
     function slugOf(name) { return String(name || '').slice((device + '.publication.').length); }
@@ -54,6 +68,7 @@
       });
       Object.keys(running).sort().forEach(function (s) { out.push({ value: { action: 'stop', slug: s }, weight: 1 }); });
       if (Object.keys(running).length) out.push({ value: { action: 'online' }, weight: 1 });
+      Object.keys(notes).sort().forEach(function (s) { out.push({ value: { action: 'attach', slug: s }, weight: 1 }); });
       return out;
     }
   </script>
@@ -64,8 +79,14 @@
       <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
       <if cond="act.action === 'write'">
         <assign location="edits" expr="edits + 1"/>
-        <assign location="notes" expr="put(notes, act.slug, markdown(act.slug, edits))"/>
+        <assign location="notes" expr="put(notes, act.slug, shown(act.slug, edits))"/>
         <send targetexpr="vault" event="note.write"><content expr="({ slug: act.slug, markdown: notes[act.slug] })"/></send>
+      <elseif cond="act.action === 'attach'"/>
+        <assign location="edits" expr="edits + 1"/>
+        <assign location="drawn" expr="drawn + 1"/>
+        <assign location="pictured" expr="put(pictured, act.slug, true)"/>
+        <assign location="notes" expr="put(notes, act.slug, shown(act.slug, edits))"/>
+        <send targetexpr="vault" event="note.write"><content expr="({ slug: act.slug, markdown: notes[act.slug], images: chart(act.slug) })"/></send>
       <elseif cond="act.action === 'publish' &amp;&amp; !has(running, act.slug)"/>
         <send targetexpr="vault" event="note.prepare"><content expr="({ slug: act.slug })"/></send>
       <elseif cond="act.action === 'stop' &amp;&amp; has(running, act.slug)"/>
@@ -83,13 +104,14 @@
 
     <!-- Publish: the note as it is now, then the publication actor -->
     <transition event="prepared" cond="!has(running, _event.data.slug) &amp;&amp; _event.data.markdown !== ''">
-      <assign location="running" expr="put(running, _event.data.slug, post.revision(_event.data.markdown, {}))"/>
+      <assign location="running" expr="put(running, _event.data.slug, post.revision(_event.data.markdown, hashes(_event.data.images)))"/>
       <send type="spawn" event="spawn">
-        <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug, params: { slug: _event.data.slug, images: [] } })"/>
+        <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug,
+                          params: { slug: _event.data.slug, images: (_event.data.images || []).map(function (f) { return f.name; }) } })"/>
       </send>
       <send targetexpr="installation" event="publishing"/>
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'pressed', key: _event.data.slug, device: device, revision: running[_event.data.slug] })"/>
+        <content expr="({ kind: 'pressed', key: _event.data.slug, device: device, revision: running[_event.data.slug], images: hashes(_event.data.images) })"/>
       </send>
     </transition>
     <transition event="spawned"/>
@@ -120,6 +142,7 @@
       <onentry><send targetexpr="vault" event="note.facts"/></onentry>
       <transition event="notes" target="writing">
         <assign location="notes" expr="_event.data.notes"/>
+        <script>Object.keys(notes).forEach(function (s) { if (notes[s].indexOf('](' + chartOf(s) + ')') &gt;= 0) pictured[s] = true; });</script>
         <send targetexpr="chooser" event="choose">
           <content expr="({ question: device + ' writer', options: options(), ref: device + ' writer' })"/>
         </send>

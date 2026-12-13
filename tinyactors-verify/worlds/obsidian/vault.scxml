@@ -3,10 +3,13 @@
      prepared it when Publish was pressed (src/publications.js keeps it
      with the job), and Obsidian Sync to the other device a while later.
 
-       note.write {slug, markdown}    the writer typed (a driver)
-       note.prepare {slug}            Publish pressed: prepared {slug, markdown}
+       note.write {slug, markdown, images?}  the writer typed or attached (a driver);
+                                      images: {name: {sha256, size, type, pieces}}
+       note.prepare {slug}            Publish pressed: prepared {slug, markdown, images: [file]}
        note.prepared {slug}           note {markdown}: what the plugin sends (the gateway)
-       sync {slug, markdown}          the other device's change, arrived
+       note.image {slug, index}       image {file}: the prepared note's image at index, its
+                                      bytes as `pieces` of 64 KiB (the gateway)
+       sync {slug, markdown, images?} the other device's change, arrived
        note.facts                     notes {notes} -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="vault" initial="open">
@@ -14,29 +17,44 @@
     <data id="peers" expr="[]"/>          <!-- the other devices' vaults -->
     <data id="syncDelay" expr="'90s'"/>
     <data id="notes" expr="({})"/>
-    <data id="prepared" expr="({})"/>
+    <data id="attached" expr="({})"/>     <!-- slug -> {name: file} -->
+    <data id="prepared" expr="({})"/>     <!-- slug -> {markdown, images: [file]} -->
     <data id="item"/>
   </datamodel>
   <script>
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     function get(map, key) { return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : ''; }
+    function files(slug) {
+      var map = attached[slug] || {};
+      return Object.keys(map).sort().map(function (name) { var f = { name: name }; for (var k in map[name]) f[k] = map[name][k]; return f; });
+    }
+    function kept(d) { return d.images ? put(attached, d.slug, d.images) : attached; }
   </script>
   <state id="open">
     <transition event="note.write">
       <assign location="notes" expr="put(notes, _event.data.slug, _event.data.markdown)"/>
+      <assign location="attached" expr="kept(_event.data)"/>
       <foreach array="peers" item="item">
         <send targetexpr="item" event="sync" delayexpr="syncDelay"><content expr="_event.data"/></send>
       </foreach>
     </transition>
     <transition event="sync">
       <assign location="notes" expr="put(notes, _event.data.slug, _event.data.markdown)"/>
+      <assign location="attached" expr="kept(_event.data)"/>
     </transition>
     <transition event="note.prepare">
-      <assign location="prepared" expr="put(prepared, _event.data.slug, get(notes, _event.data.slug))"/>
-      <send targetexpr="_event.origin" event="prepared"><content expr="({ slug: _event.data.slug, markdown: get(notes, _event.data.slug) })"/></send>
+      <assign location="prepared" expr="put(prepared, _event.data.slug, { markdown: get(notes, _event.data.slug), images: files(_event.data.slug) })"/>
+      <send targetexpr="_event.origin" event="prepared">
+        <content expr="({ slug: _event.data.slug, markdown: prepared[_event.data.slug].markdown, images: prepared[_event.data.slug].images })"/>
+      </send>
     </transition>
     <transition event="note.prepared">
-      <send targetexpr="_event.origin" event="note"><content expr="({ slug: _event.data.slug, markdown: get(prepared, _event.data.slug) })"/></send>
+      <send targetexpr="_event.origin" event="note"><content expr="({ slug: _event.data.slug, markdown: (prepared[_event.data.slug] || { markdown: '' }).markdown })"/></send>
+    </transition>
+    <transition event="note.image">
+      <send targetexpr="_event.origin" event="image">
+        <content expr="({ file: ((prepared[_event.data.slug] || { images: [] }).images[_event.data.index]) || null })"/>
+      </send>
     </transition>
     <transition event="note.facts">
       <send targetexpr="_event.origin" event="notes"><content expr="({ notes: notes })"/></send>
