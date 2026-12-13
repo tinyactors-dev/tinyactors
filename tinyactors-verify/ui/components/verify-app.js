@@ -54,11 +54,19 @@ class VerifyApp extends HTMLElement {
       const { actor, x, y } = e.detail;
       const all = await store.commands();
       // what a person can do as this driver: answer its open question (its chart's own choices, publish orders),
-      // send an event it accepts, then take it over or let it go
+      // then take it over or let it go. The raw events its chart accepts stay in the palette: sent bare, without
+      // the data its chart expects, they break it. One it acts for with no question yet: time runs until it asks.
       const mine = (c) => String(c.target ?? c.args?.actor) === String(actor) || (c.name === 'choice.answer' && String(store.choices.get(c.args?.id)?.actor) === String(actor));
-      const order = { 'choice.answer': 0, 'driver.send': 1, 'driver.take': 2, 'driver.release': 3 };
+      const order = { 'choice.answer': 0, 'driver.take': 1, 'driver.release': 2 };
       const items = all.filter((c) => c.name in order && mine(c)).sort((a, b) => order[a.name] - order[b.name])
         .map((c) => ({ icon: c.icon ?? 'hand', label: c.title.slice(c.title.indexOf(': ') + 2), run: () => this.#act(c) }));
+      const asks = () => [...store.choices.values()].some((c) => String(c.actor) === String(actor));
+      if (store.taken.has(String(actor)) && !asks()) items.unshift({ icon: 'fast-forward', label: 'until it asks', run: async () => {
+        for (let i = 0; i < 400 && !asks(); i++) {
+          if (!(await store.run('clock.next', {}).catch(() => undefined))?.ok) break;
+          await new Promise((resolve) => setTimeout(resolve, 60)); // the stream brings the question just after the answer
+        }
+      } });
       const who = store.actors.get(actor);
       const head = { icon: store.look(store.part(who?.group)).icon, label: who?.name ?? who?.chart, on: true, run: () => canvas.goToActor(actor) };
       this.actions.open({ x, y, items: [head, ...(items.length ? items : [{ icon: 'hourglass', label: 'nothing to do now', run: () => {} }])] });
