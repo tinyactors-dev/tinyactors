@@ -390,3 +390,35 @@ test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.f
   assert.deepEqual(await findings(), []);
   s.close();
 });
+
+// "A writer waiting on publishing is told why within 30 minutes": the
+// site's deploys answer 40 minutes late, so the build does not settle. The
+// plugin's watching shows the server's reason, and the monitor is quiet;
+// the plugin as released (plugin-0.1.0, which shows only "watching the
+// website build") leaves the writer uninformed, which is the finding.
+test('a writer whose post the site has not confirmed in half an hour is told why; a plugin that says nothing is a finding', async () => {
+  // the prepare and the push go through (else the press, with nothing
+  // pushed, rightly says failed at half an hour); the deploys come 40 minutes late
+  const late = ['deliver', 'deliver', ...Array(40).fill('late')].map((value) => ({ question: 'link site slow', value }));
+  const run = async (w) => {
+    const s = await Simulation.start(w, { seed: 1, journal: late });
+    await s.apply('link.condition', { link: 'site', condition: 'slow' });
+    const waiting = [];
+    s.on('event', (e) => { if (e.type === 'observation' && e.kind === 'waiting') waiting.push(e); });
+    const act = (action, slug) => s.host.actor('phone.writer').send('act', { action, slug });
+    act('write', 'orders');
+    act('publish', 'orders');
+    for (let i = 0; i < 40; i++) await s.advance(60_000);
+    const findings = (await s.host.actor('episode').context()).variables.findings;
+    s.close();
+    return { findings, waiting };
+  };
+  const now = await run(world);
+  assert.deepEqual(now.findings.filter((f) => f.promise === 'told-why-within-30-minutes'), []);
+  assert.ok(now.waiting.length > 0, 'the writer was told why');
+
+  const release = await loadWorld(new URL('../worlds/obsidian/release.xml', import.meta.url).pathname);
+  for (const driver of release.drivers) if (driver.chart === 'writer') driver.params = { ...driver.params, drives: false };
+  const old = await run(release);
+  assert.deepEqual(old.findings.map((f) => [f.promise, f.key]), [['told-why-within-30-minutes', 'orders']]);
+});

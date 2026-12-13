@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- "A writer waiting on publishing is told why within 30 minutes": 30
+     minutes after the server took a device's publish (the gateway's
+     `taken`), a writer still watching hears why it waits: a `waiting`
+     observation, the plugin's watching showing the server's reason the
+     site has not confirmed the post, or the plugin saying it cannot reach
+     the server. Judged at 35 minutes, from what the writer heard since
+     minute 29 (an early network notice says nothing about the site an
+     hour later): nothing then, and no `outcome`, is the finding. Keyed by
+     post and device; an outcome, a Stop or a new press ends the clocks.
+
+     The clock starts at `taken`, not at the press: an upload on a slow
+     uplink shows its progress and is not waiting on the site. The plugin
+     reads the post's state at most every 30 s. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       datamodel="ecmascript" name="told-why" initial="watching">
+  <datamodel>
+    <data id="episode" expr="null"/>
+    <data id="from" expr="'1740s'"/>     <!-- what the writer hears from here counts -->
+    <data id="within" expr="'2100s'"/>   <!-- judged here -->
+    <data id="sid"/>
+    <data id="sid2"/>
+    <data id="clocks" expr="({})"/>      <!-- 'slug device' -> {mark, check, told} -->
+  </datamodel>
+  <script>
+    function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
+    function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
+    function keyOf(d) { return d.key + ' ' + d.device; }
+    function told(key, value) { var c = {}; for (var k in clocks[key]) c[k] = clocks[key][k]; c.told = value; return put(clocks, key, c); }
+  </script>
+  <state id="watching">
+    <transition event="observation" cond="_event.data.kind === 'taken' &amp;&amp; !clocks[keyOf(_event.data)]">
+      <send event="mark" delayexpr="from" idlocation="sid"><content expr="({ key: _event.data.key, device: _event.data.device })"/></send>
+      <send event="check" delayexpr="within" idlocation="sid2"><content expr="({ key: _event.data.key, device: _event.data.device })"/></send>
+      <assign location="clocks" expr="put(clocks, keyOf(_event.data), { mark: sid, check: sid2, told: false })"/>
+    </transition>
+    <transition event="observation" cond="_event.data.kind === 'waiting' &amp;&amp; !!clocks[keyOf(_event.data)]">
+      <assign location="clocks" expr="told(keyOf(_event.data), true)"/>
+    </transition>
+    <transition event="observation" cond="(_event.data.kind === 'outcome' || _event.data.kind === 'stopped' || _event.data.kind === 'pressed') &amp;&amp; !!clocks[keyOf(_event.data)]">
+      <cancel sendidexpr="clocks[keyOf(_event.data)].mark"/>
+      <cancel sendidexpr="clocks[keyOf(_event.data)].check"/>
+      <assign location="clocks" expr="drop(clocks, keyOf(_event.data))"/>
+    </transition>
+    <transition event="mark" cond="!!clocks[keyOf(_event.data)]">
+      <assign location="clocks" expr="told(keyOf(_event.data), false)"/>
+    </transition>
+    <transition event="check" cond="!!clocks[keyOf(_event.data)]">
+      <if cond="!clocks[keyOf(_event.data)].told">
+        <send targetexpr="episode" event="finding">
+          <content expr="({ promise: 'told-why-within-30-minutes', key: _event.data.key,
+            message: 'the server took ' + _event.data.device + '\'s publish of ' + _event.data.key + ' ' + within +
+                     ' ago; the writer is still watching and has not been told why it waits' })"/>
+        </send>
+      </if>
+      <assign location="clocks" expr="drop(clocks, keyOf(_event.data))"/>
+    </transition>
+  </state>
+</scxml>

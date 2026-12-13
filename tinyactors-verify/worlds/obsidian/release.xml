@@ -74,4 +74,5 @@
   <monitor name="updates" chart="updates.scxml" watches="phone.store desktop.store releases"/>
   <picture observations="refused lost dropped" reason="a link's outcomes, shown on the link in the picture; their consequences are judged by the boundary monitors (unanswered, answers) and by the promises of the charts that hear the failure"/>
   <monitor name="images-whole" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer"/>
+  <monitor name="told-why" chart="told-why.scxml" watches="phone.gateway desktop.gateway phone.notices desktop.notices phone.writer desktop.writer"/>
 </world>
