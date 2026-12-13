@@ -14,6 +14,7 @@ import { loadWorld } from '../src/world.mjs';
 import { describe, unconnected } from '../src/surface.mjs';
 import { serve } from '../src/server.mjs';
 import { fuzz, report } from '../src/fuzz.mjs';
+import { awaited, readers } from '../src/missing.mjs';
 
 const USAGE = `usage: verify server <world> [--host H] [--port P]
        verify fuzz <world> [--seed N] [--budget MS] [--horizon MS] [--no-keep]`;
@@ -42,6 +43,7 @@ let world;
 try {
   world = await loadWorld(positionals[0]);
   world.unconnected = await unconnected(world);
+  if (command === 'fuzz') { world.awaited = await awaited(world); world.read = await readers(world); }
 } catch (error) { fail(error.message, 1); }
 for (const line of describe(world.unconnected)) process.stderr.write(`verify: no far end: ${line}\n`);
 

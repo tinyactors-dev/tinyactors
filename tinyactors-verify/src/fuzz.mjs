@@ -10,6 +10,7 @@ import { relative } from 'node:path';
 import { isDefault, runEpisode } from './episode.mjs';
 import { explain } from './explain.mjs';
 import { rmSync } from 'node:fs';
+import { describe as describeMissing, missing, seen, tally } from './missing.mjs';
 import { kept, replay, save } from './regressions.mjs';
 import { shrink } from './shrink.mjs';
 
@@ -20,7 +21,10 @@ import { shrink } from './shrink.mjs';
 // `findings` the new ones, each { finding, run, journal, original, shrunk,
 // saved }. A finding is new when no kept or earlier finding has its
 // promise and key; an episode runs past the ones it knows, so a known bug
-// does not hide another. The search runs to the budget.
+// does not hide another. The search runs to the budget. `missing` names
+// what its episodes never did (src/missing.mjs): the events the
+// applications wait for (`world.awaited`) that never arrived, and the
+// observations no monitor reads (`world.read`).
 export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 600_000, shrinkEpisodes = 1000, keep = true, log = () => {} } = {}) {
   const regressions = [];
   for (const finding of kept(world)) regressions.push(await replay(world, finding, { log }));
@@ -28,15 +32,17 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
   const failing = regressions.filter((r) => r.outcome === 'reproduced');
   const fixed = regressions.filter((r) => r.outcome === 'fixed');
   if (keep) for (const r of fixed) rmSync(r.file, { force: true });
-  const result = { regressions, harness, failing, fixed, findings: [], episodes: 0 };
+  const result = { regressions, harness, failing, fixed, findings: [], episodes: 0, missing: null };
   if (harness.length) return result;
 
   const known = new Set(failing.map((r) => keyOf(r.record)));
+  const searched = seen();
   const until = Date.now() + budget;
   for (let s = seed; result.episodes === 0 || Date.now() < until; s++) {
     const run = await runEpisode(world, { seed: s, horizon, known, log });
     run.horizon = horizon;
     result.episodes++;
+    tally(searched, run);
     if (!run.finding) continue;
     const shrunk = await shrink(world, run, { horizon, episodes: shrinkEpisodes, known, log });
     shrunk.run.horizon = horizon;
@@ -44,6 +50,7 @@ export async function fuzz(world, { seed = world.seed, budget = 5000, horizon = 
     const saved = keep ? save(world, shrunk) : null;
     result.findings.push({ finding: shrunk.run.finding, run: shrunk.run, journal: shrunk.journal, original: run, shrunk, saved });
   }
+  result.missing = missing({ awaited: world.awaited, read: world.read }, searched);
   return result;
 }
 
@@ -87,6 +94,10 @@ export function report(result, { from = process.cwd() } = {}) {
     lines.push('  what it depends on, oldest first:');
     for (const line of explain(found.run)) lines.push(`  ${line}`);
     if (found.saved?.kept) lines.push(`  kept as ${path(found.saved.file)}: every verify fuzz replays it first`);
+  }
+  if (result.missing) {
+    const named = describeMissing(result.missing, result.episodes);
+    if (named.length) lines.push('', ...named);
   }
   return lines.join('\n');
 }

@@ -160,6 +160,24 @@ test('verify fuzz exits 1 for a finding, 3 for a harness error, 0 for none', () 
   assert.equal(run('lossy.xml').status, 0, 'a fixed finding is not a failure');
 });
 
+// Lint names what the order waits for that only the world sends; the run
+// shows which of them never came (a refund nobody sends; checkout and
+// charged did) and which observations no monitor's transition reads
+// (`audited`; `charged` is read, though charged-once takes a transition
+// only for a second charge).
+test('verify fuzz names the events an application waited for that never came, and the observations no monitor reads', () => {
+  const dir = shopCopy();
+  const edit = (file, from, to) => { const path = join(dir, file); writeFileSync(path, readFileSync(path, 'utf8').replace(from, to)); };
+  edit('app/order.scxml', '<final id="paid"/>', '<state id="paid"><transition event="refund" target="failed"/></state>');
+  edit('world/payments.scxml', '</transition>', '<send targetexpr="episode" event="observation"><content expr="({ kind: \'audited\', key: \'card\' })"/></send></transition>');
+  const run = spawnSync(process.execPath, [VERIFY, 'fuzz', join(dir, 'world.xml'), '--seed', '5', '--budget', '1000'], { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
+  assert.equal(run.status, 0, run.stderr);
+  const never = run.stdout.slice(run.stdout.indexOf('waited for and never sent'));
+  assert.match(never, /^waited for and never sent in \d+ episodes? .*:\n  shop: order in paid waits for refund\n(?!  )/m);
+  assert.doesNotMatch(run.stdout, /waits for (checkout|charged)/);
+  assert.match(run.stdout, /observed and read by no monitor in \d+ episodes?:\n  audited \(\d+ times?\)\n$/);
+});
+
 test('a healthy link: no finding', async () => {
   // the order is paid at 1 s; the episode's first weather change comes at 300 s
   const healthy = await fuzz(await loadWorld(SHOP), { budget: 300, keep: false });

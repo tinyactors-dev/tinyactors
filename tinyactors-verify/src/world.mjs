@@ -182,6 +182,7 @@ export async function loadWorld(path) {
     const { image, charts } = await compilePart(application.src, base);
     application.image = image;
     application.charts = Object.keys(charts);
+    application.files = Object.values(charts).map((chart) => chart.file);
     if (application.next) application.nextImage = (await compilePart(application.next, base)).image;
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: application.name };
   }

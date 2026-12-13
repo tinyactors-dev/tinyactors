@@ -82,21 +82,27 @@ export async function unconnected(world) {
 // { chart: { parents: { state: parent }, transitions: [{ source, events }] } },
 // from `tinyactors states` and `transitions`.
 export async function acceptance(image) {
+  const read = (what) => readImage(image, what);
+  const charts = {};
+  for (const chart of await read('states')) {
+    charts[chart.name] = { parents: Object.fromEntries(chart.states.map((s) => [s.id, s.parent])), transitions: [] };
+  }
+  for (const chart of await read('transitions')) {
+    charts[chart.name].transitions = chart.transitions
+      .filter((t) => t.kind === 'transition' && t.events)
+      .map((t) => ({ source: t.source, events: t.events.split(/\s+/) }));
+  }
+  return charts;
+}
+
+// The charts of an image as one of the core command's JSON reports
+// (`states`, `transitions`, ...).
+export async function readImage(image, what) {
   const dir = mkdtempSync(join(tmpdir(), 'verify-surface-'));
   try {
     const path = join(dir, 'image.tai');
     writeFileSync(path, image);
-    const read = async (what) => JSON.parse((await run(command(), [what, '-f', 'json', path], { maxBuffer: 64 << 20 })).stdout).charts;
-    const charts = {};
-    for (const chart of await read('states')) {
-      charts[chart.name] = { parents: Object.fromEntries(chart.states.map((s) => [s.id, s.parent])), transitions: [] };
-    }
-    for (const chart of await read('transitions')) {
-      charts[chart.name].transitions = chart.transitions
-        .filter((t) => t.kind === 'transition' && t.events)
-        .map((t) => ({ source: t.source, events: t.events.split(/\s+/) }));
-    }
-    return charts;
+    return JSON.parse((await run(command(), [what, '-f', 'json', path], { maxBuffer: 64 << 20 })).stdout).charts;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
