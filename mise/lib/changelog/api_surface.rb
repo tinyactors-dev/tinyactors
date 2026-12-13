@@ -44,12 +44,19 @@ module Changelog
         inside: {kind: program}
     YAML
 
-    Delta = Struct.new(:added, :removed, :changed, keyword_init: true) do
+    # compatible: the keys of the changed entities that only gained optional
+    # parts (compatible?), which no caller has to change for.
+    Delta = Struct.new(:added, :removed, :changed, :compatible, keyword_init: true) do
       def empty? = added.empty? && removed.empty? && changed.empty?
 
-      # Names of what a caller must change: removed and changed entities.
-      def breaking_names = (removed + changed.map(&:first)).map(&:name).uniq
+      def compatible?(entity) = Array(compatible).include?(entity.key)
+
+      # Names of what a caller must change: removed entities, and changed
+      # ones that are not compatible extensions.
+      def breaking_names = (removed + changed.map(&:first).reject { |entity| compatible?(entity) }).map(&:name).uniq
     end
+
+    COMPATIBLE_QUERY = File.expand_path('compatible.xq', __dir__)
 
     module_function
 
@@ -131,7 +138,18 @@ module Changelog
       end
       order = ->(entity) { [entity.file, entity.kind, entity.name] }
       Delta.new(added: added.sort_by(&order), removed: removed.sort_by(&order),
-                changed: changed.sort_by { |(entity, _old)| order.call(entity) })
+                changed: changed.sort_by { |(entity, _old)| order.call(entity) },
+                compatible: changed.select { |entity, old| compatible?(entity, old) }.map { |entity, _old| entity.key })
+    end
+
+    # Whether a changed TypeScript export only gained optional parts: an
+    # optional member, method or parameter (compatible.xq compares the two
+    # syntax trees). A C entity's change is never taken for one.
+    def compatible?(new_entity, old_entity)
+      return false unless new_entity.kind == 'export' && new_entity.file.end_with?('.ts')
+
+      Toolchain::Tool[:sxml].run('xquery', '--method=text', "--param=old=#{old_entity.text}", "--param=new=#{new_entity.text}",
+                                 COMPATIBLE_QUERY).strip == 'compatible'
     end
 
     # The lines an entity gained and lost, as "+ line" and "- line".

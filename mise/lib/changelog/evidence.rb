@@ -41,7 +41,10 @@ module Changelog
 
     # The lowest version this release may have, and why (docs/adr/0002):
     # below 1.0 a minor version changes the API, a patch does not; from 1.0
-    # a breaking change is a major version, a feature a minor one.
+    # a breaking change is a major version, a feature a minor one. A
+    # declaration that only gained optional parts (an optional member or
+    # parameter) changes nothing a caller wrote: a patch below 1.0, a
+    # feature from 1.0.
     def proposed_version
       return [nil, ['the first release: its version is the maintainer\'s choice']] if first_release?
 
@@ -50,15 +53,17 @@ module Changelog
       reasons << "#{breaking_commits.size} breaking commit(s)" unless breaking_commits.empty?
       reasons << "#{delta.breaking_names.size} removed or changed public symbol(s)" unless delta.breaking_names.empty?
       reasons << "#{delta.added.size} added public symbol(s)" unless delta.added.empty?
+      extended = delta.changed.count { |entity, _old| delta.compatible?(entity) }
+      reasons << "#{extended} public symbol(s) gained optional parts only" if extended.positive?
       features = commits.count { |commit| commit.type == 'feat' }
       reasons << "#{features} feat commit(s)" if features.positive?
       reasons << 'fixes and internal changes only' if reasons.empty?
       version =
         if major.zero?
-          delta.empty? && !breaking? ? [major, minor, patch + 1] : [major, minor + 1, 0]
+          delta.added.empty? && !breaking? ? [major, minor, patch + 1] : [major, minor + 1, 0]
         elsif breaking?
           [major + 1, 0, 0]
-        elsif features.positive? || !delta.added.empty?
+        elsif features.positive? || !delta.added.empty? || extended.positive?
           [major, minor + 1, 0]
         else
           [major, minor, patch + 1]
@@ -127,7 +132,7 @@ module Changelog
       unless delta.changed.empty?
         out << '' << "Changed (#{delta.changed.size}):"
         delta.changed.each do |entity, old|
-          out << '' << "- #{entity.kind} `#{entity.name}` (#{entity.file})"
+          out << '' << "- #{entity.kind} `#{entity.name}` (#{entity.file})#{delta.compatible?(entity) ? ': optional parts added only, compatible' : ''}"
           APISurface.line_diff(entity, old).first(30).each { |line| out << "    #{line}" }
         end
       end

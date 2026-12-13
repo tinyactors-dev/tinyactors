@@ -198,6 +198,28 @@ Dir.mktmpdir('changelog-test') do |tmp|
   check.call('an unscoped commit is attributed by its path',
              Changelog::Evidence.gather(repo, napi).commits.map(&:subject), ['docs: a binding note'])
 
+  # A declaration that only gained optional parts is a patch below 1.0;
+  # one that lost a member, narrowed a type or made a parameter required
+  # is a minor version.
+  base = "export interface Options {\n  a: string | number;\n  b?: number;\n}\nexport function go(n?: number, o?: { signal?: string }): void;\n"
+  commit.call('feat(napi): the base declarations', 'tinyactors-napi/index.d.ts' => base)
+  git.call('tag', '--annotate', 'tinyactors-napi/v0.1.1', '-m', 'napi')
+  released = Changelog::APISurface.surface(ts, napi, 'HEAD')
+  compare = lambda do |text|
+    commit.call('feat(napi): a change', 'tinyactors-napi/index.d.ts' => text)
+    result = [Changelog::APISurface.delta(released, Changelog::APISurface.surface(ts, napi, 'HEAD')).breaking_names,
+              Changelog::Evidence.gather(repo, napi).proposed_version.first]
+    commit.call('feat(napi): back', 'tinyactors-napi/index.d.ts' => base)
+    result
+  end
+  check.call('an optional member, an optional parameter and an option added: a patch',
+             compare.call(base.sub("  b?: number;\n", "  b?: number;\n  c?: string;\n")
+                              .sub('o?: { signal?: string }', 'o?: { signal?: string; trace?: string }, p?: boolean')), [[], '0.1.2'])
+  check.call('a member removed', compare.call(base.sub("  b?: number;\n", '')), [['Options'], '0.2.0'])
+  check.call('a type narrowed', compare.call(base.sub('a: string | number;', 'a: string;')), [['Options'], '0.2.0'])
+  check.call('an optional parameter made required', compare.call(base.sub('go(n?: number', 'go(n: number')), [['go'], '0.2.0'])
+  check.call('a required member added', compare.call(base.sub("  b?: number;\n", "  b?: number;\n  c: string;\n")), [['Options'], '0.2.0'])
+
   # The Python extension: named by either scope, with no declaration file
   # to read an API from.
   cpython = Changelog.component('cpython')
