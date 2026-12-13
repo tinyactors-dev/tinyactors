@@ -15,8 +15,11 @@
      which (unchanged: it landed). When main already has the posts
      (unchanged), their pages are checked, and main is deployed if the
      live site differs. A deploy or a verification that fails is tried
-     again with backoff, four times. Each post of the build is told how it
-     went (press.outcome). It never ends.
+     again with backoff, four times; then the posts wait (unsettled) and
+     their jobs come back after the longest backoff, to be prepared again,
+     until the live site agrees. Each post is told how its build went
+     (press.outcome) only once the site has said so: live as asked, or
+     refused with nothing pushed. It never ends.
 
      A portable chart (QuickJS): its logic is lib/news/press.mjs. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
@@ -38,6 +41,10 @@
   <!-- work that comes at any time waits for the next build -->
   <transition event="press.job">
     <assign location="queue" expr="press.fold(queue, _event.data)"/>
+  </transition>
+  <!-- an unsettled build's jobs, back for another try; a newer job of a post wins -->
+  <transition event="press.reconcile">
+    <assign location="queue" expr="press.refold(queue, _event.data.jobs)"/>
   </transition>
 
   <state id="idle">
@@ -134,8 +141,8 @@
       <transition event="site.refused error.communication step.timeout" cond="attempt &lt; tries" target="deploy-waiting">
         <log label="press" expr="'deploy failed (attempt ' + attempt + '): again in ' + press.delay(attempt)"/>
       </transition>
-      <transition event="site.refused error.communication step.timeout" target="finished">
-        <assign location="result" expr="({ ok: false, stage: 'deploy', problems: (_event.data &amp;&amp; _event.data.problems) || [{ line: 0, message: 'the deploy failed ' + tries + ' times; main has the commit' }] })"/>
+      <transition event="site.refused error.communication step.timeout" target="unsettled">
+        <log label="press" expr="'deploy failed ' + tries + ' times; main has the posts, tried again in ' + press.delay(tries)"/>
       </transition>
     </state>
     <state id="deploy-waiting">
@@ -150,12 +157,12 @@
         <send event="step.timeout" id="step-timeout" delayexpr="limit"/>
       </onentry>
       <onexit><cancel sendid="step-timeout"/></onexit>
-      <transition event="site.verified" cond="press.allLive(_event.data.results) || attempt &gt;= tries" target="finished">
-        <assign location="result" expr="({ ok: press.allLive(_event.data.results), stage: 'verify', problems: [], results: _event.data.results })"/>
+      <transition event="site.verified" cond="press.allLive(_event.data.results)" target="finished">
+        <assign location="result" expr="({ ok: true, stage: 'verify', problems: [], results: _event.data.results })"/>
       </transition>
       <transition event="site.verified error.communication step.timeout" cond="attempt &lt; tries" target="verify-waiting"/>
-      <transition event="error.communication step.timeout" target="finished">
-        <assign location="result" expr="({ ok: false, stage: 'verify', problems: [{ line: 0, message: 'the live site could not be checked' }] })"/>
+      <transition event="site.verified error.communication step.timeout" target="unsettled">
+        <log label="press" expr="'the live site does not show the build after ' + tries + ' checks; tried again in ' + press.delay(tries)"/>
       </transition>
     </state>
     <state id="verify-waiting">
@@ -163,6 +170,16 @@
       <transition event="retry" target="verifying"/>
     </state>
 
+    <!-- main has the posts and the live site does not show them yet: the
+         posts are told nothing; their jobs come back after a while, and the
+         next build starts again from what the site says -->
+    <state id="unsettled">
+      <onentry>
+        <send event="press.reconcile" delayexpr="press.delay(tries)"><content expr="({ jobs: jobs })"/></send>
+        <assign location="jobs" expr="[]"/>
+      </onentry>
+      <transition target="idle"/>
+    </state>
 
     <state id="finished">
       <onentry>

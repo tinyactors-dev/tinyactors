@@ -11,6 +11,14 @@ export function fold(queue, job) {
   return next;
 }
 
+// An unsettled build's jobs, back in the queue: a post asked for again
+// meanwhile keeps its newer job.
+export function refold(queue, jobs) {
+  const next = Object.assign({}, queue);
+  (jobs || []).forEach((job) => { if (!Object.prototype.hasOwnProperty.call(next, job.slug)) next[job.slug] = job; });
+  return next;
+}
+
 export function empty(queue) { return Object.keys(queue || {}).length === 0; }
 
 // A build's jobs, in the order of their slugs (a deterministic commit).

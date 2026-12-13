@@ -186,6 +186,29 @@ test('a push whose answer is lost after it landed: main says so, and the live si
   await s.support.close();
 });
 
+// Found by TinyActors Verify (failed-leaves-site, seed 33): a deploy that
+// failed four times was told the writer as failed, with the commit on
+// main, and the next build's deploy put the post live.
+test('a deploy that keeps failing leaves the post publishing, not failed; its build comes back until the site shows it', async () => {
+  const s = await stack();
+  await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
+  await image(s, 'cart-states.png');
+  await image(s, 'carts-at-rest.jpg');
+  const last = await image(s, 'memory-by-population.png');
+  s.site.faults.deploy = 4;
+  await ask(s, 'news.publish', { slug: SLUG, revision: last.data.revision });
+  await s.idle();
+  for (const wait of [30_000, 60_000, 120_000]) await s.advance(wait);
+  assert.equal(s.site.calls.filter((c) => c === 'site.deploy').length, 4);
+  assert.equal(s.catalog.news(SLUG).state, 'publishing', 'main has the post: not failed');
+  await s.advance(240_000);
+  const row = s.catalog.news(SLUG);
+  assert.equal(row.state, 'published', JSON.stringify(row.failure));
+  assert.equal(s.site.live[SLUG], 'Shopping carts that sleep between clicks');
+  assert.equal(s.site.main.length, 1, 'built once');
+  await s.support.close();
+});
+
 test('a rebuild spawns every post again from the catalog', async () => {
   const s = await stack();
   await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });
