@@ -16,30 +16,49 @@ This file is the contract the parts are built to. When you need to change it, ch
 
 ## Loading an application: the world file
 
-An application is loaded into Verify, unchanged, through a world file, `worlds/<name>/world.xml`, in the namespace `https://tinyactors.dev/ns/verify` (prefix `v`). It names the applications' charts by path (a directory of `.scxml`, a system manifest, or a compiled `.tai` image), relative to the world file, and the charts that surround them. A sketch, to be made exact by whoever builds the loader:
+An application is loaded into Verify, unchanged, through a world file, `worlds/<name>/world.xml`, in the namespace `https://tinyactors.dev/ns/verify`. `src/world.xsd` is its schema, checked by sxml (`@tinyactors/sxml`, in the process) before anything compiles; a file it refuses is reported with every problem's line and column. Paths are relative to the world file. `verify server` and `verify fuzz` take the file, or the directory that holds `world.xml`.
 
 ```xml
-<world xmlns="https://tinyactors.dev/ns/verify" name="obsidian">
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify"
+       xmlns:html="http://www.w3.org/1999/xhtml" name="obsidian" system="verify" seed="1">
+  <runtime src="../../charts/"/>                                   <!-- optional: Verify's runtime charts; default charts/ -->
   <application name="plugin" src="../../../tinyactors-support/obsidian/charts/"/>
-  <application name="server" src="../../../tinyactors-support/charts/newsroom.scxml ..."/>
-  <processor type="site" chart="site.scxml"/>          <!-- a world processor: a chart with state -->
-  <link from="plugin" type="http" to="server"/>         <!-- another application as the far end -->
-  <driver chart="writer.scxml" count="2"/>
-  <monitor chart="live-at-revision.scxml"/>
+  <application name="server" system="support"
+               src="../../../tinyactors-support/charts/newsroom.scxml ../../../tinyactors-support/charts/post.scxml">
+    <actor chart="newsroom" name="newsroom" params='{"...": 1}'/>   <!-- what to spawn; none: the image's boot actors -->
+  </application>
+  <processor type="site" chart="site.scxml" answers='{"site.push": ["site.pushed", "site.refused"]}' v:icon="globe"/>
+  <builtin type="spawn" processor="spawner"/>                        <!-- the package's Spawner, unlinked -->
+  <link from="plugin" type="http" to="server" actor="newsroom" condition="up"/>
+  <link type="site" to="site"/>
+  <driver name="writer" chart="writer.scxml" count="2" params='{"...": 1}'/>
+  <monitor name="live" chart="live-at-revision.scxml" watches="site"/>
 </world>
 ```
 
-Every `<send type>` the loaded charts use must end at a processor chart or another application; the loader reports the ones that do not before running. Metadata that tunes the picture or the simulation goes in the same file, reusing the HTML and SVG namespaces where they already have the word (an `svg:` shape or colour for an actor's body, `html:title` for a hover text, a Lucide icon name for a kind of actor). Define the vocabulary where it is first needed and list it in `ui/README.md`.
+- `world`: `name` (required); `system`, the host's system id (default: the first application's `system`, else `verify`); `seed`, the chooser's and the trace IDs' seed (default 1).
+- `application`: `name` (required, unique among parts); `src` (required): a directory (every `.scxml` under it, sorted by path, as `compileDir`), one or more chart files separated by spaces (compiled together), a system manifest (a `<system>` root), or a `.tai` image (no SCXML source for the picture then); a `<script src>` or `<invoke src>` is read relative to the chart that names it. `system`: the system id its charts write in addresses (tinyactors-support's charts hardcode `tinyactors://support/@...`); every application runs in the one host, and a send to another application's system reaches the actor of that name or session here (the host's `transport`), its trace context kept. Its `<actor>`s are spawned with their `name` and `params` (JSON); with none, the image's boot actors.
+- `processor`: a world processor, a chart with state at the far end of a link. `type` (required), `chart` (required), `name` (default the type; its actor's name), `params` (JSON spawn params), `answers` (JSON, per request event the answers its real counterpart gives, for the `answers` boundary monitor).
+- `builtin`: a processor type served by code, unlinked; `processor="spawner"` is `@tinyactors/node`'s `Spawner`.
+- `link`: one connection. `type` (required, the `<send type>` it carries), `to` (required, a part), `from` (a part; absent: a send of that type from any part), `actor` (the far end's actor name, for an application; default `to`), `chart` (default `link`), `condition` (`up`, `down`, `slow`, `failing`, `lossy`, `duplicating`, `reordering`; default `up`), `id` (default `from>to`, `*>to` without `from`; required when two links would share one).
+- `driver`: `chart` (required), `name` (default the chart's file name), `count` (default 1; actors `name.1` ... `name.N` when more than one), `params`.
+- `monitor`: `chart` (required), `name`, `watches` (part names, for the picture), `params`.
+- Metadata: any attribute in the `v:`, `html:` or `svg:` namespace on `world`, `application`, `actor`, `processor`, `link`, `driver` or `monitor`, given to the UI as `meta` keyed by prefix. The vocabulary is in `ui/README.md`.
+
+Every chart Verify spawns gets `chooser` and `episode` (their addresses) in its spawn params, beside its own, and keeps those its `<data>` declares. Verify spawns, in order: the chooser (`seed`), the episode, the boundary monitors of the runtime (`unanswered`, `answers` with `may` from the processors' `answers`, `errors`), the world processors, a link per `<link>` (`name` its id, `far` the far end's address, `condition`), the drivers, the monitors, then the applications' actors.
+
+**Sends without a far end.** Before a run, every `<send type>` of every loaded image is read with the core's command (`tinyactors disassemble -f json`, tinyactors-core 0.7.0, pinned in `mise.toml`; `TINYACTORS` names another binary) and checked against the links: a type no link of that part (or of any part) carries, other than `relay` and a `builtin`, is printed by `verify` (`verify: no far end: ...`) and listed in `/api/world` as `unconnected` `[{ part, chart, type, events }]`. A send whose type is computed (`typeexpr`) cannot be checked: `disassemble` writes it as a send to the actor itself (tinyactors:tinyactors:19), so it fails only at run time.
 
 ## The runtime's messages
 
 All of these are events between actors in one host. Names and fields here are the starting contract.
 
-- **Relay.** A send of type `T` from an application actor goes to the relay processor, which sends `link.request` `{ id, from, type, event, data }` to the link actor of that connection. The link answers the relay with `link.answer` `{ id, event, data }` or `link.fail` `{ id }`, and the relay calls `send.answer()` or `send.fail()`. Nothing else in code decides an outcome.
+- **Relay** (`src/relay.mjs`). A send of a linked type `T` from any actor goes to the relay processor, which sends `link.request` `{ id, from, type, event, data }` to the link actor of that connection (the link of the sender's part first, else one with no `from`), continuing the send's trace, and keeps the send open. The link answers with `<send type="relay">` `link.answer` `{ id, event, data }` or `link.fail` `{ id }`; only then does the relay call `send.answer()` (with the link's step's traceparent, so the answer's step is caused by the link's) or `send.fail()`. `send.fail()` takes no traceparent (tinyactors:tinyactors:20), so the relay tells the trace reader which link step failed the send, and the `error.communication` step's `cause` is that step. Nothing else in code decides an outcome. `relay` is the relay's own type; a chart sends it nothing else.
 - **Link.** Holds the connection's condition (`up`, `down`, `slow`, `failing`, `lossy`, `duplicating`, `reordering`), set by `link.condition` `{ condition }` from a person, a driver or the episode. Per request it asks the chooser which outcome its condition allows, then forwards the request to the far end as the original event with the original data, and treats the far end's answer as the outcome says (deliver, drop, delay, duplicate, reorder).
-- **World processor.** Receives the original event, decides from its state, and answers the link with `world.answer` `{ id, event, data }`. It reports what a person could see as `observation` `{ kind, key, ... }` to the monitors.
+- **World processor.** Receives the original event, decides from its state, and answers the link with `world.answer` `{ id, event, data }`. It reports what a person could see as `observation` `{ kind, key, ... }` to the episode (`episode`, given at spawn).
 - **Chooser.** One actor named `chooser`. `choose` `{ question, options: [{ value, weight }] }` is answered to the asker with `chosen` `{ question, value }`. The strategy is the chooser's chart: sampling (seeded), person (asks the UI through the relay and waits), replay (from a journal).
-- **Monitors** receive observations and report `finding` `{ promise, key, message }`.
+- **Episode** (`charts/episode.scxml`). Every observation goes to it, and it passes each on to every monitor; findings come back to it. In `verify server` it has no budget and changes no condition; in `verify fuzz` it changes each link's condition from the chooser (its weather) and ends at the first finding. The host's error counters reach it as `error` observations (`{ kind: 'error', key: chart, event, count }`) after each settled turn. The server streams `observation`, `finding` and `link` from the episode's steps: an observation of kind `condition` is the stream's `link`, every other one an `observation`, each with the step that sent it as its `cause` and that step's actor as `actor`.
+- **Monitors** receive observations from the episode and report `finding` `{ promise, key, message }` to it.
 
 ## The server's protocol
 
@@ -95,6 +114,9 @@ What the UI reads, exactly. Ids are strings (an actor's session id, a bigint in 
 
 - A step's `cause` is the step that sent the event it took (absent for a person's or the host's input), and `message` is the id of that send; `sends[].target` is the actor the send reaches in this host (the link actor for a relayed send), absent when it leaves the host. With them the UI draws a message from the step that sent it to the step that took it.
 - `world` tells the UI to read `/api/world` again: after a rewind, or when the world was loaded anew.
+- A step's `id` is its macrostep span's id in the core's trace (16 hex digits), and a send's `id` is its microstep span's id and its place there (`<span>.<n>`): ids are the trace's, so they are the same in every replay of the seed and journal. A step's `cause` is the step its macrostep span's parent belongs to: the trace context crosses every send, the relay's both ways, so a link's `link.request` step is caused by the application's step that sent, and the answer's step by the link's step that answered (open question 3: yes). A failure's is the link's step (above).
+- The server fills, beyond the sketch above: `/api/world`'s `system`, each application's `system` and `charts`, each chart's `group`, each actor's `name`, each processor's `type`, each link's `chart`, and `unconnected` (above); an `actor` event's `name` and `at`. It does not send `choice` yet (no chooser asks a person).
+- The commands: `link.condition` `{ link, condition }`, `driver.send` `{ actor, event, data? }` (the events the driver's configuration accepts, from `tinyactors states` and `transitions`), `clock.pause`, `clock.run` `{ speed }`, `clock.next` (to the next deadline), `rewind` `{ at, before }` (a new simulation of the same seed with the journal's inputs before index `before` replayed and its clock moved to `at`; `{ at: 0, before: 0 }` starts again; then a `world` event). There is no step of one macrostep: a host runs every macrostep that is due in a turn. The clock only moves deadline by deadline, so every run of a seed and journal takes the same steps.
 
 A command is `{ "name": "link.condition", "args": { "link": "plugin>server", "condition": "down" }, "icon": "wifi-off", "group": "links", "title": "plugin to server: down", "target": "7" }`: `icon` a Lucide name, `title` the palette's text, `target` the actor it acts on (the palette offers a selected body's commands first, and the picture animates there). `POST /api/command` answers `{ "ok": true }` or `{ "ok": false, "error": "..." }`.
 

@@ -32,7 +32,14 @@ module Verify
   ].freeze
   # What the service runs, relative to the release: `verify server` with
   # the world it opens. Change WORLD when the deployed world changes.
-  WORLD = 'tinyactors-verify/worlds/obsidian'
+  WORLD = 'tinyactors-verify/test/worlds/shop' # worlds/obsidian once it lands
+  # The core's command, which reads the images (tinyactors-verify/mise.toml
+  # pins the same version): the release's static Linux binary, checked
+  # against the release's SHA256SUMS.
+  CORE_VERSION = '0.7.0'
+  CORE_RELEASE = "https://github.com/tinyactors-dev/tinyactors-core/releases/download/v#{CORE_VERSION}"
+  CORE_ARCHIVE = "tinyactors-core-#{CORE_VERSION}-x86_64-linux"
+
   # The units the book's lab left on the VM, retired at each deploy.
   RETIRED = %w[ta-verify ta-verify-desk superstack@guarded superstack@stale].freeze
 
@@ -97,7 +104,7 @@ module Verify
     "#{Time.now.utc.strftime('%Y%m%dT%H%M%S')}-#{sha}#{dirty}"
   end
 
-  # Node.js 22, the release unpacked, its packages installed, the book's
+  # Node.js 22, the core's command, the release unpacked, its packages installed, the book's
   # units retired, the service written and restarted, its health answered.
   def deploy_script(release)
     <<~BASH
@@ -112,6 +119,13 @@ module Verify
         sudo tar xJf /tmp/node.tar.xz -C /opt/node --strip-components=1 && rm /tmp/node.tar.xz
       fi
       export PATH=/opt/node/bin:$PATH
+      if ! /opt/tinyactors/bin/tinyactors version 2>/dev/null | grep -qF '**Version**: #{CORE_VERSION}'; then
+        curl -fsSL -o /tmp/core.tar.gz #{CORE_RELEASE}/#{CORE_ARCHIVE}.tar.gz
+        sum=$(curl -fsSL #{CORE_RELEASE}/SHA256SUMS | awk '$2 == "#{CORE_ARCHIVE}.tar.gz" {print $1}')
+        echo "$sum  /tmp/core.tar.gz" | sha256sum -c - >/dev/null
+        sudo rm -rf /opt/tinyactors && sudo mkdir -p /opt/tinyactors
+        sudo tar xzf /tmp/core.tar.gz -C /opt/tinyactors --strip-components=1 && rm /tmp/core.tar.gz
+      fi
       for unit in #{RETIRED.join(' ')}; do
         sudo systemctl disable --now --quiet "$unit" 2>/dev/null || true
       done
@@ -130,6 +144,7 @@ module Verify
       WorkingDirectory=#{HOME}/verify/current
       Environment=NODE_NO_WARNINGS=1
       Environment=VERIFY_DATA=#{HOME}/verify/data
+      Environment=TINYACTORS=/opt/tinyactors/bin/tinyactors
       ExecStart=/opt/node/bin/node tinyactors-verify/bin/verify.mjs server #{WORLD} --host 0.0.0.0 --port #{PORT}
       KillSignal=SIGTERM
       TimeoutStopSec=30
