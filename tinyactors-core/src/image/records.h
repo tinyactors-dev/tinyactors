@@ -214,6 +214,12 @@ static const uint8_t ta_opcode_length[TA_OPCODE_MAX_] = {1, 2, 2, 2, 2, 2, 3, 2,
 /* A chart's invocations are numbered in 16 bits (an event's invoke slot,
  * docs/adr/0006 in the repository root). */
 #define TA_CHART_MAX_INVOKES 0xFFFEu
+/* The most words a chart's records ask of an actor's instance (core's
+ * ta_instance_layout_of: the state bitsets, the history words and the invoke
+ * slots). An instance lives in one slab page, so a chart that spawns is far
+ * below it; the verifier refuses more, so the layout's 32-bit offsets never
+ * wrap. */
+enum { TA_CHART_MAX_INSTANCE_WORDS = 1 << 24 };
 
 /* ---- validated host-side view (lives inside public ta_image storage) ---- */
 typedef struct ta_image_view {

@@ -136,6 +136,38 @@ static void test_rejects(void) {
     free(b);
 }
 
+/* A chart's history words size every instance of it; a count that would wrap
+ * the instance's 32-bit layout (a small instance, its invoke slots 4 GiB
+ * away) is refused at open, before a system spawns anything from it. */
+static void test_history_words_bounded(void) {
+    size_t length;
+    unsigned char *b = (unsigned char *)compile_chart(
+        "h.scxml",
+        "<scxml xmlns='http://www.w3.org/2005/07/scxml' datamodel='null' initial='order'>"
+        "<state id='order' initial='open'><history id='h'><transition target='open'/></history>"
+        "<state id='open'><invoke type='http://example.com/payments' id='pay' src='checkout'/>"
+        "</state></state></scxml>",
+        NULL, &length, 0);
+    unsigned char *w = (unsigned char *)aligned_alloc(8, length);
+    ta_image image;
+    const ta_section_record *charts = section(b, TA_SECTION_CHARTS);
+    static const uint32_t refused[] = {0x40000000u, 0x3FFFFFFFu, 0xFFFFFFFFu,
+                                       TA_CHART_MAX_INSTANCE_WORDS};
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) {
+        memcpy(w, b, length);
+        ((ta_chart_record *)(void *)(w + charts->offset))->history_word_count = refused[i];
+        rehash(w, length);
+        CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_ERROR_INVALID);
+    }
+    /* more history words than the states need is still a chart */
+    memcpy(w, b, length);
+    ((ta_chart_record *)(void *)(w + charts->offset))->history_word_count += 8;
+    rehash(w, length);
+    CHECK_EQUAL(ta_image_open((ta_bytes){w, length}, &image), TA_OK);
+    free(w);
+    free(b);
+}
+
 static ta_status open_copy(const unsigned char *w, size_t length) {
     unsigned char *c = (unsigned char *)aligned_alloc(8, length);
     memcpy(c, w, length);
@@ -337,6 +369,7 @@ int main(void) {
     RUN(test_valid_and_lookup);
     RUN(test_state_info);
     RUN(test_rejects);
+    RUN(test_history_words_bounded);
     RUN(test_jump_targets);
     RUN(test_deep_code);
     RUN(test_script_bad_opcode);

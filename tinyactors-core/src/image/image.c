@@ -201,6 +201,9 @@ static ta_status verify_chart(const ta_image_view *view, const ta_chart_record *
     CHECK(range_ok(chart->first_code, chart->code_count, view->code_count));
     CHECK(range_ok(chart->eventless_mask, (chart->state_count + 31) / 32, view->u32_count));
     CHECK(chart->max_depth < 256 && chart->max_foreach < 256);
+    CHECK(4 * (uint64_t)((chart->state_count + 31) / 32) + chart->history_word_count +
+              2 * (uint64_t)chart->invoke_count <=
+          TA_CHART_MAX_INSTANCE_WORDS);
     if (verify_code(view, chart) != TA_OK) return TA_ERROR_INVALID; /* before any decoding below */
     CHECK(pc_ok(chart, chart->script) &&
           (chart->script == TA_NIL || insn_start(view, chart, chart->script)));
