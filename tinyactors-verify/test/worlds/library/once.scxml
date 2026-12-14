@@ -7,7 +7,7 @@
     <data id="episode" expr="null"/>
   </datamodel>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'told' &amp;&amp; _event.data.n > _event.data.asked">
+    <transition event="told" cond="_event.data.n > _event.data.asked">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'once', key: _event.data.key, message: 'asked ' + _event.data.asked + ' counts, and counted ' + _event.data.n })"/>
       </send>

@@ -18,13 +18,13 @@
     function drop(map, key) { var m = {}; for (var k in map) if (k !== key) m[k] = map[k]; return m; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'forwarded' &amp;&amp; !_event.data.notification">
+    <transition event="forwarded" cond="!_event.data.notification">
       <assign location="open" expr="put(open, _event.data.key, _event.data)"/>
       <send event="overdue" delayexpr="patience">
         <content expr="({ key: _event.data.key })"/>
       </send>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'answered'">
+    <transition event="answered">
       <assign location="open" expr="drop(open, _event.data.key)"/>
     </transition>
     <transition event="overdue" cond="Object.prototype.hasOwnProperty.call(open, _event.data.key)">

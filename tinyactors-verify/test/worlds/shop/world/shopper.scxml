@@ -7,25 +7,33 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="shopper" initial="browsing">
   <datamodel>
-    <data id="chooser" expr="null"/>
     <data id="ticks" expr="0"/>
   </datamodel>
   <state id="browsing">
     <onentry><send event="tick" delay="200ms"/></onentry>
-    <transition event="tick" cond="ticks &lt; 4">
+    <transition event="tick" cond="ticks &lt; 4" target="deciding">
       <assign location="ticks" expr="ticks + 1"/>
-      <send targetexpr="chooser" event="choose">
-        <content expr="({ question: 'shopper', options: [{ value: 'rest' }, { value: 'look' }], ref: 'shopper' })"/>
-      </send>
-      <send event="tick" delay="200ms"/>
     </transition>
-    <transition event="chosen" cond="_event.data.ref === 'shopper' &amp;&amp; _event.data.value === 'look'">
-      <send targetexpr="chooser" event="choose">
-        <content expr="({ question: 'shopper page', options: [{ value: 1 }, { value: 2 }, { value: 3 }], ref: 'page' })"/>
-      </send>
-      <send targetexpr="chooser" event="choose">
-        <content expr="({ question: 'shopper size', options: [{ value: 'M' }, { value: 'S' }, { value: 'L' }], ref: 'size' })"/>
-      </send>
-    </transition>
+  </state>
+  <state id="deciding">
+    <transition event="rest" target="browsing"/>
+    <transition event="look" target="page"/>
+    <invoke type="verify:chooser" src="episode">
+      <param name="question" expr="'shopper'"/>
+    </invoke>
+  </state>
+  <state id="page">
+    <transition event="page.select" target="size"/>
+    <invoke type="verify:chooser" src="episode">
+      <param name="question" expr="'shopper page'"/>
+      <param name="options" expr="[1,2,3].map(function(page){return {value:{event:'page.select',data:{page:page}}};})"/>
+    </invoke>
+  </state>
+  <state id="size">
+    <transition event="size.select" target="browsing"/>
+    <invoke type="verify:chooser" src="episode">
+      <param name="question" expr="'shopper size'"/>
+      <param name="options" expr="['M','S','L'].map(function(size){return {value:{event:'size.select',data:{size:size}}};})"/>
+    </invoke>
   </state>
 </scxml>

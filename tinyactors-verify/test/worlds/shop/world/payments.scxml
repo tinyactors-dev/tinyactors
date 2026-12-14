@@ -4,6 +4,7 @@
        datamodel="ecmascript" name="payments" initial="open">
   <datamodel>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="charges" expr="0"/>
   </datamodel>
   <state id="open">
@@ -13,7 +14,7 @@
         <content expr="({ id: _event.sendid, event: 'charged', data: { charge: 'ch' + charges } })"/>
       </send>
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'charged', key: 'card', count: charges, amount: _event.data.amount })"/>
+        <content expr="({ source: observationSource, kind: 'charged', key: 'card', count: charges, amount: _event.data.amount })"/>
       </send>
     </transition>
   </state>

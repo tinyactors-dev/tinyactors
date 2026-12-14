@@ -10,5 +10,7 @@
   <processor type="payments" chart="world/payments.scxml" v:icon="credit-card"/>
   <link from="shop" type="payments" to="payments" condition="lossy"/>
   <driver name="customer" chart="world/customer.scxml" params='{"order": "tinyactors://verify/@order"}' v:icon="user"/>
-  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments"/>
+  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments">
+    <subscribe from="payments" events="charged"/>
+  </monitor>
 </world>

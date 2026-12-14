@@ -7,26 +7,33 @@
      {application}. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="operator" initial="operator">
   <datamodel>
-    <data id="chooser" expr="null"/>
     <data id="pace" expr="'1800s'"/>
-    <data id="act" expr="null"/>
   </datamodel>
   <script>
-    var OPTIONS = [{ value: { action: 'rest' }, weight: 24 }, { value: { action: 'restart' }, weight: 1 }, { value: { action: 'crash' }, weight: 1 }];
+    var OPTIONS = [{ value: { event: 'rest', data: {} }, weight: 24 }, { value: { event: 'server.restart', data: {} }, weight: 1 }, { value: { event: 'server.crash', data: {} }, weight: 1 }];
   </script>
   <state id="operator" initial="resting">
-    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'operator'">
-      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
-      <if cond="act.action === 'restart' || act.action === 'crash'">
-        <send type="operator" eventexpr="act.action"><content expr="({ application: 'server' })"/></send>
-      </if>
+    <onentry><send event="tick" delayexpr="pace"/></onentry>
+    <transition event="rest" type="internal" target="resting"/>
+    <transition event="server.restart" type="internal" target="resting">
+      <send type="operator" event="restart"><content expr="({ application: 'server' })"/></send>
+    </transition>
+    <transition event="server.crash" type="internal" target="resting">
+      <send type="operator" event="crash"><content expr="({ application: 'server' })"/></send>
     </transition>
     <transition event="operator.done operator.refused"/>
+    <!-- Keep the timer alive if the person holds the decision across a tick. -->
+    <transition event="tick"><send event="tick" delayexpr="pace"/></transition>
     <state id="resting">
-      <onentry><send event="tick" delayexpr="pace"/></onentry>
-      <transition event="tick" target="resting">
-        <send targetexpr="chooser" event="choose"><content expr="({ question: 'operator', options: OPTIONS, ref: 'operator' })"/></send>
+      <transition event="tick" target="deciding">
+        <send event="tick" delayexpr="pace"/>
       </transition>
+    </state>
+    <state id="deciding">
+      <invoke type="verify:chooser" src="episode" id="decision">
+        <param name="question" expr="'operator'"/>
+        <param name="options" expr="OPTIONS"/>
+      </invoke>
     </state>
   </state>
 </scxml>

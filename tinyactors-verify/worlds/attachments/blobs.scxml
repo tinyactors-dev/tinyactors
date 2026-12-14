@@ -23,6 +23,7 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="blobs" initial="serving">
   <datamodel>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="stored" expr="({})"/>    <!-- key -> {size, sha256, type} -->
     <data id="links" expr="({})"/>     <!-- url -> key: download links that have not expired -->
     <data id="uploads" expr="({})"/>   <!-- url -> {uploadID, size, sha256}: upload links that have not expired -->
@@ -38,7 +39,7 @@
     <transition event="error"/>
     <transition event="blob.delete">
       <assign location="stored" expr="drop(stored, _event.data.key)"/>
-      <send targetexpr="episode" event="observation"><content expr="({ kind: 'deleted', key: _event.data.key })"/></send>
+      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'deleted', key: _event.data.key })"/></send>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'blob.deleted', data: { key: _event.data.key } })"/></send>
     </transition>
     <transition event="blob.sign" cond="has(stored, _event.data.key)">
@@ -79,7 +80,7 @@
       <send targetexpr="_event.origin" event="blob.missing"/>
     </transition>
     <transition event="blob.get">
-      <send targetexpr="episode" event="observation"><content expr="({ kind: 'served', key: links[_event.data.url] })"/></send>
+      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'served', key: links[_event.data.url] })"/></send>
       <send targetexpr="_event.origin" event="blob.served"><content expr="({ key: links[_event.data.url] })"/></send>
     </transition>
     <transition event="blob.stat">

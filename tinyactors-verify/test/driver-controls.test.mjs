@@ -1,7 +1,8 @@
+import { action, eventName } from '../ui/lib/domain.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { controls, receipt } from '../ui/lib/driver-controls.js';
+import { controls, receipt, taskFor } from '../ui/lib/driver-controls.js';
 import { loadWorld } from '../src/world.mjs';
 import { Simulation } from '../src/simulation.mjs';
 
@@ -11,7 +12,10 @@ test('shortcuts follow driver data and respect takeover and read-only sources', 
   const s = store();
   const a = {id:'1',chart:'writer',variables:{slugs:['coffee'],notes:{tea:'text'},running:{tea:'revision'}}};
   assert.deepEqual(controls(s,a,help).map(c=>c.label),['Write coffee']);
-  const value = {action:'write',slug:'coffee',extra:'from chart'};
+  assert.deepEqual(controls(s,a,help)[0].command,{name:'driver.send',args:{actor:'1',event:'note.write',data:{slug:'coffee'}}});
+  const value = {event:'note.write',data:{slug:'coffee',extra:'from chart'}};
+  s.observations = [];
+  assert.equal(taskFor(s,a,help,value).label,'Write coffee');
   s.choices.set('1',{id:'1',actor:'1',options:[{value}]});
   assert.deepEqual(controls(s,a,help)[0].command,{name:'choice.answer',args:{id:'1',value}});
   for (const mode of ['fuzz','live']) {
@@ -51,4 +55,14 @@ for (const refuse of [false,true]) test('phone writes locally then publishes wit
     assert.equal(record.data.revision,(await sim.host.actor('site').context()).variables.live.orders.revision);
   }
   assert.equal(sim.clock.now,0);
+});
+
+test('driver labels distinguish choices without disclosing note text', () => {
+  const docs = {'note.write':{title:'Write a note'}, 'server.restart':{title:'Restart server'}};
+  const data = {slug:'tea',body:'private'};
+  const spec = help.charts.writer.controls;
+  assert.equal(action({event:'note.write',data},docs,spec),'Write tea');
+  assert.equal(eventName({name:'note.write',data},docs,spec),'Write tea');
+  assert.equal(action('server.restart',docs),'Restart server');
+  assert.equal(eventName({name:'published',data}),'published');
 });

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { command, readImage } from './surface.mjs';
+import { monitorSubscriptions } from './world.mjs';
 
 const run = promisify(execFile);
 
@@ -51,39 +52,42 @@ export async function awaited(world) {
   return out;
 }
 
-// The observation kinds the world's monitors and Verify's own read, from
-// each chart's transitions on `observation` (`tinyactors transitions`): a
-// condition that names `kind === 'x'` reads x, one that names no kind (or
-// none at all) reads every kind (`*`). `condition` is Verify's own (a
-// link's weather); a kind the world names in <picture observations> is
-// shown, not judged, for the reason it gives.
+// Reading a kind requires both a subscription to its source and a native
+// SCXML transition. A guard may be false on any particular occurrence.
 export async function readers(world) {
-  // and those the world file says are only for the picture (<picture observations>)
-  const read = new Set(['condition', ...(world.picture ?? []).flatMap((p) => p.observations)]);
+  const read = new Set(['condition', ...(world.picture ?? []).flatMap(p => p.observations)]);
+  const handlers = new Map();
   for (const image of [world.runtimeImage, world.worldImage].filter(Boolean)) {
     for (const chart of await readImage(image, 'transitions')) {
-      if (chart.name === 'episode') continue;
-      for (const t of chart.transitions) {
-        if (!t.events?.split(/\s+/).includes('observation')) continue;
-        const kinds = [...(t.condition ?? '').matchAll(/kind\s*===?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
-        for (const kind of kinds.length ? kinds : ['*']) read.add(kind);
+      handlers.set(chart.name, chart.transitions.flatMap(t => t.events?.split(/\s+/) ?? []));
+    }
+  }
+  const boundary = ['unanswered', 'answers', 'errors', 'shadow'];
+  for (const {name, subscriptions} of monitorSubscriptions(world, boundary)) {
+    const chart = world.monitors.find(m => m.name === name)?.chart ?? name;
+    const patterns = handlers.get(chart) ?? [];
+    for (const {from, events} of subscriptions) {
+      for (const event of events) {
+        if (patterns.some(p => p === '*' || event === p || event.startsWith(p.replace(/\.\*?$/, '') + '.'))) {
+          read.add(from === '*' ? event : from + ' ' + event);
+        }
       }
     }
   }
   return read;
 }
 
-// What one episode's run adds: the events each application's actors took
-// (`application event`) and the observation kinds monitors got.
+// Count each observation once at the episode, including those nobody reads.
 export function tally(seen, run) {
   for (const step of run.steps) {
     if (step.type !== 'step' || !step.event) continue;
     const group = run.actors.get(step.actor)?.group;
     if (group) seen.arrived.add(`${group} ${step.event.name}`);
-    if (step.event.name !== 'observation' || step.chart === 'episode') continue;
-    const kind = step.event.data?.kind;
-    if (kind === undefined) continue;
-    seen.observed.set(kind, (seen.observed.get(kind) ?? 0) + 1);
+    if (step.chart !== 'episode' || step.event.name !== 'observation') continue;
+    const {source, kind} = step.event.data ?? {};
+    if (!kind) continue;
+    const key = source ? source + ' ' + kind : kind;
+    seen.observed.set(key, (seen.observed.get(key) ?? 0) + 1);
   }
   return seen;
 }
@@ -92,9 +96,14 @@ export const seen = () => ({ arrived: new Set(), observed: new Map() });
 
 // { never: the awaited events no episode delivered, unread: [{ kind, count }] }.
 export function missing({ awaited = [], read = new Set() }, seen) {
+  const counts = new Map();
+  for (const [key, count] of seen.observed) {
+    const kind = key.slice(key.indexOf(' ') + 1);
+    if (!read.has(key) && !read.has(kind)) counts.set(kind, (counts.get(kind) ?? 0) + count);
+  }
   return {
     never: awaited.filter((w) => !seen.arrived.has(`${w.application} ${w.event}`)),
-    unread: read.has('*') ? [] : [...seen.observed].filter(([kind]) => !read.has(kind)).map(([kind, count]) => ({ kind, count })),
+    unread: [...counts].map(([kind, count]) => ({ kind, count })),
   };
 }
 

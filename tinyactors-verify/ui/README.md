@@ -30,7 +30,9 @@ sign-in. In the Obsidian simulation, tap the phone Writer and choose **Write ord
 Select **Publish orders** above the waterfall, then **Server copy** to
 read the recorded note. A write is local until publication. Direct actions
 pause the clock. Use Run to advance delayed requests and retries.
-Other choices at next turn advances to the driver's next question.
+**Choose at next turn** advances to the driver's next question. While
+the driver waits, its buttons answer with the exact choices it offered.
+Use **Return control** to let it choose again.
 Answering opens Waterfall. Select a step to follow its cause, or reveal
 internals. The display shows the latest 250 matching steps.
 
@@ -51,7 +53,7 @@ Names are the chart's and the world's own: part names on stars, actor names on p
 
 - A step is shown one flight after the step that caused it, so a chain the simulation takes in one instant plays out as cause and effect.
 - An actor's data sits beside its body: a collection as keyed chips with each item's revision or status, a scalar as its value; a value that changed pulses. A tap opens the whole value as a tree.
-- A tap acts on the thing tapped. A link: its conditions in a ring around it. A person (a driver): their open question's answers, and taking them over or letting them go (the raw events their chart accepts are in the palette); one taken over with no question yet offers to run time until it asks;; a question for a driver taken over opens its answers beside it. The clock: run, faster, next timer, start again. People and links beckon until the first action.
+- A tap acts on the thing tapped. A link: its conditions in a ring around it. A driver opens its simulation actions or outstanding question. The clock: run, faster, next timer, start again. People and links beckon until the first action.
 - A finding rings red on the monitor and the actor that reported it, and a red diamond marks it on the timeline. The findings button (it beckons while only a kept finding exists, and replays it) opens the finding as a story, built from its `story`: first the contradiction, the two facts the promise judged side by side with who saw each; then the decision, the step that drew the wrong conclusion with its guard, the values the guard read and the other ways out of that state; then the moments of the run in order, one lane per place (phone, desktop, server, site), each exchange through a link one item with its answer, the chosen faults loudest and the rest folded. Revisions read as the version a device pressed. A tap on a moment or item moves the canvas there and lights the path up to it; play tells it moment by moment; a person's choice offers to act in their place. Raw data is behind "raw".
 - A question for a person (a `choice`) shows as an amber mark on the actor that asks it; a click offers its answers in the palette.
 - ⌘K, Ctrl+K or `/` opens the command palette (every command of `/api/commands`), grouped by the link, actor or question each command acts on; a click on a link's badge opens it with that link's faults first. Escape goes up a level.
@@ -118,13 +120,18 @@ so keep secrets and private names out of the copy.
 
 ## Custom simulation inputs
 
-Select the phone Writer and **Custom note or action**. Use an example
-or enter a slug, title, description and body. Changing the action keeps
-each unsent draft while the form is open. Reset clears the current draft.
+Select the phone Writer and **Write a note**. Use an example
+or enter a slug, title, description and body. Reset restores defaults.
 Write saves on the selected device. Use the waterfall's Publish button
 to send the note to the simulated server, then Server copy to read it.
 The writer fills omitted text from its fixture. Plain text gets an
 introductory paragraph and a Details heading for the publisher.
+
+**More actions** lists the driver's other named events. You can also
+open forms beside the corresponding transitions in the state view.
+Each form sends the selected event with its own data. For example,
+`note.write` accepts note content and `note.publish` takes just a slug.
+In the waterfall, monitor transitions use the observed domain event name.
 
 An optional `actions.json` next to the world XML can provide schemas.
 The outer keys of `events` are chart names, then event names. The event
@@ -162,8 +169,8 @@ in the registry. Remote URLs are never fetched. Forms support nested
 records, arrays, typed extra properties, enumerations, defaults, named
 alternatives with `oneOf` or `anyOf`, and lazy optional recursive fields.
 Use `x-widget: textarea` for long text and `x-valuesFrom` to suggest
-keys from a driver variable. A constant action name is supplied by the
-form. Internal event schemas use `x-internal: true` to put them under
+keys from a driver variable. The form supplies constant values.
+Internal event schemas use `x-internal: true` to put them under
 Internal events. The server uses Ajv for the full schema validation.
 An undeclared driver event has an open object form. A schema describes
 inputs only. The receiving chart decides how to use them.

@@ -33,7 +33,7 @@ async function started({ lossy = false } = {}) {
   simulation.on('event', (event) => events.push(event));
   return { world, simulation, events, operator: simulation.idOf('operator') };
 }
-const took = (events, operator, name) => events.filter((e) => e.type === 'step' && e.actor === operator && e.event?.name === name);
+const decisions = (events, actor) => events.filter(e => e.type === 'step' && e.actor === actor && ['crash', 'restart', 'snapshot'].includes(e.event?.name));
 
 test('a taken driver\'s question waits for the person, with time stopped at it; the answer acts and is in the journal; the run is kept', async () => {
   const { world, simulation: s, events, operator } = await started();
@@ -46,13 +46,13 @@ test('a taken driver\'s question waits for the person, with time stopped at it; 
   assert.equal(s.time.running, false, 'a new question stops the clock');
   await sleep(300);
   assert.equal(s.clock.now, 5000, 'time does not go on past an open question');
-  assert.deepEqual(took(events, operator, 'chosen'), [], 'nothing answered the operator before the person');
+  assert.deepEqual(decisions(events, operator), [], 'nothing answered the operator before the person');
   assert.deepEqual(s.commands().filter((c) => c.name === 'choice.answer').map((c) => c.args.value), ['snapshot', 'restart', 'crash']);
   assert.ok(!s.commands().some((c) => c.name === 'driver.act'), 'one way to act: take and answer');
 
   await s.exclusive(() => s.apply('choice.answer', { id: choice.id, value: 'crash' }));
   assert.deepEqual(events.filter((e) => e.type === 'chosen').map((e) => [e.id, e.value]), [[choice.id, 'crash']]);
-  assert.deepEqual(took(events, operator, 'chosen').map((e) => e.event.data.value), ['crash']);
+  assert.deepEqual(decisions(events, operator).map((e) => e.event.name), ['crash']);
   assert.ok(events.some((e) => e.type === 'operator' && e.action === 'crash'));
   assert.equal(s.describe().choices.length, 0);
   const { made } = await s.choices();
@@ -71,7 +71,7 @@ test('a taken driver\'s question waits for the person, with time stopped at it; 
   assert.deepEqual(result.failing[0].record.journal.filter((e) => e.value !== e.options[0].value).map((e) => e.value), ['crash']);
 });
 
-test('run on past an open question, the next one stops it again; released, both are sampled and the driver acts on its own', async () => {
+test('run on past an open question, the next invocation cancels it; released, only the current question is sampled and the driver acts on its own', async () => {
   const { simulation: s, events, operator } = await started();
   await s.apply('driver.take', { actor: operator });
   s.time.run(10);
@@ -80,19 +80,24 @@ test('run on past an open question, the next one stops it again; released, both 
   await until(() => events.filter((e) => e.type === 'choice').length === 2, 'the second question');
   assert.equal(s.time.running, false);
   assert.equal(s.clock.now, 10_000);
-  assert.equal(s.describe().choices.length, 2);
-  assert.deepEqual(took(events, operator, 'chosen'), []);
+  assert.equal(s.describe().choices.length, 1);
+  assert.deepEqual(decisions(events, operator), []);
 
   await s.exclusive(() => s.apply('driver.release', { actor: operator }));
   const chosen = events.filter((e) => e.type === 'chosen');
   assert.deepEqual(chosen.map((e) => e.id), events.filter((e) => e.type === 'choice').map((e) => e.id));
-  assert.equal(took(events, operator, 'chosen').length, 2);
+  assert.equal(decisions(events, operator).length, 1);
   assert.equal(s.describe().choices.length, 0);
   await s.advance(20_000);
   assert.equal(events.filter((e) => e.type === 'choice').length, 2, 'released, its questions are sampled');
-  assert.equal(took(events, operator, 'chosen').length, 6);
+  assert.equal(decisions(events, operator).length, 5);
   const { made } = await s.choices();
   assert.ok(made.every((e) => e.by === undefined));
+  assert.equal(made.find(e => e.question === 'operator shop').value, null);
+  const replay = await runEpisode(s.world, {seed: s.seed, journal: made, horizon: 10_001});
+  assert.equal(replay.diverged, 0);
+  assert.deepEqual(replay.steps.filter(step => step.chart === 'operator' &&
+    ['snapshot','restart','crash'].includes(step.event?.name)).map(step => step.at), [10_000]);
   s.close();
 });
 

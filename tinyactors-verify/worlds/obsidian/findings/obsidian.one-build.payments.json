@@ -7,82 +7,98 @@
   "seed": 57,
   "horizon": 3600000,
   "images": {
-    "server": "34f9a2a09a382e396f02a648b2f1bff5157cdea0913a8c320c681bbf31d30f16",
-    "phone.plugin": "4e29931e7d6256a8a87391a235eb296c6b7c42d0e075fdf5238290f9e63dc5cb",
-    "desktop.plugin": "4e29931e7d6256a8a87391a235eb296c6b7c42d0e075fdf5238290f9e63dc5cb",
-    "verify": "35ad0135cfc3c81c164e20b43e2d280691a8ec70f621b8011f58d8994b73fe1c",
-    "world": "1218cf2d1879a996edeb382d7d464212fbd417e304aedc676e03812f4eff915b",
-    "world file": "b5c302cfa58e325806ffc01bdd655282c78c61a8799cb6f3445e5c80a84eb0da"
+    "server": "ddbb7058b3be48fcf10175b1f1bcef75b917e9a3f9c39c097f6b1100589473f0",
+    "phone.plugin": "fb5a3dab58560297a35b79cae3070f1e765fdf9f6741cac567451eb046600afc",
+    "desktop.plugin": "fb5a3dab58560297a35b79cae3070f1e765fdf9f6741cac567451eb046600afc",
+    "verify": "1df529a813ea5ad4683c68e147c3a7b0a9bde85e80f32355ee8c3f91585b2b2f",
+    "world": "803b726d7c98e5c7b037bc15311983542f6662bfb1f9758f7768b4bece78fd87",
+    "world file": "5f1d814de61d515f92359bc5bc709164393a28656e124d498373341d1778cd78"
   },
   "journal": [
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -91,71 +107,87 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -164,71 +196,87 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -237,71 +285,87 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -310,71 +374,87 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -383,18 +463,21 @@
     {
       "question": "maintainer ann",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 4
         },
         {
           "value": {
-            "action": "docs"
+            "event": "docs.write",
+            "data": {}
           },
           "weight": 2
         }
@@ -403,71 +486,87 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -476,71 +575,87 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -579,27 +694,6 @@
       ]
     },
     {
-      "question": "stranger mallory",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 4
-        },
-        {
-          "value": {
-            "action": "draft",
-            "slug": "offers"
-          },
-          "weight": 1
-        }
-      ]
-    },
-    {
       "question": "weather github",
       "value": "up",
       "options": [
@@ -610,80 +704,6 @@
         {
           "value": "down",
           "weight": 1
-        }
-      ]
-    },
-    {
-      "question": "phone writer",
-      "value": {
-        "action": "write",
-        "slug": "payments"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "orders"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "payments"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "sign-out"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "sign-in"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "cancel-sign-in"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": false
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": true
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "check"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "switch",
-            "version": "1.0.0"
-          },
-          "weight": 0.2
         }
       ]
     },
@@ -828,73 +848,205 @@
       ]
     },
     {
-      "question": "desktop writer",
+      "question": "stranger mallory",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 4
+        },
+        {
+          "value": {
+            "event": "post.draft",
+            "data": {
+              "slug": "offers"
+            }
+          },
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "question": "phone writer",
+      "value": {
+        "event": "note.write",
+        "data": {
+          "slug": "payments"
+        }
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
+          },
+          "weight": 0.2
+        }
+      ]
+    },
+    {
+      "question": "desktop writer",
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "account.sign-out",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.sign-in",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.cancel-sign-in",
+            "data": {}
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.check",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         }
@@ -903,93 +1055,116 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "attach",
-        "slug": "payments"
+        "event": "note.attach",
+        "data": {
+          "slug": "payments"
+        }
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -997,18 +1172,34 @@
     },
     {
       "question": "token expires",
-      "value": -1,
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
       "options": [
         {
-          "value": -1,
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
           "weight": 4
         },
         {
-          "value": 0,
+          "value": {
+            "event": "token.expire",
+            "data": {
+              "index": 0
+            }
+          },
           "weight": 1
         },
         {
-          "value": 1,
+          "value": {
+            "event": "token.expire",
+            "data": {
+              "index": 1
+            }
+          },
           "weight": 1
         }
       ]
@@ -1016,92 +1207,114 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -1110,92 +1323,114 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -1204,18 +1439,21 @@
     {
       "question": "maintainer ann",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 4
         },
         {
           "value": {
-            "action": "docs"
+            "event": "docs.write",
+            "data": {}
           },
           "weight": 2
         }
@@ -1224,92 +1462,114 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -1318,92 +1578,114 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -1412,92 +1694,114 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -1514,62 +1818,6 @@
         {
           "value": "failing",
           "weight": 1
-        }
-      ]
-    },
-    {
-      "question": "operator",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 6
-        },
-        {
-          "value": {
-            "action": "restart"
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "crash"
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "ship",
-            "charts": true
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "ship",
-            "charts": false
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "ship",
-            "charts": true,
-            "broken": true
-          },
-          "weight": 0.5
-        },
-        {
-          "value": {
-            "action": "ship",
-            "charts": false,
-            "broken": true
-          },
-          "weight": 0.5
         }
       ]
     },
@@ -1592,27 +1840,6 @@
       ]
     },
     {
-      "question": "stranger mallory",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 4
-        },
-        {
-          "value": {
-            "action": "draft",
-            "slug": "offers"
-          },
-          "weight": 1
-        }
-      ]
-    },
-    {
       "question": "weather github",
       "value": "up",
       "options": [
@@ -1622,100 +1849,6 @@
         },
         {
           "value": "down",
-          "weight": 1
-        }
-      ]
-    },
-    {
-      "question": "phone writer",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "orders"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "payments"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "publish",
-            "slug": "payments"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "unpublish",
-            "slug": "payments"
-          },
-          "weight": 0.5
-        },
-        {
-          "value": {
-            "action": "sign-out"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "sign-in"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "cancel-sign-in"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": false
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": true
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "check"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "switch",
-            "version": "1.0.0"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "attach",
-            "slug": "payments"
-          },
           "weight": 1
         }
       ]
@@ -1861,94 +1994,93 @@
       ]
     },
     {
-      "question": "desktop writer",
+      "question": "operator",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
-          "weight": 3
+          "weight": 6
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "server.restart",
+            "data": {}
           },
-          "weight": 2
+          "weight": 1
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "server.crash",
+            "data": {}
           },
-          "weight": 2
+          "weight": 1
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "release.ship",
+            "data": {
+              "charts": true
+            }
           },
-          "weight": 3
+          "weight": 1
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "release.ship",
+            "data": {
+              "charts": false
+            }
+          },
+          "weight": 1
+        },
+        {
+          "value": {
+            "event": "release.ship",
+            "data": {
+              "charts": true,
+              "broken": true
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "release.ship",
+            "data": {
+              "charts": false,
+              "broken": true
+            }
           },
-          "weight": 0.3
+          "weight": 0.5
+        }
+      ]
+    },
+    {
+      "question": "stranger mallory",
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 4
         },
         {
           "value": {
-            "action": "sign-in"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "cancel-sign-in"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": false
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": true
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "check"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "switch",
-            "version": "1.0.0"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "post.draft",
+            "data": {
+              "slug": "offers"
+            }
           },
           "weight": 1
         }
@@ -1957,93 +2089,348 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "publish",
-        "slug": "payments"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "question": "desktop writer",
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 0.5
+        },
+        {
+          "value": {
+            "event": "account.sign-out",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.sign-in",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.cancel-sign-in",
+            "data": {}
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.check",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "question": "phone writer",
+      "value": {
+        "event": "note.publish",
+        "data": {
+          "slug": "payments"
+        }
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 0.5
+        },
+        {
+          "value": {
+            "event": "account.sign-out",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.sign-in",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.cancel-sign-in",
+            "data": {}
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.check",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2066,18 +2453,21 @@
     {
       "question": "maintainer ann",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 4
         },
         {
           "value": {
-            "action": "docs"
+            "event": "docs.write",
+            "data": {}
           },
           "weight": 2
         }
@@ -2086,92 +2476,114 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2180,91 +2592,112 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "stop",
-            "slug": "payments"
+            "event": "note.stop",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "online"
+            "event": "connection.online",
+            "data": {}
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2287,92 +2720,114 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "attach",
-        "slug": "payments"
+        "event": "note.attach",
+        "data": {
+          "slug": "payments"
+        }
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "stop",
-            "slug": "payments"
+            "event": "note.stop",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "online"
+            "event": "connection.online",
+            "data": {}
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2395,92 +2850,114 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2488,18 +2965,34 @@
     },
     {
       "question": "token expires",
-      "value": -1,
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
       "options": [
         {
-          "value": -1,
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
           "weight": 4
         },
         {
-          "value": 0,
+          "value": {
+            "event": "token.expire",
+            "data": {
+              "index": 0
+            }
+          },
           "weight": 1
         },
         {
-          "value": 1,
+          "value": {
+            "event": "token.expire",
+            "data": {
+              "index": 1
+            }
+          },
           "weight": 1
         }
       ]
@@ -2507,91 +3000,112 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "stop",
-            "slug": "payments"
+            "event": "note.stop",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "online"
+            "event": "connection.online",
+            "data": {}
           },
           "weight": 1
         },
         {
           "value": {
-            "action": "sign-out"
+            "event": "account.sign-out",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "sign-in"
+            "event": "account.sign-in",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "cancel-sign-in"
+            "event": "account.cancel-sign-in",
+            "data": {}
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": false
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "auto",
-            "auto": true
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "check"
+            "event": "updates.check",
+            "data": {}
           },
           "weight": 0.3
         },
         {
           "value": {
-            "action": "switch",
-            "version": "1.0.0"
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
           },
           "weight": 0.2
         },
         {
           "value": {
-            "action": "attach",
-            "slug": "payments"
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 1
         }
@@ -2658,27 +3172,6 @@
       ]
     },
     {
-      "question": "stranger mallory",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 4
-        },
-        {
-          "value": {
-            "action": "draft",
-            "slug": "offers"
-          },
-          "weight": 1
-        }
-      ]
-    },
-    {
       "question": "weather github",
       "value": "up",
       "options": [
@@ -2688,194 +3181,6 @@
         },
         {
           "value": "down",
-          "weight": 1
-        }
-      ]
-    },
-    {
-      "question": "desktop writer",
-      "value": {
-        "action": "publish",
-        "slug": "payments"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "orders"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "payments"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "publish",
-            "slug": "payments"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "unpublish",
-            "slug": "payments"
-          },
-          "weight": 0.5
-        },
-        {
-          "value": {
-            "action": "sign-out"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "sign-in"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "cancel-sign-in"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": false
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": true
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "check"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "switch",
-            "version": "1.0.0"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "attach",
-            "slug": "payments"
-          },
-          "weight": 1
-        }
-      ]
-    },
-    {
-      "question": "phone writer",
-      "value": {
-        "action": "rest"
-      },
-      "options": [
-        {
-          "value": {
-            "action": "rest"
-          },
-          "weight": 3
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "orders"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "write",
-            "slug": "payments"
-          },
-          "weight": 2
-        },
-        {
-          "value": {
-            "action": "stop",
-            "slug": "payments"
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "online"
-          },
-          "weight": 1
-        },
-        {
-          "value": {
-            "action": "sign-out"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "sign-in"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "cancel-sign-in"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": false
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "auto",
-            "auto": true
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "check"
-          },
-          "weight": 0.3
-        },
-        {
-          "value": {
-            "action": "switch",
-            "version": "1.0.0"
-          },
-          "weight": 0.2
-        },
-        {
-          "value": {
-            "action": "attach",
-            "slug": "payments"
-          },
           "weight": 1
         }
       ]
@@ -3019,6 +3324,263 @@
           "weight": 1
         }
       ]
+    },
+    {
+      "question": "stranger mallory",
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 4
+        },
+        {
+          "value": {
+            "event": "post.draft",
+            "data": {
+              "slug": "offers"
+            }
+          },
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "question": "desktop writer",
+      "value": {
+        "event": "note.publish",
+        "data": {
+          "slug": "payments"
+        }
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 0.5
+        },
+        {
+          "value": {
+            "event": "account.sign-out",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.sign-in",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.cancel-sign-in",
+            "data": {}
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.check",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 1
+        }
+      ]
+    },
+    {
+      "question": "phone writer",
+      "value": {
+        "event": "rest",
+        "data": {}
+      },
+      "options": [
+        {
+          "value": {
+            "event": "rest",
+            "data": {}
+          },
+          "weight": 3
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 2
+        },
+        {
+          "value": {
+            "event": "note.stop",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 1
+        },
+        {
+          "value": {
+            "event": "connection.online",
+            "data": {}
+          },
+          "weight": 1
+        },
+        {
+          "value": {
+            "event": "account.sign-out",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.sign-in",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "account.cancel-sign-in",
+            "data": {}
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": false
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.auto",
+            "data": {
+              "auto": true
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "updates.check",
+            "data": {}
+          },
+          "weight": 0.3
+        },
+        {
+          "value": {
+            "event": "updates.switch",
+            "data": {
+              "version": "1.0.0"
+            }
+          },
+          "weight": 0.2
+        },
+        {
+          "value": {
+            "event": "note.attach",
+            "data": {
+              "slug": "payments"
+            }
+          },
+          "weight": 1
+        }
+      ]
     }
   ],
   "steps": [
@@ -3066,7 +3628,7 @@
     "desktop.writer (start) >writer,writing",
     "ann (start) >maintainer,resting",
     "operator (start) >operator,resting",
-    "clock (start) >ticking",
+    "clock (start) >ticking,resting",
     "stranger (start) >stranger,resting",
     "live-at-revision (start) >watching",
     "one-build (start) >watching",
@@ -3076,6 +3638,7 @@
     "signed (start) >watching",
     "updates (start) >watching",
     "images-whole (start) >watching",
+    "told-why (start) >watching",
     "newsroom (start) >loading",
     "press (start) >press,idle",
     "phone.login (start) starting>session,starting,signed-in,identifying",
@@ -3101,149 +3664,34 @@
     "desktop.browser report >",
     "link desktop.obsidian world.answer >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
     "episode observation >",
-    "answers observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered forwarded >",
+    "unanswered forwarded >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "unanswered answered >",
+    "unanswered answered >",
+    "unanswered forwarded >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "signed signed >",
+    "signed signed >",
     "phone.updater check.due idle>checking",
     "desktop.updater check.due idle>checking",
     "link phone.releases link.request >",
@@ -3267,270 +3715,116 @@
     "desktop.store report >",
     "link desktop.plugin world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "updates updater >",
+    "updates updater >",
+    "updates updater >",
+    "updates updater >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "phone.writer chosen >",
+    "phone.writer rest choosing>writing",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
+    "desktop.writer rest choosing>writing",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "phone.writer chosen >",
+    "phone.writer rest choosing>writing",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
-    "desktop.writer notes >",
-    "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
-    "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
+    "desktop.writer notes >",
+    "desktop.store kept.facts >",
+    "desktop.writer kept looking>choosing",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
-    "phone.writer chosen >",
+    "desktop.writer rest choosing>writing",
+    "chooser choose >",
+    "phone.writer rest choosing>writing",
     "ann tick resting>looking",
     "site site.facts >",
-    "ann site.facts looking>resting",
+    "ann site.facts looking>deciding",
     "chooser choose >",
+    "ann rest deciding>resting",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "ann chosen >",
-    "phone.writer chosen >",
+    "phone.writer rest choosing>writing",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
+    "desktop.writer rest choosing>writing",
     "episode episode.weather >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
     "chooser choose >",
     "chooser choose >",
     "stranger tick resting>looking",
     "site site.facts >",
-    "stranger site.facts looking>resting",
-    "chooser choose >",
+    "stranger site.facts looking>deciding",
     "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
     "episode chosen >",
     "episode chosen >",
@@ -3559,189 +3853,90 @@
     "episode observation >",
     "link desktop.releases link.condition >",
     "episode observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "stranger chosen >",
-    "phone.writer chosen >",
+    "stranger rest deciding>resting",
+    "phone.writer note.write choosing>writing",
     "phone.vault note.write >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
-    "desktop.writer notes >",
-    "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
-    "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
+    "desktop.writer notes >",
+    "desktop.store kept.facts >",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "phone.writer chosen >",
+    "chooser choose >",
+    "phone.writer note.attach choosing>writing",
     "phone.vault note.write >",
-    "desktop.writer chosen >",
+    "desktop.writer rest choosing>writing",
     "desktop.vault sync >",
-    "clock tick ticking>ticking",
+    "clock tick resting>deciding",
     "chooser choose >",
+    "clock rest deciding>resting",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "clock chosen >",
-    "phone.writer chosen >",
-    "desktop.writer tick writing>looking",
+    "phone.writer rest choosing>writing",
     "desktop.vault sync >",
+    "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
+    "desktop.writer rest choosing>writing",
     "ann tick resting>looking",
     "site site.facts >",
-    "ann site.facts looking>resting",
+    "ann site.facts looking>deciding",
     "chooser choose >",
+    "ann rest deciding>resting",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "ann chosen >",
-    "phone.writer chosen >",
+    "phone.writer rest choosing>writing",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
-    "desktop.writer notes >",
-    "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
-    "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
+    "desktop.writer notes >",
+    "desktop.store kept.facts >",
+    "desktop.writer kept looking>choosing",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
-    "phone.writer chosen >",
+    "desktop.writer rest choosing>writing",
+    "chooser choose >",
+    "phone.writer rest choosing>writing",
     "episode episode.weather >",
     "chooser choose >",
-    "operator tick resting>resting",
     "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "operator tick resting>deciding",
     "chooser choose >",
     "stranger tick resting>looking",
     "site site.facts >",
-    "stranger site.facts looking>resting",
-    "chooser choose >",
+    "stranger site.facts looking>deciding",
     "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
     "episode chosen >",
     "episode chosen >",
@@ -3770,138 +3965,34 @@
     "episode observation >",
     "link desktop.releases link.condition >",
     "episode observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "operator chosen >",
-    "stranger chosen >",
-    "phone.writer chosen >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "operator rest deciding>resting",
+    "stranger rest deciding>resting",
+    "phone.writer rest choosing>writing",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
+    "desktop.writer rest choosing>writing",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "phone.writer chosen >",
+    "phone.writer note.publish choosing>writing",
     "phone.vault note.prepare >",
     "phone.writer prepared >",
     "phone.writer spawned >",
     "phone.store publishing >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "signed observation >",
-    "updates observation >",
-    "images-whole observation >",
+    "live-at-revision pressed >",
+    "one-build pressed >",
+    "maintainer-only pressed >",
+    "stopped pressed >",
+    "images-whole pressed >",
+    "told-why pressed >",
     "post.payments (start) boot>boot,ready",
     "phone.publication.payments (start) start>active,start,sending",
     "phone.exchange.1 (start) >authorizing",
@@ -3946,223 +4037,72 @@
     "phone.exchange.1 news.image.saved asking,answering>answering,over",
     "link phone.http world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
     "phone.gateway put.image >",
     "phone.gateway spawned >",
     "phone.gateway actor.done >",
+    "images-whole blob >",
+    "unpublish-keeps-draft row >",
     "ann tick resting>looking",
     "site site.facts >",
-    "ann site.facts looking>resting",
+    "ann site.facts looking>deciding",
     "chooser choose >",
+    "ann rest deciding>resting",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
-    "desktop.writer notes >",
-    "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
-    "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
+    "desktop.writer notes >",
+    "desktop.store kept.facts >",
+    "desktop.writer kept looking>choosing",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "ann chosen >",
-    "desktop.writer chosen >",
-    "phone.writer chosen >",
+    "desktop.writer rest choosing>writing",
+    "chooser choose >",
+    "phone.writer rest choosing>writing",
     "phone.publication.payments request.timeout sending>waiting",
     "link phone.progress link.request >",
     "phone.notices waiting >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "episode observation >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "answers answered >",
+    "told-why waiting >",
     "phone.publication.payments retry waiting>sending",
     "phone.exchange.2 (start) >authorizing",
     "phone.oauth token.check >",
@@ -4187,100 +4127,33 @@
     "phone.notices uploading >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
     "phone.gateway put.image >",
     "phone.gateway spawned >",
     "phone.gateway actor.done >",
+    "images-whole blob >",
     "link phone.http link.late >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "phone.writer chosen >",
+    "phone.writer note.attach choosing>writing",
     "phone.vault note.write >",
     "phone.publication.payments response >",
     "phone.publication.payments request.timeout sending>waiting",
@@ -4288,29 +4161,12 @@
     "phone.notices waiting >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "episode observation >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "answers answered >",
+    "told-why waiting >",
     "phone.publication.payments retry waiting>sending",
     "phone.exchange.3 (start) >authorizing",
     "phone.oauth token.check >",
@@ -4335,109 +4191,42 @@
     "phone.notices uploading >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
     "phone.gateway put.image >",
     "phone.gateway spawned >",
     "phone.gateway actor.done >",
+    "images-whole blob >",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
-    "desktop.writer chosen >",
-    "clock tick ticking>ticking",
+    "desktop.writer rest choosing>writing",
+    "clock tick resting>deciding",
     "chooser choose >",
+    "clock rest deciding>resting",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
-    "clock chosen >",
-    "phone.writer chosen >",
+    "phone.writer rest choosing>writing",
     "link phone.http link.late >",
     "phone.publication.payments response >",
     "phone.publication.payments request.timeout sending>waiting",
@@ -4445,29 +4234,12 @@
     "phone.notices waiting >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "episode observation >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "answers answered >",
+    "told-why waiting >",
     "phone.publication.payments retry waiting>sending",
     "phone.exchange.4 (start) >authorizing",
     "phone.oauth token.check >",
@@ -4512,205 +4284,71 @@
     "phone.exchange.5 news.saved asking,answering>answering,over",
     "link phone.http world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
     "phone.gateway put.image >",
     "phone.gateway spawned >",
     "phone.gateway actor.done >",
     "phone.gateway put.draft >",
     "phone.gateway spawned >",
     "phone.gateway actor.done >",
+    "images-whole blob >",
+    "unpublish-keeps-draft row >",
     "desktop.vault sync >",
     "episode episode.weather >",
     "chooser choose >",
     "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
+    "chooser choose >",
     "stranger tick resting>looking",
     "site site.facts >",
-    "stranger site.facts looking>resting",
-    "chooser choose >",
+    "stranger site.facts looking>deciding",
     "chooser choose >",
     "desktop.writer tick writing>looking",
     "desktop.vault note.facts >",
     "desktop.writer notes >",
     "desktop.store kept.facts >",
-    "desktop.writer kept looking>writing",
+    "desktop.writer kept looking>choosing",
     "chooser choose >",
     "phone.writer tick writing>looking",
     "phone.vault note.facts >",
     "phone.writer notes >",
     "phone.store kept.facts >",
-    "phone.writer kept looking>writing",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
-    "chooser choose >",
+    "phone.writer kept looking>choosing",
     "chooser choose >",
     "episode chosen >",
     "episode chosen >",
@@ -4739,18 +4377,21 @@
     "episode observation >",
     "link desktop.releases link.condition >",
     "episode observation >",
-    "desktop.writer chosen >",
+    "desktop.writer note.publish choosing>writing",
     "desktop.vault note.prepare >",
     "desktop.writer prepared >",
     "episode observation >",
+    "stranger rest deciding>resting",
+    "phone.writer rest choosing>writing",
+    "desktop.writer spawned >",
+    "desktop.store publishing >",
+    "live-at-revision pressed >",
+    "one-build pressed >",
+    "maintainer-only pressed >",
+    "stopped pressed >",
+    "images-whole pressed >",
+    "told-why pressed >",
     "desktop.publication.payments (start) start>active,start,sending",
-    "link desktop.http link.request >",
-    "episode observation >",
-    "link desktop.progress link.request >",
-    "episode observation >",
-    "desktop.notices sending >",
-    "link desktop.progress world.answer >",
-    "episode observation >",
     "desktop.exchange.1 (start) >authorizing",
     "desktop.oauth token.check >",
     "desktop.exchange.1 token authorizing,routing>routing,imaging",
@@ -4761,184 +4402,39 @@
     "blobs piece >",
     "desktop.exchange.1 held uploading>uploading",
     "blobs piece >",
-    "episode observation >",
-    "link desktop.http world.progress >",
-    "link desktop.http world.progress >",
     "desktop.exchange.1 stored uploading>asking",
-    "link desktop.http world.progress >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "stranger chosen >",
-    "phone.writer chosen >",
-    "desktop.writer spawned >",
-    "desktop.store publishing >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "desktop.gateway put.image >",
-    "desktop.gateway spawned >",
     "newsroom news.image >",
     "post.payments news.image ready>writing",
-    "desktop.publication.payments image.progress >",
-    "desktop.publication.payments image.progress >",
-    "desktop.publication.payments image.progress >",
     "link catalog link.request >",
     "catalog ledger.append >",
     "link catalog world.answer >",
     "post.payments ledger.written writing>ready",
+    "link desktop.http link.request >",
+    "link desktop.http world.progress >",
+    "desktop.publication.payments image.progress >",
+    "link desktop.http world.progress >",
+    "desktop.publication.payments image.progress >",
+    "link desktop.http world.progress >",
+    "desktop.publication.payments image.progress >",
     "desktop.exchange.1 news.image.saved asking,answering>answering,over",
     "link desktop.http world.answer >",
     "desktop.publication.payments response sending>sending",
+    "link desktop.progress link.request >",
+    "desktop.notices sending >",
+    "link desktop.progress world.answer >",
+    "link desktop.progress link.request >",
+    "link desktop.progress link.request >",
+    "link desktop.progress link.request >",
+    "desktop.notices uploading >",
+    "link desktop.progress world.answer >",
+    "desktop.notices uploading >",
+    "link desktop.progress world.answer >",
+    "desktop.notices uploading >",
+    "link desktop.progress world.answer >",
     "link desktop.http link.request >",
+    "link desktop.progress link.request >",
+    "desktop.notices sending >",
+    "link desktop.progress world.answer >",
     "desktop.exchange.2 (start) >authorizing",
     "desktop.oauth token.check >",
     "desktop.exchange.2 token authorizing,routing>routing,reading",
@@ -4953,18 +4449,6 @@
     "desktop.exchange.2 news.saved asking,answering>answering,over",
     "link desktop.http world.answer >",
     "desktop.publication.payments response sending>sending",
-    "link desktop.progress link.request >",
-    "link desktop.progress link.request >",
-    "link desktop.progress link.request >",
-    "desktop.notices uploading >",
-    "link desktop.progress world.answer >",
-    "desktop.notices uploading >",
-    "link desktop.progress world.answer >",
-    "desktop.notices uploading >",
-    "link desktop.progress world.answer >",
-    "link desktop.progress link.request >",
-    "desktop.notices sending >",
-    "link desktop.progress world.answer >",
     "link desktop.http link.request >",
     "link desktop.progress link.request >",
     "desktop.notices sending >",
@@ -4992,430 +4476,89 @@
     "link desktop.progress world.answer >",
     "site site.push >",
     "link site world.answer >",
-    "press site.pushed pushing>deploying",
-    "link site link.request >",
-    "site site.deploy >",
-    "link site world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "unanswered answered >",
+    "episode observation >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "desktop.gateway put.image >",
+    "desktop.gateway spawned >",
     "desktop.gateway actor.done >",
     "desktop.gateway put.draft >",
     "desktop.gateway spawned >",
@@ -5423,6 +4566,21 @@
     "desktop.gateway post.publish >",
     "desktop.gateway spawned >",
     "desktop.gateway actor.done >",
+    "images-whole blob >",
+    "images-whole commit >",
+    "unpublish-keeps-draft row >",
+    "unpublish-keeps-draft row >",
+    "unpublish-keeps-draft row >",
+    "unpublish-keeps-draft commit >",
+    "stopped taken >",
+    "told-why taken >",
+    "live-at-revision commit >",
+    "one-build commit >",
+    "maintainer-only commit >",
+    "press site.pushed pushing>deploying",
+    "link site link.request >",
+    "site site.deploy >",
+    "link site world.answer >",
     "press site.deployed deploying>verifying",
     "link site link.request >",
     "site site.verify >",
@@ -5434,65 +4592,25 @@
     "link catalog world.answer >",
     "post.payments ledger.written writing>ready",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "episode observation >",
+    "episode observation >",
+    "episode observation >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "answers answered >",
+    "answers answered >",
+    "answers answered >",
+    "live-at-revision live >",
+    "unpublish-keeps-draft live >",
+    "unpublish-keeps-draft row >",
     "link phone.http link.late >",
     "phone.publication.payments response >",
     "desktop.publication.payments look watching>sending",
@@ -5508,98 +4626,35 @@
     "desktop.notices sending >",
     "link desktop.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "desktop.writer actor.done >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "answers answered >",
+    "answers answered >",
     "desktop.gateway get.state >",
     "desktop.gateway spawned >",
     "desktop.gateway actor.done >",
+    "live-at-revision outcome >",
     "desktop.store settled >",
+    "stopped outcome >",
+    "told-why outcome >",
     "phone.publication.payments request.timeout sending>waiting",
     "link phone.progress link.request >",
     "phone.notices waiting >",
     "link phone.progress world.answer >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
-    "answers observation >",
-    "answers observation >",
-    "errors observation >",
-    "errors observation >",
-    "live-at-revision observation >",
-    "live-at-revision observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "unpublish-keeps-draft observation >",
-    "unpublish-keeps-draft observation >",
-    "maintainer-only observation >",
-    "maintainer-only observation >",
-    "stopped observation >",
-    "stopped observation >",
-    "signed observation >",
-    "signed observation >",
-    "updates observation >",
-    "updates observation >",
-    "images-whole observation >",
-    "images-whole observation >",
+    "episode observation >",
+    "unanswered forwarded >",
+    "unanswered answered >",
+    "answers answered >",
+    "told-why waiting >",
     "phone.publication.payments retry waiting>sending",
     "phone.exchange.6 (start) >authorizing",
     "phone.oauth token.check >",
@@ -5655,67 +4710,46 @@
     "site site.verify >",
     "link site world.answer >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered forwarded >",
     "episode observation >",
-    "unanswered observation >",
+    "unanswered answered >",
     "episode observation >",
-    "unanswered observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
-    "one-build observation >",
+    "unanswered answered >",
+    "one-build commit >",
     "episode finding >"
   ]
 }

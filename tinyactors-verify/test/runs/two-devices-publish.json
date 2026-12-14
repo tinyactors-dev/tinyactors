@@ -10,26 +10,32 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         }
@@ -38,27 +44,34 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "write",
-        "slug": "payments"
+        "event": "note.write",
+        "data": {
+          "slug": "payments"
+        }
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         }
@@ -67,26 +80,32 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "rest"
+        "event": "rest",
+        "data": {}
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         }
@@ -95,41 +114,52 @@
     {
       "question": "desktop writer",
       "value": {
-        "action": "publish",
-        "slug": "payments"
+        "event": "note.publish",
+        "data": {
+          "slug": "payments"
+        }
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         }
@@ -138,41 +168,52 @@
     {
       "question": "phone writer",
       "value": {
-        "action": "publish",
-        "slug": "payments"
+        "event": "note.publish",
+        "data": {
+          "slug": "payments"
+        }
       },
       "options": [
         {
           "value": {
-            "action": "rest"
+            "event": "rest",
+            "data": {}
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "write",
-            "slug": "orders"
+            "event": "note.write",
+            "data": {
+              "slug": "orders"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "write",
-            "slug": "payments"
+            "event": "note.write",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 2
         },
         {
           "value": {
-            "action": "publish",
-            "slug": "payments"
+            "event": "note.publish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 3
         },
         {
           "value": {
-            "action": "unpublish",
-            "slug": "payments"
+            "event": "note.unpublish",
+            "data": {
+              "slug": "payments"
+            }
           },
           "weight": 0.5
         }

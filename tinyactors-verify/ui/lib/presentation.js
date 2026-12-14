@@ -20,7 +20,7 @@ export function text(value) {
   if (value === '') return 'Empty text';
   if (scalar(value)) return String(value);
   if (Array.isArray(value)) return value.length === 1 ? '1 item' : value.length + ' items';
-  const who = first(value, ['action', 'event', ...identities]);
+  const who = first(value, ['event', ...identities]);
   const what = first(value, status);
   if (who || what) return [who, what].filter(Boolean).map(k => text(value[k])).join(' · ');
   return count(value);

@@ -11,7 +11,7 @@ for (const driver of world.drivers) if (driver.chart === 'writer') driver.params
 
 async function start(journal = null) {
   const s = await Simulation.start(world, { seed: 1, journal });
-  const act = (device, action, slug) => s.host.actor(`${device}.writer`).send('act', { action, slug });
+  const act = (device, action, slug) => s.host.actor(`${device}.writer`).send(action, slug ? {slug} : {});
   const vars = async (name) => (await s.host.actor(name).context()).variables;
   const findings = async () => (await vars('episode')).findings;
   return { s, act, vars, findings };
@@ -19,11 +19,11 @@ async function start(journal = null) {
 
 test('posts published from the phone go live at the revisions pressed, and the site keeps each', async () => {
   const { s, act, vars, findings } = await start();
-  act('phone', 'write', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(120_000);
-  act('phone', 'write', 'payments');
-  act('phone', 'publish', 'payments');
+  act('phone', 'note.write', 'payments');
+  act('phone', 'note.publish', 'payments');
   await s.advance(600_000);
   const { live, main } = await vars('site');
   assert.ok(live.orders && live.payments, 'the first post is still on the site after the second');
@@ -40,10 +40,10 @@ test('posts published from the phone go live at the revisions pressed, and the s
 // publish of the revision being built now answers `publishing`.
 test('fuzz finding fixed: a second device publishing the same revision is told published, not failed', async () => {
   const { s, act, findings, vars } = await start();
-  act('phone', 'write', 'orders');
+  act('phone', 'note.write', 'orders');
   await s.advance(90_000);   // Obsidian Sync brings the note to the desktop
-  act('desktop', 'publish', 'orders');
-  act('phone', 'publish', 'orders');
+  act('desktop', 'note.publish', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(600_000);
   assert.deepEqual(await findings(), []);
   for (const device of ['phone', 'desktop']) assert.deepEqual((await vars(`${device}.writer`)).running, {}, `${device}'s publication ended`);
@@ -64,8 +64,8 @@ test('fuzz finding fixed: a late answer to an earlier draft save is not taken as
     { question: q('lossy'), value: 'drop' },       // the publish, lost on the way
   ]);
   await s.apply('link.condition', { link: 'phone.http', condition: 'slow' });
-  act('phone', 'write', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(1_000);
   await s.apply('link.condition', { link: 'phone.http', condition: 'lossy' });
   await s.advance(130_000);
@@ -95,15 +95,15 @@ test('a run is explained with every request named by its event and sender', asyn
 // unpublish are each refused (403), and nothing changes on the site.
 test('a stranger\'s writes are refused and change nothing; a server that let one through is a finding', async () => {
   const { s, act, vars, findings } = await start();
-  act('phone', 'write', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(240_000);
   const { revision } = (await vars('site')).live.orders;
   const stranger = s.host.actor('stranger');
-  stranger.send('act', { action: 'draft', slug: 'orders' });
-  stranger.send('act', { action: 'publish', slug: 'orders', revision });
-  stranger.send('act', { action: 'unpublish', slug: 'orders' });
-  stranger.send('act', { action: 'draft', slug: 'offers' });
+  stranger.send('post.draft', { slug: 'orders' });
+  stranger.send('post.publish', { slug: 'orders', revision });
+  stranger.send('post.unpublish', { slug: 'orders' });
+  stranger.send('post.draft', { slug: 'offers' });
   await s.advance(30_000);
   assert.deepEqual(await findings(), []);
   const { asked: _, ...page } = (await vars('site')).live.orders;
@@ -114,7 +114,7 @@ test('a stranger\'s writes are refused and change nothing; a server that let one
   const lax = structuredClone(world);
   lax.processors.find((p) => p.name === 'stranger.gateway').params.caller.maintainerOf = ['1001'];
   const t = await Simulation.start(lax, { seed: 1 });
-  t.host.actor('stranger').send('act', { action: 'draft', slug: 'offers' });
+  t.host.actor('stranger').send('post.draft', { slug: 'offers' });
   await t.advance(30_000);
   const found = (await t.host.actor('episode').context()).variables.findings;
   assert.deepEqual(found.map((f) => [f.promise, f.key]), [['maintainer-only', 'offers']]);
@@ -125,11 +125,11 @@ test('a stranger\'s writes are refused and change nothing; a server that let one
 // "Unpublish takes it off and keeps the draft".
 test('Unpublish takes the post off the site and keeps its draft; a page left up or a draft lost is a finding', async () => {
   const { s, act, vars, findings } = await start();
-  act('phone', 'write', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(240_000);
   assert.ok((await vars('site')).live.orders, 'published first');
-  act('phone', 'unpublish', 'orders');
+  act('phone', 'note.unpublish', 'orders');
   await s.advance(240_000);
   assert.deepEqual(await findings(), []);
   assert.equal((await vars('site')).live.orders, undefined, 'off the site');
@@ -142,12 +142,12 @@ test('Unpublish takes the post off the site and keeps its draft; a page left up 
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('unpublish-keeps-draft');
   const row1 = { kind: 'row', key: 'orders', state: 'unpublishing', revision: 'r1', publishedRevision: 'r1', markdown: '# orders' };
-  monitor.send('observation', { kind: 'live', key: 'orders', revision: 'r1' });
-  monitor.send('observation', row1);
-  monitor.send('observation', { ...row1, state: 'draft', publishedRevision: null });
-  monitor.send('observation', { kind: 'live', key: 'payments', revision: null });
-  monitor.send('observation', { ...row1, key: 'payments' });
-  monitor.send('observation', { ...row1, key: 'payments', state: 'draft', publishedRevision: null, markdown: '', revision: 'r0' });
+  monitor.send('live', { key: 'orders', revision: 'r1' });
+  monitor.send('row', row1);
+  monitor.send('row', { ...row1, state: 'draft', publishedRevision: null });
+  monitor.send('live', { key: 'payments', revision: null });
+  monitor.send('row', { ...row1, key: 'payments' });
+  monitor.send('row', { ...row1, key: 'payments', state: 'draft', publishedRevision: null, markdown: '', revision: 'r0' });
   await t.advance(1_000);
   const found = (await t.host.actor('episode').context()).variables.findings;
   assert.deepEqual(found.map((f) => [f.promise, f.key]), [['unpublish-keeps-draft', 'orders'], ['unpublish-keeps-draft', 'payments']]);
@@ -176,21 +176,21 @@ test('a plugin release mid-run: a publication on its way finishes on its version
   const operations = [];
   s.on('event', (e) => { if (e.type === 'operator') operations.push([e.action, e.application, e.migrated]); });
   await s.apply('link.condition', { link: 'site', condition: 'slow' });
-  const act = (action, slug) => s.host.actor('phone.writer').send('act', { action, slug });
+  const act = (action, slug) => s.host.actor('phone.writer').send(action, slug ? {slug} : {});
   const told = async (slug) => (await s.host.actor('live-at-revision').context()).variables.told[slug]?.outcome;
-  act('write', 'orders');
-  act('publish', 'orders');
+  act('note.write', 'orders');
+  act('note.publish', 'orders');
   await s.advance(5_000);
-  s.host.actor('operator').send('act', { action: 'ship', charts: true });
+  s.host.actor('operator').send('release.ship', { charts: true });
   // each device's updater finds it at its own check and loads its charts into that device's plugin
   for (let waited = 0; !operations.some(([, application]) => application === 'phone.plugin') && waited < 3_600_000; waited += 60_000) await s.advance(60_000);
   assert.deepEqual(operations.find(([, application]) => application === 'phone.plugin'), ['deploy', 'phone.plugin', false], 'the phone\'s plugin loaded the release\'s charts, nothing migrated');
   assert.ok(operations.every(([action, , migrated]) => action === 'deploy' && migrated === false));
-  act('write', 'payments');
-  act('publish', 'payments');
+  act('note.write', 'payments');
+  act('note.publish', 'payments');
   await s.advance(30_000);
-  act('stop', 'orders');
-  act('stop', 'payments');
+  act('note.stop', 'orders');
+  act('note.stop', 'payments');
   await s.advance(1_000);
   assert.equal(await told('orders'), 'cancelled', 'started before the release: the old chart');
   assert.equal(await told('payments'), 'stopped-watching', 'started after it: the new chart');
@@ -203,9 +203,9 @@ test('a note\'s image goes to the site whole, also when an upload\'s answer is l
   const q = (condition) => `link phone.http ${condition}`;
   const { s, act, vars, findings } = await start([{ question: q('lossy'), value: 'lose' }]);
   await s.apply('link.condition', { link: 'phone.http', condition: 'lossy' });
-  act('phone', 'write', 'orders');
-  act('phone', 'attach', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.attach', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(600_000);
   assert.deepEqual(await findings(), []);
   const { main, live } = await vars('site');
@@ -221,12 +221,12 @@ test('a note\'s image goes to the site whole, also when an upload\'s answer is l
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('images-whole');
   const sha = (c) => c.repeat(64);
-  monitor.send('observation', { kind: 'pressed', key: 'orders', revision: 'r1', images: { 'a.png': { sha256: sha('a') } } });
-  monitor.send('observation', { kind: 'pressed', key: 'payments', revision: 'r2', images: { 'b.png': { sha256: sha('b') } } });
-  monitor.send('observation', { kind: 'pressed', key: 'offers', revision: 'r3', images: { 'c.png': { sha256: sha('c') } } });
-  monitor.send('observation', { kind: 'blob', key: 'k-b', received: 3, pieces: 3 });
-  monitor.send('observation', { kind: 'blob', key: 'k-c', received: 2, pieces: 3 });
-  monitor.send('observation', { kind: 'commit', key: 'c1', by: 'press', slugs: ['orders', 'payments', 'offers'],
+  monitor.send('pressed', { key: 'orders', revision: 'r1', images: { 'a.png': { sha256: sha('a') } } });
+  monitor.send('pressed', { key: 'payments', revision: 'r2', images: { 'b.png': { sha256: sha('b') } } });
+  monitor.send('pressed', { key: 'offers', revision: 'r3', images: { 'c.png': { sha256: sha('c') } } });
+  monitor.send('blob', { key: 'k-b', received: 3, pieces: 3 });
+  monitor.send('blob', { key: 'k-c', received: 2, pieces: 3 });
+  monitor.send('commit', { key: 'c1', by: 'press', slugs: ['orders', 'payments', 'offers'],
     revisions: { orders: 'r1', payments: 'r2', offers: 'r3' },
     images: { orders: {}, payments: { 'b.png': { key: 'k-b', sha256: sha('b') }, 'x.png': { key: 'k-b', sha256: sha('b') } }, offers: { 'c.png': { key: 'k-c', sha256: sha('c') } } } });
   await t.advance(1_000);
@@ -248,7 +248,7 @@ test('a release whose charts do not compile is never installed, code or charts o
     s.on('event', (e) => { if (e.type === 'step' && e.chart === 'installation' && e.event?.name === 'report') reports.push(e.event.data.state); });
     const corrupt = [];
     s.on('event', (e) => { if (e.type === 'step' && e.chart === 'updater' && e.event?.name === 'corrupt') corrupt.push(e.at); });
-    s.host.actor('operator').send('act', { action: 'ship', charts, broken: true });
+    s.host.actor('operator').send('release.ship', { charts, broken: true });
     await s.advance(120_000);
     assert.deepEqual((await s.host.actor('episode').context()).variables.findings, [], `charts only: ${charts}`);
     for (const device of ['phone', 'desktop'])
@@ -262,11 +262,11 @@ test('a release whose charts do not compile is never installed, code or charts o
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('updates');
   const ok = { 'main.js': { sha256: 'm2', compiles: true }, 'publication.scxml': { sha256: 'p2', compiles: true } };
-  monitor.send('observation', { kind: 'updater', key: 'phone', state: 'updated', version: '1.0.1', installed: '1.0.1', files: ok });
-  monitor.send('observation', { kind: 'updater', key: 'phone', state: 'updated', version: '1.0.2', installed: '1.0.1', files: ok });
-  monitor.send('observation', { kind: 'updater', key: 'desktop', state: 'updated', version: '1.0.1', installed: '1.0.1',
+  monitor.send('updater', { key: 'phone', state: 'updated', version: '1.0.1', installed: '1.0.1', files: ok });
+  monitor.send('updater', { key: 'phone', state: 'updated', version: '1.0.2', installed: '1.0.1', files: ok });
+  monitor.send('updater', { key: 'desktop', state: 'updated', version: '1.0.1', installed: '1.0.1',
     files: { ...ok, 'publication.scxml': { sha256: 'p2', compiles: false } } });
-  monitor.send('observation', { kind: 'updater', key: 'desktop', state: 'failed', version: '1.0.3', installed: '1.0.1', files: ok });
+  monitor.send('updater', { key: 'desktop', state: 'failed', version: '1.0.3', installed: '1.0.1', files: ok });
   await t.advance(1_000);
   const found = (await t.host.actor('episode').context()).variables.findings;
   assert.deepEqual(found.map((f) => [f.promise, f.key, f.message.replace(/^.*?, and /, '')]),
@@ -281,10 +281,10 @@ test('an expired token is refreshed and the request tried again; the settings ne
   const { s, act, vars, findings } = await start();
   const steps = [];
   s.on('event', (e) => { if (e.type === 'step' && e.chart === 'exchange') steps.push(...e.entered); });
-  act('phone', 'write', 'orders');
+  act('phone', 'note.write', 'orders');
   await s.advance(1_000);
   s.host.actor('phone.oauth').send('expire');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(600_000);
   assert.ok(steps.includes('refreshing'), 'a request found the token stale');
   assert.ok((await vars('site')).live.orders, 'the post went live on the fresh token');
@@ -295,11 +295,11 @@ test('an expired token is refreshed and the request tried again; the settings ne
   // the monitor itself
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('signed');
-  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-in', login: 'dario' });
-  monitor.send('observation', { kind: 'tokens', key: 'phone', held: false, fresh: false });
-  monitor.send('observation', { kind: 'signed', key: 'desktop', state: 'signed-in', login: 'dario' });
-  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-out' });
-  monitor.send('observation', { kind: 'signed', key: 'phone', state: 'signed-in', login: 'dario' });
+  monitor.send('signed', { key: 'phone', state: 'signed-in', login: 'dario' });
+  monitor.send('tokens', { key: 'phone', held: false, fresh: false });
+  monitor.send('signed', { key: 'desktop', state: 'signed-in', login: 'dario' });
+  monitor.send('signed', { key: 'phone', state: 'signed-out' });
+  monitor.send('signed', { key: 'phone', state: 'signed-in', login: 'dario' });
   await t.advance(1_000);
   const found = (await t.host.actor('episode').context()).variables.findings;
   assert.deepEqual(found.map((f) => [f.promise, f.key]), [['signed-in-holds-tokens', 'phone']]);
@@ -312,9 +312,9 @@ test('each piece of an image the server takes reaches the publication as progres
   const { s, act, findings } = await start();
   const progress = [];
   s.on('event', (e) => { if (e.type === 'step' && e.chart === 'publication' && e.event?.name === 'image.progress') progress.push(e.event.data); });
-  act('phone', 'write', 'orders');
-  act('phone', 'attach', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.attach', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(600_000);
   // three pieces: their bytes, each further on, the last the whole image
   const total = progress[0]?.total;
@@ -327,7 +327,7 @@ test('each piece of an image the server takes reaches the publication as progres
 test('Stop told cancelled after the server took that device\'s publish is a finding; before, or after another device\'s, is not', async () => {
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('stopped');
-  const o = (data) => monitor.send('observation', data);
+  const o = (data) => monitor.send(data.kind, data);
   o({ kind: 'pressed', key: 'orders', device: 'phone', revision: 'r1' });
   o({ kind: 'taken', key: 'orders', device: 'phone', revision: 'r1' });
   o({ kind: 'stopped', key: 'orders', device: 'phone', revision: 'r1' });
@@ -378,9 +378,9 @@ test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.f
   // what the new instance asked of the device's tokens: signed out from its start, no refresh
   const asked = [];
   s.on('event', (e) => { if (e.type === 'observation' && e.kind === 'forwarded' && e.data.link === 'phone.oauth' && operations.length) asked.push(e.data.request); });
-  act('phone', 'sign-out');
+  act('phone', 'account.sign-out');
   await s.advance(5_000);
-  act('phone', 'sign-in');
+  act('phone', 'account.sign-in');
   await s.advance(60_000);
   assert.deepEqual(operations, [['rebuild', 'phone.plugin']]);
   assert.ok(!asked.includes('refresh'), `started signed out, so nothing to refresh: ${asked}`);
@@ -403,10 +403,10 @@ test('a plugin reloaded with a publication in flight publishes it again, and the
   await s.apply('link.condition', { link: 'site', condition: 'slow' });
   const seen = [];
   s.on('event', (e) => { if (e.type === 'observation' && e.data?.device === 'phone' && (e.kind === 'pressed' || e.kind === 'outcome')) seen.push(e.kind); });
-  act('phone', 'write', 'orders');
-  act('phone', 'publish', 'orders');
+  act('phone', 'note.write', 'orders');
+  act('phone', 'note.publish', 'orders');
   await s.advance(5_000);
-  act('phone', 'sign-in');
+  act('phone', 'account.sign-in');
   await s.advance(60_000);
   assert.deepEqual(seen, ['pressed', 'pressed'], 'published again by the new instance');
   for (let i = 0; i < 40; i++) await s.advance(60_000);
@@ -430,9 +430,9 @@ test('a writer whose post the site has not confirmed in half an hour is told why
     await s.apply('link.condition', { link: 'site', condition: 'slow' });
     const waiting = [];
     s.on('event', (e) => { if (e.type === 'observation' && e.kind === 'waiting') waiting.push(e); });
-    const act = (action, slug) => s.host.actor('phone.writer').send('act', { action, slug });
-    act('write', 'orders');
-    act('publish', 'orders');
+    const act = (action, slug) => s.host.actor('phone.writer').send(action, slug ? {slug} : {});
+    act('note.write', 'orders');
+    act('note.publish', 'orders');
     for (let i = 0; i < 40; i++) await s.advance(60_000);
     const findings = (await s.host.actor('episode').context()).variables.findings;
     s.close();
@@ -454,14 +454,14 @@ test('denying the next sign-in is a service decision and is consumed once', asyn
     const command = s.commands().find(c => c.args.event === 'scenario.deny-next-sign-in' && c.args.actor === s.idOf('phone.oauth'));
     await s.apply(command.name, command.args);
     await assert.rejects(s.apply('processor.send', { actor: command.args.actor, event: 'forget' }), /unavailable/);
-    act('phone', 'sign-out');
+    act('phone', 'account.sign-out');
     await s.advance(1000);
-    act('phone', 'sign-in');
+    act('phone', 'account.sign-in');
     await s.settle();
     await s.advance(25000);
     assert.equal((await vars('phone.oauth')).tokens, false);
     assert.equal((await vars('phone.oauth')).denyNext, false);
-    act('phone', 'sign-in');
+    act('phone', 'account.sign-in');
     await s.settle();
     await s.advance(25000);
     assert.equal((await vars('phone.oauth')).tokens, true);

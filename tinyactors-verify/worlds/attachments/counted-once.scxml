@@ -27,7 +27,7 @@
   </script>
   <state id="watching">
     <onentry><send event="day" delay="86400s"/></onentry>
-    <transition event="observation" cond="_event.data.kind === 'received' &amp;&amp; !!_event.data.login">
+    <transition event="received" cond="!!_event.data.login">
       <assign location="today" expr="put(today, _event.data.login, put(today[_event.data.login] || {}, _event.data.key, true))"/>
       <assign location="flight" expr="put(flight, _event.data.key, _event.data.login)"/>
       <send event="settled" delay="1200s"><content expr="({ upload: _event.data.key })"/></send>
@@ -43,7 +43,7 @@
     <transition event="turned">
       <assign location="turning" expr="false"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'quota' &amp;&amp; !turning &amp;&amp; quota - _event.data.files &gt; count(_event.data.key)">
+    <transition event="quota" cond="!turning &amp;&amp; quota - _event.data.files &gt; count(_event.data.key)">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'quota-counted-once', key: _event.data.key,
           message: _event.data.key + '\'s quota says ' + (quota - _event.data.files) + ' files used today, but the server took ' + count(_event.data.key) + ' uploads of theirs today' })"/>

@@ -38,13 +38,13 @@
     }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'pressed'">
+    <transition event="pressed">
       <assign location="pressed" expr="put(pressed, _event.data.key, put(pressed[_event.data.key] || {}, _event.data.revision, hashes(_event.data.images)))"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'blob' &amp;&amp; _event.data.received &gt;= _event.data.pieces">
+    <transition event="blob" cond="_event.data.received &gt;= _event.data.pieces">
       <assign location="whole" expr="put(whole, _event.data.key, true)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+    <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="findings(_event.data)" item="item">
         <send targetexpr="episode" event="finding"><content expr="item"/></send>
       </foreach>

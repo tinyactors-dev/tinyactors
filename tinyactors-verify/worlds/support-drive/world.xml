@@ -24,7 +24,11 @@
   <link id="stranger.http" from="stranger" type="http" to="stranger.gateway" conditions="up"/>
   <driver name="bob" chart="editor.scxml" v:icon="pen-line" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;}"/>
   <driver name="stranger" chart="../obsidian/stranger.scxml" v:icon="user-x" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;, &quot;login&quot;: &quot;ann&quot;, &quot;pace&quot;: &quot;3s&quot;}"/>
-  <monitor name="maintainer-only" chart="../obsidian/maintainer-only.scxml" watches="site stranger"/>
+  <monitor name="maintainer-only" chart="../obsidian/maintainer-only.scxml" watches="site stranger">
+    <subscribe from="bob" events="pressed unpublish"/>
+    <subscribe from="site" events="commit"/>
+    <subscribe from="stranger" events="stranger"/>
+  </monitor>
   <drive links="bob.http stranger.http" answer="response">
     <seed path="/api/news" each="posts" detail="/api/news/{slug}" into="catalog site" param="news" token="bob.http"/>
     <request event="put.draft" method="PUT" path="/api/news/{slug}" body="markdown" type="text/markdown; charset=utf-8"/>

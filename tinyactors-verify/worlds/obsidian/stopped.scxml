@@ -28,18 +28,18 @@
     }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'stopped'">
+    <transition event="stopped">
       <assign location="stops" expr="put(stops, _event.data.key, { device: _event.data.device, revision: _event.data.revision })"/>
       <script>stops[_event.data.key].taken = !!taken[_event.data.key + ' ' + _event.data.device];</script>
     </transition>
     <!-- the server took this device's publish (the gateway answered 202) -->
-    <transition event="observation" cond="_event.data.kind === 'taken'">
+    <transition event="taken">
       <assign location="taken" expr="put(taken, _event.data.key + ' ' + _event.data.device, true)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'pressed'">
+    <transition event="pressed">
       <assign location="taken" expr="drop(taken, _event.data.key + ' ' + _event.data.device)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'outcome'">
+    <transition event="outcome">
       <if cond="broken(_event.data)">
         <send targetexpr="episode" event="finding">
           <content expr="({ promise: 'stop-says-what-it-did', key: _event.data.key,

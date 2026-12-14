@@ -33,7 +33,7 @@
     function entry(key) { return open[key] || {}; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'predicted' || _event.data.kind === 'real'">
+    <transition event="predicted real">
       <assign location="o" expr="put(entry(_event.data.key), _event.data.kind, _event.data)"/>
       <if cond="o.predicted &amp;&amp; o.real">
         <if cond="differs(o.predicted, o.real)">

@@ -43,6 +43,14 @@
         "reason": {"type": "string", "minLength": 1}
       },
       "required": ["action", "application", "reason"]
+    },
+    "noteSlug": {
+      "title": "Note slug",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "Lowercase words or numbers separated by hyphens.",
+      "examples": ["orders", "payment-retries"]
     }
   }
 }

@@ -94,14 +94,55 @@
   <driver name="clock" chart="tokens.scxml" v:icon="timer" params="{&quot;tokens&quot;: [&quot;tinyactors://verify/@phone.oauth&quot;, &quot;tinyactors://verify/@desktop.oauth&quot;]}"/>
   <driver name="stranger" chart="stranger.scxml" v:icon="user-x" params="{&quot;site&quot;: &quot;tinyactors://verify/@site&quot;}"/>
 
-  <monitor name="live-at-revision" html:title="Published revisions match the request" chart="live-at-revision.scxml" watches="site phone.writer desktop.writer"/>
-  <monitor name="one-build" html:title="Each publication produces one build" chart="one-build.scxml" watches="site"/>
-  <monitor name="unpublish-keeps-draft" html:title="Unpublishing preserves the draft" chart="unpublish-keeps-draft.scxml" watches="catalog site"/>
-  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="maintainer-only.scxml" watches="site stranger"/>
-  <monitor name="stopped" html:title="Cancellation reports what happened" chart="stopped.scxml" watches="phone.writer desktop.writer phone.gateway desktop.gateway"/>
-  <monitor name="signed" html:title="Signed-in devices hold tokens" chart="signed.scxml" watches="phone.browser desktop.browser phone.oauth desktop.oauth"/>
-  <monitor name="updates" html:title="Updates install complete releases" chart="updates.scxml" watches="phone.store desktop.store releases"/>
+  <monitor name="live-at-revision" html:title="Published revisions match the request" chart="live-at-revision.scxml" watches="site phone.writer desktop.writer">
+    <subscribe from="site" events="commit live"/>
+    <subscribe from="phone.writer" events="pressed unpublishing outcome"/>
+    <subscribe from="desktop.writer" events="pressed unpublishing outcome"/>
+  </monitor>
+  <monitor name="one-build" html:title="Each publication produces one build" chart="one-build.scxml" watches="site">
+    <subscribe from="site" events="commit"/>
+    <subscribe from="phone.writer" events="pressed unpublish"/>
+    <subscribe from="desktop.writer" events="pressed unpublish"/>
+  </monitor>
+  <monitor name="unpublish-keeps-draft" html:title="Unpublishing preserves the draft" chart="unpublish-keeps-draft.scxml" watches="catalog site">
+    <subscribe from="site" events="live commit"/>
+    <subscribe from="catalog" events="row"/>
+  </monitor>
+  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="maintainer-only.scxml" watches="site stranger">
+    <subscribe from="site" events="commit"/>
+    <subscribe from="stranger" events="stranger"/>
+    <subscribe from="phone.writer" events="pressed unpublish"/>
+    <subscribe from="desktop.writer" events="pressed unpublish"/>
+  </monitor>
+  <monitor name="stopped" html:title="Cancellation reports what happened" chart="stopped.scxml" watches="phone.writer desktop.writer phone.gateway desktop.gateway">
+    <subscribe from="phone.writer" events="stopped pressed outcome"/>
+    <subscribe from="desktop.writer" events="stopped pressed outcome"/>
+    <subscribe from="phone.gateway" events="taken"/>
+    <subscribe from="desktop.gateway" events="taken"/>
+  </monitor>
+  <monitor name="signed" html:title="Signed-in devices hold tokens" chart="signed.scxml" watches="phone.browser desktop.browser phone.oauth desktop.oauth">
+    <subscribe from="phone.browser" events="signed"/>
+    <subscribe from="desktop.browser" events="signed"/>
+    <subscribe from="phone.oauth" events="tokens"/>
+    <subscribe from="desktop.oauth" events="tokens"/>
+  </monitor>
+  <monitor name="updates" html:title="Updates install complete releases" chart="updates.scxml" watches="phone.store desktop.store releases">
+    <subscribe from="phone.store" events="updater"/>
+    <subscribe from="desktop.store" events="updater"/>
+  </monitor>
   <picture observations="refused lost dropped" reason="a link's outcomes, shown on the link in the picture; their consequences are judged by the boundary monitors (unanswered, answers) and by the promises of the charts that hear the failure"/>
-  <monitor name="images-whole" html:title="Published images arrive intact" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer"/>
-  <monitor name="told-why" html:title="Writers get an answer within 30 minutes" chart="told-why.scxml" watches="phone.gateway desktop.gateway phone.notices desktop.notices phone.writer desktop.writer"/>
+  <monitor name="images-whole" html:title="Published images arrive intact" chart="images-whole.scxml" watches="site blobs phone.writer desktop.writer">
+    <subscribe from="site" events="commit"/>
+    <subscribe from="blobs" events="blob"/>
+    <subscribe from="phone.writer" events="pressed"/>
+    <subscribe from="desktop.writer" events="pressed"/>
+  </monitor>
+  <monitor name="told-why" html:title="Writers get an answer within 30 minutes" chart="told-why.scxml" watches="phone.gateway desktop.gateway phone.notices desktop.notices phone.writer desktop.writer">
+    <subscribe from="phone.writer" events="outcome stopped pressed"/>
+    <subscribe from="desktop.writer" events="outcome stopped pressed"/>
+    <subscribe from="phone.gateway" events="taken"/>
+    <subscribe from="desktop.gateway" events="taken"/>
+    <subscribe from="phone.notices" events="waiting"/>
+    <subscribe from="desktop.notices" events="waiting"/>
+  </monitor>
 </world>

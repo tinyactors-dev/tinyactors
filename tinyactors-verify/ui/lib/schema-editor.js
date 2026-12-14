@@ -12,8 +12,8 @@ export function schemaEditor(schema,documents,actor,submit) {
   form.noValidate = true;
   form.innerHTML = `
     <div class="editor-context"><verify-icon name="orbit"></verify-icon>${h(human(actor.name || actor.chart))} · Simulation</div>
-    <label class="variant" ${variants.length===1?'hidden':''}>Action
-      <select>${variants.map((s,i) => `<option value="${i}">${h(s.title || human(s.properties?.action?.const) || 'Option '+(i+1))}</option>`).join('')}</select>
+    <label class="variant" ${variants.length===1?'hidden':''}>Variant
+      <select>${variants.map((s,i) => `<option value="${i}">${h(s.title || 'Option '+(i+1))}</option>`).join('')}</select>
     </label>
     <div class="editor-content"></div>
     <div class="editor-footer"><span role="alert"></span><button class="primary" type="submit"><verify-icon name="play"></verify-icon><span></span></button></div>`;

@@ -9,6 +9,7 @@
   <datamodel>
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
   </datamodel>
   <script>
     // the publication's slug: its name is DEVICE.publication.SLUG
@@ -25,7 +26,7 @@
     <!-- the plugin's watching says the site has not confirmed the post, and why -->
     <transition event="building" cond="!!(_event.data &amp;&amp; _event.data.waiting)">
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'waiting', key: slugOf(_event.data), device: device,
+        <content expr="({ source: observationSource, kind: 'waiting', key: slugOf(_event.data), device: device,
           problem: (_event.data.waiting.problem &amp;&amp; _event.data.waiting.problem.message) || null })"/>
       </send>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
@@ -33,7 +34,7 @@
     <!-- the plugin cannot reach the server, and says so -->
     <transition event="waiting">
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'waiting', key: slugOf(_event.data), device: device, problem: _event.data.why || null })"/>
+        <content expr="({ source: observationSource, kind: 'waiting', key: slugOf(_event.data), device: device, problem: _event.data.why || null })"/>
       </send>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
     </transition>

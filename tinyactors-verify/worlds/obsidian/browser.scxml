@@ -20,6 +20,7 @@
     <data id="login" expr="null"/>        <!-- the login actor -->
     <data id="writer" expr="null"/>       <!-- the writer driver: main.js, which resumes the outbox -->
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="takes" expr="'20s'"/>
     <data id="chooser" expr="null"/>
     <data id="back" expr="null"/>         <!-- {code, state}: the callback chosen about -->
@@ -54,7 +55,7 @@
     </transition>
     <transition event="report">
       <if cond="episode">
-        <send targetexpr="episode" event="observation"><content expr="({ kind: 'signed', key: device, state: _event.data.state, login: _event.data.login || null })"/></send>
+        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'signed', key: device, state: _event.data.state, login: _event.data.login || null })"/></send>
       </if>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
     </transition>

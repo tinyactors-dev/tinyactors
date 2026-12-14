@@ -54,9 +54,10 @@ class VerifyApp extends HTMLElement {
       const up = { name: 'link.condition', args: { link, condition: current }, icon: CONDITION[current]?.icon, title: current };
       this.actions.open({ x, y, ring: true, items: [up, ...commands].map((c) => ({ icon: c.icon, label: c.args.condition, on: c.args.condition === current, run: () => this.#act(c) })) });
     });
-    canvas.addEventListener('act', async (e) => {
+    canvas.addEventListener('driver', async (e) => {
       if (store.mode === 'live' || store.mode === 'fuzz') return;
       const { actor, x, y } = e.detail;
+      if (store.mode === 'simulation') return desk.act('actions',actor).catch(error => desk.notify(error.message));
       const all = await store.commands();
       // what a person can do as this driver: answer its open question (its chart's own choices, publish orders),
       // then take it over or let it go. The raw events its chart accepts stay in the palette: sent bare, without
@@ -78,13 +79,13 @@ class VerifyApp extends HTMLElement {
     });
     // a question for a driver a person acts for: its answers open beside it, and the clock waits
     store.addEventListener('choice', (e) => {
-      if (desk.view !== 'engine') return;
+      if (desk.view !== 'engine' || desk.dialog?.open) return;
       const q = e.detail;
       if (!store.taken?.has(String(q.actor)) || this.actions.isOpen) return;
       const p = canvas.scene.pos.get(q.actor) ?? canvas.scene.layout.of.get(store.actors.get(q.actor)?.group);
       if (!p) return;
       const [px, py] = canvas.camera.toScreen(p.x, p.y);
-      canvas.dispatchEvent(new CustomEvent('act', { detail: { actor: q.actor, x: px, y: py } }));
+      canvas.dispatchEvent(new CustomEvent('driver', { detail: { actor: q.actor, x: px, y: py } }));
     });
     canvas.addEventListener('data', (e) => { const a = store.actors.get(e.detail.actor); if (a) { if (store.mode === 'live') desk.inspect(a); else this.inspector.show(a); } });
     store.addEventListener('data', (e) => { if (this.inspector.isOpen && this.inspector.actor?.id === e.detail.actor) this.inspector.show(this.inspector.actor); });
@@ -137,7 +138,7 @@ class VerifyApp extends HTMLElement {
     canvas.addEventListener('select', (e) => { chartButton.hidden = !e.detail.actor; });
 
     addEventListener('keydown', (e) => {
-      if (desk.view !== 'engine') return;
+      if (desk.view !== 'engine' || desk.dialog?.open) return;
       if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !palette.isOpen && document.activeElement?.tagName !== 'INPUT')) {
         e.preventDefault();
         palette.isOpen ? palette.close() : this.openPalette();

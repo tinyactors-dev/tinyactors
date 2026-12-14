@@ -20,14 +20,14 @@
     function has(upload) { return waiting.some(function (w) { return w.upload === upload; }); }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'received' &amp;&amp; !has(_event.data.key)">
+    <transition event="received" cond="!has(_event.data.key)">
       <assign location="waiting" expr="waiting.concat([{ upload: _event.data.key, login: _event.data.login, name: _event.data.name }])"/>
       <send event="check" delayexpr="within"><content expr="({ upload: _event.data.key, login: _event.data.login })"/></send>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'attached'">
+    <transition event="attached">
       <assign location="waiting" expr="without(_event.data.key)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'told' &amp;&amp; oldest(_event.data.login, _event.data.key) !== null">
+    <transition event="told" cond="oldest(_event.data.login, _event.data.key) !== null">
       <assign location="hit" expr="oldest(_event.data.login, _event.data.key)"/>
       <assign location="waiting" expr="without(hit.upload)"/>
       <if cond="/did not finish/.test(_event.data.reason || '')">

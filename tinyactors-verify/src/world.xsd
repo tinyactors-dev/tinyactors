@@ -124,6 +124,14 @@
           </xs:element>
           <xs:element name="monitor">
             <xs:complexType>
+              <xs:sequence>
+                <xs:element name="subscribe" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:attribute name="from" type="v:name" use="required"/>
+                    <xs:attribute name="events" type="v:names" use="required"/>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
               <xs:attribute name="name" type="v:name"/>
               <xs:attribute name="chart" type="xs:string" use="required"/>
               <xs:attribute name="watches" type="v:names"/>

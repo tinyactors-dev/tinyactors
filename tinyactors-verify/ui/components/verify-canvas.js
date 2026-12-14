@@ -294,8 +294,8 @@ class VerifyCanvas extends HTMLElement {
     const tell = (type, detail) => this.dispatchEvent(new CustomEvent(type, { detail: { ...detail, ...at } }));
     // a person (a driver, or the actor of one): what they can do now, right there
     const driverOf = (name) => this.store.parts.get(name)?.kind === 'driver';
-    if (kind === 'part' && driverOf(id)) { const a = [...this.store.actors.values()].find((x) => x.group === id); if (a) return tell('act', { actor: a.id }); }
-    if (kind === 'actor' && driverOf(this.store.actors.get(id)?.group)) return tell('act', { actor: id });
+    if (kind === 'part' && driverOf(id)) { const a = [...this.store.actors.values()].find((x) => x.group === id); if (a) return tell('driver', { actor: a.id }); }
+    if (kind === 'actor' && driverOf(this.store.actors.get(id)?.group)) return tell('driver', { actor: id });
     if (kind === 'data') return tell('data', { actor: id });
     if (kind === 'part') return this.goToPart(id);
     if (kind === 'actor') {

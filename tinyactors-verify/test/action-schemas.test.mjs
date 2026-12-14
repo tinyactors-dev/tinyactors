@@ -27,18 +27,18 @@ test('simulation exposes executable examples and rejects invalid payloads before
   }
   const sim = server.simulation();
   const write = data => fetch(server.url+'/api/command',{method:'POST',body:JSON.stringify({
-    name:'driver.send',args:{actor:sim.idOf('phone.writer'),event:'act',data},
+    name:'driver.send',args:{actor:sim.idOf('phone.writer'),event:'note.write',data},
   })});
   const before = sim.journal.length;
-  const invalid = await write({action:'write',slug:'INVALID'});
+  const invalid = await write({slug:'INVALID'});
   assert.equal(invalid.status,400);
   assert.ok((await invalid.json()).issues.some(i => i.instancePath==='/slug'));
   assert.equal(sim.journal.length,before);
-  const value = {action:'write',slug:'my-note',title:'A new note',body:'First paragraph'};
+  const value = {slug:'my-note',title:'A new note',body:'First paragraph'};
   assert.equal((await write(value)).status,200);
   assert.deepEqual(sim.journal.at(-1).args.data,value);
   const bad = await fetch(server.url+'/api/command',{method:'POST',body:JSON.stringify({
-    name:'driver.send',args:{actor:sim.idOf('ann'),event:'act',data:{action:'fix',slug:'missing'}},
+    name:'driver.send',args:{actor:sim.idOf('ann'),event:'file.fix',data:{slug:'missing'}},
   })});
   assert.equal(bad.status,400);
 });
@@ -59,21 +59,19 @@ test('world-local schema references resolve across documents, with escaped keys 
   assert.throws(()=>resolver({})({$ref:'https://unknown.invalid/a'}),/Unknown schema/);
 });
 
-test('every bundled event variant has examples accepted by its full event schema', () => {
+test('each native event has examples accepted by its own schema', () => {
   const read = name => JSON.parse(readFileSync(new URL('../src/schemas/'+name+'.json',import.meta.url),'utf8'));
   const events = read('events');
-  events.writer.act = read('writer');
   const ajv = new Ajv({strict:false});
   formats(ajv);
   ajv.addSchema(read('shared'),'https://verify.invalid/shared.json');
   for (const [chart,group] of Object.entries(events)) {
+    assert.ok(!group.act && !group.chosen,chart);
     for (const [name,schema] of Object.entries(group)) {
       const id = chart+':'+name;
       const check = ajv.compile({...schema,$id:'https://verify.invalid/'+id+'.schema.json'});
-      for (const variant of schema.oneOf ?? [schema]) {
-        assert.ok(variant.examples?.length,id);
-        for (const example of variant.examples) assert.ok(check(example),id+' '+ajv.errorsText(check.errors));
-      }
+      assert.ok(schema.examples?.length,id);
+      for (const example of schema.examples) assert.ok(check(example),id+' '+ajv.errorsText(check.errors));
     }
   }
 });

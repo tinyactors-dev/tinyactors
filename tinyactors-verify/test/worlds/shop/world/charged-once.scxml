@@ -5,7 +5,7 @@
        datamodel="ecmascript" name="charged-once" initial="watching">
   <datamodel><data id="episode" expr="null"/></datamodel>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'charged' &amp;&amp; _event.data.count &gt; 1" target="broken">
+    <transition event="charged" cond="_event.data.count &gt; 1" target="broken">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'charged-once', key: _event.data.key, message: 'the card was charged ' + _event.data.count + ' times' })"/>
       </send>

@@ -20,13 +20,13 @@
     function unasked(o) { return o.slugs.filter(function (s) { return !asked(s, o.revisions[s]); }); }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'pressed'">
+    <transition event="pressed">
       <assign location="pressed" expr="put(pressed, _event.data.key, put(pressed[_event.data.key] || {}, _event.data.revision, true))"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'unpublish'">
+    <transition event="unpublish">
       <assign location="unpublish" expr="put(unpublish, _event.data.key, true)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+    <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="unasked(_event.data)" item="item">
         <send targetexpr="episode" event="finding">
           <content expr="({ promise: 'one-build', key: item, message: 'the press commit ' + _event.data.key + ' wrote ' + item + ' at ' + _event.data.revisions[item] + ', which no writer asked for' })"/>

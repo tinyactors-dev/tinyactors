@@ -4,50 +4,58 @@
      page that is on main. They read main (the site's facts) and push
      (<send type="github">). -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
-       datamodel="ecmascript" name="maintainer" initial="resting">
+       datamodel="ecmascript" name="maintainer" initial="maintainer">
   <datamodel>
     <data id="login" expr="'ann'"/>
     <data id="site" expr="null"/>
-    <data id="chooser" expr="null"/>
     <data id="pace" expr="'240s'"/>
     <data id="files" expr="({})"/>
     <data id="n" expr="0"/>
-    <data id="act" expr="null"/>
   </datamodel>
   <script>
     function options() {
-      var out = [{ value: { action: 'rest' }, weight: 4 }, { value: { action: 'docs' }, weight: 2 }];
-      Object.keys(files).sort().forEach(function (s) { if (files[s]) out.push({ value: { action: 'fix', slug: s }, weight: 1 }); });
+      var out = [{ value: { event: 'rest', data: {} }, weight: 4 }, { value: { event: 'docs.write', data: {} }, weight: 2 }];
+      Object.keys(files).sort().forEach(function (s) { if (files[s]) out.push({ value: { event: 'file.fix', data: { slug: s } }, weight: 1 }); });
       return out;
     }
-    function change(a) {
+    function change(slug) {
       var out = {};
-      if (a.action === 'docs') out['docs/guide-' + (n % 3)] = { revision: 'docs-' + n, title: 'a guide' };
-      else out[a.slug] = { revision: files[a.slug].revision + '+fix' + n, title: files[a.slug].title };
+      if (slug === undefined) out['docs/guide-' + (n % 3)] = { revision: 'docs-' + n, title: 'a guide' };
+      else out[slug] = { revision: files[slug].revision + '+fix' + n, title: files[slug].title };
       return out;
     }
   </script>
-  <state id="maintainer">
-    <transition event="act chosen" cond="_event.name === 'act' || _event.data.ref === 'maintainer ' + login">
-      <assign location="act" expr="_event.name === 'act' ? _event.data : _event.data.value"/>
-      <if cond="act.action !== 'rest'">
-        <assign location="n" expr="n + 1"/>
-        <send type="github" event="github.push"><content expr="({ author: { name: login }, files: change(act) })"/></send>
-      </if>
+  <state id="maintainer" initial="resting">
+    <onentry><send event="tick" delayexpr="pace"/></onentry>
+    <transition event="rest" type="internal" target="resting"/>
+    <transition event="docs.write" type="internal" target="resting">
+      <assign location="n" expr="n + 1"/>
+      <send type="github" event="github.push"><content expr="({ author: { name: login }, files: change() })"/></send>
     </transition>
+    <transition event="file.fix" cond="!!files[_event.data.slug]" type="internal" target="resting">
+      <assign location="n" expr="n + 1"/>
+      <send type="github" event="github.push"><content expr="({ author: { name: login }, files: change(_event.data.slug) })"/></send>
+    </transition>
+    <transition event="file.fix" type="internal" target="resting"/>
     <transition event="pushed error.communication"/>
+    <!-- Keep the timer alive if the person holds the decision across a tick. -->
+    <transition event="tick"><send event="tick" delayexpr="pace"/></transition>
     <state id="resting">
-      <onentry><send event="tick" delayexpr="pace"/></onentry>
-      <transition event="tick" target="looking"/>
+      <transition event="tick" target="looking">
+        <send event="tick" delayexpr="pace"/>
+      </transition>
     </state>
     <state id="looking">
       <onentry><send targetexpr="site" event="site.facts"/></onentry>
-      <transition event="site.facts" target="resting">
+      <transition event="site.facts" target="deciding">
         <assign location="files" expr="_event.data.files"/>
-        <send targetexpr="chooser" event="choose">
-          <content expr="({ question: 'maintainer ' + login, options: options(), ref: 'maintainer ' + login })"/>
-        </send>
       </transition>
+    </state>
+    <state id="deciding">
+      <invoke type="verify:chooser" src="episode" id="decision">
+        <param name="question" expr="'maintainer ' + login"/>
+        <param name="options" expr="options()"/>
+      </invoke>
     </state>
   </state>
 </scxml>

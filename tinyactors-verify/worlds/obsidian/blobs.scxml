@@ -14,6 +14,7 @@
        datamodel="ecmascript" name="blobs" initial="serving">
   <datamodel>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="held" expr="({})"/>     <!-- key -> pieces received -->
     <data id="stored" expr="({})"/>   <!-- key -> {pieces} -->
     <data id="d"/>
@@ -34,7 +35,7 @@
       <else/>
         <assign location="stored" expr="put(stored, d.key, { pieces: d.pieces })"/>
         <if cond="episode">
-          <send targetexpr="episode" event="observation"><content expr="({ kind: 'blob', key: d.key, received: count(d.key), pieces: d.pieces })"/></send>
+          <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'blob', key: d.key, received: count(d.key), pieces: d.pieces })"/></send>
         </if>
         <send targetexpr="_event.origin" event="stored"><content expr="({ key: d.key })"/></send>
       </if>

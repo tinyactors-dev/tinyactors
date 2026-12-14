@@ -161,7 +161,7 @@ async function episode(world, { seed, journal: replayed, rest, horizon, step, we
       }),
       observe: (data) => simulation.exclusive(async () => {
         if (simulation.closed) return;
-        simulation.host.send(BigInt(simulation.episode), 'observation', data);
+        simulation.host.send(BigInt(simulation.episode), 'observation', { ...data, source: 'library' });
         await simulation.settle();
       }),
     };

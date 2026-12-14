@@ -1,3 +1,4 @@
+import { action } from '../lib/domain.js';
 import './verify-icon.js';
 import { present, text } from '../lib/presentation.js';
 import { chartModel } from '../lib/charts.js';
@@ -316,8 +317,7 @@ class VerifyStory extends HTMLElement {
       body.append(icon(c?.icon ?? 'zap', 'loud'), el('b', 'loud', `${row.link} turns ${row.value}`));
     } else if (row.type === 'act') {
       body.append(this.#who(row.actor), el('span', 'dim', 'chose'));
-      const v = row.choice;
-      if (v && typeof v === 'object') { body.append(el('b', '', v.action ?? text(v))); for (const [k, x] of Object.entries(v)) if (k !== 'action') body.append(this.#value(x)); } else body.append(el('b', '', String(v)));
+      body.append(el('b', '', action(row.choice)));
       const take = el('button', 'take'); take.type = 'button'; take.append(icon('hand'), el('span', '', 'do something else')); take.title = `Act in ${this.#name(row.actor)}'s place`;
       take.addEventListener('click', (e) => { e.stopPropagation(); this.dispatchEvent(new CustomEvent('take', { detail: { actor: row.actor, at: row.at } })); });
       if (this.store.mode === 'simulation') body.append(take);
@@ -382,7 +382,7 @@ class VerifyStory extends HTMLElement {
   #summary(r) {
     if (r.type === 'fault') return `${r.link} turns ${r.value}`;
     if (r.type === 'act') {
-      const v = r.choice; const what = v && typeof v === 'object' ? Object.values(v).map(text).join(' ') : v;
+      const v = r.choice; const what = action(v);
       const same = this.groups?.find((g) => g.rows.includes(r))?.rows.filter((x) => x.type === 'act' && JSON.stringify(x.choice) === JSON.stringify(v)) ?? [r];
       return `${same.map((x) => this.#name(x.actor)).join(' and ')} chose ${what}`;
     }

@@ -1,6 +1,6 @@
 import { fieldTree } from '../lib/schema-fields.js';
 import { schemaEditor } from '../lib/schema-editor.js';
-import { controls as shortcuts, receipt } from '../lib/driver-controls.js';
+import { controls as shortcuts, receipt, taskFor } from '../lib/driver-controls.js';
 import { loadHelp, formatted, describe } from '../lib/orbit-help.js';
 import { orbitChart } from '../lib/orbit-chart.js';
 import { galaxies, identity } from '../lib/galaxies.js';
@@ -265,12 +265,20 @@ class VerifyDesk extends HTMLElement {
       </aside></div>`;
   }
 
-  custom(actor) {
-    if (this.s.mode !== 'simulation' || this.s.part(actor.group)?.kind !== 'driver' ||
-        [...this.s.choices.values()].some(q => q.actor === actor.id)) return '';
-    const schema = this.catalog?.events?.[actor.chart]?.act;
-    if (!schema || schema['x-internal']) return '';
-    return button('custom',this.help.charts?.[actor.chart]?.controls?.compose || schema.title,'square-pen',actor.id,'compose');
+  choiceLabel(actor,value) {
+    return action(value,this.catalog.events?.[actor?.chart],this.help.charts?.[actor?.chart]?.controls);
+  }
+
+  eventLabel(actor,event) {
+    return eventName(event,this.catalog.events?.[actor?.chart],this.help.charts?.[actor?.chart]?.controls);
+  }
+
+  // Always answer with the exact option supplied by the chooser. A driver's
+  // offered arguments can differ from a similarly named form submission.
+  answers(actor) {
+    return [...this.s.choices.values()].filter(q => q.actor === actor.id).map(q =>
+      `<div class="quick"><p>${h(q.question)}</p><div>${q.options.map(({value},i) =>
+        button('choose',this.choiceLabel(actor,value),null,JSON.stringify([q.id,i]),'primary')).join('')}</div></div>`).join('');
   }
 
   async edit(command) {
@@ -285,12 +293,8 @@ class VerifyDesk extends HTMLElement {
     const editor = schemaEditor(schema,this.catalog.documents,actor,async data => {
       if (actor !== s.actors.get(actor.id) || actor.ended != null) return {error:'The actor has left this run.'};
       if ([...s.choices.values()].some(q => q.actor === actor.id)) return {error:'Answer the pending question first.'};
-      const spec = this.help.charts?.[actor.chart]?.controls;
-      const rule = spec?.event === command.args.event && spec.buttons.find(r => r.action === data?.action);
-      const key = rule && data[spec.parameter];
       const start = s.stepList.at(-1)?.id;
-      const task = rule ? {actor:actor.id,rule,key,label:rule.label+' '+key,
-        since:s.observations.at(-1),before:actor.variables?.[rule.savedIn]?.[key]} : null;
+      const task = taskFor(s,actor,this.help,{event:command.args.event,data});
       const result = await s.run(command.name,{...command.args,data});
       if (result.ok && editor.isConnected && this.dialog.open) {
         this.task = task;
@@ -307,14 +311,19 @@ class VerifyDesk extends HTMLElement {
 
   shortcut(item) {
     return button('shortcut',item.label,item.rule.icon,
-      JSON.stringify([item.actor,item.rule.action,item.key]),'primary');
+      JSON.stringify([item.actor,item.rule.event,item.key]),'primary');
   }
 
   quick(actor,compact = false) {
+    if (this.s.mode !== 'simulation' || actor.ended != null) return '';
+    const answers = this.answers(actor);
+    if (answers) return answers;
     const items = shortcuts(this.s,actor,this.help);
-    const custom = this.custom(actor);
-    if (!items.length && !custom) return '';
     const spec = this.help.charts?.[actor.chart]?.controls;
+    const schema = spec?.compose && this.catalog.events?.[actor.chart]?.[spec.compose];
+    const custom = schema && !schema['x-internal'] ?
+      button('custom',schema.title || human(spec.compose),'square-pen',actor.id,'compose') : '';
+    if (!items.length && !custom) return '';
     return `<div class="quick">${compact || !spec ? '' : '<strong>'+h(spec.title)+'</strong><p>'+h(spec.hint)+'</p>'}
       <div>${custom}${items.map(item => this.shortcut(item)).join('')}</div></div>`;
   }
@@ -324,9 +333,9 @@ class VerifyDesk extends HTMLElement {
     if (!task) return '';
     const actor = this.s.actors.get(task.actor);
     if (!actor) return '';
-    const next = shortcuts(this.s,actor,this.help).find(item => item.key === task.key && item.rule.action === task.rule.next);
+    const next = shortcuts(this.s,actor,this.help).find(item => item.key === task.key && item.rule.event === task.rule.next);
     const {message,record} = receipt(this.s,task);
-    const nextRule = this.help.charts[actor.chart].controls.buttons.find(r => r.action === task.rule.next);
+    const nextRule = this.help.charts[actor.chart].controls.buttons.find(r => r.event === task.rule.next);
     const inFlight = nextRule?.exclude && actor.variables?.[nextRule.exclude]?.[task.key];
     const view = record ? button('record','Server copy','file-text') : button('inspect',human(actor.name),'orbit',actor.id);
     return `<div class="receipt" role="status"><div><strong>${h(human(actor.name))} · ${h(task.label)}</strong>
@@ -335,7 +344,7 @@ class VerifyDesk extends HTMLElement {
   }
 
   diagram() {
-    const rows = waterfall(this.s, { all: this.all, start: this.start });
+    const rows = waterfall(this.s, { all:this.all, start:this.start, events:this.catalog.events, charts:this.help.charts });
     const focus = String(this.focusLane ?? '');
     const names = new Map();
     for (const r of rows) {
@@ -403,28 +412,27 @@ class VerifyDesk extends HTMLElement {
   async actions(id) {
     const s = this.s;
     this.commands = await s.commands();
-    const choices = this.commands.filter(c => c.name === 'choice.answer');
     const actors = [...s.actors.values()].filter(a => a.ended == null);
     const drivers = actors.filter(a => s.part(a.group)?.kind === 'driver' && (!id || id === a.id));
     const services = actors.filter(a => s.part(a.group)?.kind === 'processor' && a.variables?.chooser);
     const row = a => {
       const taken = s.taken.has(a.id);
       const driver = s.part(a.group).kind === 'driver';
-      const answers = choices.filter(c => s.choices.get(c.args.id)?.actor === a.id);
+      const pending = [...s.choices.values()].some(q => q.actor === a.id);
       const quick = this.quick(a,true);
-      const events = this.commands.filter(c => c.name === 'driver.send' && c.args.actor === a.id && (!this.custom(a) || c.args.event !== 'act'));
+      const compose = this.help.charts?.[a.chart]?.controls?.compose;
+      const events = this.commands.filter(c => c.name === 'driver.send' && c.args.actor === a.id && c.args.event !== compose);
       const schema = c => this.catalog?.events?.[a.chart]?.[c.args.event];
       const technical = events.filter(c => schema(c)?.['x-internal']);
       const show = c => button('event',schema(c)?.title || human(c.args.event), 'square-pen',this.commands.indexOf(c));
       return `<section class="actRow"><h3>${h(a.name || a.chart)} <span>${h(a.configuration.at(-1))}</span></h3>
-        ${answers.length ? '' : quick}
-        ${answers.length ? `<p>${h(s.choices.get(answers[0].args.id).question)}</p>` : ''}
-        ${answers.map(c => button('choose',human(action(c.args.value)),null,this.commands.indexOf(c),'primary')).join('')}
-        ${driver && !answers.length && a.variables?.chooser ? button('ask',quick ? 'Other choices at next turn' : 'Choose next action','hand',a.id) : ''}
+        ${id && this.view === 'engine' ? button('focus','Zoom to actor','orbit',a.id) : ''}
+        ${quick}
+        ${!pending ? events.filter(c => !technical.includes(c)).map(show).join('') : ''}
+        ${driver && !pending && (taken || this.commands.some(c => c.name === 'driver.take' && c.args.actor === a.id)) ? button('ask','Choose at next turn','hand',a.id) : ''}
         ${!driver && !taken ? button('take','Choose next reply','hand',a.id) : ''}
         ${taken ? button('release','Return control','undo-2',a.id) : ''}
-        ${!answers.length ? events.filter(c => !technical.includes(c)).map(show).join('') : ''}
-        ${technical.length && !answers.length ? `<details><summary>Internal events</summary>
+        ${technical.length && !pending ? `<details><summary>Internal events</summary>
           ${technical.map(show).join('')}</details>` : ''}</section>`;
     };
     this.panel('Simulation actions',`<p>Direct actions run now. Asking for the next turn advances time for all participants.</p>
@@ -470,7 +478,7 @@ class VerifyDesk extends HTMLElement {
     const meta = s.part(actor.group)?.meta;
     const current = s.mode === 'live' && actor.ended == null && id.startsWith('support/');
     const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
-    const trail = events.map(step => button('detail', clock(step.at) + ' · ' + eventName(step.event), 'activity', step.id)).join('');
+    const trail = events.map(step => button('detail', clock(step.at) + ' · ' + this.eventLabel(actor,step.event), 'activity', step.id)).join('');
     const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(icon('chevron-right')) : 'State not reported';
     const quick = this.quick(actor);
     this.panel(s.mode === 'live' ? identity(actor) : human(actor.name || identity(actor)), `
@@ -549,7 +557,16 @@ class VerifyDesk extends HTMLElement {
             return this.show('overview');
           }
           const more = state.children.length && depth.path.at(-1)?.id !== id ? button('deeper','Explore substates','orbit',id) : '';
-          return this.panel(human(id),this.quick(depth.actor,true)+more+describe(state,this.help.charts?.[depth.actor.chart]));
+          const actor = depth.actor, help = this.help.charts?.[actor.chart];
+          const canAct = s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' && !this.answers(actor);
+          this.commands = canAct ? await s.commands() : [];
+          const launch = event => {
+            const index = this.commands.findIndex(c => c.name === 'driver.send' && c.args.actor === actor.id && c.args.event === event);
+            const schema = this.catalog.events?.[actor.chart]?.[event];
+            return index < 0 || !schema || schema['x-internal'] || event === help?.controls?.compose ? '' :
+              button('event',schema.title || human(event),'square-pen',index);
+          };
+          return this.panel(human(id),this.quick(actor,true)+more+describe(state,help,launch));
         }
         case 'home':
           this.depth = null;
@@ -591,7 +608,7 @@ class VerifyDesk extends HTMLElement {
         case 'detail': {
           const step = s.steps.get(id);
           if (!step) return this.notify('Step is outside the retained history');
-          return this.panel(eventName(step.event),`
+          return this.panel(this.eventLabel(s.actors.get(step.actor),step.event),`
             ${s.steps.has(step.cause) ? button('detail','Previous cause','corner-up-left',step.cause) : ''}
             ${s.actors.has(step.actor) ? button('focus','Zoom to actor','orbit',step.actor) : ''}
             ${s.actors.has(step.actor) ? button('inspect','Participant','scan-eye',step.actor) : ''}
@@ -639,16 +656,16 @@ class VerifyDesk extends HTMLElement {
             <small>Revision ${h(revision)} · ${clock(record.at)}</small></div>`);
         }
         case 'shortcut': {
-          const [actorID,verb,key] = JSON.parse(id);
+          const [actorID,event,key] = JSON.parse(id);
           if (s.mode !== 'simulation') return;
           if (s.clock.running) await this.run('clock.pause');
           const actor = s.actors.get(actorID);
-          const item = shortcuts(s,actor,this.help).find(t => t.key === key && t.rule.action === verb);
+          const item = shortcuts(s,actor,this.help).find(t => t.key === key && t.rule.event === event);
           if (!item) {
             if (actor) this.inspect(actor);
             return this.notify('The available actions changed. Choose again.');
           }
-          const task = {...item, since:s.observations.at(-1), before:actor.variables[item.rule.savedIn]?.[key]};
+          const task = taskFor(s,actor,this.help,item.command.args.value ?? item.command.args);
           const start = s.stepList.at(-1)?.id;
           await this.run(item.command.name,item.command.args);
           this.task = task;
@@ -674,16 +691,21 @@ class VerifyDesk extends HTMLElement {
           return await this.actions(id);
         }
         case 'custom': {
-          const command = (await s.commands()).find(c => c.name === 'driver.send' && c.args.actor === id && c.args.event === 'act');
+          const event = this.help.charts?.[a?.chart]?.controls?.compose;
+          const command = (await s.commands()).find(c => c.name === 'driver.send' && c.args.actor === id && c.args.event === event);
           return await this.edit(command);
         }
         case 'event': return await this.edit(this.commands[id]);
         case 'choose': {
-          const c = this.commands[id];
-          const args = {...c.args};
-          this.task = null;
-          this.start = s.stepList.at(-1)?.id;
-          await this.run(c.name,args);
+          const [question,index] = JSON.parse(id);
+          const pending = s.choices.get(question);
+          if (!pending?.options[index]) return this.notify('That question has already been answered.');
+          const {value} = pending.options[index];
+          const task = taskFor(s,s.actors.get(pending.actor),this.help,value ?? {});
+          const start = s.stepList.at(-1)?.id;
+          await this.run('choice.answer',{id:question,value});
+          this.task = task;
+          this.start = start;
           trace();
           return;
         }

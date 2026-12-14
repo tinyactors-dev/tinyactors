@@ -51,3 +51,10 @@ export async function rootName(text) {
   const p = await sxml();
   return JSON.parse(p.evaluate('local-name(/*)', { context: p.parse(text) }).serialize({ method: 'json' }));
 }
+
+// A scripted driver with only timers and inputs has nothing to hand over.
+export async function invokesChooser(text) {
+  const p = await sxml();
+  const test = 'exists(//*:invoke[@type="verify:chooser"])';
+  return JSON.parse(p.evaluate(test, { context: p.parse(text) }).serialize({ method: 'json' }));
+}

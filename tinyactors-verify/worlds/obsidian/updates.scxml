@@ -23,7 +23,7 @@
     }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'updater' &amp;&amp; _event.data.state === 'updated'">
+    <transition event="updater" cond="_event.data.state === 'updated'">
       <assign location="wrong" expr="problem(_event.data)"/>
       <if cond="wrong">
         <send targetexpr="episode" event="finding">

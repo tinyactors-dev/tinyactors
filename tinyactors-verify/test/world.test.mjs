@@ -60,3 +60,20 @@ test('every <send type> without a far end is named, and a link of its type serve
   const elsewhere = await unconnected(await loadWorld(variant((text) => text.replace('<link from="shop"', '<link from="customer"'))));
   assert.deepEqual(elsewhere.map((m) => [m.part, m.type]), [['shop', 'payments']]);
 });
+
+test('a monitor must name an observation source and the events to receive', async () => {
+  const shop = await loadWorld(SHOP);
+  assert.deepEqual(shop.monitors[0].subscriptions, [{ from: 'payments', events: ['charged'] }]);
+  await assert.rejects(loadWorld(variant(text => text.replace('subscribe from="payments"', 'subscribe from="bank"'))), /unknown observation source bank/);
+  await assert.rejects(loadWorld(variant(text => text.replace(/<subscribe[^>]*\/>/, ''))), /subscribe/);
+});
+
+test('a reader of a kind from one source does not hide an unread occurrence from another', async () => {
+  const { readers, tally, seen, missing } = await import('../src/missing.mjs');
+  const read = await readers(await loadWorld(SHOP));
+  const steps = ['payments', 'customer'].map(source => ({
+    type: 'step', chart: 'episode', event: { name: 'observation', data: { source, kind: 'charged' } },
+  }));
+  const counts = tally(seen(), { steps, actors: new Map() });
+  assert.deepEqual(missing({ read }, counts).unread, [{ kind: 'charged', count: 1 }]);
+});

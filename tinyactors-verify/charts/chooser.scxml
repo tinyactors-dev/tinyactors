@@ -87,10 +87,13 @@
     function offers(options, v) {
       return options.some(function (o) { return JSON.stringify(o.value) === JSON.stringify(v); });
     }
-    function replayed(question, options) {
+    function replayed(question, options, invoked) {
       var n = asked[question] || 0;
       asked[question] = n + 1;
       var answers = queues[question] || [];
+      // A withdrawn invocation made no move. Keep its slot so a later
+      // answer cannot move backwards to the cancelled turn on replay.
+      if (invoked &amp;&amp; answers[n] === null) return null;
       if (n &lt; answers.length &amp;&amp; offers(options, answers[n])) return answers[n];
       if (rest === 'sample') return sample(options);
       diverged += 1;
@@ -100,7 +103,7 @@
     function held(data, origin) { return !journal &amp;&amp; people[who(origin)] === true &amp;&amp; ((data &amp;&amp; data.options) || []).length &gt; 0; }
     function hold(data, origin) {
       count += 1;
-      var q = { id: 'q' + count, asker: who(origin), origin: origin, question: data.question, options: data.options, ref: data.ref };
+      var q = { id: 'q' + count, asker: who(origin), origin: origin, question: data.question, options: data.options, ref: data.ref, token: data.token };
       open[q.id] = q;
       return q;
     }
@@ -108,7 +111,7 @@
     function answer(data) {
       var options = (data &amp;&amp; data.options) || [];
       if (options.length === 0) return null;
-      var v = journal ? replayed(data.question, options) : sample(options);
+      var v = journal ? replayed(data.question, options, data.token) : sample(options);
       made.push({ question: data.question, value: v, options: options });
       return v;
     }
@@ -122,27 +125,52 @@
       </foreach>
       <assign location="value" expr="undefined"/>
     </onentry>
-    <transition event="choose" cond="held(_event.data, _event.origin)">
-      <assign location="question" expr="hold(_event.data, _event.origin)"/>
+    <transition event="choose" cond="held(_event.data, _event.data.asker || _event.origin)">
+      <assign location="question" expr="hold(_event.data, _event.data.asker || _event.origin)"/>
       <send type="person" event="choice">
         <content expr="({ id: question.id, asker: question.asker, question: question.question, options: question.options })"/>
       </send>
     </transition>
     <transition event="choose">
       <assign location="value" expr="answer(_event.data)"/>
-      <send targetexpr="_event.origin" event="chosen">
-        <content expr="({ question: _event.data.question, value: value, ref: _event.data.ref })"/>
-      </send>
+      <if cond="_event.data.token">
+        <if cond="value !== null">
+          <send type="verify:decision" event="deliver">
+            <content expr="({ token: _event.data.token, value: value })"/>
+          </send>
+        </if>
+      <else/>
+        <send targetexpr="_event.origin" event="chosen">
+          <content expr="({ question: _event.data.question, value: value, ref: _event.data.ref })"/>
+        </send>
+      </if>
     </transition>
     <transition event="choice.answer" cond="_event.data &amp;&amp; open[_event.data.id] &amp;&amp; offers(open[_event.data.id].options, _event.data.value)">
       <assign location="question" expr="open[_event.data.id]"/>
       <script>delete open[question.id]; made.push({ question: question.question, value: _event.data.value, options: question.options, by: 'person' });</script>
-      <send targetexpr="question.origin" event="chosen">
-        <content expr="({ question: question.question, value: _event.data.value, ref: question.ref })"/>
-      </send>
+      <if cond="question.token">
+        <send type="verify:decision" event="deliver">
+          <content expr="({ token: question.token, value: _event.data.value })"/>
+        </send>
+      <else/>
+        <send targetexpr="question.origin" event="chosen">
+          <content expr="({ question: question.question, value: _event.data.value, ref: question.ref })"/>
+        </send>
+      </if>
       <send type="person" event="chosen">
         <content expr="({ id: question.id, value: _event.data.value })"/>
       </send>
+    </transition>
+    <transition event="withdraw">
+      <foreach array="Object.keys(open)" item="key">
+        <if cond="open[key].token === _event.data.token">
+          <send type="person" event="withdrawn"><content expr="({ id: key })"/></send>
+          <script>
+            made.push({ question: open[key].question, value: null, options: open[key].options });
+            delete open[key];
+          </script>
+        </if>
+      </foreach>
     </transition>
     <transition event="take">
       <script>people[who(_event.data.asker)] = true;</script>
@@ -152,9 +180,15 @@
       <foreach array="heldBy(_event.data.asker)" item="key">
         <assign location="question" expr="open[key]"/>
         <script>delete open[key]; value = sample(question.options); made.push({ question: question.question, value: value, options: question.options });</script>
-        <send targetexpr="question.origin" event="chosen">
-          <content expr="({ question: question.question, value: value, ref: question.ref })"/>
-        </send>
+        <if cond="question.token">
+          <send type="verify:decision" event="deliver">
+            <content expr="({ token: question.token, value: value })"/>
+          </send>
+        <else/>
+          <send targetexpr="question.origin" event="chosen">
+            <content expr="({ question: question.question, value: value, ref: question.ref })"/>
+          </send>
+        </if>
         <send type="person" event="chosen">
           <content expr="({ id: question.id, value: value })"/>
         </send>

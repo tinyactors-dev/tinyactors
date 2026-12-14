@@ -29,15 +29,15 @@
     function told(key, value) { var c = {}; for (var k in clocks[key]) c[k] = clocks[key][k]; c.told = value; return put(clocks, key, c); }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'taken' &amp;&amp; !clocks[keyOf(_event.data)]">
+    <transition event="taken" cond="!clocks[keyOf(_event.data)]">
       <send event="mark" delayexpr="from" idlocation="sid"><content expr="({ key: _event.data.key, device: _event.data.device })"/></send>
       <send event="check" delayexpr="within" idlocation="sid2"><content expr="({ key: _event.data.key, device: _event.data.device })"/></send>
       <assign location="clocks" expr="put(clocks, keyOf(_event.data), { mark: sid, check: sid2, told: false })"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'waiting' &amp;&amp; !!clocks[keyOf(_event.data)]">
+    <transition event="waiting" cond="!!clocks[keyOf(_event.data)]">
       <assign location="clocks" expr="told(keyOf(_event.data), true)"/>
     </transition>
-    <transition event="observation" cond="(_event.data.kind === 'outcome' || _event.data.kind === 'stopped' || _event.data.kind === 'pressed') &amp;&amp; !!clocks[keyOf(_event.data)]">
+    <transition event="outcome stopped pressed" cond="!!clocks[keyOf(_event.data)]">
       <cancel sendidexpr="clocks[keyOf(_event.data)].mark"/>
       <cancel sendidexpr="clocks[keyOf(_event.data)].check"/>
       <assign location="clocks" expr="drop(clocks, keyOf(_event.data))"/>

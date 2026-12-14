@@ -19,10 +19,10 @@
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'tokens'">
+    <transition event="tokens">
       <assign location="held" expr="put(held, _event.data.key, _event.data.held)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'signed' &amp;&amp; _event.data.state === 'signed-in' &amp;&amp; held[_event.data.key] === false">
+    <transition event="signed" cond="_event.data.state === 'signed-in' &amp;&amp; held[_event.data.key] === false">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'signed-in-holds-tokens', key: _event.data.key,
           message: _event.data.key + ' says it is signed in as ' + (_event.data.login || '?') + ', and the device holds no tokens' })"/>

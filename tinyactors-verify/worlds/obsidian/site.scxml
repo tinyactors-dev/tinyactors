@@ -24,6 +24,7 @@
   <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
   <datamodel>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="news" expr="null"/>
     <!-- drive mode's seed: the live server's posts, {posts: [GET /api/news/{slug}]} -->
     <data id="main" expr="[]"/>
@@ -93,7 +94,7 @@
       var slugs = Object.keys(files).concat(Object.keys(live));
       slugs.forEach(function (s) {
         if (!same(files[s], live[s]) &amp;&amp; changes.every(function (c) { return c.key !== s; }))
-          changes.push({ kind: 'live', key: s, revision: files[s] ? files[s].revision : null });
+          changes.push({ source: observationSource, kind: 'live', key: s, revision: files[s] ? files[s].revision : null });
       });
       live = JSON.parse(JSON.stringify(files));
       return changes;
@@ -112,7 +113,7 @@
         revisions[s] = c.files[s] ? c.files[s].revision : null;
         images[s] = c.files[s] ? (c.files[s].images || {}) : null;
       });
-      return { kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
+      return { source: observationSource, kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
     }
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     // a published post as the live server reads it, as its page's file

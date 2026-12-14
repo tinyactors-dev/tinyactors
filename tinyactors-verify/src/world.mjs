@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compileCharts, compileSystem } from '@tinyactors/node';
-import { chartName, readValid, rootName } from './xml.mjs';
+import { chartName, invokesChooser, readValid, rootName } from './xml.mjs';
 
 const SCHEMA = readFileSync(new URL('./world.xsd', import.meta.url), 'utf8');
 export const VERIFY_NS = 'https://tinyactors.dev/ns/verify';
@@ -99,6 +99,16 @@ async function compilePart(src, base) {
   return { image, charts };
 }
 
+// A source can publish to several monitors. Each monitor receives at most
+// one copy, even if its subscriptions overlap. Runtime checks are global.
+export function monitorSubscriptions(world, boundary = []) {
+  const events = { errors: ['error'], answers: ['answered'], unanswered: ['forwarded', 'answered'], shadow: ['real', 'predicted'] };
+  return [
+    ...world.monitors.map(({name, subscriptions}) => ({name, subscriptions})),
+    ...boundary.map(name => ({ name, subscriptions: [{ from: '*', events: events[name] }] })),
+  ];
+}
+
 // The world: what /api/world describes, the images to add, and what to spawn.
 export async function loadWorld(path) {
   const file = statSync(path).isDirectory() ? join(path, 'world.xml') : path;
@@ -163,6 +173,11 @@ export async function loadWorld(path) {
       case 'monitor':
         world.monitors.push({
           name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart),
+          subscriptions: element.children.map(child => {
+            const { own: { from, events } } = split(child);
+            if (!events.trim()) throw new Error(`${where}: a subscription needs at least one event`);
+            return { from, events: events.trim().split(/\s+/) };
+          }),
           watches: own.watches ? own.watches.split(/\s+/) : [], params: params(own.params, where), meta,
         });
         break;
@@ -183,6 +198,13 @@ export async function loadWorld(path) {
 
   world.system ??= world.applications.find((a) => a.system)?.system ?? 'verify';
   for (const application of world.applications) application.system ??= world.system;
+
+  const sources = new Set(['library', ...[...world.processors, ...world.drivers, ...world.observers].map(p => p.name)]);
+  for (const monitor of world.monitors) {
+    for (const { from } of monitor.subscriptions) {
+      if (!sources.has(from)) throw new Error(`${file}: monitor ${monitor.name} subscribes to unknown observation source ${from}`);
+    }
+  }
 
   // The parts' names are one namespace: links and monitors name them.
   // A link's `from` is a part, an application actor's name, or a prefix of
@@ -237,6 +259,7 @@ export async function loadWorld(path) {
     world.worldImage = image;
     const byFile = new Map(Object.entries(charts).map(([name, chart]) => [chart.file, name]));
     for (const part of [...world.processors, ...world.drivers, ...world.monitors, ...world.observers]) part.chart = byFile.get(part.file);
+    for (const driver of world.drivers) driver.chooses = await invokesChooser(charts[driver.chart].source);
     for (const link of world.links) if (link.chartFile) link.chart = byFile.get(link.chartFile);
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'world' };
   }

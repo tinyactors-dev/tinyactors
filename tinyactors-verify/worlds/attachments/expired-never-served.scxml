@@ -16,7 +16,7 @@
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'attached'">
+    <transition event="attached">
       <assign location="blobs" expr="put(blobs, _event.data.key, _event.data.blob)"/>
       <if cond="_event.data.retention !== null">
         <send event="due" delayexpr="(_event.data.retention + 1) + 's'"><content expr="({ upload: _event.data.key, blob: _event.data.blob })"/></send>
@@ -25,10 +25,10 @@
     <transition event="due">
       <assign location="gone" expr="put(gone, _event.data.blob, 'its retention ended')"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'expired' &amp;&amp; !!blobs[_event.data.key]">
+    <transition event="expired" cond="!!blobs[_event.data.key]">
       <assign location="gone" expr="put(gone, blobs[_event.data.key], 'it was recorded expired')"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'served' &amp;&amp; !!gone[_event.data.key]">
+    <transition event="served" cond="!!gone[_event.data.key]">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'expired-never-served', key: 'ana', message: 'a download link served ' + _event.data.key + ' after ' + gone[_event.data.key] })"/>
       </send>

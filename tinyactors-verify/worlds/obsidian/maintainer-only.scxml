@@ -25,25 +25,25 @@
     }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'pressed'">
+    <transition event="pressed">
       <assign location="maintainers" expr="add(maintainers, _event.data.key, _event.data.revision)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'unpublish'">
+    <transition event="unpublish">
       <assign location="maintainers" expr="add(maintainers, _event.data.key, 'unpublish')"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'stranger' &amp;&amp; _event.data.status &lt; 400">
+    <transition event="stranger" cond="_event.data.status &lt; 400">
       <send targetexpr="episode" event="finding">
         <content expr="({ promise: 'maintainer-only', key: _event.data.key,
                           message: _event.data.by + ', not a maintainer, was answered ' + _event.data.status + ' to ' + _event.data.request + ' of ' + _event.data.key })"/>
       </send>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'stranger' &amp;&amp; _event.data.request === 'post.unpublish'">
+    <transition event="stranger" cond="_event.data.request === 'post.unpublish'">
       <assign location="strangers" expr="add(strangers, _event.data.key, 'unpublish')"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'stranger' &amp;&amp; _event.data.request === 'post.publish'">
+    <transition event="stranger" cond="_event.data.request === 'post.publish'">
       <assign location="strangers" expr="add(strangers, _event.data.key, _event.data.revision)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+    <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="strangers_only(_event.data)" item="item">
         <send targetexpr="episode" event="finding">
           <content expr="({ promise: 'maintainer-only', key: item,

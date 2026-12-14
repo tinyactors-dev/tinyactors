@@ -71,8 +71,7 @@ export function actionSchemas(world) {
       const name = raw.replace(/\.$/,'');
       if (/^(done|error)\.|\*/.test(name) || (!driver && !name.startsWith('scenario.'))) continue;
       const custom = own(own(local.events,chart),name);
-      const schema = custom ?? (demo && chart === 'writer' && name === 'act' ?
-        builtin('writer.json') : demo ? own(own(defaults,chart),name) : undefined);
+      const schema = custom ?? (demo ? own(own(defaults,chart),name) : undefined);
       register(chart,name,schema ?? (driver ? blank : noInput));
     }
   }
@@ -110,9 +109,8 @@ export function actionSchemas(world) {
     if (!doc) return [{instancePath:'/event', message:'Event is not defined for this actor'}];
     const valid = validators.get(doc);
     const data = args.data === undefined ? {} : args.data;
-    const index = doc.oneOf?.findIndex(s => s.properties?.action?.const === data?.action);
     if (valid(data)) {
-      const properties = doc.oneOf?.[index]?.properties ?? doc.properties ?? {};
+      const properties = doc.properties ?? {};
       for (const [field,property] of Object.entries(properties)) {
         const collection = property['x-requireExisting'];
         if (!collection) continue;
@@ -121,11 +119,22 @@ export function actionSchemas(world) {
       }
       return;
     }
-    const errors = valid.errors.filter(e => !(index >= 0) || !e.schemaPath.startsWith('#/oneOf') ||
-      e.schemaPath.startsWith('#/oneOf/'+index+'/'));
-    return (errors.length ? errors : valid.errors).slice(0,32);
+    return valid.errors.slice(0,32);
   }
-  const registry = {catalog:{commands,events,documents},describe,validate};
+  // Automatic choices use valid examples or the empty payload. The chart
+  // supplies explicit options when a value depends on live domain state.
+  function candidates(chart,names) {
+    return names.flatMap(event => {
+      const doc = own(events[chart],event);
+      if (!doc || doc['x-internal']) return [];
+      const valid = validators.get(doc);
+      const samples = doc.examples ?? doc.oneOf?.flatMap(v => v.examples ?? []) ?? [];
+      if (!samples.length && valid({})) return [{value:event}];
+      return samples.filter(data => valid(data)).map(data =>
+        ({value: data && typeof data === 'object' && !Array.isArray(data) && !Object.keys(data).length ? event : {event,data}}));
+    });
+  }
+  const registry = {catalog:{commands,events,documents},describe,validate,candidates};
   cache.set(world,registry);
   return registry;
 }

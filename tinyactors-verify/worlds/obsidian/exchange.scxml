@@ -44,6 +44,7 @@
     <data id="retried" expr="false"/>
     <data id="device" expr="''"/>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="file" expr="null"/>       <!-- put.image: the vault's file -->
     <data id="sent" expr="0"/>          <!-- put.image: the next piece -->
     <data id="ask" expr="null"/>        <!-- {event, data} for the newsroom -->
@@ -171,7 +172,7 @@
     </onentry>
     <!-- a publish the server took: the gateway's record, whatever reaches the plugin after -->
     <transition event="publishing" cond="request === 'post.publish' &amp;&amp; episode" target="answering">
-      <send targetexpr="episode" event="observation"><content expr="({ kind: 'taken', key: slug, device: device, revision: String(data.revision) })"/></send>
+      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'taken', key: slug, device: device, revision: String(data.revision) })"/></send>
       <assign location="status" expr="statusOf(_event.name, _event.data)"/>
       <assign location="body" expr="bodyOf(_event.name, _event.data)"/>
     </transition>

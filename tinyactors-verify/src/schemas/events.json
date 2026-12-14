@@ -1,145 +1,77 @@
 {
   "agent": {
-    "act": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Attachment action",
-      "description": "Act as an agent working with issue attachments.",
-      "oneOf": [
-        {
-          "title": "Request an upload link",
-          "description": "Ask for a temporary slot for one of the four sample files.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "attach"},
-            "file": {
-              "title": "Sample file",
-              "type": "integer",
-              "oneOf": [
-                {"const": 0, "title": "checkout.png"},
-                {"const": 1, "title": "session.cast"},
-                {"const": 2, "title": "payments.log"},
-                {"const": 3, "title": "order-timeline.webm"}
-              ],
-              "default": 0
-            }
-          },
-          "required": ["action", "file"],
-          "additionalProperties": false,
-          "examples": [{"action": "attach", "file": 0}]
-        },
-        {
-          "title": "Upload a file",
-          "description": "Send the file to an open slot before its link expires.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "upload"},
-            "upload": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Upload slot",
-              "x-valuesFrom": "slots",
-              "description": "Choose an open upload ID."
-            },
-            "lie": {
-              "type": "boolean",
-              "default": false,
-              "title": "Claim plain text",
-              "description": "Send text/plain in place of the file’s declared media type."
-            }
-          },
-          "required": ["action", "upload"],
-          "additionalProperties": false,
-          "examples": [{"action": "upload", "upload": "u1"}]
-        },
-        {
-          "title": "Check the issue",
-          "description": "Check the current identity and refresh the list of attachments.",
-          "type": "object",
-          "properties": {"action": {"const": "check"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "check"}]
-        },
-        {
-          "title": "Download an attachment",
-          "description": "Request a download link and retrieve the file.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "download"},
-            "upload": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Attachment",
-              "x-valuesFrom": "seen",
-              "description": "Choose an upload ID from the latest issue response."
-            }
-          },
-          "required": ["action", "upload"],
-          "additionalProperties": false,
-          "examples": [{"action": "download", "upload": "u1"}]
-        },
-        {
-          "title": "Wait",
-          "description": "Let this turn pass without sending a request.",
-          "type": "object",
-          "properties": {"action": {"const": "rest"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "rest"}]
-        }
-      ],
-      "examples": [{"action": "attach", "file": 0}]
-    },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Attachment choice",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
+    "attachment.attach": {
+      "title": "Request an upload link",
+      "description": "Ask for a temporary slot for one of the four sample files.",
       "type": "object",
       "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
+        "file": {
+          "title": "Sample file",
+          "type": "integer",
           "oneOf": [
-            {
-              "type": "object",
-              "properties": {"action": {"const": "attach"}, "file": {"type": "integer", "enum": [0, 1, 2, 3]}},
-              "required": ["action", "file"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {"const": "upload"},
-                "upload": {"type": "string", "minLength": 1},
-                "lie": {"type": "boolean"}
-              },
-              "required": ["action", "upload"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "check"}},
-              "required": ["action"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "download"}, "upload": {"type": "string", "minLength": 1}},
-              "required": ["action", "upload"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "rest"}},
-              "required": ["action"],
-              "additionalProperties": false
-            }
-          ]
+            {"const": 0, "title": "checkout.png"},
+            {"const": 1, "title": "session.cast"},
+            {"const": 2, "title": "payments.log"},
+            {"const": 3, "title": "order-timeline.webm"}
+          ],
+          "default": 0
         }
       },
-      "required": ["question", "ref", "value"],
-      "examples": [{"question": "ana", "ref": "ana", "value": {"action": "attach", "file": 0}}]
+      "required": ["file"],
+      "additionalProperties": false,
+      "examples": [{"file": 0}]
+    },
+    "attachment.upload": {
+      "title": "Upload a file",
+      "description": "Send the file to an open slot before its link expires.",
+      "type": "object",
+      "properties": {
+        "upload": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Upload slot",
+          "x-valuesFrom": "slots",
+          "description": "Choose an open upload ID."
+        },
+        "lie": {
+          "type": "boolean",
+          "default": false,
+          "title": "Claim plain text",
+          "description": "Send text/plain in place of the file’s declared media type."
+        }
+      },
+      "required": ["upload"],
+      "additionalProperties": false,
+      "examples": [{"upload": "u1"}]
+    },
+    "issue.check": {
+      "title": "Check the issue",
+      "description": "Check the current identity and refresh the list of attachments.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
+    },
+    "attachment.download": {
+      "title": "Download an attachment",
+      "description": "Request a download link and retrieve the file.",
+      "type": "object",
+      "properties": {
+        "upload": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Attachment",
+          "x-valuesFrom": "seen",
+          "description": "Choose an upload ID from the latest issue response."
+        }
+      },
+      "required": ["upload"],
+      "additionalProperties": false,
+      "examples": [{"upload": "u1"}]
+    },
+    "rest": {
+      "title": "Wait",
+      "description": "Let this turn pass without sending a request.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
     },
     "answer": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -211,100 +143,39 @@
     }
   },
   "operator": {
-    "act": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Operator action",
-      "description": "Control the application host or publish a plugin release.",
-      "oneOf": [
-        {
-          "title": "Restart gracefully",
-          "description": "Save the running state and restart the application.",
-          "type": "object",
-          "properties": {"action": {"const": "restart"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "restart"}]
-        },
-        {
-          "title": "Simulate a crash",
-          "description": "Stop the application abruptly and recover from the last available snapshot.",
-          "type": "object",
-          "properties": {"action": {"const": "crash"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "crash"}]
-        },
-        {
-          "title": "Ship a release",
-          "description": "Publish an update for the installed Obsidian plugins.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "ship"},
-            "charts": {
-              "type": "boolean",
-              "title": "Charts only",
-              "description": "Include only charts when checked. Otherwise include code too."
-            },
-            "broken": {"type": "boolean", "default": false, "title": "Include a broken publication chart"}
-          },
-          "required": ["action", "charts"],
-          "additionalProperties": false,
-          "examples": [{"action": "ship", "charts": true}],
-          "x-worlds": ["obsidian", "obsidian-release"]
-        },
-        {
-          "title": "Wait",
-          "description": "Let this turn pass without sending a request.",
-          "type": "object",
-          "properties": {"action": {"const": "rest"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "rest"}]
-        }
-      ],
-      "examples": [{"action": "restart"}]
+    "server.restart": {
+      "title": "Restart gracefully",
+      "description": "Save the running state and restart the application.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
     },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Host operation choice",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
+    "server.crash": {
+      "title": "Simulate a crash",
+      "description": "Stop the application abruptly and recover from the last available snapshot.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
+    },
+    "release.ship": {
+      "title": "Ship a release",
+      "description": "Publish an update for the installed Obsidian plugins.",
       "type": "object",
       "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {"action": {"const": "restart"}},
-              "required": ["action"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "crash"}},
-              "required": ["action"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "ship"}, "charts": {"type": "boolean"}, "broken": {"type": "boolean"}},
-              "required": ["action", "charts"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "rest"}},
-              "required": ["action"],
-              "additionalProperties": false
-            },
-            {"type": "string", "enum": ["snapshot", "restart", "crash"]}
-          ]
-        }
+        "charts": {
+          "type": "boolean",
+          "title": "Charts only",
+          "description": "Include only charts when checked. Otherwise include code too."
+        },
+        "broken": {"type": "boolean", "default": false, "title": "Include a broken publication chart"}
       },
-      "required": ["question", "value"],
-      "examples": [{"question": "operator", "ref": "operator", "value": {"action": "restart"}}]
+      "required": ["charts"],
+      "additionalProperties": false,
+      "examples": [{"charts": true}]
+    },
+    "rest": {
+      "title": "Wait",
+      "description": "Let this turn pass without sending a request.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
     },
     "tick": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -337,9 +208,42 @@
       "x-internal": true,
       "$ref": "shared.json#/$defs/operatorRefused",
       "examples": [{"action": "restart", "application": "server", "reason": "No saved state"}]
-    }
+    },
+    "snapshot": {"title": "Save a snapshot", "$ref": "shared.json#/$defs/empty", "examples": [{}]},
+    "restart": {"title": "Restart gracefully", "$ref": "shared.json#/$defs/empty", "examples": [{}]},
+    "crash": {"title": "Simulate a crash", "$ref": "shared.json#/$defs/empty", "examples": [{}]}
   },
   "maintainer": {
+    "docs.write": {
+      "title": "Edit the documentation",
+      "description": "Push a guide change to the main branch.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
+    },
+    "file.fix": {
+      "title": "Fix a file",
+      "description": "Commit a correction to a file already present in the site snapshot.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "title": "File slug",
+          "x-valuesFrom": "files",
+          "x-requireExisting": "files",
+          "description": "Choose an existing file on the main branch."
+        }
+      },
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "rest": {
+      "title": "Wait",
+      "description": "Let this turn pass without sending a request.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
+    },
     "site.facts": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "Site snapshot",
@@ -364,86 +268,6 @@
       "type": "object",
       "examples": [{}]
     },
-    "act": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Maintainer action",
-      "description": "Push an independent change to the site repository.",
-      "oneOf": [
-        {
-          "title": "Edit the documentation",
-          "description": "Push a guide change to the main branch.",
-          "type": "object",
-          "properties": {"action": {"const": "docs"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "docs"}]
-        },
-        {
-          "title": "Fix a file",
-          "description": "Commit a correction to a file already present in the site snapshot.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "fix"},
-            "slug": {
-              "type": "string",
-              "minLength": 1,
-              "title": "File slug",
-              "x-valuesFrom": "files",
-              "x-requireExisting": "files",
-              "description": "Choose an existing file on the main branch."
-            }
-          },
-          "required": ["action", "slug"],
-          "additionalProperties": false,
-          "examples": [{"action": "fix", "slug": "orders"}]
-        },
-        {
-          "title": "Wait",
-          "description": "Let this turn pass without sending a request.",
-          "type": "object",
-          "properties": {"action": {"const": "rest"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "rest"}]
-        }
-      ],
-      "examples": [{"action": "docs"}]
-    },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Repository change choice",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
-      "type": "object",
-      "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {"action": {"const": "docs"}},
-              "required": ["action"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "fix"}, "slug": {"type": "string", "minLength": 1}},
-              "required": ["action", "slug"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "rest"}},
-              "required": ["action"],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": ["question", "ref", "value"],
-      "examples": [{"question": "maintainer ann", "ref": "maintainer ann", "value": {"action": "docs"}}]
-    },
     "pushed": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "Change pushed",
@@ -456,6 +280,61 @@
     }
   },
   "stranger": {
+    "post.draft": {
+      "title": "Submit a draft",
+      "description": "Attempt to write a draft under the given slug.",
+      "type": "object",
+      "properties": {"slug": {"type": "string", "minLength": 1, "title": "Page slug"}},
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "offers"}]
+    },
+    "post.publish": {
+      "title": "Attempt publication",
+      "description": "Try publishing a revision observed on the live site.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Live page",
+          "x-valuesFrom": "live",
+          "description": "Choose a slug from the latest live site snapshot."
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Revision",
+          "description": "The revision of the selected live page."
+        }
+      },
+      "required": ["slug", "revision"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders", "revision": "r1"}]
+    },
+    "post.unpublish": {
+      "title": "Attempt removal",
+      "description": "Try taking the selected page offline.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "title": "Live page",
+          "x-valuesFrom": "live",
+          "description": "Choose a slug from the latest live site snapshot."
+        }
+      },
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "rest": {
+      "title": "Wait",
+      "description": "Let this turn pass without sending a request.",
+      "examples": [{}],
+      "$ref": "shared.json#/$defs/empty"
+    },
     "site.facts": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "Site snapshot",
@@ -479,125 +358,6 @@
       "x-internal": true,
       "type": "object",
       "examples": [{}]
-    },
-    "act": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Visitor action",
-      "description": "Try a write operation as a different account to exercise access checks.",
-      "oneOf": [
-        {
-          "title": "Submit a draft",
-          "description": "Attempt to write a draft under the given slug.",
-          "type": "object",
-          "properties": {"action": {"const": "draft"}, "slug": {"type": "string", "minLength": 1, "title": "Page slug"}},
-          "required": ["action", "slug"],
-          "additionalProperties": false,
-          "examples": [{"action": "draft", "slug": "offers"}]
-        },
-        {
-          "title": "Attempt publication",
-          "description": "Try publishing a revision observed on the live site.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "publish"},
-            "slug": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Live page",
-              "x-valuesFrom": "live",
-              "description": "Choose a slug from the latest live site snapshot."
-            },
-            "revision": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Revision",
-              "description": "The revision of the selected live page."
-            }
-          },
-          "required": ["action", "slug", "revision"],
-          "additionalProperties": false,
-          "examples": [{"action": "publish", "slug": "orders", "revision": "r1"}]
-        },
-        {
-          "title": "Attempt removal",
-          "description": "Try taking the selected page offline.",
-          "type": "object",
-          "properties": {
-            "action": {"const": "unpublish"},
-            "slug": {
-              "type": "string",
-              "minLength": 1,
-              "title": "Live page",
-              "x-valuesFrom": "live",
-              "description": "Choose a slug from the latest live site snapshot."
-            }
-          },
-          "required": ["action", "slug"],
-          "additionalProperties": false,
-          "examples": [{"action": "unpublish", "slug": "orders"}]
-        },
-        {
-          "title": "Wait",
-          "description": "Let this turn pass without sending a request.",
-          "type": "object",
-          "properties": {"action": {"const": "rest"}},
-          "required": ["action"],
-          "additionalProperties": false,
-          "examples": [{"action": "rest"}]
-        }
-      ],
-      "examples": [{"action": "draft", "slug": "offers"}]
-    },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Visitor request choice",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
-      "type": "object",
-      "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {"action": {"const": "draft"}, "slug": {"type": "string", "minLength": 1}},
-              "required": ["action", "slug"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "action": {"const": "publish"},
-                "slug": {"type": "string", "minLength": 1},
-                "revision": {"type": "string", "minLength": 1}
-              },
-              "required": ["action", "slug", "revision"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "unpublish"}, "slug": {"type": "string", "minLength": 1}},
-              "required": ["action", "slug"],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {"action": {"const": "rest"}},
-              "required": ["action"],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": ["question", "ref", "value"],
-      "examples": [
-        {
-          "question": "stranger mallory",
-          "ref": "stranger mallory",
-          "value": {"action": "draft", "slug": "offers"}
-        }
-      ]
     },
     "response": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -643,46 +403,103 @@
     }
   },
   "writer": {
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Writer action choice",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
+    "note.write": {
+      "title": "Write a note",
       "type": "object",
       "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
-          "type": "object",
-          "properties": {
-            "action": {
-              "type": "string",
-              "enum": [
-                "write",
-                "attach",
-                "publish",
-                "stop",
-                "unpublish",
-                "sign-in",
-                "sign-out",
-                "cancel-sign-in",
-                "auto",
-                "switch",
-                "check",
-                "online",
-                "rest"
-              ]
-            },
-            "slug": {"type": "string", "minLength": 1},
-            "version": {"type": "string", "minLength": 1},
-            "auto": {"type": "boolean"}
-          },
-          "required": ["action"]
-        }
+        "slug": {"$ref": "shared.json#/$defs/noteSlug"},
+        "title": {"$ref": "#/$defs/title"},
+        "description": {"$ref": "#/$defs/description"},
+        "body": {"$ref": "#/$defs/body"}
       },
-      "required": ["question", "ref", "value"],
-      "examples": [{"question": "phone writer", "ref": "phone writer", "value": {"action": "write", "slug": "orders"}}]
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "slug": "orders",
+          "title": "When an order confirmation arrives late",
+          "description": "See how an order recovers when the payment succeeds but the reply never arrives.",
+          "body": "A checkout can time out after the bank accepts the payment.\n\n## Find the original payment\n\nCheck the payment reference before trying the charge again."
+        },
+        {"slug": "payments"}
+      ],
+      "$defs": {
+        "title": {
+          "title": "Title",
+          "type": "string",
+          "pattern": "^[^\\r\\n]*[^.\\s]$",
+          "description": "A one-line headline without a final period."
+        },
+        "description": {
+          "title": "Description",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n`*_\\[\\]<]*[.!?]$",
+          "description": "Plain text for the link preview. End with a period, question mark or exclamation mark."
+        },
+        "body": {
+          "title": "Body",
+          "type": "string",
+          "minLength": 1,
+          "x-widget": "textarea",
+          "description": "Write plain text or Markdown with an opening paragraph and ## sections."
+        }
+      }
     },
+    "note.attach": {
+      "title": "Attach a chart",
+      "type": "object",
+      "properties": {"slug": {"$ref": "shared.json#/$defs/noteSlug", "x-valuesFrom": "notes"}},
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "note.publish": {
+      "title": "Publish a note",
+      "type": "object",
+      "properties": {"slug": {"$ref": "shared.json#/$defs/noteSlug", "x-valuesFrom": "notes"}},
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "note.stop": {
+      "title": "Stop a publication",
+      "type": "object",
+      "properties": {"slug": {"$ref": "shared.json#/$defs/noteSlug", "x-valuesFrom": "running"}},
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "note.unpublish": {
+      "title": "Unpublish a note",
+      "type": "object",
+      "properties": {"slug": {"$ref": "shared.json#/$defs/noteSlug", "x-valuesFrom": "notes"}},
+      "required": ["slug"],
+      "additionalProperties": false,
+      "examples": [{"slug": "orders"}]
+    },
+    "connection.online": {"title": "Go back online", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
+    "account.sign-in": {"title": "Sign in", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
+    "account.cancel-sign-in": {"title": "Cancel sign-in", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
+    "account.sign-out": {"title": "Sign out", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
+    "updates.auto": {
+      "title": "Set automatic updates",
+      "type": "object",
+      "properties": {"auto": {"type": "boolean", "title": "Enable automatic updates"}},
+      "required": ["auto"],
+      "additionalProperties": false,
+      "examples": [{"auto": true}, {"auto": false}]
+    },
+    "updates.check": {"title": "Check for plugin updates", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
+    "updates.switch": {
+      "title": "Switch plugin version",
+      "type": "object",
+      "properties": {"version": {"title": "Installed version", "type": "string", "minLength": 1, "x-valuesFrom": "kept"}},
+      "required": ["version"],
+      "additionalProperties": false,
+      "examples": [{"version": "1.0.0"}]
+    },
+    "rest": {"title": "Rest", "examples": [{}], "$ref": "shared.json#/$defs/empty"},
     "prepared": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "Note prepared",
@@ -797,23 +614,14 @@
       "$ref": "shared.json#/$defs/empty",
       "examples": [{}]
     },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Choice for tokens",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
+    "rest": {"title": "Wait", "$ref": "shared.json#/$defs/empty", "examples": [{}]},
+    "token.expire": {
+      "title": "Expire an access token",
       "type": "object",
-      "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {
-          "type": "integer",
-          "enum": [-1, 0, 1],
-          "description": "Use -1 to wait, 0 for the phone or 1 for the desktop."
-        }
-      },
-      "required": ["question", "ref", "value"],
-      "examples": [{"question": "token expires", "ref": "tokens", "value": 0}]
+      "properties": {"index": {"enum": [0, 1], "title": "Device", "type": "integer", "x-labels": ["Phone", "Desktop"]}},
+      "required": ["index"],
+      "additionalProperties": false,
+      "examples": [{"index": 0}, {"index": 1}]
     }
   },
   "customer": {
@@ -918,19 +726,23 @@
       "$ref": "shared.json#/$defs/empty",
       "examples": [{}]
     },
-    "chosen": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "Choice for shopper",
-      "description": "Return a sampled or manual answer to the driver’s outstanding question.",
-      "x-internal": true,
+    "rest": {"title": "Wait", "$ref": "shared.json#/$defs/empty", "examples": [{}]},
+    "look": {"title": "Browse the catalog", "$ref": "shared.json#/$defs/empty", "examples": [{}]},
+    "page.select": {
+      "title": "Choose a page",
       "type": "object",
-      "properties": {
-        "question": {"type": "string", "minLength": 1},
-        "ref": {"type": "string", "minLength": 1},
-        "value": {"enum": ["rest", "look", 1, 2, 3, "M", "S", "L"]}
-      },
-      "required": ["question", "ref", "value"],
-      "examples": [{"question": "shopper", "ref": "shopper", "value": "look"}]
+      "properties": {"page": {"enum": [1, 2, 3]}},
+      "required": ["page"],
+      "additionalProperties": false,
+      "examples": [{"page": 1}, {"page": 2}, {"page": 3}]
+    },
+    "size.select": {
+      "title": "Choose a size",
+      "type": "object",
+      "properties": {"size": {"enum": ["M", "S", "L"]}},
+      "required": ["size"],
+      "additionalProperties": false,
+      "examples": [{"size": "M"}, {"size": "S"}, {"size": "L"}]
     }
   }
 }

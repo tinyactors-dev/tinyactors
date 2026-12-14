@@ -5,5 +5,7 @@
 <world xmlns="https://tinyactors.dev/ns/verify" name="library">
   <processor type="count" name="counter" chart="../link/world/counter.scxml"/>
   <link id="network" type="count" to="counter" conditions="up lossy"/>
-  <monitor name="once" chart="once.scxml"/>
+  <monitor name="once" chart="once.scxml">
+    <subscribe from="library" events="told"/>
+  </monitor>
 </world>

@@ -20,6 +20,7 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="support-observer" initial="watching">
   <datamodel>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="repo" expr="'1001'"/>
     <!-- the repository whose maintainers write the news -->
     <data id="jobs" expr="({})"/>
@@ -40,7 +41,7 @@
         revisions[j.slug] = j.action === 'unpublish' ? null : j.revision;
         images[j.slug] = j.action === 'unpublish' ? null : (j.images || []).reduce(function (m, i) { m[i.name] = i.sha256; return m; }, {});
       });
-      return { kind: 'commit', key: String(commit), by: 'press', author: null, slugs: list.map(function (j) { return j.slug; }), revisions: revisions, images: images };
+      return { source: observationSource, kind: 'commit', key: String(commit), by: 'press', author: null, slugs: list.map(function (j) { return j.slug; }), revisions: revisions, images: images };
     }
   </script>
   <state id="watching">
@@ -48,18 +49,18 @@
     <transition event="live.step" cond="_event.data.chart === 'newsroom' &amp;&amp; /^news\.(save|image|publish|unpublish)$/.test(_event.data.event) &amp;&amp; _event.data.data &amp;&amp; !maintains(_event.data.data.caller) &amp;&amp; (refused(_event.data) || passed(_event.data))">
       <assign location="s" expr="_event.data"/>
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'stranger', key: s.data.slug, request: request(s.event), revision: s.data.revision || null, status: refused(s) ? 403 : 200, by: login(s.data.caller) })"/>
+        <content expr="({ source: observationSource, kind: 'stranger', key: s.data.slug, request: request(s.event), revision: s.data.revision || null, status: refused(s) ? 403 : 200, by: login(s.data.caller) })"/>
       </send>
     </transition>
     <!-- a maintainer's publish or unpublish the newsroom passed to the post -->
     <transition event="live.step" cond="_event.data.chart === 'newsroom' &amp;&amp; _event.data.event === 'news.publish' &amp;&amp; _event.data.data &amp;&amp; maintains(_event.data.data.caller) &amp;&amp; passed(_event.data)">
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'pressed', key: _event.data.data.slug, revision: _event.data.data.revision, by: login(_event.data.data.caller) })"/>
+        <content expr="({ source: observationSource, kind: 'pressed', key: _event.data.data.slug, revision: _event.data.data.revision, by: login(_event.data.data.caller) })"/>
       </send>
     </transition>
     <transition event="live.step" cond="_event.data.chart === 'newsroom' &amp;&amp; _event.data.event === 'news.unpublish' &amp;&amp; _event.data.data &amp;&amp; maintains(_event.data.data.caller) &amp;&amp; passed(_event.data)">
       <send targetexpr="episode" event="observation">
-        <content expr="({ kind: 'unpublish', key: _event.data.data.slug, by: login(_event.data.data.caller) })"/>
+        <content expr="({ source: observationSource, kind: 'unpublish', key: _event.data.data.slug, by: login(_event.data.data.caller) })"/>
       </send>
     </transition>
     <!-- the press: the jobs a build took as it began, then its push -->

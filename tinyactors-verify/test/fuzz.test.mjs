@@ -36,7 +36,7 @@ test('a finding is explained by every step it depends on: the lost first charge 
   assert.match(text, / 1000 ms {2}link shop>payments chose lose \(link shop>payments lossy\)\n +1000 ms {2}payments took charge \[charged\]\n +1000 ms {2}link shop>payments took world\.answer \[lost\]/);
   // then the retry and the second charge
   assert.match(text, /11000 ms {2}order took charge\.timeout: charging -> charging/);
-  assert.match(text, /11000 ms {2}payments took charge \[charged\]\n +11000 ms {2}charged-once took observation: watching -> broken$/);
+  assert.match(text, /11000 ms {2}payments took charge \[charged\]\n +11000 ms {2}charged-once took charged: watching -> broken$/);
   // names, never session numbers; Verify's bookkeeping (chooser, episode) left out
   assert.doesNotMatch(text, /#\d|chooser took|episode took/);
 });
@@ -63,8 +63,8 @@ test('the shrinker reaches the one fault a finding needs past faults that add qu
   const world = await loadWorld(join(SHOP, 'noisy.xml'));
   const ask = (question, value) => ({ question, value });
   const journal = [
-    ask('shopper', 'look'), ask('shopper page', 3), ask('shopper size', 'L'), ask('shopper', 'look'), ask('shopper page', 2), ask('shopper size', 'S'),
-    ask('shopper', 'look'), ask('shopper page', 2), ask('shopper size', 'L'), ask('shopper', 'look'), ask('shopper page', 3), ask('shopper size', 'S'),
+    ask('shopper', 'look'), ask('shopper page', {event:'page.select',data:{page:3}}), ask('shopper size', {event:'size.select',data:{size:'L'}}), ask('shopper', 'look'), ask('shopper page', {event:'page.select',data:{page:2}}), ask('shopper size', {event:'size.select',data:{size:'S'}}),
+    ask('shopper', 'look'), ask('shopper page', {event:'page.select',data:{page:2}}), ask('shopper size', {event:'size.select',data:{size:'L'}}), ask('shopper', 'look'), ask('shopper page', {event:'page.select',data:{page:3}}), ask('shopper size', {event:'size.select',data:{size:'S'}}),
     ask('link shop>payments lossy', 'lose'),
   ];
   const run = await runEpisode(world, { seed: 1, journal });

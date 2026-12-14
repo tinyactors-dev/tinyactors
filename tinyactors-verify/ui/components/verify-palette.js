@@ -55,26 +55,27 @@ class VerifyPalette extends HTMLElement {
   // One section per link, actor or question, its icon and name once; each row says only what differs.
   #section(c) {
     const { store } = this;
-    if (c.group === 'links') {
+    const desk = this.closest('verify-app').querySelector('verify-desk');
+    if (c.group === 'links' && c.name !== 'processor.send') {
       const link = store.links.get(c.args?.link);
       return { key: `link:${c.args?.link}`, icon: CONDITION_ICONS[link?.condition] ?? 'cable', name: link ? (link.from ? `${link.from} to ${link.to}` : `To ${link.to}`) : c.args?.link, row: c.args?.condition };
     }
-    if (c.group === 'drivers') {
+    if (c.group === 'drivers' || c.name === 'processor.send') {
       const actor = store.actors.get(String(c.args?.actor));
-      return { key: `actor:${c.args?.actor}`, icon: store.look(store.part(actor?.group)).icon, name: actor?.name ?? actor?.chart ?? c.args?.actor, row: c.args?.event };
+      return { key: `actor:${c.args?.actor}`, icon: store.look(store.part(actor?.group)).icon, name: actor?.name ?? actor?.chart ?? c.args?.actor, row: desk.catalog.events?.[actor?.chart]?.[c.args?.event]?.title || c.args?.event || c.title };
     }
     if (c.group === 'choices') {
       const q = store.choices.get(c.args?.id);
-      return { key: `choice:${c.args?.id}`, icon: 'circle-help', name: q?.question ?? c.args?.id, row: String(c.args?.value) };
+      return { key: `choice:${c.args?.id}`, icon: 'circle-help', name: q?.question ?? c.args?.id, row: desk.choiceLabel(store.actors.get(q?.actor),c.args.value) };
     }
     return { key: c.group ?? 'other', icon: GROUP_ICONS[c.group] ?? 'dot', name: '', row: c.title ?? c.name };
   }
 
   #render() {
     const words = this.input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const text = (c) => `${c.title ?? c.name} ${c.group ?? ''} ${c.name} ${Object.values(c.args ?? {}).join(' ')}`.toLowerCase();
+    const text = (c, s) => `${s.name} ${s.row} ${c.title ?? c.name} ${c.group ?? ''} ${c.name} ${Object.values(c.args ?? {}).join(' ')}`.toLowerCase();
     const rank = (c) => (this.targets.includes(c.target) ? 0 : 1) * 10 + (['choices', 'drivers', 'links', 'time', 'rewind'].indexOf(c.group) + 1 || 6);
-    const matching = this.commands.filter((c) => words.every((w) => text(c).includes(w))).map((c) => ({ c, s: this.#section(c) }));
+    const matching = this.commands.map((c) => ({ c, s: this.#section(c) })).filter(({ c, s }) => words.every((w) => text(c,s).includes(w)));
     const order = new Map();
     for (const { c, s } of matching) order.set(s.key, Math.min(order.get(s.key) ?? Infinity, rank(c)));
     matching.sort((a, b) => order.get(a.s.key) - order.get(b.s.key) || (a.s.key < b.s.key ? -1 : a.s.key > b.s.key ? 1 : 0));
@@ -108,7 +109,7 @@ class VerifyPalette extends HTMLElement {
   }
   async #run(command) {
     if (!command) return;
-    if (command.name === 'driver.send' && this.store.mode === 'simulation') {
+    if (['driver.send','processor.send'].includes(command.name) && this.store.mode === 'simulation') {
       this.close();
       const desk = this.closest('verify-app').querySelector('verify-desk');
       return desk.edit(command).catch(error => desk.notify(error.message));

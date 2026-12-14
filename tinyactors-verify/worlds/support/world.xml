@@ -13,6 +13,10 @@
   <processor type="progress" name="notices" chart="../obsidian/notices.scxml"/>
   <link id="news-progress" from="plugin" type="progress" to="notices" notifications="true"/>
   <observer name="news" chart="observer.scxml"/>
-  <monitor name="one-build" html:title="Each publication produces one build" chart="../obsidian/one-build.scxml" watches="support"/>
-  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="../obsidian/maintainer-only.scxml" watches="support"/>
+  <monitor name="one-build" html:title="Each publication produces one build" chart="../obsidian/one-build.scxml" watches="support">
+    <subscribe from="news" events="pressed unpublish commit"/>
+  </monitor>
+  <monitor name="maintainer-only" html:title="Only maintainers can change the site" chart="../obsidian/maintainer-only.scxml" watches="support">
+    <subscribe from="news" events="pressed unpublish stranger commit"/>
+  </monitor>
 </world>

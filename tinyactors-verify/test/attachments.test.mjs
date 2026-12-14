@@ -20,18 +20,18 @@ async function start(journal = []) {
   const s = await Simulation.start(world, { seed: 1, journal });
   const seen = [];
   s.on('event', (e) => { if (e.type === 'observation' && ['received', 'attached', 'expired', 'deleted', 'served', 'told'].includes(e.kind)) seen.push([e.kind, e.key]); });
-  const act = async (who, action) => { s.host.actor(who).send('act', action); await s.settle(); };
+  const act = async (who, event, data) => { s.host.actor(who).send(event, data); await s.settle(); };
   const findings = async () => (await s.host.actor('episode').context()).variables.findings;
   const hours = async (n) => { for (let i = 0; i < n; i++) await s.advance(3_600_000); };
   return { s, seen, act, findings, hours };
 }
-const curl = (who, upload) => ({ question: `${who} curl`, value: { action: 'upload', upload } });
+const curl = (who, upload) => ({ question: `${who} curl`, value: { event: 'attachment.upload', data: {upload} } });
 
 test('a file from someone who does not maintain the repository goes after 7 days; a maintainer\'s stays', async () => {
   const { s, seen, act, findings, hours } = await start([curl('ana', '1001.7.1'), curl('dario', '1001.7.2')]);
-  await act('ana', { action: 'attach', file: 0 });
+  await act('ana', 'attachment.attach', { file: 0 });
   await s.advance(60_000);
-  await act('dario', { action: 'attach', file: 3 });
+  await act('dario', 'attachment.attach', { file: 3 });
   await s.advance(60_000);
   assert.deepEqual(seen.filter(([kind]) => kind === 'attached').map(([, key]) => key), ['1001.7.1', '1001.7.2']);
   await hours(7 * 24 + 2);
@@ -47,7 +47,7 @@ test('a file from someone who does not maintain the repository goes after 7 days
 test('an upload answered 201 whose record the catalog refused is listed after the retry; nothing is lost', async () => {
   const { s, seen, act, findings, hours } = await start([curl('ana', '1001.7.1'), { question: 'link catalog failing', value: 'refuse' }]);
   await s.apply('link.condition', { link: 'catalog', condition: 'failing' });
-  await act('ana', { action: 'attach', file: 2 });
+  await act('ana', 'attachment.attach', { file: 2 });
   await s.advance(10_000);
   assert.deepEqual(seen.filter(([kind]) => kind === 'attached'), [], 'refused once');
   await s.apply('link.condition', { link: 'catalog', condition: 'up' });
@@ -63,11 +63,11 @@ test('an upload answered 201 whose record the catalog refused is listed after th
 // finding, which the store's own deletes otherwise prevent.
 test('a file served after it expired is a finding', async () => {
   const { s, act, findings, hours } = await start([curl('ana', '1001.7.1')]);
-  await act('ana', { action: 'attach', file: 0 });
+  await act('ana', 'attachment.attach', { file: 0 });
   await s.advance(60_000);
   await hours(7 * 24 + 1);
   // the link the expired file would have, as a store that never deleted it would serve it
-  s.host.actor('expired-never-served').send('observation', { kind: 'served', key: 'issues/tinyactors/7/1001.7.1/checkout.png' });
+  s.host.actor('expired-never-served').send('served', { key: 'issues/tinyactors/7/1001.7.1/checkout.png' });
   await s.advance(1000);
   assert.deepEqual((await findings()).map((f) => [f.promise, f.key]), [['expired-never-served', 'ana']]);
   s.close();

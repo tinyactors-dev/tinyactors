@@ -3,7 +3,7 @@
 export function controls(store, actor, help) {
   if (store.mode !== 'simulation' || !actor || actor.ended != null || store.part(actor.group)?.kind !== 'driver') return [];
   const spec = help.charts?.[actor.chart]?.controls;
-  if (!spec) return [];
+  if (!spec?.buttons) return [];
   const vars = actor.variables ?? {};
   const question = [...store.choices.values()].find(q => q.actor === actor.id);
   return spec.buttons.flatMap(rule => {
@@ -11,15 +11,25 @@ export function controls(store, actor, help) {
     const keys = Array.isArray(items) ? items : Object.keys(items);
     return keys.flatMap(key => {
       if (typeof key !== 'string' || (rule.exclude && Object.hasOwn(vars[rule.exclude] ?? {},key))) return [];
-      const data = { action:rule.action, [spec.parameter]:key };
+      const data = { [spec.parameter]:key };
       // A held driver must answer its actual question instead of bypassing it.
-      const offered = question?.options.find(o => o.value?.action === rule.action && o.value?.[spec.parameter] === key);
+      const offered = question?.options.find(o => o.value?.event === rule.event && o.value?.data?.[spec.parameter] === key);
       if (question && !offered) return [];
       const command = offered ? {name:'choice.answer',args:{id:question.id,value:offered.value}} :
-        {name:'driver.send',args:{actor:actor.id,event:spec.event,data}};
+        {name:'driver.send',args:{actor:actor.id,event:rule.event,data}};
       return [{ key, rule, command, label:rule.label+' '+key, actor:actor.id }];
     });
   });
+}
+
+// Quick buttons, submitted forms and answers all start the same receipt.
+export function taskFor(store, actor, help, {event,data}) {
+  const spec = help.charts?.[actor?.chart]?.controls;
+  const rule = spec?.buttons?.find(r => r.event === event);
+  const key = rule && data?.[spec.parameter];
+  if (!key) return null;
+  return {actor:actor.id,rule,key,label:rule.label+' '+key,
+    since:store.observations.at(-1),before:actor.variables?.[rule.savedIn]?.[key]};
 }
 
 export function receipt(store, task) {

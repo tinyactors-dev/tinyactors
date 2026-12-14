@@ -169,10 +169,10 @@ const PAYER = `<?xml version="1.0" encoding="UTF-8"?>
 </scxml>`;
 const OBSERVER = `<?xml version="1.0" encoding="UTF-8"?>
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="billing-observer" initial="watching">
-  <datamodel><data id="episode" expr="null"/></datamodel>
+  <datamodel><data id="episode" expr="null"/><data id="observationSource" expr="null"/></datamodel>
   <state id="watching">
     <transition event="live.step" cond="_event.data.chart === 'payer' &amp;&amp; _event.data.event === 'charge'">
-      <send targetexpr="episode" event="observation"><content expr="({ kind: 'billed', key: _event.data.actor, system: _event.data.system })"/></send>
+      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'billed', key: _event.data.actor, system: _event.data.system })"/></send>
     </transition>
   </state>
 </scxml>`;
@@ -182,6 +182,10 @@ test('several live systems in one watch: a send between them is one cause, an ob
   writeFileSync(join(dir, 'billing.scxml'), BILLING);
   writeFileSync(join(dir, 'payer.scxml'), PAYER);
   writeFileSync(join(dir, 'observer.scxml'), OBSERVER);
+  writeFileSync(join(dir, 'monitor.scxml'), `<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="billing-monitor">
+    <state id="waiting"><transition event="billed" target="reported"/></state>
+    <state id="reported"/>
+  </scxml>`);
   writeFileSync(join(dir, 'world.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <world xmlns="https://tinyactors.dev/ns/verify" name="billing" system="verify">
   <application name="shop" system="shop" src="billing.scxml"/>
@@ -189,6 +193,9 @@ test('several live systems in one watch: a send between them is one cause, an ob
   <link id="card" from="shop" to="payments" type="payments"/>
   <link id="screen" from="shop" to="payments" type="notices" notifications="true"/>
   <observer name="billing" chart="observer.scxml"/>
+  <monitor name="billing-monitor" chart="monitor.scxml">
+    <subscribe from="billing" events="billed"/>
+  </monitor>
 </world>`);
   const server = await serve(await loadWorld(dir), { port: 0, watch: true, speed: 10_000 });
   const stream = await listen(server.url);
@@ -251,6 +258,8 @@ test('several live systems in one watch: a send between them is one cause, an ob
     const billed = stream.events.find((e) => e.type === 'observation' && e.kind === 'billed');
     assert.deepEqual(billed.data, { system: 'payments' });
     assert.equal(billed.key, actors.payer);
+    await until(() => step('billing-monitor', 'billed'), 'the live observer’s native event');
+    assert.deepEqual(step('billing-monitor', 'billed').entered, ['reported']);
     const observing = stream.events.find((e) => e.type === 'step' && e.id === billed.cause);
     assert.equal(observing.chart, 'billing-observer');
     assert.equal(observing.cause, charge.id, 'the observer\'s step is caused by the live step it read');

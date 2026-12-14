@@ -31,6 +31,7 @@
   <datamodel>
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="kept" expr="({ '1.0.0': { 'main.js': { sha256: 'm1', compiles: true }, 'publication.scxml': { sha256: 'p1', compiles: true } } })"/>  <!-- version -> files: the installed one too -->
     <data id="busy" expr="0"/>
     <data id="migrates" expr="false"/>   <!-- a charts-only release loads the plugin's next image -->
@@ -130,7 +131,7 @@
       </if>
       <if cond="episode &amp;&amp; _event.name === 'report'">
         <send targetexpr="episode" event="observation">
-          <content expr="({ kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null,
+          <content expr="({ source: observationSource, kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null,
                             installed: installedVersion, loaded: loaded, files: kept[_event.data.version] || null })"/>
         </send>
       </if>

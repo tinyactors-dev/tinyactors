@@ -8,21 +8,32 @@
        datamodel="ecmascript" name="tokens" initial="ticking">
   <datamodel>
     <data id="tokens" expr="[]"/>     <!-- each device's oauth far end -->
-    <data id="chooser" expr="null"/>
     <data id="pace" expr="'420s'"/>
   </datamodel>
   <script>
     function options() {
-      return [{ value: -1, weight: 4 }].concat(tokens.map(function (_, i) { return { value: i, weight: 1 }; }));
+      return [{ value: { event: 'rest', data: {} }, weight: 4 }].concat(tokens.map(function (_, i) { return { value: { event: 'token.expire', data: { index: i } }, weight: 1 }; }));
     }
   </script>
-  <state id="ticking">
+  <state id="ticking" initial="resting">
     <onentry><send event="tick" delayexpr="pace"/></onentry>
-    <transition event="tick" target="ticking">
-      <send targetexpr="chooser" event="choose"><content expr="({ question: 'token expires', options: options(), ref: 'tokens' })"/></send>
+    <transition event="token.expire" cond="!!tokens[_event.data.index]" type="internal" target="resting">
+      <send targetexpr="tokens[_event.data.index]" event="expire"/>
     </transition>
-    <transition event="chosen" cond="_event.data.ref === 'tokens' &amp;&amp; _event.data.value &gt;= 0">
-      <send targetexpr="tokens[_event.data.value]" event="expire"/>
-    </transition>
+    <transition event="token.expire" type="internal" target="resting"/>
+    <transition event="rest" type="internal" target="resting"/>
+    <!-- Keep the timer alive if the person holds the decision across a tick. -->
+    <transition event="tick"><send event="tick" delayexpr="pace"/></transition>
+    <state id="resting">
+      <transition event="tick" target="deciding">
+        <send event="tick" delayexpr="pace"/>
+      </transition>
+    </state>
+    <state id="deciding">
+      <invoke type="verify:chooser" src="episode" id="decision">
+        <param name="question" expr="'token expires'"/>
+        <param name="options" expr="options()"/>
+      </invoke>
+    </state>
   </state>
 </scxml>

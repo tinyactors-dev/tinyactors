@@ -11,3 +11,9 @@ beside the application's own.
 The design is [the proposal](../docs/proposals/verify.md); how the parts
 fit is [AGENTS.md](AGENTS.md). It is being built; nothing here is
 released.
+
+## Authoring a world
+
+- [Driver actions and invoked choices](DRIVERS.md)
+- [Subscribing monitors to domain events](MONITORS.md)
+- [Action schemas and viewer controls](ui/README.md)

@@ -11,5 +11,7 @@
   <link from="shop" type="payments" to="payments"/>
   <driver name="customer" chart="world/customer.scxml" params='{"order": "tinyactors://verify/@order"}' v:icon="user"/>
   <driver name="deployer" chart="world/deployer.scxml" params='{"application": "shop"}' v:icon="rocket"/>
-  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments"/>
+  <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments">
+    <subscribe from="payments" events="charged"/>
+  </monitor>
 </world>

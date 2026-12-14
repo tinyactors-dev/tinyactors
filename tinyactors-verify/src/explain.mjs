@@ -149,8 +149,9 @@ export function story(given) {
   // kind; the headline is the latest and the one it contradicts (what a person was told, when they were)
   const facts = new Map();
   for (const step of path) {
-    if (step.actor !== run.finding.actor || step.event?.name !== 'observation' || !step.transitions.length) continue;
-    const { kind, key, ...data } = step.event.data ?? {};
+    if (step.actor !== run.finding.actor || !step.event || !step.transitions.length) continue;
+    const { kind, key, source, ...data } = step.event.data ?? {};
+    if (kind !== step.event.name) continue;  // exclude the monitor's own timers
     // of the finding's key, or naming it (a commit of several slugs); the one that broke the promise in any case
     if (step.id !== run.finding.cause && key !== run.finding.key && !JSON.stringify(data).includes(JSON.stringify(run.finding.key))) continue;
     const reported = byID.get(byID.get(step.cause)?.cause);
@@ -259,9 +260,17 @@ export function story(given) {
       continue;
     }
     if (!product(step.actor)) continue;
-    if (kind === 'driver' && step.event?.name === 'chosen') {
-      if (decided) rows.push({ type: 'act', at: step.at, step: step.id, actor: step.actor, choice: choice(step).value });
-      continue;
+    if (kind === 'driver' && step.event) {
+      const origin = byID.get(step.cause);
+      const question = origin?.event?.data;
+      if (origin?.chart === 'chooser' && question?.token) {
+        const value = {event: step.event.name, data: step.event.data ?? {}};
+        const first = question.options?.[0]?.value;
+        if (first !== value.event && JSON.stringify(first) !== JSON.stringify(value)) {
+          rows.push({ type: 'act', at: step.at, step: step.id, actor: step.actor, choice: value });
+        }
+        continue;
+      }
     }
     if (!tells.has(step.id) && !fars.has(step.id)) continue;
     // the far end taking a request, or the requester taking its answer: told in the exchange's item, and an

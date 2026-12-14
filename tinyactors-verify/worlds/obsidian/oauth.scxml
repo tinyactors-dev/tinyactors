@@ -28,6 +28,7 @@
     <data id="fresh" expr="true"/>           <!-- the access token is one the server takes -->
     <data id="device" expr="'phone'"/>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="signer" expr="null"/>          <!-- the device's login actor, by name: whichever instance runs -->
     <data id="takes" expr="'2s'"/>           <!-- a token request's round trip -->
     <data id="denyNext" expr="false"/>
@@ -85,7 +86,7 @@
     <transition event="exchanged">
       <assign location="reply" expr="answer({ name: 'exchange', data: _event.data.data })"/>
       <if cond="episode">
-        <send targetexpr="episode" event="observation"><content expr="({ kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
       </if>
       <send targetexpr="_event.data.to" event="world.answer"><content expr="({ id: _event.data.id, event: reply.event, data: reply.data })"/></send>
       <if cond="signer &amp;&amp; reply.data.status === 200">
@@ -103,7 +104,7 @@
       <assign location="reply" expr="answer(_event)"/>
       <!-- what the device holds now: a token the server takes, or none -->
       <if cond="episode &amp;&amp; (_event.name === 'refresh' || _event.name === 'forget')">
-        <send targetexpr="episode" event="observation"><content expr="({ kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
       </if>
       <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
     </transition>

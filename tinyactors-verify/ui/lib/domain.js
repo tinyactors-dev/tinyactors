@@ -14,9 +14,25 @@ export function identity(actor) {
 }
 
 export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
-export const action = value => typeof value === 'object' && value ? Object.values(value).map(v => typeof v === 'object' ? text(v) : v).join(' ') : String(value);
-export function eventName(event) {
-  if (event?.name === 'act' && event.data?.action) return human(action(event.data));
+// A question offers named events. Keep large payloads (such as note bodies)
+// in the structured step detail, never in the lane label.
+export function action(value, docs = {}, spec) {
+  if (typeof value === 'string' && docs[value]?.title) return docs[value].title;
+  if (typeof value?.event !== 'string') return text(value);
+  const {event,data} = value;
+  const button = spec?.buttons?.find(r => r.event === event);
+  const label = button?.label || docs[event]?.title || human(event);
+  const key = button && data?.[spec.parameter];
+  if (key) return label + ' ' + key;
+  const args = Object.values(data ?? {}).map(text).join(' · ');
+  return args ? label + ' · ' + args : label;
+}
+
+export function eventName(event, docs, spec) {
+  if (event?.name === 'chosen') return action(event.data?.value,docs,spec);
+  if (docs?.[event?.name] && !docs[event.name]['x-internal']) {
+    return action({event:event.name,data:event.data},docs,spec);
+  }
   return event?.name || 'start';
 }
 export const boundary = {
@@ -55,7 +71,7 @@ export function monitors(store) {
     });
 }
 
-export function waterfall(store, { all = false, start, focus } = {}) {
+export function waterfall(store, { all = false, start, focus, events, charts } = {}) {
   const steps = store.stepList;
   const begin = start != null ? steps.findIndex(s => s.id === start) + 1 : 0;
   const faults = new Map();
@@ -82,8 +98,7 @@ export function waterfall(store, { all = false, start, focus } = {}) {
     const actor = store.actors.get(step.actor);
     const fault = faults.get(step.id);
     const label = fault ? [fault.data?.request, fault.kind === 'forwarded' ? fault.data.outcome : fault.kind].filter(Boolean).join(' · ') :
-      step.event?.name === 'chosen' ? action(step.event.data?.value) :
-      eventName(step.event);
+      eventName(step.event,events?.[actor?.chart],charts?.[actor?.chart]?.controls);
     const fromID = String(parent?.actor ?? step.actor);
     const toID = String(step.actor);
     if (focus != null && focus !== '' && fromID !== String(focus) && toID !== String(focus)) continue;

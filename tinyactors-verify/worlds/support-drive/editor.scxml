@@ -11,6 +11,7 @@
   <datamodel>
     <data id="site" expr="null"/>
     <data id="episode" expr="null"/>
+    <data id="observationSource" expr="null"/>
     <data id="chooser" expr="null"/>
     <data id="slug" expr="'drive-notes'"/>
     <data id="pace" expr="'5s'"/>
@@ -56,11 +57,11 @@
       <!-- what a maintainer asked for, as the plugin's writer reports it -->
       <if cond="plan[0].request === 'post.publish'">
         <send targetexpr="episode" event="observation">
-          <content expr="({ kind: 'pressed', key: plan[0].slug, revision: seen ? seen.revision : null, by: 'bob' })"/>
+          <content expr="({ source: observationSource, kind: 'pressed', key: plan[0].slug, revision: seen ? seen.revision : null, by: 'bob' })"/>
         </send>
         <elseif cond="plan[0].request === 'post.unpublish'"/>
         <send targetexpr="episode" event="observation">
-          <content expr="({ kind: 'unpublish', key: plan[0].slug, by: 'bob' })"/>
+          <content expr="({ source: observationSource, kind: 'unpublish', key: plan[0].slug, by: 'bob' })"/>
         </send>
       </if>
     </onentry>

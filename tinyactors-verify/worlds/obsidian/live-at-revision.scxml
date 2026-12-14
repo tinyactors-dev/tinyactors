@@ -58,28 +58,28 @@
     }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'pressed'">
+    <transition event="pressed">
       <assign location="running" expr="put(running, _event.data.key, put(running[_event.data.key] || {}, _event.data.device, _event.data.revision))"/>
       <assign location="last" expr="put(last, _event.data.key, { device: _event.data.device, revision: _event.data.revision })"/>
       <assign location="told" expr="drop(told, _event.data.key)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'unpublishing'">
+    <transition event="unpublishing">
       <assign location="last" expr="drop(last, _event.data.key)"/>
       <assign location="told" expr="drop(told, _event.data.key)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'person'">
+    <transition event="commit" cond="_event.data.by === 'person'">
       <foreach array="_event.data.slugs" item="verdict">
         <assign location="last" expr="drop(last, verdict)"/>
         <assign location="told" expr="drop(told, verdict)"/>
         <assign location="edited" expr="put(edited, verdict, true)"/>
       </foreach>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'commit' &amp;&amp; _event.data.by === 'press'">
+    <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="_event.data.slugs" item="verdict">
         <assign location="edited" expr="drop(edited, verdict)"/>
       </foreach>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'outcome'">
+    <transition event="outcome">
       <assign location="running" expr="put(running, _event.data.key, drop(running[_event.data.key] || {}, _event.data.device))"/>
       <assign location="verdict" expr="judgedOutcome(_event.data)"/>
       <if cond="last[_event.data.key] &amp;&amp; last[_event.data.key].device === _event.data.device">
@@ -87,7 +87,7 @@
       </if>
       <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'live'">
+    <transition event="live">
       <assign location="live" expr="put(live, _event.data.key, _event.data.revision)"/>
       <assign location="went" expr="put(went, _event.data.key, put(went[_event.data.key] || {}, _event.data.revision, true))"/>
       <assign location="verdict" expr="judgedLive(_event.data)"/>

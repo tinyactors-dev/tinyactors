@@ -31,7 +31,9 @@ import { Relay, RELAY_TYPE } from './relay.mjs';
 import { acceptance, accepted } from './surface.mjs';
 import { dependencies, explained, story } from './explain.mjs';
 import { Trace } from './trace.mjs';
-import { CONDITIONS } from './world.mjs';
+import { actionSchemas } from './action-schemas.mjs';
+import { ChooserService } from './chooser-service.mjs';
+import { CONDITIONS, monitorSubscriptions } from './world.mjs';
 
 // The runtime charts Verify spawns itself when the runtime holds them.
 const BOUNDARY = ['unanswered', 'answers', 'errors'];
@@ -167,6 +169,7 @@ export class Simulation extends EventEmitter {
         ended: (ended) => this.onEnded(ended),
       },
     });
+    this.decisions = new ChooserService();
     this.operator = new Operator();
     // the person at the end of the chooser's `person` sends: what it asks
     // goes to the stream once the settle's steps have (src/simulation.mjs, settle)
@@ -234,6 +237,7 @@ export class Simulation extends EventEmitter {
     const { generation } = entry; // this host's: a restart's host is the next
     const ioProcessors = Object.fromEntries([RELAY_TYPE, ...this.world.links.map((link) => link.type)].map((type) => [type, this.relay]));
     ioProcessors.person = this.person;
+    ioProcessors['verify:decision'] = this.decisions;
     for (const builtin of this.world.builtins) ioProcessors[builtin.type] = this.builtin(builtin.processor);
     return {
       system: entry.system,
@@ -243,6 +247,7 @@ export class Simulation extends EventEmitter {
       datamodels: { ecmascript: {}, node: {} },
       modules: Object.assign({}, ...entry.applications.map((application) => application.moduleSet ?? {})),
       ioProcessors,
+      services: { 'verify:chooser': invocation => this.choose(invocation) },
       config: { system: { ticksPerSecond: 1000, traceSeed: this.traceSeed(entry) }, telemetry: { values: true, valueLimit: 65536, renderBytes: 262144 } },
       telemetry: (signal, data) => { if (signal === 'traces') this.requests.push({ key: entry.key, generation: `${entry.key}#${generation}`, data }); },
       transport: (send) => this.transport(send),
@@ -267,6 +272,24 @@ export class Simulation extends EventEmitter {
   async open(entry, snapshot = null) {
     entry.host = snapshot ? Host.restore(snapshot, entry.images, this.options(entry)) : new Host(entry.images, this.options(entry));
     await entry.host.traceConfigure({ detail: 'full', values: true });
+  }
+
+  choose(invocation) {
+    const {question, options} = invocation.data ?? {};
+    const actor = invocation.host.actor(invocation.session);
+    const label = question ?? (this.spawnedNames.get(String(invocation.session)) ?? actor.address.text) + ' ' + invocation.invokeid;
+    if (options !== undefined) return this.decisions.start(invocation, options, label);
+    // A bare invocation offers active transitions. A driver with generated
+    // data or state-dependent eligibility supplies explicit options instead.
+    const group = this.parts.get(String(invocation.session));
+    const driver = this.world.drivers.find(d => d.name === group);
+    if (!driver) throw new Error('A bare verify:chooser needs a driver');
+    return actor.state().then(({value}) => {
+      if (!invocation.running) return;
+      const events = accepted(this.world.acceptance[driver.chart], configurationOf(value));
+      const candidates = actionSchemas(this.world).candidates(driver.chart, events);
+      return this.decisions.start(invocation, candidates, label);
+    });
   }
 
   async boot() {
@@ -311,7 +334,7 @@ export class Simulation extends EventEmitter {
     const spawn = (chart, name, part, params) => this.spawn(chart, name, part, params);
     const common = { chooser: this.address('chooser'), episode: this.address('episode') };
     const boundary = [...BOUNDARY, ...(this.drive ? ['shadow'] : [])].filter(runtime);
-    const monitors = [...world.monitors.map((m) => m.name), ...boundary];
+    const monitors = monitorSubscriptions(world, boundary);
     if (runtime('chooser')) {
       const journal = this.chooserJournal && this.chooserJournal.map(({ question, value }) => ({ question, value }));
       spawn('chooser', 'chooser', 'verify', { seed: this.seed, ...(journal ? { journal } : {}), ...(this.rest ? { rest: this.rest } : {}) });
@@ -319,7 +342,7 @@ export class Simulation extends EventEmitter {
     if (runtime('episode')) {
       this.episode = String(spawn('episode', 'episode', 'verify', {
         chooser: common.chooser,
-        monitors: monitors.map((name) => this.address(name)),
+        monitors: monitors.map(({name, subscriptions}) => ({address:this.address(name), subscriptions})),
         links: (this.watch ? [] : [...this.links.values()]).map((link) => ({ name: link.id, address: this.address(`link:${link.id}`), conditions: this.fuzz ? link.conditions : [] })),
         budget: this.fuzz ? `${Math.ceil(this.fuzz.horizon / 1000)}s` : FOREVER,
         stopAtFirst: false,   // fuzz decides which finding ends a run (src/episode.mjs)
@@ -330,18 +353,18 @@ export class Simulation extends EventEmitter {
     }
     const may = Object.fromEntries(world.processors.filter((p) => Object.keys(p.answers).length).map((p) => [p.type, p.answers]));
     for (const name of boundary) spawn(name, name, 'verify', { ...common, ...(name === 'answers' ? { may } : {}) });
-    if (!this.watch) for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, ...processor.params, ...this.drive?.seeded[processor.name] });
+    if (!this.watch) for (const processor of world.processors) spawn(processor.chart, processor.name, processor.name, { ...common, observationSource: processor.name, ...processor.params, ...this.drive?.seeded[processor.name] });
     for (const link of this.watch ? [] : this.links.values()) {
       const application = world.applications.find((a) => a.name === link.to);
       const far = this.address(link.actor ?? link.to, application?.system);
       link.actorID = String(spawn(link.chart, `link:${link.id}`, link.id, { ...common, ...link.params, name: link.id, far, condition: link.condition, notifications: link.notifications }).id);
     }
     for (const driver of this.watch ? [] : world.drivers) {
-      for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, ...driver.params });
+      for (let i = 1; i <= driver.count; i++) spawn(driver.chart, driver.count > 1 ? `${driver.name}.${i}` : driver.name, driver.name, { ...common, observationSource: driver.name, ...driver.params });
     }
     for (const monitor of world.monitors) spawn(monitor.chart, monitor.name, monitor.name, { ...common, ...monitor.params });
     // watch mode's observers: a live system's steps as observations (src/watch.mjs)
-    if (this.watch) for (const observer of world.observers) spawn(observer.chart, observer.name, observer.name, { ...common, ...observer.params });
+    if (this.watch) for (const observer of world.observers) spawn(observer.chart, observer.name, observer.name, { ...common, observationSource: observer.name, ...observer.params });
     for (const entry of this.hosts.values()) await this.startApplications(entry);
     await this.settle();
   }
@@ -495,9 +518,9 @@ export class Simulation extends EventEmitter {
   fromEpisode(step) {
     const name = step.event?.name;
     if (name !== 'observation' && name !== 'finding') return;
-    const { kind, key, promise, message, ...rest } = step.event.data ?? {};
+    const { kind, key, promise, message, source, ...rest } = step.event.data ?? {};
     const from = step.cause && this.trace.actorOfStep.get(step.cause);
-    const base = { at: step.at, ...(from ? { actor: from } : {}), ...(step.cause ? { cause: step.cause } : {}) };
+    const base = { at: step.at, ...(source ? {source} : {}), ...(from ? { actor: from } : {}), ...(step.cause ? { cause: step.cause } : {}) };
     if (name === 'finding') {
       // with data, emitted once the settle has read it, so each step of its explanation carries what it assigned;
       // fuzz reads none, and its run ends at the finding's step
@@ -505,7 +528,7 @@ export class Simulation extends EventEmitter {
       if (this.data) this.pendingFindings.push(emit); else emit();
       return;
     }
-    this.observations.push({ kind, key, cause: step.cause, at: step.at, ...(from ? { actor: from } : {}), data: rest });
+    this.observations.push({ kind, key, ...(source ? {source} : {}), cause: step.cause, at: step.at, ...(from ? { actor: from } : {}), data: rest });
     if (this.observations.length > HISTORY) this.observations.splice(0, this.observations.length - HISTORY);
     const link = kind === 'condition' && this.links.get(rest.link);
     if (link) {
@@ -658,7 +681,7 @@ export class Simulation extends EventEmitter {
         this.questions.set(data.id, choice);
         this.emit('event', choice);
         asked = true;
-      } else if (event === 'chosen') {
+      } else if (event === 'chosen' || event === 'withdrawn') {
         this.questions.delete(data.id);
         this.emit('event', { type: 'chosen', id: data.id, value: data.value, at: this.clock.now });
       }
@@ -888,14 +911,14 @@ export class Simulation extends EventEmitter {
           title: `${link.from ?? 'every part'} to ${link.to} (${link.type}): ${condition}`, target: link.actorID });
       }
     }
-    const drivers = new Set(this.world.drivers.map((d) => d.chart));
+    const drivers = new Map(this.world.drivers.map(d => [d.chart, d]));
     for (const actor of this.actors.values()) {
       for (const event of this.scenarios(actor)) {
         list.push({ name: 'processor.send', args: { actor: actor.id, event }, icon: 'zap', group: 'links',
           title: `${actor.name}: ${event.slice(9).replaceAll('-', ' ')}`, target: actor.id });
       }
       if (!drivers.has(actor.chart)) continue;
-      list.push(this.taken.has(actor.id)
+      if (drivers.get(actor.chart).chooses) list.push(this.taken.has(actor.id)
         ? { name: 'driver.release', args: { actor: actor.id }, icon: 'hand-helping', group: 'drivers', title: `${actor.name ?? actor.chart}: let it act on its own`, target: actor.id }
         : { name: 'driver.take', args: { actor: actor.id }, icon: 'hand', group: 'drivers', title: `${actor.name ?? actor.chart}: act in its place`, target: actor.id });
       for (const event of accepted(this.world.acceptance[actor.chart], actor.configuration)) {
@@ -1081,7 +1104,7 @@ export class Simulation extends EventEmitter {
       applications: world.applications.map((a) => ({ name: a.name, system: a.system, charts: a.charts, meta: a.meta })),
       processors: world.processors.map((p) => ({ name: p.name, type: p.type, chart: p.chart, meta: p.meta })),
       drivers: world.drivers.map((d) => ({ name: d.name, chart: d.chart, count: d.count, meta: d.meta })),
-      monitors: world.monitors.map((m) => ({ name: m.name, chart: m.chart, watches: m.watches, meta: m.meta })),
+      monitors: world.monitors.map((m) => ({ name: m.name, chart: m.chart, watches: m.watches, subscriptions: m.subscriptions, meta: m.meta })),
       ...(this.watch ? { observers: world.observers.map((o) => ({ name: o.name, chart: o.chart, meta: o.meta })) } : {}),
       links: [...this.links.values()].map((l) => {
         const link = { id: l.id, from: l.from, to: l.to, type: l.type, chart: l.chart, actor: l.actorID, condition: l.condition, conditions: l.conditions, notifications: l.notifications, meta: l.meta };

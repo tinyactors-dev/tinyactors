@@ -162,3 +162,16 @@ test('an application\'s charts that name their own system reach it in the same h
   assert.equal(answered.cause, ping.id);
   simulation.close();
 });
+
+test('a monitor receives a native event only from its subscribed source', async t => {
+  const { simulation, steps, actor } = await start();
+  t.after(() => simulation.close());
+  const episode = simulation.host.actor('episode');
+  episode.send('observation', { source: 'customer', kind: 'charged', key: 'card', count: 2 });
+  episode.send('observation', { source: 'payments', kind: 'audited', key: 'card' });
+  await simulation.settle();
+  const received = () => steps().filter(s => s.actor === actor('charged-once') && s.event).map(s => s.event.name);
+  assert.deepEqual(received(), []);
+  await simulation.advance(1000);
+  assert.deepEqual(received(), ['charged']);
+});

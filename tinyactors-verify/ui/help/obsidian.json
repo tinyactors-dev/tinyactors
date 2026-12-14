@@ -9,12 +9,11 @@
     "writer": {
       "controls": {
         "title": "Notes",
-        "compose": "Custom note or action",
+        "compose": "note.write",
         "hint": "Write your own note or use a sample. Publish sends the saved note to the simulated server.",
-        "event": "act",
         "parameter": "slug",
         "buttons": [
-          { "action": "publish", "label": "Publish", "icon": "send", "items": "notes", "exclude": "running",
+          { "event": "note.publish", "label": "Publish", "icon": "send", "items": "notes", "exclude": "running",
             "receipt": {
               "start": "pressed", "end": "outcome", "record": "row", "pending": "Waiting for the server",
               "stages": [
@@ -24,33 +23,39 @@
               ]
             }
           },
-          { "action": "write", "label": "Write", "icon": "pencil", "items": "slugs",
-            "savedIn": "notes", "success": "Saved on this device", "next": "publish" }
+          { "event": "note.write", "label": "Write", "icon": "pencil", "items": "slugs",
+            "savedIn": "notes", "success": "Saved on this device", "next": "note.publish" }
         ]
       },
       "states": {
         "writer": "<p>This writer acts on one device. A choice can edit a note, start or stop a publication, change accounts or switch plugin versions.</p>",
         "writing": "<p>The writer is between decisions. Try <strong>Write orders</strong> first. Once the note exists, select <strong>Publish orders</strong>.</p>",
-        "looking": "<p>Read the current vault and installed versions before offering actions. Notes that synced from another device can appear here.</p>"
+        "looking": "<p>Read the current vault and installed versions before offering actions. Notes that synced from another device can appear here.</p>",
+        "choosing": "<p>Wait for the next event. When you take control, select one of the choices this writer offers.</p>"
       },
       "transitions": {
-        "writer/0": "<p>Apply a direct action or a choice for this writer. Publishing first asks the vault to prepare the current note.</p>",
-        "writer/1": "<p>Start a publication for the prepared note. Record the revision the writer saw so the monitor can compare it with the website.</p>",
-        "writer/3": "<p>The plugin reloaded. Prepare unfinished notes again using their current contents.</p>",
-        "writer/4": "<p>Report what the plugin told the writer and clear the publication from this device's running list.</p>",
+        "writer/0": "<p>Save the supplied note on this device. The writer fills omitted fields with sample content.</p>",
+        "writer/1": "<p>Attach an image to this note.</p>",
+        "writer/2": "<p>Ask the vault to prepare the current note for publication.</p>",
+        "writer/3": "<p>Stop this device’s publication attempt.</p>",
+        "writer/4": "<p>Request removal from the site.</p>",
+        "writer/13": "<p>Start a publication for the prepared note. Record the revision the writer saw so the monitor can compare it with the website.</p>",
+        "writer/15": "<p>The plugin reloaded. Prepare unfinished notes again using their current contents.</p>",
+        "writer/16": "<p>Report what the plugin told the writer and clear the publication from this device's running list.</p>",
         "looking/1": "<p>Offer actions using the notes, running publications and available plugin versions.</p>"
       },
       "guards": {
-        "writer/0": "<p>An answer from the chooser must belong to this device's writer.</p>",
-        "writer/1": "<p>The note must contain text and have no publication already running on this device. The other device may still publish it.</p>",
-        "writer/4": "<p>Only finish a publication that this writer still tracks.</p>"
+        "writer/2": "<p>Only start if this device is not already publishing that note.</p>",
+        "writer/3": "<p>Only stop a publication still running on this device.</p>",
+        "writer/13": "<p>The note must contain text and have no publication already running on this device. The other device may still publish it.</p>",
+        "writer/16": "<p>Only finish a publication that this writer still tracks.</p>"
       },
       "actions": {
-        "writer/1/0": "<p>Compute the revision from the Markdown and image hashes. Keep it even if the note changes mid-publication.</p>",
-        "writer/1/1": "<p>Start this device's publication actor for the note.</p>",
-        "writer/1/3": "<p>Tell the monitors which revision and images the writer asked to publish.</p>",
+        "writer/13/0": "<p>Compute the revision from the Markdown and image hashes. Keep it even if the note changes mid-publication.</p>",
+        "writer/13/1": "<p>Start this device's publication actor for the note.</p>",
+        "writer/13/3": "<p>Tell the monitors which revision and images the writer asked to publish.</p>",
         "looking/entry/0": "<p>Ask the vault which notes are currently available.</p>",
-        "looking/1/1": "<p>Send the available choices to the chooser. A person taking over this writer can answer in its place.</p>"
+        "looking/1/0": "<p>Record the plugin versions available to this writer.</p>"
       }
     },
     "publication": {

@@ -4,7 +4,7 @@
 
      It is where observations meet monitors: every `observation` {kind,
      key, ...} a world processor, a link, a driver or the relay sends it
-     goes on to each monitor, and every `finding` {promise, key, message}
+     goes on to subscribed monitors under its own name, and every `finding` {promise, key, message}
      a monitor sends is kept. It changes the world's weather: every
      `weather` it asks the chooser for each link's next condition, among
      the conditions the link may have, `up` the likeliest, and tells the
@@ -15,7 +15,7 @@
   <datamodel>
     <!-- given at spawn -->
     <data id="chooser" expr="null"/>
-    <data id="monitors" expr="[]"/>       <!-- addresses -->
+    <data id="monitors" expr="[]"/>       <!-- [{address, subscriptions: [{from, events}]}] -->
     <data id="links" expr="[]"/>          <!-- [{name, address, conditions}] -->
     <data id="budget" expr="'3600s'"/>
     <data id="weather" expr="'300s'"/>
@@ -28,6 +28,11 @@
   </datamodel>
 
   <script>
+    function subscribed(monitor, observation) {
+      return monitor.subscriptions.some(function (s) {
+        return (s.from === '*' || s.from === observation.source) &amp;&amp; s.events.indexOf(observation.kind) !== -1;
+      });
+    }
     function stormy(link) { return (link.conditions || []).length &gt; 1; }
     function forecast(link) {
       return link.conditions.map(function (c) { return { value: c, weight: c === 'up' ? calm : 1 }; });
@@ -45,7 +50,9 @@
     <transition event="observation">
       <assign location="observed" expr="observed + 1"/>
       <foreach array="monitors" item="item">
-        <send targetexpr="item" event="observation"><content expr="_event.data"/></send>
+        <if cond="subscribed(item, _event.data)">
+          <send targetexpr="item.address" eventexpr="_event.data.kind"><content expr="_event.data"/></send>
+        </if>
       </foreach>
     </transition>
 

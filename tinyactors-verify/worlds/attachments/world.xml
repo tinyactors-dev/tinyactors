@@ -41,8 +41,20 @@
   <driver name="ana" chart="agent.scxml" v:icon="user" params="{&quot;login&quot;: &quot;ana&quot;, &quot;githubID&quot;: 902}"/>
   <driver name="dario" chart="agent.scxml" v:icon="user-check" params="{&quot;login&quot;: &quot;dario&quot;, &quot;githubID&quot;: 900}"/>
   <driver name="operator" chart="operator.scxml" v:icon="wrench"/>
-  <monitor name="expired-never-served" chart="expired-never-served.scxml" watches="catalog blobs"/>
-  <monitor name="counted-once" html:title="Each upload counts once" chart="counted-once.scxml" watches="gateway"/>
-  <monitor name="maintainer-keeps" chart="maintainer-keeps.scxml" watches="catalog blobs gateway"/>
-  <monitor name="answered-survives" chart="answered-survives.scxml" watches="gateway catalog"/>
+  <monitor name="expired-never-served" chart="expired-never-served.scxml" watches="catalog blobs">
+    <subscribe from="catalog" events="attached expired"/>
+    <subscribe from="blobs" events="served"/>
+  </monitor>
+  <monitor name="counted-once" html:title="Each upload counts once" chart="counted-once.scxml" watches="gateway">
+    <subscribe from="gateway" events="received quota"/>
+  </monitor>
+  <monitor name="maintainer-keeps" chart="maintainer-keeps.scxml" watches="catalog blobs gateway">
+    <subscribe from="gateway" events="missing"/>
+    <subscribe from="catalog" events="attached expired"/>
+    <subscribe from="blobs" events="deleted"/>
+  </monitor>
+  <monitor name="answered-survives" chart="answered-survives.scxml" watches="gateway catalog">
+    <subscribe from="gateway" events="received told"/>
+    <subscribe from="catalog" events="attached"/>
+  </monitor>
 </world>

@@ -16,17 +16,17 @@
     function broken(upload, what) { return { promise: 'maintainer-file-kept', key: 'dario', message: 'the maintainer\'s file ' + upload + ' ' + what }; }
   </script>
   <state id="watching">
-    <transition event="observation" cond="_event.data.kind === 'attached' &amp;&amp; _event.data.retention === null">
+    <transition event="attached" cond="_event.data.retention === null">
       <assign location="kept" expr="put(kept, _event.data.key, _event.data.blob)"/>
       <assign location="blobs" expr="put(blobs, _event.data.blob, _event.data.key)"/>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'expired' &amp;&amp; !!kept[_event.data.key]">
+    <transition event="expired" cond="!!kept[_event.data.key]">
       <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'was recorded expired')"/></send>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'deleted' &amp;&amp; !!blobs[_event.data.key]">
+    <transition event="deleted" cond="!!blobs[_event.data.key]">
       <send targetexpr="episode" event="finding"><content expr="broken(blobs[_event.data.key], 'had its bytes deleted')"/></send>
     </transition>
-    <transition event="observation" cond="_event.data.kind === 'missing' &amp;&amp; !!kept[_event.data.key] &amp;&amp; _event.data.reason === 'no such attachment'">
+    <transition event="missing" cond="!!kept[_event.data.key] &amp;&amp; _event.data.reason === 'no such attachment'">
       <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'is no attachment of the issue, get_attachment says')"/></send>
     </transition>
   </state>

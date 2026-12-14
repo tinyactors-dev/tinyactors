@@ -22,7 +22,7 @@ export function question(title, content) {
     <div>${html}</div></details>`;
 }
 
-export function describe(state, help = {}) {
+export function describe(state, help = {}, launch = () => '') {
   const actions = list => list.map(a => `<div class="rule"><small>Action</small>
     <span>${h(a.label)}</span>${question(a.label,help.actions?.[a.key])}</div>`).join('');
   const heading = (label,content) => content ? '<h3>'+label+'</h3>'+content : '';
@@ -34,7 +34,7 @@ export function describe(state, help = {}) {
       ${t.target ? '<verify-icon name="arrow-right"></verify-icon>'+h(human(t.target)) : ''}</span>
       ${question('transition ' + (t.event || t.target),help.transitions?.[t.key])}</div>
       ${t.guard ? `<div class="rule"><small>Guard</small><code>${h(t.guard)}</code>${question('guard '+t.guard,help.guards?.[t.key])}</div>` : ''}
-      ${actions(t.actions)}</section>`).join(''))}
+      ${launch(t.event)}${actions(t.actions)}</section>`).join(''))}
     ${heading('On exit', actions(state.exit))}
   </div>`;
 }

@@ -36,7 +36,7 @@ test('a crash brings the application back as its last snapshot held it, while th
   const operation = events.find((e) => e.type === 'operator');
   assert.deepEqual([operation.action, operation.application, operation.at, operation.from], ['crash', 'shop', 5000, 0]);
   const chose = events.find((e) => e.id === operation.cause);
-  assert.deepEqual([chose.chart, chose.event.name, chose.event.data.value], ['operator', 'chosen', 'crash']);
+  assert.deepEqual([chose.chart, chose.event.name], ['operator', 'crash']);
   // the order ended with its host and came back with the snapshot's states
   const ended = events.findIndex((e) => e.type === 'ended' && e.id === order);
   const back = events.findIndex((e) => e.type === 'actor' && e.id === order);
@@ -88,7 +88,7 @@ test('fuzz finds the charge a crash repeats, and the crash is the one choice tha
   const faults = result.findings[0].journal.filter((entry) => entry.value !== entry.options[0]?.value);
   assert.deepEqual(faults.map((entry) => [entry.question, entry.value]), [['operator shop', 'crash']]);
   const text = report(result);
-  assert.match(text, /operator chose crash \(operator shop\)\n\s+\d+ ms {2}shop crashed and started again from its snapshot at 0 ms/);
+  assert.match(text, /operator took crash: deciding -> waiting\n\s+\d+ ms {2}shop crashed and started again from its snapshot at 0 ms/);
   assert.match(text, /order took checkout: open -> charging[\s\S]*shop crashed[\s\S]*order took checkout: open -> charging/);
 });
 
