@@ -493,12 +493,3 @@ backups, copy the smallest relevant bit that works from there").
   checks each request's signature), a host started from a restore, and
   the refusals (another key, an object swapped or damaged, a second
   commit of a run, a request signed with the wrong secret), and pruning.
-
-### Verify readings
-
-With `VERIFY_SNAPSHOT_URL` set to the private `/live/snapshots` queue on
-the same origin as `OTLP_TRACES_URL`, Support polls for actor IDs and
-answers with current state names and the fields selected in
-`lib/verify-snapshots.mjs`. Keep this list explicit. Omit private project
-names, authentication data, drafts, uploads and user content. The worker
-opens no listener and accepts no actor commands.

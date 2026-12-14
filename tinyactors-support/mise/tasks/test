@@ -1,8 +1,7 @@
 #!/usr/bin/env ruby
 #MISE description="Test tinyactors-support: the MCP Apps (the issue list, the repository browser) built from their source and the design tokens (tools/build-app.mjs --check), the charts compiled with warnings as errors, every behaviour through the gateway on a SimulatedClock with the stand-ins (test/scenario.test.mjs), and the server over HTTP: MCP, OAuth through the stand-in login, a report, an upload and a download (test/http.test.mjs), Jev's client and the GitHub App's permissions against a recorded fetch (test/jev.test.mjs, test/github.test.mjs), every tool's typed results and short text and deleting an issue (test/tools.test.mjs), the MCP Skills extension against its JSON Schema and the bytes it serves (test/skills.test.mjs), MCP at /mcp and the root on revisions 2026-07-28, 2025-11-25 and 2025-06-18 (test/revisions.test.mjs), the issue list app in Chromium (test/app.test.mjs), the repository browser's chart on a simulated clock and what it draws, in node (test/repositories-machine.test.mjs, test/repositories-view.test.mjs), the browser's reads of GitHub (test/browse.test.mjs), and every code sample of the skills, run under node (tools/check-skill-samples.mjs)"
-#MISE sources=["charts/**/*", "lib/**/*", "skills/**/*", "test/**/*", "server.mjs", "package.json", "package-lock.json", "mise.toml", "mise/**/*", "tools/**/*", "obsidian/src/**/*", "obsidian/charts/**/*", "obsidian/test/**/*", "obsidian/build.mjs", "obsidian/package.json", "obsidian/package-lock.json", "../.agents/skills/tinyactors-design/tokens/**/*", "../tinyactors-verify/src/**/*", "../tinyactors-verify/charts/**/*", "../tinyactors-verify/worlds/obsidian/**/*", "../tinyactors-verify/package-lock.json"]
+#MISE sources=["charts/**/*", "lib/**/*", "skills/**/*", "test/**/*", "server.mjs", "package.json", "package-lock.json", "mise.toml", "mise/**/*", "tools/**/*", "obsidian/src/**/*", "obsidian/charts/**/*", "obsidian/test/**/*", "obsidian/build.mjs", "obsidian/package.json", "obsidian/package-lock.json", "../.agents/skills/tinyactors-design/tokens/**/*"]
 #MISE outputs={auto=true}
-#USAGE flag "--full" help="Search the publication with Verify for 200 episodes instead of 10 (obsidian/test/publication-verify.test.mjs)"
 # vim:ft=ruby
 
 # The packages come from npm (package-lock.json pins @tinyactors/node and
@@ -14,9 +13,5 @@ Dir.chdir(File.expand_path('../..', __dir__)) do
   system('node', 'tools/build-app.mjs', '--check', exception: true)
   system('node', 'tools/check-skill-samples.mjs', exception: true)
   system({ 'NODE_NO_WARNINGS' => '1' }, 'node', '--test', *Dir['test/*.test.mjs'].sort, exception: true)
-  # The plugin's publication is searched with Verify's library
-  # (obsidian/test/publication-verify.test.mjs), from its working tree.
-  Dir.chdir('../tinyactors-verify') { system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', exception: true) unless File.exist?('node_modules/.package-lock.json') && File.mtime('node_modules/.package-lock.json') >= File.mtime('package-lock.json') }
-  episodes = ARGV.include?('--full') || ENV['usage_full'] == 'true' ? '200' : '10'
-  Dir.chdir('obsidian') { system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', exception: true) unless File.exist?('node_modules/.package-lock.json'); system({ 'NODE_NO_WARNINGS' => '1', 'VERIFY_EPISODES' => episodes }, 'node', '--test', '--test-timeout=120000', *Dir['test/*.test.mjs'].sort, exception: true) }
+  Dir.chdir('obsidian') { system('npm', 'ci', '--no-audit', '--no-fund', '--loglevel=error', exception: true) unless File.exist?('node_modules/.package-lock.json'); system({ 'NODE_NO_WARNINGS' => '1' }, 'node', '--test', '--test-timeout=120000', *Dir['test/*.test.mjs'].sort, exception: true) }
 end

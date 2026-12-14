@@ -169,8 +169,7 @@ async function published(s) {
   return last.data.revision;
 }
 
-// Found by TinyActors Verify (unpublish-keeps-draft, seed 28): the push of
-// an unpublish landed and its answer was lost. The press took that for a
+// An unpublish landed but its reply was lost. The press took that for a
 // failed push, so the writer unpublished again; prepare found main
 // unchanged, the press said done without a deploy, and the page stayed up.
 test('a push whose answer is lost after it landed: main says so, and the live site is made to agree before the writer is told', async () => {
@@ -186,9 +185,8 @@ test('a push whose answer is lost after it landed: main says so, and the live si
   await s.support.close();
 });
 
-// Found by TinyActors Verify (failed-leaves-site, seed 33): a deploy that
-// failed four times was told the writer as failed, with the commit on
-// main, and the next build's deploy put the post live.
+// After four failed deploys the writer saw a failure, but the commit was
+// on main and the next build published the post.
 test('a deploy that keeps failing leaves the post publishing, not failed; its build comes back until the site shows it', async () => {
   const s = await stack();
   await ask(s, 'news.save', { slug: SLUG, markdown: NOTE });

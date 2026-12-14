@@ -2,9 +2,6 @@
 // src/publications.js) against a stand-in news API on a SimulatedClock:
 // the happy path, retries with backoff, late answers, a refusal, the
 // draft's problems, a build that fails, a day of no answers, cancelling.
-// What a network does to a whole publication, such as a late answer to an
-// earlier step arriving while a later one is in flight, is Verify's search
-// (publication-verify.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

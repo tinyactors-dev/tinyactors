@@ -141,8 +141,7 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   | `tinyscript`                        | tinyscript (`mise run test`, and `scxml-test` for the adapter), tinyscript-napi |
   | `tinyscript-napi`                   | tinyscript-napi                          |
   | `website`                           | website (the examples it runs import the npm packages, not the working tree) |
-  | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree), tinyactors-verify when its charts, `lib` or the plugin's charts change (Verify's worlds load them) |
-  | `tinyactors-verify`                 | tinyactors-verify, tinyactors-support (the plugin's publication test searches with Verify's library and its Obsidian world's charts) |
+  | `tinyactors-support`                | tinyactors-support (it imports the npm packages, not the working tree) |
   | root `mise/lib`, `mise.toml`        | all of them                              |
   | `site-anatomy`, `interviews`        | site-anatomy (its answers point into the interviews) |
   | docs, READMEs, ADRs only            | none (the acronym check still runs)      |
@@ -156,9 +155,7 @@ the service account's `OP_SERVICE_ACCOUNT_TOKEN`.
   - every torture chamber scenario (the fast pass runs one);
   - the cross builds for each release target (`mise run check:cross`);
   - tinyparse's exhaustive gates: every corpus input through the VM and
-    the generated parsers, and the larger reuse and reclaim workloads;
-  - Verify's search of the Obsidian plugin's publication at 200 episodes
-    (the fast pass replays its kept findings and searches 10).
+    the generated parsers, and the larger reuse and reclaim workloads.
 
   Run it before a release, and before committing a change to core's
   memory layout, scheduling, hibernation or migration, or to per-actor

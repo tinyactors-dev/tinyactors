@@ -1,6 +1,0 @@
-[tools]
-node = "22"
-ruby = "4"
-# The core's command: Verify reads the images with it (disassemble, states,
-# transitions). Its image format (2) is @tinyactors/node 0.6.0's.
-"github:tinyactors-dev/tinyactors-core" = "0.7.0"

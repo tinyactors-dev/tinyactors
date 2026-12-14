@@ -404,9 +404,8 @@ describe('attachments by role, and roles asked again', () => {
     assert.equal((await s.tool(await token('code-bob'), 'get_issue', { id: filed.id })).attachments.length, 11, 'a maintainer\'s files stay');
   });
 
-  // Found by verify fuzz (tinyactors-verify/worlds/attachments): a file's
-  // `attached` record the ledger refused was dropped, so get_issue never
-  // listed a file the server had answered 201 for and attached.
+  // The ledger refused the attached record, so get_issue omitted a file
+  // even though the server had accepted the upload with a 201 response.
   it('writes a file\'s record again when the ledger refuses it: get_issue lists the file', async () => {
     const t = await stack();
     const ann = (await t.signIn('code-ann')).access_token;

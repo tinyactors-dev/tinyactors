@@ -1,9 +1,6 @@
 # A model checker for tinyactors systems
 
-Status: **Dropped** (2026-12-13): superseded by [Verify](verify.md),
-which keeps the drivers and the choice processor and replaces the
-stateless contracts of processors with stateful world processors. The
-TLA+ results and measured costs below stay as its record. Sketched
+Status: **Dropped** (2026-12-13). The TLA+ results and measured costs below stay as its record. Sketched
 2026-12-02, from a session that tried TLA+ first and dropped it.
 
 ## Whom it serves, and who pays

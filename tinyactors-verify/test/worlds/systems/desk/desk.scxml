@@ -1,7 +1,0 @@
-<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="desk" initial="s">
-  <state id="s">
-    <transition event="go"><send target="tinyactors://support/@pong" event="ping"/></transition>
-    <transition event="pong" target="done"/>
-  </state>
-  <final id="done"/>
-</scxml>

@@ -228,14 +228,3 @@ sessionId                   website/kit/test/contrast.mjs                # CDP T
 targetId                    website/kit/test/contrast.mjs                # CDP Target.createTarget key
 objectId                    website/kit/test/contrast.mjs                # CDP Runtime/DOM remote object key
 nodeId                      website/kit/test/contrast.mjs                # CDP DOM/CSS node key
-
-# Verify's UI reads scxmljs's compiled chart (Model.byId) and fills the
-# session interface <scxml-view> reads (sessionId, activeStateIds); its canvas
-# tracks pointers by the DOM's PointerEvent.pointerId.
-byId           tinyactors-verify/ui/**/*                                 # scxmljs Model field
-sessionId      tinyactors-verify/ui/**/*                                 # @tinyactors/scxmljs session field
-activeStateIds tinyactors-verify/ui/**/*                                 # @tinyactors/scxmljs session method
-pointerId      tinyactors-verify/ui/**/*                                 # DOM PointerEvent field
-
-# scxmljs (@tinyactors/scxmljs) marks a state without an id attribute `generatedId`.
-generatedId    tinyactors-verify/ui/components/verify-canvas.js           # scxmljs StateNode field
