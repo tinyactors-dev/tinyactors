@@ -13,8 +13,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="blobs" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="held" expr="({})"/>     <!-- key -> pieces received -->
     <data id="stored" expr="({})"/>   <!-- key -> {pieces} -->
     <data id="d"/>
@@ -34,9 +32,7 @@
         <send targetexpr="_event.origin" event="held"><content expr="({ received: count(d.key) })"/></send>
       <else/>
         <assign location="stored" expr="put(stored, d.key, { pieces: d.pieces })"/>
-        <if cond="episode">
-          <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'blob', key: d.key, received: count(d.key), pieces: d.pieces })"/></send>
-        </if>
+        <send type="publish" event="blob"><content expr="({ key: d.key, received: count(d.key), pieces: d.pieces })"/></send>
         <send targetexpr="_event.origin" event="stored"><content expr="({ key: d.key })"/></send>
       </if>
     </transition>

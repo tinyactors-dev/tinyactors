@@ -11,8 +11,6 @@
      markdown} for each post's record appended. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="catalog" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="news" expr="null"/>
     <!-- drive mode's seed: the live server's posts, {posts: [GET /api/news/{slug}]} -->
     <data id="rows" expr="({})"/>
@@ -43,24 +41,18 @@
     </onentry>
     <transition event="ledger.append">
       <script>seq += 1; var copy = {}; for (var k in rows) copy[k] = rows[k]; copy[_event.data.key] = _event.data.record; rows = copy;</script>
-      <if cond="episode &amp;&amp; _event.data.key.indexOf('news:') === 0">
-        <send targetexpr="episode" event="observation">
-          <content expr="({ source: observationSource, kind: 'row', key: _event.data.record.slug, state: _event.data.record.state, revision: _event.data.record.revision,                             publishedRevision: _event.data.record.publishedRevision, markdown: _event.data.record.markdown })"/>
+      <if cond="_event.data.key.indexOf('news:') === 0">
+        <send type="publish" event="row">
+          <content expr="({ key: _event.data.record.slug, state: _event.data.record.state, revision: _event.data.record.revision,                             publishedRevision: _event.data.record.publishedRevision, markdown: _event.data.record.markdown })"/>
         </send>
       </if>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'ledger.written', data: { seq: seq } })"/>
-      </send>
+      <send targetexpr="_event.origin" event="ledger.written"><content expr="({ seq: seq })"/></send>
     </transition>
     <transition event="news.load">
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'news.loaded', data: { posts: posts() } })"/>
-      </send>
+      <send targetexpr="_event.origin" event="news.loaded"><content expr="({ posts: posts() })"/></send>
     </transition>
     <transition event="news.get">
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'news.row', data: { post: row(_event.data.slug) } })"/>
-      </send>
+      <send targetexpr="_event.origin" event="news.row"><content expr="({ post: row(_event.data.slug) })"/></send>
     </transition>
   </state>
 </scxml>

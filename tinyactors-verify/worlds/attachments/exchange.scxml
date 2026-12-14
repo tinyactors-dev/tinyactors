@@ -22,16 +22,13 @@
      `missing` {key: upload, login, reason} for a get_attachment refused. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="exchange" initial="exchange">
   <datamodel>
-    <data id="link" expr="null"/>
-    <data id="id" expr="null"/>
+    <data id="incoming" expr="null"/>
     <data id="request" expr="''"/>
     <data id="data" expr="null"/>
     <data id="githubID" expr="null"/>
     <data id="issue" expr="null"/>
     <data id="catalog" expr="null"/>
     <data id="blobs" expr="null"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="caller" expr="null"/>
     <data id="slot" expr="null"/>       <!-- upload.opened's data -->
     <data id="signed" expr="null"/>     <!-- put.upload: {uploadID, size, sha256} the link was made for -->
@@ -79,10 +76,10 @@
         <assign location="caller" expr="_event.data"/>
         <foreach array="caller.unseen" item="item">
           <if cond="item.state === 'attachment rejected'">
-            <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'told', key: item.file, login: caller.login, state: item.state, reason: item.reason })"/></send>
+            <send type="publish" event="told"><content expr="({ key: item.file, login: caller.login, state: item.state, reason: item.reason })"/></send>
           </if>
         </foreach>
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'quota', key: caller.login, files: caller.quota.files, bytes: caller.quota.bytes })"/></send>
+        <send type="publish" event="quota"><content expr="({ key: caller.login, files: caller.quota.files, bytes: caller.quota.bytes })"/></send>
       </transition>
     </state>
     <state id="routing">
@@ -126,7 +123,7 @@
         <assign location="body" expr="({ answer: 'attachment', upload: _event.data.upload, url: _event.data.url, expiresIn: _event.data.expiresIn })"/>
       </transition>
       <transition event="refused" target="answering">
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'missing', key: data.upload, login: caller.login, reason: _event.data.reason })"/></send>
+        <send type="publish" event="missing"><content expr="({ key: data.upload, login: caller.login, reason: _event.data.reason })"/></send>
         <assign location="status" expr="200"/>
         <assign location="body" expr="({ answer: 'refused', reason: _event.data.reason })"/>
       </transition>
@@ -175,7 +172,7 @@
       <onentry><send targetexpr="blobs" event="blob.put"><content expr="({ key: go.key, size: data.size, sha256: data.sha256, type: data.type })"/></send></onentry>
       <transition event="blob.stored" target="answering">
         <send targetexpr="upload()" event="received"><content expr="({ size: data.size, sha256: data.sha256 })"/></send>
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'received', key: signed.uploadID, login: data.login || null, name: data.name || null })"/></send>
+        <send type="publish" event="received"><content expr="({ key: signed.uploadID, login: data.login || null, name: data.name || null })"/></send>
         <assign location="status" expr="201"/>
         <assign location="body" expr="({ message: 'received: the file is checked now; get_issue shows it once it is attached' })"/>
       </transition>
@@ -202,7 +199,7 @@
   <state id="answering">
     <onentry>
       <cancel sendid="timeout"/>
-      <send targetexpr="link" event="world.answer"><content expr="({ id: id, event: 'answer', data: { status: status, body: body } })"/></send>
+      <send targetexpr="incoming.origin" event="answer"><content expr="({ status: status, body: body })"/></send>
     </onentry>
     <transition target="done"/>
   </state>

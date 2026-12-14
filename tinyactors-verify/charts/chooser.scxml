@@ -127,7 +127,7 @@
     </onentry>
     <transition event="choose" cond="held(_event.data, _event.data.asker || _event.origin)">
       <assign location="question" expr="hold(_event.data, _event.data.asker || _event.origin)"/>
-      <send type="person" event="choice">
+      <send type="verify" event="choice">
         <content expr="({ id: question.id, asker: question.asker, question: question.question, options: question.options })"/>
       </send>
     </transition>
@@ -135,7 +135,7 @@
       <assign location="value" expr="answer(_event.data)"/>
       <if cond="_event.data.token">
         <if cond="value !== null">
-          <send type="verify:decision" event="deliver">
+          <send type="verify" event="deliver">
             <content expr="({ token: _event.data.token, value: value })"/>
           </send>
         </if>
@@ -149,7 +149,7 @@
       <assign location="question" expr="open[_event.data.id]"/>
       <script>delete open[question.id]; made.push({ question: question.question, value: _event.data.value, options: question.options, by: 'person' });</script>
       <if cond="question.token">
-        <send type="verify:decision" event="deliver">
+        <send type="verify" event="deliver">
           <content expr="({ token: question.token, value: _event.data.value })"/>
         </send>
       <else/>
@@ -157,14 +157,14 @@
           <content expr="({ question: question.question, value: _event.data.value, ref: question.ref })"/>
         </send>
       </if>
-      <send type="person" event="chosen">
+      <send type="verify" event="chosen">
         <content expr="({ id: question.id, value: _event.data.value })"/>
       </send>
     </transition>
     <transition event="withdraw">
       <foreach array="Object.keys(open)" item="key">
         <if cond="open[key].token === _event.data.token">
-          <send type="person" event="withdrawn"><content expr="({ id: key })"/></send>
+          <send type="verify" event="withdrawn"><content expr="({ id: key })"/></send>
           <script>
             made.push({ question: open[key].question, value: null, options: open[key].options });
             delete open[key];
@@ -181,7 +181,7 @@
         <assign location="question" expr="open[key]"/>
         <script>delete open[key]; value = sample(question.options); made.push({ question: question.question, value: value, options: question.options });</script>
         <if cond="question.token">
-          <send type="verify:decision" event="deliver">
+          <send type="verify" event="deliver">
             <content expr="({ token: question.token, value: value })"/>
           </send>
         <else/>
@@ -189,7 +189,7 @@
             <content expr="({ question: question.question, value: value, ref: question.ref })"/>
           </send>
         </if>
-        <send type="person" event="chosen">
+        <send type="verify" event="chosen">
           <content expr="({ id: question.id, value: value })"/>
         </send>
       </foreach>

@@ -61,7 +61,7 @@ test('a lost answer: the far end acted, the sender heard nothing, and the loss i
     if (!lost) { simulation.close(); continue; }
     const order = actor('order');
     const charges = events.filter((e) => e.type === 'observation' && e.kind === 'charged');
-    assert.deepEqual(charges.map((c) => c.data.count), [1], 'the payments service charged once');
+    assert.deepEqual(charges.map((c) => c.data.after), [1], 'the payments service charged once');
     assert.ok(!steps().some((s) => s.actor === order && s.event?.name === 'charged'), 'the relay did not answer the order');
     assert.deepEqual(simulation.actors.get(order).configuration, ['charging'], 'the order still waits');
     // the loss is the link's step taking the far end's answer, caused by the service's step
@@ -167,7 +167,7 @@ test('a monitor receives a native event only from its subscribed source', async 
   const { simulation, steps, actor } = await start();
   t.after(() => simulation.close());
   const episode = simulation.host.actor('episode');
-  episode.send('observation', { source: 'customer', kind: 'charged', key: 'card', count: 2 });
+  episode.send('observation', { source: 'customer', kind: 'charged', key: 'charges', after: 2 });
   episode.send('observation', { source: 'payments', kind: 'audited', key: 'card' });
   await simulation.settle();
   const received = () => steps().filter(s => s.actor === actor('charged-once') && s.event).map(s => s.event.name);

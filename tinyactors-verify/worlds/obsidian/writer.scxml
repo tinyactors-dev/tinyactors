@@ -19,8 +19,6 @@
     <data id="device" expr="'phone'"/>
     <data id="vault" expr="null"/>
     <data id="installation" expr="null"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="pace" expr="'60s'"/>
     <data id="slugs" expr="['orders', 'payments']"/>
     <data id="drives" expr="true"/>         <!-- false: only a person's input -->
@@ -113,11 +111,11 @@
     </transition>
     <transition event="note.stop" cond="has(running, _event.data.slug)" type="internal" target="writing">
       <send targetexpr="addressOf(_event.data.slug)" event="cancel"/>
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'stopped', key: _event.data.slug, device: device, revision: running[_event.data.slug] })"/></send>
+      <send type="publish" event="stopped"><content expr="({ key: _event.data.slug, device: device, revision: running[_event.data.slug] })"/></send>
     </transition>
     <transition event="note.unpublish" type="internal" target="writing">
       <send type="http" event="post.unpublish"><content expr="({ slug: _event.data.slug })"/></send>
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'unpublish', key: _event.data.slug, device: device })"/></send>
+      <send type="publish" event="unpublish"><content expr="({ key: _event.data.slug, device: device })"/></send>
     </transition>
     <transition event="account.sign-in" type="internal" target="writing">
       <send targetexpr="plugin('login')" event="sign-in"/>
@@ -151,8 +149,8 @@
         <content expr="({ chart: 'publication', name: device + '.publication.' + _event.data.slug,                           params: { slug: _event.data.slug, images: (_event.data.images || []).map(function (f) { return f.name; }) } , application: device + '.plugin' })"/>
       </send>
       <send targetexpr="installation" event="publishing"/>
-      <send targetexpr="episode" event="observation">
-        <content expr="({ source: observationSource, kind: 'pressed', key: _event.data.slug, device: device, revision: running[_event.data.slug], images: hashes(_event.data.images) })"/>
+      <send type="publish" event="pressed">
+        <content expr="({ key: _event.data.slug, device: device, revision: running[_event.data.slug], images: hashes(_event.data.images) })"/>
       </send>
     </transition>
     <transition event="spawned"/>
@@ -168,16 +166,16 @@
     </transition>
     <!-- a publication ended: what the plugin tells the writer -->
     <transition event="actor.done" cond="has(running, slugOf(_event.data.name))">
-      <send targetexpr="episode" event="observation">
-        <content expr="({ source: observationSource, kind: 'outcome', key: slugOf(_event.data.name), device: device, outcome: _event.data.data.outcome,                           revision: running[slugOf(_event.data.name)], status: _event.data.data.status || null, message: _event.data.data.message || null })"/>
+      <send type="publish" event="outcome">
+        <content expr="({ key: slugOf(_event.data.name), device: device, outcome: _event.data.data.outcome,                           revision: running[slugOf(_event.data.name)], status: _event.data.data.status || null, message: _event.data.data.message || null })"/>
       </send>
       <send targetexpr="installation" event="settled"/>
       <assign location="running" expr="drop(running, slugOf(_event.data.name))"/>
     </transition>
     <!-- Unpublish's answer: 202, the site is being built without it -->
     <transition event="response" cond="_event.data.status === 202">
-      <send targetexpr="episode" event="observation">
-        <content expr="({ source: observationSource, kind: 'unpublishing', key: _event.data.body.slug, device: device })"/>
+      <send type="publish" event="unpublishing">
+        <content expr="({ key: _event.data.body.slug, device: device })"/>
       </send>
     </transition>
     <transition event="response error.communication"/>
@@ -204,7 +202,7 @@
       </transition>
     </state>
     <state id="choosing">
-      <invoke type="verify:chooser" src="episode" id="writerChoice">
+      <invoke type="verify:chooser" id="writerChoice">
         <param name="question" expr="device + ' writer'"/>
         <param name="options" expr="options()"/>
       </invoke>

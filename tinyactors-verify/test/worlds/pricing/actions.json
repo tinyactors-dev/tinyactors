@@ -1,0 +1,36 @@
+{
+  "events": {
+    "customer": {
+      "checkout": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Check out",
+        "description": "Submit the order before the checkout timer fires.",
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      },
+      "checkout.due": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Checkout timer",
+        "description": "Automatically submit the order one second after arrival.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      }
+    }
+  },
+  "documents": {
+    "shared.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "empty": {
+          "type": "object",
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

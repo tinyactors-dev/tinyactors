@@ -18,20 +18,20 @@
   <state id="deciding">
     <transition event="rest" target="browsing"/>
     <transition event="look" target="page"/>
-    <invoke type="verify:chooser" src="episode">
+    <invoke type="verify:chooser">
       <param name="question" expr="'shopper'"/>
     </invoke>
   </state>
   <state id="page">
     <transition event="page.select" target="size"/>
-    <invoke type="verify:chooser" src="episode">
+    <invoke type="verify:chooser">
       <param name="question" expr="'shopper page'"/>
       <param name="options" expr="[1,2,3].map(function(page){return {value:{event:'page.select',data:{page:page}}};})"/>
     </invoke>
   </state>
   <state id="size">
     <transition event="size.select" target="browsing"/>
-    <invoke type="verify:chooser" src="episode">
+    <invoke type="verify:chooser">
       <param name="question" expr="'shopper size'"/>
       <param name="options" expr="['M','S','L'].map(function(size){return {value:{event:'size.select',data:{size:size}}};})"/>
     </invoke>

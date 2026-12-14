@@ -11,7 +11,7 @@ a state where the driver should decide what to do next.
       <content expr="_event.data"/>
     </send>
   </transition>
-  <invoke type="verify:chooser" src="episode" id="edit">
+  <invoke type="verify:chooser" id="edit">
     <param name="question" expr="device + ' edit'"/>
     <param name="options" expr="[
       {value:'rest'},
@@ -35,7 +35,7 @@ an unanswered question, even when re-entering with the same invoke ID.
 For simple decisions you can omit the parameters.
 
 ```xml
-<invoke type="verify:chooser" src="episode" id="pick"/>
+<invoke type="verify:chooser" id="pick"/>
 ```
 
 The service reads the active configuration, including parent states.
@@ -46,7 +46,7 @@ examples were supplied. Mark private events such as timers with
 delivery. Supply explicit options for state-dependent values, guards,
 weighted decisions or parallel regions that should decide independently.
 Use a stable question name for replay. The default uses the actor and
-invoke ID. The SCXML compiler requires a source, hence `src="episode"`.
+invoke ID. Verify supplies the service source during compilation.
 
 ## Manual control and replay
 

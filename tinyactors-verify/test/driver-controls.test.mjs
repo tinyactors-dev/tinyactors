@@ -6,7 +6,7 @@ import { controls, receipt, taskFor } from '../ui/lib/driver-controls.js';
 import { loadWorld } from '../src/world.mjs';
 import { Simulation } from '../src/simulation.mjs';
 
-const help = JSON.parse(readFileSync(new URL('../ui/help/obsidian.json',import.meta.url)));
+const help = JSON.parse(readFileSync(new URL('../worlds/obsidian/presentation.json',import.meta.url)));
 const store = () => ({mode:'simulation',actors:new Map(),part:()=>({kind:'driver'}),choices:new Map(),clock:{running:false}});
 test('shortcuts follow driver data and respect takeover and read-only sources', () => {
   const s = store();
@@ -65,4 +65,19 @@ test('driver labels distinguish choices without disclosing note text', () => {
   assert.equal(eventName({name:'note.write',data},docs,spec),'Write tea');
   assert.equal(action('server.restart',docs),'Restart server');
   assert.equal(eventName({name:'published',data}),'published');
+});
+
+test('receipts correlate domain-specific records using the configured fields', () => {
+  const rule = {receipt:{start:'checked',match:'batch',end:'finished',result:'passed',
+    record:{kind:'manifest'},stages:[{kind:'manifest',where:{ready:true},label:'Ready'}]}};
+  const s = store();
+  s.observations = [
+    {actor:'courier',key:'A',kind:'checked',data:{batch:0}},
+    {actor:'hub',key:'A',kind:'manifest',data:{batch:0,ready:true}},
+    {actor:'hub',key:'A',kind:'manifest',data:{batch:1,ready:true}},
+    {actor:'courier',key:'A',kind:'finished',data:{batch:0,passed:false}},
+  ];
+  const result = receipt(s,{actor:'courier',key:'A',rule});
+  assert.equal(result.record,s.observations[1]);
+  assert.equal(result.message,'Ready · Result false');
 });

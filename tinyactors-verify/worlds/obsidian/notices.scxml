@@ -8,8 +8,6 @@
        datamodel="ecmascript" name="notices" initial="showing">
   <datamodel>
     <data id="device" expr="'phone'"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
   </datamodel>
   <script>
     // the publication's slug: its name is DEVICE.publication.SLUG
@@ -20,26 +18,25 @@
     }
   </script>
   <state id="showing">
-    <!-- an error (a send to an actor that ended, such as the episode after its
-         budget) is the trace's to report; answering it would raise another -->
+    <!-- an error (a send to an actor that ended) is the trace's to report; answering it would raise another -->
     <transition event="error"/>
     <!-- the plugin's watching says the site has not confirmed the post, and why -->
     <transition event="building" cond="!!(_event.data &amp;&amp; _event.data.waiting)">
-      <send targetexpr="episode" event="observation">
-        <content expr="({ source: observationSource, kind: 'waiting', key: slugOf(_event.data), device: device,
+      <send type="publish" event="waiting">
+        <content expr="({ key: slugOf(_event.data), device: device,
           problem: (_event.data.waiting.problem &amp;&amp; _event.data.waiting.problem.message) || null })"/>
       </send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+      <send type="verify:ack"/>
     </transition>
     <!-- the plugin cannot reach the server, and says so -->
     <transition event="waiting">
-      <send targetexpr="episode" event="observation">
-        <content expr="({ source: observationSource, kind: 'waiting', key: slugOf(_event.data), device: device, problem: _event.data.why || null })"/>
+      <send type="publish" event="waiting">
+        <content expr="({ key: slugOf(_event.data), device: device, problem: _event.data.why || null })"/>
       </send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+      <send type="verify:ack"/>
     </transition>
     <transition event="*">
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+      <send type="verify:ack"/>
     </transition>
   </state>
 </scxml>

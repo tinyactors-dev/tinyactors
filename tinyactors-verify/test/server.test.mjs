@@ -140,7 +140,12 @@ test("a finding carries its path: the steps it depends on, the link's lost answe
     assert.deepEqual(asked[1].delivered.changed, { charges: { before: 1, after: 2 } });
     assert.equal(asked[1].answer.event, 'charged');
     assert.deepEqual(story.participants.map((p) => p.kind).sort(), ['application', 'processor']);
-    assert.equal(story.facts.at(-1).data.count, 2);
+    const fact = story.facts.at(-1);
+    assert.equal(fact.kind,'charged');
+    assert.equal(fact.key,'charges');
+    assert.equal(fact.data.before,1);
+    assert.equal(fact.data.after,2);
+    assert.equal(fact.data._targets,undefined);
     // the world holds the finding's summary; the whole of it is fetched by its index
     const world = await (await fetch(`${server.url}/api/world`)).json();
     assert.deepEqual(world.findings.at(-1), { type: 'finding', at: finding.at, actor: finding.actor, cause: finding.cause, promise: finding.promise, key: finding.key, message: finding.message });

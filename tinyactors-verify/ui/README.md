@@ -90,9 +90,11 @@ Tap a planet to inspect it or double-tap to open its state orbit. The
 inspector also offers **Explore states**. Lit moons mark the active
 configuration. Tap a moon for its rules, or double-tap a compound state
 to explore its children. Back climbs one level. State exploration needs
-the chart source. It never executes the chart or sends actor events.
+the chart source. Opening a form beside a transition in Simulation only
+sends the event when you submit it.
 
-Verify reads optional help from `ui/help/<world name>.json`. Each system
+The server loads optional `presentation.json` beside the world XML and
+includes it as `presentation` in `/api/world`. Each system
 uses its live host ID or simulation application name. Each chart uses
 its declared name. An example for a state named `ready` follows.
 
@@ -101,6 +103,7 @@ its declared name. An example for a state named `ready` follows.
   "systems": { "shop": "<p>Follow a purchase from <strong>cart</strong> to delivery.</p>" },
   "charts": {
     "order": {
+      "title": "Purchase", "plural": "Purchases",
       "states": { "ready": "<p>The customer can check out.</p>" },
       "transitions": { "ready/0": "<p>Begin checkout.</p>" },
       "guards": { "ready/0": "<p>The cart must contain an item.</p>" },
@@ -117,6 +120,57 @@ Supported HTML tags are `p`, `strong`, `em`, `code`, `ol`, `ul`, `li` and
 `br`, without attributes. Other markup displays as text. Each documented
 element gets a Lucide question mark. The files are public to viewers,
 so keep secrets and private names out of the copy.
+
+## Shortcuts and receipts
+
+Without presentation metadata, actors use chart names and all offered
+events remain available through Actions. Set a chart's `title` and
+`plural` to change the labels for an individual and a group. Live
+identities use only the chart label and session number.
+
+A driver's optional `controls` entry in `charts` can offer shortcuts.
+For example, the following configuration opens a form for `cart.add`
+and offers a checkout button per cart, except those already in flight.
+
+```json
+{
+  "title": "Shopping carts",
+  "hint": "Choose a cart to check out.",
+  "compose": "cart.add",
+  "parameter": "cartID",
+  "buttons": [{
+    "event": "checkout", "label": "Check out", "items": "carts",
+    "exclude": "inFlight", "icon": "send",
+    "receipt": {
+      "start": "requested", "match": "attemptID", "pending": "Waiting for payment",
+      "record": { "kind": "invoice", "label": "View invoice" },
+      "stages": [{ "kind": "invoice", "where": { "paid": true }, "label": "Paid" }]
+    }
+  }]
+}
+```
+
+`items` selects a string list or map in the driver data. Each shortcut
+passes its key under `parameter`. Set `savedIn` and `success` to confirm
+a local change and `next` to offer a follow-up event for the same key.
+For an asynchronous receipt, `start` identifies an observation from
+this driver. Later observations need the same key and, when specified,
+the same `match` value. The first matching stage supplies the message.
+`end` and `result` select the driver's final observation and result field.
+`record` opens a structured view. Set `format` to `markdown` and `field`
+to a text field for a document preview. See the publishing example in
+`worlds/obsidian/presentation.json`.
+
+A top-level `story` can explain identities in a finding. `identities`
+lists the reference fields to show on story rows. `entity.id` names a
+field identifying an observed value, `origin` the observation kind that
+introduced it, and `source` the field identifying its producer. Optional
+`members` and `memberID` identify parts of a composite value. For a
+`stored` observation, a matching `compare` field links a derived value
+to the original producer under `match`. The story keeps the attribution
+without duplicating the compared content. `facts` maps observation kinds
+to labels and optional keyed collections. `omit` affects compact display
+only and never redacts the underlying trace.
 
 ## Custom simulation inputs
 
@@ -168,9 +222,16 @@ Use local JSON Pointers, including `#/$defs/name`, or named documents
 in the registry. Remote URLs are never fetched. Forms support nested
 records, arrays, typed extra properties, enumerations, defaults, named
 alternatives with `oneOf` or `anyOf`, and lazy optional recursive fields.
-Use `x-widget: textarea` for long text and `x-valuesFrom` to suggest
+Use `x-exampleLabels` for example button titles, `x-widget: textarea` for long text and `x-valuesFrom` to suggest
 keys from a driver variable. The form supplies constant values.
 Internal event schemas use `x-internal: true` to put them under
 Internal events. The server uses Ajv for the full schema validation.
 An undeclared driver event has an open object form. A schema describes
 inputs only. The receiving chart decides how to use them.
+
+## Live snapshots
+
+Mark a connected application with `v:readable="true"` in the trusted
+world definition when the private snapshot provider can read it.
+The viewer uses the resulting list of systems to request current state
+when an actor is selected. Trace traffic alone does not grant access.

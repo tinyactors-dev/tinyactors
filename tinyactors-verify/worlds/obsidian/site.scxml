@@ -23,8 +23,6 @@
   <script src="../../../tinyactors-support/lib/news/markdown.mjs"/>
   <script src="../../../tinyactors-support/lib/news/sha256.mjs"/>
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="news" expr="null"/>
     <!-- drive mode's seed: the live server's posts, {posts: [GET /api/news/{slug}]} -->
     <data id="main" expr="[]"/>
@@ -94,7 +92,7 @@
       var slugs = Object.keys(files).concat(Object.keys(live));
       slugs.forEach(function (s) {
         if (!same(files[s], live[s]) &amp;&amp; changes.every(function (c) { return c.key !== s; }))
-          changes.push({ source: observationSource, kind: 'live', key: s, revision: files[s] ? files[s].revision : null });
+          changes.push({ key: s, revision: files[s] ? files[s].revision : null });
       });
       live = JSON.parse(JSON.stringify(files));
       return changes;
@@ -113,7 +111,7 @@
         revisions[s] = c.files[s] ? c.files[s].revision : null;
         images[s] = c.files[s] ? (c.files[s].images || {}) : null;
       });
-      return { source: observationSource, kind: 'commit', key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
+      return { key: c.id, by: c.by, author: c.author || null, slugs: Object.keys(c.files), revisions: revisions, images: images };
     }
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
     // a published post as the live server reads it, as its page's file
@@ -135,48 +133,34 @@
     </onentry>
     <transition event="site.prepare">
       <assign location="answer" expr="prepare(_event.data)"/>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/>
-      </send>
+      <send targetexpr="_event.origin" eventexpr="answer.event"><content expr="answer.data"/></send>
     </transition>
     <transition event="site.push">
       <assign location="answer" expr="push()"/>
-      <if cond="answer.event === 'site.pushed' &amp;&amp; episode">
-        <send targetexpr="episode" event="observation">
+      <if cond="answer.event === 'site.pushed'">
+        <send type="publish" event="commit">
           <content expr="last()"/>
         </send>
       </if>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: answer.event, data: answer.data })"/>
-      </send>
+      <send targetexpr="_event.origin" eventexpr="answer.event"><content expr="answer.data"/></send>
     </transition>
     <transition event="site.deploy">
       <foreach array="deploy()" item="item">
-        <if cond="episode">
-          <send targetexpr="episode" event="observation">
-            <content expr="item"/>
-          </send>
-        </if>
+        <send type="publish" event="live">
+          <content expr="item"/>
+        </send>
       </foreach>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'site.deployed', data: {} })"/>
-      </send>
+      <send targetexpr="_event.origin" event="site.deployed"/>
     </transition>
     <transition event="site.verify">
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'site.verified', data: { results: verify(_event.data.checks) } })"/>
-      </send>
+      <send targetexpr="_event.origin" event="site.verified"><content expr="({ results: verify(_event.data.checks) })"/></send>
     </transition>
     <transition event="github.push">
       <script>made += 1; commit({ id: 'c' + made, by: 'person', author: _event.data.author, files: _event.data.files });</script>
-      <if cond="episode">
-        <send targetexpr="episode" event="observation">
-          <content expr="last()"/>
-        </send>
-      </if>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'pushed', data: { commit: 'c' + made } })"/>
+      <send type="publish" event="commit">
+        <content expr="last()"/>
       </send>
+      <send targetexpr="_event.origin" event="pushed"><content expr="({ commit: 'c' + made })"/></send>
     </transition>
     <!-- facts, for drivers: what is on main -->
     <transition event="site.facts">

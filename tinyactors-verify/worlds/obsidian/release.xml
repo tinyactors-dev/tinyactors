@@ -92,8 +92,8 @@
     <subscribe from="desktop.gateway" events="taken"/>
   </monitor>
   <monitor name="signed" html:title="Signed-in devices hold tokens" chart="signed.scxml" watches="phone.browser desktop.browser phone.oauth desktop.oauth">
-    <subscribe from="phone.browser" events="signed"/>
-    <subscribe from="desktop.browser" events="signed"/>
+    <subscribe from="phone.browser" on="receive" events="report" as="signed"/>
+    <subscribe from="desktop.browser" on="receive" events="report" as="signed"/>
     <subscribe from="phone.oauth" events="tokens"/>
     <subscribe from="desktop.oauth" events="tokens"/>
   </monitor>

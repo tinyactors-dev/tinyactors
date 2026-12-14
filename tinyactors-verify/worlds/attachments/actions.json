@@ -1,0 +1,353 @@
+{
+  "events": {
+    "operator": {
+      "server.restart": {
+        "title": "Restart gracefully",
+        "description": "Save the running state and restart the application.",
+        "examples": [
+          {}
+        ],
+        "$ref": "shared.json#/$defs/empty"
+      },
+      "server.crash": {
+        "title": "Simulate a crash",
+        "description": "Stop the application abruptly and recover from the last available snapshot.",
+        "examples": [
+          {}
+        ],
+        "$ref": "shared.json#/$defs/empty"
+      },
+      "rest": {
+        "title": "Wait",
+        "description": "Let this turn pass without sending a request.",
+        "examples": [
+          {}
+        ],
+        "$ref": "shared.json#/$defs/empty"
+      },
+      "tick": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Driver timer",
+        "description": "Ask the chooser whether to interrupt the application or ship an update.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      },
+      "operator.done": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Operation completed",
+        "description": "Confirm that the application host completed the requested operation.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/operatorDone",
+        "examples": [
+          {
+            "action": "restart",
+            "application": "server"
+          }
+        ]
+      },
+      "operator.refused": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Operation refused",
+        "description": "Explain why the application host could not complete the request.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/operatorRefused",
+        "examples": [
+          {
+            "action": "restart",
+            "application": "server",
+            "reason": "No saved state"
+          }
+        ]
+      }
+    },
+    "agent": {
+      "attachment.attach": {
+        "title": "Request an upload link",
+        "description": "Ask for a temporary slot for one of the four sample files.",
+        "type": "object",
+        "properties": {
+          "file": {
+            "title": "Sample file",
+            "type": "integer",
+            "oneOf": [
+              {
+                "const": 0,
+                "title": "checkout.png"
+              },
+              {
+                "const": 1,
+                "title": "session.cast"
+              },
+              {
+                "const": 2,
+                "title": "payments.log"
+              },
+              {
+                "const": 3,
+                "title": "order-timeline.webm"
+              }
+            ],
+            "default": 0
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "file": 0
+          }
+        ]
+      },
+      "attachment.upload": {
+        "title": "Upload a file",
+        "description": "Send the file to an open slot before its link expires.",
+        "type": "object",
+        "properties": {
+          "upload": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Upload slot",
+            "x-valuesFrom": "slots",
+            "description": "Choose an open upload ID."
+          },
+          "lie": {
+            "type": "boolean",
+            "default": false,
+            "title": "Claim plain text",
+            "description": "Send text/plain in place of the file’s declared media type."
+          }
+        },
+        "required": [
+          "upload"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "upload": "u1"
+          }
+        ]
+      },
+      "issue.check": {
+        "title": "Check the issue",
+        "description": "Check the current identity and refresh the list of attachments.",
+        "examples": [
+          {}
+        ],
+        "$ref": "shared.json#/$defs/empty"
+      },
+      "attachment.download": {
+        "title": "Download an attachment",
+        "description": "Request a download link and retrieve the file.",
+        "type": "object",
+        "properties": {
+          "upload": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Attachment",
+            "x-valuesFrom": "seen",
+            "description": "Choose an upload ID from the latest issue response."
+          }
+        },
+        "required": [
+          "upload"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "upload": "u1"
+          }
+        ]
+      },
+      "rest": {
+        "title": "Wait",
+        "description": "Let this turn pass without sending a request.",
+        "examples": [
+          {}
+        ],
+        "$ref": "shared.json#/$defs/empty"
+      },
+      "answer": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Tool response",
+        "description": "Handle an upload link, attachment list, download link or other tool result.",
+        "x-internal": true,
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "answer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uploadID": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uploadURL": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expiresIn": {
+                "type": "integer"
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attachments": {
+                "oneOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "upload": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "upload"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "status",
+          "body"
+        ],
+        "examples": [
+          {
+            "status": 200,
+            "body": {
+              "attachments": []
+            }
+          }
+        ]
+      },
+      "curl": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Upload reminder",
+        "description": "Decide whether to use the link five seconds after it opens.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/upload",
+        "examples": [
+          {
+            "upload": "u1"
+          }
+        ]
+      },
+      "lapse": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Upload expired",
+        "description": "Forget a slot when its upload link expires.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/upload",
+        "examples": [
+          {
+            "upload": "u1"
+          }
+        ]
+      },
+      "tick": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Driver timer",
+        "description": "Ask the chooser for the agent’s next operation.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      },
+      "error.communication": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Delivery failed",
+        "description": "Report a communication failure for an outstanding request.",
+        "x-internal": true,
+        "type": "object",
+        "examples": [
+          {}
+        ]
+      }
+    }
+  },
+  "documents": {
+    "shared.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "empty": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "operatorDone": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "minLength": 1
+            },
+            "application": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "action",
+            "application"
+          ]
+        },
+        "operatorRefused": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "minLength": 1
+            },
+            "application": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "action",
+            "application",
+            "reason"
+          ]
+        },
+        "upload": {
+          "type": "object",
+          "properties": {
+            "upload": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "upload"
+          ]
+        }
+      }
+    }
+  }
+}

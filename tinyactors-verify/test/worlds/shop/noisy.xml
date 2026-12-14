@@ -8,6 +8,6 @@
   <link from="shop" type="payments" to="payments" condition="lossy"/>
   <driver name="customer" chart="world/customer.scxml" params="{&quot;order&quot;: &quot;tinyactors://verify/@order&quot;}" v:icon="user"/><driver name="shopper" chart="world/shopper.scxml"/>
   <monitor name="charged-once" chart="world/charged-once.scxml" watches="payments">
-    <subscribe from="payments" events="charged"/>
+    <subscribe from="payments" on="change" data="charges" as="charged"/>
   </monitor>
 </world>

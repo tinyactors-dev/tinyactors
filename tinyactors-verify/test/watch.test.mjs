@@ -169,10 +169,9 @@ const PAYER = `<?xml version="1.0" encoding="UTF-8"?>
 </scxml>`;
 const OBSERVER = `<?xml version="1.0" encoding="UTF-8"?>
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="billing-observer" initial="watching">
-  <datamodel><data id="episode" expr="null"/><data id="observationSource" expr="null"/></datamodel>
   <state id="watching">
     <transition event="live.step" cond="_event.data.chart === 'payer' &amp;&amp; _event.data.event === 'charge'">
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'billed', key: _event.data.actor, system: _event.data.system })"/></send>
+      <send type="publish" event="billed"><content expr="({ key: _event.data.actor, system: _event.data.system })"/></send>
     </transition>
   </state>
 </scxml>`;
@@ -354,6 +353,7 @@ test('scxml.send.type identifies I/O processor sends without image disassembly, 
 test('the authenticated Support peer can answer a live actor inspection through the server', async () => {
   const model = await world();
   model.applications[0].system = 'support';
+  model.applications[0].meta = {'v:readable':'true'};
   const server = await serve(model, {port:0, paused:true, liveWorld:model, trustedPeer:'ta-mcp'});
   const headers = {'X-Exedev-Source-Vm':'ta-mcp'};
   const queue = server.url + '/live/snapshots';
@@ -373,6 +373,7 @@ test('the authenticated Support peer can answer a live actor inspection through 
       await source.traceEnd();
       await Promise.all(batches);
       const state = await (await fetch(server.url+'/live/api/world')).json();
+      assert.deepEqual(state.readableSystems, ['support']);
       const actor = state.actors.find(a=>a.id.startsWith('support/'));
       assert.ok(actor);
       const reading = fetch(snapshot+encodeURIComponent(actor.id));

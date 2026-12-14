@@ -9,7 +9,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="images-whole" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="pressed" expr="({})"/>   <!-- slug -> revision -> {name: sha256} -->
     <data id="whole" expr="({})"/>     <!-- blob key -> true: every piece stored -->
     <data id="item"/>
@@ -46,7 +45,7 @@
     </transition>
     <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="findings(_event.data)" item="item">
-        <send targetexpr="episode" event="finding"><content expr="item"/></send>
+        <send type="verify" event="finding"><content expr="item"/></send>
       </foreach>
     </transition>
   </state>

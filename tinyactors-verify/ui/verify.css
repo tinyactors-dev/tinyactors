@@ -258,11 +258,11 @@ verify-story .facts { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8
 verify-story .fact { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; cursor: pointer; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(170, 185, 255, 0.16); }
 verify-story .fact.told { border-color: rgba(251, 191, 36, 0.45); }
 verify-story .fact.true { border-color: rgba(45, 212, 191, 0.45); }
-verify-story .serves { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-verify-story .serves .origin { color: var(--dim, #9aa3c7); }
-verify-story .serves .origin.mixed { color: #fbbf24; }
+verify-story .collection-entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+verify-story .collection-entry .origin { color: var(--dim, #9aa3c7); }
+verify-story .collection-entry .origin.mixed { color: #fbbf24; }
 verify-story .fact .what { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 13.5px; }
-verify-story .fact .outcome { font-size: 15px; } verify-story .outcome.failed { color: #ff8a84; } verify-story .outcome.published { color: #86efac; }
+verify-story .fact .outcome { font-size: 15px; } verify-story .outcome.failure { color: #ff8a84; } verify-story .outcome.success { color: #86efac; }
 verify-story .fact .quote { color: #c9cfee; font-style: italic; }
 verify-story .fact time { font: 11px var(--mono); color: #7d85b0; }
 verify-story .vs { align-self: center; color: var(--failure); } verify-story .vs verify-icon { width: 20px; height: 20px; }

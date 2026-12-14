@@ -54,7 +54,7 @@ test('a link to a part the world does not have is refused', async () => {
 test('every <send type> without a far end is named, and a link of its type serves it', async () => {
   assert.deepEqual(await unconnected(await loadWorld(SHOP)), []);
   const missing = await unconnected(await loadWorld(variant((text) => text.replace(/<link [^>]*\/>/, ''))));
-  // the order's charge; the payments service and the monitor report to the episode, which needs no link
+  // the monitor reports findings through Verify, which needs no link
   assert.deepEqual(missing, [{ part: 'shop', chart: 'order', type: 'payments', events: ['charge'] }]);
   // a link from another part does not serve the shop
   const elsewhere = await unconnected(await loadWorld(variant((text) => text.replace('<link from="shop"', '<link from="customer"'))));
@@ -63,7 +63,7 @@ test('every <send type> without a far end is named, and a link of its type serve
 
 test('a monitor must name an observation source and the events to receive', async () => {
   const shop = await loadWorld(SHOP);
-  assert.deepEqual(shop.monitors[0].subscriptions, [{ from: 'payments', events: ['charged'] }]);
+  assert.deepEqual(shop.monitors[0].subscriptions, [{ from: 'payments', on: 'change', data: 'charges', as: 'charged', events: ['charged'] }]);
   await assert.rejects(loadWorld(variant(text => text.replace('subscribe from="payments"', 'subscribe from="bank"'))), /unknown observation source bank/);
   await assert.rejects(loadWorld(variant(text => text.replace(/<subscribe[^>]*\/>/, ''))), /subscribe/);
 });

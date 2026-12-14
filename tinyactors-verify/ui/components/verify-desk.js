@@ -1,7 +1,7 @@
 import { fieldTree } from '../lib/schema-fields.js';
 import { schemaEditor } from '../lib/schema-editor.js';
 import { controls as shortcuts, receipt, taskFor } from '../lib/driver-controls.js';
-import { loadHelp, formatted, describe } from '../lib/orbit-help.js';
+import { formatted, describe } from '../lib/orbit-help.js';
 import { orbitChart } from '../lib/orbit-chart.js';
 import { galaxies, identity } from '../lib/galaxies.js';
 import { present } from '../lib/presentation.js';
@@ -29,11 +29,11 @@ class VerifyDesk extends HTMLElement {
     this.app = app;
     const s = this.s = app.store;
     this.app.dataset.mode = s.mode;
-    const [available,help,catalog] = await Promise.all([
-      fetch('/api/sources').then(r => r.json()).catch(() => []), loadHelp(s.name),
+    const [available,catalog] = await Promise.all([
+      fetch('/api/sources').then(r => r.json()).catch(() => []),
       s.mode === 'simulation' ? fetch('/api/schemas').then(r => r.json()) : {},
     ]);
-    this.help = help;
+    this.help = s.presentation;
     this.catalog = catalog;
     const modes = available.length ? ['simulation', ...available] : [s.mode];
     this.innerHTML = `<header><strong>${icon('orbit')} Verify</strong>
@@ -78,6 +78,7 @@ class VerifyDesk extends HTMLElement {
       if (e.target.id === 'focus') { this.focusLane = e.target.value; this.render(); }
     });
     s.addEventListener('world', () => {
+      this.help = s.presentation;
       this.start = this.focusLane = this.depth = this.task = null;
       clearTimeout(this.tap?.timer);
       this.tap = null;
@@ -180,7 +181,7 @@ class VerifyDesk extends HTMLElement {
   // A system keeps its own centre even when other systems join the stream.
   orbit(system, index, single) {
     const s = this.s, selected = system.groups.find(g => g.id === this.cluster);
-    const entries = selected ? selected.actors.map(a => ({label:identity(a),actors:[a]})) : system.groups;
+    const entries = selected ? selected.actors.map(a => ({label:identity(a,this.help.charts),actors:[a]})) : system.groups;
     const description = this.help.systems?.[system.id];
     const help = typeof description === 'string' && description ? `<button class="help" aria-label="Help for ${h(system.label)}" data-cmd="system-help" data-id="${h(system.id)}">${icon('circle-question-mark')}</button>` : '';
     const pages = Math.ceil(entries.length/6);
@@ -193,13 +194,13 @@ class VerifyDesk extends HTMLElement {
       const state = a.configuration?.filter(v => v !== a.chart).at(-1);
       const key = p.meta?.['v:highlight']?.split(/\s+/)[0];
       const field = key && things(a.variables,p.meta).find(t => t.name === key);
-      const summary = s.mode !== 'live' && field?.items?.length ? field.items.map(i => i.value?.slug || i.key).join(', ') :
+      const summary = s.mode !== 'live' && field?.items?.length ? field.items.map(i => i.key).join(', ') :
         field && !field.items ? human(key) + ' ' + field.text : '';
-      const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + (a.chart === 'project' ? ' repositories' : ' actors') : summary || human(state || p.kind);
+      const sub = selected ? '#' + a.id.split('/').at(-1) : many ? actors.length + ' actors' : summary || human(state || p.kind);
       return `<button class="satellite ${many?'cluster':''}" data-cmd="${many?'cluster':'inspect'}" data-id="${h(many?id:a.id)}"
         style="left:${50+50*Math.cos(theta)}%;top:${50+50*Math.sin(theta)}%" title="${h(label+' · '+sub)}">
         <span class="planet" data-body="${h(a.id)}"></span>
-        <span class="caption"><b>${h(selected ? human(a.chart === 'project' ? 'repository' : a.chart) : label)}</b><small>${h(sub)}</small></span></button>`;
+        <span class="caption"><b>${h(selected ? this.help.charts?.[a.chart]?.title || human(a.chart) : label)}</b><small>${h(sub)}</small></span></button>`;
     }).join('');
     return `<section class="galaxy" style="--hue:${[176,229,36,278,332][index%5]}">
       <div class="ring"><div class="core">
@@ -337,9 +338,9 @@ class VerifyDesk extends HTMLElement {
     const {message,record} = receipt(this.s,task);
     const nextRule = this.help.charts[actor.chart].controls.buttons.find(r => r.event === task.rule.next);
     const inFlight = nextRule?.exclude && actor.variables?.[nextRule.exclude]?.[task.key];
-    const view = record ? button('record','Server copy','file-text') : button('inspect',human(actor.name),'orbit',actor.id);
+    const view = record ? button('record',task.rule.receipt.record.label || 'View record','file-text') : button('inspect',human(actor.name),'orbit',actor.id);
     return `<div class="receipt" role="status"><div><strong>${h(human(actor.name))} · ${h(task.label)}</strong>
-      <span>${h(message)}${inFlight ? ' · A publication is in progress. Press Run to continue.' : ''}</span></div>
+      <span>${h(message)}${inFlight ? ' · '+h(nextRule.receipt?.busy || 'In progress.')+' Press Run to continue.' : ''}</span></div>
       ${next ? this.shortcut(next) : view}</div>`;
   }
 
@@ -414,7 +415,9 @@ class VerifyDesk extends HTMLElement {
     this.commands = await s.commands();
     const actors = [...s.actors.values()].filter(a => a.ended == null);
     const drivers = actors.filter(a => s.part(a.group)?.kind === 'driver' && (!id || id === a.id));
-    const services = actors.filter(a => s.part(a.group)?.kind === 'processor' && a.variables?.chooser);
+    const take = new Set(this.commands.filter(c => ['processor.take','driver.take'].includes(c.name)).map(c => c.args.actor));
+    const services = actors.filter(a => s.part(a.group)?.kind === 'processor' && (take.has(a.id) || s.taken.has(a.id) ||
+      [...s.choices.values()].some(q => q.actor === a.id)));
     const row = a => {
       const taken = s.taken.has(a.id);
       const driver = s.part(a.group).kind === 'driver';
@@ -429,8 +432,8 @@ class VerifyDesk extends HTMLElement {
         ${id && this.view === 'engine' ? button('focus','Zoom to actor','orbit',a.id) : ''}
         ${quick}
         ${!pending ? events.filter(c => !technical.includes(c)).map(show).join('') : ''}
-        ${driver && !pending && (taken || this.commands.some(c => c.name === 'driver.take' && c.args.actor === a.id)) ? button('ask','Choose at next turn','hand',a.id) : ''}
-        ${!driver && !taken ? button('take','Choose next reply','hand',a.id) : ''}
+        ${driver && !pending && (taken || take.has(a.id)) ? button('ask','Choose at next turn','hand',a.id) : ''}
+        ${!driver && take.has(a.id) ? button('take','Choose next reply','hand',a.id) : ''}
         ${taken ? button('release','Return control','undo-2',a.id) : ''}
         ${technical.length && !pending ? `<details><summary>Internal events</summary>
           ${technical.map(show).join('')}</details>` : ''}</section>`;
@@ -476,12 +479,13 @@ class VerifyDesk extends HTMLElement {
     if (!actor) return this.notify('This participant has left the run');
     const s = this.s, id = actor.id;
     const meta = s.part(actor.group)?.meta;
-    const current = s.mode === 'live' && actor.ended == null && id.startsWith('support/');
+    const system = id.split('/')[0];
+    const current = s.mode === 'live' && actor.ended == null && s.readableSystems.has(system);
     const events = s.stepList.filter(step => step.actor === id).slice(-6).reverse();
     const trail = events.map(step => button('detail', clock(step.at) + ' · ' + this.eventLabel(actor,step.event), 'activity', step.id)).join('');
     const config = states => states?.length ? states.map(state => `<span class="state">${h(human(state))}</span>`).join(icon('chevron-right')) : 'State not reported';
     const quick = this.quick(actor);
-    this.panel(s.mode === 'live' ? identity(actor) : human(actor.name || identity(actor)), `
+    this.panel(s.mode === 'live' ? identity(actor,this.help.charts) : human(actor.name || identity(actor,this.help.charts)), `
       ${quick}
       ${s.mode === 'simulation' && s.part(actor.group)?.kind === 'driver' ? button('actions',quick ? 'More actions' : 'Choose action','hand',id,quick ? '' : 'primary') : ''}
       ${s.mode === 'simulation' ? button('faults','Faults','zap',id) : ''}
@@ -512,13 +516,13 @@ class VerifyDesk extends HTMLElement {
       reading.innerHTML = quick ? '<details><summary>'+icon('chevron-right')+'Driver state</summary>'+observed+data+'</details>' : observed+data;
       return;
     }
-    reading.innerHTML = observed + '<p role="status">Requesting current state from Support…</p>';
+    reading.innerHTML = observed + '<p role="status">Requesting current state…</p>';
     // Update the original reading only. A later tap may have opened another actor.
     fetch('/live/api/snapshot?actor=' + encodeURIComponent(id), { cache: 'no-store', signal: AbortSignal.timeout(11000) })
       .then(r => r.json()).then(result => {
         if (!reading.isConnected) return;
         if (result.actor !== id || !result.variables) throw new Error();
-        reading.innerHTML = `<p>Support · Read at ${h(new Date(result.at).toLocaleTimeString())}</p>
+        reading.innerHTML = `<p>${h(human(system))} · Read at ${h(new Date(result.at).toLocaleTimeString())}</p>
           ${config(result.configuration)}${present(result.variables,meta)}${button('inspect','Refresh','refresh-cw',id)}`;
       }).catch(() => {
         reading.innerHTML = observed + '<p>Current reading unavailable. This actor may be private, offline or finished.</p>' + button('inspect','Try again','refresh-cw',id);
@@ -645,15 +649,18 @@ class VerifyDesk extends HTMLElement {
         }
         case 'record': {
           const record = this.task && receipt(s,this.task).record;
-          if (!record) return this.notify('The copy is outside retained history.');
-          const {markdown,state,revision} = record.data;
+          if (!record) return this.notify('The record is outside retained history.');
+          const {record:display,match} = this.task.rule.receipt;
+          const heading = (display.label || 'Record')+' · '+human(record.key);
+          const markdown = record.data[display.field];
+          if (display.format !== 'markdown' || typeof markdown !== 'string') return this.panel(heading,present(record.data));
           let title = markdown.match(/^title: (.+)$/m)?.[1] || human(record.key);
           if (title.startsWith('"')) { try { title = JSON.parse(title); } catch {} }
           const lines = markdown.replace(/^---\n[\s\S]*?\n---\n/,'').trim().split(/\n{2,}/);
-          return this.panel('Server copy · '+human(record.key),`<div class="manual">
-            <span class="state">${h(human(state))}</span><h2>${h(title)}</h2>
+          return this.panel(heading,`<div class="manual">
+            <span class="state">${h(human(record.data[display.status]))}</span><h2>${h(title)}</h2>
             ${lines.map(line => line.startsWith('## ') ? '<h3>'+h(line.slice(3))+'</h3>' : '<p>'+h(line)+'</p>').join('')}
-            <small>Revision ${h(revision)} · ${clock(record.at)}</small></div>`);
+            <small>${match ? h(human(match))+' '+h(record.data[match])+' · ' : ''}${clock(record.at)}</small></div>`);
         }
         case 'shortcut': {
           const [actorID,event,key] = JSON.parse(id);

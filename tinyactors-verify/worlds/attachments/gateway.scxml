@@ -7,8 +7,6 @@
      names its user. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="gateway" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="users" expr="({})"/>     <!-- agent name -> githubID -->
     <data id="issue" expr="null"/>
     <data id="catalog" expr="null"/>
@@ -25,8 +23,8 @@
       <assign location="n" expr="n + 1"/>
       <send type="spawn" event="spawn">
         <content expr="({ chart: 'exchange', name: 'exchange.' + n, params: {
-          link: _event.origin, id: _event.sendid, request: _event.name, data: _event.data, githubID: users[sender(_event)] || null,
-          issue: issue, catalog: catalog, blobs: blobs, episode: episode, observationSource: observationSource } })"/>
+          incoming: _event, request: _event.name, data: _event.data, githubID: users[sender(_event)] || null,
+          issue: issue, catalog: catalog, blobs: blobs } })"/>
       </send>
     </transition>
   </state>

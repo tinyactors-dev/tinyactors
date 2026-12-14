@@ -24,7 +24,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="live-at-revision" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="last" expr="({})"/>    <!-- slug -> {device, revision}: the newest press -->
     <data id="told" expr="({})"/>    <!-- slug -> {outcome, revision, device} -->
     <data id="live" expr="({})"/>    <!-- slug -> the revision the site serves (null: none) -->
@@ -85,13 +84,13 @@
       <if cond="last[_event.data.key] &amp;&amp; last[_event.data.key].device === _event.data.device">
         <assign location="told" expr="put(told, _event.data.key, { outcome: _event.data.outcome, revision: _event.data.revision, device: _event.data.device, message: _event.data.message })"/>
       </if>
-      <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
+      <if cond="verdict"><send type="verify" event="finding"><content expr="verdict"/></send></if>
     </transition>
     <transition event="live">
       <assign location="live" expr="put(live, _event.data.key, _event.data.revision)"/>
       <assign location="went" expr="put(went, _event.data.key, put(went[_event.data.key] || {}, _event.data.revision, true))"/>
       <assign location="verdict" expr="judgedLive(_event.data)"/>
-      <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
+      <if cond="verdict"><send type="verify" event="finding"><content expr="verdict"/></send></if>
     </transition>
   </state>
 </scxml>

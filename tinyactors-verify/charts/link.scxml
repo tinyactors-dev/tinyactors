@@ -6,8 +6,10 @@
      from the relay (a <send type>; from: the sender's part, sender: its
      name) or from a chart that makes requests of its own (replyTo: its
      address). The link forwards the original event to `far` with the
-     original data and `via` {link, from, sender} added, and the far end answers `world.answer` {id, event, data} with
-     id its `_event.sendid` (or `world.fail` {id}). The requester hears
+     original data and `via` {link, from, sender} added. The far end sends
+     its domain event to the request's origin. src/fakes.mjs compiles that
+     send to `world.answer` {id, event, data} with id the forwarded send's
+     `_event.sendid` (or `world.fail` {id}). The requester hears
      `link.answer` {id, event, data} or `link.fail` {id}: to replyTo when
      given, else through the relay (<send type="relay">). A world.answer
      without an event was a notification: the requester hears nothing.

@@ -1,3 +1,4 @@
+import { text } from './presentation.js';
 import { fieldTree } from './schema-fields.js';
 import { resolver } from './schema-refs.js';
 import { escape as h, human } from './domain.js';
@@ -30,11 +31,15 @@ export function schemaEditor(schema,documents,actor,submit) {
     if (!drafts.has(i)) {
       const panel = document.createElement('div');
       const examples = branch.examples ?? root.examples ?? [];
+      const exampleLabel = (ex,j) => {
+        const label = branch['x-exampleLabels']?.[j] || text(ex);
+        return /^\d+ (fields?|items?)$/.test(label) ? 'Example '+(j+1) : label;
+      };
       const hasFields = branch.additionalProperties === true || branch.type !== 'object' ||
         Object.values(branch.properties ?? {}).some(p => !('const' in p));
       panel.innerHTML = `${branch.description ? '<p>'+h(branch.description)+'</p>' : ''}
         <div class="presets" ${hasFields?'':'hidden'}>
-        ${examples.map((ex,j) => `<button type="button" data-preset="${j}"><verify-icon name="sparkles"></verify-icon>${h(ex?.slug || ex?.name || 'Example '+(j+1))}</button>`).join('')}
+        ${examples.map((ex,j) => `<button type="button" data-preset="${j}"><verify-icon name="sparkles"></verify-icon>${h(exampleLabel(ex,j))}</button>`).join('')}
         <button type="button" data-preset="-1"><verify-icon name="rotate-ccw"></verify-icon>Reset</button></div>
         ${hasFields?'':'<p>This action needs no additional input.</p>'}<div class="tree-host"></div>`;
       const draft = {panel};

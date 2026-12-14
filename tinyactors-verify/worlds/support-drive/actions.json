@@ -1,0 +1,124 @@
+{
+  "events": {
+    "editor": {
+      "site.facts": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Site snapshot",
+        "description": "Receive the files on the main branch and the pages currently live.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/siteFacts",
+        "examples": [
+          {
+            "files": {},
+            "live": {}
+          }
+        ]
+      },
+      "tick": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Driver timer",
+        "description": "Perform the next planned editing step.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      },
+      "error.communication": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Delivery failed",
+        "description": "Report a communication failure for an outstanding request.",
+        "x-internal": true,
+        "type": "object",
+        "examples": [
+          {}
+        ]
+      },
+      "response": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Server response",
+        "description": "Receive the HTTP status and response body for a pending request.",
+        "x-internal": true,
+        "$ref": "shared.json#/$defs/response",
+        "examples": [
+          {
+            "status": 200,
+            "body": {
+              "revision": "r1"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "documents": {
+    "shared.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "empty": {
+          "type": "object",
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "body": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        },
+        "siteFacts": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "revision"
+                ]
+              }
+            },
+            "live": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "revision"
+                ]
+              }
+            }
+          },
+          "required": [
+            "files",
+            "live"
+          ]
+        }
+      }
+    }
+  }
+}

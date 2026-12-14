@@ -35,7 +35,8 @@ test('a file from someone who does not maintain the repository goes after 7 days
   await s.advance(60_000);
   assert.deepEqual(seen.filter(([kind]) => kind === 'attached').map(([, key]) => key), ['1001.7.1', '1001.7.2']);
   await hours(7 * 24 + 2);
-  assert.deepEqual(seen.filter(([kind]) => kind === 'expired' || kind === 'deleted'),
+  // The passive blob request and the catalog publication can arrive in either order.
+  assert.deepEqual(seen.filter(([kind]) => kind === 'expired' || kind === 'deleted').sort(),
     [['deleted', 'issues/tinyactors/7/1001.7.1/checkout.png'], ['expired', '1001.7.1']], 'ana\'s, and only hers');
   assert.deepEqual(await findings(), []);
   s.close();

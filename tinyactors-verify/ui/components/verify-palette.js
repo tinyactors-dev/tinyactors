@@ -56,11 +56,11 @@ class VerifyPalette extends HTMLElement {
   #section(c) {
     const { store } = this;
     const desk = this.closest('verify-app').querySelector('verify-desk');
-    if (c.group === 'links' && c.name !== 'processor.send') {
+    if (c.group === 'links' && c.args?.link) {
       const link = store.links.get(c.args?.link);
       return { key: `link:${c.args?.link}`, icon: CONDITION_ICONS[link?.condition] ?? 'cable', name: link ? (link.from ? `${link.from} to ${link.to}` : `To ${link.to}`) : c.args?.link, row: c.args?.condition };
     }
-    if (c.group === 'drivers' || c.name === 'processor.send') {
+    if (c.group === 'drivers' || c.name.startsWith('processor.')) {
       const actor = store.actors.get(String(c.args?.actor));
       return { key: `actor:${c.args?.actor}`, icon: store.look(store.part(actor?.group)).icon, name: actor?.name ?? actor?.chart ?? c.args?.actor, row: desk.catalog.events?.[actor?.chart]?.[c.args?.event]?.title || c.args?.event || c.title };
     }

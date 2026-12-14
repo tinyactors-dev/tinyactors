@@ -30,14 +30,12 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="installation" initial="serving">
   <datamodel>
     <data id="device" expr="'phone'"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="kept" expr="({ '1.0.0': { 'main.js': { sha256: 'm1', compiles: true }, 'publication.scxml': { sha256: 'p1', compiles: true } } })"/>  <!-- version -> files: the installed one too -->
     <data id="busy" expr="0"/>
     <data id="migrates" expr="false"/>   <!-- a charts-only release loads the plugin's next image -->
-    <data id="loading" expr="[]"/>     <!-- [{to, id}]: load-charts waiting for the deploy -->
+    <data id="loading" expr="[]"/>     <!-- load-charts waiting for the deploy -->
     <data id="releases" expr="null"/>
-    <data id="staging" expr="null"/>   <!-- {to, id, data}: a stage waiting for its download -->
+    <data id="staging" expr="null"/>   <!-- a stage waiting for its download -->
     <data id="installedVersion" expr="'1.0.0'"/>
     <data id="installedFiles" expr="({ 'main.js': { sha256: 'm1' }, 'publication.scxml': { sha256: 'p1' } })"/>  <!-- what the plugin starts with: its updater's `installed` -->
     <data id="loaded" expr="'1.0.0'"/>   <!-- the version whose charts the running plugin took -->
@@ -87,51 +85,50 @@
     </transition>
     <!-- a file not kept yet: downloaded first -->
     <transition event="stage" cond="releases &amp;&amp; !have(_event.data)">
-      <assign location="staging" expr="({ to: _event.origin, id: _event.sendid, data: _event.data })"/>
+      <assign location="staging" expr="_event"/>
       <send targetexpr="releases" event="file"><content expr="({ version: _event.data.version, name: _event.data.name, sha256: _event.data.sha256 })"/></send>
     </transition>
     <transition event="file" cond="staging">
       <if cond="_event.data.bytes !== staging.data.sha256">
-        <send targetexpr="staging.to" event="world.answer"><content expr="({ id: staging.id, event: 'corrupt', data: {} })"/></send>
+        <send targetexpr="staging.origin" event="corrupt"/>
       <else/>
         <assign location="kept" expr="put(kept, staging.data.version, put(kept[staging.data.version] || {}, staging.data.name, { sha256: staging.data.sha256, compiles: _event.data.compiles !== false }))"/>
-        <send targetexpr="staging.to" event="world.answer"><content expr="({ id: staging.id, event: 'staged', data: {} })"/></send>
+        <send targetexpr="staging.origin" event="staged"/>
       </if>
       <assign location="staging" expr="null"/>
     </transition>
     <transition event="load-charts" cond="migrates &amp;&amp; refusal(_event.data.version)">
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'charts-refused', data: { message: refusal(_event.data.version) } })"/></send>
+      <send targetexpr="_event.origin" event="charts-refused"><content expr="({ message: refusal(_event.data.version) })"/></send>
     </transition>
     <transition event="load-charts" cond="migrates &amp;&amp; !_event.data.check">
-      <assign location="loading" expr="loading.concat([{ to: _event.origin, id: _event.sendid, version: _event.data.version }])"/>
+      <assign location="loading" expr="loading.concat([_event])"/>
       <send type="operator" event="deploy"><content expr="({ application: device + '.plugin', migrate: false })"/></send>
     </transition>
     <transition event="operator.done operator.refused">
       <foreach array="loading" item="reply">
         <if cond="_event.name === 'operator.done' || /no next version/.test(_event.data.reason)">
-          <send targetexpr="reply.to" event="world.answer"><content expr="({ id: reply.id, event: 'charts-loaded', data: {} })"/></send>
-          <assign location="loaded" expr="reply.version"/>
+          <send targetexpr="reply.origin" event="charts-loaded"/>
+          <assign location="loaded" expr="reply.data.version"/>
         <else/>
-          <send targetexpr="reply.to" event="world.answer"><content expr="({ id: reply.id, event: 'charts-refused', data: { message: _event.data.reason } })"/></send>
+          <send targetexpr="reply.origin" event="charts-refused"><content expr="({ message: _event.data.reason })"/></send>
         </if>
       </foreach>
       <assign location="loading" expr="[]"/>
     </transition>
     <transition event="publishing"><assign location="busy" expr="busy + 1"/></transition>
     <transition event="settled"><assign location="busy" expr="Math.max(0, busy - 1)"/></transition>
-    <!-- an error (a send to an actor that ended, such as the episode after its
-         budget) is the trace's to report; answering it would raise another -->
+    <!-- an error (a send to an actor that ended) is the trace's to report; answering it would raise another -->
     <transition event="error"/>
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
       <if cond="reply === null">
-        <send targetexpr="_event.origin" event="world.fail"><content expr="({ id: _event.sendid })"/></send>
+        <send type="verify:fail"/>
       <else/>
-        <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
+        <send targetexpr="_event.origin" eventexpr="reply.event"><content expr="reply.data"/></send>
       </if>
-      <if cond="episode &amp;&amp; _event.name === 'report'">
-        <send targetexpr="episode" event="observation">
-          <content expr="({ source: observationSource, kind: 'updater', key: device, state: _event.data.state, version: _event.data.version || null,
+      <if cond="_event.name === 'report'">
+        <send type="publish" event="updater">
+          <content expr="({ key: device, state: _event.data.state, version: _event.data.version || null,
                             installed: installedVersion, loaded: loaded, files: kept[_event.data.version] || null })"/>
         </send>
       </if>

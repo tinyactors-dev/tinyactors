@@ -31,7 +31,7 @@ test('live waterfall keeps unnamed sessions of one chart distinct through hidden
   const stepList = [...actors.keys()].map((actor,id) => ({ actor, id, cause: id - 1 }));
   const store = { actors, mode:'live', part:name => ({kind:name === 'support' ? 'application' : 'processor'}),
     observations:[], stepList, steps:new Map(stepList.map(s => [s.id, s])) };
-  const rows = waterfall(store, { start:0, focus:'support/2' });
+  const rows = waterfall(store, { start:0, focus:'support/2', charts:{project:{title:'Repository'}} });
   assert.deepEqual(rows.map(({ fromID, toID }) => [fromID, toID]), [['support/1','support/2']]);
   assert.equal(rows[0].from, 'Repository 1');
   assert.equal(rows[0].to, 'Repository 2');

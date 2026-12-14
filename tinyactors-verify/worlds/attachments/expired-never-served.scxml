@@ -8,7 +8,6 @@
      expire, so a finding is keyed by her. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="expired-never-served" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="blobs" expr="({})"/>   <!-- upload -> blob key -->
     <data id="gone" expr="({})"/>    <!-- blob key -> why it may not be served -->
   </datamodel>
@@ -29,7 +28,7 @@
       <assign location="gone" expr="put(gone, blobs[_event.data.key], 'it was recorded expired')"/>
     </transition>
     <transition event="served" cond="!!gone[_event.data.key]">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'expired-never-served', key: 'ana', message: 'a download link served ' + _event.data.key + ' after ' + gone[_event.data.key] })"/>
       </send>
     </transition>

@@ -9,7 +9,6 @@
      nothing is judged. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="counted-once" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="quota" expr="20"/>
     <data id="today" expr="({})"/>      <!-- login -> {upload: true}: answered 201 today, or still in flight -->
     <data id="flight" expr="({})"/>     <!-- upload -> login: answered in the last 20 minutes -->
@@ -44,7 +43,7 @@
       <assign location="turning" expr="false"/>
     </transition>
     <transition event="quota" cond="!turning &amp;&amp; quota - _event.data.files &gt; count(_event.data.key)">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'quota-counted-once', key: _event.data.key,
           message: _event.data.key + '\'s quota says ' + (quota - _event.data.files) + ' files used today, but the server took ' + count(_event.data.key) + ' uploads of theirs today' })"/>
       </send>

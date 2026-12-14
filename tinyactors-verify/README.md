@@ -17,3 +17,5 @@ released.
 - [Driver actions and invoked choices](DRIVERS.md)
 - [Subscribing monitors to domain events](MONITORS.md)
 - [Action schemas and viewer controls](ui/README.md)
+- [Fakes and application-defined replies](FAKES.md)
+- [A museum kiosk that prints twice](worlds/tickets/README.md)

@@ -16,14 +16,12 @@
        upload.verify {url}                upload.valid {uploadID, size, sha256} | upload.invalid
        blob.put {key, size, sha256, type} blob.stored {key}
        blob.get {url}                     blob.served {key} | blob.missing | blob.expired
-     From the scan: blob.stat {key, id, link}   blob.info {key, type, exists, id, link}
+     From the scan: blob.stat {key, request}   blob.info {key, type, exists, request}
 
      Observations: `served` {key: blob} for each file a link serves,
      `deleted` {key: blob}. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="blobs" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="stored" expr="({})"/>    <!-- key -> {size, sha256, type} -->
     <data id="links" expr="({})"/>     <!-- url -> key: download links that have not expired -->
     <data id="uploads" expr="({})"/>   <!-- url -> {uploadID, size, sha256}: upload links that have not expired -->
@@ -39,15 +37,14 @@
     <transition event="error"/>
     <transition event="blob.delete">
       <assign location="stored" expr="drop(stored, _event.data.key)"/>
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'deleted', key: _event.data.key })"/></send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'blob.deleted', data: { key: _event.data.key } })"/></send>
+      <send targetexpr="_event.origin" event="blob.deleted"><content expr="({ key: _event.data.key })"/></send>
     </transition>
     <transition event="blob.sign" cond="has(stored, _event.data.key)">
       <assign location="n" expr="n + 1"/>
       <assign location="url" expr="'/files/' + _event.data.key + '?link=' + n"/>
       <assign location="links" expr="put(links, url, _event.data.key)"/>
       <send event="link.expired" delay="300s"><content expr="({ url: url })"/></send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'blob.signed', data: { url: url, expiresIn: 300 } })"/></send>
+      <send targetexpr="_event.origin" event="blob.signed"><content expr="({ url: url, expiresIn: 300 })"/></send>
     </transition>
     <!-- a key it does not hold: the processor returns null, so nothing answers -->
     <transition event="blob.sign"/>
@@ -80,12 +77,12 @@
       <send targetexpr="_event.origin" event="blob.missing"/>
     </transition>
     <transition event="blob.get">
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'served', key: links[_event.data.url] })"/></send>
+      <send type="publish" event="served"><content expr="({ key: links[_event.data.url] })"/></send>
       <send targetexpr="_event.origin" event="blob.served"><content expr="({ key: links[_event.data.url] })"/></send>
     </transition>
     <transition event="blob.stat">
       <send targetexpr="_event.origin" event="blob.info">
-        <content expr="({ key: _event.data.key, exists: has(stored, _event.data.key), type: has(stored, _event.data.key) ? stored[_event.data.key].type : null, id: _event.data.id, link: _event.data.link })"/>
+        <content expr="({ key: _event.data.key, exists: has(stored, _event.data.key), type: has(stored, _event.data.key) ? stored[_event.data.key].type : null, request: _event.data.request })"/>
       </send>
     </transition>
   </state>

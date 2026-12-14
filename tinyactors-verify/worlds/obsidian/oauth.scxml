@@ -27,8 +27,6 @@
     <data id="issued" expr="0"/>
     <data id="fresh" expr="true"/>           <!-- the access token is one the server takes -->
     <data id="device" expr="'phone'"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="signer" expr="null"/>          <!-- the device's login actor, by name: whichever instance runs -->
     <data id="takes" expr="'2s'"/>           <!-- a token request's round trip -->
     <data id="denyNext" expr="false"/>
@@ -69,7 +67,7 @@
          it (TOKENS_STORED): the running one is told tokens.found
          (login.js found()), which signs it in when it is signed out. -->
     <transition event="exchange">
-      <send event="exchanged" delayexpr="takes"><content expr="({ to: _event.origin, id: _event.sendid, data: _event.data })"/></send>
+      <send event="exchanged" delayexpr="takes"><content expr="_event"/></send>
     </transition>
     <transition event="scenario.deny-next-sign-in" cond="!denyNext">
       <assign location="denyNext" expr="true"/>
@@ -79,16 +77,12 @@
     </transition>
     <transition event="exchanged" cond="denyNext">
       <assign location="denyNext" expr="false"/>
-      <send targetexpr="_event.data.to" event="world.answer">
-        <content expr="({ id: _event.data.id, event: 'response', data: { status: 400, error: 'invalid_grant' } })"/>
-      </send>
+      <send targetexpr="_event.data.origin" event="response"><content expr="({ status: 400, error: 'invalid_grant' })"/></send>
     </transition>
     <transition event="exchanged">
-      <assign location="reply" expr="answer({ name: 'exchange', data: _event.data.data })"/>
-      <if cond="episode">
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
-      </if>
-      <send targetexpr="_event.data.to" event="world.answer"><content expr="({ id: _event.data.id, event: reply.event, data: reply.data })"/></send>
+      <assign location="reply" expr="answer(_event.data)"/>
+      <send type="publish" event="tokens"><content expr="({ key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+      <send targetexpr="_event.data.origin" eventexpr="reply.event"><content expr="reply.data"/></send>
       <if cond="signer &amp;&amp; reply.data.status === 200">
         <send targetexpr="signer" event="tokens.found"/>
       </if>
@@ -97,16 +91,15 @@
     <transition event="token.check">
       <send targetexpr="_event.origin" event="token"><content expr="({ valid: tokens &amp;&amp; fresh })"/></send>
     </transition>
-    <!-- an error (a send to an actor that ended, such as the episode after its
-         budget) is the trace's to report; answering it would raise another -->
+    <!-- an error (a send to an actor that ended) is the trace's to report; answering it would raise another -->
     <transition event="error"/>
     <transition event="*">
       <assign location="reply" expr="answer(_event)"/>
       <!-- what the device holds now: a token the server takes, or none -->
-      <if cond="episode &amp;&amp; (_event.name === 'refresh' || _event.name === 'forget')">
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'tokens', key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
+      <if cond="(_event.name === 'refresh' || _event.name === 'forget')">
+        <send type="publish" event="tokens"><content expr="({ key: device, held: tokens, fresh: tokens &amp;&amp; fresh })"/></send>
       </if>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: reply.event, data: reply.data })"/></send>
+      <send targetexpr="_event.origin" eventexpr="reply.event"><content expr="reply.data"/></send>
     </transition>
   </state>
 </scxml>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<world xmlns="https://tinyactors.dev/ns/verify" xmlns:v="https://tinyactors.dev/ns/verify"
+       xmlns:html="http://www.w3.org/1999/xhtml" name="tickets">
+  <application name="museum" src="app/">
+    <actor chart="kiosk" name="kiosk"/>
+  </application>
+  <processor type="printer" chart="printer.scxml" v:icon="printer" v:highlight="tickets"/>
+  <link from="museum" type="printer" to="printer" condition="lossy"/>
+  <driver name="visitor" chart="visitor.scxml" v:icon="user"
+          params='{"kiosk":"tinyactors://verify/@kiosk"}'/>
+  <monitor name="single-ticket" chart="single-ticket.scxml" watches="printer"
+           html:title="Print at most one ticket per booking">
+    <subscribe from="printer" on="change" data="tickets" as="tickets.changed"/>
+  </monitor>
+</world>

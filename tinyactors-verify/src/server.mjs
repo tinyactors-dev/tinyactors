@@ -94,6 +94,14 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
   if (!watch && !drive && !sampling) sources.set('fuzz', await serve(world, { port: 0, sampling: true, paused: true, log }));
   const stream = new Stream();
   const snapshots = liveWorld && trustedPeer ? new Snapshots() : null;
+  const readable = snapshots ? liveWorld.applications.filter(a => a.meta?.['v:readable'] === 'true').map(a => a.system) : [];
+  const canRead = actor => typeof actor === 'string' && readable.some(system =>
+    actor.startsWith(system + '/') && /^[1-9]\d*$/.test(actor.slice(system.length + 1)));
+  if (snapshots) {
+    const live = sources.get('live').simulation();
+    live.readableSystems = readable;
+    live.liveReading = actor => canRead(actor) && live.actors.has(actor) ? snapshots.request(actor) : undefined;
+  }
   const fuzz = sampling ? { horizon: 600_000 } : null;
   let episodes = 1;
   async function nextSeed(current, speed) {
@@ -244,7 +252,7 @@ export async function serve(world, { host = '127.0.0.1', port = 8000, watch = fa
       if (snapshots && request.method === 'GET' && url.pathname === '/live/api/snapshot') {
         const actor = url.searchParams.get('actor');
         const live = sources.get('live').simulation();
-        if (!/^support\/[1-9]\d*$/.test(actor) || !live.actors.has(actor)) return reply(response, 404, { error: 'Actor is no longer active' });
+        if (!canRead(actor) || !live.actors.has(actor)) return reply(response, 404, { error: 'Actor is no longer active' });
         let pending;
         try { pending = snapshots.request(actor); }
         catch { return reply(response, 429, { error: 'Too many readings in progress' }); }

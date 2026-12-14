@@ -1,0 +1,26 @@
+{
+  "events": {
+    "customer": {
+      "pay": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Pay",
+        "description": "Send payment to the checkout actor.",
+        "$ref": "shared.json#/$defs/empty",
+        "examples": [
+          {}
+        ]
+      }
+    }
+  },
+  "documents": {
+    "shared.json": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "empty": {
+          "type": "object",
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

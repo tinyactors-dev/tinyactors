@@ -9,7 +9,6 @@
      keyed by the uploader. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="answered-survives" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="within" expr="'86400s'"/>
     <data id="waiting" expr="[]"/>    <!-- [{upload, login, name}] in the order answered -->
     <data id="hit" expr="null"/>
@@ -31,14 +30,14 @@
       <assign location="hit" expr="oldest(_event.data.login, _event.data.key)"/>
       <assign location="waiting" expr="without(hit.upload)"/>
       <if cond="/did not finish/.test(_event.data.reason || '')">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'answered-upload-survives', key: hit.login,
             message: 'the server answered upload ' + hit.upload + ' (' + hit.name + ') 201, received, and then told ' + hit.login + ': ' + _event.data.reason })"/>
         </send>
       </if>
     </transition>
     <transition event="check" cond="has(_event.data.upload)">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'answered-upload-survives', key: _event.data.login,
           message: 'the server answered upload ' + _event.data.upload + ' 201, received, and a day later it is neither attached nor was its uploader told why' })"/>
       </send>

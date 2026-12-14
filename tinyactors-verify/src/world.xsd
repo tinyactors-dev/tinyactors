@@ -128,7 +128,17 @@
                 <xs:element name="subscribe" maxOccurs="unbounded">
                   <xs:complexType>
                     <xs:attribute name="from" type="v:name" use="required"/>
-                    <xs:attribute name="events" type="v:names" use="required"/>
+                    <xs:attribute name="events" type="v:names"/>
+                    <xs:attribute name="as" type="v:name"/>
+                    <xs:attribute name="states" type="v:names"/>
+                    <xs:attribute name="data" type="v:name"/>
+                    <xs:attribute name="on">
+                      <xs:simpleType><xs:restriction base="xs:string">
+                        <xs:enumeration value="receive"/><xs:enumeration value="send"/>
+                        <xs:enumeration value="enter"/><xs:enumeration value="exit"/>
+                        <xs:enumeration value="change"/><xs:enumeration value="lifecycle"/>
+                      </xs:restriction></xs:simpleType>
+                    </xs:attribute>
                   </xs:complexType>
                 </xs:element>
               </xs:sequence>

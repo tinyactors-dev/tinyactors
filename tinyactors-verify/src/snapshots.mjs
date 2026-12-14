@@ -1,4 +1,4 @@
-// Support is the outbound caller. Only the attested peer polls and replies.
+// The observed service is the outbound caller. Only the attested peer polls and replies.
 // No snapshot is kept after the waiting browsers have received it.
 import { randomUUID } from 'node:crypto';
 
@@ -14,7 +14,7 @@ export class Snapshots {
     if (this.pending.size >= 32) throw new Error('Snapshot queue busy');
     const id = randomUUID();
     const { promise, resolve } = Promise.withResolvers();
-    const timer = setTimeout(() => this.finish(id, { error: 'No current reading from Support' }), this.timeout);
+    const timer = setTimeout(() => this.finish(id, { error: 'No current reading from the service' }), this.timeout);
     this.pending.set(id, { actor, promise, resolve, timer });
     this.wake?.();
     return promise;

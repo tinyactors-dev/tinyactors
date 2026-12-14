@@ -7,14 +7,6 @@ export function formatted(value) {
   return h(value).replace(/&lt;(\/?(?:p|strong|em|code|ol|ul|li|br))&gt;/g, '<$1>');
 }
 
-export async function loadHelp(name) {
-  if (!/^[\w.-]+$/.test(name)) return {};
-  try {
-    const response = await fetch('/help/' + name + '.json');
-    return response.ok ? await response.json() ?? {} : {};
-  } catch { return {}; }
-}
-
 export function question(title, content) {
   const html = formatted(content);
   if (!html) return '';

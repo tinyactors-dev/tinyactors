@@ -6,11 +6,11 @@ export const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
 export const human = text => String(text ?? '').replace(/[._-]/g, ' ').replace(/^./, c => c.toUpperCase());
 export const chartOf = a => /^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(a?.chart ?? '') ? a.chart : 'actor';
 
-export function identity(actor) {
+export function identity(actor, charts) {
   const chart = chartOf(actor);
   const session = String(actor?.id ?? '').match(/(?:^|\/)([0-9]+)$/)?.[1];
-  const label = chart === 'project' ? 'Repository' : human(chart);
-  return session ? label + ' ' + session : chart;
+  const label = charts?.[chart]?.title || human(chart);
+  return session ? label + ' ' + session : charts?.[chart]?.title || chart;
 }
 
 export const clock = ms => [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -71,7 +71,7 @@ export function monitors(store) {
     });
 }
 
-export function waterfall(store, { all = false, start, focus, events, charts } = {}) {
+export function waterfall(store, { all = false, start, focus, events, charts = store.presentation?.charts } = {}) {
   const steps = store.stepList;
   const begin = start != null ? steps.findIndex(s => s.id === start) + 1 : 0;
   const faults = new Map();
@@ -84,7 +84,7 @@ export function waterfall(store, { all = false, start, focus, events, charts } =
   // session ID defines a lane or participates in a focus comparison.
   const lane = s => {
     const a = store.actors.get(s.actor);
-    return faults.get(s.id)?.data?.link || (store.mode === 'live' && a ? identity(a) : a?.name || a?.chart || s.chart || String(s.actor));
+    return faults.get(s.id)?.data?.link || (store.mode === 'live' && a ? identity(a,charts) : a?.name || a?.chart || s.chart || String(s.actor));
   };
   const rows = [];
   for (const step of steps.slice(begin)) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- "The settings say who is signed in": what the plugin's login actor
-     reports (`signed` {key: device, state}, from the browser processor's
+     reports (`signed` {source, state}, from the browser processor's
      `report`) agrees with what the device holds, at the moment it says it
      (`tokens` {key: device, held, fresh}, from its oauth far end): it never
      says signed-in on a device that holds no tokens (signed out, or the
@@ -12,20 +12,20 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="signed" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="held" expr="({ phone: true, desktop: true })"/>   <!-- device -> tokens kept there (the world file's hasTokens) -->
   </datamodel>
   <script>
+    function device(report) { return report.source.split('.')[0]; }
     function put(map, key, value) { var m = {}; for (var k in map) m[k] = map[k]; m[key] = value; return m; }
   </script>
   <state id="watching">
     <transition event="tokens">
       <assign location="held" expr="put(held, _event.data.key, _event.data.held)"/>
     </transition>
-    <transition event="signed" cond="_event.data.state === 'signed-in' &amp;&amp; held[_event.data.key] === false">
-      <send targetexpr="episode" event="finding">
-        <content expr="({ promise: 'signed-in-holds-tokens', key: _event.data.key,
-          message: _event.data.key + ' says it is signed in as ' + (_event.data.login || '?') + ', and the device holds no tokens' })"/>
+    <transition event="signed" cond="_event.data.state === 'signed-in' &amp;&amp; held[device(_event.data)] === false">
+      <send type="verify" event="finding">
+        <content expr="({ promise: 'signed-in-holds-tokens', key: device(_event.data),
+          message: device(_event.data) + ' says it is signed in as ' + (_event.data.login || '?') + ', and the device holds no tokens' })"/>
       </send>
     </transition>
   </state>

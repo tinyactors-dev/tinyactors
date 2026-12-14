@@ -36,26 +36,30 @@ export function receipt(store, task) {
   const { actor, key, rule, since } = task;
   const subject = store.actors.get(actor);
   const spec = rule.receipt;
+  const waiting = spec?.waiting || rule.waiting || 'Waiting for an update';
   if (!spec) {
+    if (!rule.savedIn) return {message:rule.success || 'Sent'};
     const saved = subject?.variables?.[rule.savedIn]?.[key];
-    return {message:saved && saved !== task.before ? rule.success : 'Waiting for the writer'};
+    return {message:saved !== undefined && saved !== task.before ? rule.success || 'Saved' : waiting};
   }
-  // Match this attempt and its revision. A previous publication of the
-  // same note, even on another device, must not count as a new success.
+  // Scope a receipt to this attempt. Earlier attempts, overlapping keys and
+  // a different driver's operation must not satisfy this receipt.
   const events = store.observations;
   const index = since ? events.indexOf(since) : -1;
   if (since && index < 0) return {message:'Outside retained history'};
   const recent = events.slice(index+1).filter(o => o.key === key);
   const start = recent.find(o => o.actor === actor && o.kind === spec.start);
-  const revision = start?.data?.revision;
-  if (!revision) return {message:'Waiting for the writer'};
-  const after = recent.slice(recent.indexOf(start)+1);
-  const matched = after.filter(o => o.data?.revision === revision);
-  const record = matched.findLast(o => o.kind === spec.record && typeof o.data.markdown === 'string');
-  const outcome = matched.find(o => o.actor === actor && o.kind === spec.end);
-  const result = outcome?.data.outcome;
-  const stage = spec.stages.find(stage => matched.some(o => o.kind === stage.kind && (!stage.state || o.data.state === stage.state)));
-  const pending = store.clock.running ? spec.pending : spec.pending + '. Press Run to continue.';
-  const message = [stage?.label || (result ? '' : pending), result && 'Writer reported '+result].filter(Boolean).join(' · ');
-  return {message,record};
+  const id = start?.data?.[spec.match];
+  if (!start || (spec.match && id == null)) return {message:waiting};
+  const matched = recent.slice(recent.indexOf(start)+1).filter(o => !spec.match || o.data?.[spec.match] === id);
+  const display = spec.record;
+  const record = display && matched.findLast(o => o.kind === display.kind &&
+    (!display.field || o.data?.[display.field] !== undefined));
+  const end = matched.find(o => o.actor === actor && o.kind === spec.end);
+  const result = end?.data?.[spec.result];
+  const stage = spec.stages?.find(stage => matched.some(o => o.kind === stage.kind &&
+    Object.entries(stage.where ?? {}).every(([k,v]) => o.data?.[k] === v)));
+  const pending = (spec.pending || waiting) + (store.clock.running ? '' : '. Press Run to continue.');
+  const report = result != null ? (spec.reported || 'Result')+' '+result : '';
+  return {message:[stage?.label || (!report && pending),report].filter(Boolean).join(' · '),record};
 }

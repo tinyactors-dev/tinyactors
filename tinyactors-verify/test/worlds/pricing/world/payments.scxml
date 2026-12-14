@@ -3,13 +3,11 @@
      {key, amount}). -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="payments" initial="serving">
-  <datamodel><data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/></datamodel>
   <state id="serving">
     <transition event="error"/>
     <transition event="charge">
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'charged', key: 'order', amount: _event.data.amount })"/></send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'charged', data: {} })"/></send>
+      <send type="publish" event="charged"><content expr="({ key: 'order', amount: _event.data.amount })"/></send>
+      <send targetexpr="_event.origin" event="charged"/>
     </transition>
   </state>
 </scxml>

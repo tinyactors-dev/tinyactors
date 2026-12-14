@@ -3,12 +3,9 @@
      how many counts it asked for and the count it was answered; a count
      above the asks is a request acted on twice. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="once">
-  <datamodel>
-    <data id="episode" expr="null"/>
-  </datamodel>
   <state id="watching">
     <transition event="told" cond="_event.data.n > _event.data.asked">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'once', key: _event.data.key, message: 'asked ' + _event.data.asked + ' counts, and counted ' + _event.data.n })"/>
       </send>
     </transition>

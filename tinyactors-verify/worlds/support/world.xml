@@ -5,8 +5,8 @@
      fed by an observer that reads the live actors' steps (no writer,
      stranger or site chart runs in watch mode). The live host posts its
      traces to /v1/traces (OTLP_TRACES_URL in tinyactors-support/server.mjs). -->
-<world xmlns:html="http://www.w3.org/1999/xhtml" xmlns="https://tinyactors.dev/ns/verify" name="support" system="verify">
-  <application name="support" system="support" src="../../../tinyactors-support/charts/"/>
+<world xmlns:v="https://tinyactors.dev/ns/verify" xmlns:html="http://www.w3.org/1999/xhtml" xmlns="https://tinyactors.dev/ns/verify" name="support" system="verify">
+  <application name="support" system="support" v:readable="true" src="../../../tinyactors-support/charts/"/>
   <!-- the Obsidian plugin's publications, on a phone or a laptop: its host posts with service.name "news" -->
   <application name="plugin" system="news" src="../../../tinyactors-support/obsidian/charts/publication.scxml"/>
   <link id="news-api" from="plugin" to="support" type="http"/>

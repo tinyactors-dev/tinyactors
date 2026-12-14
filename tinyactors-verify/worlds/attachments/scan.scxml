@@ -8,21 +8,18 @@
        scan {key, type, kind}   scanned {type, key, verdict: 'ok'} | scan.unavailable -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="scan" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="blobs" expr="null"/>
   </datamodel>
   <state id="serving">
     <transition event="error"/>
     <transition event="scan">
-      <send targetexpr="blobs" event="blob.stat"><content expr="({ key: _event.data.key, id: _event.sendid, link: _event.origin })"/></send>
+      <send targetexpr="blobs" event="blob.stat"><content expr="({ key: _event.data.key, request: _event })"/></send>
     </transition>
     <transition event="blob.info" cond="_event.data.exists">
-      <send targetexpr="_event.data.link" event="world.answer">
-        <content expr="({ id: _event.data.id, event: 'scanned', data: { type: _event.data.type, key: _event.data.key, verdict: 'ok' } })"/>
-      </send>
+      <send targetexpr="_event.data.request.origin" event="scanned"><content expr="({ type: _event.data.type, key: _event.data.key, verdict: 'ok' })"/></send>
     </transition>
     <transition event="blob.info">
-      <send targetexpr="_event.data.link" event="world.answer"><content expr="({ id: _event.data.id, event: 'scan.unavailable', data: {} })"/></send>
+      <send targetexpr="_event.data.request.origin" event="scan.unavailable"/>
     </transition>
   </state>
 </scxml>

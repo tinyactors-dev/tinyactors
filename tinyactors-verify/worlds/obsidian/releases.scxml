@@ -20,29 +20,34 @@
     <data id="release" expr="({ version: '1.0.0', message: 'first', files: { 'main.js': { sha256: 'm1' }, 'publication.scxml': { sha256: 'p1' } } })"/>
     <data id="shipped" expr="0"/>
     <data id="files" expr="({ m1: { compiles: true }, p1: { compiles: true } })"/>  <!-- sha256 -> file: every release's -->
-    <data id="chooser" expr="null"/>
     <data id="asks" expr="[]"/>      <!-- [{to, d}]: downloads waiting for the chooser -->
     <data id="d"/>
   </datamodel>
   <script>
     function fileOf(q) { return files[q.sha256] || null; }
   </script>
-  <state id="serving">
+  <state id="serving" initial="idle">
     <transition event="file">
       <assign location="asks" expr="asks.concat([{ to: _event.origin, d: _event.data }])"/>
-      <send targetexpr="chooser" event="choose">
-        <content expr="({ question: 'releases download', options: [{ value: 'whole', weight: 9 }, { value: 'cut', weight: 1 }], ref: 'releases download' })"/>
-      </send>
     </transition>
-    <transition event="chosen" cond="_event.data.ref === 'releases download' &amp;&amp; asks.length">
-      <assign location="d" expr="asks[0]"/>
-      <assign location="asks" expr="asks.slice(1)"/>
-      <send targetexpr="d.to" event="file">
-        <content expr="({ bytes: _event.data.value === 'cut' ? 'cut-' + d.d.sha256 : d.d.sha256, compiles: fileOf(d.d) ? fileOf(d.d).compiles !== false : true })"/>
-      </send>
-    </transition>
+    <state id="idle">
+      <transition cond="asks.length" target="downloading"/>
+    </state>
+    <state id="downloading">
+      <transition event="download.whole download.cut" target="idle">
+        <assign location="d" expr="asks[0]"/>
+        <assign location="asks" expr="asks.slice(1)"/>
+        <send targetexpr="d.to" event="file">
+          <content expr="({ bytes: _event.name === 'download.cut' ? 'cut-' + d.d.sha256 : d.d.sha256, compiles: fileOf(d.d) ? fileOf(d.d).compiles !== false : true })"/>
+        </send>
+      </transition>
+      <invoke type="verify:chooser" id="download">
+        <param name="question" expr="'releases download'"/>
+        <param name="options" expr="[{ value: 'download.whole', weight: 9 }, { value: 'download.cut', weight: 1 }]"/>
+      </invoke>
+    </state>
     <transition event="latest">
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'release', data: { release: release } })"/></send>
+      <send targetexpr="_event.origin" event="release"><content expr="({ release: release })"/></send>
     </transition>
     <transition event="ship">
       <script>

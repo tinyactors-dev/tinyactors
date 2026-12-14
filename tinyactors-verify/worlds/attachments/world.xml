@@ -51,7 +51,7 @@
   <monitor name="maintainer-keeps" chart="maintainer-keeps.scxml" watches="catalog blobs gateway">
     <subscribe from="gateway" events="missing"/>
     <subscribe from="catalog" events="attached expired"/>
-    <subscribe from="blobs" events="deleted"/>
+    <subscribe from="blobs" on="receive" events="blob.delete" as="deleted"/>
   </monitor>
   <monitor name="answered-survives" chart="answered-survives.scxml" watches="gateway catalog">
     <subscribe from="gateway" events="received told"/>

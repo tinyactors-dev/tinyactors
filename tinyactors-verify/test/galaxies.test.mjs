@@ -17,11 +17,15 @@ test('live systems follow observed sessions, merge repositories and keep private
     { group: 'api', chart: 'publication', id: 'news/123' },
   ];
   assert.deepEqual(galaxies(world('live', parts, [])), []);
-  const result = galaxies(world('live', parts, actors));
+  const store = world('live', parts, actors);
+  assert.equal(galaxies(store)[0].groups[0].label,'Project');
+  assert.equal(identity(actors[0]),'Project 123');
+  store.presentation = {charts:{project:{title:'Repository',plural:'Repositories'}}};
+  const result = galaxies(store);
   assert.deepEqual(result.map(s => s.id), ['support', 'news']);
   const [repos, issues] = result[0].groups;
   assert.equal(repos.label, 'Repositories');
-  assert.deepEqual(repos.actors.map(identity), ['Repository 123', 'Repository 124']);
+  assert.deepEqual(repos.actors.map(a=>identity(a,store.presentation.charts)), ['Repository 123', 'Repository 124']);
   assert.equal(issues.actors[0], actors[3]);
   assert.equal(identity({ chart: 'login', id: 'support/19', name: 'private' }), 'Login 19');
 });

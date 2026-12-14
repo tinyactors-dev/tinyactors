@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The printer prints each job once. A duplicate request gets another receipt. -->
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript"
+       name="printer" initial="online">
+  <datamodel>
+    <data id="jobs" expr="[]"/>
+    <data id="tickets" expr="[]"/>
+  </datamodel>
+  <state id="online">
+    <transition event="ticket.print">
+      <if cond="jobs.indexOf(_event.data.job) === -1">
+        <assign location="jobs" expr="jobs.concat([_event.data.job])"/>
+        <assign location="tickets" expr="tickets.concat([_event.data.booking])"/>
+      </if>
+      <send targetexpr="_event.origin" event="ticket.issued">
+        <param name="booking" expr="_event.data.booking"/>
+      </send>
+    </transition>
+  </state>
+</scxml>

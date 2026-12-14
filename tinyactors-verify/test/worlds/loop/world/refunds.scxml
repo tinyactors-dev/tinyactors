@@ -7,10 +7,10 @@
   <state id="serving">
     <transition event="refund">
       <send target="tinyactors://verify/@account-that-does-not-exist" event="credited"/>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'refunded', data: {} })"/></send>
+      <send targetexpr="_event.origin" event="refunded"/>
     </transition>
     <transition event="*">
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+      <send type="verify:ack"/>
     </transition>
   </state>
 </scxml>

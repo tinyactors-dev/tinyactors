@@ -10,12 +10,9 @@
      by the charts that handle it, and is not reported here. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="errors" initial="watching">
-  <datamodel>
-    <data id="episode" expr="null"/>
-  </datamodel>
   <state id="watching">
     <transition event="error">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'no-errors', key: _event.data.key,
           message: _event.data.key + ' got ' + _event.data.event + ' (' + _event.data.count + ' so far)' })"/>
       </send>

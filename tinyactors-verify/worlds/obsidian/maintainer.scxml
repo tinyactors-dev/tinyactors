@@ -52,7 +52,7 @@
       </transition>
     </state>
     <state id="deciding">
-      <invoke type="verify:chooser" src="episode" id="decision">
+      <invoke type="verify:chooser" id="decision">
         <param name="question" expr="'maintainer ' + login"/>
         <param name="options" expr="options()"/>
       </invoke>

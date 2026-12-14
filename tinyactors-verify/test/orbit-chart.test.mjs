@@ -43,7 +43,7 @@ test('unavailable or malformed source leaves the chart empty', async () => {
 
 test('Verify help points to existing states, transitions, guards and actions', async () => {
   for (const world of ['support','obsidian']) {
-    const data = JSON.parse(await readFile(new URL('../ui/help/'+world+'.json',import.meta.url),'utf8'));
+    const data = JSON.parse(await readFile(new URL('../worlds/'+world+'/presentation.json',import.meta.url),'utf8'));
     for (const [chart,help] of Object.entries(data.charts)) {
       const folder = chart === 'writer' ? '../worlds/obsidian/' :
         ['login','publication'].includes(chart) ? '../../tinyactors-support/obsidian/charts/' : '../../tinyactors-support/charts/';
@@ -54,7 +54,7 @@ test('Verify help points to existing states, transitions, guards and actions', a
       const valid = {states:[...byID.keys()], transitions:transitions.map(t => t.key),
         guards:transitions.filter(t => t.guard).map(t => t.key), actions:actions.map(a => a.key)};
       for (const [kind,items] of Object.entries(help)) {
-        if (kind === 'controls') continue;
+        if (['controls','title','plural'].includes(kind)) continue;
         for (const key of Object.keys(items)) assert.ok(valid[kind].includes(key), [world,chart,kind,key].join(' '));
       }
     }

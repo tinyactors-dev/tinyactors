@@ -126,3 +126,16 @@ test('a link of notifications: a request nothing answers is no finding, and one 
   assert.match(s.found[0].message, /carries notifications/);
   s.close();
 });
+
+test('two delayed replies carry the original send IDs even when the second arrives first', async t => {
+  const { s, seen, go } = await start();
+  t.after(() => s.close());
+  s.host.actor('asker').send('pair');
+  await s.settle();
+  await s.advance(1_000);
+  assert.deepEqual((await seen()).got, [[2, 2]]);
+  await s.advance(1_000);
+  assert.deepEqual((await seen()).got, [[2, 2], [1, 1]]);
+  await go(1, { event: 'unavailable' });
+  assert.deepEqual((await seen()).got.at(-1), 'failed');
+});

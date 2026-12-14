@@ -11,8 +11,6 @@
      `expired` {key: upload}, as each is written. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="catalog" initial="serving">
   <datamodel>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="files" expr="({})"/>   <!-- issue id -> upload -> the attached record -->
     <data id="seq" expr="0"/>
     <data id="r" expr="null"/>
@@ -30,14 +28,14 @@
       <assign location="r" expr="_event.data.record"/>
       <if cond="_event.data.kind === 'attached'">
         <assign location="files" expr="put(files, _event.data.key, put(of(_event.data.key), r.upload, r))"/>
-        <send targetexpr="episode" event="observation">
-          <content expr="({ source: observationSource, kind: 'attached', key: r.upload, blob: r.key, byID: r.byID, retention: r.retention })"/>
+        <send type="publish" event="attached">
+          <content expr="({ key: r.upload, blob: r.key, byID: r.byID, retention: r.retention })"/>
         </send>
       <elseif cond="_event.data.kind === 'expired'"/>
         <assign location="files" expr="put(files, _event.data.key, drop(of(_event.data.key), r.upload))"/>
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'expired', key: r.upload })"/></send>
+        <send type="publish" event="expired"><content expr="({ key: r.upload })"/></send>
       </if>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'ledger.written', data: { seq: seq } })"/></send>
+      <send targetexpr="_event.origin" event="ledger.written"><content expr="({ seq: seq })"/></send>
     </transition>
     <transition event="issue.get">
       <send targetexpr="_event.origin" event="issue.row"><content expr="({ attachments: list(_event.data.id) })"/></send>

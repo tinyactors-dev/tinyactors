@@ -7,7 +7,6 @@
      `missing` {key: upload, reason}. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="maintainer-keeps" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="kept" expr="({})"/>    <!-- upload -> blob key -->
     <data id="blobs" expr="({})"/>   <!-- blob key -> upload -->
   </datamodel>
@@ -21,13 +20,13 @@
       <assign location="blobs" expr="put(blobs, _event.data.blob, _event.data.key)"/>
     </transition>
     <transition event="expired" cond="!!kept[_event.data.key]">
-      <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'was recorded expired')"/></send>
+      <send type="verify" event="finding"><content expr="broken(_event.data.key, 'was recorded expired')"/></send>
     </transition>
     <transition event="deleted" cond="!!blobs[_event.data.key]">
-      <send targetexpr="episode" event="finding"><content expr="broken(blobs[_event.data.key], 'had its bytes deleted')"/></send>
+      <send type="verify" event="finding"><content expr="broken(blobs[_event.data.key], 'had its bytes deleted')"/></send>
     </transition>
     <transition event="missing" cond="!!kept[_event.data.key] &amp;&amp; _event.data.reason === 'no such attachment'">
-      <send targetexpr="episode" event="finding"><content expr="broken(_event.data.key, 'is no attachment of the issue, get_attachment says')"/></send>
+      <send type="verify" event="finding"><content expr="broken(_event.data.key, 'is no attachment of the issue, get_attachment says')"/></send>
     </transition>
   </state>
 </scxml>

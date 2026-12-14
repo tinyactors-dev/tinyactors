@@ -150,9 +150,9 @@ export function story(given) {
   const facts = new Map();
   for (const step of path) {
     if (step.actor !== run.finding.actor || !step.event || !step.transitions.length) continue;
-    const { kind, key, source, ...data } = step.event.data ?? {};
+    const { kind, key, source, _targets, ...data } = step.event.data ?? {};
     if (kind !== step.event.name) continue;  // exclude the monitor's own timers
-    // of the finding's key, or naming it (a commit of several slugs); the one that broke the promise in any case
+    // of the finding's key, or naming it; the one that broke the promise in any case
     if (step.id !== run.finding.cause && key !== run.finding.key && !JSON.stringify(data).includes(JSON.stringify(run.finding.key))) continue;
     const reported = byID.get(byID.get(step.cause)?.cause);
     facts.delete(kind);
@@ -237,8 +237,7 @@ export function story(given) {
     for (const t of e.steps) for (const id of byRequest.get(t) ?? []) { const n = exchanges.get(id); if (n) n.within = e.id; }
   }
   const loud = (e) => !!(e.faults || e.failed);
-  // a request worth an item: one answered, failed or bent, or one to an application; the rest (a notice shown, a
-  // vault written) are quiet marks on the item that sent them
+  // a request worth an item: one answered, failed or bent, or one to an application; the rest are quiet marks on the item that sent them
   const worth = (e) => e.answer || loud(e) || kindOf(e.to) === 'application';
   for (const e of exchanges.values()) {
     const next = e.answer && (byRequest.get(e.answer.step) ?? []).map((id) => exchanges.get(id));
@@ -285,13 +284,13 @@ export function story(given) {
     if (helper(step.actor)) continue; // a helper's step outside any request it serves is still the processor's code
     const started = (byRequest.get(step.id) ?? []).map((id) => exchanges.get(id));
     if (!step.event && !started.some(worth)) continue; // an actor starting is news only when it asks something
-    // a person's own doings (a timer, reading their notes) are their life, not the story: what the product told them is
+    // a person's own doings (a timer, checking state) are their life, not the story: what the product told them is
     if (kind === 'driver' && step.cause && kindOf(byID.get(step.cause)?.actor) !== 'application') continue;
     if (!step.transitions.length && !started.some(worth)) continue;
     // a world part serving as it always does (a piece stored, a fact read) is context, not a row: one that changed state is
     const moved = step.transitions.some((t) => t.targets.length && !t.targets.includes(t.source));
     if (kind === 'processor' && !moved && !started.some(worth)) continue;
-    // a step its own part caused in the same moment is part of that step's item (newsroom hands a save to post.orders)
+    // a step its own part caused in the same moment is part of that step's item
     const parent = rowOf.get(step.cause);
     const row = { type: 'step', at: step.at, step: step.id, actor: step.actor, ...stepFields(step, run),
       ...(parent && parent.at === step.at && run.actors.get(parent.actor)?.group === run.actors.get(step.actor)?.group ? { within: parent.within ?? parent.step } : {}),
@@ -302,32 +301,17 @@ export function story(given) {
     for (const e of started) fold(row, e);
   }
 
-  // entities: each revision a device pressed, by the key and device, so a hash reads as the version it is
-  const entities = {};
-  for (const o of run.observations) {
-    const { revision, device, images } = o.data ?? {};
-    const pictures = Object.fromEntries(Object.entries(images ?? {}).map(([file, i]) => [file, i?.sha256]).filter(([, sha]) => sha));
-    if (o.kind === 'pressed' && typeof revision === 'string' && !entities[revision]) entities[revision] = { kind: 'revision', key: o.key, device, at: o.at, ...(Object.keys(pictures).length ? { images: pictures } : {}) };
-  }
-
-  // a revision nobody pressed that the server made (one device's text with another's pictures): whose text it
-  // holds, from the stored rows, which carry each revision's markdown
-  const texts = new Map();
-  for (const o of run.observations) if (o.kind === 'row' && typeof o.data?.revision === 'string' && typeof o.data.markdown === 'string' && !texts.has(o.data.revision)) texts.set(o.data.revision, o);
-  for (const [revision, o] of texts) {
-    if (entities[revision]) continue;
-    const same = Object.entries(entities).find(([r, e]) => e.device && texts.get(r)?.data.markdown === o.data.markdown);
-    entities[revision] = { kind: 'revision', key: o.key, at: o.at, ...(same ? { text: same[1].device } : {}) };
-  }
+  const entity = run.storySpec?.entity;
+  const entities = storyEntities(run.observations, entity);
 
   // the decisive step: the application step that decided what the person was told (else what the monitor judged last)
-  // (a person's own action, such as pressing publish, leads back to no application step: then the other fact's)
+  // (a person's own action leads back to no application step: then the other fact's)
   // first, the value the contradiction turns on (in the last fact, not in the one it contradicts): the last
   // application step on the story that wrote it decided it
   const leaves = (v, out = new Set()) => { if (typeof v === 'string' && v.length > 3) out.add(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) leaves(x, out); return out; };
   const theirs = leaves(against?.data ?? {});
-  // an identity (a revision, a hash, an id), not a word: a word such as `orders` is everywhere
-  const wrong = [...leaves(trigger?.data ?? {})].filter((v) => !theirs.has(v) && /^[0-9a-f]{12,}$/i.test(v) && !entities[v]?.device);
+  // Long hex identifiers distinguish values that a shared label cannot.
+  const wrong = [...leaves(trigger?.data ?? {})].filter((v) => !theirs.has(v) && /^[0-9a-f]{12,}$/i.test(v) && !entities[v]?.[entity?.source]);
   // the first step that made it without being given it: where data was read, a variable it changed to it; else the first request an application step sent
   // that carried it (a step's sends say what it computed, and the trace keeps them where it reads no data)
   const carries = (v) => wrong.some((w) => JSON.stringify(v ?? null).includes(w));
@@ -354,6 +338,41 @@ export function story(given) {
     ...(decisive ? { decisive: { step: decisive.id, actor: decisive.actor, at: decisive.at, ...stepFields(decisive, run) } } : {}),
     entities,
   };
+}
+
+// A world may associate an identifier with the source that produced it.
+// A derived identifier can share content with a known source. Compare
+// content locally and return the attribution, never another copy of it.
+export function storyEntities(observations, spec) {
+  const entities = new Map(), stored = new Map();
+  if (!spec) return {};
+  const {id, source, members, memberID, compare, match} = spec;
+  for (const {kind,key,at,data} of observations) {
+    const value = data?.[id];
+    if (typeof value !== 'string') continue;
+    if (kind === spec.origin && !entities.has(value)) {
+      const entity = {kind:id,key,at,[source]:data[source]};
+      if (members) {
+        const parts = Object.entries(data[members] ?? {}).map(([k,v]) => [k,v?.[memberID]]).filter(([,v]) => v != null);
+        if (parts.length) entity[members] = Object.fromEntries(parts);
+      }
+      entities.set(value,entity);
+    }
+    if (kind === spec.stored && typeof data[compare] === 'string' && !stored.has(value)) {
+      stored.set(value,{key,at,content:data[compare]});
+    }
+  }
+  const sources = new Map();
+  for (const [value,e] of entities) {
+    const content = stored.get(value)?.content;
+    if (content !== undefined && e[source] && !sources.has(content)) sources.set(content,e[source]);
+  }
+  for (const [value,{key,at,content}] of stored) {
+    if (entities.has(value)) continue;
+    const origin = sources.get(content);
+    entities.set(value,{kind:id,key,at,...(origin && match ? {[match]:origin} : {})});
+  }
+  return Object.fromEntries(entities);
 }
 
 // What each step changed: the trace's assignments (`step.assigned`), each against the value the actor's earlier

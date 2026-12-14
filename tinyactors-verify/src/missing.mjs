@@ -66,8 +66,9 @@ export async function readers(world) {
   for (const {name, subscriptions} of monitorSubscriptions(world, boundary)) {
     const chart = world.monitors.find(m => m.name === name)?.chart ?? name;
     const patterns = handlers.get(chart) ?? [];
-    for (const {from, events} of subscriptions) {
-      for (const event of events) {
+    const all = world.monitors.find(m => m.name === name)?.subscriptions ?? subscriptions;
+    for (const {from, events, as} of all) {
+      for (const event of as ? [as] : events) {
         if (patterns.some(p => p === '*' || event === p || event.startsWith(p.replace(/\.\*?$/, '') + '.'))) {
           read.add(from === '*' ? event : from + ' ' + event);
         }

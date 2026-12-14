@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript"
+       name="visitor" initial="visiting">
+  <datamodel>
+    <data id="kiosk" expr="null"/>
+  </datamodel>
+  <state id="visiting" initial="arriving">
+    <transition event="ticket.collect" target="waiting">
+      <send targetexpr="kiosk" event="ticket.collect"><content expr="_event.data"/></send>
+    </transition>
+    <state id="arriving">
+      <onentry><send event="arrived" delay="1s"/></onentry>
+      <transition event="arrived" target="choosing"/>
+    </state>
+    <state id="choosing">
+      <invoke type="verify:chooser" id="booking"/>
+    </state>
+  </state>
+  <state id="waiting"/>
+</scxml>

@@ -48,12 +48,14 @@ export function galaxies(store) {
     const group = [id, kind, kind === 'processor' ? actor.group : chart].join('/');
     if (!groups.has(group)) {
       const title = kind === 'processor' && part.meta?.['html:title'];
-      const label = title || (chart === 'project' ? 'Repositories' : human(chart));
+      const label = title || store.presentation?.charts?.[chart]?.title || human(chart);
       const cluster = { id: group, label, actors: [] };
       groups.set(group, cluster);
       systems.get(id).groups.push(cluster);
     }
-    groups.get(group).actors.push(actor);
+    const cluster = groups.get(group);
+    cluster.actors.push(actor);
+    if (cluster.actors.length === 2) cluster.label = store.presentation?.charts?.[chart]?.plural || cluster.label;
   }
   return [...systems.values()].sort((a, b) => Number(a.id === ':shared') - Number(b.id === ':shared'));
 }

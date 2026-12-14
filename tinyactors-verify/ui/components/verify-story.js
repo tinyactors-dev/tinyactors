@@ -57,6 +57,8 @@ class VerifyStory extends HTMLElement {
     promised(store, finding.promise).then((text) => { if (this.finding === finding) promises.textContent = text; });
     if (!story) { this.querySelector('.facts').replaceChildren(el('p', 'message', finding.message ?? '')); this.hidden = false; return; }
     this.story = story;
+    this.spec = store.presentation?.story ?? {};
+    this.entities = new Map(Object.entries(story.entities ?? {}));
     this.exchanges = new Map(story.exchanges.map((e) => [e.id, e]));
     this.#lanes();
     this.#facts();
@@ -87,14 +89,16 @@ class VerifyStory extends HTMLElement {
     c.title = this.#name(id);
     return c;
   }
-  // a revision as the version a device pressed; a slug as the post it names; anything else as itself
+  // Attribute identifiers only when a world describes the corresponding evidence.
   #value(v) {
     if (typeof v === 'string') {
-      const e = this.story.entities?.[v];
-      if (e && !e.device) { const c = el('span', 'entity made'); c.append(icon('server'), el('span', '', `${e.key} as the server made it${e.text ? ` from ${e.text}'s text` : ''}`), el('code', 'hash', v.slice(0, 7))); c.title = v; return c; }
-      if (e) {
-        const c = el('span', 'entity');
-        c.append(icon(e.device === 'phone' ? 'smartphone' : e.device === 'desktop' ? 'laptop' : 'git-commit-horizontal'), el('span', '', `${e.key} as ${e.device} pressed it at ${clock(e.at)}`), el('code', 'hash', v.slice(0, 7)));
+      const e = this.entities.get(v), spec = this.spec.entity;
+      if (e && spec) {
+        const source = e[spec.source], match = e[spec.match];
+        const c = el('span',source ? 'entity' : 'entity made');
+        const origin = source ? source + ' ' + (spec.originLabel || spec.origin) + ' at ' + clock(e.at) :
+          (spec.derivedLabel || spec.stored) + (match ? ' · '+spec.match+' from '+match : '');
+        c.append(icon(spec.icons?.[source] || 'git-commit-horizontal'), el('span', '', e.key+' · '+origin), el('code', 'hash', v.slice(0,7)));
         c.title = v;
         return c;
       }
@@ -112,7 +116,7 @@ class VerifyStory extends HTMLElement {
     const box = el('span', 'fields');
     if (data === null || typeof data !== 'object') { if (data !== undefined) box.append(this.#value(data)); return box; }
     for (const [k, v] of Object.entries(data)) {
-      if (ENVELOPE.has(k) || plumbing(v) || k === 'markdown' || k === 'body' && depth > 0) continue;
+      if (ENVELOPE.has(k) || plumbing(v) || this.spec.omit?.includes(k)) continue;
       const f = el('span', 'field');
       f.append(el('i', '', k));
       if (v && typeof v === 'object' && !Array.isArray(v) && depth < 1 && Object.keys(v).length && Object.keys(v).length <= 6) f.append(this.#fields(v, depth + 1));
@@ -126,8 +130,8 @@ class VerifyStory extends HTMLElement {
     const out = new Set();
     const walk = (v, k, depth) => {
       if (depth > 3 || out.size >= 3) return;
-      if (typeof v === 'string' && (/^[0-9a-f]{12,}$/i.test(v) || /^(revision|commit|publishedRevision)$/.test(k ?? '') && v.length < 40)) out.add(v);
-      else if (v && typeof v === 'object') for (const [kk, x] of Object.entries(v)) if (kk !== 'markdown' && !ENVELOPE.has(kk)) walk(x, kk, depth + 1);
+      if (typeof v === 'string' && (/^[0-9a-f]{12,}$/i.test(v) || this.spec.identities?.includes(k) && v.length < 40)) out.add(v);
+      else if (v && typeof v === 'object') for (const [kk, x] of Object.entries(v)) if (!this.spec.omit?.includes(kk) && !ENVELOPE.has(kk)) walk(x, kk, depth + 1);
     };
     walk(data, '', 0);
     return [...out];
@@ -146,19 +150,23 @@ class VerifyStory extends HTMLElement {
   }
 
   // ── 1. the contradiction ──
-  // what the site serves of one post: its revision, whose text that is and whose pictures it shows
-  // ("orders at e7a466d, desktop's text with phone's image"), from the revisions the devices pressed
-  #serves(slug, rev, images) {
-    const line = el('div', 'serves');
-    line.append(el('span', '', `serves ${slug} at`), el('code', 'hash', rev.slice(0, 7)));
-    const entities = Object.values(this.story.entities ?? {});
-    const text = this.story.entities?.[rev]?.device ?? this.story.entities?.[rev]?.text;
-    const pictures = [...new Set(Object.values(images ?? {}).map((i) => entities.find((e) => Object.values(e.images ?? {}).includes(i?.sha256))?.device ?? '?'))];
-    if (text || pictures.length) {
-      const whose = [text ? `${text}'s text` : 'text nobody pressed', ...pictures.map((d) => d === '?' ? 'an image nobody pressed' : `${d}'s image`)];
-      line.append(el('span', `origin${pictures.some((d) => d !== text) ? ' mixed' : ''}`, `(${whose[0]}${whose.length > 1 ? ` with ${whose.slice(1).join(', ')}` : ''})`));
+  // A collection may combine parts produced by different sources.
+  #entry(label, key, value, data) {
+    const line = el('div', 'collection-entry');
+    line.append(el('span', '', label+' '+key), this.#value(value));
+    const spec = this.spec.entity;
+    if (!spec?.members) return line;
+    const entity = this.entities.get(value);
+    const origin = entity?.[spec.source] || entity?.[spec.match];
+    const parts = Object.values(data[spec.members]?.[key] ?? {});
+    const sources = new Set();
+    for (const part of parts) {
+      const id = part?.[spec.memberID];
+      const owner = [...this.entities.values()].find(e => Object.values(e[spec.members] ?? {}).includes(id));
+      sources.add(owner?.[spec.source] || 'unknown');
     }
-    line.title = rev;
+    for (const source of sources) line.append(el('span',source === origin ? 'origin' : 'origin mixed',
+      (spec.memberLabel || spec.members)+' from '+source));
     return line;
   }
   #facts() {
@@ -169,17 +177,26 @@ class VerifyStory extends HTMLElement {
       card.append(el('span', 'tag', f.told ? (f.data.outcome || f.data.message ? 'was told' : 'asked for') : 'is true'));
       if (f.actor) card.append(this.#who(f.actor));
       const what = el('div', 'what');
-      const { outcome, message, revision, device, status, ...rest } = f.data;
-      if (outcome) what.append(el('b', `outcome ${outcome}`, outcome));
-      if (message) what.append(el('span', 'quote', `“${message}”`));
-      if (f.kind === 'live') what.append(el('span', '', `serves ${f.key}`));
-      else if (f.kind === 'commit' && rest.revisions) for (const [slug, rev] of Object.entries(rest.revisions)) what.append(this.#serves(slug, rev, rest.images?.[slug]));
-      else if (!outcome) what.append(el('span', '', `${f.kind} ${f.key ?? ''}`));
-      if (revision) { what.append(el('span', 'dim', 'at')); what.append(this.#value(revision)); }
-      const shown = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'images' && k !== 'author' && !(f.kind === 'commit' && ['revisions', 'slugs', 'by'].includes(k))));
-      if (Object.keys(shown).length) what.append(this.#fields(shown));
       card.append(what, el('time', '', clock(f.at)));
       card.addEventListener('click', () => this.#show(f.step, f.actor));
+      const { outcome, message, ...rest } = f.data;
+      if (rest.on === 'change' && 'after' in rest) {
+        what.append(el('b','',f.key),this.#value(rest.before),icon('arrow-right'),this.#value(rest.after));
+        return card;
+      }
+      if (outcome != null) {
+        const tone = this.spec.outcomes?.[outcome];
+        what.append(el('b',['success','failure'].includes(tone) ? 'outcome '+tone : 'outcome',text(outcome)));
+      }
+      if (message) what.append(el('span', 'quote', `“${text(message)}”`));
+      const spec = this.spec.facts?.[f.kind] ?? {};
+      const label = spec.label || f.kind;
+      const entries = spec.collection && rest[spec.collection];
+      if (entries && typeof entries === 'object') {
+        for (const [key,value] of Object.entries(entries)) what.append(this.#entry(label,key,value,rest));
+      } else if (outcome == null) what.append(el('span', '', `${label} ${f.key ?? ''}`));
+      const shown = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== spec.collection && !spec.omit?.includes(k)));
+      if (Object.keys(shown).length) what.append(this.#fields(shown));
       return card;
     });
     const vs = el('span', 'vs'); vs.append(icon('equal-not'));

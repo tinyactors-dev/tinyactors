@@ -12,7 +12,7 @@
        put.image       POST .../images/:name    the prepared note's image at `index`: its slot,
                        and PUT per piece        its pieces to the blob store from the bytes it
                                                 holds, each but the last reported as
-                                                image.progress {sent, total} (world.progress),
+                                                image.progress {sent, total},
                                                 then news.image {name, sha256, size, type, key}
 
      A plugin's request carries the device's access token: the exchange asks
@@ -29,8 +29,7 @@
        datamodel="ecmascript" name="exchange" initial="authorizing">
   <script src="../../../tinyactors-support/lib/news/post.mjs"/>
   <datamodel>
-    <data id="link" expr="null"/>
-    <data id="id" expr="null"/>
+    <data id="incoming" expr="null"/>
     <data id="request" expr="''"/>
     <data id="data" expr="null"/>
     <data id="slug" expr="''"/>
@@ -43,8 +42,6 @@
     <data id="login" expr="null"/>      <!-- the device's login actor -->
     <data id="retried" expr="false"/>
     <data id="device" expr="''"/>
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="file" expr="null"/>       <!-- put.image: the vault's file -->
     <data id="sent" expr="0"/>          <!-- put.image: the next piece -->
     <data id="ask" expr="null"/>        <!-- {event, data} for the newsroom -->
@@ -149,18 +146,14 @@
     <!-- a piece the server took: the plugin's onProgress(sent, total), to the publication as image.progress -->
     <transition event="held" target="uploading">
       <assign location="sent" expr="_event.data.received"/>
-      <send targetexpr="link" event="world.progress">
-        <content expr="({ id: id, event: 'image.progress', data: { sent: sent * 65536, total: file.size } })"/>
-      </send>
+      <send type="verify:progress" targetexpr="incoming.origin" event="image.progress"><content expr="({ sent: sent * 65536, total: file.size })"/></send>
     </transition>
     <transition event="refused" target="uploading">
       <assign location="sent" expr="_event.data.received"/>
     </transition>
     <!-- the last piece: the whole image, as uploadImage's onProgress(total, total) before its answer -->
     <transition event="stored" target="asking">
-      <send targetexpr="link" event="world.progress">
-        <content expr="({ id: id, event: 'image.progress', data: { sent: file.size, total: file.size } })"/>
-      </send>
+      <send type="verify:progress" targetexpr="incoming.origin" event="image.progress"><content expr="({ sent: file.size, total: file.size })"/></send>
       <assign location="ask" expr="asking('news.image', { name: file.name, sha256: file.sha256, size: file.size, type: file.type, key: _event.data.key })"/>
     </transition>
   </state>
@@ -171,8 +164,8 @@
       <send event="timeout" delay="10s"/>
     </onentry>
     <!-- a publish the server took: the gateway's record, whatever reaches the plugin after -->
-    <transition event="publishing" cond="request === 'post.publish' &amp;&amp; episode" target="answering">
-      <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'taken', key: slug, device: device, revision: String(data.revision) })"/></send>
+    <transition event="publishing" cond="request === 'post.publish'" target="answering">
+      <send type="publish" event="taken"><content expr="({ key: slug, device: device, revision: String(data.revision) })"/></send>
       <assign location="status" expr="statusOf(_event.name, _event.data)"/>
       <assign location="body" expr="bodyOf(_event.name, _event.data)"/>
     </transition>
@@ -188,19 +181,19 @@
 
   <state id="looking">
     <onentry><send targetexpr="catalog" event="news.get"><content expr="({ slug: slug })"/></send></onentry>
-    <transition event="world.answer" cond="!_event.data.data.post" target="answering">
+    <transition event="news.row" cond="!_event.data.post" target="answering">
       <assign location="status" expr="404"/>
       <assign location="body" expr="({ answer: 'refused', reason: 'no post ' + slug })"/>
     </transition>
-    <transition event="world.answer" target="answering">
+    <transition event="news.row" target="answering">
       <assign location="status" expr="200"/>
-      <assign location="body" expr="bodyOf('post', post.view(_event.data.data.post))"/>
+      <assign location="body" expr="bodyOf('post', post.view(_event.data.post))"/>
     </transition>
   </state>
 
   <state id="answering">
     <onentry>
-      <send targetexpr="link" event="world.answer"><content expr="({ id: id, event: 'response', data: { status: status, body: body } })"/></send>
+      <send targetexpr="incoming.origin" event="response"><content expr="({ status: status, body: body })"/></send>
     </onentry>
     <transition target="over"/>
   </state>

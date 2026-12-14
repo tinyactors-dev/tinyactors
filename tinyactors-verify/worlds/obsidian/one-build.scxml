@@ -6,7 +6,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="one-build" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="pressed" expr="({})"/>     <!-- slug -> {revision: true} -->
     <data id="unpublish" expr="({})"/>   <!-- slug -> true -->
     <data id="item"/>
@@ -28,7 +27,7 @@
     </transition>
     <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="unasked(_event.data)" item="item">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'one-build', key: item, message: 'the press commit ' + _event.data.key + ' wrote ' + item + ' at ' + _event.data.revisions[item] + ', which no writer asked for' })"/>
         </send>
       </foreach>

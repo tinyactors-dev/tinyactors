@@ -1,4 +1,20 @@
 {
+  "story": {
+    "entity": {
+      "id": "revision", "origin": "pressed", "source": "device",
+      "members": "images", "memberID": "sha256", "memberLabel": "image",
+      "stored": "row", "compare": "markdown", "match": "text",
+      "originLabel": "pressed", "derivedLabel": "Server version",
+      "icons": { "phone": "smartphone", "desktop": "laptop" }
+    },
+    "identities": ["revision", "commit", "publishedRevision"],
+    "omit": ["markdown", "images", "author", "device"],
+    "outcomes": { "published": "success", "failed": "failure" },
+    "facts": {
+      "live": { "label": "serves" },
+      "commit": { "label": "serves", "collection": "revisions", "omit": ["slugs", "by"] }
+    }
+  },
   "systems": {
     "server": "<p><strong>Publishing server</strong> keeps drafts and coordinates the website build. Compare the revision in the catalog with the revision on the site to see what readers can actually open.</p>",
     "phone.plugin": "<p><strong>Phone</strong> has its own writer, sign-in and publication actors. Write a note here, then publish it. Try losing the reply to <code>put.draft</code> and watch the retry.</p>",
@@ -15,16 +31,19 @@
         "buttons": [
           { "event": "note.publish", "label": "Publish", "icon": "send", "items": "notes", "exclude": "running",
             "receipt": {
-              "start": "pressed", "end": "outcome", "record": "row", "pending": "Waiting for the server",
+              "start": "pressed", "match": "revision", "end": "outcome", "result": "outcome",
+              "waiting": "Waiting for the writer", "pending": "Waiting for the server",
+              "reported": "Writer reported", "busy": "A publication is in progress.",
+              "record": { "kind": "row", "label": "Server copy", "format": "markdown", "field": "markdown", "status": "state" },
               "stages": [
                 { "kind": "live", "label": "Published on the simulated site" },
-                { "kind": "row", "state": "published", "label": "Server marked this revision published" },
+                { "kind": "row", "where": { "state": "published" }, "label": "Server marked this revision published" },
                 { "kind": "row", "label": "Received by the server" }
               ]
             }
           },
           { "event": "note.write", "label": "Write", "icon": "pencil", "items": "slugs",
-            "savedIn": "notes", "success": "Saved on this device", "next": "note.publish" }
+            "savedIn": "notes", "waiting": "Waiting for the writer", "success": "Saved on this device", "next": "note.publish" }
         ]
       },
       "states": {

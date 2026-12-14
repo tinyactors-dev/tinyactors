@@ -25,7 +25,7 @@
       <transition event="snapshot restart crash" target="waiting">
         <send type="operator" eventexpr="_event.name"><content expr="({ application: application })"/></send>
       </transition>
-      <invoke type="verify:chooser" src="episode" id="operation">
+      <invoke type="verify:chooser" id="operation">
         <param name="question" expr="'operator ' + (application || 'the application')"/>
         <param name="options" expr="[{ value: 'snapshot', weight: 8 }, { value: 'restart' }, { value: 'crash' }]"/>
       </invoke>

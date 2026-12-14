@@ -232,7 +232,8 @@ export class Trace {
       exited.push(...(m['scxml.state.exited'] ?? []));
       entered.push(...(m['scxml.state.entered'] ?? []));
       transitions.push(...(m['scxml.transition'] ?? []).map(parseTransition));
-      const relayed = [...(this.relayedFrom.get(micro.span) ?? [])];
+      const relayed = this.relayedFrom.get(micro.span) ?? [];
+      this.relayedFrom.delete(micro.span);
       const own = [];
       micro.events.filter((event) => event.name === 'scxml.sent').forEach((event, index) => {
         const e = event.attributes;
@@ -243,6 +244,7 @@ export class Trace {
         if (through >= 0) {
           const [record] = relayed.splice(through, 1);
           send.type = record.type;
+          if (record.data !== undefined) Object.defineProperty(send, 'data', {value:record.data});
           send.target = record.target;
         } else if (e['scxml.send.type'] !== undefined) {
           send.type = e['scxml.send.type'];

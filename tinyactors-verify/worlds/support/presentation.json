@@ -34,6 +34,7 @@
       }
     },
     "project": {
+      "title": "Repository", "plural": "Repositories",
       "states": {
         "running": "<p>One actor represents a repository. It handles incoming reports while checking the repository for changes and fixes.</p>",
         "loading": "<p>Restore the issue index and number allocation from the catalog before processing new reports.</p>",

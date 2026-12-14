@@ -59,19 +59,20 @@ test('world-local schema references resolve across documents, with escaped keys 
   assert.throws(()=>resolver({})({$ref:'https://unknown.invalid/a'}),/Unknown schema/);
 });
 
-test('each native event has examples accepted by its own schema', () => {
-  const read = name => JSON.parse(readFileSync(new URL('../src/schemas/'+name+'.json',import.meta.url),'utf8'));
-  const events = read('events');
-  const ajv = new Ajv({strict:false});
-  formats(ajv);
-  ajv.addSchema(read('shared'),'https://verify.invalid/shared.json');
-  for (const [chart,group] of Object.entries(events)) {
-    assert.ok(!group.act && !group.chosen,chart);
-    for (const [name,schema] of Object.entries(group)) {
-      const id = chart+':'+name;
-      const check = ajv.compile({...schema,$id:'https://verify.invalid/'+id+'.schema.json'});
-      assert.ok(schema.examples?.length,id);
-      for (const example of schema.examples) assert.ok(check(example),id+' '+ajv.errorsText(check.errors));
+for (const path of ["worlds/obsidian", "worlds/attachments", "worlds/support-drive", "test/worlds/loop", "test/worlds/pricing", "test/worlds/shop", "ui/examples/checkout", "worlds/tickets"]) {
+  test(path + ' event examples satisfy their own schemas', () => {
+    const {events,documents} = JSON.parse(readFileSync(new URL('../'+path+'/actions.json',import.meta.url),'utf8'));
+    const ajv = new Ajv({strict:false});
+    formats(ajv);
+    for (const [file,doc] of Object.entries(documents ?? {})) ajv.addSchema(doc,'https://verify.invalid/'+file);
+    for (const [chart,group] of Object.entries(events)) {
+      assert.ok(!group.act && !group.chosen,chart);
+      for (const [name,schema] of Object.entries(group)) {
+        const id = chart+':'+name;
+        const check = ajv.compile({...schema,$id:'https://verify.invalid/'+id+'.schema.json'});
+        assert.ok(schema.examples?.length,id);
+        for (const example of schema.examples) assert.ok(check(example),id+' '+ajv.errorsText(check.errors));
+      }
     }
-  }
-});
+  });
+}

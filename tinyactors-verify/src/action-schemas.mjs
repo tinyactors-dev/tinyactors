@@ -10,7 +10,6 @@ import { CONDITIONS } from './world.mjs';
 const draft = 'https://json-schema.org/draft/2020-12/schema';
 const base = 'https://verify.invalid/';
 const read = file => JSON.parse(readFileSync(file,'utf8'));
-const builtin = name => read(new URL('./schemas/'+name,import.meta.url));
 const string = {type:'string',minLength:1};
 const actor = {actor:string};
 const object = (properties = {},required = Object.keys(properties)) =>
@@ -27,7 +26,7 @@ const commands = {
     link:string,event:{type:'string','x-placeholder':'Any event'},
     outcome:{enum:['refuse','lose','drop','late','duplicate','hold',null],default:'refuse',
       'x-labels':['Refuse request','Lose reply after execution','Drop request','Delay reply','Duplicate request','Hold reply','Clear intervention']},
-  },['link','outcome']),examples:[{link:'phone.http',event:'put.draft',outcome:'lose'}]},
+  },['link','outcome']),examples:[{link:'service',event:'',outcome:'lose'}]},
   'clock.run':object({speed:{type:'number',exclusiveMinimum:0,default:1}},[]),
   'clock.pause':object(), 'clock.next':object(), 'clock.step':object(),
   'fuzz.next':object(), 'finding.keep':object(), 'finding.open':object({id:string}),
@@ -35,7 +34,6 @@ const commands = {
 };
 const blank = {type:'object',additionalProperties:true,examples:[{}]};
 const noInput = {...object(),examples:[{}]};
-const bundled = new Set(['obsidian','obsidian-release','attachments','support-drive','support']);
 const own = (object,key) => object && Object.hasOwn(object,key) ? object[key] : undefined;
 const cache = new WeakMap();
 
@@ -43,9 +41,7 @@ export function actionSchemas(world) {
   if (cache.has(world)) return cache.get(world);
   const path = world.base && join(world.base,'actions.json');
   const local = path && existsSync(path) ? read(path) : {};
-  const defaults = builtin('events.json');
-  const demo = bundled.has(world.name) || /[\/](?:test[\/]worlds|ui[\/]examples)[\/]/.test(world.base ?? '');
-  const documents = { 'shared.json':builtin('shared.json'), ...local.documents };
+  const documents = local.documents ?? {};
   const ajv = new Ajv({allErrors:true,strict:false,ownProperties:true,validateFormats:true});
   formats(ajv);
   for (const [name,schema] of Object.entries(documents)) {
@@ -69,10 +65,9 @@ export function actionSchemas(world) {
     const names = world.acceptance[chart]?.transitions.flatMap(t => t.events) ?? [];
     for (const raw of names) {
       const name = raw.replace(/\.$/,'');
-      if (/^(done|error)\.|\*/.test(name) || (!driver && !name.startsWith('scenario.'))) continue;
+      if (/^(done|error)\.|\*/.test(name) || (!driver && !part.chooses && !name.startsWith('scenario.'))) continue;
       const custom = own(own(local.events,chart),name);
-      const schema = custom ?? (demo ? own(own(defaults,chart),name) : undefined);
-      register(chart,name,schema ?? (driver ? blank : noInput));
+      register(chart,name,custom ?? (driver ? blank : noInput));
     }
   }
 

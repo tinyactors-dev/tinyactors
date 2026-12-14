@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 // The SCXML processor: a send between actors, never a far end.
-const INTERNAL = new Set(['scxml', 'http://www.w3.org/TR/scxml/#SCXMLEventProcessor']);
+const INTERNAL = new Set(['inspect', 'publish', 'verify', 'scxml', 'http://www.w3.org/TR/scxml/#SCXMLEventProcessor']);
 import { RELAY_TYPE } from './relay.mjs';
 
 export const command = () => process.env.TINYACTORS || 'tinyactors';

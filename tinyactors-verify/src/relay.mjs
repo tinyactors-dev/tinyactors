@@ -50,7 +50,7 @@ export class Relay {
     }
     const id = `r${++this.next}`;
     this.requests.set(id, { send, sender: send.session, sendid: send.sendid, traceparent: send.traceparent, answered: false });
-    this.relayed(send.traceparent, { event: send.event, type: send.type, target: String(link.actor) });
+    this.relayed(send.traceparent, { data:send.data, event: send.event, type: send.type, target: String(link.actor) });
     const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
     link.host.send(link.actor, 'link.request', { id, from, sender, type: send.type, event: send.event, data: send.data ?? null }, options);
     if (this.driven(link.id)) this.toLive(this.requests.get(id), { id, link: link.id, type: send.type, request: send.event });
@@ -99,14 +99,14 @@ export class Relay {
     if ((send.event === 'link.answer' || send.event === 'link.fail') && request) {
       const options = send.traceparent ? { traceparent: send.traceparent } : undefined;
       if (send.event === 'link.answer') {
-        this.relayed(send.traceparent, { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        this.relayed(send.traceparent, { data:send.data, event: send.event, type: RELAY_TYPE, target: String(request.sender) });
         if (!request.answered) request.send.answer(data.event, data.data ?? undefined, options);
         else if (!request.forgotten) request.send.host.send(request.sender, data.event, data.data ?? undefined, { ...options, ...(request.sendid ? { sendid: request.sendid } : {}) });
       } else if (!request.answered) {
         // send.fail() takes no trace context, so the core parents the
         // sender's error.communication under the sender's own send: tell
         // the trace that the link's step caused it.
-        this.relayed(send.traceparent, { event: send.event, type: RELAY_TYPE, target: String(request.sender) });
+        this.relayed(send.traceparent, { data:send.data, event: send.event, type: RELAY_TYPE, target: String(request.sender) });
         this.failed(request.traceparent, String(request.sender), send.traceparent);
         request.send.fail();
       }

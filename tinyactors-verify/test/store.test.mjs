@@ -45,11 +45,14 @@ for (const mode of ['fuzz', 'live']) {
     });
     store.source.message({ type: 'step', actor: 'card', id: 'next', cause: 'first' });
     assert.equal(store.online, true);
+    assert.deepEqual(store.presentation, {});
     assert.equal(store.seed, 2);
     assert.equal(store.actors.has('old'), false);
     assert.deepEqual(store.findings, [{ promise: 'charged-once' }]);
     assert.deepEqual(participants(store)[0][1].map(actor => actor.id), ['card']);
     assert.deepEqual(waterfall(store).map(row => row.to), ['order', 'card']);
+    store.source.snapshot({...initial,presentation:{charts:{card:{title:'Payment'}}}});
+    assert.equal(store.presentation.charts.card.title,'Payment');
     assert.equal(fetch.mock.callCount(), 1);
   });
 }

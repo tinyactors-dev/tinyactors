@@ -19,7 +19,6 @@
   <datamodel>
     <data id="login" expr="'ana'"/>
     <data id="githubID" expr="902"/>
-    <data id="episode" expr="null"/>
     <data id="pace" expr="'3600s'"/>
     <!-- its own -->
     <data id="slots" expr="({})"/>     <!-- uploadID -> {url, file} -->
@@ -123,7 +122,7 @@
       </transition>
     </state>
     <state id="deciding">
-      <invoke type="verify:chooser" src="episode" id="decision">
+      <invoke type="verify:chooser" id="decision">
         <param name="question" expr="next === null ? login : login + ' curl'"/>
         <param name="options" expr="options(next)"/>
       </invoke>

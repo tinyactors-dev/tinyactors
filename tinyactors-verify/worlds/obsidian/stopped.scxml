@@ -15,7 +15,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="stopped" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="stops" expr="({})"/>       <!-- slug -> {device, revision}: Stop pressed, no outcome yet -->
     <data id="taken" expr="({})"/>       <!-- 'slug device' -> true: the server took this press's publish -->
   </datamodel>
@@ -41,7 +40,7 @@
     </transition>
     <transition event="outcome">
       <if cond="broken(_event.data)">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'stop-says-what-it-did', key: _event.data.key,
             message: _event.data.device + ' pressed Stop on ' + _event.data.key + ' at ' + stops[_event.data.key].revision +
                      ' and was told it was cancelled, but the server had taken its publish' })"/>

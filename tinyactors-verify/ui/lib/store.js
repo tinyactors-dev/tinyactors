@@ -37,6 +37,8 @@ export class Store extends EventTarget {
   #replace(w) {
     if (!w.name) throw new Error(w.error || 'Source unavailable');
     this.mode = w.mode;
+    this.presentation = w.presentation ?? {};
+    this.readableSystems = new Set(w.readableSystems ?? []);
     this.boundary = w.boundary ?? [];
     this.sources = w.sources ?? [];
     this.seed = w.seed;

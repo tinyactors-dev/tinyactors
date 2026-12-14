@@ -9,7 +9,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="unpublish-keeps-draft" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="asked" expr="({})"/>    <!-- slug -> the record when its unpublish was accepted -->
     <data id="live" expr="({})"/>     <!-- slug -> the revision the site serves (null: none) -->
     <data id="edited" expr="({})"/>   <!-- slug -> true: a person changed its page on main since the press did -->
@@ -40,7 +39,7 @@
     <transition event="row">
       <assign location="verdict" expr="judged(_event.data)"/>
       <assign location="asked" expr="drop(asked, _event.data.key)"/>
-      <if cond="verdict"><send targetexpr="episode" event="finding"><content expr="verdict"/></send></if>
+      <if cond="verdict"><send type="verify" event="finding"><content expr="verdict"/></send></if>
     </transition>
     <transition event="live">
       <assign location="live" expr="put(live, _event.data.key, _event.data.revision)"/>

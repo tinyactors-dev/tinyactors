@@ -9,9 +9,7 @@
   <state id="open">
     <transition event="charge">
       <assign location="charges" expr="charges.concat([{ id: 'ch' + (charges.length + 1), amount: _event.data.amount }])"/>
-      <send targetexpr="_event.origin" event="world.answer">
-        <content expr="({ id: _event.sendid, event: 'charged', data: { charge: 'ch' + charges.length } })"/>
-      </send>
+      <send targetexpr="_event.origin" event="charged"><content expr="({ charge: 'ch' + charges.length })"/></send>
     </transition>
   </state>
 </scxml>

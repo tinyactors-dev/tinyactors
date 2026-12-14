@@ -29,9 +29,16 @@
 
   <script>
     function subscribed(monitor, observation) {
+      if (observation._targets) return observation._targets.indexOf(monitor.name) !== -1;
       return monitor.subscriptions.some(function (s) {
         return (s.from === '*' || s.from === observation.source) &amp;&amp; s.events.indexOf(observation.kind) !== -1;
       });
+    }
+    function fields(observation) {
+      if (!observation._targets) return observation;
+      var data = Object.assign({}, observation);
+      delete data._targets;
+      return data;
     }
     function stormy(link) { return (link.conditions || []).length &gt; 1; }
     function forecast(link) {
@@ -51,7 +58,7 @@
       <assign location="observed" expr="observed + 1"/>
       <foreach array="monitors" item="item">
         <if cond="subscribed(item, _event.data)">
-          <send targetexpr="item.address" eventexpr="_event.data.kind"><content expr="_event.data"/></send>
+          <send targetexpr="item.address" eventexpr="_event.data.kind"><content expr="fields(_event.data)"/></send>
         </if>
       </foreach>
     </transition>

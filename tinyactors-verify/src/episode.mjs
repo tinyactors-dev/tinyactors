@@ -83,7 +83,7 @@ export async function runEpisode(world, { seed = world.seed, journal = null, hor
     // a runaway run is not replayed or shrunk: no journal
     const { made, diverged } = runaway ? { made: [], diverged: 0 } : await simulation.choices();
     return {
-      seed, finding, runaway, steps, actors, observations, diverged: diverged + missed, missed, fingerprint: prints, at: simulation.clock.now,
+      storySpec: world.presentation?.story, seed, finding, runaway, steps, actors, observations, diverged: diverged + missed, missed, fingerprint: prints, at: simulation.clock.now,
       // each answer with the options it was chosen from (the chooser keeps
       // them: the trace's copy of a large event's data is cut short)
       journal: [...made.map((entry, i) => ({ question: entry.question, value: entry.value, options: entry.options ?? asked[i]?.options ?? [] })), ...inputs],

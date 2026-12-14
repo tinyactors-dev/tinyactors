@@ -19,45 +19,43 @@
     <data id="device" expr="'phone'"/>
     <data id="login" expr="null"/>        <!-- the login actor -->
     <data id="writer" expr="null"/>       <!-- the writer driver: main.js, which resumes the outbox -->
-    <data id="episode" expr="null"/>
-    <data id="observationSource" expr="null"/>
     <data id="takes" expr="'20s'"/>
-    <data id="chooser" expr="null"/>
-    <data id="back" expr="null"/>         <!-- {code, state}: the callback chosen about -->
+    <data id="callbacks" expr="[]"/>   <!-- approvals in order while a person holds the decision -->
   </datamodel>
   <script>
     function stateOf(url) { var m = /[?&amp;]state=([^&amp;]*)/.exec(String(url)); return m ? decodeURIComponent(m[1]) : ''; }
   </script>
-  <state id="serving">
+  <state id="serving" initial="idle">
     <transition event="open">
       <send event="approved" delayexpr="takes">
         <content expr="({ code: 'code-' + stateOf(_event.data.url), state: stateOf(_event.data.url) })"/>
       </send>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
-    </transition>
-    <transition event="approved" cond="!chooser">
-      <send targetexpr="login" event="callback"><content expr="_event.data"/></send>
+      <send type="verify:ack"/>
     </transition>
     <transition event="approved">
-      <assign location="back" expr="_event.data"/>
-      <send targetexpr="chooser" event="choose">
-        <content expr="({ question: device + ' reload while signing in', options: [{ value: false, weight: 7 }, { value: true, weight: 1 }], ref: 'reload' })"/>
-      </send>
+      <assign location="callbacks" expr="callbacks.concat([_event.data])"/>
     </transition>
-    <transition event="chosen" cond="_event.data.ref === 'reload'">
-      <send targetexpr="login" event="callback"><content expr="back"/></send>
-      <if cond="_event.data.value">
-        <send type="operator" event="rebuild"><content expr="({ application: device + '.plugin' })"/></send>
-      </if>
-    </transition>
+    <state id="idle">
+      <transition cond="callbacks.length" target="returning"/>
+    </state>
+    <state id="returning">
+      <transition event="plugin.resume plugin.reload" target="idle">
+        <send targetexpr="login" event="callback"><content expr="callbacks[0]"/></send>
+        <assign location="callbacks" expr="callbacks.slice(1)"/>
+        <if cond="_event.name === 'plugin.reload'">
+          <send type="operator" event="rebuild"><content expr="({ application: device + '.plugin' })"/></send>
+        </if>
+      </transition>
+      <invoke type="verify:chooser" id="return">
+        <param name="question" expr="device + ' reload while signing in'"/>
+        <param name="options" expr="[{ value: 'plugin.resume', weight: 7 }, { value: 'plugin.reload', weight: 1 }]"/>
+      </invoke>
+    </state>
     <transition event="operator.done" cond="_event.data.action === 'rebuild' &amp;&amp; !!writer">
       <send targetexpr="writer" event="reloaded"/>
     </transition>
     <transition event="report">
-      <if cond="episode">
-        <send targetexpr="episode" event="observation"><content expr="({ source: observationSource, kind: 'signed', key: device, state: _event.data.state, login: _event.data.login || null })"/></send>
-      </if>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid })"/></send>
+      <send type="verify:ack"/>
     </transition>
   </state>
 </scxml>

@@ -19,7 +19,7 @@ test('a chooser without options discovers public events in its active state and 
         <assign location="count" expr="count + _event.data.quantity"/>
       </transition>
       <transition event="tick" target="paying"/>
-      <invoke type="verify:chooser" src="episode" id="cart"/>
+      <invoke type="verify:chooser" id="cart"/>
     </state>
     <state id="paying"><transition event="checkout" target="shopping"/></state>
   </scxml>`);

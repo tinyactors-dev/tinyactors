@@ -10,7 +10,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="updates" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="wrong" expr="null"/>
   </datamodel>
   <script>
@@ -26,7 +25,7 @@
     <transition event="updater" cond="_event.data.state === 'updated'">
       <assign location="wrong" expr="problem(_event.data)"/>
       <if cond="wrong">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'updates-whole', key: _event.data.key,
             message: _event.data.key + ' says it updated to ' + _event.data.version + ', and ' + wrong })"/>
         </send>

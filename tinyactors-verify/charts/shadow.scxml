@@ -14,7 +14,6 @@
      a finding about the model or about the system.  -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="shadow" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="compare" expr="['status', 'body.answer']"/>
     <data id="patience" expr="'60s'"/>
     <data id="open" expr="({})"/>
@@ -37,7 +36,7 @@
       <assign location="o" expr="put(entry(_event.data.key), _event.data.kind, _event.data)"/>
       <if cond="o.predicted &amp;&amp; o.real">
         <if cond="differs(o.predicted, o.real)">
-          <send targetexpr="episode" event="finding">
+          <send type="verify" event="finding">
             <content expr="({ promise: 'shadow', key: _event.data.key, message: o.real.link + ': ' + o.real.request + ' was predicted ' + told(o.predicted) + '; the live system answered ' + told(o.real) })"/>
           </send>
         </if>
@@ -51,7 +50,7 @@
     </transition>
     <transition event="overdue" cond="Object.prototype.hasOwnProperty.call(open, _event.data.key)">
       <assign location="o" expr="open[_event.data.key]"/>
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'shadow', key: _event.data.key, message: (o.real || o.predicted).link + ': ' + (o.real || o.predicted).request + (o.real ? ' was answered ' + told(o.real) + ' by the live system, and the shadow predicted nothing in ' + patience : ' was predicted ' + told(o.predicted) + ', and the live system did not answer in ' + patience) })"/>
       </send>
       <assign location="open" expr="drop(open, _event.data.key)"/>

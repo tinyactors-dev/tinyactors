@@ -170,7 +170,7 @@ test('verify fuzz names the events an application waited for that never came, an
   const dir = shopCopy();
   const edit = (file, from, to) => { const path = join(dir, file); writeFileSync(path, readFileSync(path, 'utf8').replace(from, to)); };
   edit('app/order.scxml', '<final id="paid"/>', '<state id="paid"><transition event="refund" target="failed"/></state>');
-  edit('world/payments.scxml', '</transition>', '<send targetexpr="episode" event="observation"><content expr="({ kind: \'audited\', key: \'card\' })"/></send></transition>');
+  edit('world/payments.scxml', '</transition>', '<send type="publish" event="audited"><content expr="({ key: \'card\' })"/></send></transition>');
   const run = spawnSync(process.execPath, [VERIFY, 'fuzz', join(dir, 'world.xml'), '--seed', '5', '--budget', '1000'], { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
   assert.equal(run.status, 0, run.stderr);
   const never = run.stdout.slice(run.stdout.indexOf('waited for and never sent'));

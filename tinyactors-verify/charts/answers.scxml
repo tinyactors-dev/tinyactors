@@ -10,7 +10,6 @@
      allowed; a type or a request `may` does not name is not judged. A notification (`notification: true`) may be answered by none. -->
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0" datamodel="ecmascript" name="answers" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="may" expr="({})"/>
   </datamodel>
   <script>
@@ -20,12 +19,12 @@
   <state id="watching">
     <!-- a notification answered with an event: its real counterpart answers none -->
     <transition event="answered" cond="_event.data.notification &amp;&amp; _event.data.answer &amp;&amp; _event.data.answer !== 'error.communication'">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'answers', key: _event.data.key, message: _event.data.link + ': ' + _event.data.request + ' was answered ' + _event.data.answer + ', but ' + _event.data.link + ' carries notifications, which nothing answers' })"/>
       </send>
     </transition>
     <transition event="answered" cond="judged(_event.data) &amp;&amp; !allowed(_event.data)">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'answers', key: _event.data.key, message: _event.data.link + ': ' + _event.data.request + ' was answered ' + _event.data.answer + ', which ' + _event.data.type + ' never answers (it answers ' + may[_event.data.type][_event.data.request].join(', ') + ')' })"/>
       </send>
     </transition>

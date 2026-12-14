@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compileCharts, compileSystem } from '@tinyactors/node';
+import { compileFakes } from './fakes.mjs';
 import { chartName, invokesChooser, readValid, rootName } from './xml.mjs';
 
 const SCHEMA = readFileSync(new URL('./world.xsd', import.meta.url), 'utf8');
@@ -55,14 +56,18 @@ function scxmlUnder(dir) {
 }
 
 // Charts compiled together, `src` read relative to the document that names it.
-function compileFiles(files) {
-  const sources = files.map((path) => ({ name: path, text: readFileSync(path, 'utf8') }));
+async function compileFiles(files, surrounding) {
+  const sources = [];
+  for (const name of files) {
+    const text = readFileSync(name, 'utf8');
+    sources.push({name, text: surrounding ? await compileFakes(text) : text});
+  }
   const resolver = (base, source) => readFileSync(resolve(dirname(base || files[0]), source), 'utf8');
   return compileCharts(sources, { resolver });
 }
 
 // The charts of a part as { image, charts: { name: { source, file } } }.
-async function compilePart(src, base) {
+async function compilePart(src, base, surrounding = false) {
   const paths = src.trim().split(/\s+/).map((path) => resolve(base, path));
   for (const path of paths) if (!existsSync(path)) throw new Error(`${path} does not exist`);
   if (paths.length === 1 && paths[0].endsWith('.tai')) {
@@ -74,7 +79,7 @@ async function compilePart(src, base) {
   if (paths.length === 1 && statSync(paths[0]).isDirectory()) {
     files = scxmlUnder(paths[0]);
     if (!files.length) throw new Error(`${paths[0]} holds no .scxml`);
-    compiled = compileFiles(files);
+    compiled = await compileFiles(files, surrounding);
   } else if (paths.length === 1 && (await rootName(readFileSync(paths[0], 'utf8'))) === 'system') {
     const manifest = paths[0];
     files = [];
@@ -87,7 +92,7 @@ async function compilePart(src, base) {
     });
   } else {
     files = paths;
-    compiled = compileFiles(files);
+    compiled = await compileFiles(files, surrounding);
   }
   const image = compiled.image;
   compiled.close();
@@ -104,7 +109,7 @@ async function compilePart(src, base) {
 export function monitorSubscriptions(world, boundary = []) {
   const events = { errors: ['error'], answers: ['answered'], unanswered: ['forwarded', 'answered'], shadow: ['real', 'predicted'] };
   return [
-    ...world.monitors.map(({name, subscriptions}) => ({name, subscriptions})),
+    ...world.monitors.map(({name, subscriptions}) => ({name, subscriptions: subscriptions.filter(s => !s.on)})),
     ...boundary.map(name => ({ name, subscriptions: [{ from: '*', events: events[name] }] })),
   ];
 }
@@ -115,8 +120,10 @@ export async function loadWorld(path) {
   const base = dirname(resolve(file));
   const root = await readValid(file, SCHEMA);
   const { own: worldAttributes, meta: worldMeta } = split(root);
+  const presentation = join(base, 'presentation.json');
   const world = {
     file, base,
+    presentation: existsSync(presentation) ? JSON.parse(readFileSync(presentation,'utf8')) : {},
     name: worldAttributes.name,
     system: worldAttributes.system,   // the host's; else the first application's, else verify
     seed: Number(worldAttributes.seed),
@@ -174,9 +181,17 @@ export async function loadWorld(path) {
         world.monitors.push({
           name: own.name ?? basename(own.chart, '.scxml'), file: chartFile(own.chart),
           subscriptions: element.children.map(child => {
-            const { own: { from, events } } = split(child);
-            if (!events.trim()) throw new Error(`${where}: a subscription needs at least one event`);
-            return { from, events: events.trim().split(/\s+/) };
+            const { own: { from, on, events, as, data, states } } = split(child);
+            const selector = on === 'change' ? data : ['enter','exit'].includes(on) ? states : events;
+            if ([data,states,events].filter(v => v !== undefined).length > 1)
+              throw new Error(`${where}: use exactly one of data, states or events`);
+            if (!selector?.trim()) throw new Error(`${where}: a subscription needs a selector for ${on ?? 'events'}`);
+            if (!on && as) throw new Error(`${where}: 'as' requires an 'on' trigger`);
+            if (on === 'change' && !as) throw new Error(`${where}: name the change event with 'as'`);
+            const names = selector.trim().split(/\s+/);
+            if (!on) return {from, events: names};
+            return {from, on, ...(as && {as}), ...(data && {data}), ...(states && {states: names}),
+              events: events ? names : [as ?? on]};
           }),
           watches: own.watches ? own.watches.split(/\s+/) : [], params: params(own.params, where), meta,
         });
@@ -199,7 +214,7 @@ export async function loadWorld(path) {
   world.system ??= world.applications.find((a) => a.system)?.system ?? 'verify';
   for (const application of world.applications) application.system ??= world.system;
 
-  const sources = new Set(['library', ...[...world.processors, ...world.drivers, ...world.observers].map(p => p.name)]);
+  const sources = new Set(['library', ...world.applications.flatMap(a => [a.name,...a.actors.map(x=>x.name)]), ...[...world.processors, ...world.drivers, ...world.observers].map(p => p.name)]);
   for (const monitor of world.monitors) {
     for (const { from } of monitor.subscriptions) {
       if (!sources.has(from)) throw new Error(`${file}: monitor ${monitor.name} subscribes to unknown observation source ${from}`);
@@ -255,11 +270,11 @@ export async function loadWorld(path) {
     for (const sibling of readdirSync(dirname(path)).filter((f) => f.endsWith('.scxml')).sort()) surrounding.add(join(dirname(path), sibling));
   }
   if (surrounding.size) {
-    const { image, charts } = await compilePart([...surrounding].join(' '), base);
+    const { image, charts } = await compilePart([...surrounding].join(' '), base, true);
     world.worldImage = image;
     const byFile = new Map(Object.entries(charts).map(([name, chart]) => [chart.file, name]));
     for (const part of [...world.processors, ...world.drivers, ...world.monitors, ...world.observers]) part.chart = byFile.get(part.file);
-    for (const driver of world.drivers) driver.chooses = await invokesChooser(charts[driver.chart].source);
+    for (const driver of [...world.drivers, ...world.processors]) driver.chooses = await invokesChooser(charts[driver.chart].source);
     for (const link of world.links) if (link.chartFile) link.chart = byFile.get(link.chartFile);
     for (const [name, chart] of Object.entries(charts)) world.charts[name] = { ...chart, group: 'world' };
   }

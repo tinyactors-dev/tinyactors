@@ -8,7 +8,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="maintainer-only" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="maintainers" expr="({})"/>   <!-- slug -> {revision or 'unpublish': true}: what a maintainer asked for -->
     <data id="strangers" expr="({})"/>     <!-- slug -> {revision or 'unpublish': true}: what a stranger asked for -->
     <data id="item"/>
@@ -32,7 +31,7 @@
       <assign location="maintainers" expr="add(maintainers, _event.data.key, 'unpublish')"/>
     </transition>
     <transition event="stranger" cond="_event.data.status &lt; 400">
-      <send targetexpr="episode" event="finding">
+      <send type="verify" event="finding">
         <content expr="({ promise: 'maintainer-only', key: _event.data.key,
                           message: _event.data.by + ', not a maintainer, was answered ' + _event.data.status + ' to ' + _event.data.request + ' of ' + _event.data.key })"/>
       </send>
@@ -45,7 +44,7 @@
     </transition>
     <transition event="commit" cond="_event.data.by === 'press'">
       <foreach array="strangers_only(_event.data)" item="item">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'maintainer-only', key: item,
                             message: 'the press commit ' + _event.data.key + ' changed ' + item + ' to ' + (_event.data.revisions[item] || 'removed') + ', which only a stranger asked for' })"/>
         </send>

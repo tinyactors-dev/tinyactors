@@ -4,7 +4,16 @@
   <datamodel><data id="n" expr="0"/></datamodel>
   <state id="s">
     <transition event="count"><assign location="n" expr="n + 1"/>
-      <send targetexpr="_event.origin" event="world.answer"><content expr="({ id: _event.sendid, event: 'counted', data: { n: n } })"/></send></transition>
+      <send targetexpr="_event.origin" event="counted"><content expr="({ n: n })"/></send></transition>
+    <transition event="later">
+      <send event="ready" delayexpr="_event.data.delay"><content expr="_event"/></send>
+    </transition>
+    <transition event="ready">
+      <send targetexpr="_event.data.origin" event="result">
+        <param name="value" expr="_event.data.data.value"/>
+      </send>
+    </transition>
+    <transition event="unavailable"><send type="verify:fail"/></transition>
     <transition event="swallow"><assign location="n" expr="n + 1"/></transition>
   </state>
 </scxml>

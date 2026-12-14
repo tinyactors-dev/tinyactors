@@ -15,7 +15,6 @@
 <scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
        datamodel="ecmascript" name="told-why" initial="watching">
   <datamodel>
-    <data id="episode" expr="null"/>
     <data id="from" expr="'1740s'"/>     <!-- what the writer hears from here counts -->
     <data id="within" expr="'2100s'"/>   <!-- judged here -->
     <data id="sid"/>
@@ -47,7 +46,7 @@
     </transition>
     <transition event="check" cond="!!clocks[keyOf(_event.data)]">
       <if cond="!clocks[keyOf(_event.data)].told">
-        <send targetexpr="episode" event="finding">
+        <send type="verify" event="finding">
           <content expr="({ promise: 'told-why-within-30-minutes', key: _event.data.key,
             message: 'the server took ' + _event.data.device + '\'s publish of ' + _event.data.key + ' ' + within +
                      ' ago; the writer is still watching and has not been told why it waits' })"/>

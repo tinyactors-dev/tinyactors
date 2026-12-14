@@ -243,7 +243,7 @@ test('a note\'s image goes to the site whole, also when an upload\'s answer is l
 // without its charts compiled, and said "updated".
 test('a release whose charts do not compile is never installed, code or charts only; a cut download is fetched again', async () => {
   for (const charts of [false, true]) {
-    const s = await Simulation.start(world, { seed: 1, journal: [{ question: 'releases download', value: 'cut' }] });
+    const s = await Simulation.start(world, { seed: 1, journal: [{ question: 'releases download', value: 'download.cut' }] });
     const reports = [];
     s.on('event', (e) => { if (e.type === 'step' && e.chart === 'installation' && e.event?.name === 'report') reports.push(e.event.data.state); });
     const corrupt = [];
@@ -295,11 +295,11 @@ test('an expired token is refreshed and the request tried again; the settings ne
   // the monitor itself
   const t = await Simulation.start(world, { seed: 1 });
   const monitor = t.host.actor('signed');
-  monitor.send('signed', { key: 'phone', state: 'signed-in', login: 'dario' });
+  monitor.send('signed', { source: 'phone.browser', state: 'signed-in', login: 'dario' });
   monitor.send('tokens', { key: 'phone', held: false, fresh: false });
-  monitor.send('signed', { key: 'desktop', state: 'signed-in', login: 'dario' });
-  monitor.send('signed', { key: 'phone', state: 'signed-out' });
-  monitor.send('signed', { key: 'phone', state: 'signed-in', login: 'dario' });
+  monitor.send('signed', { source: 'desktop.browser', state: 'signed-in', login: 'dario' });
+  monitor.send('signed', { source: 'phone.browser', state: 'signed-out' });
+  monitor.send('signed', { source: 'phone.browser', state: 'signed-in', login: 'dario' });
   await t.advance(1_000);
   const found = (await t.host.actor('episode').context()).variables.findings;
   assert.deepEqual(found.map((f) => [f.promise, f.key]), [['signed-in-holds-tokens', 'phone']]);
@@ -370,7 +370,7 @@ test('a world processor that tells an ended episode goes on; its errors raise no
 // tokens when the answer comes, and the new one, told tokens.found, signs
 // in with them.
 test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.found and signs in', async () => {
-  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: true }]);
+  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: 'plugin.reload' }]);
   const operations = [];
   s.on('event', (e) => { if (e.type === 'operator') operations.push([e.action, e.application]); });
   const found = [];
@@ -398,7 +398,7 @@ test('a plugin reloaded as a sign-in finishes: the new instance is told tokens.f
 // again when it loads; the writer, standing for main.js, now does.
 test('a plugin reloaded with a publication in flight publishes it again, and the writer is told how it went', async () => {
   // the site's answers 40 minutes late: the build is in flight when the plugin reloads
-  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: true },
+  const { s, act, vars, findings } = await start([{ question: 'phone reload while signing in', value: 'plugin.reload' },
     ...Array(20).fill({ question: 'link site slow', value: 'late' })]);
   await s.apply('link.condition', { link: 'site', condition: 'slow' });
   const seen = [];
@@ -466,4 +466,51 @@ test('denying the next sign-in is a service decision and is consumed once', asyn
     await s.advance(25000);
     assert.equal((await vars('phone.oauth')).tokens, true);
   } finally { s.close(); }
+});
+
+test('two approvals queued during a held browser choice deliver each callback once in order', async t => {
+  const { s, vars } = await start();
+  t.after(() => s.close());
+  const actor = s.idOf('phone.browser');
+  await s.apply('processor.take', { actor });
+  const returned = [];
+  s.on('event', e => {
+    if (e.type === 'step' && e.chart === 'login' && e.event?.name === 'callback') returned.push(e.event.data.state);
+  });
+  const browser = s.host.actor('phone.browser');
+  for (const state of ['first', 'second']) browser.send('approved', { code: 'code-' + state, state });
+  await s.settle();
+  assert.equal((await vars('phone.browser')).callbacks.length, 2);
+  for (const state of ['first', 'second']) {
+    assert.equal(s.questions.size, 1);
+    const [question] = s.questions.values();
+    await s.apply('choice.answer', { id: question.id, value: 'plugin.resume' });
+    assert.equal(returned.at(-1), state);
+  }
+  assert.deepEqual(returned, ['first', 'second']);
+  assert.equal(s.questions.size, 0);
+  assert.deepEqual((await vars('phone.browser')).callbacks, []);
+});
+
+test('two devices downloading during a held decision receive their own selected bytes', async t => {
+  const { s, vars } = await start();
+  t.after(() => s.close());
+  await s.apply('processor.take', { actor: s.idOf('releases') });
+  const returned = [];
+  s.on('event', e => {
+    if (e.type === 'step' && e.chart === 'installation' && e.event?.name === 'file') returned.push([e.actor, e.event.data.bytes]);
+  });
+  for (const [device, sha256] of [['phone', 'm2'], ['desktop', 'm3']]) {
+    s.host.actor(device + '.store').send('stage', { version: '1.0.2', name: 'main.js', sha256 });
+    await s.settle();
+  }
+  assert.equal((await vars('releases')).asks.length, 2);
+  for (const value of ['download.cut', 'download.whole']) {
+    assert.equal(s.questions.size, 1);
+    const [question] = s.questions.values();
+    await s.apply('choice.answer', { id: question.id, value });
+  }
+  assert.deepEqual(returned, [[s.idOf('phone.store'), 'cut-m2'], [s.idOf('desktop.store'), 'm3']]);
+  assert.equal(s.questions.size, 0);
+  assert.deepEqual((await vars('releases')).asks, []);
 });
