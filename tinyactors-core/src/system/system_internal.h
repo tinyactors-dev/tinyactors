@@ -227,7 +227,12 @@ enum { RECLAIM_ENDED = 0, RECLAIM_LEFT = 1 };
  * host's, never region memory: the region is unchanged until the write has
  * fit, and then only the actor leaves it. */
 ta_status ta_actor_write_hibernation(ta_system *s, uint32_t actor, ta_output *out);
+/* An export only writes: the session tree stays until ta_actor_leave, so a
+ * caller that cannot adopt the blob elsewhere has lost nothing. */
 ta_status ta_actor_write_export(ta_system *s, uint32_t actor, ta_output *out);
+/* The exported session tree of `actor` (a root) leaves this system: it goes
+ * on where its blob was adopted, so its invocations get no UNINVOKE. */
+void ta_actor_leave(ta_system *s, uint32_t actor);
 void ta_system_reclaim(ta_system *s, uint32_t index, uint32_t how);
 void ta_system_make_runnable(ta_system *s, uint32_t index);
 void ta_system_mailbox_push(ta_system *s, uint32_t index, uint32_t event);

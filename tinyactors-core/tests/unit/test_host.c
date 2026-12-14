@@ -64,11 +64,25 @@ static const ta_datamodel_ecmascript_config *world_ecmascript;
  * records at each run (and so acknowledges them). */
 static int world_telemetry;
 
+/* The datamodel's deserialize, refusing (no memory) while `refusing_deserialize` is set. */
+static const ta_datamodel_vtable *ecmascript_vtable;
+static ta_datamodel_vtable refusable_vtable;
+static int refusing_deserialize;
+static ta_status refusable_deserialize(void *datamodel, const ta_datamodel_start *start,
+                                       uint64_t *instance) {
+    if (refusing_deserialize) return TA_ERROR_NO_MEMORY;
+    return ecmascript_vtable->deserialize(datamodel, start, instance);
+}
+
 static void world_open(host_world *e, uint32_t max_actors, const ta_io_processor_entry *io,
                        uint32_t io_count) {
     memset(e, 0, sizeof *e);
     e->ecmascript = ta_datamodel_ecmascript_new(world_ecmascript);
     e->binding = ta_datamodel_ecmascript_binding(e->ecmascript);
+    ecmascript_vtable = e->binding.vtable;
+    refusable_vtable = *ecmascript_vtable;
+    refusable_vtable.deserialize = refusable_deserialize;
+    e->binding.vtable = &refusable_vtable;
     test_host_config config;
     memset(&config, 0, sizeof config);
     config.size = sizeof config;
@@ -502,6 +516,39 @@ static void test_migration_names_the_failed(void) {
     CHECK(strstr(e.log, "v2;") && strstr(e.log, "v1;")); /* one moved, one stayed */
     /* after the next run the migration is gone: nothing to read */
     CHECK_EQUAL(ta_host_migration_failed(e.host, migration, (ta_host_migration_failures){e.failures, 4}), 0u);
+    world_close(&e);
+}
+
+/* An actor whose new version cannot take it (its datamodel refuses to
+ * rebuild the instance) stays where it was, answering as before, and moves
+ * once the new version can take it. */
+static void test_migration_keeps_what_it_cannot_adopt(void) {
+    host_world e;
+    world_open(&e, 16, NULL, 0);
+    world_add(&e, HOLDER("v1"));
+    uint64_t holder = spawn(&e, "holder");
+    run(&e);
+    world_add(&e, HOLDER("v2"));
+    uint32_t migration;
+    refusing_deserialize = 1;
+    CHECK_EQUAL(ta_host_migrate(e.host, &(ta_host_migration){(ta_string_view){"holder", 6}, 0, 0, 0, 0}, &migration),
+                TA_OK);
+    run(&e);
+    ta_host_location location;
+    CHECK_EQUAL(ta_host_locate(e.host, holder, &location), TA_OK);
+    e.log[0] = 0;
+    CHECK_EQUAL(send(&e, holder, "which", NULL), TA_OK);
+    run(&e);
+    CHECK(strstr(e.log, "v1;") != NULL);
+    refusing_deserialize = 0;
+    run(&e);
+    CHECK_EQUAL(e.last_migration, migration);
+    CHECK_EQUAL(e.last_done.migrated, 1u);
+    CHECK_EQUAL(e.last_done.failed, 0u);
+    e.log[0] = 0;
+    CHECK_EQUAL(send(&e, holder, "which", NULL), TA_OK);
+    run(&e);
+    CHECK(strstr(e.log, "v2;") != NULL);
     world_close(&e);
 }
 
@@ -2351,6 +2398,7 @@ int main(void) {
     RUN(test_versions_and_migration);
     RUN(test_migration_refuses_what_it_cannot_move);
     RUN(test_migration_names_the_failed);
+    RUN(test_migration_keeps_what_it_cannot_adopt);
     RUN(test_migration_wake_and_timeout);
     RUN(test_migration_asks_again_and_takes_the_woken);
     RUN(test_migration_of_many_hibernated_actors);

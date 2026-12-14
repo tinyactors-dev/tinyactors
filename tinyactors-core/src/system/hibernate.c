@@ -701,7 +701,11 @@ ta_status ta_actor_write_export(ta_system *system, uint32_t actor, ta_output *ou
         if (status != TA_OK) return status;
     }
     ta_output_patch(out, start, (ta_bytes){&h, sizeof h});
-    if (!ta_output_fits(out)) return TA_ERROR_NO_MEMORY; /* nothing changed */
+    return ta_output_fits(out) ? TA_OK : TA_ERROR_NO_MEMORY; /* nothing changed */
+}
+
+void ta_actor_leave(ta_system *system, uint32_t actor) {
+    uint32_t root = ta_system_resolve_actor(system, actor);
     for (uint32_t m = root; m != TA_NIL; m = tree_next(system, root, m)) {
         uint64_t serial = ta_actor_at(system, m)->serial;
         if (serial > system->config.first_serial && serial <= system->config.last_serial)
@@ -711,7 +715,6 @@ ta_status ta_actor_write_export(ta_system *system, uint32_t actor, ta_output *ou
         nx = post_next(system, root, m); /* before m goes */
         leave(system, m);
     }
-    return TA_OK;
 }
 
 /* ta_buffer, as ta_actor_hibernate: the caller's room, no allocator. */
@@ -719,6 +722,7 @@ ta_status ta_actor_export(ta_system *system, uint32_t actor, ta_buffer *out) {
     ta_output output = ta_output_over(*out, (const ta_allocator *)0);
     ta_status status = ta_actor_write_export(system, actor, &output);
     out->length = output.length;
+    if (status == TA_OK) ta_actor_leave(system, actor);
     return status;
 }
 

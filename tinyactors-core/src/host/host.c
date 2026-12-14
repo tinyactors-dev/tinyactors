@@ -1826,20 +1826,6 @@ static int migrate_invoking(ta_host *host, host_migration *migration, uint64_t s
     return migration_fail(migration, session, TA_ERROR_STATE);
 }
 
-/* Adopt an exported blob back where it came from. The export just freed
- * what it needs there, so this does not need to grow. */
-static void adopt_home(ta_host *host, host_segment *from, const unsigned char *blob,
-                       size_t length) {
-    uint32_t actor;
-    for (;;) {
-        uint32_t was = host_guard(host); /* deserialize, payload_deserialize */
-        ta_status status = ta_system_adopt(from->system, (ta_bytes){blob, length}, &actor);
-        host_unguard(host, was);
-        if (status != TA_ERROR_NO_MEMORY || segment_grow_exhausted(host, from) != TA_OK) break;
-    }
-    from->busy = 1;
-}
-
 /* 1 moved; MIGRATE_LATER (busy), MIGRATE_ASLEEP (hibernated), MIGRATE_FAILED,
  * MIGRATE_SKIP (not a candidate anymore), MIGRATE_NO_MEMORY (the actor stays
  * where it was; later) */
@@ -1864,7 +1850,7 @@ static int migrate_one(ta_host *host, host_migration *migration, uint64_t sessio
     /* between the segments' runs (ta_host_run's migration step): the blob grows
      * through the host's allocator while it is written, once */
     ta_output *scratch = blob_scratch(host);
-    uint32_t was = host_guard(host); /* serialize, payload_serialize, destroy */
+    uint32_t was = host_guard(host); /* serialize, payload_serialize */
     ta_status status = ta_actor_write_export(from->system, actor, scratch);
     host_unguard(host, was);
     if (status == TA_ERROR_NO_MEMORY) return MIGRATE_NO_MEMORY; /* it stays where it was */
@@ -1895,13 +1881,15 @@ static int migrate_one(ta_host *host, host_migration *migration, uint64_t sessio
             why = status;
         }
     }
-    if (!moved) { /* back home, unchanged */
-        adopt_home(host, from, host->blob.bytes, length);
+    if (!moved) { /* the export only wrote: the actor is where it was, unchanged */
         if (refused) return MIGRATE_NO_MEMORY;
         /* running invocations (a session tree) */
         return ms == TA_ERROR_UNSUPPORTED ? migrate_invoking(host, migration, session)
                                           : migration_fail(migration, session, why);
     }
+    was = host_guard(host); /* destroy */
+    ta_actor_leave(from->system, actor); /* adopted in its new version: only now it leaves */
+    host_unguard(host, was);
     moved_put(host, session, (uint32_t)(session >> SERIALS_SHIFT) == tseg ? TA_NIL : tseg);
     to->busy = 1;
     host->migrated++;
