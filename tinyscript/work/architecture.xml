@@ -54,7 +54,7 @@
     <solution>Move the byte readers to base and the Unicode tables to text, with one LEB128 reader for all (w-leb128-one-reader).</solution>
     <done>The compiler's back ends call nothing in the image loader, and the pattern compiler nothing in the library.</done>
     <measure at-most="0" baseline="143">mise run -q modules --count 'wasm-out&gt;image' 'pattern&gt;library'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="3957df2fbb5f" value="0" met="true"/></item>
   <item id="w-graph-compiler-one-way" priority="semantic-ir" kind="structure" verdict="confirmed" effort="small">
     <title>The IR and the back ends call back into the front end</title>
     <problem>ir.c interns strings and grows tables through the front end's literal.c and compiler.c, and calls the bytecode emitter; the back ends read the front end's imports and exports. The pipeline is nearly one way, and these eleven calls are what is left. mise run modules --edge FROM&gt;TO lists every call.</problem>
