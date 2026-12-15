@@ -11,7 +11,7 @@ never with another language's XML parser.
 | `mise run work --clear ID` | clears an item whose measure is met; `--reason TEXT` clears one the maintainer decided against |
 | `mise run work --all` | cleared items and the kept properties too |
 | `mise run work --priority ID`, `--audit ID` | one priority's or one audit's items |
-| `mise run work --check` | the files only: schema, ids, priorities, evidence paths and lines, the plan's moved packets |
+| `mise run work --check` | the files only: schema, ids, priorities, evidence paths, the plan's moved packets |
 
 It exits 1 when a cleared item's measure fails again (REGRESSED) or a kept property's measure
 fails (LOST).
@@ -39,8 +39,8 @@ fails (LOST).
 - `priority` is an id of `priorities.xml`; `kind` is bug, duplication, structure, limit, drift
   or gap; `verdict` is confirmed (read in the code) or suspected (the item's first step is to
   show it); `effort` is small, medium or large; `after` names items that come first.
-- `<ref path>` is relative to `tinyscript/` and must exist; `lines` is `N` or `N-M` within the
-  file.
+- `<ref path>` is relative to `tinyscript/` and must exist; `lines` is `N` or `N-M`, where
+  the audit read it at the audit's commit (not checked: code moves under them).
 - `<measure>` is a shell command run from `tinyscript/` (`sh -c`, `LC_ALL=C`, two minutes at
   most) whose last output line is an integer. The item is done when that integer is at most
   `at-most`, or at least `at-least`. `baseline` is the value on the day the item was written,

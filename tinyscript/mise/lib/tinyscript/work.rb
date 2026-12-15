@@ -108,7 +108,8 @@ module Tinyscript
     end
 
     # What is wrong with the files themselves: the schema, references between
-    # them and the plan, evidence that names a file or a line that is gone.
+    # them and the plan, evidence that names a file that is gone. An evidence's lines are where the
+    # audit read it, at the audit's commit: code moves under them, so they are not checked.
     def problems
       found = files.push(PRIORITIES).flat_map do |path|
         output, errors, status = Open3.capture3(sxml, 'validate', "--schema=#{SCHEMA}", path.to_s)
@@ -119,13 +120,8 @@ module Tinyscript
       found = query('check').lines(chomp: true).reject(&:empty?)
       entries.each do |entry|
         entry.refs.each do |ref|
-          path, lines = ref.split(':')
-          file = Tinyscript::ROOT.join(path)
-          if !file.exist?
-            found << "#{entry.id}: its evidence names #{path}, which is gone"
-          elsif lines && file.file? && lines.split('-').last.to_i > file.each_line.count
-            found << "#{entry.id}: its evidence names #{ref}, past the file's end"
-          end
+          path, = ref.split(':')
+          found << "#{entry.id}: its evidence names #{path}, which is gone" unless Tinyscript::ROOT.join(path).exist?
         end
       end
       found
