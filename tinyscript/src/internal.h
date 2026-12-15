@@ -41,7 +41,6 @@ enum {
     TA_I64 = 0x7e,
     TA_BOOLEAN = 0x7f,
     TA_VOID = 0x40,
-    TA_BREAK_LOOP = TA_TINYSCRIPT_THROW + 2, /* Cleanup kinds after NEXT, RETURN and THROW: a loop exit's, plus its index. */
     TA_BIGINT = 1, /* Source representation. Lowered to a WASM i32 handle. */
     TA_STRING = 3, /* UTF-16 image record or invocation-owned prefix. */
     TA_SET = 4, /* Invocation-owned identity. */
@@ -68,7 +67,6 @@ enum {
                     * (ta_native_methods, d-wide-ids): the next owner takes 256. */
     TA_TYPEDARRAY = 256, /* Method owner of %TypedArray%.prototype's natives; Uint8Arrays carry the
                           * ordinary object value tag. */
-    TA_DOMEXCEPTION = 257, /* Method owner of DOMException.prototype's getters (builtin-web.c). */
     TA_TEXTENCODER = 258, /* Method owners of TextEncoder.prototype's and TextDecoder.prototype's */
     TA_TEXTDECODER = 259, /* methods (builtin-encoding.c). */
     TA_ARRAYBUFFER = 260, /* Method owner of ArrayBuffer.prototype's methods (builtin-typedarray.c). */
@@ -196,7 +194,7 @@ enum { TA_PRIVATE_NONE, TA_PRIVATE_FIELD, TA_PRIVATE_METHOD, TA_PRIVATE_ACCESSOR
 /* class_method accepts raw constructor or literal record handles at its
  * boundary. Existing images use zero/one for an ordinary instance/static method. */
 enum { TA_METHOD_STATIC = 1, TA_METHOD_GET = 2, TA_METHOD_SET = 4, TA_METHOD_LITERAL = 8 };
-enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD, TA_FORM_CLASS_CTOR, TA_FORM_DERIVED_CTOR };
+enum { TA_FORM_NONE, TA_FORM_FUNCTION, TA_FORM_ARROW, TA_FORM_DECLARATION, TA_FORM_METHOD };
 
 enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPLATE_CHUNK, TA_TEMPLATE_RAW };
 

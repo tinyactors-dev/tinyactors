@@ -192,9 +192,6 @@ static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT3
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, or a dispatch. */
 enum { TA_CALL_DISPATCH = 0x40000000 };
-/* A JSON call's operator carries its route above the intrinsic: the guest body directly, or the
- * native call with the guest body when it returns null (d-json-guest). */
-enum { TA_JSON_GUEST = 0x100, TA_JSON_FALLBACK = 0x200 };
 
 typedef struct ta_compiled_pattern {
     struct ta_compiled_pattern *next;

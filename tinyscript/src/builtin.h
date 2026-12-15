@@ -1551,10 +1551,9 @@ enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNT
  * %WrapForValidIteratorPrototype%, which has no generator state. */
 enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP, TA_HELPER_CONCAT, TA_HELPER_WRAP, TA_HELPER_CHUNKS,
        TA_HELPER_WINDOWS, TA_HELPER_ZIP };
-/* chunks and windows keep their buffer where flatMap keeps its inner next method: an array, undefined
+/* chunks and windows keep their buffer in TA_HELPER_INNER_NEXT, flatMap's inner next method: an array, undefined
  * before a chunk starts, null once a partial chunk or window was yielded at exhaustion. Their limit
  * is the size, negative for windows' "allow-partial". */
-enum { TA_HELPER_BUFFER = TA_HELPER_INNER_NEXT };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 /* Whether Array.from called with this as its this value makes a plain array of the running realm:
  * true for its Array and for a value that is not a constructor; another constructor, another
