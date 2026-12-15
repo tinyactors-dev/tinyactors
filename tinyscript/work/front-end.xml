@@ -46,7 +46,7 @@
     <done>A case of tests/cases/errors.xml named lowering-reentry-depth nests each re-entrant form to the parser's limit and gets a result or a LIMIT, never a crash. The locals message reads TA_MAX_LOCALS.</done>
     <measure at-least="1" baseline="0">grep -c 'lowering-reentry-depth' tests/cases/errors.xml</measure>
     <from packet="p1-code-quality"/>
-  </item>
+  <cleared date="2026-12-15" commit="a389ac77ea06" value="1" met="true"/></item>
 
   <item id="w-lowering-retry" priority="semantic-ir" kind="structure" verdict="confirmed" effort="large">
     <title>A function is lowered again until it stops failing, and a last resort hides the reason</title>

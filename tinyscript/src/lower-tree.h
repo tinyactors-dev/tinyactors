@@ -168,6 +168,7 @@ struct ta_tree_lowering {
      * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_push_frame). */
     ta_tree_frame **frame_chunks;
     uint32_t frame_count, frame_capacity, frame_chunk_capacity;
+    uint32_t reentries; /* The walks open on the C stack (ta_tree_lower). */
     uint32_t *values;
     uint32_t value_count, value_capacity;
     /* Where the arena's top was after the value stack or a table last grew (ta_tree_push,
@@ -760,6 +761,11 @@ ta_tree_source *ta_tree_held(const ta_tree_unit *unit);
 
 /* The refusal of a function whose frame is full. */
 static const char TA_TREE_FRAME_FULL[] = "a function needs more than 4096 locals (its bindings and temporaries)";
+_Static_assert(TA_MAX_LOCALS == 4096, "TA_TREE_FRAME_FULL spells TA_MAX_LOCALS");
+
+/* The walks one inside another that the C stack is given (ta_tree_lower), and the refusal past them. */
+enum { TA_TREE_REENTRIES = 100 };
+static const char TA_TREE_TOO_DEEP[] = "the source nests classes, references or parenthesized members too deeply to compile";
 
 /* An internal lowering error: reported only when lowering failed without a named early error,
  * limit, or profile refusal. */

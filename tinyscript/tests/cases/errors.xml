@@ -1647,4 +1647,13 @@ console.log(Math.max({ [Symbol.toPrimitive]: function () { return 0; } }));</fil
 try { new Uint8Array(4).at({ [Symbol.toPrimitive]: 5 }); } catch (error) { console.log(error.name); }</file>
     <command args="--script to-primitive.js"><stdout>TypeError</stdout></command>
   </case>
+  <case id="lowering-reentry-depth">
+    <description>A handler that lowers a subtree itself re-enters the walk on the C stack. A class heritage nested fifty deep compiles; one nested a thousand deep, which the parser accepts and a small stack does not hold, is a limit with a diagnostic, never a crash.</description>
+    <file name="invoice-kinds.ts">const Invoice = <repeat count="50">class extends (</repeat>class {}<repeat count="50">) {}</repeat>;
+console.log(typeof Invoice);</file>
+    <file name="invoice-depths.ts">const Invoice = <repeat count="1000">class extends (</repeat>class {}<repeat count="1000">) {}</repeat>;
+console.log(typeof Invoice);</file>
+    <command args="run invoice-kinds.ts"><stdout>function</stdout></command>
+    <command args="check invoice-depths.ts"><exit>failure</exit><contains stream="output">nests classes, references or parenthesized members too deeply to compile</contains></command>
+  </case>
 </cases>

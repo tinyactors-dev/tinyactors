@@ -446,7 +446,10 @@ lowering is a walk over the function's subtree driven by a table of
 - A case names a symbol, what to do on entering its node, and what to do
   on leaving it. Either step may be empty.
 - The walk (`ta_tree_lower`) goes over the subtree with an explicit stack
-  of frames, never recursion. Each node leaves its values on a stack of
+  of frames. A handler that lowers a subtree itself (a class heritage, a
+  reference's object) starts a walk inside the walk, on the C stack; those
+  are counted, and past `TA_TREE_REENTRIES` the compile is a LIMIT. Each
+  node leaves its values on a stack of
   results: an expression leaves one IR node, a statement one or none, a
   piece of punctuation none. A node's leave step reads its children's
   values (`ta_tree_values`) and pushes its own (`ta_tree_push`); a node

@@ -858,7 +858,7 @@ void ta_tree_give_back(ta_tree_lowering *lowering, uint32_t taken)
     if (taken < lowering->taken_count) lowering->taken_count = taken;
 }
 
-bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+static bool ta_tree_walk(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t base = lowering->frame_count;
     if (!ta_tree_open(lowering, node)) return false;
@@ -884,6 +884,25 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
             !ta_tree_open(lowering, &next)) return false;
     }
     return !lowering->ir.failed;
+}
+
+/* A handler that lowers a subtree itself (a class's heritage, a reference's object, a parenthesized
+ * member) enters the walk again, on the C stack: about 2.5 KB a level, so the levels are counted
+ * and a source nested past TA_TREE_REENTRIES of them is a LIMIT, never a stack the host does not
+ * have (the WebAssembly runtime's is 1 MB). */
+bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    if (lowering->reentries == TA_TREE_REENTRIES) {
+        if (ta_tree_message(lowering, node, TA_TREE_TOO_DEEP)) {
+            lowering->early_status = TA_TINYSCRIPT_LIMIT;
+            lowering->outcome = TA_TREE_OUTCOME_LIMIT;
+        }
+        return false;
+    }
+    ++lowering->reentries;
+    bool lowered = ta_tree_walk(lowering, node);
+    --lowering->reentries;
+    return lowered;
 }
 
 static void ta_tree_free(ta_tree_source *tree)
