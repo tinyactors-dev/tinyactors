@@ -1,6 +1,6 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="cli">
   <case id="cli-help">
-    <description>The help lists the commands a person types, and not the ones they replace, which stay callable.</description>
+    <description>The help lists the commands a person types; running a file needs none, so run is not one.</description>
     <command args="--help">
       <matches pattern="^Usage: tinyscript \[flags\] FILE \[ARGS\.\.\.\]$"/>
       <matches pattern="^  build +Compile a program to an image$"/>
@@ -41,17 +41,10 @@ Examples:
     <command args="check --help"><stdout file="expected.txt"/></command>
     <command args="build -h"><matches pattern="^  -o, --out PATH "/><matches pattern="^      --no-link "/></command>
   </case>
-  <case id="cli-help-legacy">
-    <description>A hidden command's help says what replaced it.</description>
-    <command args="help compile"><contains>Replaced by tinyscript build; kept for the callers that use it.</contains></command>
-    <command args="disassemble --help"><contains>Replaced by tinyscript inspect</contains></command>
-    <command args="help run"><contains>Replaced by tinyscript FILE</contains></command>
-  </case>
   <case id="cli-run-file">
-    <description>tinyscript FILE runs it, the arguments after FILE going to main; a -- right after FILE is skipped, as run skipped it.</description>
+    <description>tinyscript FILE runs it, the arguments after FILE going to main; a -- right after FILE is skipped.</description>
     <command args="examples/cli hello world"><stdout>hello world</stdout></command>
     <command args="examples/cli -- hello world"><stdout>hello world</stdout></command>
-    <command args="run examples/cli -- hello world"><stdout>hello world</stdout></command>
   </case>
   <case id="cli-run-flags-after-file">
     <description>Flags before FILE are the tool's; after it, they are the program's arguments, as Bun and Node pass them.</description>
@@ -155,17 +148,6 @@ lines.0 = 2
     <command args="dist/checkout.tsb"><stdout>"checkout"</stdout></command>
     <command args="dist/refunds.tsb"><stdout>"refunds"</stdout></command>
   </case>
-  <case id="cli-build-matches-compile">
-    <description>build compiles as compile did: the same code, for the default target and for a --target wasm module written alone.</description>
-    <file name="host.js">export function main() { return [1, 2].map((n) =&gt; n * 3).join(","); }</file>
-    <command args="build -o built.wasm host.js"/>
-    <command args="compile --out compiled.wasm host.js"/>
-    <same first="built.wasm" second="compiled.wasm" what="code"/>
-    <command args="build --target wasm --no-link -o module.wasm host.js"/>
-    <command args="compile --target wasm --out legacy.wasm host.js"/>
-    <same first="module.wasm" second="legacy.wasm" what="code"/>
-    <command args="module.wasm"><stdout>"3,6"</stdout></command>
-  </case>
   <case id="cli-build-wasm-host-links">
     <description>build --target wasm links with the runtime --runtime names: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm), built into the tool, or a file; a tool built without them, or a file it cannot read, says how to choose.</description>
     <file name="host.js">export function main() { return 6 * 7; }</file>
@@ -187,8 +169,6 @@ lines.0 = 2
     <command args="build --target wasm --runtime missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm: No such file or directory</contains></command>
     <command args="build --target wasm --runtime host.js host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
     <command args="build --target wasm --runtime core --no-link host.js"><exit>failure</exit><contains stream="stderr">--runtime and --no-link both say what to link; give one</contains></command>
-    <command args="build --link tinyscript-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">--link needs --target wasm</contains></command>
-    <command args="build --target wasm --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot read the runtime missing-runtime.wasm</contains></command>
   </case>
   <case id="cli-build-refusals">
     <description>build takes sources: an image, bytecode or WebAssembly, is refused.</description>
@@ -213,9 +193,8 @@ lines.0 = 2
     <command args="check --script tests/await-script.js"><output/></command>
   </case>
   <case id="cli-inspect">
-    <description>inspect disassembles an image, and a source compiled with its functions named; disassemble stays, and reads a source too.</description>
+    <description>inspect disassembles an image, and a source compiled with its functions named.</description>
     <command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command>
-    <command args="disassemble examples/cli/index.ts"><contains>func 1 main</contains></command>
     <command args="inspect tests/images/native-ids.wasm"><matches pattern="^func "/></command>
     <command args="inspect --target wasm bench/scalar.js"><contains line="true">func 0 main</contains></command>
   </case>
@@ -236,7 +215,7 @@ export function main(args: string[]) { console.log(args.join("+")); }
     <command args="-V missing.js"><matches pattern="^tinyscript [0-9]"/></command>
   </case>
   <case id="cli-completions">
-    <description>completions prints each shell's tab completion: the listed commands and their flags, a choice's values, never a hidden command; another shell is refused.</description>
+    <description>completions prints each shell's tab completion: the listed commands and their flags, a choice's values; another shell is refused.</description>
     <command args="completions bash">
       <contains line="true">complete -o filenames -F _tinyscript tinyscript</contains>
       <contains>compgen -W 'build check inspect help completions'</contains>

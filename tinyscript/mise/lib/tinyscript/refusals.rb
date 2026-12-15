@@ -284,7 +284,7 @@ module Tinyscript
     # Compiles a module with the CLI into image: nil, or its blocker [key, "line:column"] (lines less offset).
     def probe_compile(path, image, offset:)
       FileUtils.rm_f(image)
-      output, = @compiler.run([@compiler.cli.to_s, 'compile', '--out', image.to_s, path.to_s], {}, timeout: 60)
+      output, = @compiler.run([@compiler.cli.to_s, 'build', '--out', image.to_s, path.to_s], {}, timeout: 60)
       return nil if File.file?(image)
 
       line = output.lines.first.to_s.sub(/\Atinyscript: /, '').strip
@@ -368,7 +368,7 @@ module Tinyscript
       case input.kind
       when :cli
         image = "#{prefix}.0.wasm"
-        output, = @compiler.run([@compiler.cli.to_s, 'compile', '--out', image, *input.arguments])
+        output, = @compiler.run([@compiler.cli.to_s, 'build', '--out', image, *input.arguments])
         return nil if File.file?(image)
 
         line = output.lines.first.to_s.sub(/\Atinyscript: /, '').strip

@@ -16,7 +16,7 @@
 #USAGE REF is exported once beside the shared checkout in cg-<commit>, as callgrind:compare does,
 #USAGE and builds in its build/images. The images are kept in the workspace's BUILD/out/ref and
 #USAGE BUILD/out/workspace, one file per compilation (<input>.<n>.wasm, or .refused with the
-#USAGE diagnostic), so a difference can be read with tinyscript disassemble.
+#USAGE diagnostic), so a difference can be read with tinyscript inspect.
 #USAGE
 #USAGE It prints every difference and a summary, and fails when any image differs. A packet that
 #USAGE must keep the images unchanged (p1-emitter-proof, p1-drivers, p1-tables, a lowering moved

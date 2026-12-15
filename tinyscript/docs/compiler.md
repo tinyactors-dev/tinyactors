@@ -925,7 +925,7 @@ work.
 
 ## Tools for working on the compiler
 
-- `tinyscript disassemble IMAGE` prints an image's functions and
+- `tinyscript inspect IMAGE` prints an image's functions and
   instructions.
 - `mise run images [REF]` compiles the same inputs with the compiler of
   REF (by default the commit the workspace started from) and with the
@@ -934,7 +934,7 @@ work.
   through the replay driver, and the SCXML fixtures and W3C charts through
   the SCXML datamodel. Each image, or each refusal with its diagnostic, is
   written under `build/images/out/` (`ref/` and `workspace/`), so a
-  difference can be read with `tinyscript disassemble`. It is a diagnostic
+  difference can be read with `tinyscript inspect`. It is a diagnostic
   for a change that should not alter output, such as moving code into
   generated tables; a change to lowering alters images and is judged by
   what programs do. Code compiled at run time is not compared.

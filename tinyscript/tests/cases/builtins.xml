@@ -2,22 +2,22 @@
   <case id="library-conversion-unlinked">
     <description>A library call that must convert an object through guest code, in a program that links no wide visitor, runs in the library image the CLI's compile cache holds (p1-runtime-compiler; p2-library's repro).</description>
     <file name="unlinked.js">export function main(){ const u=(n)=&gt;({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }</file>
-    <command args="run unlinked.js"><stdout>0</stdout></command>
+    <command args="unlinked.js"><stdout>0</stdout></command>
   </case>
   <case id="library-conversion-linked">
     <description>With the wide visitor linked (a flatMap names it), the same call converts through valueOf.</description>
     <file name="linked.js">export function main(){ const u=(n)=&gt;({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=&gt;[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }</file>
-    <command args="run linked.js"><stdout>0</stdout></command>
+    <command args="linked.js"><stdout>0</stdout></command>
   </case>
   <case id="stringify-library-throw">
     <description>JSON.stringify's library body throws a TypeError, a construction the program itself need not make: its image prepares, and the call answers.</description>
     <file name="stringify.js">export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }</file>
-    <command args="run stringify.js"><stdout>0</stdout></command>
+    <command args="stringify.js"><stdout>0</stdout></command>
   </case>
   <case id="generic-nested-arrays">
     <description>Array.prototype's generic visitors on values the library image converts: String of nested arrays prints its answer, or is refused at run time; it never traps.</description>
     <file name="generic.js">export function main() { console.log(String([1,[2,[3]]])); return 0; }</file>
-    <command args="run generic.js"><one-of>
+    <command args="generic.js"><one-of>
       <expect><exit>success</exit><stdout>
 1,2,3
 0
@@ -28,7 +28,7 @@
   <case id="generic-numbers">
     <description>String of an array of numbers prints its answer, or is refused at run time; it never traps.</description>
     <file name="generic.js">export function main() { console.log(String([1.5,-0,1e300])); return 0; }</file>
-    <command args="run generic.js"><one-of>
+    <command args="generic.js"><one-of>
       <expect><exit>success</exit><stdout>
 1.5,0,1e+300
 0
@@ -39,7 +39,7 @@
   <case id="generic-array">
     <description>String of a flat array prints its answer, or is refused at run time; it never traps.</description>
     <file name="generic.js">export function main() { console.log(String([1,2])); return 0; }</file>
-    <command args="run generic.js"><one-of>
+    <command args="generic.js"><one-of>
       <expect><exit>success</exit><stdout>
 1,2
 0
@@ -50,7 +50,7 @@
   <case id="generic-index-of">
     <description>indexOf called on an array-like prints its answer, or is refused at run time; it never traps.</description>
     <file name="generic.js">export function main() { console.log(Array.prototype.indexOf.call(((o) =&gt; { o.length = 3; o[0] = "x"; o[2] = "y"; return o; })(new Object()), "y")); return 0; }</file>
-    <command args="run generic.js"><one-of>
+    <command args="generic.js"><one-of>
       <expect><exit>success</exit><stdout>
 2
 0
@@ -61,7 +61,7 @@
   <case id="generic-sort">
     <description>sort then join prints its answer, or is refused at run time; it never traps.</description>
     <file name="generic.js">export function main() { console.log(((a) =&gt; { a.sort(); return a.join(","); })([3,1,2])); return 0; }</file>
-    <command args="run generic.js"><one-of>
+    <command args="generic.js"><one-of>
       <expect><exit>success</exit><stdout>
 1,2,3
 0
@@ -72,37 +72,37 @@
   <case id="families-computed">
     <description>Intrinsic families (d-intrinsic-families): a program that can reach a global by a name made at run time builds every family.</description>
     <file name="families-computed.js">export function main() { const name = ["Uint8", "Array"].join(""); return new globalThis[name]([7, 8])[1]; }</file>
-    <command args="run families-computed.js"><stdout>8</stdout></command>
+    <command args="families-computed.js"><stdout>8</stdout></command>
   </case>
   <case id="families-script">
     <description>A script that reaches typed arrays and Proxy through this by computed names builds their families.</description>
     <file name="families-script.js">var bytes = new this["Float" + "64Array"](2); bytes[1] = 2.5; console.log(bytes[1], typeof this["Pro" + "xy"]);</file>
-    <command args="run --script families-script.js"><stdout>2.5 function</stdout></command>
+    <command args="--script families-script.js"><stdout>2.5 function</stdout></command>
   </case>
   <case id="families-compiled">
     <description>Code compiled at run time can reach a family the program does not name.</description>
     <file name="families-compiled.js">export function main() { const make = (() =&gt; 0).constructor; return make("return new Int8Array([300])[0]")(); }</file>
-    <command args="run families-compiled.js"><stdout>44</stdout></command>
+    <command args="families-compiled.js"><stdout>44</stdout></command>
   </case>
   <case id="families-collections">
     <description>Collections reached by a computed name build their family.</description>
     <file name="families-collections.js">var cache = new this["Weak" + "Map"](); var key = {}; cache.set(key, new Map([[1, new Set([2])]])); console.log(cache.get(key).get(1).size);</file>
-    <command args="run --script families-collections.js"><stdout>1</stdout></command>
+    <command args="--script families-collections.js"><stdout>1</stdout></command>
   </case>
   <case id="families-date">
     <description>Date reached by a computed name builds its family.</description>
     <file name="families-date.js">var made = new this["Da" + "te"](86400000); console.log(made.toISOString(), JSON.stringify([made]));</file>
-    <command args="run --script families-date.js"><stdout>1970-01-02T00:00:00.000Z ["1970-01-02T00:00:00.000Z"]</stdout></command>
+    <command args="--script families-date.js"><stdout>1970-01-02T00:00:00.000Z ["1970-01-02T00:00:00.000Z"]</stdout></command>
   </case>
   <case id="families-web">
     <description>atob's DOMException is an Error with its name and code.</description>
     <file name="families-web.js">try { atob("*"); } catch (error) { console.log(error.name, error.code, error instanceof Error); }</file>
-    <command args="run --script families-web.js"><stdout>InvalidCharacterError 5 true</stdout></command>
+    <command args="--script families-web.js"><stdout>InvalidCharacterError 5 true</stdout></command>
   </case>
   <case id="replacer-wide">
     <description>A replacer function in a program whose own calls are narrower than the replace bodies' calls.</description>
     <file name="replacer.js">console.log("ab".replace("a", (c) =&gt; c + 1), "ab".replace(/b/, (c) =&gt; c + 2), "abab".replaceAll("a", () =&gt; "x"));</file>
-    <command args="run replacer.js"><stdout>a1b ab2 xbxb</stdout></command>
+    <command args="replacer.js"><stdout>a1b ab2 xbxb</stdout></command>
   </case>
   <case id="replacer-last-index-guest">
     <description>A replacer function with a RegExp whose lastIndex converts through guest code (an object's valueOf or Symbol.toPrimitive): without g, RegExpBuiltinExec's ToLength runs it once, in bytecode; under g lastIndex is only written.</description>
@@ -117,7 +117,7 @@ global.lastIndex = { valueOf() { log.push("never"); return 0; } };
 console.log("o1 o2".replace(order, (m, d) =&gt; "#" + d), "o1 o2".replace(tagged, (m, d) =&gt; "#" + d),
   "o1 o2".replaceAll(global, (m, d) =&gt; "#" + d), log.join(","));
     </file>
-    <command args="run replacer-last-index.js"><stdout>#1 o2 #1 o2 #1 #2 valueOf,number</stdout></command>
+    <command args="replacer-last-index.js"><stdout>#1 o2 #1 o2 #1 #2 valueOf,number</stdout></command>
   </case>
   <case id="effect-natives">
     <description>console.log and Date.now read as values finish their call with the direct call's effect; map's call logs every argument it passes.</description>
@@ -126,7 +126,7 @@ export function main() { const log = console.log, now = Date.now;
   log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);
   return typeof now() === "number" &amp;&amp; log(0) === undefined ? 0 : 1; }
     </file>
-    <command args="run effect-natives.js"><stdout>
+    <command args="effect-natives.js"><stdout>
 order 7
 order 7
 7
@@ -138,14 +138,14 @@ order 7
   </case>
   <case id="concat-sparse">
     <description>tests/concat-sparse.js prints each sparse concatenation.</description>
-    <command args="run tests/concat-sparse.js"><stdout>
+    <command args="tests/concat-sparse.js"><stdout>
 33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
 0
 </stdout></command>
   </case>
   <case id="collection-iterables">
     <description>Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).</description>
-    <command args="run tests/collection-iterables.js"><stdout file="tests/collection-iterables.expected" exact="true"/></command>
+    <command args="tests/collection-iterables.js"><stdout file="tests/collection-iterables.expected" exact="true"/></command>
   </case>
   <case id="collection-sites">
     <description>A function's new Set(x) sites share the iterator protocol's frame slots: 120 bindings of them fit its 256 locals.</description>
@@ -156,7 +156,7 @@ function many() {
 </repeat>  return s1.size + s120.size; }
 console.log(many(), new Map(new Map((function* () { yield [1, new Set(g(2))]; })()).entries()).get(1).size);
     </file>
-    <command args="run collection-sites.js"><stdout>3 2</stdout></command>
+    <command args="collection-sites.js"><stdout>3 2</stdout></command>
   </case>
   <case id="spread-sites">
     <description>Spreads of iterables share the iterator protocol's frame slots too: 120 of them in one function.</description>
@@ -166,25 +166,25 @@ function many(t, s) {
 </repeat>  return a1.length + a120.length; }
 console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) =&gt; [...c + c]).flat()].join(""));
     </file>
-    <command args="run spread-sites.js"><stdout>8 aabbcc</stdout></command>
+    <command args="spread-sites.js"><stdout>8 aabbcc</stdout></command>
   </case>
   <case id="performance">
     <description>performance.now() and timeOrigin, as Node gives them (tests/performance.expected).</description>
-    <command args="run tests/performance.js"><stdout file="tests/performance.expected" exact="true"/></command>
+    <command args="tests/performance.js"><stdout file="tests/performance.expected" exact="true"/></command>
   </case>
   <case id="regexp-strings">
     <description>Properties of strings and \q{...} strings under v, as Node gives them (tests/regexp-strings.expected).</description>
-    <command args="run tests/regexp-strings.js"><stdout file="tests/regexp-strings.expected" exact="true"/></command>
+    <command args="tests/regexp-strings.js"><stdout file="tests/regexp-strings.expected" exact="true"/></command>
   </case>
   <case id="backtrack">
     <description>A backtrack stack grows from the executor's allocator: a quantified alternation over 20,000 iterations.</description>
     <file name="backtrack.js">console.log(/^(?:ab|a)+$/.test("ab".repeat(20000)), "x".repeat(20000).replace(/(x|y)+/, "z"), /^\p{RGI_Emoji}+$/v.test("👍🏽".repeat(3000)));</file>
-    <command args="run backtrack.js"><stdout>true z true</stdout></command>
-  </case><case id="long-join"><description>The CLI's program heap grows from its allocator, and a long join copies each unit once per level: strings of hundreds of kilobytes beside each other, and joins of 300,000 parts, as Node gives them.</description><file name="long-join.js">const parts = Array(300000).fill("ab"); console.log("ab".repeat(100000).length, "x".repeat(200000).length, parts.join("").length, parts.join(", ").length, new Float64Array(100000).fill(1.5).join().length);</file><command args="run long-join.js"><stdout>200000 200000 600000 1199998 399999</stdout></command></case>
+    <command args="backtrack.js"><stdout>true z true</stdout></command>
+  </case><case id="long-join"><description>The CLI's program heap grows from its allocator, and a long join copies each unit once per level: strings of hundreds of kilobytes beside each other, and joins of 300,000 parts, as Node gives them.</description><file name="long-join.js">const parts = Array(300000).fill("ab"); console.log("ab".repeat(100000).length, "x".repeat(200000).length, parts.join("").length, parts.join(", ").length, new Float64Array(100000).fill(1.5).join().length);</file><command args="long-join.js"><stdout>200000 200000 600000 1199998 399999</stdout></command></case>
   <case id="proxy-rest">
     <description>An object spread and an object rest of a Proxy run its ownKeys, getOwnPropertyDescriptor and get traps in Node's order, and a rest skips the keys its pattern named before reading them: an excluded getter runs once, as in Node.</description>
     <file name="proxy-rest.js">const log = []; const order = new Proxy({ id: 1, total: 2 }, { ownKeys: (t) =&gt; { log.push("ownKeys"); return Reflect.ownKeys(t); }, getOwnPropertyDescriptor: (t, k) =&gt; { log.push("describe " + k); return Reflect.getOwnPropertyDescriptor(t, k); }, get: (t, k) =&gt; { log.push("get " + String(k)); return t[k]; } }); const { id, ...rest } = order; const copy = { ...order }; const payment = { get status() { log.push("status"); return "paid"; }, amount: 5 }; const { status, ...others } = payment; console.log(id, JSON.stringify(rest), JSON.stringify(copy), status, JSON.stringify(others)); console.log(log.join(", "));</file>
-    <command args="run proxy-rest.js">
+    <command args="proxy-rest.js">
       <stdout>1 {"total":2} {"id":1,"total":2} paid {"amount":5}
 get id, ownKeys, describe total, get total, ownKeys, describe id, get id, describe total, get total, status</stdout>
     </command>
@@ -236,18 +236,18 @@ const err = new Error("x"); Object.setPrototypeOf(err, base); console.log(Object
 const d = new Date(0); Object.setPrototypeOf(d, base); console.log(Object.prototype.toString.call(d));
 const a = [1]; Object.setPrototypeOf(a, base); console.log(Object.prototype.toString.call(a));
 console.log(Object.prototype.toString.call(new Proxy([], {})), Object.prototype.toString.call(new Proxy(() =&gt; 1, {})));</file>
-    <command args="run proxy-cross-calls.js"><stdout>3 true trap construct
+    <command args="proxy-cross-calls.js"><stdout>3 true trap construct
 4 5 construct 4,construct 5
 TypeError
 total [["total",9]] {"total":9} [object Object] [object Object]
 2 {"id":1,"note":"x"} {"id":1,"secret":2,"note":"x"} gopd id,gopd note,gopd id,gopd secret,gopd note
 b,a ,
 true 1,2,3 1,2,3 1,2,3</stdout></command>
-    <command args="run proxy-call-traps.js"><stdout>3 true trap construct
+    <command args="proxy-call-traps.js"><stdout>3 true trap construct
 5 9 trap apply,trap get,trap apply
 applied 1,2 read apply
 8</stdout></command>
-    <command args="run proxy-inherited-tag.js"><stdout>[object Object] [object Object] [object Object]
+    <command args="proxy-inherited-tag.js"><stdout>[object Object] [object Object] [object Object]
 [object Refund] [object Refund]
 [object Error]
 [object Date]
@@ -274,33 +274,33 @@ const quote = Object.create(pricing);
 Object.defineProperty(quote, "total", { value: 12, enumerable: true });
 try { quote.tax = 1; } catch (error) { console.log(error.name); }
 console.log(`${pricing}`, quote.currency, "currency" in quote, "tax" in quote, Object.keys(quote).join(), `${quote}`);</file>
-    <command args="run proxy-text.js"><stdout>order 1 order 1! order 1 order 1 true
+    <command args="proxy-text.js"><stdout>order 1 order 1! order 1 order 1 true
 Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),valueOf,toString,Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),toString,Symbol(Symbol.toPrimitive),valueOf,toString
 42 forty-two forty-two1 84 true
 function () { [native code] } [object Object]
 TypeError
 items undefined false 2</stdout></command>
-    <command args="run ptp-main.mjs"><stdout>TypeError
+    <command args="ptp-main.mjs"><stdout>TypeError
 pricing module EUR true false total pricing module</stdout></command>
   </case>
   <case id="proxy-for-in">
     <description>A for-in over a Proxy lists its keys through its ownKeys, getOwnPropertyDescriptor and getPrototypeOf traps, at the top level and inside a function (whose names come through the library image), as Node gives them.</description>
     <file name="proxy-for-in.js">const order = Object.create({ inherited: 1 }); order.id = 1; order.total = 2; Object.defineProperty(order, "hidden", { value: 0 }); for (const key in new Proxy(order, {})) console.log(key);</file>
     <file name="proxy-for-in-function.js">export function main() { const seen = []; const listed = new Proxy({ id: 1 }, { ownKeys: () =&gt; ["id", "extra"], getOwnPropertyDescriptor: (t, k) =&gt; k === "extra" ? { value: 2, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k) }); for (const key in listed) seen.push(key); return seen.join(); }</file>
-    <command args="run proxy-for-in.js"><stdout>id
+    <command args="proxy-for-in.js"><stdout>id
 total
 inherited</stdout></command>
-    <command args="run proxy-for-in-function.js"><stdout>"id,extra"</stdout></command>
+    <command args="proxy-for-in-function.js"><stdout>"id,extra"</stdout></command>
   </case>
   <case id="proxy-prototype">
     <description>A Proxy as an object's or an array's prototype answers what the object does not hold itself: its get, has and set traps run with the object as the receiver, a set without a trap defines the property on the object, and a field read in a loop asks the trap each time, at the top level and inside a function, as Node gives them.</description>
     <file name="proxy-prototype.js">export function main() { const log = []; const defaults = new Proxy({ currency: "EUR", status: "open" }, { get(t, k, r) { log.push("get " + String(k)); return k === "owner" ? r.id : t[k]; }, has(t, k) { log.push("has " + String(k)); return k in t; }, set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); } }); const order = Object.create(defaults); order.id = 7; const seen = []; for (let i = 0; i &lt; 3; ++i) seen.push(order.currency); seen.push(order.owner, "status" in order, "id" in order, order.id); order.total = 12; seen.push(Object.keys(order).join(), Object.getPrototypeOf(order) === defaults); const quiet = Object.setPrototypeOf({ id: 8 }, new Proxy({ tax: 0.2 }, {})); quiet.note = "gift"; seen.push(quiet.tax, Object.keys(quiet).join()); const lines = Object.setPrototypeOf([], new Proxy({ 0: "default line" }, {})); seen.push(lines[0], lines.length); return seen.join("|") + " :: " + log.join(","); }</file>
     <file name="proxy-prototype-top.js">const log = []; const defaults = new Proxy({ currency: "EUR" }, { get(t, k, r) { log.push("get " + String(k)); return t[k]; } }); const order = Object.create(defaults); order.id = 1; console.log(order.currency, order.currency, order.id, "currency" in order); console.log(log.join(","));</file>
-    <command args="run proxy-prototype.js"><stdout>"EUR|EUR|EUR|7|true|true|7|id,total|true|0.2|id,note|default line|0 :: set id,get currency,get currency,get currency,get owner,has status,set total"</stdout></command>
+    <command args="proxy-prototype.js"><stdout>"EUR|EUR|EUR|7|true|true|7|id,total|true|0.2|id,note|default line|0 :: set id,get currency,get currency,get currency,get owner,has status,set total"</stdout></command>
     <file name="proxy-prototype-loop.js">export function main() { const log = []; const defaults = new Proxy({ currency: "EUR" }, { has(t, k) { log.push("has " + String(k)); return k in t; }, set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); } }); const order = Object.create(defaults); let n = 0; for (let i = 0; i &lt; 3; ++i) { if ("currency" in order) n++; order.total = i; } const items = Object.setPrototypeOf([1], defaults); for (let i = 0; i &lt; 2; ++i) items[3] = i; return n + " " + order.total + " " + items.length + " " + log.join(","); }</file>
-    <command args="run proxy-prototype-top.js"><stdout>EUR EUR 1 true
+    <command args="proxy-prototype-top.js"><stdout>EUR EUR 1 true
 get currency,get currency</stdout></command>
-    <command args="run proxy-prototype-loop.js"><stdout>"3 2 4 has currency,set total,has currency,has currency,set 3"</stdout></command>
+    <command args="proxy-prototype-loop.js"><stdout>"3 2 4 has currency,set total,has currency,has currency,set 3"</stdout></command>
   </case>
   <case id="proxy-cross-product">
     <description>Every operation on a Proxy runs its internal methods generically, as Node gives them: live traps on get, set, has, deleteProperty, ownKeys and getOwnPropertyDescriptor in order; a handler that is itself a Proxy; a target that is a Map; an object inheriting from a Proxy; a trap that is a getter of the handler; the get invariant through a Proxy of a Proxy; getPrototypeOf behind __proto__, instanceof and isPrototypeOf; Object.prototype.toString, Object.assign, Object.isFrozen and Reflect.set.</description>
@@ -338,7 +338,7 @@ console.log(history.__proto__ === Array.prototype, history instanceof Array, Arr
 console.log(Object.prototype.toString.call(new Proxy([], {})), Object.prototype.toString.call(new Proxy({ [Symbol.toStringTag]: "Invoice" }, {})));
 console.log(JSON.stringify(Object.assign({}, traced)), Object.isFrozen(new Proxy(settled, {})), Reflect.set(traced, "id", 8), traced.id);
 </file>
-    <command args="run proxy-cross-product.js"><stdout>7 true false [["id",7],["status","open"]]
+    <command args="proxy-cross-product.js"><stdout>7 true false [["id",7],["status","open"]]
 set status,gopd status,delete total,get id,has id,has total,ownKeys,gopd id,get id,gopd status,get status
 5 true true ["currency"] set,getOwnPropertyDescriptor,defineProperty,get,has,deleteProperty,ownKeys,getOwnPropertyDescriptor
 TypeError
@@ -354,21 +354,21 @@ true true true
   </case>
   <case id="object-assign">
     <description>Object.assign reads and writes in order.</description>
-    <command args="run tests/object-assign.js"><stdout>
+    <command args="tests/object-assign.js"><stdout>
 writing first
 0
 </stdout></command>
   </case>
   <case id="define-properties">
     <description>Object.defineProperties reads its bag first.</description>
-    <command args="run tests/define-properties.js"><stdout>
+    <command args="tests/define-properties.js"><stdout>
 reading bag
 0
 </stdout></command>
   </case>
   <case id="accessor-enumeration">
     <description>Enumerating accessors calls each getter once, in order.</description>
-    <command args="run tests/accessor-enumeration.js"><stdout>
+    <command args="tests/accessor-enumeration.js"><stdout>
 read first
 read first
 read first
@@ -377,14 +377,14 @@ read first
   </case>
   <case id="descriptor-input">
     <description>A descriptor's fields are read from the input object.</description>
-    <command args="run tests/descriptor-input.js"><stdout>
+    <command args="tests/descriptor-input.js"><stdout>
 reading descriptor
 0
 </stdout></command>
   </case>
   <case id="accessors">
     <description>Getters and setters are entered.</description>
-    <command args="run tests/accessors.js"><stdout>
+    <command args="tests/accessors.js"><stdout>
 getter entered
 setter entered
 0
@@ -392,27 +392,27 @@ setter entered
   </case>
   <case id="tree-objects">
   <description>tests/tree-objects.js runs and prints what it should.</description>
-  <command args="run tests/tree-objects.js"><stdout>0</stdout></command>
+  <command args="tests/tree-objects.js"><stdout>0</stdout></command>
   </case>
   <case id="date">
   <description>Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.</description>
-  <command args="run tests/date.js"><stdout>0</stdout></command>
+  <command args="tests/date.js"><stdout>0</stdout></command>
   </case>
   <case id="uint8array">
   <description>tests/uint8array.js runs and prints what it should.</description>
-  <command args="run tests/uint8array.js"><stdout>0</stdout></command>
+  <command args="tests/uint8array.js"><stdout>0</stdout></command>
   </case>
   <case id="arraybuffer">
   <description>tests/arraybuffer.js runs and prints what it should.</description>
-  <command args="run tests/arraybuffer.js"><stdout>0</stdout></command>
+  <command args="tests/arraybuffer.js"><stdout>0</stdout></command>
   </case>
   <case id="sharedarraybuffer">
   <description>tests/sharedarraybuffer.js runs and prints what it should.</description>
-  <command args="run tests/sharedarraybuffer.js"><stdout>0</stdout></command>
+  <command args="tests/sharedarraybuffer.js"><stdout>0</stdout></command>
   </case>
   <case id="atomics">
   <description>tests/atomics.js runs and prints what it should: Atomics' operations on shared and unshared integer typed arrays, their refusals, and wait, waitAsync and notify against the CLI's waiter list.</description>
-  <command args="run tests/atomics.js"><stdout>0</stdout></command>
+  <command args="tests/atomics.js"><stdout>0</stdout></command>
   </case>
   <case id="test262-agents">
     <description>test262's $262.agent (test262/host-262.js, apps/cli/agents.c): an agent runs on a thread of its own, receives the broadcast block and value, parks in Atomics.wait until the main agent's notify wakes it, and reports; a payment ledger's counter both agents add to keeps every addition.</description>
@@ -437,13 +437,13 @@ let report;
 while ((report = $262.agent.getReport()) === null) $262.agent.sleep(1);
 console.log(woken, report, Atomics.load(ledger, 2));
     </file>
-    <command args="run --script --global $host262=host-262.js#host262 agents.js"><stdout>1 batch 7 ok 2000</stdout></command>
+    <command args="--script --global $host262=host-262.js#host262 agents.js"><stdout>1 batch 7 ok 2000</stdout></command>
   </case>
   <case id="cannot-block">
     <description>--cannot-block runs the main agent as one that cannot suspend (test262's CanBlockIsFalse): Atomics.wait on shared memory throws a TypeError, even when the element differs; waitAsync and notify still answer.</description>
     <file name="cannot-block.js">const ledger = new Int32Array(new SharedArrayBuffer(8)); let thrown = ""; try { Atomics.wait(ledger, 0, 1, 0); } catch (error) { thrown = error.constructor.name; } console.log(thrown, Atomics.waitAsync(ledger, 0, 1).value, Atomics.notify(ledger, 0));</file>
-    <command args="run --cannot-block cannot-block.js"><stdout>TypeError not-equal 0</stdout></command>
-    <command args="run cannot-block.js"><stdout> not-equal 0</stdout></command>
+    <command args="--cannot-block cannot-block.js"><stdout>TypeError not-equal 0</stdout></command>
+    <command args="cannot-block.js"><stdout> not-equal 0</stdout></command>
   </case>
   <case id="native-accessors-without-dispatch">
     <description>A program that calls no function by value, and so has no dispatcher, still reads a built-in's getter and assigns through its setter.</description>
@@ -455,63 +455,63 @@ export function main() {
         Uint8Array[Symbol.species] === Uint8Array, Promise[Symbol.species] === Promise, assigned, RegExp.input];
 }
     </file>
-    <command args="run native-accessors.js"><stdout>[true,true,true,true,"xyz","xyz"]</stdout></command>
+    <command args="native-accessors.js"><stdout>[true,true,true,true,"xyz","xyz"]</stdout></command>
   </case>
   <case id="typedarrays">
   <description>tests/typedarrays.js runs and prints what it should.</description>
-  <command args="run tests/typedarrays.js"><stdout>0</stdout></command>
+  <command args="tests/typedarrays.js"><stdout>0</stdout></command>
   </case>
   <case id="typedarray-callbacks">
   <description>tests/typedarray-callbacks.js runs and prints what it should: %TypedArray%.prototype's callback methods on the visit driver.</description>
-  <command args="run tests/typedarray-callbacks.js"><stdout>0</stdout></command>
+  <command args="tests/typedarray-callbacks.js"><stdout>0</stdout></command>
   </case>
   <case id="iterable-construction">
   <description>tests/iterable-construction.js runs and prints what it should: Set, Map, WeakSet, WeakMap and typed arrays made from iterables on the iteration driver, and %TypedArray%.from with a mapping function.</description>
-  <command args="run tests/iterable-construction.js"><stdout>0</stdout></command>
+  <command args="tests/iterable-construction.js"><stdout>0</stdout></command>
   </case>
   <case id="bigint-typedarray-console">
     <description>console.log prints a BigInt64Array's and a BigUint64Array's elements as BigInts, as Node does: each element read makes a BigInt.</description>
     <file name="bigint-console.js">const ledger = new BigInt64Array([-1n, 2n ** 62n]); console.log(ledger, new BigUint64Array(ledger.buffer), { ...ledger });</file>
-    <command args="run bigint-console.js"><stdout>BigInt64Array(2) [ -1n, 4611686018427387904n ] BigUint64Array(2) [ 18446744073709551615n, 4611686018427387904n ] { '0': -1n, '1': 4611686018427387904n }</stdout></command>
+    <command args="bigint-console.js"><stdout>BigInt64Array(2) [ -1n, 4611686018427387904n ] BigUint64Array(2) [ 18446744073709551615n, 4611686018427387904n ] { '0': -1n, '1': 4611686018427387904n }</stdout></command>
   </case>
   <case id="bigint-typedarray-methods">
     <description>The %TypedArray% methods read a BigInt64Array's and a BigUint64Array's elements as BigInts, as Node does: at, join and toString, a search for a BigInt (a Number is not found), fill and with by ToBigInt, and sort by signed or unsigned 64 bits.</description>
     <file name="bigint-methods.js">const balances = new BigInt64Array([5n, -6n, 2n ** 63n - 1n]); const totals = new BigUint64Array([2n ** 64n - 1n, 1n]); console.log(balances.at(-2), `${balances}`, balances.indexOf(-6n), balances.includes(5), balances.toSorted().join(), totals.toSorted().join(), new BigUint64Array(2).fill(-1n).join(), balances.with(0, 1n).join());</file>
-    <command args="run bigint-methods.js"><stdout>-6n 5,-6,9223372036854775807 1 false -6,5,9223372036854775807 1,18446744073709551615 18446744073709551615,18446744073709551615 1,-6,9223372036854775807</stdout></command>
+    <command args="bigint-methods.js"><stdout>-6n 5,-6,9223372036854775807 1 false -6,5,9223372036854775807 1,18446744073709551615 18446744073709551615,18446744073709551615 1,-6,9223372036854775807</stdout></command>
   </case>
   <case id="typedarray-receiver-define">
     <description>An ordinary set onto a typed array receiver (Reflect.set with a receiver) defines its numeric key by the typed array's [[DefineOwnProperty]] (10.4.5.3): false for an index out of range or "-0", the element stored for a valid one, as Node gives it.</description>
     <file name="receiver-define.js">const ledger = new BigInt64Array(2); console.log(Reflect.set({}, 9, 1n, ledger), Reflect.set({}, "-0", 1n, ledger), Reflect.set({}, 1, 4n, ledger), ledger[1], Reflect.set({}, 9, 1, new Float64Array(1)));</file>
-    <command args="run receiver-define.js"><stdout>false false true 4n false</stdout></command>
+    <command args="receiver-define.js"><stdout>false false true 4n false</stdout></command>
   </case>
   <case id="typedarray-super-set">
     <description>A super assignment whose home's prototype is a typed array sets a valid index as an ordinary set on this (10.4.5.5): this gets the property, the typed array keeps its element, and a frozen this throws a TypeError, as Node gives it. Before, the set was refused with UNSUPPORTED.</description>
     <file name="super-set.js">class Account { credit() { super[0] = 7n; return this[0]; } } const proto = new BigInt64Array(1); Object.setPrototypeOf(Account.prototype, proto); const account = new Account(); const frozen = Object.freeze(new Account()); let refused = ""; try { frozen.credit(); } catch (error) { refused = error.name; } console.log(account.credit(), proto[0], Object.keys(account), refused);</file>
-    <command args="run super-set.js"><stdout>7n 0n [ '0' ] TypeError</stdout></command>
+    <command args="super-set.js"><stdout>7n 0n [ '0' ] TypeError</stdout></command>
   </case>
   <case id="dataview">
   <description>tests/dataview.js runs and prints what it should.</description>
-  <command args="run tests/dataview.js"><stdout>0</stdout></command>
+  <command args="tests/dataview.js"><stdout>0</stdout></command>
   </case>
   <case id="proxy">
   <description>tests/proxy.js runs and prints what it should.</description>
-  <command args="run tests/proxy.js"><stdout>0</stdout></command>
+  <command args="tests/proxy.js"><stdout>0</stdout></command>
   </case>
   <case id="json-guest">
   <description>tests/json-guest.js runs and prints what it should.</description>
-  <command args="run tests/json-guest.js"><stdout>0</stdout></command>
+  <command args="tests/json-guest.js"><stdout>0</stdout></command>
   </case>
   <case id="finalization-registry">
   <description>tests/finalization-registry.js runs and prints what it should.</description>
-  <command args="run tests/finalization-registry.js"><stdout>0</stdout></command>
+  <command args="tests/finalization-registry.js"><stdout>0</stdout></command>
   </case>
   <case id="disposable-stack">
   <description>tests/disposable-stack.js runs and prints what it should: use, adopt, defer, move and dispose, disposal in reverse order, SuppressedError, and the refusals.</description>
-  <command args="run tests/disposable-stack.js"><stdout>0</stdout></command>
+  <command args="tests/disposable-stack.js"><stdout>0</stdout></command>
   </case>
   <case id="shadow-realm">
   <description>tests/shadow-realm.js runs and prints what it should: a ShadowRealm's completion values, its own globals and built-ins, a Script's vars and functions as the realm's globals and its let and const as the evaluation's own (declared again by the next, read on by a function made in the first), WrappedFunctions with their target's name and length in both directions, a throw from the realm as the caller's TypeError, a SyntaxError for a source that does not compile or declares a name twice, a BigInt literal compiled at run time, and the refusals.</description>
-  <command args="run tests/shadow-realm.js"><stdout>0</stdout></command>
+  <command args="tests/shadow-realm.js"><stdout>0</stdout></command>
   </case>
   <case id="shadow-realm-import-value">
     <description>ShadowRealm's importValue runs a module of the image's --import-candidates in the realm and fulfills its promise with the export, a function wrapped with its name and length; a name the module does not export, a specifier no candidate has, a module that does not compile and one that throws each reject with a TypeError. Without --import-candidates the image keeps no module text, and the import rejects.</description>
@@ -530,13 +530,13 @@ export function discounted(total) { return total - total * rate; }
 </file>
     <file name="failing.js">throw new RangeError("no rule for this region");
 </file>
-    <command args="run --import-candidates . main.js"><stdout>0.1 180 discounted 1
+    <command args="--import-candidates . main.js"><stdout>0.1 180 discounted 1
 ./discounts.js percent true
 ./refunds.js rate true
 ./broken.js rate true
 ./failing.js rate true
 </stdout></command>
-    <command args="run main.js"><exit>failure</exit><stderr>tinyscript: uncaught exception: TypeError: importValue: no module of the image has that specifier
+    <command args="main.js"><exit>failure</exit><stderr>tinyscript: uncaught exception: TypeError: importValue: no module of the image has that specifier
     at main.js:2:28
 </stderr></command>
   </case>
@@ -551,7 +551,7 @@ const second = { toString() { converted.push("second"); throw new RangeError("no
 const third = { toString() { converted.push("third"); return ""; } };
 try { Function(first, second, third); } catch (e) { console.log(e.constructor === RangeError, converted.join()); }
 </file>
-    <command args="run main.js"><stdout>42
+    <command args="main.js"><stdout>42
 true first,second
 </stdout></command>
   </case>
@@ -562,7 +562,7 @@ const matches = new Function("sku", "return new RegExp('^sku-[0-9]+$').test(sku)
 const number = new Function("order", "return /[0-9]+/.exec(order)[0]");
 console.log(constructor() === RegExp, matches("sku-77"), matches("order-1"), number("order-1042"));
 </file>
-    <command args="run main.js"><stdout>true true false 1042
+    <command args="main.js"><stdout>true true false 1042
 </stdout></command>
   </case>
   <case id="function-constructor-new-target-prototype">
@@ -587,7 +587,7 @@ async function settle() {}
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 console.log(batches instanceof GeneratorFunction, settle instanceof AsyncFunction, batches instanceof AsyncFunction);
 </file>
-    <command args="run main.js"><stdout>true true rule of 1 180
+    <command args="main.js"><stdout>true true rule of 1 180
 custom 7 true
 true packed,shipped
 true true false
@@ -595,60 +595,60 @@ true true false
   </case>
   <case id="async-disposable-stack">
   <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
-  <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>
+  <command args="tests/async-disposable-stack.js"><stdout>0</stdout></command>
   </case>
   <case id="array-from-async">
   <description>tests/array-from-async.js runs and prints what it should: Array.fromAsync over an async iterable, a sync iterable and an array-like, each value and mapped value awaited, a failing mapper or rejected value closing the iterator, refusals as rejections, and a constructor as this.</description>
-  <command args="run tests/array-from-async.js"><stdout>0</stdout></command>
+  <command args="tests/array-from-async.js"><stdout>0</stdout></command>
   </case>
   <case id="array-species-copy">
   <description>tests/array-species-copy.js runs and prints what it should: slice, splice, concat and flat with a subclass's or another species, a Proxy receiver whose traps run in the specified order, a length getter and converted positions, concat reading an index getter once, Array.of on a non-constructor making an Array, the TypeErrors of a bad constructor, a frozen result and a non-extensible flat result, nesting deeper than any fixed bound, and a long copy in bounded steps.</description>
-  <command args="run tests/array-species-copy.js"><stdout>0</stdout></command>
+  <command args="tests/array-species-copy.js"><stdout>0</stdout></command>
   </case>
   <case id="buffer-species">
   <description>tests/buffer-species.js runs and prints what it should: subarray and ArrayBuffer slice with a subclass's or another species, the start converted before the constructor is read, the species' arguments, and the TypeErrors of a species answering the same, a short or no buffer, or another content type.</description>
-  <command args="run tests/buffer-species.js"><stdout>0</stdout></command>
+  <command args="tests/buffer-species.js"><stdout>0</stdout></command>
   </case>
   <case id="iterator-limit">
   <description>tests/iterator-limit.js runs and prints what it should: take and drop with an object limit converted by its valueOf before next is read, and a throwing conversion or a limit out of range closing the iterator.</description>
-  <command args="run tests/iterator-limit.js"><stdout>0</stdout></command>
+  <command args="tests/iterator-limit.js"><stdout>0</stdout></command>
   </case>
   <case id="array-elements-guest">
   <description>tests/array-elements-guest.js runs and prints what it should: reverse, toReversed, with, toSpliced, copyWithin, fill, push, unshift, shift, includes, indexOf and lastIndexOf over a Proxy run its get, has, set and deleteProperty traps in the specification's order, an array-like's index getters run, and a push reaches a prototype's index setter.</description>
-  <command args="run tests/array-elements-guest.js"><stdout>0</stdout></command>
+  <command args="tests/array-elements-guest.js"><stdout>0</stdout></command>
   </case>
   <case id="array-join-guest">
   <description>tests/array-join-guest.js runs and prints what it should: join, toString, String, a template and + over elements whose toString is the program's convert each once in order after the separator, an array-like's length getter, separator and index getter run once each in that order, a throw and a Symbol stop the join, toString calls a receiver's own join or Object.prototype.toString, and an array that holds itself joins as "" there.</description>
-  <command args="run tests/array-join-guest.js"><stdout>0</stdout></command>
+  <command args="tests/array-join-guest.js"><stdout>0</stdout></command>
   </case>
   <case id="array-sort-guest">
   <description>tests/array-sort-guest.js runs and prints what it should: sort and toSorted without a comparator keying objects by their guest toString once each, an index's and a prototype's getter and setter, a comparator's object answer, a Symbol's TypeError, a hole made non-configurable, and a long list in bounded steps.</description>
-  <command args="run tests/array-sort-guest.js"><stdout>0</stdout></command>
+  <command args="tests/array-sort-guest.js"><stdout>0</stdout></command>
   </case>
   <case id="web">
   <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
-  <command args="run tests/web.js"><stdout>0</stdout></command>
+  <command args="tests/web.js"><stdout>0</stdout></command>
   </case>
   <case id="encoding">
   <description>tests/encoding.js runs and prints what it should.</description>
-  <command args="run tests/encoding.js"><stdout>0</stdout></command>
+  <command args="tests/encoding.js"><stdout>0</stdout></command>
   </case>
   <case id="url">
   <description>tests/url.js runs and prints what it should: URL's parser, hosts, getters and setters, and URLSearchParams on its own and as a URL's searchParams.</description>
-  <command args="run tests/url.js"><stdout>0</stdout></command>
+  <command args="tests/url.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-locale">
   <description>tests/intl-locale.js runs and prints what it should: Intl.getCanonicalLocales and Intl.Locale, with CLDR's aliases and likely subtags compiled in.</description>
-  <command args="run tests/intl-locale.js"><stdout>0</stdout></command>
+  <command args="tests/intl-locale.js"><stdout>0</stdout></command>
   </case>
   <case id="families-intl">
     <description>Intl reached by a computed name builds its family (TA_FAMILY_INTL).</description>
     <file name="families-intl.js">var space = this["In" + "tl"]; console.log(space.getCanonicalLocales("EN-gb")[0], new space.Locale("sh").maximize().toString());</file>
-    <command args="run --script families-intl.js"><stdout>en-GB sr-Latn-RS</stdout></command>
+    <command args="--script families-intl.js"><stdout>en-GB sr-Latn-RS</stdout></command>
   </case>
   <case id="console">
   <description>console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).</description>
-  <command args="run --raw tests/console.js"><stdout>
+  <command args="--raw tests/console.js"><stdout>
 1 a 2n true null undefined
 Ann is 42 years, 3.5%%, 7 extra 8
 warn { a: 1 } [ 1, [ 2 ] ]
@@ -669,272 +669,272 @@ warnerrorlog
   </case>
   <case id="uri">
   <description>tests/uri.js runs and prints what it should.</description>
-  <command args="run tests/uri.js"><stdout>0</stdout></command>
+  <command args="tests/uri.js"><stdout>0</stdout></command>
   </case>
   <case id="math-realm">
   <description>tests/math-realm.js runs and prints what it should.</description>
-  <command args="run tests/math-realm.js"><stdout>0</stdout></command>
+  <command args="tests/math-realm.js"><stdout>0</stdout></command>
   </case>
   <case id="math-functions">
   <description>tests/math-functions.js runs and prints what it should.</description>
-  <command args="run tests/math-functions.js"><stdout>0</stdout></command>
+  <command args="tests/math-functions.js"><stdout>0</stdout></command>
   </case>
   <case id="math-coercion">
   <description>tests/math-coercion.js runs and prints what it should.</description>
-  <command args="run tests/math-coercion.js"><stdout>0</stdout></command>
+  <command args="tests/math-coercion.js"><stdout>0</stdout></command>
   </case>
   <case id="numeric-globals">
   <description>tests/numeric-globals.js runs and prints what it should.</description>
-  <command args="run tests/numeric-globals.js"><stdout>0</stdout></command>
+  <command args="tests/numeric-globals.js"><stdout>0</stdout></command>
   </case>
   <case id="numeric-formatting">
   <description>tests/numeric-formatting.js runs and prints what it should.</description>
-  <command args="run tests/numeric-formatting.js"><stdout>0</stdout></command>
+  <command args="tests/numeric-formatting.js"><stdout>0</stdout></command>
   </case>
   <case id="numeric-radix">
   <description>tests/numeric-radix.js runs and prints what it should.</description>
-  <command args="run tests/numeric-radix.js"><stdout>0</stdout></command>
+  <command args="tests/numeric-radix.js"><stdout>0</stdout></command>
   </case>
   <case id="numeric-boxes">
   <description>tests/numeric-boxes.js runs and prints what it should.</description>
-  <command args="run tests/numeric-boxes.js"><stdout>0</stdout></command>
+  <command args="tests/numeric-boxes.js"><stdout>0</stdout></command>
   </case>
   <case id="symbol-boxes">
   <description>tests/symbol-boxes.js runs and prints what it should.</description>
-  <command args="run tests/symbol-boxes.js"><stdout>0</stdout></command>
+  <command args="tests/symbol-boxes.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-construct">
   <description>tests/reflect-construct.js runs and prints what it should: among the rest, a list that is no array read through its length getter and index getter once each on the caller's frame, a length object converted through its valueOf, and a length getter's throw passed on.</description>
-  <command args="run tests/reflect-construct.js"><stdout>0</stdout></command>
+  <command args="tests/reflect-construct.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-properties">
   <description>tests/reflect-properties.js runs and prints what it should: among the rest, Reflect.get converting a key object through its toString and passing on its throw, Reflect.apply and apply reading a list that is no array through its length getter once, an array's new length converted twice (ToUint32, then ToNumber) before the definition checks that the length is still writable, by defineProperty, an assignment and Reflect.set alike, and an array iterator over a list with a length getter reading its index before the length.</description>
-  <command args="run tests/reflect-properties.js"><stdout>0</stdout></command>
+  <command args="tests/reflect-properties.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-set">
   <description>tests/reflect-set.js runs and prints what it should.</description>
-  <command args="run tests/reflect-set.js"><stdout>0</stdout></command>
+  <command args="tests/reflect-set.js"><stdout>0</stdout></command>
   </case>
   <case id="regexp-search">
   <description>tests/regexp-search.js runs and prints what it should.</description>
-  <command args="run tests/regexp-search.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-search.js"><stdout>0</stdout></command>
   </case>
   <case id="regexp-exec">
   <description>tests/regexp-exec.js runs and prints what it should.</description>
-  <command args="run tests/regexp-exec.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-exec.js"><stdout>0</stdout></command>
   </case>
-  <case id="regexp-legacy"><description>tests/regexp-legacy.js runs and prints what it should: RegExp's legacy static accessors ($1 to $9, input, lastMatch, lastParen, leftContext, rightContext).</description><command args="run tests/regexp-legacy.js"><stdout>0</stdout></command></case>
+  <case id="regexp-legacy"><description>tests/regexp-legacy.js runs and prints what it should: RegExp's legacy static accessors ($1 to $9, input, lastMatch, lastParen, leftContext, rightContext).</description><command args="tests/regexp-legacy.js"><stdout>0</stdout></command></case>
   <case id="regexp-string">
   <description>tests/regexp-string.js runs and prints what it should.</description>
-  <command args="run tests/regexp-string.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-string.js"><stdout>0</stdout></command>
   </case>
   <case id="regexp-guest">
   <description>tests/regexp-guest.js runs and prints what it should.</description>
-  <command args="run tests/regexp-guest.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-guest.js"><stdout>0</stdout></command>
   </case>
   <case id="regexp-resume">
   <description>tests/regexp-resume.js runs and prints what it should.</description>
-  <command args="run tests/regexp-resume.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-resume.js"><stdout>0</stdout></command>
   </case>
   <case id="regexp-property">
   <description>tests/regexp-property.js runs and prints what it should.</description>
-  <command args="run tests/regexp-property.js"><stdout>0</stdout></command>
+  <command args="tests/regexp-property.js"><stdout>0</stdout></command>
   </case>
   <case id="sets">
   <description>tests/sets.js runs and prints what it should.</description>
-  <command args="run tests/sets.js"><stdout>0</stdout></command>
+  <command args="tests/sets.js"><stdout>0</stdout></command>
   </case>
   <case id="map-set-members">
   <description>tests/map-set-members.js runs and prints what it should.</description>
-  <command args="run tests/map-set-members.js"><stdout>0</stdout></command>
+  <command args="tests/map-set-members.js"><stdout>0</stdout></command>
   </case>
   <case id="array-constructor">
   <description>tests/array-constructor.js runs and prints what it should.</description>
-  <command args="run tests/array-constructor.js"><stdout>0</stdout></command>
+  <command args="tests/array-constructor.js"><stdout>0</stdout></command>
   </case>
   <case id="array-iterator-dispatch">
   <description>tests/array-iterator-dispatch.js runs and prints what it should.</description>
-  <command args="run tests/array-iterator-dispatch.js"><stdout>0</stdout></command>
+  <command args="tests/array-iterator-dispatch.js"><stdout>0</stdout></command>
   </case>
   <case id="set-prefix">
   <description>tests/set-prefix.js runs and prints what it should.</description>
-  <command args="run tests/set-prefix.js"><stdout>0</stdout></command>
+  <command args="tests/set-prefix.js"><stdout>0</stdout></command>
   </case>
   <case id="array-copy">
   <description>tests/array-copy.js runs and prints what it should.</description>
-  <command args="run tests/array-copy.js"><stdout>0</stdout></command>
+  <command args="tests/array-copy.js"><stdout>0</stdout></command>
   </case>
   <case id="array-join">
   <description>tests/array-join.js runs and prints what it should.</description>
-  <command args="run tests/array-join.js"><stdout>0</stdout></command>
+  <command args="tests/array-join.js"><stdout>0</stdout></command>
   </case>
   <case id="register-block-array-writes">
   <description>tests/register-block-array-writes.js runs and prints what it should.</description>
-  <command args="run tests/register-block-array-writes.js"><stdout>0</stdout></command>
+  <command args="tests/register-block-array-writes.js"><stdout>0</stdout></command>
   </case>
   <case id="array-reorder">
   <description>tests/array-reorder.js runs and prints what it should.</description>
-  <command args="run tests/array-reorder.js"><stdout>0</stdout></command>
+  <command args="tests/array-reorder.js"><stdout>0</stdout></command>
   </case>
   <case id="array-sparse">
   <description>tests/array-sparse.js: a dense array made sparse while freeze or seal walks it, by a hole, a named key, a delete or an element with attributes, and a RegExp's match array, read by built-ins; small records move from an inline pair to a layout and back to pairs.</description>
-  <command args="run tests/array-sparse.js"><stdout>0</stdout></command>
+  <command args="tests/array-sparse.js"><stdout>0</stdout></command>
   </case>
   <case id="array-splice">
   <description>tests/array-splice.js runs and prints what it should.</description>
-  <command args="run tests/array-splice.js"><stdout>0</stdout></command>
+  <command args="tests/array-splice.js"><stdout>0</stdout></command>
   </case>
   <case id="array-sort">
   <description>tests/array-sort.js runs and prints what it should.</description>
-  <command args="run tests/array-sort.js"><stdout>0</stdout></command>
+  <command args="tests/array-sort.js"><stdout>0</stdout></command>
   </case>
   <case id="array-from">
   <description>tests/array-from.js runs and prints what it should.</description>
-  <command args="run tests/array-from.js"><stdout>0</stdout></command>
+  <command args="tests/array-from.js"><stdout>0</stdout></command>
   </case>
   <case id="array-flat-map">
   <description>tests/array-flat-map.js runs and prints what it should.</description>
-  <command args="run tests/array-flat-map.js"><stdout>0</stdout></command>
+  <command args="tests/array-flat-map.js"><stdout>0</stdout></command>
   </case>
   <case id="array-to-locale-string">
   <description>tests/array-to-locale-string.js runs and prints what it should.</description>
-  <command args="run tests/array-to-locale-string.js"><stdout>0</stdout></command>
+  <command args="tests/array-to-locale-string.js"><stdout>0</stdout></command>
   </case>
   <case id="array-unscopables">
   <description>tests/array-unscopables.js runs and prints what it should.</description>
-  <command args="run tests/array-unscopables.js"><stdout>0</stdout></command>
+  <command args="tests/array-unscopables.js"><stdout>0</stdout></command>
   </case>
   <case id="object-group-by">
   <description>tests/object-group-by.js runs and prints what it should.</description>
-  <command args="run tests/object-group-by.js"><stdout>0</stdout></command>
+  <command args="tests/object-group-by.js"><stdout>0</stdout></command>
   </case>
   <case id="object-from-entries">
   <description>tests/object-from-entries.js runs and prints what it should.</description>
-  <command args="run tests/object-from-entries.js"><stdout>0</stdout></command>
+  <command args="tests/object-from-entries.js"><stdout>0</stdout></command>
   </case>
   <case id="array-concat">
   <description>tests/array-concat.js runs and prints what it should.</description>
-  <command args="run tests/array-concat.js"><stdout>0</stdout></command>
+  <command args="tests/array-concat.js"><stdout>0</stdout></command>
   </case>
   <case id="script-bigint-objects">
   <description>tests/bigint-objects.js runs with --script and prints what it should.</description>
-  <command args="run --script tests/bigint-objects.js"><stdout>SyntaxError SyntaxError SyntaxError SyntaxError 1 0 1670139203496 SyntaxError SyntaxError SyntaxError 12 1 TypeError TypeError TypeError TypeError</stdout></command>
+  <command args="--script tests/bigint-objects.js"><stdout>SyntaxError SyntaxError SyntaxError SyntaxError 1 0 1670139203496 SyntaxError SyntaxError SyntaxError 12 1 TypeError TypeError TypeError TypeError</stdout></command>
   </case>
   <case id="json-raw">
   <description>tests/json-raw.js runs and prints what it should.</description>
-  <command args="run tests/json-raw.js"><stdout>0</stdout></command>
+  <command args="tests/json-raw.js"><stdout>0</stdout></command>
   </case>
   <case id="json-reviver">
   <description>tests/json-reviver.js runs and prints what it should.</description>
-  <command args="run tests/json-reviver.js"><stdout>0</stdout></command>
+  <command args="tests/json-reviver.js"><stdout>0</stdout></command>
   </case>
   <case id="json-replacer">
   <description>tests/json-replacer.js runs and prints what it should.</description>
-  <command args="run tests/json-replacer.js"><stdout>0</stdout></command>
+  <command args="tests/json-replacer.js"><stdout>0</stdout></command>
   </case>
   <case id="destructuring-declarations">
   <description>tests/destructuring-declarations.js runs and prints what it should.</description>
-  <command args="run tests/destructuring-declarations.js"><stdout>0</stdout></command>
+  <command args="tests/destructuring-declarations.js"><stdout>0</stdout></command>
   </case>
   <case id="destructuring-heads">
   <description>tests/destructuring-heads.js runs and prints what it should.</description>
-  <command args="run tests/destructuring-heads.js"><stdout>0</stdout></command>
+  <command args="tests/destructuring-heads.js"><stdout>0</stdout></command>
   </case>
   <case id="destructuring-parameters">
   <description>tests/destructuring-parameters.js runs and prints what it should.</description>
-  <command args="run tests/destructuring-parameters.js"><stdout>0</stdout></command>
+  <command args="tests/destructuring-parameters.js"><stdout>0</stdout></command>
   </case>
   <case id="arguments-object">
   <description>tests/arguments-object.js runs and prints what it should.</description>
-  <command args="run tests/arguments-object.js"><stdout>0</stdout></command>
+  <command args="tests/arguments-object.js"><stdout>0</stdout></command>
   </case>
   <case id="pattern-object-defaults">
   <description>tests/pattern-object-defaults.js runs and prints what it should.</description>
-  <command args="run tests/pattern-object-defaults.js"><stdout>0</stdout></command>
+  <command args="tests/pattern-object-defaults.js"><stdout>0</stdout></command>
   </case>
   <case id="iterator-close">
   <description>tests/iterator-close.js runs and prints what it should.</description>
-  <command args="run tests/iterator-close.js"><stdout>0</stdout></command>
+  <command args="tests/iterator-close.js"><stdout>0</stdout></command>
   </case>
   <case id="array-visitor-identities">
   <description>tests/array-visitor-identities.js runs and prints what it should.</description>
-  <command args="run tests/array-visitor-identities.js"><stdout>0</stdout></command>
+  <command args="tests/array-visitor-identities.js"><stdout>0</stdout></command>
   </case>
   <case id="array-species">
   <description>tests/array-species.js runs and prints what it should.</description>
-  <command args="run tests/array-species.js"><stdout>0</stdout></command>
+  <command args="tests/array-species.js"><stdout>0</stdout></command>
   </case>
   <case id="collection-dispatch">
   <description>tests/collection-dispatch.js runs and prints what it should.</description>
-  <command args="run tests/collection-dispatch.js"><stdout>0</stdout></command>
+  <command args="tests/collection-dispatch.js"><stdout>0</stdout></command>
   </case>
   <case id="string-filling">
   <description>tests/string-filling.js runs and prints what it should.</description>
-  <command args="run tests/string-filling.js"><stdout>0</stdout></command>
+  <command args="tests/string-filling.js"><stdout>0</stdout></command>
   </case>
   <case id="string-patterns">
   <description>tests/string-patterns.js runs and prints what it should.</description>
-  <command args="run tests/string-patterns.js"><stdout>0</stdout></command>
+  <command args="tests/string-patterns.js"><stdout>0</stdout></command>
   </case>
   <case id="string-case">
   <description>tests/string-case.js runs and prints what it should.</description>
-  <command args="run tests/string-case.js"><stdout>0</stdout></command>
+  <command args="tests/string-case.js"><stdout>0</stdout></command>
   </case>
   <case id="string-normalize">
   <description>tests/string-normalize.js runs and prints what it should.</description>
-  <command args="run tests/string-normalize.js"><stdout>0</stdout></command>
+  <command args="tests/string-normalize.js"><stdout>0</stdout></command>
   </case>
   <case id="string-prototype">
   <description>tests/string-prototype.js runs and prints what it should.</description>
-  <command args="run tests/string-prototype.js"><stdout>0</stdout></command>
+  <command args="tests/string-prototype.js"><stdout>0</stdout></command>
   </case>
   <case id="string-builders">
   <description>tests/string-builders.js runs and prints what it should.</description>
-  <command args="run tests/string-builders.js"><stdout>0</stdout></command>
+  <command args="tests/string-builders.js"><stdout>0</stdout></command>
   </case>
   <case id="string-boxes">
   <description>tests/string-boxes.js runs and prints what it should.</description>
-  <command args="run tests/string-boxes.js"><stdout>0</stdout></command>
+  <command args="tests/string-boxes.js"><stdout>0</stdout></command>
   </case>
   <case id="error-constructors">
   <description>tests/error-constructors.js runs and prints what it should.</description>
-  <command args="run tests/error-constructors.js"><stdout>0</stdout></command>
+  <command args="tests/error-constructors.js"><stdout>0</stdout></command>
   </case>
   <case id="error-stack">
   <description>Error.prototype.stack is an accessor: a string for an error, a string-only setter that ignores the prototype.</description>
-  <command args="run tests/error-stack.js"><stdout>0</stdout></command>
-  <command args="run --target wasm tests/error-stack.js"><stdout>0</stdout></command>
+  <command args="tests/error-stack.js"><stdout>0</stdout></command>
+  <command args="--target wasm tests/error-stack.js"><stdout>0</stdout></command>
   </case>
   <case id="aggregate-error">
   <description>tests/aggregate-error.js runs and prints what it should.</description>
-  <command args="run tests/aggregate-error.js"><stdout>0</stdout></command>
+  <command args="tests/aggregate-error.js"><stdout>0</stdout></command>
   </case>
   <case id="iterator-protocol">
   <description>tests/iterator-protocol.js runs and prints what it should.</description>
-  <command args="run tests/iterator-protocol.js"><stdout>0</stdout></command>
+  <command args="tests/iterator-protocol.js"><stdout>0</stdout></command>
   </case>
   <case id="object-prototype-exotics">
   <description>tests/object-prototype-exotics.js runs and prints what it should.</description>
-  <command args="run tests/object-prototype-exotics.js"><stdout>0</stdout></command>
+  <command args="tests/object-prototype-exotics.js"><stdout>0</stdout></command>
   </case>
   <case id="numeric-coercions">
   <description>A false assertion cannot convert the argument or select a layout.</description>
-  <command args="run tests/numeric-coercions.js"><stdout>0</stdout></command>
+  <command args="tests/numeric-coercions.js"><stdout>0</stdout></command>
   </case>
   <case id="date-parse-own">
     <description>Date parses what toDateString writes, as local midnight, and a bare number as QuickJS-ng and V8 both read it (a month of 2001, 2000, or a year); other numbers are no date (d-date-parse-own). Output recorded from Node.</description>
     <file name="dates.js">console.log(["5", "0", "12", "13", "49", "50", "100", "2022", " 05 ", "012", "-5", "Sun Dec 04 2022", new Date(1670139203496).toDateString()].map(v =&gt; { const d = new Date(v); return isNaN(d) ? "NaN" : d.toISOString(); }).join(" "));</file>
-    <command args="run --script dates.js"><stdout>2001-05-01T00:00:00.000Z 2000-01-01T00:00:00.000Z 2001-12-01T00:00:00.000Z NaN 2049-01-01T00:00:00.000Z 1950-01-01T00:00:00.000Z 0100-01-01T00:00:00.000Z 2022-01-01T00:00:00.000Z 2001-05-01T00:00:00.000Z NaN NaN 2022-12-04T00:00:00.000Z 2022-12-04T00:00:00.000Z</stdout></command>
+    <command args="--script dates.js"><stdout>2001-05-01T00:00:00.000Z 2000-01-01T00:00:00.000Z 2001-12-01T00:00:00.000Z NaN 2049-01-01T00:00:00.000Z 1950-01-01T00:00:00.000Z 0100-01-01T00:00:00.000Z 2022-01-01T00:00:00.000Z 2001-05-01T00:00:00.000Z NaN NaN 2022-12-04T00:00:00.000Z 2022-12-04T00:00:00.000Z</stdout></command>
   </case>
   <case id="proxy-listing-library-image">
     <description>Object.getOwnPropertyNames read by a computed key, in a program that links no wide visitor, runs the proxy's key listing in the library image's body and answers its keys.</description>
     <file name="listing.js">export function main() { const p = new Proxy({ id: 1, total: 2 }, {}); const names = Object["get" + "OwnPropertyNames"]; return names(p).join(); }</file>
-    <command args="run listing.js"><stdout>"id,total"</stdout></command>
+    <command args="listing.js"><stdout>"id,total"</stdout></command>
   </case>
   <case id="proxy-trap-width">
     <description>A program whose own calls pass at most one argument still runs a get trap (target, key, receiver) and a set trap (target, key, value, receiver): naming Proxy makes its argument width at least four.</description>
     <file name="traps.js">export function main() { const log = []; const p = new Proxy({}, { get: (t, k) =&gt; k, set(t, k, v, r) { log.push(k, v, r === p); return true; } }); p.total = 1; return log.join() + p.id; }</file>
-    <command args="run traps.js"><stdout>"total,1,trueid"</stdout></command>
+    <command args="traps.js"><stdout>"total,1,trueid"</stdout></command>
   </case>
   <case id="console-inspect">
     <description>console.log formats values as util.inspect does in Node (d-console-inspect): quoting, keys, holes, depth, circular references, class instances, functions and classes, getters, errors without a stack, -0 and bigints, one line or one entry a line, numbers in columns. The expected text is Node 22's.</description>
@@ -985,7 +985,7 @@ console.log({ k1: 'aaaaaaaaaa', k2: 'bbbbbbbbbb', k3: 'cccccccccc', k4: 'ddddddd
 console.log([-0, 0, 1n, Symbol('q'), undefined, null, NaN, 1e21, true]);
 }
 </file>
-    <command args="run --script inspect.js"><stdout>
+    <command args="--script inspect.js"><stdout>
 {
   order: {
     id: 'ORD-1',
@@ -1213,7 +1213,7 @@ console.log({ when: new Date(8.64e15), d: new Date(-1) });
 console.log([new Boolean(true), new String("it's")]);
 console.log(new Set([new Set([new Set([new Set([1])])])]));
 </file>
-    <command args="run --script kinds.js"><stdout>
+    <command args="--script kinds.js"><stdout>
 Map(0) {}
 Map(2) { 'a' =&gt; 1, 'b' =&gt; { c: 2 } }
 Set(0) {}
@@ -1415,7 +1415,7 @@ cart.get = () =&gt; "shadowed"; console.log(cart.get("sku-1"));
 for (const key in cart) console.log("for-in", key);
 console.log(Object.entries(tags));
 </file>
-    <command args="run --script expando.js"><stdout>
+    <command args="--script expando.js"><stdout>
 ana EUR 1 2 true true
 [ 'owner', 'currency' ] true true [ 'owner' ]
 Map(1) { 'sku-1' =&gt; 2, owner: 'ana' }
@@ -1448,7 +1448,7 @@ console.log(totals[0], Object.getPrototypeOf(totals)[0]);
 Object.defineProperty(Int32Array.prototype, 3, { get() { return "prototype"; }, set(v) { throw new Error("unreachable"); }, configurable: true });
 invoice[3] = 2;
 console.log(invoice[3], Object.hasOwn(invoice, 3), Reflect.set(cents, 3, 2, invoice));</file>
-    <command args="run --script chain.js"><stdout>1250,499 1,note undefined false true
+    <command args="--script chain.js"><stdout>1250,499 1,note undefined false true
 0 false
 9001n 9000n
 undefined false true</stdout></command>
@@ -1463,8 +1463,8 @@ Stamp.prototype = Object.create(Date.prototype, { kind: { value: "stamp" } });
 const stamp = Reflect.construct(Date, [], Stamp);
 console.log(placed.label(), Object.getPrototypeOf(placed) === Placed.prototype, placed.getTime() &gt;= before &amp;&amp; placed.getTime() &lt;= after,
   stamp.kind, stamp instanceof Date, new Placed(0).toISOString());</file>
-    <command args="run --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
-    <command args="run --target wasm --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
+    <command args="--script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
+    <command args="--target wasm --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
   </case>
   <case id="global-key-then-builtin">
     <description>A new key on globalThis leaves the built-ins as they were, and a built-in replaced after it is still seen, by a bare name and through the global object.</description>
@@ -1474,7 +1474,7 @@ const before = Array.isArray([]) &amp;&amp; typeof Object.keys === 'function';
 globalThis.Array = { isArray() { return 'replaced'; } };
 Object = function Order() {};
 export function main() { return [before, Array.isArray([]), Object.name, globalThis.Object.name, config.currency].join(); }</file>
-    <command args="run global-key.js"><stdout>"true,replaced,Order,Order,USD"</stdout></command>
+    <command args="global-key.js"><stdout>"true,replaced,Order,Order,USD"</stdout></command>
   </case>
   <case id="native-inherited-field">
     <description>A built-in function reads a property it inherits from Function.prototype or Object.prototype again after that prototype is written: a read inside a loop sees the new value, not one it remembered.</description>
@@ -1490,7 +1490,7 @@ export function main() {
   }
   return totals.join();
 }</file>
-    <command args="run pricing.js"><stdout>"12,7,5"</stdout></command>
+    <command args="pricing.js"><stdout>"12,7,5"</stdout></command>
   </case>
   <case id="record-write-intercepted">
     <description>A write to an ordinary object still meets what can intercept it while the realm has getters: a setter on its prototype runs, an inherited read-only key, a non-extensible and a frozen object throw, and a new key is added.</description>
@@ -1512,7 +1512,7 @@ export function main() {
   }
   return seen.join();
 }</file>
-    <command args="run writes.js"><stdout>"TypeError,TypeError,TypeError,1200/false/gift/final//0,TypeError,TypeError,TypeError,1300/false/gift/final//1,TypeError,TypeError,TypeError,1400/false/gift/final//2"</stdout></command>
+    <command args="writes.js"><stdout>"TypeError,TypeError,TypeError,1200/false/gift/final//0,TypeError,TypeError,TypeError,1300/false/gift/final//1,TypeError,TypeError,TypeError,1400/false/gift/final//2"</stdout></command>
   </case>
   <case id="apply-and-bind-run-getters">
     <description>Function.prototype.apply reads an array-like's length and indices through their getters, in order, and Function.prototype.bind reads its target's length and name through theirs; a getter that throws throws from the call.</description>
@@ -1535,7 +1535,7 @@ try {
     console.log(error.message);
 }
 </file>
-    <command args="run main.js"><stdout>EUR order-7 x2 undefined length,1
+    <command args="main.js"><stdout>EUR order-7 x2 undefined length,1
 bound chargeCard 2
 order withdrawn
 </stdout></command>
@@ -1552,7 +1552,7 @@ console.log(Object.getOwnPropertyNames(ref).join(), "label" in ref);
 const sealed = Object.preventExtensions(new WeakRef(session));
 try { sealed.label = "late"; } catch (error) { console.log(error.constructor.name, sealed.label); }
 </file>
-    <command args="run --script weakref.js"><stdout>session cache label true true
+    <command args="--script weakref.js"><stdout>session cache label true true
 kind false
 TypeError undefined
 </stdout></command>
@@ -1566,7 +1566,7 @@ console.log(merge(() =&gt; line.replace(/;/g, "$`")));
 console.log(merge(() =&gt; line.replaceAll(";", "$'")));
 console.log(merge(() =&gt; line.replace(/(.+)/, "&lt;$1&gt;")), merge(() =&gt; "a;b".replaceAll(";", "[$`|$']")));
 </file>
-    <command args="run --script merge.js"><stdout>RangeError: Invalid string length
+    <command args="--script merge.js"><stdout>RangeError: Invalid string length
 RangeError: Invalid string length
 RangeError: Invalid string length
 720898 7
@@ -1585,7 +1585,7 @@ console.log(Array.of(new Proxy({}, {})).length, check(() =&gt; new Map(new Proxy
 const revoked = Proxy.revocable({}, {}); revoked.revoke();
 console.log(check(() =&gt; new Set(revoked.proxy)), check(() =&gt; JSON.parse(revoked.proxy)), check(() =&gt; String(Object.create(new Proxy(function () {}, {})))));
 </file>
-    <command args="run main.js"><stdout>sku-1+sku-2 undefined NaN sku-1,sku-2 2
+    <command args="main.js"><stdout>sku-1+sku-2 undefined NaN sku-1,sku-2 2
 TypeError TypeError TypeError [object Object]
 [0,null] 1
 1 TypeError 2 SyntaxError
@@ -1602,7 +1602,7 @@ console.log(tag(prices), prices.currency);
 Object.setPrototypeOf(prices, Uint8Array.prototype);
 console.log(tag(prices));
 </file>
-    <command args="run main.js"><stdout>[object Int32Array] [object Float64Array] [object Object]
+    <command args="main.js"><stdout>[object Int32Array] [object Float64Array] [object Object]
 [object Object] EUR
 [object Int32Array]
 </stdout></command>
@@ -1613,7 +1613,7 @@ console.log(tag(prices));
 const lazy = new Proxy(function () {}, { get: (target, key) =&gt; (key === "toJSON" ? () =&gt; ({ total: 12 }) : target[key]) });
 console.log(JSON.stringify(receipt), JSON.stringify({ receipt, lazy }), JSON.stringify([lazy, function () {}]));
 </file>
-    <command args="run main.js"><stdout>"receipt-7" {"receipt":"receipt-7","lazy":{"total":12}} [{"total":12},null]
+    <command args="main.js"><stdout>"receipt-7" {"receipt":"receipt-7","lazy":{"total":12}} [{"total":12},null]
 </stdout></command>
   </case>
   <case id="url-converts-in-natives">
@@ -1624,7 +1624,7 @@ console.log(t(() =&gt; parseInt(checkout)), t(() =&gt; Math.round(checkout)), t(
 console.log(t(() =&gt; JSON.parse(checkout)), t(() =&gt; BigInt(checkout)), t(() =&gt; BigInt.asIntN(8, checkout)), t(() =&gt; atob(checkout)));
 console.log(encodeURIComponent(checkout), btoa(checkout));
 </file>
-    <command args="run main.js"><stdout>NaN NaN true NaN
+    <command args="main.js"><stdout>NaN NaN true NaN
 ERR:SyntaxError ERR:SyntaxError ERR:SyntaxError ERR:InvalidCharacterError
 https%3A%2F%2Fshop.example%2Forders%3Fid%3D7%23total aHR0cHM6Ly9zaG9wLmV4YW1wbGUvb3JkZXJzP2lkPTcjdG90YWw=
 </stdout></command>
@@ -1648,7 +1648,7 @@ const unanswered = () =&gt; {
 const thrown = (C, args = []) =&gt; { try { Reflect.construct(C, args, unanswered()); return "none"; } catch (e) { return e.name; } };
 console.log([Boolean, TypeError, Date, RegExp, Array, Int8Array, Map, ArrayBuffer, Object, Promise].map((C) =&gt; thrown(C, C === Promise ? [() =&gt; {}] : [])).join(" "));
 </file>
-    <command args="run main.js"><stdout>{"id":3} true {"receipt":4}
+    <command args="main.js"><stdout>{"id":3} true {"receipt":4}
 TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError TypeError
 </stdout></command>
   </case>
@@ -1661,7 +1661,7 @@ const meta = new Proxy(Invoice, new Proxy({}, { get: (_, key) =&gt; (key === "co
 const traced = new Proxy(Order, { get: (target, key) =&gt; target[key] });
 console.log(JSON.stringify(new meta(9)), JSON.stringify(Reflect.construct.call(null, Order, [4], traced)), JSON.stringify(Reflect.construct.apply(null, [Invoice, [5], traced])));
 </file>
-    <command args="run main.js"><stdout>{"invoice":9} {"id":4} {"invoice":5}
+    <command args="main.js"><stdout>{"invoice":9} {"id":4} {"invoice":5}
 </stdout></command>
   </case>
   <case id="for-in-proxy-prototype-describes-once">
@@ -1676,7 +1676,7 @@ const keys = [];
 for (const key in item) keys.push(key);
 console.log(keys.join(","), log.join(","));
 </file>
-    <command args="run main.js"><stdout>sku,price ownKeys,describe sku,describe price
+    <command args="main.js"><stdout>sku,price ownKeys,describe sku,describe price
 </stdout></command>
   </case>
   <case id="collection-methods-replaced">
@@ -1714,7 +1714,7 @@ console.log(keys.join(","), log.join(","));
 }
 console.log(checkout());
 </file>
-    <command args="run main.js"><stdout>true,false,2,own A-1,12,true,1,3,2,1,1,false,true
+    <command args="main.js"><stdout>true,false,2,own A-1,12,true,1,3,2,1,1,false,true
 </stdout></command>
   </case>
   <case id="copy-fast-paths">
@@ -1743,7 +1743,7 @@ console.log(keys.join());
 function line(qty, price) { return (this ? this.prefix : "") + qty * price + ":" + arguments.length; }
 console.log(line.call({ prefix: "#" }, 2, 3), line.apply({ prefix: "$" }, [4, 5]), line.apply(undefined, [, 5]), line.apply({ prefix: "" }, { length: 2, 0: 1, 1: 9 }), line.call());
 </file>
-    <command args="run copy-fast-paths.js"><stdout>{"id":7,"total":13,"status":"open","currency":"EUR","note":"gift"} {"total":12,"status":"open","currency":"EUR"} 7 gift a {"1":"b","sku":"x"}
+    <command args="copy-fast-paths.js"><stdout>{"id":7,"total":13,"status":"open","currency":"EUR","note":"gift"} {"total":12,"status":"open","currency":"EUR"} 7 gift a {"1":"b","sku":"x"}
 {"id":1,"status":"paid","note":"late"} set 5
 TypeError
 {"a":3,"b":2,"id":9}
@@ -1797,7 +1797,7 @@ midProxy.forEach((v, i) =&gt; {
 });
 console.log(midLog.join());
 </file>
-    <command args="run array-callback-loops.js"><stdout>[1,2] true false 1190 [[1,0,true],[2,1,true],[3,2,true]]
+    <command args="array-callback-loops.js"><stdout>[1,2] true false 1190 [[1,0,true],[2,1,true],[3,2,true]]
 4 false 0,2 0,2 1,3 14
 0,inherited,2
 1,2,3 6 [1,2,null,null] 1,2

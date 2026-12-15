@@ -1,7 +1,7 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="examples">
   <case id="bigint-source">
     <description>examples/bigint prints its values exactly, from source.</description>
-    <command args="run examples/bigint"><stdout exact="true">
+    <command args="examples/bigint"><stdout exact="true">
 -18014398509613055n
 9007199254806528n
 0n
@@ -11,8 +11,8 @@
   </case>
   <case id="bigint-compiled">
     <description>examples/bigint prints its values exactly, compiled.</description>
-    <command args="compile --out build/ examples/bigint"/>
-    <command args="run build/index.tsb"><stdout exact="true">
+    <command args="build --out build/ examples/bigint"/>
+    <command args="build/bigint.tsb"><stdout exact="true">
 -18014398509613055n
 9007199254806528n
 0n
@@ -22,10 +22,10 @@
   </case>
   <case id="examples-retry">
   <description>examples/retry runs and prints what it should.</description>
-  <command args="run examples/retry"><stdout>16</stdout></command>
+  <command args="examples/retry"><stdout>16</stdout></command>
   </case>
   <case id="examples-retry-index">
   <description>examples/retry/index.js runs and prints what it should.</description>
-  <command args="run examples/retry/index.js"><stdout>16</stdout></command>
+  <command args="examples/retry/index.js"><stdout>16</stdout></command>
   </case>
 </cases>

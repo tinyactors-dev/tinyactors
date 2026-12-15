@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // mise run wasm-host:test: each program compiled with --target wasm runs on Node.js's WebAssembly
-// engine against tinyscript-runtime.wasm, and must print what tinyscript run prints for it (its
+// engine against tinyscript-runtime.wasm, and must print what tinyscript prints for it (its
 // console output, then main's result as JSON). A program listed in expected-failures.txt must fail,
 // with the reason given there; one that passes fails the run until its line goes.
 //
 //   node tests/wasm-host/test.mjs --tinyscript build/tinyscript --runtime build/tinyscript-runtime.wasm [--all] [--wasmtime] [file...]
 //
 // --wasmtime runs each program on Wasmtime instead (tests/wasm-host/wasmtime-run.py, through uv);
-// --merged compiles each program with --link into one module with the runtime and runs that.
+// --merged compiles each program into one module with the runtime and runs that.
 // --stress N collects at every Nth intrinsic call the runtime would collect at, to test the module's
 // shadow stack of roots (slow: each collection walks the whole heap).
 //
@@ -41,7 +41,7 @@ if (!options.tinyscript || !options.runtime) {
 
 const ladder = readdirSync(join(here, 'ladder')).sort().map((name) => join(here, 'ladder', name));
 // Programs that compile code their host gives them at run time, each answered from the replies/
-// beside it (tinyscript run --host-replies).
+// beside it (tinyscript --host-replies).
 const dynamic = readdirSync(join(here, 'dynamic')).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(here, 'dynamic', name));
 const required = options.files.length ? options.files : [...ladder, ...dynamic];
 // The directory that answers a program's tinyscript:host requests, when it has one.
@@ -60,11 +60,11 @@ const expected = new Map(readFileSync(join(here, 'expected-failures.txt'), 'utf8
 const runtimeModule = await WebAssembly.compile(readFileSync(options.runtime));
 const scratch = mkdtempSync(join(tmpdir(), 'wasm-host-'));
 
-// What the engine prints for the program, as tinyscript run would print it; or why it failed.
+// What the engine prints for the program, as tinyscript would print it; or why it failed.
 async function hosted(file) {
     const image = join(scratch, `${basename(file)}.wasm`);
-    const link = options.merged ? ['--link', options.runtime] : [];
-    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm', ...link, '--out', image, file], { encoding: 'utf8' });
+    const link = options.merged ? ['--runtime', options.runtime] : ['--no-link'];
+    const compiled = spawnSync(options.tinyscript, ['build', '--target', 'wasm', ...link, '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
     if (options.wasmtime) {
         const replies = repliesOf(file);
@@ -94,7 +94,7 @@ async function hosted(file) {
 
 function native(file) {
     const replies = repliesOf(file);
-    const run = spawnSync(options.tinyscript, ['run', ...(replies ? ['--host-replies', replies] : []), file], { encoding: 'utf8' });
+    const run = spawnSync(options.tinyscript, [...(replies ? ['--host-replies', replies] : []), file], { encoding: 'utf8' });
     return run.status === 0 ? { output: run.stdout } : { error: run.stderr.trim() || `exit ${run.status}` };
 }
 
@@ -138,5 +138,5 @@ for (const file of [...required, ...reported.filter((file) => !required.includes
     }
 }
 rmSync(scratch, { recursive: true, force: true });
-if (options.all) console.log(`all: ${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} not run (tinyscript run fails)`);
+if (options.all) console.log(`all: ${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} not run (tinyscript fails)`);
 process.exit(failed ? 1 : 0);

@@ -4,7 +4,7 @@
 // talks to the shell only through the host protocol:
 //
 //   request("cli.table", [])        spec/cli.xml's tables as build/cli.inc holds them: the help,
-//                                   the version, each command's name, hidden and help, and each
+//                                   the version, each named command's name and help, and each
 //                                   shell's completion script as its lines
 //   notify("stdout.write", [text])  text to standard output, as it is
 //   notify("stderr.write", [text])  text to standard error, as it is
@@ -20,7 +20,6 @@ import { notify, request } from "tinyscript:host";
 
 interface Command {
   name: string;
-  hidden: boolean;
   help: string;
 }
 
@@ -67,13 +66,12 @@ function editDistance(left: string, right: string): number {
   return row[right.length];
 }
 
-// " (did you mean NAME?)" for the visible command nearest to word, when it is close enough to be a
+// " (did you mean NAME?)" for the command nearest to word, when it is close enough to be a
 // slip: at most two edits, and fewer than the word has letters; the first of the nearest wins.
 function suggestion(table: Table, word: string): string {
   let best = "";
   let nearest = 3;
   for (const command of table.commands) {
-    if (command.hidden) continue;
     const distance = editDistance(word, command.name);
     if (distance < nearest && distance < word.length) {
       best = command.name;
@@ -83,7 +81,7 @@ function suggestion(table: Table, word: string): string {
   return best === "" ? "" : " (did you mean " + best + "?)";
 }
 
-// The tool's help, or a command's: hidden commands too, whose help says what replaced them.
+// The tool's help, or a command's.
 function help(table: Table, operands: Array<string>): number {
   if (operands.length === 0) return print(table.help);
   const name = operands[0];

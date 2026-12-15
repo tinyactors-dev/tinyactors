@@ -107,7 +107,7 @@ typedef enum {
     TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* As TA_TINYSCRIPT_TARGET_DEFAULT. */
     /* WebAssembly for an external engine linked with tinyscript-runtime.wasm (docs/wasm-host.md): the
      * module imports its memory, its exception tag and the intrinsics from the runtime's instance, and
-     * carries register code (tinyscript.bc) for its suspending functions and for tinyscript run. */
+     * carries register code (tinyscript.bc) for its suspending functions and for tinyscript. */
     TA_TINYSCRIPT_TARGET_WASM = 2,
 } ta_tinyscript_target;
 

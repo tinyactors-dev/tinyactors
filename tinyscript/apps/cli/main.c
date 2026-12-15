@@ -312,16 +312,12 @@ static int source_input(const command *options, source_set *set, const char **en
     int directory = is_directory(options->path);
     if (directory) {
         set->root = strdup(options->path);
-        *entry = options->flags.entrypoint;
-        if (*entry == NULL) {
-            char *candidate = join_path(options->path, "index.ts", "/");
-            if (candidate == NULL) return 0;
-            struct stat status;
-            *entry = stat(candidate, &status) == 0 && S_ISREG(status.st_mode) ? "index.ts" : "index.js";
-            free(candidate);
-        }
+        char *candidate = join_path(options->path, "index.ts", "/");
+        if (candidate == NULL) return 0;
+        struct stat status;
+        *entry = stat(candidate, &status) == 0 && S_ISREG(status.st_mode) ? "index.ts" : "index.js";
+        free(candidate);
     } else {
-        if (options->flags.entrypoint != NULL) return 0;
         set->root = source_root(options->path, entry);
     }
     return set->root != NULL && load_source(set, text(*entry)) == TA_TINYSCRIPT_OK;
@@ -1998,15 +1994,15 @@ static void consider(suggestion *found, const char *word, const char *candidate)
 static const cli_command_spec *find_command(const char *name)
 {
     for (size_t index = 0; index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
-        if (strcmp(cli_commands[index].name, name) == 0) return &cli_commands[index];
+        if (index != CLI_DEFAULT_COMMAND && strcmp(cli_commands[index].name, name) == 0) return &cli_commands[index];
     return NULL;
 }
 
 /* spec/cli.xml's tables as the TypeScript layer's cli.table request takes them (apps/cli/cli.ts,
- * Table): {help, version, commands: [{name, hidden, help}], completions: [{shell, lines}]}. */
+ * Table): {help, version, commands: [{name, help}], the default command left out, completions: [{shell, lines}]}. */
 static void write_cli_table(ta_tinyscript_cbor_writer *writer)
 {
-    const uint32_t commands = sizeof cli_commands / sizeof cli_commands[0];
+    const uint32_t commands = sizeof cli_commands / sizeof cli_commands[0] - 1;
     const uint32_t completions = sizeof cli_completions / sizeof cli_completions[0];
     ta_tinyscript_cbor_write_map(writer, 4);
     ta_tinyscript_cbor_write_text(writer, text("help"));
@@ -2015,12 +2011,11 @@ static void write_cli_table(ta_tinyscript_cbor_writer *writer)
     ta_tinyscript_cbor_write_text(writer, text(cli_version));
     ta_tinyscript_cbor_write_text(writer, text("commands"));
     ta_tinyscript_cbor_write_array(writer, commands);
-    for (uint32_t index = 0; index < commands; ++index) {
-        ta_tinyscript_cbor_write_map(writer, 3);
+    for (uint32_t index = 0; index <= commands; ++index) {
+        if (index == CLI_DEFAULT_COMMAND) continue;
+        ta_tinyscript_cbor_write_map(writer, 2);
         ta_tinyscript_cbor_write_text(writer, text("name"));
         ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].name));
-        ta_tinyscript_cbor_write_text(writer, text("hidden"));
-        ta_tinyscript_cbor_write_simple(writer, cli_commands[index].hidden ? TA_TINYSCRIPT_CBOR_TRUE : TA_TINYSCRIPT_CBOR_FALSE);
         ta_tinyscript_cbor_write_text(writer, text("help"));
         ta_tinyscript_cbor_write_text(writer, text(cli_commands[index].help));
     }
@@ -2108,12 +2103,12 @@ static int unknown_flag(const command *options, const char *start, size_t length
     return 0;
 }
 
-/* A flag the option table knows but this command does not take: which visible command does. */
+/* A flag the option table knows but this command does not take: which named command does. */
 static int misplaced_flag(const command *options, int name)
 {
     const char *owner = NULL;
     for (size_t index = 0; owner == NULL && index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
-        if (!cli_commands[index].hidden && takes(&cli_commands[index], name)) owner = cli_commands[index].name;
+        if (index != CLI_DEFAULT_COMMAND && takes(&cli_commands[index], name)) owner = cli_commands[index].name;
     fprintf(stderr, "tinyscript: %s does not take --%s", options->named ? options->spec->name : "running a file",
             cli_option_specs[name].name);
     if (owner != NULL) fprintf(stderr, " (%s does)", owner);
@@ -2206,8 +2201,8 @@ static int check_arguments(const command *options)
                 options->program_arguments[0]);
         return 0;
     }
-    if (given(options, CLI_OPTION_RUNTIME) && (given(options, CLI_OPTION_LINK) || options->flags.no_link)) {
-        fprintf(stderr, "tinyscript: --runtime and --%s both say what to link; give one\n", options->flags.no_link ? "no-link" : "link");
+    if (given(options, CLI_OPTION_RUNTIME) && options->flags.no_link) {
+        fputs("tinyscript: --runtime and --no-link both say what to link; give one\n", stderr);
         return 0;
     }
     if (options->operand_count > 1 && options->spec->action == CLI_ACTION_BUILD && !out_directory(options)) {
@@ -2389,16 +2384,14 @@ static int run_action(command *options)
 }
 
 /* The runtime a wasm-host build links with: --runtime's full (the default) or core, built into the
- * tool, or its file; --link's file. None with --no-link, for compile without --link, and for another
- * target. *read is a file read, to free; 0 when the runtime is missing, which it reports. */
+ * tool, or its file. None with --no-link and for another target. *read is a file read, to free; 0
+ * when the runtime is missing, which it reports. */
 static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, ta_tinyscript_bytes *read)
 {
     *runtime = *read = (ta_tinyscript_bytes){0};
-    const char *chosen = options->flags.link ? options->flags.link : options->flags.runtime ? options->flags.runtime : "full";
-    bool building = options->spec->action == CLI_ACTION_BUILD;
-    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM || (!building && !options->flags.link))
-        return 1;
-    bool core = !options->flags.link && strcmp(chosen, "core") == 0, full = !options->flags.link && strcmp(chosen, "full") == 0;
+    const char *chosen = options->flags.runtime ? options->flags.runtime : "full";
+    if (options->flags.no_link || options->flags.target != TA_TINYSCRIPT_TARGET_WASM) return 1;
+    bool core = strcmp(chosen, "core") == 0, full = strcmp(chosen, "full") == 0;
     if (core || full) {
         *runtime = core ? runtime_core : runtime_full;
         if (runtime->length != 0) return 1;
@@ -2413,9 +2406,8 @@ static int build_runtime(const command *options, ta_tinyscript_bytes *runtime, t
     return 0;
 }
 
-/* build and compile: an image written to a file. build names it after FILE, a directory included,
- * and links a wasm-host module with the runtime --runtime chooses unless --no-link; compile names it
- * after the entry and links only with --link. */
+/* build: an image written to a file, named after FILE, a directory included; a wasm-host module is
+ * linked with the runtime --runtime chooses unless --no-link. */
 static int build_one(command *options, ta_tinyscript_bytes runtime)
 {
     if (image_file(options->path)) return message("an image is built already; build takes a source");
@@ -2425,8 +2417,7 @@ static int build_one(command *options, ta_tinyscript_bytes runtime)
     if (image.data != NULL && runtime.data != NULL && !link_runtime(runtime, &image)) {
         result = message("cannot link the module with the runtime");
     } else if (image.data != NULL) {
-        char *stem = options->spec->action == CLI_ACTION_BUILD ? image_stem(options->path, is_directory(options->path)) :
-            image_stem(entry, false);
+        char *stem = image_stem(options->path, is_directory(options->path));
         char *path = output_path(options, stem);
         result = path != NULL ? write_image(image, path) : message("cannot construct output path");
         free(path);
@@ -2510,8 +2501,7 @@ int main(int count, char **arguments)
     } else {
         switch (options.spec->action) {
         case CLI_ACTION_RUN: code = run_action(&options); break;
-        case CLI_ACTION_BUILD:
-        case CLI_ACTION_COMPILE: code = build_action(&options); break;
+        case CLI_ACTION_BUILD: code = build_action(&options); break;
         case CLI_ACTION_CHECK: code = check_action(&options); break;
         case CLI_ACTION_INSPECT: code = inspect_action(&options); break;
         default: code = 1; break;

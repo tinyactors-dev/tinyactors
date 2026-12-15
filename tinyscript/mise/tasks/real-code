@@ -143,7 +143,7 @@ report = {}
 libraries.each do |library, inputs|
   entries = parallel(inputs[:entries]) do |entry|
     name = "entry-#{library}-#{entry[:specifier]}".gsub(/[^A-Za-z0-9.-]+/, '-')
-    compile = run([cli, 'compile', '--out', File::NULL, entry[:file]])
+    compile = run([cli, 'build', '--out', File::NULL, entry[:file]])
     transcript = work.join("#{name}.xml").to_s
     made = run([sxml, 'xquery', '--allow-file-access', "--param=specifier=#{entry[:specifier]}", "--param=name=#{name}",
                 "--param=output=#{transcript}", 'corpus/tools/entry.xq'])
@@ -172,7 +172,7 @@ libraries.each do |library, inputs|
   end
   per_file = parallel(files.each_with_index.to_a) do |file, position|
     directory = isolated.join((position / 200).to_s, (position % 200).to_s)
-    result = run([cli, 'compile', '--out', File::NULL, 'm0.js'], chdir: directory.to_s)
+    result = run([cli, 'build', '--out', File::NULL, 'm0.js'], chdir: directory.to_s)
     lines = File.foreach(root.join(file)).count
     { file: file, lines: lines, status: status(result), blocker: blocker(result) }
   end

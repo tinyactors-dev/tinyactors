@@ -1,11 +1,11 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="intl">
   <case id="intl-number">
     <description>tests/intl-number.js runs and prints what it should: Intl.NumberFormat over the built-in "en" data, every expected string ICU's.</description>
-    <command args="run tests/intl-number.js"><stdout>0</stdout></command>
+    <command args="tests/intl-number.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-host-data">
     <description>Intl.NumberFormat asks the host for a locale other than "en" (intl.localeData), and the CLI answers from --locale-data's files, shortening a tag until one is found; without it every locale formats as "en".</description>
-    <command args="run --locale-data tests/intl-data tests/intl-host.js"><stdout>"1,00" de toString,valueOf
+    <command args="--locale-data tests/intl-data tests/intl-host.js"><stdout>"1,00" de toString,valueOf
 "1.234,5" de
 "-1.234,50 €" de
 "50 %" fr
@@ -43,7 +43,7 @@ de | Grüß/ /Gott/,/ /l'été/!
 fr | Grüß/ /Gott/,/ /l'été/!
 ja | Grüß/ /Gott/,/ /l'été/!
 0</stdout></command>
-    <command args="run tests/intl-host.js"><stdout>"1.00" en toString,valueOf
+    <command args="tests/intl-host.js"><stdout>"1.00" en toString,valueOf
 "1,234.5" en
 "-€1,234.50" en
 "50%" en
@@ -84,15 +84,15 @@ en | Grüß/ /Gott/,/ /l'été/!
   </case>
   <case id="intl-plural">
     <description>tests/intl-plural.js runs and prints what it should: Intl.PluralRules over the built-in "en" data, cardinal and ordinal, every expected category ICU's.</description>
-    <command args="run tests/intl-plural.js"><stdout>0</stdout></command>
+    <command args="tests/intl-plural.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-date">
     <description>tests/intl-date.js runs and prints what it should: Intl.DateTimeFormat over the built-in "en" data, in UTC and offset time zones, every expected string ICU's.</description>
-    <command args="run tests/intl-date.js"><stdout>0</stdout></command>
+    <command args="tests/intl-date.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-time-zone">
     <description>Intl.DateTimeFormat and Temporal ask the host for a named time zone's rules (intl.timeZone), Temporal resolving the gap and overlap of a transition from them, and the CLI answers from --time-zone-data's files, matching the name ignoring case; without it a named zone is a RangeError, the Etc/GMT zones still work, and the default time zone is UTC.</description>
-    <command args="run --time-zone-data tests/intl-zones tests/intl-zone.js"><stdout>Jan 4, 2026, 4:05 AM | 5 AM GMT-04:00 | America/New_York
+    <command args="--time-zone-data tests/intl-zones tests/intl-zone.js"><stdout>Jan 4, 2026, 4:05 AM | 5 AM GMT-04:00 | America/New_York
 Jan 4, 2026, 2:35 PM | 2 PM GMT+05:30 | Asia/Kolkata
 Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
 Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
@@ -107,7 +107,7 @@ P1DT1H
 0.08333333333333333 -0.08
 Europe/Berlin
 0</stdout></command>
-    <command args="run tests/intl-zone.js"><stdout>America/New_York RangeError
+    <command args="tests/intl-zone.js"><stdout>America/New_York RangeError
 Asia/Kolkata RangeError
 Europe/Berlin RangeError
 europe/BERLIN RangeError
@@ -118,7 +118,7 @@ Temporal RangeError
   </case>
   <case id="intl-calendar-data">
     <description>Temporal asks the host for the chinese and islamic-umalqura calendars' tables of years (intl.calendarData) when a program names them, replaying the call without reading its arguments again, and the CLI answers from --locale-data's calendars/ files; dates and their arithmetic in the calendar (months across a leap month, a month code kept across years, until in years and months) are ICU's.</description>
-    <command args="run --locale-data tests/intl-data tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
+    <command args="--locale-data tests/intl-data tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
 2025-01-29 13
 2033-01-31 13
 2024-03-11 1445 M09 1 30
@@ -131,7 +131,7 @@ M02L P1Y
   </case>
   <case id="intl-calendar-approximation">
     <description>Without the host's tables the chinese calendar is approximated by the corrected mean moon and sun, which agree with ICU on these years, and islamic-umalqura counts as islamic-civil (Ramadan 1446 has 30 days, not Umm al-Qura's 29).</description>
-    <command args="run tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
+    <command args="tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
 2025-01-29 13
 2033-01-31 13
 2024-03-11 1445 M09 1 30
@@ -144,15 +144,15 @@ M02L P1Y
   </case>
   <case id="intl-collator">
     <description>tests/intl-collator.js runs and prints what it should: Intl.Collator over CLDR's root collation, its options and the u extension's kf and kn, every expected order ICU's.</description>
-    <command args="run tests/intl-collator.js"><stdout>0</stdout></command>
+    <command args="tests/intl-collator.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-calendar">
     <description>tests/intl-calendar.js runs and prints what it should: Temporal in the rule-based calendars (hebrew, persian, ethiopic, islamic, japanese, roc and the others), their fields, eras and reference dates, every expected value ICU's.</description>
-    <command args="run tests/intl-calendar.js"><stdout>0</stdout></command>
+    <command args="tests/intl-calendar.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-to-locale">
     <description>localeCompare, Number's and Date's toLocaleString methods and toLocaleLowerCase and toLocaleUpperCase go through Intl: "en" built in, other locales from the host's data when --locale-data gives it.</description>
-    <command args="run --locale-data tests/intl-data tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
+    <command args="--locale-data tests/intl-data tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
 "1/4/2026"
 "4:05:06 AM"
 "January"
@@ -189,7 +189,7 @@ TypeError
 TypeError
 "2undefined"
 0</stdout></command>
-    <command args="run tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
+    <command args="tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
 "1/4/2026"
 "4:05:06 AM"
 "January"
@@ -229,7 +229,7 @@ TypeError
   </case>
   <case id="intl-list">
     <description>tests/intl-list.js runs and prints what it should: Intl.ListFormat over the built-in "en" data, every type and style, every expected string ICU's.</description>
-    <command args="run tests/intl-list.js"><stdout> | a | a and b | a, b, and c | a, b, c, d, and e
+    <command args="tests/intl-list.js"><stdout> | a | a and b | a, b, and c | a, b, c, d, and e
  | a | a &amp; b | a, b, &amp; c | a, b, c, d, &amp; e
  | a | a, b | a, b, c | a, b, c, d, e
  | a | a or b | a, b, or c | a, b, c, d, or e
@@ -257,7 +257,7 @@ TypeError
   </case>
   <case id="intl-relative">
     <description>tests/intl-relative.js runs and prints what it should: Intl.RelativeTimeFormat over the built-in "en" data, every style, numeric and unit, every expected string ICU's.</description>
-    <command args="run tests/intl-relative.js"><stdout>2 seconds ago | 1 second ago | 0 seconds ago | in 0 seconds | in 1 second | in 2 seconds | in 3 seconds | 3.5 seconds ago | in 1,000 seconds | in 1,234,567.891 seconds
+    <command args="tests/intl-relative.js"><stdout>2 seconds ago | 1 second ago | 0 seconds ago | in 0 seconds | in 1 second | in 2 seconds | in 3 seconds | 3.5 seconds ago | in 1,000 seconds | in 1,234,567.891 seconds
 2 minutes ago | 1 minute ago | 0 minutes ago | in 0 minutes | in 1 minute | in 2 minutes | in 3 minutes | 3.5 minutes ago | in 1,000 minutes | in 1,234,567.891 minutes
 2 hours ago | 1 hour ago | 0 hours ago | in 0 hours | in 1 hour | in 2 hours | in 3 hours | 3.5 hours ago | in 1,000 hours | in 1,234,567.891 hours
 2 days ago | 1 day ago | 0 days ago | in 0 days | in 1 day | in 2 days | in 3 days | 3.5 days ago | in 1,000 days | in 1,234,567.891 days
@@ -322,7 +322,7 @@ RangeError
   </case>
   <case id="intl-display">
     <description>tests/intl-display.js runs and prints what it should: Intl.DisplayNames over the built-in "en" data, every type, style and fallback, every expected string ICU's.</description>
-    <command args="run tests/intl-display.js"><stdout>en "English" "English" "English" "English"
+    <command args="tests/intl-display.js"><stdout>en "English" "English" "English" "English"
 en-US "American English" "English (United States)" "US English" "American English"
 en-GB "British English" "English (United Kingdom)" "UK English" "British English"
 en-Latn-US "English (Latin, United States)" "English (Latin, United States)" "English (Latin, US)" "English (Latin, United States)"
@@ -400,7 +400,7 @@ TypeError
   </case>
   <case id="intl-duration">
     <description>tests/intl-duration.js runs and prints what it should: Intl.DurationFormat over the built-in "en" data, every style and unit style, every expected string ICU's.</description>
-    <command args="run tests/intl-duration.js"><stdout>long "1 year, 2 months, 3 weeks, 4 days, 5 hours, 6 minutes, 7 seconds, 8 milliseconds, 9 microseconds, 10 nanoseconds"
+    <command args="tests/intl-duration.js"><stdout>long "1 year, 2 months, 3 weeks, 4 days, 5 hours, 6 minutes, 7 seconds, 8 milliseconds, 9 microseconds, 10 nanoseconds"
 long "1 hour, 2 minutes, 3 seconds"
 long "-1 hour, 2 minutes, 3 seconds, 450 milliseconds"
 long "2 days, 5 seconds"
@@ -458,7 +458,7 @@ RangeError
   </case>
   <case id="intl-segmenter">
     <description>tests/intl-segmenter.js runs and prints what it should: Intl.Segmenter by grapheme, word and sentence (UAX #29), containing and iteration, every segment ICU's.</description>
-    <command args="run tests/intl-segmenter.js"><stdout>{"locale":"en","granularity":"grapheme"}
+    <command args="tests/intl-segmenter.js"><stdout>{"locale":"en","granularity":"grapheme"}
 "é"@0 "a"@2 "👍🏽"@3 "🇩🇪"@7 "x"@11 "\r\n"@12 "👨‍👩‍👧"@14
 
 {"locale":"en","granularity":"word"}
@@ -481,7 +481,7 @@ TypeError
   </case>
   <case id="intl-temporal">
     <description>tests/intl-temporal.js runs and prints what it should: Temporal objects in Intl.DateTimeFormat and the Temporal types' toLocaleString, each kind's format from the options, every expected string ICU's but where V8's Temporal departs from ECMA-402.</description>
-    <command args="run tests/intl-temporal.js"><stdout>date in +14:00 "3/15/2024"
+    <command args="tests/intl-temporal.js"><stdout>date in +14:00 "3/15/2024"
 date-time in +14:00 "3/15/2024, 1:45:30 PM"
 time in +14:00 "11:30:05 PM"
 instant in +14:00 "3/16/2024, 3:45:30 AM"

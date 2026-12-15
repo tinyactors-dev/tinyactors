@@ -132,7 +132,7 @@ module Tinyscript
       case input.kind
       when :cli
         image = "#{target}.0.wasm"
-        output = execute([@cli.to_s, 'compile', '-g', '--out', image, *input.arguments])
+        output = execute([@cli.to_s, 'build', '-g', '--out', image, *input.arguments])
         File.write("#{target}.0.refused", output) unless File.file?(image)
       when :replay
         execute([@replay.to_s, *input.arguments], { 'TA_IMAGE_DUMP' => target.to_s, 'TA_IMAGE_DUMP_ONLY' => '1' })

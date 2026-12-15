@@ -18,7 +18,7 @@
     child.__lookupSetter__('total'), typeof child.__lookupSetter__('7'), child.__lookupGetter__('total2'), ''.__lookupGetter__('length'),
     thrown, nullish, Object.prototype.__defineGetter__.length, Object.prototype.__lookupSetter__.name].join(' ');
 }</file>
-    <command args="run --raw legacy.js">
+    <command args="--raw legacy.js">
       <stdout>42 true true undefined function  function   TypeError TypeError 2 __lookupSetter__</stdout>
     </command>
   </case>

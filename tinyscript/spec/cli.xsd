@@ -1,17 +1,13 @@
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
   <!--
-  The schema of spec/cli.xml, the tinyscript tool's command line, and of spec/cli-callers.xml,
-  the callers that still use the commands and flags it hides.
+  The schema of spec/cli.xml, the tinyscript tool's command line.
 
   cli.xml: <option>s, each a flag (type="flag") or a flag with a value (text, path, size: bytes
   with K, M or G; choice: one of its <choice>s, each the C constant it stores), with a one-line
   <summary> and the <requires> it needs; and <command>s, each with the action main.c runs, its
   operands (min, max, and rest="true" when the arguments after the first operand are the
-  program's), the options it <uses>, and its <example>s. A command or option with hidden="true"
-  works but is not in the help; a hidden command names what replaced it.
-
-  cli-callers.xml: per file, each <use> of a hidden command or flag, how often, and its
-  replacement, so that the callers can be moved at once.
+  program's), the options it <uses>, and its <example>s. An option with hidden="true"
+  works but is not in the help. The default command has no name to type and is not listed.
 -->
 
   <xs:simpleType name="name">
@@ -175,7 +171,6 @@
         <xs:restriction base="xs:string">
           <xs:enumeration value="run"/>
           <xs:enumeration value="build"/>
-          <xs:enumeration value="compile"/>
           <xs:enumeration value="check"/>
           <xs:enumeration value="inspect"/>
           <xs:enumeration value="help"/>
@@ -183,41 +178,8 @@
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
-    <xs:attribute name="hidden" type="xs:boolean" default="false"/>
-    <xs:attribute name="replaced-by" type="summary"/>
-    <!-- A hidden command names what replaced it, and only a hidden one does. -->
-    <xs:assert test="(string(@hidden) = 'true') = exists(@replaced-by)"/>
     <xs:assert test="string(operands/@max) = 'unbounded' or xs:integer(operands/@min) le xs:integer(string(operands/@max))"/>
     <xs:assert test="string(operands/@rest) != 'true' or string(operands/@max) = '1'"/>
   </xs:complexType>
 
-  <!-- spec/cli-callers.xml -->
-  <xs:element name="callers">
-    <xs:complexType>
-      <xs:sequence>
-        <xs:element name="caller" maxOccurs="unbounded">
-          <xs:complexType>
-            <xs:sequence>
-              <xs:element name="use" maxOccurs="unbounded">
-                <xs:complexType>
-                  <xs:simpleContent>
-                    <xs:extension base="xs:string">
-                      <xs:attribute name="legacy" type="summary" use="required"/>
-                      <xs:attribute name="modern" type="summary" use="required"/>
-                      <xs:attribute name="count" type="xs:positiveInteger" use="required"/>
-                    </xs:extension>
-                  </xs:simpleContent>
-                </xs:complexType>
-              </xs:element>
-            </xs:sequence>
-            <xs:attribute name="file" type="summary" use="required"/>
-          </xs:complexType>
-        </xs:element>
-      </xs:sequence>
-    </xs:complexType>
-    <xs:unique name="caller-file">
-      <xs:selector xpath="caller"/>
-      <xs:field xpath="@file"/>
-    </xs:unique>
-  </xs:element>
 </xs:schema>

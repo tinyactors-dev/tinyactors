@@ -214,10 +214,10 @@ module Tinyscript
       make(path('api-scenarios.inc'), %w[spec/api.xml spec/api-generate.xq], command) { sh!(*command) }
     end
 
-    # The tool's command line (spec/cli.xml), and the callers of what it hides (spec/cli-callers.xml).
+    # The tool's command line (spec/cli.xml).
     def cli_valid
-      stamp(path('cli.valid'), %w[spec/cli.xml spec/cli-callers.xml spec/cli.xsd]) do
-        sh!(@sxml, 'validate', '--schema=spec/cli.xsd', 'spec/cli.xml', 'spec/cli-callers.xml')
+      stamp(path('cli.valid'), %w[spec/cli.xml spec/cli.xsd]) do
+        sh!(@sxml, 'validate', '--schema=spec/cli.xsd', 'spec/cli.xml')
       end
     end
 

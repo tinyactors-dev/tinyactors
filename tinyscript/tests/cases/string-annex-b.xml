@@ -10,7 +10,7 @@
     ' a '.trimLeft() + '|' + ' a '.trimRight() + '|',
   ].join(' ');
 }</file>
-    <command args="run --raw annex-b.js">
+    <command args="--raw annex-b.js">
       <stdout>cd cdef true abc 2 &lt;a name="a&amp;quot;b"&gt;x&lt;/a&gt; &lt;font color="undefined"&gt;x&lt;/font&gt; &lt;a href="1"&gt;x&lt;/a&gt; &lt;b&gt;x&lt;/b&gt; &lt;tt&gt;x&lt;/tt&gt; &lt;big&gt;5&lt;/big&gt; 1 sup true true trimStart true a | a|</stdout>
     </command>
   </case>

@@ -108,7 +108,6 @@
       'Usage: ' || $program || ' ' || $command/@name || ' [flags] ' || $command/operands/@usage,
       '',
       cli:paragraph($command/summary || '.' || (if ($command/description) then ' ' || $command/description else '')),
-      if ($command/@replaced-by) then ('', 'Replaced by ' || $command/@replaced-by || '; kept for the callers that use it.') else (),
       '',
       'Flags:',
       cli:flags($command),
@@ -131,7 +130,7 @@
   <xsl:function name="cli:operand-words" as="xs:string*">
     <!-- The words a command's operand is one of: the commands for help, else a usage of words and bars. -->
     <xsl:param name="command" as="element(command)"/>
-    <xsl:sequence select="if ($command/@action = 'help') then root($command)/cli/commands/command[not(xs:boolean(@hidden))]/@name/string()
+    <xsl:sequence select="if ($command/@action = 'help') then root($command)/cli/commands/command[@name != root($command)/cli/@default]/@name/string()
       else if (matches($command/operands/@usage, '^[a-z]+(\|[a-z]+)+$')) then tokenize($command/operands/@usage, '\|') else ()"/>
   </xsl:function>
 
@@ -142,7 +141,7 @@
 
   <xsl:function name="cli:bash" as="xs:string">
     <xsl:param name="cli" as="element(cli)"/>
-    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="commands" select="$cli/commands/command[@name != $cli/@default]"/>
     <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
     <xsl:variable name="valued" select="$cli/options/option[@type != 'flag'][not(xs:boolean(@hidden))]"/>
     <xsl:sequence select="string-join((
@@ -188,7 +187,7 @@
 
   <xsl:function name="cli:zsh" as="xs:string">
     <xsl:param name="cli" as="element(cli)"/>
-    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="commands" select="$cli/commands/command[@name != $cli/@default]"/>
     <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
     <xsl:sequence select="string-join((
       '#compdef ' || $cli/@program,
@@ -229,7 +228,7 @@
   <xsl:function name="cli:fish" as="xs:string">
     <xsl:param name="cli" as="element(cli)"/>
     <xsl:variable name="program" select="string($cli/@program)"/>
-    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="commands" select="$cli/commands/command[@name != $cli/@default]"/>
     <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
     <xsl:variable name="none" select="cli:fish-quote('not __fish_seen_subcommand_from ' || string-join($commands/@name, ' '))"/>
     <xsl:sequence select="string-join((
@@ -361,7 +360,6 @@ static const cli_requirement cli_requirements[] = {
 typedef struct {
     const char *name;
     cli_action action;
-    bool hidden;
     uint32_t min_operands, max_operands; /* UINT32_MAX: unbounded */
     bool rest; /* The arguments after the first operand are the program's. */
     uint64_t options; /* A bit per cli_option_name it takes. */
@@ -374,7 +372,7 @@ typedef struct {
 </xsl:text>
     <xsl:for-each select="commands/command">
       <xsl:variable name="bits" select="(uses/@option, 'help') ! ('(UINT64_C(1) &lt;&lt; ' || cli:constant('CLI_OPTION_', .) || ')')"/>
-      <xsl:value-of select="'    {&quot;' || @name || '&quot;, ' || cli:constant('CLI_ACTION_', @action) || ', ' || xs:boolean((@hidden, 'false')[1]) || ', ' ||
+      <xsl:value-of select="'    {&quot;' || @name || '&quot;, ' || cli:constant('CLI_ACTION_', @action) || ', ' ||
         operands/@min || ', ' || (if (operands/@max = 'unbounded') then 'UINT32_MAX' else operands/@max) || ', ' ||
         xs:boolean((operands/@rest, 'false')[1]) || ',&#xA;     ' || string-join($bits, ' | ') || ',&#xA;    ' ||
         cli:string(cli:command-help(.)) || '},&#xA;'"/>
@@ -389,7 +387,7 @@ typedef struct {
       '       ' || @program || ' COMMAND [flags] ...',
       '',
       'Commands:',
-      cli:table(commands/command[not(xs:boolean(@hidden))] ! map { 'left': string(@name), 'right': string(summary) }),
+      cli:table((commands/command except $default) ! map { 'left': string(@name), 'right': string(summary) }),
       '',
       'Flags:',
       cli:flags($default),

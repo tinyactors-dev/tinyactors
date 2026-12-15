@@ -1,6 +1,6 @@
 // The $262 object test262's INTERPRETING.md asks a host to define, as much of it as
 // Tinyscript's runner provides. run-one.sh runs host262 before a Script test:
-// `tinyscript run --script --global '$host262=host-262.js#host262'`. It makes $262 an
+// `tinyscript --script --global '$host262=host-262.js#host262'`. It makes $262 an
 // ordinary global property, as a host's var would be, which a test may replace (the
 // host-owned global --global binds is read-only, so it holds the same object under another
 // name). A module test gets none: the only ones that name $262 use

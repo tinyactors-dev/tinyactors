@@ -7,12 +7,11 @@
 
   One step from intention to action: `tinyscript FILE` runs FILE, `tinyscript -e CODE` runs code,
   and each other intention is one command (build, check, inspect). Flags only say what differs
-  from the defaults. Commands the new ones replace stay, hidden from the help: hidden="true"
-  with replaced-by=. spec/cli-callers.xml lists who still calls them.
+  from the defaults. The default command, run, has no name to type:
+  `tinyscript run` runs a file named run.
 -->
   <summary>Run, build, check and inspect strict JavaScript and erasable TypeScript.</summary>
   <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image: .tsb, bytecode build wrote, or .wasm, a standalone module build --target wasm wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
-
   <options>
     <option name="eval" short="e" type="text" value="CODE">
       <summary>run CODE as a TypeScript module, its imports read from the current directory</summary>
@@ -56,16 +55,9 @@
       <summary>the runtime to link into one module: full (tinyscript-runtime.wasm, the default) or core (tinyscript-runtime-core.wasm, no compile at run time), built into release builds and into mise run wasm-host:build's but not into mise run build's, or a file</summary>
       <requires option="target" value="wasm"/>
     </option>
-    <option name="link" type="path" value="RUNTIME" hidden="true">
-      <summary>the runtime to link into one module, as --runtime PATH</summary>
-      <requires option="target" value="wasm"/>
-    </option>
     <option name="no-link" type="flag">
       <summary>write the module alone, unlinked, for a host that instantiates the runtime beside it</summary>
       <requires option="target" value="wasm"/>
-    </option>
-    <option name="entrypoint" type="path" value="FILE" hidden="true">
-      <summary>the entry file of a directory, in place of its index.ts or index.js</summary>
     </option>
     <option name="import-candidates" type="path" value="DIR" hidden="true">
       <summary>also compile DIR's .js, .mjs and .ts files as modules a computed import() can name</summary>
@@ -80,9 +72,8 @@
       <summary>print the version</summary>
     </option>
   </options>
-
   <commands>
-    <command name="run" action="run" hidden="true" replaced-by="tinyscript FILE">
+    <command name="run" action="run">
       <summary>Run a program</summary>
       <operands usage="FILE [ARGS...]" min="0" max="1" rest="true"/>
       <description>Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped).</description>
@@ -105,9 +96,9 @@
       <operands usage="FILE..." min="1" max="unbounded"/>
       <description>Writes NAME.tsb in the current directory, bytecode for tinyscript's own runtime, NAME being FILE's name without its extension, or a directory's name; --target wasm writes NAME.wasm, one standalone module, the program linked with the runtime --runtime names (--no-link writes the program's module alone). Each FILE is built on its own; with more than one, --out names a directory.</description>
       <uses option="out"/><uses option="debug"/>
-      <uses option="target"/><uses option="runtime"/><uses option="link"/><uses option="no-link"/>
+      <uses option="target"/><uses option="runtime"/><uses option="no-link"/>
       <uses option="script"/><uses option="global"/>
-      <uses option="max-memory"/><uses option="entrypoint"/>
+      <uses option="max-memory"/>
       <uses option="import-candidates"/>
       <example command="tinyscript build app.ts">write app.tsb</example>
       <example command="tinyscript build -g -o dist/ examples/cli">write dist/cli.tsb, its functions named</example>
@@ -145,22 +136,6 @@
       <example command="source &lt;(tinyscript completions bash)">complete in bash, from ~/.bashrc</example>
       <example command="tinyscript completions zsh > ~/.zfunc/_tinyscript">install for zsh, with ~/.zfunc on fpath</example>
       <example command="tinyscript completions fish > ~/.config/fish/completions/tinyscript.fish">install for fish</example>
-    </command>
-    <command name="compile" action="compile" hidden="true" replaced-by="tinyscript build">
-      <summary>Compile a program to an image</summary>
-      <operands usage="FILE" min="1" max="1"/>
-      <description>Writes NAME.tsb (NAME.wasm with --target wasm), NAME being the entry's name without its extension (index for a directory). --link links a --target wasm module with the runtime it names; without it the module is written alone.</description>
-      <uses option="out"/><uses option="debug"/>
-      <uses option="target"/><uses option="link"/>
-      <uses option="script"/><uses option="global"/>
-      <uses option="max-memory"/><uses option="entrypoint"/>
-      <example command="tinyscript compile -g --entrypoint index.ts --out build/ examples/cli">write build/index.tsb</example>
-    </command>
-    <command name="disassemble" action="inspect" hidden="true" replaced-by="tinyscript inspect">
-      <summary>Disassemble an image</summary>
-      <operands usage="FILE" min="1" max="1"/>
-      <uses option="script"/><uses option="target"/><uses option="max-memory"/>
-      <example command="tinyscript disassemble app.tsb">disassemble an image</example>
     </command>
   </commands>
 </cli>

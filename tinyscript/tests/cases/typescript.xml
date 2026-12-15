@@ -8,7 +8,7 @@ export function main() {
     return local(3) - 3;
 }
     </file>
-    <command args="run local-overload.ts"><stdout>0</stdout></command>
+    <command args="local-overload.ts"><stdout>0</stdout></command>
   </case>
   <case id="assertion-grouping">
     <description>x as T binds as a relational operator, and a tighter operator after it takes the assertion as its left operand: 1 + 2 as T * 3 is (1 + 2) * 3, each grouping as tsc emits it.</description>
@@ -16,7 +16,7 @@ export function main() {
 const x = 2, a = 1, b = 2, c = 3;
 console.log(x as number * 3, a * b as number + c, a - b as number - c, a ** b as number * c, a &lt; b as boolean, (a + b as number) * c, 1 === 3 as number - 2, 1 + 2 as number * 3, a ** b as number ** c, a &lt;&lt; b as number + c, a + b satisfies number * c, a as number &amp; b, a &amp;&amp; b as any);
     </file>
-    <command args="run --script assertion-grouping.ts"><stdout>6 5 -4 3 true 9 true 9 1 7 9 1 2</stdout></command>
+    <command args="--script assertion-grouping.ts"><stdout>6 5 -4 3 true 9 true 9 1 7 9 1 2</stdout></command>
   </case>
   <case id="compare-not-instantiation">
     <description>In TypeScript, `a &gt;= b` after `a &lt; b` is a comparison, not an instantiation a&lt;b, a&gt; assigned `= b`.</description>
@@ -24,7 +24,7 @@ console.log(x as number * 3, a * b as number + c, a - b as number - c, a ** b as
 function compare(a: bigint, b: bigint) { return [a &lt; b, a &gt;= b]; }
 console.log(compare(1n, 2n).join(), compare(3n, 3n).join());
     </file>
-    <command args="run compare.ts"><stdout>true,false false,true</stdout></command>
+    <command args="compare.ts"><stdout>true,false false,true</stdout></command>
   </case>
   <case id="return-never-call">
     <description>return f() of a call that only throws.</description>
@@ -34,20 +34,20 @@ function good() { return 1; }
 export function read(id: number) { switch (id) { case 0: return good(); case 1: return bad(); } throw new TypeError('no'); }
 export function main() { try { read(1); return 1; } catch (e) { return read(0) === 1 ? 0 : 2; } }
     </file>
-    <command args="run return-never.ts"><stdout>0</stdout></command>
+    <command args="return-never.ts"><stdout>0</stdout></command>
   </case>
   <case id="erased-type-arguments">
     <description>A type argument of a value (Array&lt;number&gt;) is erased: the image has the functions of the plain program and prints the same.</description>
     <file name="erased.ts">export function main(){const ctor=Array&lt;number&gt;;return ctor(1,2).length;}</file>
     <file name="plain.ts">export function main(){const ctor=Array;return ctor(1,2).length;}</file>
-    <command args="compile --out build/ erased.ts"/>
-    <command args="compile --out build/ plain.ts"/>
+    <command args="build --out build/ erased.ts"/>
+    <command args="build --out build/ plain.ts"/>
     <same what="functions" first="build/erased.tsb" second="build/plain.tsb"/>
     <same what="stdout" first="build/erased.tsb" second="build/plain.tsb"/>
   </case>
   <case id="enums">
     <description>TypeScript enums: the output tsc's emit gives under Node (tests/enums.expected).</description>
-    <command args="run tests/enums.ts"><stdout file="tests/enums.expected" exact="true"/></command>
+    <command args="tests/enums.ts"><stdout file="tests/enums.expected" exact="true"/></command>
   </case>
   <case id="script-enum">
     <description>An enum at a script's top level is a global, with its reverse mapping.</description>
@@ -55,7 +55,7 @@ export function main() { try { read(1); return 1; } catch (e) { return read(0) =
 enum Tier { Gold = 1, Silver }
 console.log(Tier.Silver, Tier[1], (globalThis as any).Tier === Tier);
     </file>
-    <command args="run --script script-enum.ts"><stdout>2 Gold true</stdout></command>
+    <command args="--script script-enum.ts"><stdout>2 Gold true</stdout></command>
   </case>
   <case id="const-enum-as-value">
     <description>A const enum read as a value, not through a member, is a syntax error.</description>
@@ -63,7 +63,7 @@ console.log(Tier.Silver, Tier[1], (globalThis as any).Tier === Tier);
 const enum Priority { Low = 1 }
 console.log(Priority);
     </file>
-    <command args="run const-enum.ts"><exit>failure</exit><contains stream="output">syntax error: a const enum can only be read through its members</contains></command>
+    <command args="const-enum.ts"><exit>failure</exit><contains stream="output">syntax error: a const enum can only be read through its members</contains></command>
   </case>
   <case id="const-enum-no-member">
     <description>A const enum member that is not declared is a syntax error.</description>
@@ -71,19 +71,19 @@ console.log(Priority);
 const enum Priority { Low = 1 }
 console.log(Priority.High);
     </file>
-    <command args="run const-enum.ts"><exit>failure</exit><contains stream="output">syntax error: a const enum has no member of that name</contains></command>
+    <command args="const-enum.ts"><exit>failure</exit><contains stream="output">syntax error: a const enum has no member of that name</contains></command>
   </case>
   <case id="enum-initializers">
     <description>Enum member initializers, as tsc's emit gives them under Node (tests/enum-initializers.expected).</description>
-    <command args="run tests/enum-initializers.ts"><stdout file="tests/enum-initializers.expected" exact="true"/></command>
+    <command args="tests/enum-initializers.ts"><stdout file="tests/enum-initializers.expected" exact="true"/></command>
   </case>
   <case id="enum-types">
     <description>Enum types, as tsc's emit gives them under Node (tests/enum-types.expected).</description>
-    <command args="run tests/enum-types.ts"><stdout file="tests/enum-types.expected" exact="true"/></command>
+    <command args="tests/enum-types.ts"><stdout file="tests/enum-types.expected" exact="true"/></command>
   </case>
   <case id="enum-folding">
     <description>Enum constant folding, as tsc's emit gives it under Node (tests/enum-folding.expected).</description>
-    <command args="run tests/enum-folding.ts"><stdout file="tests/enum-folding.expected" exact="true"/></command>
+    <command args="tests/enum-folding.ts"><stdout file="tests/enum-folding.expected" exact="true"/></command>
   </case>
   <case id="const-enum-constant">
     <description>A const enum's member read compiles to its constant: no call or global read in the function.</description>
@@ -91,8 +91,8 @@ console.log(Priority.High);
 const enum Priority { Low = 1, High = Low | 2 }
 export function high() { return Priority.High; }
     </file>
-    <command args="compile --target wasm -g --out build/ const-enum.ts"/>
-    <command args="disassemble build/const-enum.wasm">
+    <command args="build --no-link --target wasm -g --out build/ const-enum.ts"/>
+    <command args="inspect build/const-enum.wasm">
       <contains function="high">f64.const bits=0x4008000000000000</contains>
       <matches function="high" pattern="call|global.get" count="0"/>
     </command>
@@ -103,7 +103,7 @@ export function high() { return Priority.High; }
 enum Fee { Late = Later, Later = 4 }
 console.log(Fee.Late);
     </file>
-    <command args="run enum-forward.ts"><exit>failure</exit><contains stream="output">syntax error: an enum member initializer cannot name a member declared after it</contains></command>
+    <command args="enum-forward.ts"><exit>failure</exit><contains stream="output">syntax error: an enum member initializer cannot name a member declared after it</contains></command>
   </case>
   <case id="enum-chain">
     <description>A const enum's member at the head of a longer chain; a template member name.</description>
@@ -112,12 +112,12 @@ const enum Fee { Rate = 1.5, Label = "label" }
 enum Tier { [`gold`] = 2 }
 console.log(Fee.Rate.toFixed(2), Fee.Label.length, Tier.gold, Tier[2]);
     </file>
-    <command args="run enum-chain.ts"><stdout>1.50 5 2 gold</stdout></command>
+    <command args="enum-chain.ts"><stdout>1.50 5 2 gold</stdout></command>
   </case>
   <case id="enum-numeric-name">
     <description>tsc's name error: an enum member cannot have a numeric name.</description>
     <file name="enum-name.ts">const enum Fee { 1 = 4 }</file>
-    <command args="run enum-name.ts"><exit>failure</exit><contains stream="output">syntax error: an enum member cannot have a numeric name</contains></command>
+    <command args="enum-name.ts"><exit>failure</exit><contains stream="output">syntax error: an enum member cannot have a numeric name</contains></command>
   </case>
   <case id="enum-computed-name">
     <description>tsc's name error: computed property names are not allowed in enums.</description>
@@ -125,7 +125,7 @@ console.log(Fee.Rate.toFixed(2), Fee.Label.length, Tier.gold, Tier[2]);
 const key = "x";
 enum Fee { [key] = 4 }
     </file>
-    <command args="run enum-name.ts"><exit>failure</exit><contains stream="output">syntax error: computed property names are not allowed in enums</contains></command>
+    <command args="enum-name.ts"><exit>failure</exit><contains stream="output">syntax error: computed property names are not allowed in enums</contains></command>
   </case>
   <case id="source-spelling">
     <description>A debug image keeps a TypeScript function's source as written, type parameters and annotations included.</description>
@@ -133,8 +133,8 @@ enum Fee { [key] = 4 }
 function typed&lt;T&gt;(x: T): T { return x; }
 export function main() { return typed.toString() === "function typed&lt;T&gt;(x: T): T { return x; }" ? 0 : 1; }
     </file>
-    <command args="compile -g --out build/ source-spelling.ts"/>
-    <command args="run build/source-spelling.tsb"><stdout>0</stdout></command>
+    <command args="build -g --out build/ source-spelling.ts"/>
+    <command args="build/source-spelling.tsb"><stdout>0</stdout></command>
   </case>
   <case id="ambient-fields">
     <description>declare and abstract fields define nothing; an abstract class runs as a class; an index signature is erased (TypeScript's class members that have no run-time effect).</description>
@@ -153,7 +153,7 @@ class Payment extends Base { declare amount: number; }
 const refund = new Refund();
 console.log(Object.keys(refund).join(), "total" in refund, "region" in Order, refund.count(), new Payment().amount);
     </file>
-    <command args="run ambient-fields.ts"><stdout>lines,status false false 2 5</stdout></command>
+    <command args="ambient-fields.ts"><stdout>lines,status false false 2 5</stdout></command>
   </case>
   <case id="method-signatures">
     <description>Overload signatures and abstract methods define nothing; the implementation is the method.</description>
@@ -174,11 +174,11 @@ class Square extends Shape {
 const square = new Square("3");
 console.log(square.describe(), square.scale(2).area(), Object.getOwnPropertyNames(Square.prototype).join());
     </file>
-    <command args="run method-signatures.ts"><stdout>area 9 36 constructor,area,scale</stdout></command>
+    <command args="method-signatures.ts"><stdout>area 9 36 constructor,area,scale</stdout></command>
   </case>
   <case id="parameter-property-order">
     <description>TypeScript parameter properties (p2-parameter-properties): the program prints what tsc's ES2022 emit (useDefineForClassFields) prints under Node, recorded from Node.</description>
-    <command args="run tests/parameter-property-order.ts"><stdout exact="true">
+    <command args="tests/parameter-property-order.ts"><stdout exact="true">
 before super 7 0
 base field early undefined
 base field late undefined
@@ -192,7 +192,7 @@ total,label,early,late,reason,amount,first,second
   </case>
   <case id="parameter-properties">
     <description>TypeScript parameter properties (p2-parameter-properties): the program prints what tsc's ES2022 emit prints under Node, recorded from Node.</description>
-    <command args="run tests/parameter-properties.ts"><stdout exact="true">
+    <command args="tests/parameter-properties.ts"><stdout exact="true">
 body o1 10 eu undefined 99
 id,total,region,tags {"id":"o1","total":10,"region":"eu"}
 1 3
@@ -207,7 +207,7 @@ anon x
   <case id="parameter-property-binding-pattern">
     <description>A parameter property with a binding pattern is an early error with tsc's reason.</description>
     <file name="parameter-property-error.ts">class Order { constructor(public { total }: { total: number }) {} }</file>
-    <command args="run parameter-property-error.ts">
+    <command args="parameter-property-error.ts">
       <exit>failure</exit>
       <matches stream="stderr" pattern="syntax error: A parameter property .*using a binding pattern"/>
     </command>
@@ -215,7 +215,7 @@ anon x
   <case id="parameter-property-rest">
     <description>A rest parameter property is an early error with tsc's reason.</description>
     <file name="parameter-property-error.ts">class Order { constructor(public ...totals: number[]) {} }</file>
-    <command args="run parameter-property-error.ts">
+    <command args="parameter-property-error.ts">
       <exit>failure</exit>
       <matches stream="stderr" pattern="syntax error: A parameter property .*using a rest parameter"/>
     </command>
@@ -223,7 +223,7 @@ anon x
   <case id="parameter-property-method">
     <description>A parameter property outside a constructor is an early error with tsc's reason.</description>
     <file name="parameter-property-error.ts">class Order { refund(private total: number) {} }</file>
-    <command args="run parameter-property-error.ts">
+    <command args="parameter-property-error.ts">
       <exit>failure</exit>
       <matches stream="stderr" pattern="syntax error: A parameter property .*only allowed in a constructor implementation"/>
     </command>
@@ -231,7 +231,7 @@ anon x
   <case id="parameter-property-super">
     <description>tsc's error: with parameter properties, a super() that is not a statement of the constructor's body.</description>
     <file name="parameter-property-super.ts">class Payment {} class Refund extends Payment { constructor(readonly full: boolean) { if (full) super(); else super(); } } new Refund(true);</file>
-    <command args="run parameter-property-super.ts">
+    <command args="parameter-property-super.ts">
       <exit>failure</exit>
       <contains stream="stderr">syntax error: with parameter properties, super() must be a statement of the constructor's body</contains>
     </command>
@@ -239,7 +239,7 @@ anon x
   <case id="readonly-name">
     <description>A parameter named readonly is a name.</description>
     <file name="readonly-name.ts">function total(readonly: number) { return readonly + 1; } console.log(total(2));</file>
-    <command args="run readonly-name.ts"><stdout>3</stdout></command>
+    <command args="readonly-name.ts"><stdout>3</stdout></command>
   </case>
   <case id="default-import-ts">
     <description>A TypeScript default import (import name from) binds the name, read in a function and at the top.</description>
@@ -249,7 +249,7 @@ import isDevelopment from './flag.ts';
 console.log(isDevelopment);
 export function main() { return isDevelopment ? 1 : 2; }
 </file>
-    <command args="run default-import/index.ts"><stdout>
+    <command args="default-import/index.ts"><stdout>
 true
 1
 </stdout></command>
@@ -264,7 +264,7 @@ function c(x: number): void { return log("c" + x); }
 function d(x: number): void { return (x as any); }
 export function main() { a(1); a(0); b(1); b(0); c(2); console.log(a(1), d(7)); return 0; }
 </file>
-    <command args="run void-return.ts"><stdout>
+    <command args="void-return.ts"><stdout>
 a 0
 b-finally
 b-try
@@ -283,7 +283,7 @@ class Base {}
 class Rush extends Base implements Priced { price() { return 2; } }
 console.log(new Order().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype, new Rush() instanceof Base);
 </file>
-    <command args="run --script implements.ts"><stdout>1 true true</stdout></command>
+    <command args="--script implements.ts"><stdout>1 true true</stdout></command>
   </case>
   <case id="class-expression-implements">
     <description>A class expression with an implements clause and no name (TypeScript): no name, no parent.</description>
@@ -293,119 +293,119 @@ const Order = class implements Priced { price() { return 4; } };
 const Rush = class Named implements Priced { price() { return 5; } };
 console.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype);
 </file>
-    <command args="run --script class-expression-implements.ts"><stdout>4 5 true</stdout></command>
+    <command args="--script class-expression-implements.ts"><stdout>4 5 true</stdout></command>
   </case>
   <case id="tree-patterns">
   <description>tests/tree-patterns.ts runs and prints what it should.</description>
-  <command args="run tests/tree-patterns.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-patterns.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-visitors">
   <description>tests/tree-visitors.ts runs and prints what it should.</description>
-  <command args="run tests/tree-visitors.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-visitors.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-optional-parameters">
   <description>tests/tree-optional-parameters.ts runs and prints what it should.</description>
-  <command args="run tests/tree-optional-parameters.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-optional-parameters.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-erasure">
   <description>tests/tree-erasure.ts runs and prints what it should.</description>
-  <command args="run tests/tree-erasure.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-erasure.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-return-widen">
   <description>tests/tree-return-widen.ts runs and prints what it should.</description>
-  <command args="run tests/tree-return-widen.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-return-widen.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-types">
   <description>tests/tree-types.ts runs and prints what it should.</description>
-  <command args="run tests/tree-types.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-types.ts"><stdout>0</stdout></command>
   </case>
   <case id="tree-class-heritage">
   <description>tests/tree-class-heritage.ts runs and prints what it should.</description>
-  <command args="run tests/tree-class-heritage.ts"><stdout>0</stdout></command>
+  <command args="tests/tree-class-heritage.ts"><stdout>0</stdout></command>
   </case>
   <case id="try-returns">
   <description>tests/try-returns.ts runs and prints what it should.</description>
-  <command args="run tests/try-returns.ts"><stdout>5 -1 2</stdout></command>
+  <command args="tests/try-returns.ts"><stdout>5 -1 2</stdout></command>
   </case>
   <case id="try-finally-returns">
   <description>tests/try-finally-returns.ts runs and prints what it should.</description>
-  <command args="run tests/try-finally-returns.ts"><stdout>true false 0 0 7 20</stdout></command>
+  <command args="tests/try-finally-returns.ts"><stdout>true false 0 0 7 20</stdout></command>
   </case>
   <case id="this-parameter">
   <description>tests/this-parameter.ts runs and prints what it should.</description>
-  <command args="run tests/this-parameter.ts"><stdout>44 1 total 40 80 5</stdout></command>
+  <command args="tests/this-parameter.ts"><stdout>44 1 total 40 80 5</stdout></command>
   </case>
   <case id="decimal">
   <description>tests/decimal.ts runs and prints what it should.</description>
-  <command args="run tests/decimal.ts"><stdout>0</stdout></command>
+  <command args="tests/decimal.ts"><stdout>0</stdout></command>
   </case>
   <case id="math-annotated">
   <description>tests/math-annotated.ts runs and prints what it should.</description>
-  <command args="run tests/math-annotated.ts"><stdout>0</stdout></command>
+  <command args="tests/math-annotated.ts"><stdout>0</stdout></command>
   </case>
   <case id="class-fields-2">
   <description>tests/class-fields.ts runs and prints what it should.</description>
-  <command args="run tests/class-fields.ts"><stdout>22</stdout></command>
+  <command args="tests/class-fields.ts"><stdout>22</stdout></command>
   </case>
   <case id="modifier-fields">
   <description>tests/modifier-fields.ts runs and prints what it should.</description>
-  <command args="run tests/modifier-fields.ts"><stdout>"1,2,3,4,5,6,7,8,9"</stdout></command>
+  <command args="tests/modifier-fields.ts"><stdout>"1,2,3,4,5,6,7,8,9"</stdout></command>
   </case>
   <case id="heap">
   <description>tests/heap.ts runs and prints what it should.</description>
-  <command args="run tests/heap.ts"><stdout>45</stdout></command>
+  <command args="tests/heap.ts"><stdout>45</stdout></command>
   </case>
   <case id="type-names">
   <description>tests/type-names.ts runs and prints what it should.</description>
-  <command args="run tests/type-names.ts"><stdout>0</stdout></command>
+  <command args="tests/type-names.ts"><stdout>0</stdout></command>
   </case>
   <case id="type-arguments">
   <description>tests/type-arguments.ts runs and prints what it should.</description>
-  <command args="run tests/type-arguments.ts"><stdout>0</stdout></command>
+  <command args="tests/type-arguments.ts"><stdout>0</stdout></command>
   </case>
   <case id="enum-module-main">
   <description>tests/enum-module/main.ts runs and prints what it should.</description>
-  <command args="run tests/enum-module/main.ts"><stdout>Paid 9 8 3</stdout></command>
+  <command args="tests/enum-module/main.ts"><stdout>Paid 9 8 3</stdout></command>
   </case>
   <case id="enum-shared-main">
   <description>tests/enum-shared/main.ts runs and prints what it should.</description>
-  <command args="run tests/enum-shared/main.ts"><stdout>true true Idle</stdout></command>
+  <command args="tests/enum-shared/main.ts"><stdout>true true Idle</stdout></command>
   </case>
   <case id="enum-shared-main2">
   <description>tests/enum-shared/main2.ts runs and prints what it should.</description>
-  <command args="run tests/enum-shared/main2.ts"><stdout>true 5 5</stdout></command>
+  <command args="tests/enum-shared/main2.ts"><stdout>true 5 5</stdout></command>
   </case>
   <case id="block-shadowing">
   <description>tests/block-shadowing.ts runs and prints what it should.</description>
-  <command args="run tests/block-shadowing.ts"><stdout>0</stdout></command>
+  <command args="tests/block-shadowing.ts"><stdout>0</stdout></command>
   </case>
   <case id="for-of">
   <description>tests/for-of.ts runs and prints what it should.</description>
-  <command args="run tests/for-of.ts"><stdout>0</stdout></command>
+  <command args="tests/for-of.ts"><stdout>0</stdout></command>
   </case>
   <case id="to-string">
   <description>tests/to-string.ts runs and prints what it should.</description>
-  <command args="run tests/to-string.ts"><stdout>0</stdout></command>
+  <command args="tests/to-string.ts"><stdout>0</stdout></command>
   </case>
   <case id="enumerability">
   <description>tests/enumerability.js runs and prints what it should.</description>
-  <command args="run tests/enumerability.js"><stdout>0</stdout></command>
+  <command args="tests/enumerability.js"><stdout>0</stdout></command>
   </case>
   <case id="optional-chaining">
   <description>tests/optional-chaining.ts runs and prints what it should.</description>
-  <command args="run tests/optional-chaining.ts"><stdout>0</stdout></command>
+  <command args="tests/optional-chaining.ts"><stdout>0</stdout></command>
   </case>
   <case id="shape-writes">
   <description>tests/shape-writes.ts runs and prints what it should.</description>
-  <command args="run tests/shape-writes.ts"><stdout>0</stdout></command>
+  <command args="tests/shape-writes.ts"><stdout>0</stdout></command>
   </case>
   <case id="generic-shapes">
   <description>tests/generic-shapes.ts runs and prints what it should.</description>
-  <command args="run tests/generic-shapes.ts"><stdout>0</stdout></command>
+  <command args="tests/generic-shapes.ts"><stdout>0</stdout></command>
   </case>
   <case id="assertions">
   <description>tests/assertions.ts runs and prints what it should.</description>
-  <command args="run tests/assertions.ts"><stdout>0</stdout></command>
+  <command args="tests/assertions.ts"><stdout>0</stdout></command>
   </case>
   <case id="non-null-targets">
     <description>A non-null assertion erases in an assignment's target, as tsc emits it: a member after it or before it, a name, a compound assignment, an update, delete, a destructuring element and a for-of head.</description>
@@ -413,14 +413,14 @@ console.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order
 x!.y = 1; x![k] = 2; o.k!.s = 5; x!.y += 2; x!.y++; n! = 4; n! += 1; --n!; [n!] = [n! + 1]; ({ a: o.k!.s } = { a: 6 }); delete x![k];
 for (o.k!.s of [7]);
 console.log(JSON.stringify(x), JSON.stringify(o), n);</file>
-    <command args="run --script targets.ts"><stdout>{"y":4} {"k":{"s":7}} 5</stdout></command>
+    <command args="--script targets.ts"><stdout>{"y":4} {"k":{"s":7}} 5</stdout></command>
   </case><case id="asserted-targets"><description>A parenthesized assignment target asserted with as or satisfies is the target it asserts, as tsc takes it.</description><file name="asserted.ts">let a: any;
 const o: any = {};
 [(a as any)] = [2];
 [(o.x as number)] = [4];
 ({k: ((o.y satisfies unknown))} = {k: 5});
-console.log(a, o.x, o.y);</file><command args="run asserted.ts"><stdout>2 4 5</stdout></command></case><case id="asserted-pattern-target"><description>An asserted pattern is no assignment target: an early error, as tsc gives one.</description><file name="pattern.ts">let a: any;
-[([a] as any)] = [[1]];</file><command args="compile --out build/ pattern.ts"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command></case>
+console.log(a, o.x, o.y);</file><command args="asserted.ts"><stdout>2 4 5</stdout></command></case><case id="asserted-pattern-target"><description>An asserted pattern is no assignment target: an early error, as tsc gives one.</description><file name="pattern.ts">let a: any;
+[([a] as any)] = [[1]];</file><command args="build --out build/ pattern.ts"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command></case>
   <case id="annotated-parameter-written">
     <description>An annotated number parameter that is assigned a value of any type keeps taking a number from its callers; its binding is a tagged local the body fills from it first, so the assignment's string or number result reads right on both targets.</description>
     <file name="written.ts">function add(total: number, e: any): number { total += e; return total; }
@@ -428,7 +428,7 @@ function field(total: number, e: { lines: number }): number { total += e.lines; 
 const arrow = (a: number, e: any) =&gt; (a = a + e, a);
 export function main() { return [add(1, 2), add(1, "x"), field(1, { lines: 2 }), arrow(2, 3), arrow(2, "y")].join(","); }
 </file>
-    <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
+    <command args="written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
   </case>
   <case id="annotated-module-binding-erased">
     <description>A module's annotated bindings hold whatever JavaScript stores in them: a value cast to any, a call returning any, a definite assignment, a write from a function; the annotation is erased as a function's is.</description>
@@ -444,7 +444,7 @@ g();
 const c: number = 7;
 console.log(x, y, z, r, n, d, c + 1);
 </file>
-    <command args="run module.ts"><stdout>s 5 2 2 s late 8
+    <command args="module.ts"><stdout>s 5 2 2 s late 8
 </stdout></command>
   </case>
   <case id="typed-recursion-overflow-caught">
@@ -454,7 +454,7 @@ function chain(n: number): number { return n === 0 ? 0 : 1 + chain(n - 1); }
 try { forever(0); } catch (e) { console.log(e instanceof RangeError, (e as Error).message); }
 console.log(chain(3500));
 </file>
-    <command args="run deep.ts"><stdout>true Maximum call stack size exceeded
+    <command args="deep.ts"><stdout>true Maximum call stack size exceeded
 3500
 </stdout></command>
   </case>
@@ -482,7 +482,7 @@ export function main() {
   return [m, seen, out.join(','), tdz, total(xs), zs.length, xs[5]].join('|');
 }
 </file>
-    <command args="run arrays.ts"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
+    <command args="arrays.ts"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
     <command args="inspect arrays.ts"><matches pattern=" array_read | array_length " count="17"/></command>
     <command args="build -o arrays.wasm arrays.ts"/>
     <command args="arrays.wasm"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
@@ -536,7 +536,7 @@ export function main() {
   ].join(',');
 }
 </file>
-    <command args="run collections.ts"><stdout>"35,35,12,12,15,42,15,300"</stdout></command>
+    <command args="collections.ts"><stdout>"35,35,12,12,15,42,15,300"</stdout></command>
     <command args="inspect collections.ts"><matches pattern=" array_read "/><matches pattern=" array_length "/></command>
   </case><case id="shape-propagation-boundaries"><description>Object shapes propagate across function return types, local initializers, typed array/tuple/Record indexing, for-of iterables, method return types, nullable unions, and type assertions, emitting guarded shape_read/shape_write while staying sound under reordered fields, getters, Proxies, prototype lookup, deleted fields, and class instances.</description><file name="shapes.ts">interface LineItem { sku: string; price: number; qty: number; }
 interface Order { id: number; items: readonly LineItem[]; shipping: number; }
@@ -606,7 +606,7 @@ export function main() {
   const lying = ((reordered as unknown) as LineItem).price;
   return [normal, dyn, getterHits, lying].join(",");
 }
-</file><command args="run shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case><case id="guarded-typed-calls"><description>Calls to explicitly TypeScript-annotated functions with dynamic arguments (from shape_read or any) tag-guard and dispatch directly to the typed entry (or inline it), falling back to generic dispatch on tag mismatch while evaluating every argument once.</description><file name="guarded.ts">interface Line { price: number; qty: number; }
+</file><command args="shapes.ts"><stdout>"148,87,1,3"</stdout></command><command args="inspect shapes.ts"><matches pattern=" shape_read "/><matches pattern=" shape_write "/></command></case><case id="guarded-typed-calls"><description>Calls to explicitly TypeScript-annotated functions with dynamic arguments (from shape_read or any) tag-guard and dispatch directly to the typed entry (or inline it), falling back to generic dispatch on tag mismatch while evaluating every argument once.</description><file name="guarded.ts">interface Line { price: number; qty: number; }
 interface Basket { items: Line[]; taxRate: number; express: boolean; code: string; }
 
 function sumLines(items: readonly Line[]): number {
@@ -637,7 +637,7 @@ export function main() {
   const dynProxy = sumLines(proxyArr);
   return [Math.round(ok * 10), evals, dynArr, dynNum, dynStr, dynProxy, side].join(",");
 }
-</file><command args="run guarded.ts"><stdout>"432,1,22,35,7,12,5"</stdout></command><command args="inspect guarded.ts"><matches pattern=" call_guest "/></command></case>
+</file><command args="guarded.ts"><stdout>"432,1,22,35,7,12,5"</stdout></command><command args="inspect guarded.ts"><matches pattern=" call_guest "/></command></case>
 <case id="unboxed-typed-locals"><description>Definitely-assigned uninitialized let locals annotated with number or boolean (including through top-level type aliases) stay unboxed without widening callers, while partially assigned, read-before-write, self-referencing, or dynamically widened locals preserve JavaScript undefined and runtime values.</description><file name="locals.ts">type Dollars = number;
 type Line = { unitPrice: number; qty: number };
 type Lines = Line[];
@@ -735,7 +735,7 @@ export function main() {
     shadowedAlias(true),
   ].join(",");
 }
-</file><command args="run locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case>
+</file><command args="locals.ts"><stdout>"41.5,42,-1,22,undefined,10,undefined:9,7,override,5,ok"</stdout></command></case>
   <case id="type-namespaces-erased">
     <description>A namespace of types only is erased: nested, exported, inside a function, ambient, and beside a declare statement; its types are read through it.</description>
     <file name="type-namespaces.ts">
@@ -748,7 +748,7 @@ const total: Shop.Inner.Total = 3;
 declare const region: string;
 console.log(make().id, r.ok, total);
     </file>
-    <command args="run type-namespaces.ts"><stdout>o1 true 3
+    <command args="type-namespaces.ts"><stdout>o1 true 3
 </stdout></command>
   </case>
   <case id="value-namespace-refused">
@@ -757,7 +757,7 @@ console.log(make().id, r.ok, total);
 declare const region: string;
 namespace Shop { export const rate = 1; }
     </file>
-    <command args="run value-namespace.ts"><exit>failure</exit><contains stream="output">a namespace with values, which erasable TypeScript leaves out</contains></command>
+    <command args="value-namespace.ts"><exit>failure</exit><contains stream="output">a namespace with values, which erasable TypeScript leaves out</contains></command>
   </case>
   <case id="scalar-result-without-ending-return">
     <description>A function typed to return a number, a string or a boolean whose body can end without a return gives undefined there, as JavaScript does: an exhaustive switch, an if, an arrow, a method with a loop.</description>
@@ -769,7 +769,7 @@ const ok = (n: number): boolean =&gt; { if (n) return true; };
 class Cart { first(items: number[]): number { for (const i of items) return i; } }
 console.log(discount("gold"), discount("silver"), label(1), label(0), ok(1), ok(0), new Cart().first([4]), new Cart().first([]), label(0) + "!");
     </file>
-    <command args="run scalar-end.ts"><stdout>20 10 paid undefined true undefined 4 undefined undefined!
+    <command args="scalar-end.ts"><stdout>20 10 paid undefined true undefined 4 undefined undefined!
 </stdout></command>
   </case>
   <case id="enum-member-after-string">
@@ -777,14 +777,14 @@ console.log(discount("gold"), discount("silver"), label(1), label(0), ok(1), ok(
     <file name="enum-after-string.ts">
 enum Tier { Gold = "gold", Silver }
     </file>
-    <command args="run enum-after-string.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
+    <command args="enum-after-string.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
   </case>
   <case id="enum-member-after-computed">
     <description>tsc's error: an enum member without an initializer after a member whose value is computed.</description>
     <file name="enum-after-runtime.ts">
 enum Tier { Gold = Math.max(1, 2), Silver }
     </file>
-    <command args="run enum-after-runtime.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
+    <command args="enum-after-runtime.ts"><exit>failure</exit><contains stream="output">syntax error: Enum member must have initializer</contains></command>
   </case>
   <case id="enum-merged-first-member">
     <description>tsc's error: a second declaration of an enum whose first member has no initializer.</description>
@@ -792,7 +792,7 @@ enum Tier { Gold = Math.max(1, 2), Silver }
 enum Tier { Gold = 1 }
 enum Tier { Silver }
     </file>
-    <command args="run enum-merged-first.ts"><exit>failure</exit><contains stream="output">syntax error: In an enum with multiple declarations, only one declaration can omit an initializer</contains></command>
+    <command args="enum-merged-first.ts"><exit>failure</exit><contains stream="output">syntax error: In an enum with multiple declarations, only one declaration can omit an initializer</contains></command>
   </case>
   <case id="declare-inside-function">
     <description>tsc's error: declare inside a function body.</description>
@@ -803,7 +803,7 @@ function total(): number {
 }
 console.log(total());
     </file>
-    <command args="run nested-declare.ts"><exit>failure</exit><contains stream="output">syntax error: declare cannot appear inside a block or a function</contains></command>
+    <command args="nested-declare.ts"><exit>failure</exit><contains stream="output">syntax error: declare cannot appear inside a block or a function</contains></command>
   </case>
   <case id="void-parameter">
     <description>A parameter typed void holds what its caller passes, undefined when it passes nothing, as tsc's output does.</description>
@@ -813,7 +813,7 @@ console.log(log(undefined, 1));
 const cb = (x: void): number =&gt; 2;
 console.log(cb());
     </file>
-    <command args="run void-parameter.ts"><stdout>undefined1
+    <command args="void-parameter.ts"><stdout>undefined1
 2
 </stdout></command>
   </case>

@@ -728,7 +728,7 @@ __attribute__((export_name("ta_wasm_host_keep"))) void ta_wasm_host_keep(int64_t
 
 /* After an export's call returned to the host: the promise jobs it queued, run as the run loop runs
  * them when an export's frame ends (ta_promise_drain), with the jobs driver as the only frame. A
- * job's uncaught throw is the call's, as it is for tinyscript run. Once the heap has grown to
+ * job's uncaught throw is the call's, as it is for tinyscript. Once the heap has grown to
  * the next collection's size (drain_heap_limit), the driver ends with the rest of the jobs queued:
  * then no frame of the module is on the stack, so the heap collects there as it does between two
  * calls of exports (ta_host_collect), and the driver starts again. */
@@ -1194,7 +1194,7 @@ __attribute__((export_name("ta_wasm_host_settled_value"))) int64_t ta_wasm_host_
 /* -- Interpreted programs ------------------------------------------------------------------------- */
 
 /* An image of register code (--target default or bytecode) run on this runtime's interpreter, the
- * host driving its loop as tinyscript run does: ta_wasm_run_open starts the program (its top level,
+ * host driving its loop as tinyscript does: ta_wasm_run_open starts the program (its top level,
  * then main), ta_wasm_run_step runs it to its next stop, and the host answers what it stopped at
  * (ta_wasm_run_message) with ta_wasm_run_reply, or a pending async request's reply once its work
  * finished, then steps again; after DONE, ta_wasm_run_jobs runs the jobs a late reply queued. */

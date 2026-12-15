@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Writes docs/cli.md from spec/cli.xml: the tinyscript tool's commands, flags and examples, as the
-     help shows them, and the commands and flags kept for older callers. mise run cli-docs writes it;
+     help shows them, and the flags the help leaves out. mise run cli-docs writes it;
      the spec target fails when the committed file differs from what this writes. -->
 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:cli="urn:tinyscript:cli" exclude-result-prefixes="#all" version="3.0">
@@ -55,8 +55,7 @@
   <xsl:template match="/cli">
     <xsl:variable name="cli" select="."/>
     <xsl:variable name="default" select="commands/command[@name = $cli/@default]"/>
-    <xsl:variable name="listed" select="commands/command[not(xs:boolean(@hidden))]"/>
-    <xsl:variable name="kept-commands" select="commands/command[xs:boolean(@hidden)] except $default"/>
+    <xsl:variable name="listed" select="commands/command except $default"/>
     <xsl:variable name="kept-options" select="options/option[xs:boolean(@hidden)]"/>
     <xsl:value-of select="string-join((
       '# The ' || @program || ' command line', '',
@@ -69,11 +68,10 @@
       $listed ! ('| `' || cli:cell($cli/@program || ' ' || @name || ' ' || operands/@usage) || '` | ' || cli:cell(summary) || ' |'), '',
       cli:section($default, 'Running a program'),
       $listed ! cli:section(., $cli/@program || ' ' || @name),
-      if (exists(($kept-commands, $kept-options))) then (
-        '## Kept for older callers', '',
-        'These still work and are left out of the help. spec/cli-callers.xml lists who still calls them.', '',
-        '| Command or flag | Replaced by, or what it does |', '| --- | --- |',
-        $kept-commands ! ('| `' || $cli/@program || ' ' || @name || '` | `' || cli:cell(@replaced-by) || '` |'),
+      if (exists($kept-options)) then (
+        '## Flags left out of the help', '',
+        'These work and are left out of the help.', '',
+        '| Flag | What it does |', '| --- | --- |',
         for $option in $kept-options return '| ' || cli:cell(cli:flag($option)) || ' | ' || cli:cell($option/summary)
           || ' (' || string-join($cli/commands/command[uses/@option = $option/@name]/@name, ', ') || ') |',
         '') else ()), '&#xA;')"/>

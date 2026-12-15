@@ -1,7 +1,7 @@
 <cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="linked">
   <case id="function-constructor">
     <description>tests/function-constructor.js prints tests/function-constructor.expected.</description>
-    <command args="run --script tests/function-constructor.js"><stdout file="tests/function-constructor.expected"/></command>
+    <command args="--script tests/function-constructor.js"><stdout file="tests/function-constructor.expected"/></command>
   </case>
   <case id="dynamic-function-name-binds-nothing">
     <description>A function Function, GeneratorFunction or AsyncFunction makes is named anonymous and its source text says so, but the name binds nothing in its body, its nested functions or a direct eval there (CreateDynamicFunction parses an anonymous function): typeof anonymous is undefined, and a var of that name is the body's own. The expected text is Node 26's, in strict mode.</description>
@@ -13,7 +13,7 @@ const steps = GeneratorFunction("yield typeof anonymous");
 console.log(steps().next().value, steps.name, new Function("var anonymous = 'line'; return anonymous")());
 AsyncFunction("return typeof anonymous")().then((kind) =&gt; console.log(kind));
 </file>
-    <command args="run --script orders.js"><stdout>undefined,12 anonymous "function anonymous(order\n) {\nreturn [typeof anonymous, order.qty * order.price]\n}"
+    <command args="--script orders.js"><stdout>undefined,12 anonymous "function anonymous(order\n) {\nreturn [typeof anonymous, order.qty * order.price]\n}"
 undefined undefined
 undefined anonymous line
 undefined
@@ -21,20 +21,20 @@ undefined
   </case>
   <case id="linked-async">
     <description>tests/linked-async.js prints tests/linked-async.expected.</description>
-    <command args="run --script tests/linked-async.js"><stdout file="tests/linked-async.expected"/></command>
+    <command args="--script tests/linked-async.js"><stdout file="tests/linked-async.expected"/></command>
   </case>
   <case id="linked-async-driver">
     <description>tests/linked-async-driver.js prints tests/linked-async-driver.expected.</description>
-    <command args="run --script tests/linked-async-driver.js"><stdout file="tests/linked-async-driver.expected"/></command>
+    <command args="--script tests/linked-async-driver.js"><stdout file="tests/linked-async-driver.expected"/></command>
   </case>
   <case id="linked-parity-debug-image">
     <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
-    <command args="compile -g --out build/ tests/linked-parity.js"/>
-    <command args="run build/linked-parity.tsb"><stdout>0</stdout></command>
+    <command args="build -g --out build/ tests/linked-parity.js"/>
+    <command args="build/linked-parity.tsb"><stdout>0</stdout></command>
   </case>
   <case id="function-constructors">
   <description>tests/function-constructors.js runs with --raw and prints what it should.</description>
-  <command args="run --raw tests/function-constructors.js"><stdout>
+  <command args="--raw tests/function-constructors.js"><stdout>
 function AsyncFunction 1 true true true false false false false false true true true undefined
 function GeneratorFunction 1 true true true false false false false false true true true undefined
 function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined
@@ -42,19 +42,19 @@ function AsyncGeneratorFunction 1 true true true false false false false false t
   </case>
   <case id="script-indirect-eval">
   <description>tests/indirect-eval.js runs with --script and prints what it should.</description>
-  <command args="run --script tests/indirect-eval.js"><stdout file="tests/indirect-eval.expected"/></command>
+  <command args="--script tests/indirect-eval.js"><stdout file="tests/indirect-eval.expected"/></command>
   </case>
   <case id="script-linked-generators">
   <description>tests/linked-generators.js runs with --script and prints what it should.</description>
-  <command args="run --script tests/linked-generators.js"><stdout file="tests/linked-generators.expected"/></command>
+  <command args="--script tests/linked-generators.js"><stdout file="tests/linked-generators.expected"/></command>
   </case>
   <case id="script-direct-eval">
   <description>tests/direct-eval.js runs with --script and prints what it should.</description>
-  <command args="run --script tests/direct-eval.js"><stdout file="tests/direct-eval.expected"/></command>
+  <command args="--script tests/direct-eval.js"><stdout file="tests/direct-eval.expected"/></command>
   </case>
   <case id="linked-parity">
   <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
-  <command args="run tests/linked-parity.js"><stdout>0</stdout></command>
+  <command args="tests/linked-parity.js"><stdout>0</stdout></command>
   </case>
   <case id="import-meta-compiled-at-run-time">
   <description>import.meta in code compiled at run time, a function body or eval code and never a module's, is a SyntaxError.</description>
@@ -62,7 +62,7 @@ function AsyncGeneratorFunction 1 true true true false false false false false t
 const names = kinds.map((K) =&gt; { try { K("import.meta"); return "none"; } catch (e) { return e.name; } });
 try { (0, eval)("import.meta"); names.push("none"); } catch (e) { names.push(e.name); }
 console.log(names.join());</file>
-  <command args="run --script import-meta.js"><stdout>SyntaxError,SyntaxError,SyntaxError,SyntaxError</stdout></command>
+  <command args="--script import-meta.js"><stdout>SyntaxError,SyntaxError,SyntaxError,SyntaxError</stdout></command>
   </case>
   <case id="direct-eval-module-bindings">
   <description>A direct eval's code reads and writes its module's bindings as the module's code does: a let, a const's number, a const's TypeError on a write, and a ReferenceError in a binding's dead zone.</description>
@@ -79,7 +79,7 @@ export function main() {
   try { bump("limit = 3"); } catch (e) { console.log(e.name); }
   return 0;
 }</file>
-  <command args="run module-eval.js"><stdout>ReferenceError
+  <command args="module-eval.js"><stdout>ReferenceError
 2 order-10
 6 7
 TypeError
@@ -98,7 +98,7 @@ export function main() {
   try { evaluateScript(4); } catch (e) { console.log(e.name); }
   return 0;
 }</file>
-  <command args="run evaluate.js"><stdout>undefined
+  <command args="evaluate.js"><stdout>undefined
 1 2 undefined
 x 2
 SyntaxError 2
@@ -128,7 +128,7 @@ export function main() {
   console.log(g.Array[Symbol.species] === g.Array, g.species, g.Map[Symbol.species] === Map);
   return 0;
 }</file>
-    <command args="run realm.js"><stdout>false true false
+    <command args="realm.js"><stdout>false true false
 true false
 true true
 true true
@@ -148,7 +148,7 @@ export function main() {
   console.log(own instanceof Array, own instanceof g.Array, other instanceof Array, other instanceof g.Array);
   return 0;
 }</file>
-    <command args="run arrays.js"><stdout>true false false true
+    <command args="arrays.js"><stdout>true false false true
 true false false true
 0</stdout></command>
   </case>
@@ -173,7 +173,7 @@ export function main() {
   console.log(sliced.constructor === g.ArrayBuffer, [...new Uint8Array(sliced)].join(), ArrayBuffer.prototype.slice.call(new g.ArrayBuffer(2)) instanceof g.ArrayBuffer);
   return 0;
 }</file>
-    <command args="run constructors.js"><stdout>true false true true
+    <command args="constructors.js"><stdout>true false true true
 true true 1.5,0.5,1 true true
 true/false true/false true/false
 undefined
@@ -193,7 +193,7 @@ export function main() {
   console.log(check(() =&gt; JSON.rawJSON(g.eval("({ sku: 7 })"))), check(() =&gt; g.JSON.rawJSON(g.eval("({})"))), check(() =&gt; JSON.rawJSON(g.eval("[42]")).rawJSON));
   return 0;
 }</file>
-    <command args="run text.js"><stdout>function Array() { [native code] } function Map() { [native code] } true
+    <command args="text.js"><stdout>function Array() { [native code] } function Map() { [native code] } true
 function Array() { [native code] } | function get() { [native code] } | function Array() { [native code] },function Object() { [native code] }
 function Array() { [native code] },function Promise() { [native code] } function Array() { [native code] }
 program SyntaxError realm SyntaxError 42
@@ -201,7 +201,7 @@ program SyntaxError realm SyntaxError 42
   </case>
   <case id="create-realm-constructors">
     <description>Every built-in constructor of another realm makes that realm's objects (OrdinaryCreateFromConstructor's default is its realm's intrinsic): new g.Ctor(...), Reflect.construct with a third realm's new.target and the program's constructor with the realm's new.target, for the fundamental, collection, error, buffer, typed array, Web, Intl and Temporal constructors, Iterator, Proxy and the function kinds; the realm's literals, iterators, collections, structuredClone and Map.groupBy results are its own; and the program's collections, iterators and RegExps stay the program's when the realm's code looks at them. tests/realm-constructors.js prints each check that fails.</description>
-    <command args="run tests/realm-constructors.js"><stdout>0</stdout></command>
+    <command args="tests/realm-constructors.js"><stdout>0</stdout></command>
   </case>
   <case id="run-global">
   <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script. --global makes the entry a Script without --script.</description>
@@ -210,13 +210,13 @@ export function make() { return { evalScript(source) { return evaluateScript(sou
   <file name="test.js">$262.evalScript("var fromScript = 4; let lexical = 5;");
 console.log(fromScript, lexical, $262.global === globalThis, typeof $262);
 try { $262.evalScript("var lexical;"); } catch (e) { console.log(e.name); }</file>
-  <command args="run --script --global $262=host.js#make test.js"><stdout>4 5 true object
+  <command args="--script --global $262=host.js#make test.js"><stdout>4 5 true object
 SyntaxError</stdout></command>
-  <command args="run --global $262=host.js#make test.js"><stdout>4 5 true object
+  <command args="--global $262=host.js#make test.js"><stdout>4 5 true object
 SyntaxError</stdout></command>
   <command args="--global $262=host.js#make test.js order"><exit>failure</exit><contains stream="stderr">a Script run with --global takes no arguments after FILE, not order</contains></command>
-  <command args="compile --target wasm --script --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
-  <command args="compile --target wasm --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
+  <command args="build --no-link --target wasm --script --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
+  <command args="build --no-link --target wasm --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
   </case>
   <case id="run-time-syntax-error-message">
   <description>Source compiled at run time that does not parse throws a SyntaxError with the message the compiler gives the same text ahead of time: through indirect eval, direct eval, Function's body and parameters, and evaluateScript.</description>
@@ -230,7 +230,7 @@ export function main() {
   }
   return 0;
 }</file>
-  <command args="run syntax.js"><stdout>true expected `)` here
+  <command args="syntax.js"><stdout>true expected `)` here
 true expected `??`, `?`, `+=` or `,` here
 true expected `)` here
 true expected `=`, `,` or `)` here
@@ -248,7 +248,7 @@ export function main() {
   console.log(shown());
   return 0;
 }</file>
-  <command args="run declare.js"><stdout>TypeError undefined
+  <command args="declare.js"><stdout>TypeError undefined
 2
 0</stdout></command>
   </case>
@@ -263,7 +263,7 @@ export function main() {
   console.log(count(1, 2, 3), kept(), viaArrow(21), inner(9));
   return 0;
 }</file>
-  <command args="run eval-arguments.js"><stdout>4 payment 42 2
+  <command args="eval-arguments.js"><stdout>4 payment 42 2
 0</stdout></command>
   </case>
   <case id="direct-eval-field-initializer">
@@ -290,7 +290,7 @@ export function main() {
   console.log(order.total, order.target, order.count, order.id(), errors.join(), ran);
   return 0;
 }</file>
-    <command args="run eval-initializer.js"><stdout>42 undefined 2 7 SyntaxError,SyntaxError 1
+    <command args="eval-initializer.js"><stdout>42 undefined 2 7 SyntaxError,SyntaxError 1
 0</stdout></command>
   </case>
   <case id="direct-eval-new-target">
@@ -304,9 +304,9 @@ export function main() {
   return 0;
 }</file>
   <file name="top-target.js">try { eval("new.target"); } catch (e) { console.log(e.name); }</file>
-  <command args="run eval-target.js"><stdout>true undefined true true
+  <command args="eval-target.js"><stdout>true undefined true true
 0</stdout></command>
-  <command args="run --script top-target.js"><stdout>SyntaxError</stdout></command>
+  <command args="--script top-target.js"><stdout>SyntaxError</stdout></command>
   </case>
   <case id="direct-eval-super">
   <description>A direct eval's code has its caller's super: a method's super.x, a field initializer's and a static block's (new.target there undefined), a derived constructor's super() and this (in its dead zone before super(), a second super() a ReferenceError), through an arrow around the eval, with a spread; super outside a method or a derived constructor, or in a function in eval code, is a SyntaxError; super() where it would define the class's fields is refused where it runs.</description>
@@ -350,7 +350,7 @@ export function main() {
   console.log(order.total, order.later, order.target, Order.kind);
   return 0;
 }</file>
-  <command args="run eval-super.js"><stdout>before ReferenceError
+  <command args="eval-super.js"><stdout>before ReferenceError
 true
 again ReferenceError
 nested SyntaxError
@@ -358,10 +358,10 @@ order:5 8,9 order
 plain SyntaxError
 free SyntaxError
 0</stdout></command>
-  <command args="run eval-fields.js"><exit>failure</exit><stderr>
+  <command args="eval-fields.js"><exit>failure</exit><stderr>
 tinyscript: unsupported runtime operation: super() in eval code of a constructor whose class has instance fields or parameter properties
 </stderr></command>
-  <command args="run eval-initializer.js"><stdout>5 6 undefined order
+  <command args="eval-initializer.js"><stdout>5 6 undefined order
 0</stdout></command>
   </case>
   <case id="linked-regexp-literal">
@@ -375,6 +375,6 @@ tinyscript: unsupported runtime operation: super() in eval code of a constructor
   return [a !== b, b.lastIndex, String(b), b.exec("order 42/Refund").groups.id,
     eval("'café ☕'.replace(/é/u, 'e')"), eval("/[\\u{1F600}]/u.test('😀')"), early];
 }</file>
-    <command args="run linked-regexp.js"><stdout>[true,0,"/(?&lt;id&gt;\\d+)\\/(\\w+)/gi","42","cafe ☕",true,"SyntaxError"]</stdout></command>
+    <command args="linked-regexp.js"><stdout>[true,0,"/(?&lt;id&gt;\\d+)\\/(\\w+)/gi","42","cafe ☕",true,"SyntaxError"]</stdout></command>
   </case>
 </cases>

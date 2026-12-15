@@ -154,16 +154,12 @@ tinyscript completions zsh > ~/.zfunc/_tinyscript                         # inst
 tinyscript completions fish > ~/.config/fish/completions/tinyscript.fish  # install for fish
 ```
 
-## Kept for older callers
+## Flags left out of the help
 
-These still work and are left out of the help. spec/cli-callers.xml lists who still calls them.
+These work and are left out of the help.
 
-| Command or flag | Replaced by, or what it does |
+| Flag | What it does |
 | --- | --- |
-| `tinyscript compile` | `tinyscript build` |
-| `tinyscript disassemble` | `tinyscript inspect` |
-| `--link RUNTIME` | the runtime to link into one module, as --runtime PATH (build, compile) |
-| `--entrypoint FILE` | the entry file of a directory, in place of its index.ts or index.js (build, compile) |
 | `--import-candidates DIR` | also compile DIR's .js, .mjs and .ts files as modules a computed import() can name (run, build, check) |
 | `--host-replies DIR` | answer a tinyscript:host request(METHOD, [NAME]) with DIR/METHOD/NAME.json, null when it is missing (run) |
 | `--cannot-block` | run as an agent that cannot suspend: Atomics.wait throws a TypeError (test262's CanBlockIsFalse) (run) |

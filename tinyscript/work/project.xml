@@ -2,8 +2,6 @@
   <title>The specification, the build, the tests and the record</title>
   <scope>spec/ (all), PLAN.md, AGENTS.md, README.md, CHANGELOG.md, docs/*.md, docs/audits/, mise/ (tasks and lib), tools/ (lint, generators, differential, suites), the layout of tests/, test262/ (the runner, the skip table, the expected-failure list), bench/, census/, corpus/, wpt/, typescript-suite/, protocol/, api/. Is the single specification with generated tables a sound design, does the record say what the code does, and is each job done one way?</scope>
   <verdict>Sound where the specification generates C: the IR, the instruction tables, the grammar symbols and the host protocol each have one declaration, and the build checks the result. Not elegant around it: the numbers the README gives have no task behind them, decisions live in three stores with no way to retire one, and each suite brought a runner of its own. The checkout is shallow, so nothing here rests on git history.</verdict>
-
-  
   <keep id="k-cli-cases-are-data">
     <title>A test of the command-line tool is an XML case, run by one runner</title>
     <why>A case names its files, its commands and what each must give, and the schema is its check. A case that fails on main carries fails= with the failure it shows, and the runner fails the run once such a case passes, so a mark cannot outlive its bug.</why>
@@ -35,7 +33,6 @@
     <why>Outstanding work is in work/*.xml with a measure, not in comments nobody lists.</why>
     <measure at-most="0" baseline="0">grep -rE 'TODO|FIXME' src include datamodel apps --include='*.c' --include='*.h' | wc -l</measure>
   </keep>
-
   <item id="w-instruction-gate" priority="honest-record" kind="gap" verdict="confirmed" effort="medium">
     <title>No task in the project makes the instruction and speed numbers the documents give</title>
     <problem>The plan's first goal is fewer retired instructions than QuickJS-ng on every workload. No task checks it over every workload. bench/RESULTS.md is dated 4 December 2026, was measured with GCC 14.2.0 instead of the pinned clang, describes an interpreter that resumed from WebAssembly instructions, and says to reproduce it with make, which the project no longer has. docs/optimizations.md gives later numbers from a program under website/sites/tinyscript/examples/round-robin, outside the project, and docs/audits/compiler-p7.md records Tinyscript retiring more instructions than QuickJS-ng on four libraries. A reader cannot tell which numbers hold today.</problem>
@@ -53,7 +50,6 @@
     <from packet="p1-baseline"/>
     <from packet="p7-final-verify"/>
   </item>
-
   <item id="w-memory-gate" priority="honest-record" kind="drift" verdict="confirmed" effort="medium">
     <title>The README's bytes per session and docs/memory.md's disagree, and neither names its task</title>
     <problem>The README says one million live order sessions take 2.4 GB, about 2.3 KiB each, and switch in 3.4 microseconds. It gives no date, machine, commit or command. docs/memory.md, which the README links as the measurement, opens with 43.6 to 64.0 KB resident per session from 4 December 2026 and then records later reductions section by section. The only record of the one-million run is a line in docs/optimizations.md, measured by a program under website/. An embedder who sizes a host from these documents gets two answers a factor of twenty apart.</problem>
@@ -69,7 +65,6 @@
     <from packet="p1-baseline"/>
     <from packet="p7-final-verify"/>
   </item>
-
   <item id="w-test262-full-run-recorded" priority="honest-record" kind="gap" verdict="confirmed" effort="small">
     <title>The full test262 run's counts are in the README by hand; the counted sample is one test in fifty</title>
     <problem>The README says 49,697 in-scope strict-mode tests pass and 77 are skipped by policy. No file records the run that counted them: not its Tinyscript commit, not its totals. Land counts every fiftieth test, 999 of them, and its directory list leaves out staging, which run.sh includes. The skip table excludes every test flagged noStrict or raw; the README's 77 does not include those and their number is written nowhere. A failure in the other forty-nine fiftieths is found only when someone runs the whole suite by hand.</problem>
@@ -87,7 +82,6 @@
     <from packet="p2-dynamic-code"/>
     <from packet="p2-complete"/>
   </item>
-
   <item id="w-test262-expected-failures-empty" priority="honest-record" kind="gap" verdict="confirmed" effort="medium">
     <title>test262/expected-failures.txt still lists one test</title>
     <problem>staging/sm/regress/regress-610026.js evals a script of 2,097,152 empty blocks and does not finish within the runner's limits. It is the last entry of the list, so "passes every in-scope strict test" holds only with "non-staging" in front of it.</problem>
@@ -101,7 +95,6 @@
     <from packet="p6-strict-parser-modules"/>
     <from packet="p7-final-verify"/>
   </item>
-
   <item id="w-conformance-page" priority="honest-record" kind="gap" verdict="confirmed" effort="large" after="w-test262-full-run-recorded">
     <title>The website has no conformance section</title>
     <problem>test262 results exist only as expected-failures.txt, the skip table and run logs. The README links a compatibility page for them. The maintainer asked (2026-12-05) for a section where every test262 test is browsable by API and topic and runs in the browser in Tinyscript's WebAssembly build, djs, quickjs-wasi and Psychoscript, with pass or fail per engine and timings over ten runs.</problem>
@@ -115,7 +108,6 @@
     <measure at-least="1" baseline="0">ls ../website/sites/tinyscript/content/pages/conformance*.xml 2&gt;/dev/null | wc -l</measure>
     <from packet="p3-conformance-page"/>
   </item>
-
   <item id="w-decisions-one-store" priority="honest-record" kind="drift" verdict="confirmed" effort="medium">
     <title>172 decisions with no way to retire one, in three stores</title>
     <problem>The plan holds 172 decision elements, 162 of them dated 4 or 5 December 2026. The schema gives a decision an id and a date and nothing else, so a decision a later one replaced reads as live. d-push-often still says to run make test and push to refs/heads/tinyscript; d-old-compiler-oracle describes two lowerings in the build after the token compiler was removed. Decisions are also recorded as ADRs 0024 to 0027 in the repository's docs/adr, and as precedents in the tinyscript-decisions skill. An agent told to look for precedent has three places to search and no mark for what still holds.</problem>
@@ -128,7 +120,6 @@
     <done>spec/tinyscript.xml holds no decision; each decision that still holds is an ADR or documented behaviour, and the skill cites those.</done>
     <measure at-most="0" baseline="172">grep -o '&lt;decision ' spec/tinyscript.xml | wc -l</measure>
   </item>
-
   <item id="w-spec-plan-split-out" priority="honest-record" kind="structure" verdict="confirmed" effort="medium" after="w-decisions-one-store">
     <title>The specification mixes generating tables with a closed plan, on lines too long to review</title>
     <problem>spec/tinyscript.xml is 1.1 MB. Forty of its lines are longer than 3,000 characters, the longest 62,681, because a packet or a decision is one line of prose. The file is both the input of the build (the IR, the instructions, the bytecode, the intrinsics, the ESTree mapping) and the record of a plan that is now closed, with outstanding work in work/. A change to one opcode and a change to a packet's text meet in one file, and a diff of a long line shows the whole line. The spec:update queue of XQuery files existed to keep such edits from conflicting, and is removed (d-land-retired).</problem>
@@ -141,7 +132,6 @@
     <done>No line of spec/tinyscript.xml is longer than 3,000 characters, and the plan is not in it.</done>
     <measure at-most="0" baseline="40">awk 'length &gt; 3000' spec/tinyscript.xml | wc -l</measure>
   </item>
-
   <item id="w-intl-tables-checked" priority="declare-once" kind="gap" verdict="confirmed" effort="small">
     <title>Five generated Intl tables are checked in with no task and no freshness check</title>
     <problem>src/intl-data.inc, intl-en.inc, intl-info.inc, intl-segment.inc and intl-collation.inc, about 580 KB, are written by hand with node tools/intl-*.mjs redirected into src/, some needing a CLDR or UCD directory the repository does not pin. The build never runs the generators and nothing compares their output with the files. The host protocol's and the API's checked-in tables have a generate goal and a fresh check; these have neither, so a hand edit or a generator change goes unnoticed.</problem>
@@ -154,7 +144,6 @@
     <done>mise run intl-data regenerates the five files byte for byte, and a stale one fails mise run test.</done>
     <measure at-least="1" baseline="0">ls mise/tasks/intl-data 2&gt;/dev/null | wc -l</measure>
   </item>
-
   <item id="w-test262-one-runner" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
     <title>test262 is run by shell and awk, and again by Ruby</title>
     <problem>test262/run.sh and run-one.sh are 481 lines of sh and awk: they pick the tests, read the skip table, run each test, classify the outcome, group the expected-failure list and print the counts. mise/lib/tinyscript/test262.rb picks tests and reads the skip table a second time for the counted sample and the census, with a directory list of its own that differs. mise run t262 wraps run.sh and reads its output files back; mise run test262 calls run.sh directly. AGENTS.md says no test is written in shell.</problem>
@@ -168,20 +157,17 @@
     <done>test262 has one runner and one task; the shell scripts are deleted.</done>
     <measure at-most="0" baseline="481">cat test262/run.sh test262/run-one.sh 2&gt;/dev/null | wc -l</measure>
   </item>
-
   <item id="w-suites-wired-or-gone" priority="consolidate" kind="gap" verdict="confirmed" effort="small">
     <title>The web-platform and TypeScript suite runners are reached by no task</title>
     <problem>wpt/run.sh with its expected-failure list of 93 lines, and typescript-suite/run.mjs with its pin, are not called by any mise task or by the build. Their results are not in tests/counts.txt. Nobody knows whether they still pass, and a newcomer cannot tell whether they are gates or leftovers.</problem>
     <evidence>
       <ref path="wpt/run.sh" lines="1-10">a runner with its own expected-failure list</ref>
-      
       <ref path="tests/counts.txt" lines="3-10">the counted suites; neither is among them</ref>
     </evidence>
     <solution>For each, decide: a mise task whose count is kept in tests/counts.txt (w-counts-ratchet-gate), or deletion with its directory.</solution>
     <done>Every suite runner in the project is named by a mise task, or is gone.</done>
     <measure at-most="0" baseline="2">for f in wpt/run.sh typescript-suite/run.mjs; do test -e "$f" &amp;&amp; ! grep -rqs "$f" mise &amp;&amp; echo "$f"; done | wc -l</measure>
   <cleared date="2026-12-15" commit="9f8f9f0bae28" value="0" met="true"/></item>
-
   <item id="w-one-js-cbor-and-host" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
     <title>Two CBOR codecs and three host implementations in JavaScript</title>
     <problem>protocol/cbor.mjs (342 lines) and tools/suites/cbor.mjs (119 lines) both encode and decode the host protocol's CBOR. The host side of the protocol is written in protocol/host-adapter.mjs for the conformance kit, in tools/suites/host.mjs for the library suites and in tests/lib/host.js. A change to the protocol's value table has to be made in each.</problem>
@@ -194,60 +180,46 @@
     <done>One CBOR codec file in JavaScript.</done>
     <measure at-most="1" baseline="2">ls protocol/cbor.mjs tools/suites/cbor.mjs 2&gt;/dev/null | wc -l</measure>
   </item>
-
   <item id="w-cli-legacy-callers" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
     <title>The command line keeps hidden old commands, and the tests are their main callers</title>
     <problem>spec/cli.xml keeps the commands the new ones replaced, hidden from the help, and spec/cli-callers.xml lists who still calls them: 86 kinds of use, most of them in tests/cases/, 170 in builtins.xml alone. The repository's rule is to change an interface in place and migrate every caller in the same change. Two spellings of each command stay in the tool, the documentation and the schema until the cases move.</problem>
     <evidence>
       <ref path="spec/cli.xml" lines="10-11">replaced commands stay, hidden</ref>
-      <ref path="spec/cli-callers.xml" lines="8-10">170 uses of the old run command in one case file</ref>
-      <ref path="docs/cli.md" lines="159">the reference documents the hidden commands</ref>
     </evidence>
     <solution>Migrate the cases and scripts to the modern commands, mechanically, a file at a time. Delete the hidden commands from spec/cli.xml, then spec/cli-callers.xml and cli-callers.xq.</solution>
     <done>No caller uses a hidden command, and the hidden commands and the callers file are gone.</done>
     <measure at-most="0" baseline="86">grep -c '&lt;use legacy' spec/cli-callers.xml 2&gt;/dev/null | awk '{n += $1} END {print n + 0}'</measure>
-  </item>
-
+  <cleared date="2026-12-15" commit="c7649dd5a690" value="0" met="true"/></item>
   <item id="w-audits-one-format" priority="honest-record" kind="duplication" verdict="confirmed" effort="small">
     <title>Two audit formats: docs/audits with mise run audit, and work/</title>
     <problem>docs/audits/ has its own schema (304 lines), two queries, a Ruby module and nine mise tasks, for two audits. One of them, compiler-d1169c6c.xml, was taken mid-rebuild and cites src/lower-function.c and other files that no longer exist. work/ now holds audits as items with measures, listed by mise run work. A finding can be recorded two ways, and only one of them is measured.</problem>
     <evidence>
-      
-      
-      
-      
       <ref path="work/README.md" lines="20-24">the format that replaced it</ref>
     </evidence>
     <solution>Carry any finding of the two XML audits that still holds into work/ as an item. Delete mise/tasks/audit, audits.rb, audit.xsd, query.xq, render.xq and the two XML audits. compiler-p7.md stays only if w-instruction-gate's result file does not replace it.</solution>
     <done>mise run audit does not exist; work/ is the one place an audit is recorded.</done>
     <measure at-most="0" baseline="9">ls mise/tasks/audit 2&gt;/dev/null | wc -l</measure>
   <cleared date="2026-12-15" commit="0ff24e454d32" value="0" met="true"/></item>
-
   <item id="w-docs-are-not-status-notes" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>Two documents under docs/ are packet status notes, and one cites a packet that never existed</title>
     <problem>docs/library-ahead.md opens with "Status: step 1 landed" and docs/resumable-compile.md with its packet, its draft's refutation and "Next: the callers move off resolve". Both describe work in progress against a plan that is now closed, beside documents that describe the engine. docs/optimizations.md says commits of p7-runtime landed; the plan never had that packet. A reader of docs/ cannot tell a description of the engine from a diary.</problem>
     <evidence>
-      
-      
       <ref path="docs/optimizations.md" lines="5">p7-runtime</ref>
     </evidence>
     <solution>What each note says the engine does today moves into docs/compiler.md or the embedding guide, in the present tense. What is still owed becomes items in work/. The notes go.</solution>
     <done>No file of docs/ opens with a status or a packet id.</done>
     <measure at-most="0" baseline="2">grep -lE '^(Status:|Packet p)' docs/*.md | wc -l</measure>
   <cleared date="2026-12-15" commit="2f98170b0bf0" value="0" met="true"/></item>
-
   <item id="w-orphan-tree-fixtures" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>Ten tests/tree-*.js programs are checked by no case</title>
     <problem>tests/tree-assignment-kinds.js, tree-comments.js, tree-conditional.js, tree-functions.js, tree-lowering.js, tree-members.js, tree-object-layouts.js, tree-operators.js, tree-parameters.js and tree-recursion.js are named by no case in tests/cases/, no embedding test and no transcript. Only the globs of mise run images and mise run refusals reach them, which compile them and check no output. They read as tests of tree lowering and test nothing.</problem>
     <evidence>
-      
       <ref path="mise/tasks/images" lines="7">the glob that still compiles them</ref>
     </evidence>
     <solution>For each file, add a case to tests/cases/language.xml with its expected output, or delete it.</solution>
     <done>Every tests/tree-*.js is named by a case, or is gone.</done>
     <measure at-most="0" baseline="10">for f in tests/tree-*.js; do grep -rqs "$(basename "$f")" tests/cases tests/embedding tests/transcripts || echo "$f"; done | wc -l</measure>
   <cleared date="2026-12-15" commit="09cc810e4f57" value="0" met="true"/></item>
-
   <item id="w-agents-skill-path" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>AGENTS.md gives the decisions skill a path that does not exist in the project</title>
     <problem>AGENTS.md cites the tinyscript-decisions skill as .agents/skills/tinyscript-decisions. Read from tinyscript/, where the file is, that directory holds only api-design; the skill is in the repository root's .agents/skills. The next bullet writes api-design's path from the repository root. An agent that follows the first path finds nothing.</problem>

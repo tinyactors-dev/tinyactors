@@ -12,7 +12,7 @@ sources use, how often, and what Tinyscript does with each.
   tree-sitter node kinds each file uses. Kinds that also occur in a sample of
   the vendored JavaScript are left out, so the table holds TypeScript's own.
 - **Behaviour.** For each construct, a program that uses it in its usual
-  positions was run twice: by Tinyscript (`tinyscript run main.ts`), and by
+  positions was run twice: by Tinyscript (`tinyscript main.ts`), and by
   Node on `tsc`'s output (TypeScript 6.0.2, `transpileModule`, target
   ES2022). *Erased* means both printed the same thing.
 - **Corpus.** Every corpus program compiled from TypeScript gets past type
