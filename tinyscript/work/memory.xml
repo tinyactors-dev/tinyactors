@@ -43,7 +43,7 @@
     <solution>Make ta_trace_brand a switch over the brand with a case for every brand, TA_BRAND_GENERATOR included, and no default, so -Wswitch refuses a brand it does not name. Do the same in ta_record_size. This is the small fix; w-payload-descriptor replaces both.</solution>
     <done>Adding a brand to the enum without saying what it holds does not compile.</done>
     <measure at-least="1" baseline="0">grep -c 'case TA_BRAND_GENERATOR' src/heap.c</measure>
-  </item>
+  <cleared date="2026-12-15" commit="decbe0c378f8" value="1" met="true"/></item>
 
   <item id="w-reload-unchecked-indices" priority="fix-now" kind="bug" verdict="suspected" effort="medium">
     <title>A reload stores frame positions and generator fields from the offload without a range check</title>

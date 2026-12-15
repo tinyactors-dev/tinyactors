@@ -267,12 +267,12 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_MESSAGEPORT record one whose primitive is the array of its state, its listener list
  * first, as an EventTarget's is. A TA_BRAND_SHADOW_REALM record (shadow-realm.c) is a boxed record
  * whose primitive is its guest realm's index, a Number. */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
+typedef enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
        TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE,
-       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGEPORT, TA_BRAND_SHADOW_REALM };
+       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGEPORT, TA_BRAND_SHADOW_REALM } ta_brand;
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -591,15 +591,26 @@ static inline size_t ta_record_size(const ta_object *object)
     const ta_record *record = object->value.ordinary.record;
     if (record->indices) return record->indices == TA_INDICES_STRING ? sizeof(ta_string_box) : sizeof(ta_byte_box);
     if (object->value.ordinary.boxed) return sizeof(ta_boxed_record);
-    if (object->value.ordinary.brand == TA_BRAND_GENERATOR) return sizeof(ta_generator_record);
-    if (object->value.ordinary.brand == TA_BRAND_DOMEXCEPTION) return sizeof(ta_exception_box);
-    if (object->value.ordinary.brand == TA_BRAND_TEXTDECODER) return sizeof(ta_decoder_box);
-    if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) return sizeof(ta_buffer_box);
-    if (object->value.ordinary.brand == TA_BRAND_DATAVIEW) return sizeof(ta_data_view_box);
-    if (object->value.ordinary.brand == TA_BRAND_URL) return sizeof(ta_url_box);
-    if (object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS) return sizeof(ta_params_box);
-    if (object->value.ordinary.brand == TA_BRAND_TEMPORAL) return sizeof(ta_temporal_box);
-    return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
+    /* Every brand by name and no default, as ta_trace_brand: a new brand says its record's size. */
+    switch ((ta_brand)object->value.ordinary.brand) {
+        case TA_BRAND_GENERATOR: return sizeof(ta_generator_record);
+        case TA_BRAND_DOMEXCEPTION: return sizeof(ta_exception_box);
+        case TA_BRAND_TEXTDECODER: return sizeof(ta_decoder_box);
+        case TA_BRAND_ARRAYBUFFER: return sizeof(ta_buffer_box);
+        case TA_BRAND_DATAVIEW: return sizeof(ta_data_view_box);
+        case TA_BRAND_URL: return sizeof(ta_url_box);
+        case TA_BRAND_URLSEARCHPARAMS: return sizeof(ta_params_box);
+        case TA_BRAND_TEMPORAL: return sizeof(ta_temporal_box);
+        case TA_BRAND_PROMISE: return sizeof(ta_promise_record);
+        case TA_BRAND_NONE: case TA_BRAND_ARGUMENTS: case TA_BRAND_ITERATOR_HELPER: case TA_BRAND_REGEXP:
+        case TA_BRAND_DATE: case TA_BRAND_COLLECTION: case TA_BRAND_UINT8ARRAY: case TA_BRAND_TEXTENCODER:
+        case TA_BRAND_FINALIZATION: case TA_BRAND_INTL: case TA_BRAND_DISPOSABLE: case TA_BRAND_ASYNC_DISPOSABLE:
+        case TA_BRAND_HEADERS: case TA_BRAND_ABORTCONTROLLER: case TA_BRAND_ABORTSIGNAL: case TA_BRAND_PAIRS_ITERATOR:
+        case TA_BRAND_REQUEST: case TA_BRAND_RESPONSE: case TA_BRAND_EVENTTARGET: case TA_BRAND_EVENT:
+        case TA_BRAND_MESSAGECHANNEL: case TA_BRAND_MESSAGEPORT: case TA_BRAND_SHADOW_REALM:
+            break;
+    }
+    return sizeof(ta_record);
 }
 
 /* The intrinsics a built-in creates once and finds again by id. */
