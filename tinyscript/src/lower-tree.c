@@ -452,20 +452,11 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
 }
 
-uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding)
-{
-    if (binding->lifted == 0) return UINT32_MAX;
-    for (uint32_t index = 0; index < program->function_count; ++index)
-        if (program->functions[index].rebound && program->functions[index].source == source &&
-            program->functions[index].text_start == binding->lifted - 1) return index;
-    return UINT32_MAX;
-}
-
 uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t binding = ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
     if (binding == TA_RESOLVE_NONE) return UINT32_MAX;
-    return ta_lifted_definition(lowering->program, lowering->place->source_index, &lowering->resolved->bindings[binding]);
+    return ta_definition_of(lowering->program, lowering->place->source_index, lowering->resolved->bindings[binding].lifted);
 }
 
 static bool ta_tree_widened(const ta_tree_lowering *lowering, uint32_t binding)

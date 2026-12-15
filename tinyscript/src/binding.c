@@ -63,8 +63,12 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
         else if (symbol == TA_GRAMMAR_formal_parameters) break;
     }
     ta_function *function = &program->functions[program->function_count];
+    const struct ta_tree_facts *facts = reader->tree->facts->tree_facts;
     *function = (ta_function){.source = reader->tree->source, .text_start = ta_node_start(node), .exported = kind.exported,
         .generator = generator};
+    if (facts) /* TA_RESOLVE_NONE and one is 0. */
+        function->resolved = ta_resolve_find((ta_resolve_table){facts->resolved.functions, facts->resolved.function_count,
+            sizeof *facts->resolved.functions}, function->text_start) + 1;
     /* The entry module's exports are the embedder's to call; an async generator has no host form there.
      * Another module's is a value its importers take, as any function. */
     if (async && generator && kind.exported && reader->tree->source == reader->compilation->request->entry_source)
@@ -145,9 +149,9 @@ static bool ta_module_lifted(const ta_module_reader *reader)
     ta_program *program = reader->program;
     for (uint32_t index = 0; index < resolved->binding_count; ++index) {
         const ta_resolved_binding *binding = &resolved->bindings[index];
-        uint32_t lifted = binding->lifted;
         ta_syntax_node node;
-        if (lifted == 0) continue;
+        if (binding->lifted == 0) continue;
+        uint32_t lifted = resolved->functions[binding->lifted - 1].start + 1;
         bool value = binding->kind != TA_BIND_FUNCTION;
         if (value ? !(ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_arrow_function, NULL}, &node) ||
                       ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_expression, NULL}, &node)) ||
@@ -167,7 +171,7 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         /* A generator's or an async function's call makes its object in its general entry: no gain. */
         if (async || generator) continue;
         ta_function *function = &program->functions[program->function_count];
-        *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true,
+        *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .resolved = binding->lifted, .rebound = true,
             .name = value ? binding->name : (ta_bytes){0}};
         if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, &node}, function)) return false;
         function->text_end = ta_node_end(&node);
@@ -830,8 +834,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
         (fn->arrow ? 7u : fn->fields || fn->auto_accessor ? 1u : eval_code ? (uint32_t)TA_EVAL_FRAME_NAMES : 0u);
     /* A function around a direct eval captures every name in scope (ta_tree_capture). */
     const ta_resolved_source *resolved = walk->resolved;
-    uint32_t function = ta_lexical_function(resolved, fn);
-    if (function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval) capacity = TA_MAX_LOCALS;
+    if (fn->source.resolved && resolved->functions[fn->source.resolved - 1].sees_eval) capacity = TA_MAX_LOCALS;
     if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
     added->capture_capacity = capacity;
     if (capacity && !(added->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture))))
@@ -1020,12 +1023,13 @@ static bool ta_class_initializer(ta_closure_walk *walk, const ta_syntax_node *el
             fn.source.parameter_types[0] = TA_DYNAMIC;
         }
     }
-    uint32_t id;
-    if (!ta_add_closure(walk, &fn, &id)) return false;
-    field->initializer = id;
     const ta_resolved_source *resolved = walk->resolved;
     uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
         block ? ta_node_start(element) : start);
+    fn.source.resolved = function + 1;
+    uint32_t id;
+    if (!ta_add_closure(walk, &fn, &id)) return false;
+    field->initializer = id;
     if (function != TA_RESOLVE_NONE) walk->closure_of[function] = id;
     return true;
 }
@@ -1193,10 +1197,9 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
         entry = (ta_scope_entry){.function = function, .end = found.end};
     }
     if (found.parent == TA_RESOLVE_NONE && found.form == TA_FORM_DECLARATION && walk->owner == TA_OWNER_MODULE) {
-        for (uint32_t index = 0; index < program->function_count; ++index) {
-            ta_function *definition = &program->functions[index];
-            if (definition->source != walk->tree->source || definition->text_start != found.start || definition->script) continue;
-            entry.definition = definition;
+        uint32_t index = ta_definition_of(program, walk->tree->source, function + 1);
+        if (index != UINT32_MAX && !program->functions[index].script) {
+            entry.definition = &program->functions[index];
             entry.owner = index;
             walk->scopes[walk->depth++] = entry;
             return true;
@@ -1205,6 +1208,7 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     ta_lexical fn = {.owner = ta_owner_at(walk, found.start), .site = found.start + 1, .arrow = found.form == TA_FORM_ARROW,
         .method = found.form == TA_FORM_METHOD, .declaration = found.form == TA_FORM_DECLARATION};
     fn.source.callable_kind = fn.arrow || fn.method ? TA_JS_CALLABLE : TA_JS_CONSTRUCTOR;
+    fn.source.resolved = function + 1;
     fn.source.text_start = found.start;
     fn.source.text_end = found.end;
     fn.source.inferred_name = ta_inferred(walk, node, found);
@@ -1263,10 +1267,10 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     entry.owner = TA_OWNER_CLOSURE | (id - 1);
     entry.arrow = fn.arrow;
     /* A function lifted to a definition (ta_module_lifted) as well: what its code names is both's. */
-    if (fn.declaration || found.form == TA_FORM_FUNCTION)
-        for (uint32_t index = 0; index < program->function_count; ++index)
-            if (program->functions[index].rebound && program->functions[index].source == walk->tree->source &&
-                program->functions[index].text_start == found.start) entry.definition = &program->functions[index];
+    if (fn.declaration || found.form == TA_FORM_FUNCTION) {
+        uint32_t index = ta_definition_of(program, walk->tree->source, function + 1);
+        if (index != UINT32_MAX && program->functions[index].rebound) entry.definition = &program->functions[index];
+    }
     walk->scopes[walk->depth++] = entry;
     return true;
 }
@@ -2323,6 +2327,13 @@ bool ta_script_source(const ta_program *program, uint32_t source)
     return false;
 }
 
+uint32_t ta_definition_of(const ta_program *program, uint32_t source, uint32_t resolved)
+{
+    for (uint32_t index = 0; resolved != 0 && index < program->function_count; ++index)
+        if (program->functions[index].source == source && program->functions[index].resolved == resolved) return index;
+    return UINT32_MAX;
+}
+
 uint32_t ta_named_function(const ta_program *program, uint32_t source, ta_bytes name)
 {
     if (program->script_entries && ta_script_source(program, source)) return UINT32_MAX;
@@ -2370,15 +2381,6 @@ ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding 
 
 /* Whether a closure's frame holds one of the names an arrow shares with its parent, or a class's
  * fields: class.fields, new.target, super.callee, super.home, this. */
-uint32_t ta_lexical_function(const ta_resolved_source *resolved, const ta_lexical *fn)
-{
-    /* A class's constructor has its class's source text (15.7.15): it is the function its
-     * parameters begin in (site), whose key is plain, so no function starts between them. */
-    if (fn->method && fn->site != 0 && (fn->source.callable_kind == TA_JS_CLASS || fn->source.callable_kind == TA_JS_DERIVED))
-        return ta_resolve_function_before(resolved, fn->site - 1);
-    return ta_resolve_function_of(resolved, fn->source.text_start, fn->source.text_end);
-}
-
 bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes name)
 {
     (void)program;

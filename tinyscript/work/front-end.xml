@@ -53,7 +53,7 @@
     <problem>ta_tree_function finds a function's types by trying. A case that meets a type it did not expect widens one binding and fails; the whole function is lowered again. After that come, in order: all inferred parameters dynamic, the assumed self result dropped, and a "last-resort" lowering with everything dynamic. A case that returns false without a message is read as BUG by ta_tree_classify_failure, but the retries run first, so a declined site that happens to lower dynamically is never reported. Cost is the function's size times the number of widenings, and again for each generic entry.</problem>
     <evidence>
       <ref path="src/lower-tree.c" lines="1392-1424">the retry loop and the self-recursion fixed point</ref>
-      <ref path="src/lower-tree.c" lines="1446-1477">widen, all parameters dynamic, drop self result, last resort, then BUG</ref>
+      <ref path="src/lower-tree.c" lines="1437-1468">widen, all parameters dynamic, drop self result, last resort, then BUG</ref>
       <ref path="src/lower-tree.c" lines="479-488">ta_tree_widen: one binding per failed attempt, 256 then all</ref>
       <ref path="src/lower-tree.c" lines="681-693">an unexplained failure is BUG only when no retry is left</ref>
     </evidence>
@@ -149,7 +149,7 @@
     <solution>The resolved function's index is the key. ta_function and ta_lexical each store it when they are made, and the lookups by text go.</solution>
     <done>No function finds another record of the same function by its text offset or range.</done>
     <measure at-most="0" baseline="8">grep -c 'ta_lexical_function(\|ta_lifted_definition(' src/*.c src/*.h | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="e078f87fc2ef" value="0" met="true"/></item>
 
   <item id="w-lowering-one-helper" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
     <title>Eight helpers make a temporary and seven make undefined</title>

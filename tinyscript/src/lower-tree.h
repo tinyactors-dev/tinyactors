@@ -285,8 +285,6 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding);
 /* The definition of the program a call of the identifier at node reaches, a nested function
  * declaration lifted to one (ta_resolve_lift, binding.c); UINT32_MAX for none. */
 uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
-/* The definition the source's binding is lifted to (ta_resolved_binding.lifted); UINT32_MAX for none. */
-uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding);
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
@@ -538,8 +536,6 @@ typedef struct {
 
 /* Reads the name at node (lower-tree-expression.c), or 0 on refusal. */
 uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
-/* The resolved function a closure is, found by its source text, a constructor by its parameters (binding.c). */
-uint32_t ta_lexical_function(const ta_resolved_source *resolved, const ta_lexical *fn);
 /* Whether the name at node is in its binding's dead zone here, which a read or a write throws for. */
 bool ta_tree_dead_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* The ReferenceError of naming the binding at node in its dead zone, as a value no one reads; 0 on refusal. */

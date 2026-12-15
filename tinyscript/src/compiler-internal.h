@@ -568,6 +568,9 @@ typedef struct ta_class_plan {
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
 uint32_t ta_named_function(const ta_program *program, uint32_t source, ta_bytes name);
+/* The program's definition of a source's function, by its key (ta_function.resolved, one-based);
+ * UINT32_MAX for none. */
+uint32_t ta_definition_of(const ta_program *program, uint32_t source, uint32_t resolved);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
 

@@ -130,8 +130,7 @@ static uint32_t ta_definition_function(const ta_program *program, const ta_funct
     *resolved = NULL;
     if (function->script || facts->tree_facts == NULL) return TA_RESOLVE_NONE;
     *resolved = &facts->tree_facts->resolved;
-    return ta_resolve_find((ta_resolve_table){(*resolved)->functions, (*resolved)->function_count, sizeof *(*resolved)->functions},
-        function->text_start);
+    return function->resolved - 1;
 }
 
 static bool ta_name_byte(uint8_t byte)
@@ -248,7 +247,7 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
         uint32_t binding = resolved->references[call->reference].binding;
         if (binding == TA_RESOLVE_NONE) continue;
         uint32_t target = resolved->bindings[binding].lifted ?
-            ta_lifted_definition(program, function->source, &resolved->bindings[binding]) :
+            ta_definition_of(program, function->source, resolved->bindings[binding].lifted) :
             ta_named_function(program, function->source, resolved->bindings[binding].name);
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
         if (callee && (callee->infer_result || callee->inferred_parameters ||

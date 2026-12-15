@@ -409,6 +409,10 @@ typedef struct {
     uint32_t name_offset;
     ta_literal inferred_name; /* The name it gets where it is defined (named evaluation); empty for none. */
     uint32_t text_start, text_end;
+    /* One past its function in the resolve pass's table of its source (ta_resolved_source.functions),
+     * set where the record is made: the key every stage finds a function's other records by. 0 for a
+     * function the compiler writes: an entry, a class's implicit constructor, an auto-accessor's. */
+    uint32_t resolved;
     ta_bytes code;
     ta_bytes bc_code; /* Backend A direct register bytecode payload (src/emit-bc.c), empty if declined/WASM-only. */
     bool bc_only; /* Its WebAssembly body is a stub: only bc_code runs it. */
