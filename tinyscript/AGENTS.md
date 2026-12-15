@@ -72,8 +72,11 @@ these are the rules an agent follows (d-private-workspaces).
   the root's table names, with the root's `mise run check-acronyms`.
   Rebase, never merge; never force. The heavier checks (the full test262
   run, Callgrind, the sanitizers) run after the push; what they find is
-  fixed forward. The counted suites of `tests/counts.txt` ran only in
-  land and run nowhere now: `mise run work --show w-counts-ratchet-gate`.
+  fixed forward. The counted suites of `tests/counts.txt` are
+  `mise run counts`: a clean export of HEAD, every gate and count, each
+  count beside the file's; it fails on one that got worse, and `--write`
+  records one that got better. Run it between the moves of the rework
+  (`work/README.md`, "The rework, and its checkpoints"), not per commit.
 - **The specification changes only through an XQuery Update**, a file
   holding a pure updating expression, applied with
   `sxml xquery --context-item=spec/tinyscript.xml --force

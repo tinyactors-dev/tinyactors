@@ -138,7 +138,7 @@
     <measure at-most="0" baseline="4">grep -c 'ta_hint_chain(' src/hints.c</measure>
   </item>
 
-  <item id="w-function-identity" priority="declare-once" kind="duplication" verdict="confirmed" effort="large">
+  <item id="w-function-identity" priority="call-contract" kind="duplication" verdict="confirmed" effort="large">
     <title>A function has three records, joined again at each use</title>
     <problem>The resolve pass has ta_resolved_function, the program has ta_function (its signature) and the binding pass has ta_lexical (its closure). No record holds the index of another. ta_lifted_definition scans every function of the program for one text offset, ta_lexical_function finds the resolved function from the closure's text range, and parameters are matched by name. Each lookup is a place where a method or a class constructor needs a special rule.</problem>
     <evidence>

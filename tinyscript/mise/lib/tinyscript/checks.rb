@@ -39,8 +39,8 @@ class Checks
   end
 
   def self.format_counts(counts)
-    header = "# The ratchet: what land counted on the last commit that changed a count.\n" \
-             "# Written by land (mise/lib/tinyscript/checks.rb): a .failures count may not rise, any other may not fall.\n"
+    header = "# The counts of the last checkpoint that changed one (mise run counts --write).\n" \
+             "# A .failures count may not rise, any other may not fall.\n"
     header + counts.sort.map { |name, value| "#{name} #{value}\n" }.join
   end
 
@@ -233,9 +233,9 @@ end
     def report(name, passed, log, started, detail = nil)
       seconds = (Time.now - started).round
       if passed
-        @out.puts "land: #{name} ok (#{seconds} s)#{detail ? ": #{detail}" : ''}"
+        @out.puts "counts: #{name} ok (#{seconds} s)#{detail ? ": #{detail}" : ''}"
       else
-        @out.puts "land: #{name} FAILED (#{seconds} s); the log is #{log}"
+        @out.puts "counts: #{name} FAILED (#{seconds} s); the log is #{log}"
         @out.puts log.readlines.last(25).map { |line| "  #{line}" }.join
       end
       passed

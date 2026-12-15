@@ -57,3 +57,24 @@ fails (LOST).
 
 A `<keep id="k-...">` records what an audit found right and why, so a later change does not
 remove it by accident. With a `<measure>`, `mise run work` reports LOST when it fails.
+
+## The rework, and its checkpoints
+
+The items are worked in five moves, and the priorities are in that order:
+
+1. `call-contract`: one callable record, one way into a frame.
+2. `one-reentry`: the TypeScript built-in is the definition; replay, the call window's routing
+   and the return modes go.
+3. `semantic-ir`: IR nodes that say what JavaScript means; the pattern matchers and the stack
+   machine under the register VM go.
+4. `declare-once`, `honest-record`, `consolidate`: the sweeps over what survived.
+5. `carried`: features and performance.
+
+`fix-now` items in code that survives the moves are fixed first or alongside.
+
+A move deletes the mechanism it replaces in the same change: no second path, no shim. Every
+commit passes `mise run test`. Between moves, `mise run counts` runs the counted suites on a
+clean export of HEAD and compares them with `tests/counts.txt`; a count that got worse is fixed
+before the next move starts, and `mise run counts --write` records one that got better. Speed,
+memory, image bytes and the documents' numbers are measured once, at the end, against
+`bench/before.md`, the record of the commit the rework started from.

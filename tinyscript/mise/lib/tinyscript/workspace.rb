@@ -20,7 +20,7 @@ module Tinyscript
   class Workspace
     METADATA = '.workspace.json'
     UPDATES = '.spec-updates'
-    SCRATCH = '.land'
+    SCRATCH = 'tinyscript/build/clean'
     REMOTE = 'origin'
     BRANCH = 'main'
     REMOTE_REF = "refs/remotes/#{REMOTE}/#{BRANCH}".freeze

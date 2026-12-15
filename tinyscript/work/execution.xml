@@ -118,7 +118,7 @@
     <done>A frame's return mode names at most three behaviours.</done>
     <measure at-most="3" baseline="13">grep -ohE 'TA_RETURN_[A-Z_]+' src/builtin.h | sort -u | wc -l</measure>
   </item>
-  <item id="w-one-frame-enter" priority="semantic-ir" kind="duplication" verdict="confirmed" effort="large">
+  <item id="w-one-frame-enter" priority="call-contract" kind="duplication" verdict="confirmed" effort="large">
     <title>About fifteen paths enter a function, and six write the frame layout by hand</title>
     <problem>A call is made by CALL_GUEST inline, DISPATCH_CALL inline, the frameless fast call, the tail call, ta_bc_guest_slow, ta_bc_dispatch_slow through ta_dispatch_padded and ta_start_frame_padded, ta_bc_indirect_slow, ta_bc_linked_guest, ta_bc_forward_guest, CALL_UNARY and DISPATCH_SLOT in bytecode, and by ta_call_native, ta_linked_call, ta_call_builtin_bc, ta_driver_call, ta_enter_export and ta_generator_resume from C. The frame layout (receiver, the lanes, then callee, undefined and the argument count) is written out at six places in interpreter.c, and "type-&gt;count - 3" or "- 4" recovers the arity at 22 places in src/. ta_dispatch_padded still treats a call as the image's dispatch function with a call_indirect that the VM matches. ta_native_frame is built from six positional values. A change to the calling convention (p7) edits each path.</problem>
     <evidence>

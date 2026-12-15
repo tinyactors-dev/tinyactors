@@ -1,0 +1,47 @@
+#!/usr/bin/env ruby
+#MISE description="The counted suites on a clean export of HEAD, against tests/counts.txt: the checkpoint between moves"
+#USAGE long_about """
+#USAGE Exports HEAD (commit first), builds it, runs the gates and counts the suites: the CLI
+#USAGE cases, the embedding and datamodel tests, the SCXML fixtures, the W3C suite, the
+#USAGE transcripts, every 50th test262 test and the real-code programs. Prints one line per
+#USAGE check and each count beside tests/counts.txt's. Exits 1 when a gate fails or a count is
+#USAGE worse (a .failures count higher, any other lower). Not a per-commit gate: run it at a
+#USAGE checkpoint, before the next large change starts. mise run t262 is the full test262 run.
+#USAGE """
+#USAGE flag "--fast" help="compile, lint, and only the suites that take seconds"
+#USAGE flag "--san" help="the sanitizer checks too"
+#USAGE flag "--write" help="write the counts to tests/counts.txt when none is worse (commit the file)"
+#USAGE flag "--reset" help="with --write: accept worse counts as the new floor (say why in the commit)"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/checks'
+
+begin
+  workspace = Tinyscript::Workspace.current or abort 'counts: not in a git checkout'
+  git = workspace.git
+  head = git.commit('HEAD')
+  fast = ARGV.delete('--fast')
+  checks = Tinyscript::Checks.new(workspace, head, sanitizers: !ARGV.delete('--san').nil?, fast: !fast.nil?)
+  passed = checks.run
+  file = Tinyscript::ROOT.join('tests/counts.txt')
+  baseline = Tinyscript::Checks.parse_counts(file.read)
+  counts = baseline.merge(checks.counts)
+  worse = Tinyscript::Checks.worse(baseline, checks.counts)
+  puts "counts at #{head[0, 12]}:"
+  checks.counts.sort.each do |name, value|
+    before = baseline[name]
+    mark = worse.include?(name) ? '  WORSE' : (before && before != value ? '  better' : '')
+    puts format('  %-20s %7d  (was %s)%s', name, value, before || '-', mark)
+  end
+  write = ARGV.delete('--write')
+  reset = ARGV.delete('--reset')
+  if write && passed && (worse.empty? || reset) && counts != baseline
+    file.write(Tinyscript::Checks.format_counts(counts))
+    puts "counts: wrote #{file.relative_path_from(Tinyscript::ROOT)}; commit it"
+  end
+  abort "counts: a gate failed; the logs are in #{checks.directory}" unless passed
+  abort "counts: worse than tests/counts.txt: #{worse.join(', ')}" unless worse.empty? || reset
+rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed => e
+  abort "counts: #{e.message}"
+end
