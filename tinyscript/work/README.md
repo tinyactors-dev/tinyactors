@@ -72,11 +72,24 @@ The items are worked in five moves, and the priorities are in that order:
 
 `fix-now` items in code that survives the moves are fixed first or alongside.
 
-A move deletes the mechanism it replaces in the same change: no second path, no shim. Every
-commit passes `mise run test`. Between moves, `mise run counts` runs the counted suites on a
-clean export of HEAD and compares them with `tests/counts.txt`; a count that got worse is fixed
-before the next move starts, and `mise run counts --write` records one that got better. Speed,
-memory, image bytes and the documents' numbers are measured once, at the end, against
+How the core is worked (the maintainer, 2026-12-15: no flurry, nothing half-finished, no rework):
+
+- **One agent at a time changes the core** (`src/`, `builtins/`), and the same agent carries its
+  context from one move into the next. Nothing else touches those directories meanwhile; side
+  work is limited to files the move cannot reach (tooling, the grammar, documents).
+- **Delete first.** A move starts by deleting the mechanism it replaces; the compiler lists what
+  breaks, and each broken site is written against the contract below. Where existing code stands
+  in the way of the clean shape, the function is written again from the contract, not adapted.
+  No second path, no shim, no adapter kept "for now".
+- **Main always holds a whole state.** Every push passes `mise run test` and leaves one way to do
+  each thing it touched; a step that cannot be made whole stays local until it is. Whole
+  increments are pushed at once.
+- **A move ends with a review and a checkpoint.** A reviewer who built none of it reads the result
+  against the contracts, and `mise run counts` compares the counted suites with
+  `tests/counts.txt` (`--write` records a count that got better). The next move starts when both
+  hold.
+
+Speed, memory, image bytes and the documents' numbers are measured once, at the end, against
 `bench/before.md`, the record of the commit the rework started from.
 
 ## The three contracts
