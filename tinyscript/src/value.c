@@ -1189,3 +1189,30 @@ bool ta_builtin_tag_value(ta_tinyscript_executor *state, ta_binary64 object)
     const char *name = ta_builtin_tag(state, object, &custom);
     return name ? ta_ascii_value(state, ta_text(name)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
+
+/* A 32-bit integer operation of the instruction table: the interpreter and the bitwise operators above share it. */
+uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right)
+{
+    uint32_t shift = right & 31u;
+    switch (opcode) {
+        case TA_OP_I32_ADD: return left + right;
+        case TA_OP_I32_SUB: return left - right;
+        case TA_OP_I32_MUL: return left * right;
+        case TA_OP_I32_LT_U: return left < right;
+        case TA_OP_I32_GT_U: return left > right;
+        case TA_OP_I32_LE_U: return left <= right;
+        case TA_OP_I32_GE_U: return left >= right;
+        case TA_OP_I32_AND: return left & right;
+        case TA_OP_I32_OR: return left | right;
+        case TA_OP_I32_XOR: return left ^ right;
+        case TA_OP_I32_SHL: return left << shift;
+        case TA_OP_I32_SHR_U: return left >> shift;
+        case TA_OP_I32_SHR_S: {
+            uint32_t sign = left & UINT32_C(0x80000000);
+            uint32_t mask = sign != 0 && shift != 0 ? UINT32_MAX << (32u - shift) : 0;
+            return (left >> shift) | mask;
+        }
+        case TA_OP_I32_ROTL: return (left << shift) | (left >> ((32u - shift) & 31u));
+        default: return (left >> shift) | (left << ((32u - shift) & 31u));
+    }
+}

@@ -953,32 +953,6 @@ static bool ta_integer_division(ta_tinyscript_executor *invocation, uint8_t opco
     return true;
 }
 
-uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right)
-{
-    uint32_t shift = right & 31u;
-    switch (opcode) {
-        case TA_OP_I32_ADD: return left + right;
-        case TA_OP_I32_SUB: return left - right;
-        case TA_OP_I32_MUL: return left * right;
-        case TA_OP_I32_LT_U: return left < right;
-        case TA_OP_I32_GT_U: return left > right;
-        case TA_OP_I32_LE_U: return left <= right;
-        case TA_OP_I32_GE_U: return left >= right;
-        case TA_OP_I32_AND: return left & right;
-        case TA_OP_I32_OR: return left | right;
-        case TA_OP_I32_XOR: return left ^ right;
-        case TA_OP_I32_SHL: return left << shift;
-        case TA_OP_I32_SHR_U: return left >> shift;
-        case TA_OP_I32_SHR_S: {
-            uint32_t sign = left & UINT32_C(0x80000000);
-            uint32_t mask = sign != 0 && shift != 0 ? UINT32_MAX << (32u - shift) : 0;
-            return (left >> shift) | mask;
-        }
-        case TA_OP_I32_ROTL: return (left << shift) | (left >> ((32u - shift) & 31u));
-        default: return (left >> shift) | (left << ((32u - shift) & 31u));
-    }
-}
-
 uint32_t ta_integer_count(uint8_t opcode, uint32_t bits)
 {
     uint32_t count = 0;
