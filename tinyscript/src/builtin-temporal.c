@@ -258,7 +258,8 @@ bool ta_temporal_integer(ta_tinyscript_executor *state, ta_binary64 value, doubl
     return true;
 }
 
-bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
+/* ToIntegerIfIntegral */
+static bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
 {
     double number;
     if (!ta_temporal_number(state, value, &number)) return false;
@@ -268,7 +269,7 @@ bool ta_temporal_integral(ta_tinyscript_executor *state, ta_binary64 value, doub
     return true;
 }
 
-bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
+static bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
 {
     if (ta_tag_kind(value.bits) == TA_SYMBOL) return ta_temporal_type_error(state, "Cannot convert a Symbol to a string");
     if (!ta_value_string(state, value)) return false;

@@ -49,7 +49,7 @@ static uint32_t ta_regex_word(const uint8_t *p)
 
 /* The regexp field of a RegExp object (an image descriptor or TA_REGEXP_RUNTIME and an entry), or
  * 0 for any other value. */
-uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value)
+static uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return 0;
     const ta_object *entry = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
@@ -83,9 +83,11 @@ uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regex
     return (regexp & TA_REGEXP_RUNTIME) || !ta_descriptor_word(state, regexp, TA_DESCRIPTOR_CLASSES) ? 0 : regexp;
 }
 
-const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
+/* The flag accessors of RegExp.prototype in the order the flags getter reads them (22.2.6.4), with
+ * the letter each gives. */
+static const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
                                                                        "dotAll", "unicode", "unicodeSets", "sticky"};
-const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
+static const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
 
 bool ta_regexp_object_flags(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
 {
@@ -970,7 +972,8 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     return true;
 }
 
-uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode)
+/* AdvanceStringIndex (22.2.7.3) below 2^32. */
+static uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode)
 {
     if (!unicode || (size_t)index + 1 >= units.length / 2) return index + 1;
     uint32_t lead = ta_regexp_u16(units.data + 2 * (size_t)index), trail = ta_regexp_u16(units.data + 2 * (size_t)index + 2);
@@ -1695,6 +1698,8 @@ static double ta_regexp_length(ta_tinyscript_executor *state)
     return !(number > 0) ? 0 : number > 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number;
 }
 
+static bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration);
+
 /* RegExp.prototype[@@matchAll] (22.2.6.9). The matcher it constructs is %RegExp% over R's source and
  * flags: a RegExp of R's program when the flags, read through Get, are R's own, else of one made for
  * them. */
@@ -1724,7 +1729,7 @@ static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_method_c
     return ta_push_slot(state, result);
 }
 
-bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration)
+static bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration)
 {
     /* The family's prototype is made on first use, so a realm without matchAll pays nothing for it. */
     ta_iterator probe = {.source = TA_REGEXPSTRING};

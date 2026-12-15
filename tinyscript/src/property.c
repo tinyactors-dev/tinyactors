@@ -862,7 +862,7 @@ bool ta_private_method(ta_tinyscript_executor *state, const ta_private_definitio
     return ta_private_store(state, (ta_private_write){definition->home, &element, true});
 }
 
-bool ta_private_access(ta_tinyscript_executor *state, const ta_private_request *request, ta_accessor_call *call)
+static bool ta_private_access(ta_tinyscript_executor *state, const ta_private_request *request, ta_accessor_call *call)
 {
     bool has = request->intrinsic == TA_INTRINSIC_PROPERTY_HAS, write = request->intrinsic == TA_INTRINSIC_PROPERTY_WRITE;
     const ta_symbol *found = ta_private_symbol(state, request->name);

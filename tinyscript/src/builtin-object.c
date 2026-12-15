@@ -592,7 +592,8 @@ static bool ta_desc_bool(const ta_descriptor_input *d, unsigned field, bool fall
     return ta_desc_has(d, field) ? ta_unpack_scalar(d->values[field]) != 0 : fallback;
 }
 
-bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out)
+/* ToPropertyDescriptor (6.2.6.5) of an object whose fields read without guest code. */
+static bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out)
 {
     static const int32_t names[] = {TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_VALUE,
         TA_FIELD_WRITABLE, TA_FIELD_GET, TA_FIELD_SET};
@@ -1091,7 +1092,7 @@ bool ta_value_predicate(ta_tinyscript_executor *state)
 /* Object.fromEntries (20.1.2.7) over an iterable a native iterator walks: each entry's 0 and 1
  * become a data property of a new ordinary object. A guest iterator, an accessor element and a
  * key that needs ToPrimitive are unsupported (d-native-reentry). */
-bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry)
+static bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry)
 {
     const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
     ta_key key;

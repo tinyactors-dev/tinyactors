@@ -465,7 +465,7 @@ static bool ta_set_record_read(ta_tinyscript_executor *state, const ta_set_recor
 }
 
 /* A Set's element at index (dense: the number index), or a key of type 0 for a deleted entry. */
-ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index)
+static ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index)
 {
     if (!set->dense) return set->entries[index].key;
     ta_key key = {.type = TA_NUMBER, .value = index};
@@ -473,7 +473,7 @@ ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_tabl
     return key;
 }
 
-uint32_t ta_set_span(const ta_ordered_table *set)
+static uint32_t ta_set_span(const ta_ordered_table *set)
 {
     return set->dense ? set->size : set->used;
 }

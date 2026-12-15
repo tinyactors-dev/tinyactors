@@ -475,7 +475,6 @@ uint8_t ta_enum_annotation(const ta_source_facts *facts, ta_bytes name, uint32_t
 /* The representation the annotation node gives (a type_annotation or return_type_annotation); a type
  * the hints do not read is dynamic. arguments, when not NULL, is set for a string[] (main's). */
 typedef struct { const ta_source_tree *tree; const ta_syntax_node *annotation; bool *arguments; } ta_annotation_request;
-uint8_t ta_annotation(ta_compilation *compilation, const ta_annotation_request *request);
 /* A function's signature read from its node: name, parameters, their types and forms, its result
  * type, body and end. */
 typedef struct { ta_compilation *compilation; const ta_source_tree *tree; const ta_syntax_node *node; } ta_signature_request;
@@ -597,7 +596,6 @@ bool ta_regex_dfa_fits(ta_arena *scratch, ta_bytes text);
 const ta_resolved_source *ta_tree_resolved(const struct ta_tree_facts *facts);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
-uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);

@@ -34,6 +34,8 @@ static bool ta_module_typed(void *context, uint32_t index);
 static bool ta_commonjs_read(const ta_module_reader *reader, uint32_t index);
 static ta_source_shift *ta_commonjs_shift(const ta_module_reader *reader, uint32_t index);
 static bool ta_commonjs_reexported(void *context, uint32_t index, ta_commonjs_reexport *reexport);
+static ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text);
+static bool ta_can_lookup(const ta_compilation *compilation);
 
 static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path source)
 {
@@ -2812,7 +2814,8 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
 /* ---- Files by name (d-compile-rounds): the request's files, and a resumable compile's
  * answers, which discovery fills round by round through the host protocol ---- */
 
-bool ta_can_lookup(const ta_compilation *compilation)
+/* Whether the compile can look a file up by name at all. */
+static bool ta_can_lookup(const ta_compilation *compilation)
 {
     const ta_tinyscript_compile_request *request = compilation->request;
     return request->file_count != 0 || compilation->lookup != NULL;
@@ -2844,7 +2847,10 @@ static ta_tinyscript_status ta_lookup_ask(ta_lookup_table *table, ta_bytes name)
     return TA_TINYSCRIPT_OK;
 }
 
-ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text)
+/* A file by name, as the request's files or the lookup table answer: OK with its text,
+ * INVALID for a missing file (or one asked of the host, the table blocked), LIMIT when the table
+ * has no room. */
+static ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta_bytes *text)
 {
     const ta_tinyscript_compile_request *request = compilation->request;
     for (uint32_t i = 0; i < request->file_count; ++i) {

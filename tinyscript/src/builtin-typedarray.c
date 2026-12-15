@@ -180,7 +180,9 @@ static bool ta_store_value(ta_tinyscript_executor *state, ta_binary64 value, ta_
     return true;
 }
 
-bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size_t index)
+/* A typed array's element at an index below its length, pushed: a Number, or a BigInt for a BigInt
+ * type, which allocates. */
+static bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size_t index)
 {
     const uint8_t *at = box->bytes.data + index * ta_element_size(box->type);
     if (ta_bigint_type(box->type)) return ta_push_bigint_bits(state, ta_element_bits(at, 8), box->type);
@@ -1198,7 +1200,7 @@ bool ta_typed_create(ta_tinyscript_executor *state, const ta_typed_shape *shape)
     return ta_new_typed(state, (ta_array_shape){shape->length, shape->type, ta_pack_value(TA_VOID, 0)}) != NULL;
 }
 
-bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species)
+static bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species)
 {
     const ta_byte_box *made = ta_byte_array_at(state, species->made), *exemplar = ta_byte_array_at(state, species->exemplar);
     if (!made) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");

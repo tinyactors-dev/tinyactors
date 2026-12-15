@@ -472,7 +472,7 @@ static bool ta_wrap_iterator_prototype(ta_tinyscript_executor *state, uint32_t *
     return true;
 }
 
-bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots)
+static bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots)
 {
     uint32_t prototype;
     bool wrap = (unsigned)slots[TA_HELPER_KIND].number == TA_HELPER_WRAP;

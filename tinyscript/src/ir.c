@@ -284,7 +284,9 @@ static void ta_ir_enter(ta_ir *ir, uint32_t node)
     ir->nodes[node].cursor = ir->nodes[node].first;
 }
 
-bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
+/* The calls the tree's WebAssembly would make, with nothing written: its intrinsics imported and
+ * its definitions' call sites listed, as ta_ir_emit does, for a body register code stands in for. */
+static bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;
     body->calls_only = true;

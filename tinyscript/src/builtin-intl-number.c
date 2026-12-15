@@ -393,7 +393,7 @@ static bool ta_nf_currency(ta_tinyscript_executor *state, const ta_nf *format, t
     return ta_nf_text(state, &(ta_nf_lookup){format, ta_text(key)}, &out->pattern);
 }
 
-ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits)
+static ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits)
 {
     double values[TA_INTL_DIGIT_SLOTS];
     for (unsigned i = 0; i < TA_INTL_DIGIT_SLOTS; ++i) values[i] = ta_unpack_scalar((ta_binary64){.bits = digits[i]});

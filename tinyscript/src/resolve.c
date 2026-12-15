@@ -2048,7 +2048,8 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
     return TA_RESOLVE_NONE;
 }
 
-uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset)
+/* The last function to start at or before offset (the table is in document order), or TA_RESOLVE_NONE. */
+static uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset)
 {
     uint32_t low = 0, high = resolved->function_count;
     while (low < high) {

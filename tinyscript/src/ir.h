@@ -142,9 +142,6 @@ bool ta_ir_represent(ta_ir *ir);
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
-/* The calls the tree's WebAssembly would make, with nothing written: its intrinsics imported and
- * its definitions' call sites listed, as ta_ir_emit does, for a body register code stands in for. */
-bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root);
 /* A whole function's tree, without its closing end: for an image the register machine runs, its
  * register code, and where it has some (body->function->bc_only) a WebAssembly body of unreachable
  * that only makes its calls known; otherwise its WebAssembly, and register code beside it. */

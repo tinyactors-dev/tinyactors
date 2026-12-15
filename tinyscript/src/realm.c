@@ -1206,13 +1206,16 @@ ta_tinyscript_status ta_tinyscript_engine_close(ta_tinyscript_engine *engine)
     return TA_TINYSCRIPT_OK;
 }
 
-void ta_release_shared(ta_tinyscript_executor *state, uint32_t id)
+/* A shared memory block as a new TA_OBJECT_SHARED handle holding the reference the caller took,
+ * pushed; the session is marked as holding shared memory (d-shared-memory). ta_release_shared gives
+ * a handle's block back when the handle is TA_OBJECT_SHARED, and does nothing otherwise. */
+static void ta_release_shared(ta_tinyscript_executor *state, uint32_t id)
 {
     const ta_object *object = state->hot.objects - id;
     if (object->kind == TA_OBJECT_SHARED) state->shared.release(state->shared.context, object->value.shared);
 }
 
-bool ta_new_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *block)
+static bool ta_new_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *block)
 {
     state->hot.has_shared = true;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SHARED, .value.shared = block});

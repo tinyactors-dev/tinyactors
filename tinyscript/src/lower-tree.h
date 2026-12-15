@@ -91,7 +91,6 @@ extern const ta_tree_cases ta_tree_statement_cases;
 extern const ta_tree_cases ta_tree_pattern_cases;
 extern const ta_tree_cases ta_tree_function_cases;
 extern const ta_tree_cases ta_tree_class_cases;
-extern const ta_tree_cases ta_tree_frame_cases;
 extern const ta_tree_cases ta_tree_module_cases; /* import() (lower-tree-module.c). */
 extern const ta_tree_cases ta_tree_enum_cases; /* TypeScript enums (lower-tree-enum.c). */
 

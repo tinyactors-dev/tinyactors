@@ -155,6 +155,14 @@ ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)
     return fn;
 }
 
+/* The function's length: the parameters before the first initializer or rest. */
+static uint32_t ta_parameter_length(const ta_function *function)
+{
+    for (uint32_t i = 0; i < function->parameter_count; ++i)
+        if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
+    return function->parameter_count;
+}
+
 /* Preserve observable source facts after compiling the generic frame, whose
  * WASM signature includes the receiver, callee and actual argument count. */
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry)
@@ -203,12 +211,4 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
 bool ta_plain_parameters(const ta_function *function)
 {
     return !function->parameter_forms && !function->rest_parameter && !function->names_arguments;
-}
-
-/* The function's length: the parameters before the first initializer or rest. */
-uint32_t ta_parameter_length(const ta_function *function)
-{
-    for (uint32_t i = 0; i < function->parameter_count; ++i)
-        if (function->rest_parameter == i + 1 || (function->parameter_forms && function->parameter_forms[i].initializer)) return i;
-    return function->parameter_count;
 }

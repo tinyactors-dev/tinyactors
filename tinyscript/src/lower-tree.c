@@ -23,7 +23,7 @@ static const ta_tree_case ta_tree_frame_rows[] = {
     {TA_GRAMMAR_TOKEN_SEMICOLON, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_this, TA_TREE_OPAQUE, NULL, ta_tree_this}, /* lower-tree-module.c; in a function, lower-tree-class.c. */
 };
-const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_frame_rows / sizeof ta_tree_frame_rows[0]};
+static const ta_tree_cases ta_tree_frame_cases = {ta_tree_frame_rows, sizeof ta_tree_frame_rows / sizeof ta_tree_frame_rows[0]};
 
 void ta_tree_case_table(const ta_tree_case **cases)
 {

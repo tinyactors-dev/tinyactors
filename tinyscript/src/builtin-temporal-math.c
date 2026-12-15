@@ -266,7 +266,7 @@ int ta_iso_compare_time(ta_iso_time left, ta_iso_time right)
     return difference < 0 ? -1 : difference > 0;
 }
 
-int ta_iso_compare_date_time(const ta_iso_date_time *left, const ta_iso_date_time *right)
+static int ta_iso_compare_date_time(const ta_iso_date_time *left, const ta_iso_date_time *right)
 {
     int date = ta_iso_compare_date(left->date, right->date);
     return date ? date : ta_iso_compare_time(left->time, right->time);
@@ -282,7 +282,8 @@ static int32_t ta_clamp(int32_t value, int32_t low, int32_t high)
     return value < low ? low : value > high ? high : value;
 }
 
-bool ta_iso_regulate_date(ta_iso_date *date, ta_overflow overflow)
+/* RegulateISODate: false when overflow is reject and the date is out of range. */
+static bool ta_iso_regulate_date(ta_iso_date *date, ta_overflow overflow)
 {
     if (overflow == TA_OVERFLOW_REJECT) return ta_iso_valid_date(*date);
     date->month = ta_clamp(date->month, 1, 12);
@@ -334,7 +335,7 @@ int64_t ta_iso_time_nanoseconds(ta_iso_time time)
         (int64_t)time.microsecond * 1000 + time.nanosecond;
 }
 
-ta_iso_time ta_iso_time_from_nanoseconds(int64_t nanoseconds)
+static ta_iso_time ta_iso_time_from_nanoseconds(int64_t nanoseconds)
 {
     return (ta_iso_time){(int32_t)(nanoseconds / INT64_C(3600000000000)), (int32_t)(nanoseconds / INT64_C(60000000000) % 60),
                          (int32_t)(nanoseconds / 1000000000 % 60), (int32_t)(nanoseconds / 1000000 % 1000),
@@ -477,7 +478,8 @@ static bool ta_round_up(ta_unsigned_mode mode, int half, bool odd)
     }
 }
 
-ta_wide ta_round_wide(ta_wide value, ta_wide increment, ta_rounding_mode mode)
+/* RoundNumberToIncrement on nanoseconds; the increment is positive. */
+static ta_wide ta_round_wide(ta_wide value, ta_wide increment, ta_rounding_mode mode)
 {
     ta_wide_division division = ta_wide_divide(value, increment);
     if (ta_wide_zero(division.remainder)) return value;
@@ -490,7 +492,7 @@ ta_wide ta_round_wide(ta_wide value, ta_wide increment, ta_rounding_mode mode)
     return negative ? ta_wide_subtract(truncated, increment) : ta_wide_add(truncated, increment);
 }
 
-double ta_round_number(double value, double increment, ta_rounding_mode mode)
+static double ta_round_number(double value, double increment, ta_rounding_mode mode)
 {
     double quotient = value / increment;
     bool negative = quotient < 0;
@@ -596,7 +598,7 @@ static int ta_date_duration_sign(const ta_date_duration *date)
     return 0;
 }
 
-int ta_internal_sign(const ta_internal_duration *internal)
+static int ta_internal_sign(const ta_internal_duration *internal)
 {
     int sign = ta_date_duration_sign(&internal->date);
     return sign ? sign : ta_wide_sign(internal->time);
@@ -632,7 +634,8 @@ bool ta_round_time_duration(ta_wide *time, const ta_rounding *rounding)
 
 /* --- Relative rounding ----------------------------------------------------------------------------- */
 
-ta_internal_duration ta_iso_date_time_difference(const ta_relative_rounding *settings, const ta_iso_date_time *two)
+/* DifferenceISODateTime from the settings' origin to two, in their calendar and up to their largest unit. */
+static ta_internal_duration ta_iso_date_time_difference(const ta_relative_rounding *settings, const ta_iso_date_time *two)
 {
     const ta_iso_date_time *one = &settings->origin;
     ta_temporal_unit largest = settings->largest;
