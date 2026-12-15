@@ -51,8 +51,6 @@ typedef struct {
  * the set names) and TA_REGEXP_FIRST_HIGH (or with any unit from 256 up), then 32 bytes, a bit per
  * unit below 256. */
 enum { TA_REGEXP_FIRST_BYTES = 33, TA_REGEXP_FIRST_READY = 1, TA_REGEXP_FIRST_HIGH = 2 };
-/* The trailer of code, a program's code compiled under flags. */
-void ta_regexp_first_write(ta_bytes code, uint32_t flags, uint8_t trailer[TA_REGEXP_FIRST_BYTES]);
 
 bool ta_regexp_program_read(ta_bytes bytes, ta_regexp_program *program);
 /* The group of the index-th name entry, and the name's units. Duplicate names repeat. */
@@ -130,16 +128,40 @@ static inline uint32_t ta_regexp_u32(const uint8_t *bytes)
     return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[3] << 24);
 }
 
+/* Whether point is in one of a class's count ranges, each two words, sorted. */
+static inline bool ta_regexp_class_has(const uint8_t *pairs, uint32_t count, uint32_t point)
+{
+    if (count == 1) return point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4);
+    if (count == 2)
+        return (point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4)) ||
+               (point >= ta_regexp_u32(pairs + 8) && point <= ta_regexp_u32(pairs + 12));
+    uint32_t low = 0, high = count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const uint8_t *pair = pairs + 8 * (size_t)middle;
+        if (point < ta_regexp_u32(pair)) high = middle;
+        else if (point > ta_regexp_u32(pair + 4)) low = middle + 1;
+        else return true;
+    }
+    return false;
+}
+
+/* The length of the instruction at pc, for the single-character atoms a STAR repeats. */
+static inline uint32_t ta_regexp_atom_length(const uint8_t *instruction)
+{
+    switch (instruction[0] & ~(uint32_t)TA_REGEXP_BACKWARD) {
+        case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: return 5;
+        case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD: return 6 + 8 * ta_regexp_u32(instruction + 2);
+        default: return 1;
+    }
+}
+
 /* Canonicalize (ECMA-262, 22.2.2.7.3): simple case folding with u or v, else the single-unit upper case
  * that does not leave ASCII. */
 uint32_t ta_regexp_canonicalize(uint32_t point, bool unicode);
 bool ta_regexp_line_terminator(uint32_t point);
 bool ta_regexp_word_character(uint32_t point, bool unicode_fold);
 
-/* Case canonicalization of the Unicode tables (builtin-string.c). */
-uint32_t ta_unicode_simple_case(uint32_t point, bool upper);
-bool ta_unicode_special_upper(uint32_t point);
-const uint32_t *ta_unicode_cased_bounds(size_t *count);
 /* ID_Start, or ID_Continue when not start (source.c), for group names. */
 bool ta_unicode_identifier(uint32_t point, bool start);
 

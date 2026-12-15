@@ -1,5 +1,7 @@
 #include "internal.h"
 #include "number.h"
+#define TA_UNICODE_CASE
+#include "unicode.inc"
 
 #include "instructions.inc"
 
@@ -447,4 +449,74 @@ bool ta_equals_ascii(ta_bytes utf16, ta_bytes ascii)
     for (size_t i = 0; i < ascii.length; ++i)
         if (utf16.data[2*i] != ascii.data[i] || utf16.data[2*i + 1] != 0) return false;
     return true;
+}
+
+/* Unicode's case tables: the full mappings in the root locale (ECMA-262, 22.1.3.28 and 22.1.3.30). */
+
+static bool ta_ucd_has(const uint32_t *bounds, size_t count, uint32_t point)
+{
+    size_t low = 0, high = count; /* low becomes the number of bounds at or below point */
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (bounds[middle] <= point) low = middle + 1;
+        else high = middle;
+    }
+    return low & 1;
+}
+
+bool ta_unicode_cased(uint32_t point)
+{
+    return ta_ucd_has(ta_ucd_cased, sizeof ta_ucd_cased / sizeof *ta_ucd_cased, point);
+}
+
+bool ta_unicode_case_ignorable(uint32_t point)
+{
+    return ta_ucd_has(ta_ucd_case_ignorable, sizeof ta_ucd_case_ignorable / sizeof *ta_ucd_case_ignorable, point);
+}
+
+uint32_t ta_unicode_simple_case(uint32_t point, bool upper)
+{
+    if (point < 128) {
+        if (upper) return point >= 'a' && point <= 'z' ? point - 32 : point;
+        return point >= 'A' && point <= 'Z' ? point + 32 : point;
+    }
+    const uint32_t *runs = upper ? ta_ucd_upper_runs : ta_ucd_lower_runs;
+    const int32_t *deltas = upper ? ta_ucd_upper_deltas : ta_ucd_lower_deltas;
+    size_t low = 0, high = upper ? sizeof ta_ucd_upper_runs / sizeof *ta_ucd_upper_runs
+                                 : sizeof ta_ucd_lower_runs / sizeof *ta_ucd_lower_runs;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if ((runs[middle] & 0x1FFFFF) <= point) low = middle + 1;
+        else high = middle;
+    }
+    if (!low) return point;
+    uint32_t run = runs[low - 1], start = run & 0x1FFFFF, count = ((run >> 21) & 0x3FF) + 1, stride = (run >> 31) + 1;
+    uint32_t offset = point - start;
+    if (offset % stride || offset / stride >= count) return point;
+    return (uint32_t)((int32_t)point + deltas[low - 1]);
+}
+
+/* SpecialCasing's mapping of point, packed as (offset << 2) | length, or 0. */
+uint16_t ta_unicode_special_case(uint32_t point, bool upper)
+{
+    size_t low = 0, high = sizeof ta_ucd_specials / sizeof *ta_ucd_specials, end = high;
+    if (point < ta_ucd_specials[0].code) return 0;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (ta_ucd_specials[middle].code < point) low = middle + 1;
+        else high = middle;
+    }
+    if (low == end || ta_ucd_specials[low].code != point) return 0;
+    return upper ? ta_ucd_specials[low].upper : ta_ucd_specials[low].lower;
+}
+
+const uint16_t *ta_unicode_special_units(uint16_t special)
+{
+    return ta_ucd_special_pool + (special >> 2);
+}
+
+const uint32_t *ta_unicode_cased_bounds(size_t *count)
+{
+    *count = sizeof ta_ucd_cased / sizeof *ta_ucd_cased;
+    return ta_ucd_cased;
 }

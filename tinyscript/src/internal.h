@@ -763,6 +763,15 @@ typedef struct {
 } ta_regex_request;
 bool ta_identifier_string(ta_bytes text, ta_buffer *units);
 bool ta_valid_utf8(ta_bytes text);
+/* Unicode's case tables (string.c). Cased and Case_Ignorable; the simple mapping of point; its
+ * SpecialCasing mapping packed as (offset << 2) | length, or 0, and that mapping's units; and
+ * Cased's sorted bounds. */
+bool ta_unicode_cased(uint32_t point);
+bool ta_unicode_case_ignorable(uint32_t point);
+uint32_t ta_unicode_simple_case(uint32_t point, bool upper);
+uint16_t ta_unicode_special_case(uint32_t point, bool upper);
+const uint16_t *ta_unicode_special_units(uint16_t special);
+const uint32_t *ta_unicode_cased_bounds(size_t *count);
 bool ta_source_point(ta_bytes text, size_t *position, uint32_t *point);
 bool ta_identifier_point(ta_bytes text, size_t *position, uint32_t *point);
 void ta_write_utf8_point(ta_writer *out, uint32_t point);
