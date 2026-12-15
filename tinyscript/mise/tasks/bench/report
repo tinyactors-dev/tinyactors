@@ -29,13 +29,11 @@ require 'open3'
 require 'date'
 require_relative '../../lib/tinyscript'
 require_relative '../../lib/tinyscript/build'
-require_relative '../../lib/tinyscript/workspace'
 
 MEASUREMENTS = 11
 root = Tinyscript::ROOT
 build = Tinyscript.build_directory
-workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
-sxml = Tinyscript.sxml(workspace)
+sxml = Tinyscript.sxml
 
 def capture(*command, chdir: Tinyscript::ROOT)
   output, status = Open3.capture2e(*command, chdir: chdir.to_s)
@@ -147,14 +145,8 @@ end
 
 commit, = capture('git', 'rev-parse', 'HEAD')
 commit = commit.strip
-commit = workspace.base if workspace && !commit.match?(/\A\h{40}\z/)
-# Changes to the tree, apart from the report this task writes. A workspace is no git checkout, so its change
-# is what differs from its base.
-dirty = if workspace
-          !workspace.change.except('tinyscript/bench/report.xml').empty?
-        else
-          !capture('git', 'status', '--porcelain', '--', '.', ':!bench/report.xml').first.strip.empty?
-        end
+# Changes to the tree, apart from the report this task writes.
+dirty = !capture('git', 'status', '--porcelain', '--', '.', ':!bench/report.xml').first.strip.empty?
 hardware = Toolchain::Host.current.hardware
 compiler = "clang #{Toolchain::Tool[:clang].identity[/\d+\.\d+\.\d+/]}, -O2"
 ng = root.join('../tinyactors-core/third_party/quickjs-ng/quickjs.h').read

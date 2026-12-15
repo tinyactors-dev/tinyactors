@@ -19,8 +19,7 @@ require_relative '../lib/tinyscript/checks'
 
 begin
   workspace = Tinyscript::Workspace.current or abort 'counts: not in a git checkout'
-  git = workspace.git
-  head = git.commit('HEAD')
+  head = workspace.base
   fast = ARGV.delete('--fast')
   checks = Tinyscript::Checks.new(workspace, head, sanitizers: !ARGV.delete('--san').nil?, fast: !fast.nil?)
   passed = checks.run
@@ -42,6 +41,6 @@ begin
   end
   abort "counts: a gate failed; the logs are in #{checks.directory}" unless passed
   abort "counts: worse than tests/counts.txt: #{worse.join(', ')}" unless worse.empty? || reset
-rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed => e
+rescue Tinyscript::Workspace::Failed => e
   abort "counts: #{e.message}"
 end

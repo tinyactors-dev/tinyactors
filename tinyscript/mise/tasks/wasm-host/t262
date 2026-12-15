@@ -28,11 +28,9 @@
 require 'optparse'
 require_relative '../../lib/tinyscript'
 require_relative '../../lib/tinyscript/test262'
-require_relative '../../lib/tinyscript/workspace'
 
 $stdout.sync = true
 
-workspace = Tinyscript::Workspace.current
 root = Tinyscript::ROOT
 options = { build: 'build', jobs: Tinyscript.jobs }
 paths = OptionParser.new do |parser|
@@ -43,9 +41,9 @@ paths = OptionParser.new do |parser|
 end.parse(ARGV)
 paths = Tinyscript::Test262::DIRECTORIES if paths.empty?
 
-sxml = Tinyscript.sxml(workspace)
+sxml = Tinyscript.sxml
 system('mise', 'run', 'wasm-host:build', '--build', options[:build], chdir: root.to_s) || exit(1)
-checkout = Tinyscript::Test262.checkout(workspace ? workspace.repository : root.join('..'), root: root, sxml: sxml)
+checkout = Tinyscript::Test262.checkout(root.join('..'), root: root, sxml: sxml)
 build = root.join(options[:build])
 output = build.join('test262-wasm-host')
 FileUtils.mkdir_p(output)

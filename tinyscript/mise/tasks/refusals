@@ -32,7 +32,6 @@
 #USAGE flag "--sample <n>" help="probe every Nth test262 test (default 1)"
 #USAGE flag "--run-sample <n>" help="run every Nth test262 test (default 10)"
 #USAGE flag "--top <n>" help="groups to print (default 40)"
-#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
 require 'optparse'
@@ -60,14 +59,14 @@ begin
   unknown = suites - Tinyscript::Refusals::SUITES
   abort "refusals: no suite #{unknown.join(', ')} (t262, probe, transcripts, cli, scxml)" unless unknown.empty?
 
-  commit = Tinyscript::Git.new(workspace.repository).commit(workspace.base) rescue workspace.base
+  commit = workspace.base
   census = Tinyscript::Refusals.new(workspace, build: options[:build], jobs: options[:jobs], suites: suites,
                                                t262: options[:t262], sample: options[:sample], run_sample: options[:run_sample]).run
-  json = workspace.directory.join('tinyscript', options[:build], 'refusals.json')
+  json = workspace.repository.join('tinyscript', options[:build], 'refusals.json')
   census.write_json(json, commit: commit)
   puts "refusals: workspace based on #{commit.to_s[0, 12]}, test262 run every #{options[:run_sample]}, probed every #{options[:sample]}"
   puts census.report(top: options[:top])
   puts "refusals: #{json}"
-rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed, OptionParser::ParseError => e
+rescue Tinyscript::Workspace::Failed, OptionParser::ParseError => e
   abort "refusals: #{e.message}"
 end

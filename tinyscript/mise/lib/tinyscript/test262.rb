@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'open3'
 require 'pathname'
+require_relative 'workspace'
 
 module Tinyscript
   # test262 runs outside run.sh: the tests of the directories run.sh runs,
@@ -18,7 +19,7 @@ module Tinyscript
 
     module_function
 
-    # The checkout the workspace's repository shares, fetched at the pinned commit when it is missing.
+    # The test262 checkout under the repository, fetched at the pinned commit when it is missing.
     def checkout(repository, root:, sxml:)
       directory = Pathname.new(repository).join('tinyscript/build/test262')
       system({ 'SXML' => sxml }, Pathname.new(root).join('test262/fetch.sh').to_s, directory.to_s, out: File::NULL) ||

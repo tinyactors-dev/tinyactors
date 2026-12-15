@@ -4,7 +4,6 @@ require 'open3'
 require 'timeout'
 require 'uri'
 require_relative '../tinyscript'
-require_relative 'workspace'
 
 module Tinyscript
   # Outstanding work (work/*.xml): audits whose items each carry a measure, a
@@ -44,7 +43,7 @@ module Tinyscript
 
     module_function
 
-    def sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
+    def sxml = Tinyscript.sxml
 
     def files = DIR.glob('*.xml').reject { |path| [PRIORITIES, DIR.join(%q(modules.xml))].include?(path) }.sort
 

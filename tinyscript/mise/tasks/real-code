@@ -29,7 +29,6 @@
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
-require_relative '../lib/tinyscript/workspace'
 require 'fileutils'
 require 'json'
 require 'open3'
@@ -103,8 +102,7 @@ end
 json = (index = ARGV.index('--json')) && ARGV.slice!(index, 2).last
 programs_only = !ARGV.delete('--programs').nil?
 build = Tinyscript.build_directory
-workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
-sxml = Tinyscript.sxml(workspace)
+sxml = Tinyscript.sxml
 Tinyscript.run('tinyscript', 'replay', 'replay-quickjs', build: build)
 
 root = Tinyscript::ROOT

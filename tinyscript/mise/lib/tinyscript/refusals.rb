@@ -77,7 +77,7 @@ module Tinyscript
 
     def initialize(workspace, build:, jobs:, suites:, t262:, sample:, run_sample:)
       @workspace = workspace
-      @root = workspace.directory.join('tinyscript')
+      @root = workspace.repository.join('tinyscript')
       @build = build
       @jobs = jobs
       @suites = suites
@@ -92,7 +92,7 @@ module Tinyscript
 
     def run
       started = Time.now
-      @compiler = Images.new(@workspace.directory, build: @build, workspace: @workspace, out: @out.join('images')).build
+      @compiler = Images.new(@workspace.repository, build: @build, workspace: @workspace, out: @out.join('images')).build
       @timings = { 'build' => Time.now - started }
       timed('test262 run') { test262 } if @suites.include?('t262')
       timed('test262 probe') { probe } if @suites.include?('probe')
@@ -169,7 +169,7 @@ module Tinyscript
     def key(status, message) = JSON.generate([status, message.to_s.gsub(/\s+/, ' ').strip[0, 160]])
 
     def checkout
-      @checkout ||= Test262.checkout(@workspace.repository, root: @root, sxml: Tinyscript.sxml(@workspace))
+      @checkout ||= Test262.checkout(@workspace.repository, root: @root, sxml: Tinyscript.sxml)
     end
 
     def t262_tests
@@ -236,7 +236,7 @@ module Tinyscript
       lock = Mutex.new
       queue = Queue.new
       tests.each { |test| queue << test }
-      skips = Test262.skips(@root, sxml: Tinyscript.sxml(@workspace))
+      skips = Test262.skips(@root, sxml: Tinyscript.sxml)
       results = Queue.new
       Array.new(@jobs) do |worker|
         Thread.new do
@@ -352,7 +352,7 @@ module Tinyscript
             next if File.file?(target) && File.file?(stamp) && File.read(stamp) == digest
 
             FileUtils.rm_f([target, stamp])
-            next unless system(Tinyscript.sxml(@workspace), 'xquery', '--allow-file-access', "--param=transcript=#{input.source}",
+            next unless system(Tinyscript.sxml, 'xquery', '--allow-file-access', "--param=transcript=#{input.source}",
                                "--param=output=#{target}", 'tests/transcripts/compile.xq', chdir: @root.to_s, out: File::NULL, err: File::NULL)
 
             File.write(stamp, digest)

@@ -47,7 +47,7 @@ module Tinyscript
     # The workspace's inputs: [Input], each named by its path under tinyscript/;
     # a transcript's replay data goes to `data`.
     def self.inputs(workspace, data:)
-      root = workspace.directory.join('tinyscript')
+      root = workspace.repository.join('tinyscript')
       relative = ->(path) { Pathname.new(path).relative_path_from(root).to_s }
       files = Dir[root.join('tests/*.{js,ts}').to_s] + Dir[root.join('bench/*.js').to_s]
       directories = Dir[root.join('tests/*/').to_s].select { |path| File.file?("#{path}index.js") || File.file?("#{path}index.ts") }
@@ -108,7 +108,7 @@ module Tinyscript
       FileUtils.mkdir_p(@tree.join(harness))
       host = Toolchain::Target.host
       dump = @tree.join(harness, 'image-dump.o')
-      host.compile(@workspace.directory.join('tinyscript', DUMP).to_s, into: dump.to_s,
+      host.compile(@workspace.repository.join('tinyscript', DUMP).to_s, into: dump.to_s,
                    includes: [@tree.join('include').to_s], flags: %w[-O2 -std=c11])
       # The harness's library is the library with the dump, never made again from sources with the renames.
       archive = @tree.join(harness, 'libtinyscript.a')

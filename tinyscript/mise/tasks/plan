@@ -5,11 +5,10 @@
 # vim:ft=ruby
 
 require_relative '../lib/tinyscript'
-require_relative '../lib/tinyscript/workspace'
 
 action = ARGV[0] || 'status'
 packet = ARGV[1]
 arguments = ["--context-item=#{Tinyscript::ROOT.join('spec/tinyscript.xml')}", "--param=action=#{action}"]
 arguments << "--param=packet=#{packet}" if packet
-sxml = Tinyscript.sxml(Tinyscript::Workspace.find(Tinyscript::CHECKOUT))
+sxml = Tinyscript.sxml
 system(sxml, 'xquery', *arguments, Tinyscript::ROOT.join('spec/plan.xq').to_s) || exit(1)

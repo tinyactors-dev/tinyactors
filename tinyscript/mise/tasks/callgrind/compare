@@ -17,13 +17,11 @@
 #USAGE """
 #USAGE arg "[ref]" default="base" help="the commit to compare with"
 #USAGE flag "--build <dir>" help="the workspace's build directory (default build/callgrind)"
-#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
 # vim:ft=ruby
 
 require_relative '../../lib/tinyscript'
 require 'fileutils'
 require_relative '../../lib/tinyscript/callgrind'
-require_relative '../../lib/tinyscript/checks'
 
 begin
   workspace = Tinyscript::Workspace.current
@@ -35,7 +33,7 @@ begin
   commit, cache = workspace.reference_export(reference)
   puts "callgrind:compare: #{reference} is #{commit[0, 12]} (#{cache})"
   reference_counter = Tinyscript::Callgrind.new(cache, build: 'build/cg', workspace: workspace)
-  workspace_counter = Tinyscript::Callgrind.new(workspace.directory, build: build, workspace: workspace)
+  workspace_counter = Tinyscript::Callgrind.new(workspace.repository, build: build, workspace: workspace)
   before = reference_counter.counts(cache: cache.join('callgrind.tsv'))
   after = workspace_counter.counts
 
@@ -64,6 +62,6 @@ begin
   names.each do |name|
     skipped.each { |side, reasons| puts "  #{name} (#{side}): #{reasons[name]}" if reasons.key?(name) }
   end
-rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed => e
+rescue Tinyscript::Workspace::Failed => e
   abort "callgrind:compare: #{e.message}"
 end
