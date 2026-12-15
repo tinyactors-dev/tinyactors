@@ -3,14 +3,10 @@
 // iterator written in the program may call back into a built-in, yield its fuel or wait for its host.
 // An iterator record is an internal array [iterator, next method].
 
-function iterIsObject(value: unknown): boolean {
-    return (typeof value === "object" && value !== null) || typeof value === "function";
-}
-
 // GetIteratorFromMethod(obj, method).
 function iterFromMethod(items: unknown, method: unknown): unknown[] {
     const iterator = invokeCallback(items, method);
-    if (!iterIsObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
+    if (!isObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
     const next = (iterator as any).next;
     return [iterator, next];
 }
@@ -26,7 +22,7 @@ function iterOpen(items: unknown): unknown[] {
 // IteratorStep(record): the iteration result, an object; the caller reads its done and value.
 function iterStep(record: unknown[]): unknown {
     const result = invokeCallback(record[0], record[1]);
-    if (!iterIsObject(result)) type_error("Iterator result is not an object");
+    if (!isObject(result)) type_error("Iterator result is not an object");
     return result;
 }
 
@@ -37,7 +33,7 @@ function iterClose(record: unknown[]): void {
     if (method === undefined || method === null) return;
     requireCallable(method);
     const inner = invokeCallback(iterator, method);
-    if (!iterIsObject(inner)) type_error("Iterator result is not an object");
+    if (!isObject(inner)) type_error("Iterator result is not an object");
 }
 
 // IteratorClose(record, throw completion): what return does or throws is dropped, the error kept.
@@ -68,7 +64,7 @@ function iterCloseAll(iters: unknown[], error: unknown, throwing: boolean): void
             if (method !== undefined && method !== null) {
                 requireCallable(method);
                 const inner = invokeCallback(iterator, method);
-                if (!failed && !iterIsObject(inner)) type_error("The iterator's return result is not an object");
+                if (!failed && !isObject(inner)) type_error("The iterator's return result is not an object");
             }
         } catch (caught) {
             if (!failed) {
@@ -93,14 +89,14 @@ function iterAbort(iters: unknown[], input: unknown, error: unknown): void {
 // GetIteratorFlattenable(value, reject-primitives, or iterate-string-primitives when strings is
 // true): an iterator record of an object, its @@iterator's iterator or the object itself.
 function iterFlattenable(value: unknown, strings: boolean): unknown[] {
-    if (!iterIsObject(value) && !(strings && typeof value === "string")) type_error("The value is not an object");
+    if (!isObject(value) && !(strings && typeof value === "string")) type_error("The value is not an object");
     const method = (value as any)[arr_symbol(-4) as symbol];
     let iterator = value;
     if (method !== undefined && method !== null) {
         requireCallable(method);
         iterator = invokeCallback(value, method);
     }
-    if (!iterIsObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
+    if (!isObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
     return [iterator, (iterator as any).next];
 }
 
@@ -108,8 +104,8 @@ function iterFlattenable(value: unknown, strings: boolean): unknown[] {
 // read, each iterator found, the padding made, then a helper whose next and return are iterZipStep
 // over the record [mode (0 shortest, 1 longest, 2 strict), iterator records, padding, zipKeyed's keys].
 export function iterZip(keyed: unknown, iterables: unknown, options: unknown): unknown {
-    if (!iterIsObject(iterables)) type_error("Iterator.zip: iterables must be an object");
-    if (options !== undefined && !iterIsObject(options)) type_error("Iterator.zip: options must be an object");
+    if (!isObject(iterables)) type_error("Iterator.zip: iterables must be an object");
+    if (options !== undefined && !isObject(options)) type_error("Iterator.zip: options must be an object");
     const name = options === undefined ? undefined : (options as any).mode;
     let mode = 0;
     if (name === "longest") mode = 1;
@@ -118,7 +114,7 @@ export function iterZip(keyed: unknown, iterables: unknown, options: unknown): u
     let option: unknown = undefined;
     if (mode === 1 && options !== undefined) {
         option = (options as any).padding;
-        if (option !== undefined && !iterIsObject(option)) type_error("Iterator.zip: padding must be an object");
+        if (option !== undefined && !isObject(option)) type_error("Iterator.zip: padding must be an object");
     }
     const iters: unknown[] = [];
     const keys: unknown[] = [];
@@ -300,7 +296,7 @@ function iterLimit(number: number): number {
 // receiver and the arguments checked, an argument refused closing the receiver with its error, then
 // GetIteratorDirect and the helper.
 export function iterHelper(kind: unknown, self: unknown, first: unknown, second: unknown): unknown {
-    if (!iterIsObject(self)) type_error("Iterator.prototype method called on a value that is not an object");
+    if (!isObject(self)) type_error("Iterator.prototype method called on a value that is not an object");
     let option: unknown = first;
     try {
         if (kind === 3 || kind === 4) {
@@ -329,7 +325,7 @@ export function iterConcat(items: unknown): unknown {
     const pairs: unknown[] = [];
     for (let i = 0; i < list.length; i++) {
         const item = list[i];
-        if (!iterIsObject(item)) type_error("Iterator.concat: an item is not an object");
+        if (!isObject(item)) type_error("Iterator.concat: an item is not an object");
         const method = (item as any)[arr_symbol(-4) as symbol];
         if (method === undefined || method === null) type_error("Iterator.concat: an item is not iterable");
         requireCallable(method);
@@ -343,7 +339,7 @@ export function iterConcat(items: unknown): unknown {
 // Iterator.from(value): GetIteratorFlattenable(value, iterate-string-primitives), its iterator
 // itself when %Iterator.prototype% (prototype) is on its chain, else a wrapper of its record.
 export function iterFrom(value: unknown, prototype: unknown): unknown {
-    if (typeof value !== "string" && !iterIsObject(value)) type_error("Iterator.from requires an object or a string");
+    if (typeof value !== "string" && !isObject(value)) type_error("Iterator.from requires an object or a string");
     const record = iterFlattenable(value, true);
     if (invokeCallback(prototype, arr_native("Object.prototype.isPrototypeOf"), record[0])) return record[0];
     return iter_helper_make(7, record); // TA_HELPER_WRAP
@@ -370,7 +366,7 @@ function iterConcatNext(helper: unknown[]): unknown {
             if (index >= pairs.length) return helper;
             helper[6] = index + 2;
             const iterator = invokeCallback(pairs[index], pairs[index + 1]);
-            if (!iterIsObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
+            if (!isObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
             inner = [iterator, (iterator as any).next];
             helper[4] = inner;
         }
@@ -518,7 +514,7 @@ export function iterHelperStep(helper: unknown, record: unknown, closing: unknow
 // without an initial value), toArray (5), includes (6) and join (7): an argument refused closes the
 // receiver with its error, then each value of GetIteratorDirect's record in turn.
 export function iterConsume(mode: unknown, self: unknown, first: unknown, second: unknown, given: unknown): unknown {
-    if (!iterIsObject(self)) type_error("Iterator.prototype method called on a value that is not an object");
+    if (!isObject(self)) type_error("Iterator.prototype method called on a value that is not an object");
     let separator = ",";
     let skip = 0;
     try {
@@ -542,7 +538,7 @@ export function iterConsume(mode: unknown, self: unknown, first: unknown, second
         accumulator = result.value;
         counter = 1;
     }
-    const items: unknown[] = p6r_realm_array([]) as unknown[];
+    const items: unknown[] = realm_array([]) as unknown[];
     let text = "";
     for (;;) {
         const result = iterStep(iterated) as any;
@@ -647,7 +643,7 @@ export function iterFromEntries(iterable: unknown): unknown {
         if (result.done) return made;
         const entry = result.value;
         try {
-            if (!iterIsObject(entry)) type_error("Iterator value is not an entry object");
+            if (!isObject(entry)) type_error("Iterator value is not an entry object");
             const key = (entry as any)[0];
             const value = (entry as any)[1];
             if (!objCreateDataProperty(made, objToKey(key), value)) type_error("Cannot define the property");

@@ -1359,11 +1359,9 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
                 /* A Proxy's conversion reads its methods by its traps: all of it in bytecode
                  * (builtins/object.ts), whose primitive the journal logs. */
                 unsigned hint = ta_replay_local(driver, TA_REPLAY_HOW) & ~(unsigned)TA_REPLAY_EXOTIC;
-                if (!ta_ascii_value(state, ta_text(hint == TA_HINT_DEFAULT ? "default" : hint == TA_HINT_NUMBER ? "number" : "string")))
-                    return false;
-                const ta_binary64 operands[] = {driver->locals[TA_REPLAY_OBJECT], ta_pop_slot(state)};
+                const ta_binary64 operands[] = {driver->locals[TA_REPLAY_OBJECT], {.number = hint}};
                 ta_driver_await(driver, TA_REPLAY_GOT);
-                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_TO_PRIMITIVE, operands, 2, false, TA_RETURN_PLAIN});
+                return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COERCE, operands, 2, false, TA_RETURN_PLAIN});
             }
             if (!(ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)) return ta_replay_ordinary(state, driver);
             ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
@@ -2077,7 +2075,7 @@ regexp_route:
                 id == TA_NATIVE_PROTO_REGEXP_MATCH ? TA_BUILTIN_BC_RX_MATCH : id == TA_NATIVE_PROTO_REGEXP_SPLIT ? TA_BUILTIN_BC_RX_SPLIT :
                 id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_BUILTIN_BC_RX_MATCH_ALL : id == TA_NATIVE_PROTO_REGEXP_REPLACE ? TA_BUILTIN_BC_RX_REPLACE :
                 id == TA_NATIVE_GET_REGEXP_FLAGS ? TA_BUILTIN_BC_RX_FLAGS : id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? TA_BUILTIN_BC_RX_TO_STRING :
-                id == TA_NATIVE_PROTO_REGEXP_TEST ? TA_BUILTIN_BC_P6R_RX_TEST : TA_BUILTIN_BC_RX_ITERATOR_NEXT;
+                id == TA_NATIVE_PROTO_REGEXP_TEST ? TA_BUILTIN_BC_RX_TEST : TA_BUILTIN_BC_RX_ITERATOR_NEXT;
             uint32_t entry_width = on_text || id == TA_NATIVE_PROTO_REGEXP_SPLIT || id == TA_NATIVE_PROTO_REGEXP_REPLACE ? 3 :
                 id == TA_NATIVE_GET_REGEXP_FLAGS || id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_REGEXP_TOSTRING ? 1 : 2;
             state->hot.value_count = base;
@@ -2388,7 +2386,7 @@ invoke:;
         return ta_push_slot(state, object) && (!truth_result || ta_boolean_result(state));
     }
     if (__builtin_expect(state->hot.has_proxies, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[0])) {
-        /* Function.prototype.bind of a callable Proxy reads its prototype, length and name by its traps (p6rBind). */
+        /* Function.prototype.bind of a callable Proxy reads its prototype, length and name by its traps (objBind). */
         if (id == TA_NATIVE_PROTO_FUNCTION_BIND && ta_callable(frame[0])) {
             return ta_bind_start(state, &(ta_bind_request){frame[0], args, base, truth_result});
         }
@@ -2638,7 +2636,7 @@ invoke:;
             if (!ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(result)), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_ERRORS), .value = list})) return false;
         }
         const ta_binary64 operands[] = {iterable, result, deferred, list};
-        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_ERROR_FINISH, operands, 4, truth_result, TA_RETURN_PLAIN});
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_ERROR_FINISH, operands, 4, truth_result, TA_RETURN_PLAIN});
     }
     if (access.target.bits) {
         if (!ta_enter_accessor(state, &access)) return false;
@@ -2734,20 +2732,20 @@ bool ta_native_resume(ta_tinyscript_executor *state)
 bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     switch (intrinsic) {
-    case TA_INTRINSIC_P6R_REALM_ARRAY: { /* p6r_realm_array(array): the array, of the running guest realm's Array.prototype. */
+    case TA_INTRINSIC_REALM_ARRAY: { /* realm_array(array): the array, of the running guest realm's Array.prototype. */
         ta_binary64 value = *ta_peek(state, 0);
         const ta_object *object = ta_tag_kind(value.bits) == TA_ARRAY ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_ARRAY) : NULL;
         if (object && !object->value.array->prototype.bits) ta_realm_array_prototype(state, object->value.array);
         return true;
     }
-    case TA_INTRINSIC_P6R_FUNCTION_REALM: /* p6r_function_realm(f): f, or GetFunctionRealm's TypeError for a revoked Proxy. */
+    case TA_INTRINSIC_FUNCTION_REALM: /* function_realm(f): f, or GetFunctionRealm's TypeError for a revoked Proxy. */
         return ta_function_realm_live(state, *ta_peek(state, 0));
-    case TA_INTRINSIC_P6R_LINK_CLASS: { /* p6r_link_class(reference, parent, inherited): reference, the class linked. */
+    case TA_INTRINSIC_LINK_CLASS: { /* link_class(reference, parent, inherited): reference, the class linked. */
         ta_binary64 inherited = ta_pop_slot(state), parent = ta_pop_slot(state), reference = ta_pop_slot(state);
         if (ta_tag_kind(reference.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return ta_class_linked(state, &(ta_class_link){reference.number, parent, inherited});
     }
-    case TA_INTRINSIC_P6R_BIND: { /* p6r_bind(target, prototype, list, [length, name]): the bound function, list its this and arguments. */
+    case TA_INTRINSIC_BOUND_FUNCTION: { /* bound_function(target, prototype, list, [length, name]): the bound function, list its this and arguments. */
         ta_binary64 label = ta_pop_slot(state), list = ta_pop_slot(state), prototype = ta_pop_slot(state), target = ta_pop_slot(state);
         const ta_array *made = ta_tag_kind(list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
         const ta_array *pair = ta_tag_kind(label.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(label)) : NULL;
@@ -2762,14 +2760,14 @@ bool ta_strict_runtime_intrinsic(ta_tinyscript_executor *state, uint32_t intrins
         ta_drop(state, 2);
         return ta_push_slot(state, result);
     }
-    case TA_INTRINSIC_P6R_BUILTIN_FLAGS: { /* p6r_builtin_flags(rx): whether Get(rx, "flags") reaches the built-in flags getter. */
+    case TA_INTRINSIC_BUILTIN_FLAGS: { /* builtin_flags(rx): whether Get(rx, "flags") reaches the built-in flags getter. */
         ta_binary64 rx = ta_pop_slot(state);
         ta_key key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
         uint64_t raw = ta_tag_prefix(TA_VOID);
         if (ta_tag_kind(rx.bits) == TA_RECORD) ta_chain_lookup(state, (ta_key_query){rx, &key}, &raw);
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, raw == ta_tag_prefix(0) + TA_REGEX_FLAGS_GETTER));
     }
-    case TA_INTRINSIC_P6R_REFERENCE_ERROR: { /* p6r_reference_error(message): throws a ReferenceError of the running realm. */
+    case TA_INTRINSIC_REFERENCE_ERROR: { /* reference_error(message): throws a ReferenceError of the running realm. */
         ta_binary64 message = ta_pop_slot(state);
         if (!ta_invoke_error(state, &(ta_error_construction){TA_ERROR_REFERENCEERROR, {&message, 1}, ta_pack_value(TA_VOID, 0)})) return false;
         return ta_throw_pending(state, ta_pop_slot(state));

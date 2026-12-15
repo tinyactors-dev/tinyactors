@@ -14,7 +14,7 @@
 // property, 11 a typed array's numeric key, 12 [[Set]], 13 Object.prototype.toString's builtin tag,
 // 14 a private element added to a Proxy (the one operation that takes a Proxy).
 
-function objIsObject(value: unknown): boolean {
+function isObject(value: unknown): boolean {
     return (typeof value === "object" && value !== null) || typeof value === "function";
 }
 
@@ -42,7 +42,7 @@ function objRecord(): any {
 function objToKey(argument: unknown): unknown {
     if (typeof argument === "string" || typeof argument === "symbol") return argument;
     let key: unknown = argument;
-    if (objIsObject(argument)) key = objToPrimitive(argument, "string");
+    if (isObject(argument)) key = objToPrimitive(argument, "string");
     if (typeof key === "symbol") return key;
     return String(key);
 }
@@ -53,7 +53,7 @@ function objToPrimitive(input: unknown, hint: unknown): unknown {
     if (exotic !== undefined && exotic !== null) {
         requireCallable(exotic);
         const result = invokeCallback(input, exotic, hint);
-        if (objIsObject(result)) type_error("Cannot convert object to primitive value");
+        if (isObject(result)) type_error("Cannot convert object to primitive value");
         return result;
     }
     return objOrdinaryToPrimitive(input, hint);
@@ -65,12 +65,12 @@ function objOrdinaryToPrimitive(input: unknown, hint: unknown): unknown {
     const method = (input as any)[first];
     if (typeof method === "function") {
         const result = invokeCallback(input, method);
-        if (!objIsObject(result)) return result;
+        if (!isObject(result)) return result;
     }
     const other = (input as any)[second];
     if (typeof other === "function") {
         const result = invokeCallback(input, other);
-        if (!objIsObject(result)) return result;
+        if (!isObject(result)) return result;
     }
     type_error("Cannot convert object to primitive value");
     return undefined;
@@ -79,7 +79,7 @@ function objOrdinaryToPrimitive(input: unknown, hint: unknown): unknown {
 // ToPropertyDescriptor(Obj) (6.2.6.5): the fields read in the specification's order, by
 // HasProperty and Get, so a Proxy's traps and a getter run.
 function objToDescriptor(attributes: unknown): unknown {
-    if (!objIsObject(attributes)) type_error("Property description must be an object");
+    if (!isObject(attributes)) type_error("Property description must be an object");
     const descriptor = objRecord();
     if (objHasProperty(attributes, "enumerable")) descriptor.enumerable = !!objGet(attributes, "enumerable", attributes);
     if (objHasProperty(attributes, "configurable")) descriptor.configurable = !!objGet(attributes, "configurable", attributes);
@@ -179,7 +179,7 @@ function objGetOwnProperty(target: unknown, key: unknown): unknown {
 function objDefineOwnProperty(target: unknown, key: unknown, descriptor: unknown): unknown {
     if (objIsProxy(target)) return proxyDefineOwnProperty(target, key, descriptor);
     const fields = descriptor as any;
-    if (key === "length" && Array.isArray(target) && "value" in fields && objIsObject(fields.value)) {
+    if (key === "length" && Array.isArray(target) && "value" in fields && isObject(fields.value)) {
         // ArraySetLength (10.4.2.4) converts the value twice, which calls its valueOf twice.
         const newLen = +fields.value >>> 0, numberLen = +fields.value;
         if (newLen !== numberLen) throw new RangeError("Invalid array length");
@@ -262,7 +262,7 @@ function objSet(target: unknown, key: unknown, value: unknown, receiver: unknown
 function objSetWithOwnDescriptor(key: unknown, value: unknown, receiver: unknown, owned: any): boolean {
     if (owned === undefined || !("get" in owned || "set" in owned)) {
         if (owned !== undefined && !owned.writable) return false;
-        if (!objIsObject(receiver)) return false;
+        if (!isObject(receiver)) return false;
         const existing = objGetOwnProperty(receiver, key);
         if (existing !== undefined) {
             if (objIsAccessorDescriptor(existing) || !existing.writable) return false;
@@ -281,11 +281,11 @@ function objSetWithOwnDescriptor(key: unknown, value: unknown, receiver: unknown
 // ToObject(argument) (7.1.18).
 function objToObject(argument: unknown): unknown {
     if (argument === undefined || argument === null) type_error("Cannot convert undefined or null to object");
-    return objIsObject(argument) ? argument : Object(argument);
+    return isObject(argument) ? argument : Object(argument);
 }
 
 function objRequireObject(target: unknown, method: unknown): void {
-    if (!objIsObject(target)) type_error(method + " called on non-object");
+    if (!isObject(target)) type_error(method + " called on non-object");
 }
 
 // EnumerableOwnProperties(O, kind) (7.3.23): 0 keys, 1 values, 2 entries.
@@ -430,7 +430,7 @@ export function objPrivateAdd(proxy: unknown, name: unknown, value: unknown): un
 }
 
 export function objCreate(prototype: unknown, properties: unknown): unknown {
-    if (prototype !== null && !objIsObject(prototype)) type_error("Object prototype may only be an Object or null");
+    if (prototype !== null && !isObject(prototype)) type_error("Object prototype may only be an Object or null");
     const object = {};
     ordinary_operation(4, object, prototype, undefined);
     if (properties !== undefined) objDefineProperties(object, properties);
@@ -468,29 +468,29 @@ function objTestIntegrity(object: unknown, frozen: boolean): boolean {
 }
 
 export function objFreeze(object: unknown): unknown {
-    if (objIsObject(object) && !objSetIntegrity(object, true)) type_error("Cannot freeze");
+    if (isObject(object) && !objSetIntegrity(object, true)) type_error("Cannot freeze");
     return object;
 }
 
 export function objSeal(object: unknown): unknown {
-    if (objIsObject(object) && !objSetIntegrity(object, false)) type_error("Cannot seal");
+    if (isObject(object) && !objSetIntegrity(object, false)) type_error("Cannot seal");
     return object;
 }
 
 export function objIsFrozen(object: unknown): unknown {
-    return !objIsObject(object) || objTestIntegrity(object, true);
+    return !isObject(object) || objTestIntegrity(object, true);
 }
 
 export function objIsSealed(object: unknown): unknown {
-    return !objIsObject(object) || objTestIntegrity(object, false);
+    return !isObject(object) || objTestIntegrity(object, false);
 }
 
 export function objObjectIsExtensible(object: unknown): unknown {
-    return objIsObject(object) && objIsExtensible(object);
+    return isObject(object) && objIsExtensible(object);
 }
 
 export function objObjectPreventExtensions(object: unknown): unknown {
-    if (objIsObject(object) && !objPreventExtensions(object)) type_error("Cannot prevent extensions");
+    if (isObject(object) && !objPreventExtensions(object)) type_error("Cannot prevent extensions");
     return object;
 }
 
@@ -500,8 +500,8 @@ export function objObjectGetPrototypeOf(object: unknown): unknown {
 
 export function objObjectSetPrototypeOf(object: unknown, prototype: unknown): unknown {
     if (object === undefined || object === null) type_error("Object.setPrototypeOf called on null or undefined");
-    if (prototype !== null && !objIsObject(prototype)) type_error("Object prototype may only be an Object or null");
-    if (!objIsObject(object)) return object;
+    if (prototype !== null && !isObject(prototype)) type_error("Object prototype may only be an Object or null");
+    if (!isObject(object)) return object;
     if (!objSetPrototypeOf(object, prototype)) type_error("Cannot set the prototype");
     return object;
 }
@@ -523,7 +523,7 @@ export function objPropertyIsEnumerable(self: unknown, key: unknown): unknown {
 }
 
 export function objIsPrototypeOf(self: unknown, value: unknown): unknown {
-    if (!objIsObject(value)) return false;
+    if (!isObject(value)) return false;
     const object = objToObject(self);
     let current: unknown = value;
     for (;;) {
@@ -586,8 +586,8 @@ export function objProtoGet(self: unknown): unknown {
 
 export function objProtoSet(self: unknown, prototype: unknown): unknown {
     if (self === undefined || self === null) type_error("Object.prototype.__proto__ called on null or undefined");
-    if (prototype !== null && !objIsObject(prototype)) return undefined;
-    if (!objIsObject(self)) return undefined;
+    if (prototype !== null && !isObject(prototype)) return undefined;
+    if (!isObject(self)) return undefined;
     if (!objSetPrototypeOf(self, prototype)) type_error("Cannot set the prototype");
     return undefined;
 }
@@ -606,7 +606,7 @@ export function objToString(self: unknown): unknown {
 
 // Error.prototype.toString (20.5.3.4) of a Proxy, its name and message read by its traps.
 export function objErrorToString(self: unknown): unknown {
-    if (!objIsObject(self)) type_error("Error.prototype.toString requires an object receiver");
+    if (!isObject(self)) type_error("Error.prototype.toString requires an object receiver");
     const name = (self as any).name, message = (self as any).message;
     const title = name === undefined ? "Error" : `${name}`, text = message === undefined ? "" : `${message}`;
     if (title === "") return text;
@@ -616,9 +616,9 @@ export function objErrorToString(self: unknown): unknown {
 // OrdinaryHasInstance(C, O) (7.3.22) whose walk meets a Proxy.
 export function objHasInstance(constructor: unknown, value: unknown): unknown {
     if (typeof constructor !== "function") return false;
-    if (!objIsObject(value)) return false;
+    if (!isObject(value)) return false;
     const prototype = objGet(constructor, "prototype", constructor);
-    if (!objIsObject(prototype)) type_error("Function has non-object prototype in instanceof check");
+    if (!isObject(prototype)) type_error("Function has non-object prototype in instanceof check");
     let current: unknown = value;
     for (;;) {
         current = objGetPrototypeOf(current);
@@ -631,7 +631,7 @@ export function objHasInstance(constructor: unknown, value: unknown): unknown {
 // SetterThatIgnoresPrototypeProperties(this, home, p, v) (Error.prototype.stack's setter), home
 // already refused by the caller.
 export function objSetIgnoringPrototype(self: unknown, key: unknown, value: unknown): unknown {
-    if (!objIsObject(self)) type_error("Setter called on non-object");
+    if (!isObject(self)) type_error("Setter called on non-object");
     if (objGetOwnProperty(self, key) === undefined) {
         if (!objCreateDataProperty(self, key, value)) type_error("Cannot define property " + String(key));
     } else if (!objSet(self, key, value, self)) type_error("Cannot assign to read only property " + String(key));
@@ -692,32 +692,27 @@ export function objReflectSetValue(target: unknown, key: unknown, value: unknown
 
 export function objReflectSetPrototypeOf(target: unknown, prototype: unknown): unknown {
     objRequireObject(target, "Reflect.setPrototypeOf");
-    if (prototype !== null && !objIsObject(prototype)) type_error("Object prototype may only be an Object or null");
+    if (prototype !== null && !isObject(prototype)) type_error("Object prototype may only be an Object or null");
     return objSetPrototypeOf(target, prototype);
 }
 
-// ToPrimitive(input, hint) of a Proxy that a restartable native met (value.c, ta_proxy_primitive):
-// its traps run here as guest code, and the replay driver logs the result in the native's journal.
-export function p6rToPrimitive(input: unknown, hint: unknown): unknown {
-    return objToPrimitive(input, hint);
-}
-
-// ToPrimitive(input, hint) for a coercion adapter's argument (the to_primitive intrinsic,
-// interpreter.c): hint is a TA_HINT_* (src/internal.h), 1 number, 2 default, 0 and 3 string.
-export function p6rCoerce(input: unknown, hint: unknown): unknown {
+// ToPrimitive(input, hint) of an object for C: a coercion adapter's argument (the to_primitive intrinsic,
+// interpreter.c) and a Proxy a restartable native met (value.c, ta_proxy_primitive), whose result the replay
+// driver logs in the native's journal. hint is a TA_HINT_* (src/internal.h), 1 number, 2 default, 0 and 3 string.
+export function objCoerce(input: unknown, hint: unknown): unknown {
     return objToPrimitive(input, hint === 1 ? "number" : hint === 2 ? "default" : "string");
 }
 
 // Date.prototype[@@toPrimitive](hint) (21.4.4.45) and Date.prototype.toJSON(key) (21.4.4.37) of a this
 // value that is a Proxy or inherits from one: generic methods, whose Gets run its traps here.
 export function objDateToPrimitive(receiver: unknown, hint: unknown): unknown {
-    if (!objIsObject(receiver)) type_error("Date.prototype[Symbol.toPrimitive] called on a non-object");
+    if (!isObject(receiver)) type_error("Date.prototype[Symbol.toPrimitive] called on a non-object");
     if (hint !== "string" && hint !== "default" && hint !== "number") type_error("Invalid hint");
     return objOrdinaryToPrimitive(receiver, hint === "number" ? "number" : "string");
 }
 
 export function objDateToJSON(receiver: unknown, key: unknown): unknown {
-    const object = receiver as any; // Routed here only for an object (ta_builtin_routes).
+    const object = receiver as any; // Routed here only for an object (its native's row, spec native-abi).
     const value = objToPrimitive(object, "number");
     if (typeof value === "number" && (value !== value || value === 1 / 0 || value === -1 / 0)) return null;
     const method = object.toISOString;
@@ -726,12 +721,12 @@ export function objDateToJSON(receiver: unknown, key: unknown): unknown {
 }
 
 // ClassDefinitionEvaluation's Get(superclass, "prototype") (15.7.14 step 8.d) when it runs guest code
-// (a getter, a Proxy's get trap): read here, then the class linked by p6r_link_class (builtin-function.c),
+// (a getter, a Proxy's get trap): read here, then the class linked by link_class (builtin-function.c),
 // which answers the constructor's reference as class_extends does.
-export function p6rLinkClass(reference: unknown, parent: unknown): unknown {
+export function objLinkClass(reference: unknown, parent: unknown): unknown {
     const inherited = (parent as any).prototype;
-    if (inherited !== null && !objIsObject(inherited)) type_error("Superclass prototype must be an object or null");
-    return p6r_link_class(reference, parent, inherited);
+    if (inherited !== null && !isObject(inherited)) type_error("Superclass prototype must be an object or null");
+    return link_class(reference, parent, inherited);
 }
 
 // A global identifier a Proxy on the global object's chain answers (builtin-global.c,
@@ -739,15 +734,15 @@ export function p6rLinkClass(reference: unknown, parent: unknown): unknown {
 // (9.1.1.2.6), whose traps get the global object as receiver. mode 0 reads (a ReferenceError when
 // absent), 1 reads optionally (typeof), 2 answers whether the binding exists; any other mode writes
 // value (SetMutableBinding, 9.1.1.2.5, of sloppy code: a refused set is ignored).
-export function p6rGlobalBinding(global: unknown, key: unknown, mode: unknown, value: unknown): unknown {
+export function objGlobalBinding(global: unknown, key: unknown, mode: unknown, value: unknown): unknown {
     if (mode !== 0 && mode !== 1 && mode !== 2) return objSet(global, key, value, global);
     if (!objHasProperty(global, key)) {
-        if (mode === 0) p6r_reference_error("Identifier is not defined");
+        if (mode === 0) reference_error("Identifier is not defined");
         return mode === 2 ? false : undefined;
     }
     if (mode === 2) return true;
     if (!objHasProperty(global, key)) {
-        if (mode === 0) p6r_reference_error("Identifier is not defined");
+        if (mode === 0) reference_error("Identifier is not defined");
         return undefined;
     }
     return objGet(global, key, global);
@@ -755,8 +750,8 @@ export function p6rGlobalBinding(global: unknown, key: unknown, mode: unknown, v
 
 // Function.prototype.bind (20.2.3.2) of a Proxy (native.c): BoundFunctionCreate's [[GetPrototypeOf]],
 // then HasOwnProperty(Target, "length"), Get(Target, "length") and Get(Target, "name"), each by its
-// traps; p6r_bind makes the function. list holds the bound this, then the bound arguments.
-export function p6rBind(target: unknown, list: unknown): unknown {
+// traps; bound_function makes the function. list holds the bound this, then the bound arguments.
+export function objBind(target: unknown, list: unknown): unknown {
     const prototype = objGetPrototypeOf(target);
     const count = (list as unknown[]).length > 0 ? (list as unknown[]).length - 1 : 0;
     let length = 0;
@@ -769,14 +764,14 @@ export function p6rBind(target: unknown, list: unknown): unknown {
     }
     let name = objGet(target, "name", target);
     if (typeof name !== "string") name = "";
-    return p6r_bind(target, prototype, list, [length, name]);
+    return bound_function(target, prototype, list, [length, name]);
 }
 
 // What an Error constructor leaves to the program's code (native.c): InstallErrorCause (20.5.8.1) from
 // options whose cause a getter or a Proxy's traps answer (HasProperty, then Get; the cause slot C
 // made goes when has answers false), and AggregateError's IteratorToList (7.4.13) of source into
 // list, the errors array C made (undefined for every other Error).
-export function p6rErrorFinish(source: unknown, error: unknown, options: unknown, list: unknown): unknown {
+export function objErrorFinish(source: unknown, error: unknown, options: unknown, list: unknown): unknown {
     if (options !== undefined) {
         if ("cause" in (options as any)) (error as any).cause = (options as any).cause;
         else delete (error as any).cause;
@@ -784,11 +779,11 @@ export function p6rErrorFinish(source: unknown, error: unknown, options: unknown
     if (list === undefined) return error;
     const method = (source as any)[arr_symbol(-4) as symbol];
     const iterator = invokeCallback(source, method);
-    if (!iterIsObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
+    if (!isObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
     const next = (iterator as any).next;
     for (let index = 0; ; index++) {
         const step = invokeCallback(iterator, next);
-        if (!iterIsObject(step)) type_error("Iterator result is not an object");
+        if (!isObject(step)) type_error("Iterator result is not an object");
         if ((step as any).done) return error;
         defineResult(list, index, (step as any).value);
     }

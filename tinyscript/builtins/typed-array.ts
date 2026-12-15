@@ -27,7 +27,7 @@ export function taFill(source: unknown, target: unknown, index: unknown, length:
 function taSpeciesConstructor(receiver: unknown, mode: number): unknown {
     let constructor = (receiver as any).constructor;
     if (constructor === undefined) return ta_view_default(receiver, mode);
-    if (!iterIsObject(constructor)) type_error("object.constructor is not an object");
+    if (!isObject(constructor)) type_error("object.constructor is not an object");
     constructor = constructor[arr_symbol(-9) as symbol];
     if (constructor === undefined || constructor === null) return ta_view_default(receiver, mode);
     if (!arr_is_constructor(constructor)) type_error("object.constructor[Symbol.species] is not a constructor");

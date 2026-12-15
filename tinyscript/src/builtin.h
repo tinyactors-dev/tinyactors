@@ -1304,22 +1304,22 @@ bool ta_link_class(ta_tinyscript_executor *state);
 typedef struct { double reference; ta_binary64 parent, inherited; } ta_class_link;
 bool ta_class_linked(ta_tinyscript_executor *state, const ta_class_link *link);
 /* builtins.c: ClassDefinitionEvaluation's read of parent's prototype in bytecode, when a getter or a
- * Proxy's get trap answers it; the bytecode links the class (p6r_link_class). */
+ * Proxy's get trap answers it; the bytecode links the class (link_class). */
 bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *link);
 /* BoundFunctionCreate (10.4.1.3) with its length and name read: a function bound to target, of
  * prototype, whose name is "bound " and name when that is a string; args are the bound this, then the
- * bound arguments. builtin-function.c; ta_make_bound reads them natively, p6rBind by a Proxy's traps. */
+ * bound arguments. builtin-function.c; ta_make_bound reads them natively, objBind by a Proxy's traps. */
 typedef struct { ta_binary64 target, prototype; double length; ta_binary64 name; ta_native_arguments args; } ta_bound_spec;
 bool ta_bound_create(ta_tinyscript_executor *state, const ta_bound_spec *spec);
 /* builtins.c: the object_create intrinsic's descriptors, defined on the record it made by
  * objDefineProperties (builtins/object.ts), which reads each as ToPropertyDescriptor does and answers nothing. */
 bool ta_define_properties_start(ta_tinyscript_executor *state, ta_binary64 record, ta_binary64 descriptors);
-/* builtins.c: Function.prototype.bind of a Proxy (p6rBind), its reads run by the traps; args as ta_make_bound's. */
+/* builtins.c: Function.prototype.bind of a Proxy (objBind), its reads run by the traps; args as ta_make_bound's. */
 typedef struct { ta_binary64 target; ta_native_arguments args; uint32_t base; bool truth_result; } ta_bind_request;
 bool ta_bind_start(ta_tinyscript_executor *state, const ta_bind_request *request);
 /* A global identifier's read (mode TA_ENV_READ, TA_ENV_OPTIONAL or TA_ENV_PRESENT) or write (any
  * other mode, of value) when a Proxy on the global object's chain answers it: its has, get and set
- * traps run in bytecode (p6rGlobalBinding), whose result is the binding's value or, for
+ * traps run in bytecode (objGlobalBinding), whose result is the binding's value or, for
  * TA_ENV_PRESENT, whether it exists; a write's result is dropped. */
 typedef struct { ta_binary64 global, name; uint32_t mode; ta_binary64 value; } ta_global_proxied;
 bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_proxied *binding);

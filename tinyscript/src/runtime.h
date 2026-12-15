@@ -1210,7 +1210,7 @@ bool ta_tagged_yield(const ta_tinyscript_executor *state);
 bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
 /* Whether ToPrimitive of an array or a function calls a method of the program's (a Symbol.toPrimitive,
  * or a valueOf, toString or join that is not the built-in one): an operator then converts it on the
- * built-ins' guest frame (p6rCoerce), as it does an ordinary object. An array's is too when one of its
+ * built-ins' guest frame (objCoerce), as it does an ordinary object. An array's is too when one of its
  * elements' ToString is (ta_text_guest): its join, run on the element driver, converts it. */
 bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value);
 /* Whether a dense array holds an element whose ToString can run guest code (ta_text_guest). */

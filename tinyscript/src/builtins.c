@@ -70,7 +70,7 @@ bool ta_proxy_receiver_start(ta_tinyscript_executor *state, ta_binary64 new_targ
 bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *link)
 {
     const ta_binary64 operands[] = {{.number = link->reference}, link->parent};
-    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_LINK_CLASS, operands, 2, false, TA_RETURN_PLAIN});
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_LINK_CLASS, operands, 2, false, TA_RETURN_PLAIN});
 }
 
 /* A global identifier a Proxy on the global object's chain answers (builtin.h), in builtins/object.ts. */
@@ -78,7 +78,7 @@ bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_prox
 {
     const ta_binary64 operands[] = {binding->global, binding->name, {.number = binding->mode}, binding->value};
     bool write = binding->mode > TA_ENV_PRESENT;
-    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_GLOBAL_BINDING, operands, 4, false,
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_GLOBAL_BINDING, operands, 4, false,
         write ? TA_RETURN_DISCARD : TA_RETURN_PLAIN});
 }
 
@@ -96,7 +96,7 @@ bool ta_bind_start(ta_tinyscript_executor *state, const ta_bind_request *request
     if (!ta_array_from_arguments(state, request->args, false)) return false;
     const ta_binary64 operands[] = {request->target, ta_pop_slot(state)};
     state->hot.value_count = request->base;
-    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_BIND, operands, 2, request->truth_result, TA_RETURN_PLAIN});
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_BIND, operands, 2, request->truth_result, TA_RETURN_PLAIN});
 }
 
 /* A dynamic function's prototype read by a Proxy new target's get trap (builtin.h), in builtins/proxy.ts. */

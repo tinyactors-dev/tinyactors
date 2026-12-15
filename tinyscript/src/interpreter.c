@@ -1317,7 +1317,7 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
 }
 
 /* A coercion adapter's ToPrimitive (7.1.1) of an argument (value, then a TA_HINT_*, on the stack):
- * an ordinary object, an array, a function, a Proxy or a module namespace is converted by p6rCoerce
+ * an ordinary object, an array, a function, a Proxy or a module namespace is converted by objCoerce
  * (builtins/object.ts), whose reads and calls are the program's; any other value, a primitive or an
  * object the kernels take as it is, is the answer. */
 static bool ta_to_primitive(ta_tinyscript_executor *invocation)
@@ -1328,7 +1328,7 @@ static bool ta_to_primitive(ta_tinyscript_executor *invocation)
     if (kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(value) && kind != TA_PROXY && kind != TA_NAMESPACE)
         return ta_push_slot(invocation, value);
     const ta_binary64 operands[] = {value, {.number = hint}};
-    return ta_call_builtin_bc(invocation, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_COERCE, operands, 2, false, TA_RETURN_PLAIN});
+    return ta_call_builtin_bc(invocation, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COERCE, operands, 2, false, TA_RETURN_PLAIN});
 }
 
 typedef struct { uint32_t slot; unsigned intrinsic; } ta_session_operand;

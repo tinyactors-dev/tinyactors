@@ -677,7 +677,7 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
 
 /* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as
  * guest code: a restartable native's replay converts it in bytecode (builtins/object.ts's
- * p6rToPrimitive) and *value becomes its primitive; any other native refuses it. A callable proxy
+ * objCoerce) and *value becomes its primitive; any other native refuses it. A callable proxy
  * without a get trap reads its function target's methods, and Function.prototype.toString of a proxy
  * is NativeFunction text, which its tag answers: *value stays. */
 static bool ta_proxy_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
