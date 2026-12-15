@@ -1,0 +1,228 @@
+<audit id="library" date="2026-12-15" commit="64fd5db70">
+  <title>The standard library in C and its TypeScript halves</title>
+  <scope>src/builtin.h, src/builtins.c, src/native.c (the native dispatch), src/array-guest.c, parts of src/builtin-string.c, builtin-array.c, builtin-typedarray.c, builtin-regexp.c, builtin-date.c, builtin-temporal*.c, src/regexp.h, regex.c, literal.c, number.c, string.c, builtins/*.ts, and counts by grep over the other built-in files. Is the library sound, where does it do one job several ways, and what single shape of a native function would let it shrink?</scope>
+  <verdict>The leaf kernels are sound: no collection runs inside a native, the regexp VM is metered and resumable, numbers format exactly, Temporal runs from one type table. The library around them is not elegant. A native has no declared shape: dispatch is a ladder of id tests, arguments arrive three ways, coercions and text builders are rewritten per file, and the TypeScript halves share their modes with C as bare integers.</verdict>
+
+  <keep id="k-regexp-vm-metered">
+    <title>The regexp VM: no allocation, fuel per step, resumable, programs checked</title>
+    <why>The engine is a loop with an explicit backtrack stack on memory the caller lends. Each instruction and each popped frame costs fuel, a run that spends it answers PAUSED and goes on later, and a short stack answers SHORT. A program from an image is validated once before the VM may run it. A catastrophic pattern costs fuel, not the C stack and not the host's time.</why>
+    <evidence>
+      <ref path="src/regexp.h" lines="1-3">the contract: one VM, an explicit stack, fuel, no allocation</ref>
+      <ref path="src/regexp-vm.c" lines="643-680">ta_regexp_run: fuel checked before every step, SHORT and PAUSED returned</ref>
+    </evidence>
+    <measure at-least="1" baseline="1">grep -c 'ta_regexp_program_check' src/regexp.h</measure>
+  </keep>
+  <keep id="k-number-exact-digits">
+    <title>Number formatting and parsing are exact and the project's own</title>
+    <why>number.c finds the shortest digits that read back as the same binary64 with its own small natural-number arithmetic, in any radix, and rounds a parsed decimal once. No borrowed dtoa, no table of powers to trust, and toString, toFixed, toPrecision and JSON share it.</why>
+    <evidence>
+      <ref path="src/number.c" lines="262-297">ta_shortest_digits</ref>
+      <ref path="src/number.c" lines="5-18">ta_round_integer: one rounding, also at the boundary with infinity</ref>
+    </evidence>
+    <measure at-least="1" baseline="4">grep -c 'ta_shortest_digits' src/number.c</measure>
+  </keep>
+  <keep id="k-temporal-one-type-table">
+    <title>Temporal's types run from one type table</title>
+    <why>ta_temporal_method and ta_temporal_construct look the native up in one table of types and call one generic method and one generic constructor by kind; only Duration has code of its own. All of Temporal is about 5,700 lines because of it.</why>
+    <evidence>
+      <ref path="src/builtin-temporal.c" lines="859-876">the two entry points over ta_temporal_type_of</ref>
+    </evidence>
+    <measure at-least="1" baseline="4">grep -c 'ta_temporal_type_of' src/builtin-temporal.c</measure>
+  </keep>
+  <keep id="k-no-collection-inside-a-native">
+    <title>Nothing a native calls collects, and shared objects are const</title>
+    <why>The collector runs only between operations of the run loop, so a native keeps payload pointers for its whole call and has no rooting to get wrong. ta_record_at and ta_array_at give const pointers and a change goes through ta_writable_record or ta_writable_array, so the compiler finds every write to an object another session shares.</why>
+    <evidence>
+      <ref path="src/builtin.h" lines="14-19">handles are stable, payloads move only between operations</ref>
+      <ref path="src/builtin.h" lines="34-44">the image heap and the writable calls</ref>
+    </evidence>
+  </keep>
+  <keep id="k-typed-element-one-switch">
+    <title>Typed arrays read and write an element through one switch</title>
+    <why>ta_element_size, ta_element_bits and ta_element_number serve every element type from one table and one switch. No method is copied per element type.</why>
+    <evidence>
+      <ref path="src/builtin.h" lines="319-345">the element helpers</ref>
+    </evidence>
+  </keep>
+
+  <item id="w-native-descriptor" priority="declare-once" kind="structure" verdict="confirmed" effort="large">
+    <title>A native has no descriptor: dispatch is a ladder of id tests</title>
+    <problem>ta_invoke_native finds a native's code by testing its id against ranges (Intl, Temporal, fetch, events, messaging, Atomics, timers), then against four parallel tables indexed by id (ta_constructor_slots, ta_static_intrinsics, ta_math_function_opcodes, ta_native_restartable), then in a switch, and each family switches on the id again. native.c holds 391 tests of a native id. The receiver a native needs, the conversions of its arguments and what it does when it meets guest code are written inside each body, so nothing can check them and adding a native means editing several ladders in the right order.</problem>
+    <evidence>
+      <ref path="src/native.c" lines="112-170">ta_invoke_native: range tests, then the side tables, then the switch</ref>
+      <ref path="src/native.c" lines="2573-2589">the call path tests ta_native_restartable and three single ids before it calls</ref>
+      <ref path="src/builtin-temporal.c" lines="859-868">a family dispatching by id a second time</ref>
+    </evidence>
+    <solution>Declare each native once in spec/tinyscript.xml's native table: its kernel function, the brand its receiver must have, each argument's conversion (any, number, integer, index, string) and its reentry policy. Generate one table of descriptors from it. One preamble checks the receiver, fills absent arguments with undefined and converts them, then calls the kernel through the table. The range tests, the four side tables and the per-family id switches go; a family keeps a switch only where one kernel serves several methods by mode.</solution>
+    <done>native.c calls a native through its descriptor, and a native's receiver, conversions and reentry policy are read from the generated table and from nowhere else.</done>
+    <measure at-most="120" baseline="391">grep -cE 'id (==|&gt;=|&lt;=) TA_NATIVE_|case TA_NATIVE_' src/native.c</measure>
+  </item>
+
+  <item id="w-native-one-call-shape" priority="declare-once" kind="duplication" verdict="confirmed" effort="medium">
+    <title>Two id spaces and three argument conventions for one kind of function</title>
+    <problem>A method exists under an intrinsic id for a direct call site (TA_INTRINSIC_STRING_AT, operands popped from the value stack) and under a native id for the method read as a value (arguments in ta_native_arguments). A third shape, ta_method_call, carries a receiver and two arguments. Six families declare the same struct of id, receiver and arguments under six names. Native ids are named two ways for one prototype: TA_NATIVE_ARRAY_AT, TA_NATIVE_ARRAY_APPEND (push) beside TA_NATIVE_PROTO_ARRAY_JOIN. A reader cannot tell from a kernel's signature how it is called, and a kernel written for one convention needs an adapter for the other.</problem>
+    <evidence>
+      <ref path="src/builtin.h" lines="1349-1350">ta_method_call and ta_array_call</ref>
+      <ref path="src/builtin.h" lines="1758">ta_date_call, the same fields</ref>
+      <ref path="src/builtin.h" lines="1990-1992">ta_typedarray_call and ta_registry_call, the same fields</ref>
+      <ref path="src/builtin-string.c" lines="217-224">a string method that pops its operands by intrinsic id</ref>
+      <ref path="src/array-guest.c" lines="26-37">TA_NATIVE_ARRAY_* and TA_NATIVE_PROTO_ARRAY_* side by side</ref>
+    </evidence>
+    <solution>One struct, ta_native_call {id, receiver, args}, for every kernel. The direct call site's intrinsic builds it over its operand window and calls the same kernel, so a method has one body and one id; the intrinsic id stays only as the opcode's operand. Rename the natives to one scheme when the table is generated.</solution>
+    <done>builtin.h declares one call struct, every kernel takes it, and no kernel pops its own arguments from the value stack.</done>
+    <measure at-most="1" baseline="6">grep -cE '^typedef struct \{ uint32_t id; ta_binary64 receiver; ta_native_arguments args; \} ta_[a-z_]+_call;' src/builtin.h</measure>
+  </item>
+
+  <item id="w-builtins-ts-named-constants" priority="declare-once" kind="drift" verdict="confirmed" effort="small">
+    <title>The TypeScript built-ins share modes and kinds with C as bare integers</title>
+    <problem>builtins/array.ts tests mode === 14, mode === 15 and mode === 0 against the order of an enum in src/array-guest.c, and arr_kind(target) !== 23 against TA_PROXY in src/internal.h. 165 comparisons of a mode, kind, op, method or answer with an integer literal are spread over builtins/*.ts. Nothing generates or checks them: an enumerator inserted in C changes which method the bytecode runs, and no build step notices.</problem>
+    <evidence>
+      <ref path="builtins/array.ts" lines="257-272">arrElements: mode === 14, 15, 0</ref>
+      <ref path="builtins/array.ts" lines="19">arr_kind(target) !== 23, with a comment naming TA_PROXY</ref>
+      <ref path="src/array-guest.c" lines="20-24">the C enum whose order the integers repeat</ref>
+    </evidence>
+    <solution>Declare the modes and kinds a built-in's bytecode shares with C in spec/tinyscript.xml, and generate both the C enum and a constants prelude that tools/compile-builtins.c gives every builtins/NAME.ts. The TypeScript compares with the names; the compiler folds them.</solution>
+    <done>No built-in source compares a mode or a kind with an integer literal, and the C enum and the TypeScript names come from one declaration.</done>
+    <measure at-most="0" baseline="165">grep -hoE '\b(mode|kind|op|method|which|answer) === [0-9]+' builtins/*.ts | wc -l</measure>
+  </item>
+
+  <item id="w-builtins-ts-abstract-operations" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
+    <title>Each TypeScript built-in file writes its own ToLength, ToIntegerOrInfinity and IsObject</title>
+    <problem>ToLength is arrToLength in array.ts and objToLength in proxy.ts. ToIntegerOrInfinity is arrInteger and rxInteger. IsObject is iterIsObject, objIsObject, promIsObject and webIsObject. Eight definitions of three abstract operations, each free to differ at an edge.</problem>
+    <evidence>
+      <ref path="builtins/array.ts" lines="8-13">arrToLength</ref>
+      <ref path="builtins/proxy.ts" lines="270">objToLength</ref>
+      <ref path="builtins/regexp-protocol.ts" lines="9-13">rxInteger</ref>
+      <ref path="builtins/array.ts" lines="209">arrInteger</ref>
+    </evidence>
+    <solution>One shared source of the abstract operations (toLength, toIntegerOrInfinity, isObject), compiled into the built-ins' module once; the per-file copies go.</solution>
+    <done>Each abstract operation has one definition in builtins/.</done>
+    <measure at-most="3" baseline="8">grep -hE '^function (arrToLength|objToLength|arrInteger|rxInteger|iterIsObject|objIsObject|promIsObject|webIsObject)\(' builtins/*.ts | wc -l</measure>
+  </item>
+
+  <item id="w-regex-one-pattern-parser" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
+    <title>Two regular expression engines, each with its own pattern parser</title>
+    <problem>src/regex.c is a second engine: a DFA of at most 64 states over ASCII for a literal's test and search, with its own reader of pattern syntax (escapes, classes, repeats). The real engine parses the same text in regexp-compile.c. literal.c compiles a pattern with both and uses the DFA when both accept, so the two parsers must agree on what every accepted pattern means; only the DFA's small subset keeps them in step, and no check compares their answers. builtin-regexp.c also repeats regexp.h's little-endian word reader as ta_regex_word.</problem>
+    <evidence>
+      <ref path="src/regex.c" lines="34-60">the DFA's own escape reader, then its class reader</ref>
+      <ref path="src/literal.c" lines="158-175">ta_regex_dfa_fits compiles with the engine and with the DFA</ref>
+      <ref path="src/literal.c" lines="214">the DFA built beside the engine's program</ref>
+      <ref path="src/builtin-regexp.c" lines="45-48">ta_regex_word, the same as ta_regexp_u32</ref>
+    </evidence>
+    <solution>Keep the DFA as a fast path but build it from the engine's compiled program: a pass over the bytecode that answers a transition table when the program uses only CHAR, CLASS, SPLIT, GOTO and MATCH over ASCII, and nothing otherwise. regex.c's pattern reader goes, and ta_regex_word with it.</solution>
+    <done>One function reads regular expression syntax; the DFA is derived from its output.</done>
+    <measure at-most="0" baseline="2">grep -cE '^static bool ta_(character|regex_class)\(' src/regex.c</measure>
+  </item>
+
+  <item id="w-coercion-helpers-one-home" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
+    <title>ToNumber twice, the relative index clamp three times, each in the file that first needed it</title>
+    <problem>ta_require_number (builtin-string.c, 41 calls) and ta_number_of (builtin-typedarray.c, 6 calls) are both ToNumber and treat a BigInt differently. A relative index is clamped by ta_relative_position for arrays, ta_text_position for strings, and ta_clamped with ta_relative_argument for typed arrays. ta_integer_of and ta_index_of, used by other families, are defined in builtin-typedarray.c. A fix to one copy does not reach the others, and a new built-in picks whichever its author finds.</problem>
+    <evidence>
+      <ref path="src/builtin-string.c" lines="180-197">ta_require_number and ta_text_position</ref>
+      <ref path="src/builtin-typedarray.c" lines="113-133">ta_number_of and ta_integer_of</ref>
+      <ref path="src/builtin-typedarray.c" lines="190-208">ta_clamped and ta_relative_argument</ref>
+      <ref path="src/builtin-array.c" lines="564-576">ta_relative_position</ref>
+    </evidence>
+    <solution>One file of conversions (src/coerce.c): ta_to_number, ta_to_integer, ta_to_index and one ta_relative_index(value, length, fallback). The six definitions become two or fewer, and every family calls the same ones. With w-native-descriptor most calls move into the preamble.</solution>
+    <done>ToNumber and the relative index clamp each have one definition, outside any family's file.</done>
+    <measure at-most="2" baseline="6">grep -hE '^(static )?(bool|size_t) ta_(require_number|number_of|relative_position|text_position|clamped|relative_argument)\(' src/*.c | wc -l</measure>
+  </item>
+
+  <item id="w-argument-defaults-and-symbol-checks" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
+    <title>Hand-written argument defaults and Symbol checks before every ToString</title>
+    <problem>A native tests for a Symbol by hand before it converts to a string: 32 sites in 20 files, with two spellings of the message. An absent argument is defaulted by hand 96 times (args.count > 1 ? args.values[1] : undefined) while the helper ta_argument is static in builtin-array.c. Undefined itself is written ta_pack_value(TA_VOID, 0) 554 times. A native that forgets the Symbol check converts where the language throws.</problem>
+    <evidence>
+      <ref path="src/builtin-string.c" lines="111-113">the check before ta_value_string, inside a loop</ref>
+      <ref path="src/builtin-encoding.c" lines="262">the other spelling of the message</ref>
+      <ref path="src/builtin-array.c" lines="884">ta_argument, static to one file</ref>
+      <ref path="src/native.c" lines="116-117">the first two arguments defaulted by hand</ref>
+    </evidence>
+    <solution>One ta_to_string that throws for a Symbol with one message; ta_argument and ta_undefined in builtin.h; the hand-written forms replaced with ast-grep.</solution>
+    <done>The Symbol message exists once, and no native defaults an argument by testing args.count itself.</done>
+    <measure at-most="2" baseline="32">grep -hoE 'Cannot convert a Symbol( value)? to a string' src/*.c | wc -l</measure>
+  </item>
+
+  <item id="w-text-builders-one" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
+    <title>Seven ways to build a string</title>
+    <problem>Text is built with ta_text_builder (write every piece again when the room was short), ta_json_output, ta_intl_text, ta_url_text, ta_decode_sink, and two fixed character arrays for Temporal and Date. Each has its own put, append and finish. ta_begin_text lends the whole free tail of the heap arena without reserving it, so an allocation made between its passes writes over the text; only convention prevents it.</problem>
+    <evidence>
+      <ref path="src/builtin.h" lines="1391-1397">ta_text_builder and its retry protocol</ref>
+      <ref path="src/builtin-string.c" lines="11-19">ta_begin_text takes the arena's tail and leaves arena-&gt;used as it was</ref>
+      <ref path="src/intl.h" lines="20-26">ta_intl_text</ref>
+      <ref path="src/builtin-url.c" lines="36-40">ta_url_text</ref>
+      <ref path="src/json.h" lines="26">ta_json_output</ref>
+    </evidence>
+    <solution>One growable text over the heap arena that reserves what it holds, with ASCII, UTF-16 unit and code point puts, and one finish that pushes the string. Intl, URL, JSON, the decoder, Temporal and Date write through it.</solution>
+    <done>One text builder type is declared in src/, and every built-in that makes a string uses it.</done>
+    <measure at-most="1" baseline="7">grep -hE '\} ta_(intl_text|url_text|temporal_text|date_text|decode_sink|json_output|text_builder);' src/*.c src/*.h | wc -l</measure>
+  </item>
+
+  <item id="w-fixed-text-buffers" priority="consolidate" kind="limit" verdict="suspected" effort="small">
+    <title>Temporal and Date write into fixed character arrays that drop what does not fit</title>
+    <problem>ta_temporal_text is 160 characters and ta_date_text is 64; their puts stop writing when the array is full and report nothing. Date.parse copies its input into 96 characters and answers NaN for a longer string. The longest Temporal string found by reading is a Duration of about 132 characters, so no truncation was shown, but nothing asserts the bound, and a longer calendar or zone name added later would be cut without an error.</problem>
+    <evidence>
+      <ref path="src/temporal.h" lines="198">char characters[160]</ref>
+      <ref path="src/builtin-temporal-text.c" lines="494-497">ta_text_put stops at the array's end, silently</ref>
+      <ref path="src/builtin-date.c" lines="118-124">char characters[64] and the same silent stop</ref>
+      <ref path="src/builtin-date.c" lines="455-457">Date.parse: a string over 96 units is NaN</ref>
+    </evidence>
+    <solution>First show the bound: a test that formats the longest value of each Temporal type and each Date form. Then write through the one text builder, or keep the arrays with a static assertion of the bound and a TRAP when a put would overflow. Date.parse reads the string's units in place.</solution>
+    <done>No built-in drops characters silently: the text grows, or an overflow is a fault a test reaches.</done>
+    <measure at-most="0" baseline="3">grep -hE 'char characters\[[0-9]+\];' src/temporal.h src/builtin-date.c | wc -l</measure>
+  </item>
+
+  <item id="w-utf16-decoder-one" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
+    <title>The code point at a UTF-16 position is decoded by a private function in each file</title>
+    <problem>ta_point_at (builtin-string.c), ta_url_next_point (builtin-url.c), ta_seg_point_at (intl-segment.c) and ta_key_code_point (imports.c) each pair surrogates by hand, and the regexp VM, JSON and Intl do it inline: 0xD800 is written 57 times in 18 files. How a lone surrogate is treated is decided separately at each.</problem>
+    <evidence>
+      <ref path="src/builtin-string.c" lines="1150">ta_point_at</ref>
+      <ref path="src/builtin-url.c" lines="116">ta_url_next_point</ref>
+      <ref path="src/intl-segment.c" lines="37">ta_seg_point_at</ref>
+      <ref path="src/imports.c" lines="405">ta_key_code_point</ref>
+    </evidence>
+    <solution>One inline ta_utf16_next(units, position) in a shared header, which answers a lone surrogate as itself, and one ta_utf16_previous for the backward readers. The private copies call it or go.</solution>
+    <done>One function pairs surrogates; the four private decoders are gone.</done>
+    <measure at-most="0" baseline="4">grep -hE '^static uint32_t ta_(point_at|url_next_point|seg_point_at|key_code_point)\(.*[^;]$' src/*.c | wc -l</measure>
+  </item>
+
+  <item id="w-error-messages-declared" priority="declare-once" kind="duplication" verdict="confirmed" effort="medium">
+    <title>621 error calls with 330 distinct TypeError strings written in place</title>
+    <problem>Every native writes its own message for the same refusals. A receiver of the wrong kind is "this is not a typed array.", "Array method requires a receiver", "Incompatible collection method receiver", "this is not a Date object." and more; "The callback is not a function" has several wordings. A program that reads error messages sees a different sentence per family, and the strings are read-only data in every image of the runtime.</problem>
+    <evidence>
+      <ref path="src/builtin-string.c" lines="106-108">a receiver refusal that names its method by hand</ref>
+      <ref path="src/builtin-typedarray.c" lines="516">a range refusal written in place</ref>
+      <ref path="src/builtin-array.c" lines="1372-1378">two refusals of GetIterator written in place</ref>
+    </evidence>
+    <solution>The descriptor's preamble refuses a wrong receiver and a missing callable with one message built from the native's generated name ("Array.prototype.join called on an incompatible receiver"). The remaining messages a few natives share (not callable, not an object, invalid length) become named constants in one table.</solution>
+    <done>A wrong receiver gives one sentence for every native, and a shared refusal is spelled once.</done>
+    <measure at-most="200" baseline="330">grep -rhoE 'ta_language_error\(state, TA_ERROR_TYPEERROR, "[^"]*"' src | sort -u | wc -l</measure>
+  </item>
+
+  <item id="w-typed-results" priority="consolidate" kind="structure" verdict="confirmed" effort="medium">
+    <title>Helpers push a bare reference and the caller tags it again</title>
+    <problem>A helper that makes a string, a record or an array pushes its reference as an untagged number; the caller pops it and wraps it with the tag it believes it has: ta_pack_value(TA_STRING, ta_pop(state)), 237 times. The empty string is the literal INT32_MIN and a one-unit string is INT32_MIN + 1 + unit, written in place. A wrong tag at one of these sites gives a value of the wrong kind that the C compiler cannot see.</problem>
+    <evidence>
+      <ref path="src/builtin-string.c" lines="52-68">ta_join_text_parts: INT32_MIN for the empty string, pop and tag again</ref>
+      <ref path="src/builtin-string.c" lines="100">a one-unit string written as INT32_MIN + 1 + code</ref>
+      <ref path="src/builtin.h" lines="2397-2401">ta_pop answers the top slot's number, whatever its tag</ref>
+    </evidence>
+    <solution>A helper that makes a value answers it as a tagged ta_binary64 through an out parameter, or pushes it tagged. ta_empty_string() and ta_unit_string(unit) name the two sentinels. The pop-and-tag idiom is replaced with ast-grep, family by family.</solution>
+    <done>A value leaves the helper that made it with its tag, and the string sentinels have names.</done>
+    <measure at-most="40" baseline="237">grep -rhoE 'ta_pack_value\(TA_[A-Z_]+, ta_pop\(state\)\)' src | wc -l</measure>
+  </item>
+
+  <item id="w-builtin-header-split" priority="consolidate" kind="structure" verdict="confirmed" effort="medium">
+    <title>src/builtin.h is every built-in's shared header, 3,283 lines</title>
+    <problem>The header's opening comment promises a narrow interface with the executor opaque. It holds the object model's layouts, the inline caches' sites and epochs, the promise, async and generator drivers' structs, the regexp's pause state, 136 inline functions, 127 typedefs and a block of declarations for each built-in family. Every built-in includes it and no other header, so a change to one family's declarations rebuilds all of them, and a reader cannot see what a family depends on.</problem>
+    <evidence>
+      <ref path="src/builtin.h" lines="1-6">the promise: one header, the executor opaque</ref>
+      <ref path="src/builtin.h" lines="639-660">inline cache sites, which no built-in family needs</ref>
+      <ref path="src/builtin.h" lines="1217-1220">where the per-family blocks begin</ref>
+      <ref path="src/builtin.h" lines="1969-1992">Temporal's, typed arrays' and the registry's declarations in the shared header</ref>
+    </evidence>
+    <solution>builtin.h keeps the contract its comment describes: values, handles, the stack, errors, properties. The object model's layouts move to a header the run loop and the heap share; the caches and the drivers' structs move to the run loop's header. Each family gets a header of its own (builtin-array.h, builtin-string.h, builtin-regexp.h, builtin-typedarray.h, builtin-date.h, builtin-web.h, as intl-builtin.h and temporal.h already are) that its files and its callers include.</solution>
+    <done>builtin.h is the interface its comment describes, and each built-in family's declarations are in a header of its own.</done>
+    <measure at-most="1200" baseline="3283">wc -l &lt; src/builtin.h</measure>
+    <from packet="p0-split-builtins"/>
+  </item>
+</audit>

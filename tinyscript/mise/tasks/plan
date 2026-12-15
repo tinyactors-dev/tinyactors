@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
-#MISE description="Where the plan stands: status (default), next, show PACKET, or ids (the id blocks)"
-#USAGE arg "[action]" default="status" help="status, next, show or ids"
+#MISE description="The closed plan's record: status (default), show PACKET, or ids (the id blocks); outstanding work is mise run work"
+#USAGE arg "[action]" default="status" help="status, show or ids"
 #USAGE arg "[packet]" help="the packet show names"
 # vim:ft=ruby
 

@@ -1,0 +1,250 @@
+<audit id="host-boundary" date="2026-12-15" commit="64fd5db70">
+  <title>The host boundary, async and modules</title>
+  <scope>include/tinyscript.h, src/wire.c, wire.h, cbor.c, host-protocol.inc, driver.c, promise.c, timers.c, events.c, fetch.c, imports.c, commonjs.c, discovery.c, the reply path of src/realm.c, spec/host-protocol.xml, protocol/, datamodel/datamodel.c, apps/cli/, examples/aot-server, docs/resumable-compile.md. Is the host protocol the one way a guest reaches the outside, is its state machine sound against a host that misbehaves, and how many ways are there to do each job at the boundary?</scope>
+  <verdict>The core is sound: one frame grammar, checked against rules generated from the specification before anything reads a frame, and replies checked for range. It is not elegant yet. The parked request is rebuilt from eight loose session fields, values cross in two dialects, six programs each write their own host loop, and the SCXML datamodel, the flagship embedder, answers no host request at all.</verdict>
+
+  <keep id="k-frames-checked-from-spec">
+    <title>Every frame is checked against rules generated from the specification</title>
+    <why>ta_wire_read_frame checks kind, arity, each field and trailing bytes from ta_wire_frame_rules, which spec/host-protocol.xml generates, before the reply path reads anything. A host cannot reach the heap with a malformed frame, and the specification cannot drift from the check.</why>
+    <evidence>
+      <ref path="src/wire.c" lines="252-283">ta_wire_read_frame over ta_wire_frame_rules</ref>
+      <ref path="src/host-protocol.inc" lines="26-32">the generated rules</ref>
+      <ref path="src/realm.c" lines="3325-3335">the reply path reads the frame first</ref>
+    </evidence>
+    <measure at-least="1" baseline="1">grep -c 'ta_wire_frame_rules\[' src/wire.c</measure>
+  </keep>
+  <keep id="k-one-job-queue">
+    <title>Timers, message ports and async replies all end in the one promise job queue</title>
+    <why>A timer is an async request whose reply queues a settle job. postMessage queues a promise job. There is no second event loop inside a session, so a host has one thing to drive: run, reply, run_jobs.</why>
+    <evidence>
+      <ref path="src/timers.c" lines="3-14">a timer is an async request</ref>
+      <ref path="src/realm.c" lines="3245-3270">an async reply queues a settle job</ref>
+    </evidence>
+  </keep>
+  <keep id="k-one-module-resolver">
+    <title>One resolver serves every kind of module</title>
+    <why>ES modules, CommonJS sources wrapped as ES modules, JSON, text and bytes modules and import() all resolve through ta_import_path. CommonJS costs a token pass at compile time and nothing at run time.</why>
+    <evidence>
+      <ref path="src/imports.c" lines="257-303">ta_import_path</ref>
+      <ref path="src/commonjs.c" lines="1-7">CommonJS as a wrapper</ref>
+    </evidence>
+  </keep>
+  <keep id="k-shell-uses-public-api">
+    <title>apps/cli/shell.c is a host written on the public header alone</title>
+    <why>It opens an engine, a program and a session, answers three methods with the public CBOR writer, and reads the exit status. It is the shape every host should have, and the model for moving main.c off the internal headers.</why>
+    <evidence>
+      <ref path="apps/cli/shell.c" lines="121-158">answer and run_main</ref>
+    </evidence>
+    <measure at-most="0" baseline="0">grep -cE '#include "(wire|runtime|json|internal)\.h"' apps/cli/shell.c</measure>
+  </keep>
+
+  <item id="w-async-reply-settles-once" priority="fix-now" kind="bug" verdict="suspected" effort="small">
+    <title>An async reply queues its settle job before it removes the request from the table</title>
+    <problem>ta_async_reply queues the job that settles the request, then deletes the request's entry from the pending table. When ta_map_delete returns LIMIT, the reply answers LIMIT, the job is already queued and the id is still in flight. A host that retries the reply, as LIMIT invites, queues a second job. A promise ignores the second settlement, but a timer's handler is called twice: a payment retry timer fires two payments. Read in the code; not yet shown by a test, because it needs ta_map_delete to fail.</problem>
+    <evidence>
+      <ref path="src/realm.c" lines="3264-3269">the settle is queued, then the delete can return LIMIT</ref>
+      <ref path="src/timers.c" lines="45-54">a timer's entry holds its handler as the fulfilment function</ref>
+    </evidence>
+    <solution>Take the entry out of the table first, keeping its functions in a local, then queue the settle. If the queue fails, put the entry back, or leave it removed and answer the error once. Either way one reply can queue at most one job.</solution>
+    <done>An embedding test makes the delete fail after the settle would queue, replies again, and sees the timer's handler run once.</done>
+    <measure at-least="1" baseline="0">grep -c 'async_reply_settles_once' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+
+  <item id="w-refused-reply-keeps-request" priority="fix-now" kind="bug" verdict="suspected" effort="small">
+    <title>A refused sync reply has already consumed part of the parked request</title>
+    <problem>The public header says a refused reply does not consume the request. ta_complete_effect pushes the clock's number, clears effect_date_result, and only then calls ta_date_from_clock, which can fail. It clears effect_truth_result before ta_boolean_result in the same way. When the fallible step fails the request stays parked, but the flag that said what the reply was for is gone and a value is left on the stack. A second reply then makes a number where the program asked for a Date. Read in the code; not yet shown by a test.</problem>
+    <evidence>
+      <ref path="src/realm.c" lines="3219-3224">the number is pushed and the flag cleared before ta_date_from_clock</ref>
+      <ref path="src/realm.c" lines="3232-3235">effect_truth_result cleared before ta_boolean_result</ref>
+      <ref path="include/tinyscript.h" lines="491-493">"Malformed or stale replies return INVALID without consuming the request"</ref>
+    </evidence>
+    <solution>Do every fallible step first, with the stack depth saved. Clear the flags and the parked request only on success. On failure restore the depth and leave every flag as it was.</solution>
+    <done>An embedding test refuses a clock.now reply for new Date() with a full heap, replies again with room, and gets a Date.</done>
+    <measure at-least="1" baseline="0">grep -c 'refused_clock_reply_keeps_request' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+
+  <item id="w-datamodel-answers-host" priority="fix-now" kind="gap" verdict="confirmed" effort="medium">
+    <title>The SCXML datamodel opens its engine with no host packet and answers no request</title>
+    <problem>The datamodel opens the engine with a workspace, an allocator and a host scratch, and no host_packet. Its one run helper calls ta_tinyscript_run once and treats anything but DONE as failure. So a chart whose script reads Date.now(), Math.random(), writes console.log or sets a timer cannot work: the request has no packet to be written in, and nothing would answer it. The header says every session speaks the host protocol; the flagship embedder does not.</problem>
+    <evidence>
+      <ref path="datamodel/datamodel.c" lines="2633-2636">ta_tinyscript_engine_open without host_packet</ref>
+      <ref path="datamodel/datamodel.c" lines="969-973">one run, no EFFECT or NOTIFY handling</ref>
+      <ref path="include/tinyscript.h" lines="230-234">capacity 0: a request fails with LIMIT</ref>
+    </evidence>
+    <solution>Give the engine a host packet. Drive each call with a loop that answers clock.now and random.next from the datamodel's environment, passes console.write to core's log, and refuses any other method with a thrown reply, so an expression that asks for more gets an error.execution it can read. Decide timers with the maintainer: refuse them by name, or map them to delayed sends.</solution>
+    <done>A chart of an order whose script stamps Date.now() into its data runs in datamodel/test.c, and a request the datamodel does not serve is the evaluation's error, not a silent failure.</done>
+    <measure at-least="1" baseline="0">grep -c 'host_packet' datamodel/datamodel.c</measure>
+  </item>
+
+  <item id="w-promise-queue-reclaims" priority="fix-now" kind="limit" verdict="confirmed" effort="small">
+    <title>The promise job queue gives nothing back until it is empty, and its heap bound is dead code</title>
+    <problem>The queue is a guest array with a head index. Taking a job writes undefined in its slot and moves the head; the array is let go only when the head reaches the end. A chain of jobs that each queue one more job, such as a polling loop written with promises, never empties the queue, so the array doubles until the heap answers LIMIT, though one job is live at a time. ta_promise_next checks drain_heap_limit to stop a drain early, but the only assignment of that field sets it to 0, so the check never holds.</problem>
+    <evidence>
+      <ref path="src/promise.c" lines="168-172">the queue is released only when the head passes its length</ref>
+      <ref path="src/promise.c" lines="300-315">a take advances the head and leaves the slot</ref>
+      <ref path="src/promise.c" lines="317-333">a push appends, doubling the capacity</ref>
+      <ref path="src/realm.c" lines="838">drain_heap_limit is only ever set to 0</ref>
+    </evidence>
+    <solution>When a push finds the head past half of the array, move the live jobs to the front and reset the head, so the queue's size follows its live length. Remove drain_heap_limit, or set it from the session's heap cap and test it.</solution>
+    <done>An embedding test runs a self-queuing job chain for many more turns than the heap has slots and ends on fuel, not LIMIT.</done>
+    <measure at-least="1" baseline="0">grep -c 'promise_queue_reclaims_taken_jobs' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+
+  <item id="w-parked-request-record" priority="declare-once" kind="structure" verdict="confirmed" effort="medium">
+    <title>The parked request is eight loose session fields that the reply path reads in a fixed order</title>
+    <problem>What a session waits for while it is in EFFECT is spread over pending_intrinsic, effect_truth_result, effect_result, effect_date_result, effect_intl_result, effect_atomics, compile_vet and compile_vet_failed. ta_complete_effect and ta_compile_vet_reply rebuild the meaning from which of them are set. Nine source files set or read them, offload writes each one by hand, and a new built-in request means a new field and a new branch. The two reply bugs above come from this shape.</problem>
+    <evidence>
+      <ref path="src/runtime.h" lines="449-489">the fields</ref>
+      <ref path="src/realm.c" lines="3183-3240">ta_complete_effect branches on them</ref>
+      <ref path="src/realm.c" lines="3325-3335">compile_vet picks another reply function</ref>
+    </evidence>
+    <solution>One record in the session: the request's id, a kind from an enum generated with the method table (clock for a Date form, intl data, an Atomics call, a compile vet, a custom request), and the kind's operands. The reply is one switch on the kind. Offload writes the record. The record is cleared in one place, after the reply succeeded.</solution>
+    <done>The eight fields are gone from runtime.h and the reply path has one switch.</done>
+    <measure at-most="0" baseline="8">grep -cE '^\s+(bool|uint8_t|uint32_t|uint64_t) (effect_[a-z_]+|compile_vet[a-z_]*|pending_intrinsic);' src/runtime.h</measure>
+  </item>
+
+  <item id="w-job-and-timer-kinds" priority="declare-once" kind="structure" verdict="confirmed" effort="medium">
+    <title>Promise jobs and pending requests are told apart by their shape</title>
+    <problem>A promise job is a six-slot guest array. The job loop decides what it is by looking at slot 2: a promise there means an async function's job, a record that is not callable means an async generator's, anything else a handler. A pending request's entry is a pair of functions, unless it has length three and true in its last slot, which makes it a timer. Nothing names the kinds, so a new kind must be invented as a shape no other kind has, and a reader must know all of them to read one.</problem>
+    <evidence>
+      <ref path="src/promise.c" lines="208-240">the job's kind inferred from slot 2</ref>
+      <ref path="src/timers.c" lines="17">TA_TIMER_MARK</ref>
+      <ref path="src/timers.c" lines="91-93">a timer recognized by length and mark</ref>
+    </evidence>
+    <solution>Slot 0 of a job already holds 0 or 1: make it the job's kind, an enum with reaction, thenable, async function and async generator. Give a pending entry a kind in its first slot too (request, timer). The loops switch on the kind.</solution>
+    <done>ta_promise_job and ta_timer_clear switch on a kind; TA_TIMER_MARK is gone.</done>
+    <measure at-most="0" baseline="2">grep -c 'TA_TIMER_MARK' src/timers.c</measure>
+  </item>
+
+  <item id="w-one-value-dialect" priority="consolidate" kind="duplication" verdict="confirmed" effort="large">
+    <title>Values cross the public API in two dialects</title>
+    <problem>An embedder passes a value in as call.slots, call.values, call.cbor_args, write_slot, write_cbor_slot, write_globals or resume's value or cbor. It reads one out as step.number with has_result, read_result, read_result_cbor, read_settled, read_exception, read_cbor_slot or read_globals. ta_tinyscript_value holds primitives only, with strings in UTF-16LE, while the CBOR calls hold the whole value table in UTF-8; the header exports two transcoders to bridge them. The datamodel uses only the slot dialect and the Node binding only CBOR, so neither proves the other.</problem>
+    <evidence>
+      <ref path="include/tinyscript.h" lines="286-296">ta_tinyscript_value</ref>
+      <ref path="include/tinyscript.h" lines="473-479">a call's three sources of arguments</ref>
+      <ref path="include/tinyscript.h" lines="550-565">read_result and read_result_cbor</ref>
+      <ref path="include/tinyscript.h" lines="144-150">the UTF-8 and UTF-16 transcoders</ref>
+    </evidence>
+    <solution>CBOR is the value dialect: it covers every value the other does. Remove ta_tinyscript_value, call.values, write_slot's value form, read_result, step.number and has_result, and the transcoders. Keep slots as identity handles (save_result, bind_global, call.slots) with read_cbor_slot and write_cbor_slot. read_settled and read_exception give their strings as UTF-8. Move the datamodel and the tests in the same change.</solution>
+    <done>The public header has no ta_tinyscript_value, and every embedder passes and reads values as CBOR.</done>
+    <measure at-most="0" baseline="8">grep -c 'ta_tinyscript_value' include/tinyscript.h</measure>
+  </item>
+
+  <item id="w-one-time-zone-channel" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
+    <title>A session gets time zones through two channels</title>
+    <problem>Date's local time reads a table of transitions the host passes as a C struct when the session opens. Intl.DateTimeFormat and Temporal ask the host for a zone's rules with the intl.timeZone request. A host must build both, and can give them different rules for one zone, so new Date().getHours() and a formatted time of the same instant can disagree. The session request also carries input and cli_arguments, which are the command line's vocabulary in the library's API.</problem>
+    <evidence>
+      <ref path="include/tinyscript.h" lines="382-391">ta_tinyscript_time_zone</ref>
+      <ref path="include/tinyscript.h" lines="404-410">time_zone, input and cli_arguments on the session request</ref>
+      <ref path="src/builtin-date.c" lines="476">Date reads the session's struct</ref>
+      <ref path="src/builtin-intl-date.c" lines="1245-1253">Intl asks the host</ref>
+    </evidence>
+    <solution>Date asks intl.timeZone with null for the default zone, once per session, and keeps the answer. Remove ta_tinyscript_time_zone and the two time_zone fields. A host that answers nothing gets UTC, as NULL does today.</solution>
+    <done>The public header has no time zone struct, and Date and Intl read one answer.</done>
+    <measure at-most="0" baseline="3">grep -c 'ta_tinyscript_time_zone' include/tinyscript.h</measure>
+  </item>
+
+  <item id="w-compile-shares-the-protocol" priority="declare-once" kind="duplication" verdict="confirmed" effort="medium">
+    <title>The resumable compile is a second run and reply machine with a method the protocol's table does not list</title>
+    <problem>compile_run and compile_reply repeat the session's run and reply over the same frames, with other rules: a session copies a reply, a compile borrows every reply frame until compile_close, and compile_close does nothing. The source.read request is written by hand in discovery.c and is not in the generated method table, so the specification's vectors and the conformance kit do not cover it. Discovery resolves every import once to find the files, then the compile resolves them again and counts a disagreement in strays. Each probe of a candidate name is a round of its own, and the lookup table is searched linearly.</problem>
+    <evidence>
+      <ref path="src/discovery.c" lines="201-217">source.read written by hand</ref>
+      <ref path="src/discovery.c" lines="232-270">compile_run, and the strays check</ref>
+      <ref path="src/discovery.c" lines="303-330">compile_reply keeps the frame's bytes; compile_close is empty</ref>
+      <ref path="src/host-protocol.inc" lines="53-67">the method table, without source.read</ref>
+      <ref path="src/imports.c" lines="2822-2828">a linear lookup</ref>
+    </evidence>
+    <solution>Declare source.read in spec/host-protocol.xml as a built-in async request, generate it, and write its frame with the same writer the session's requests use. State one ownership rule for a reply frame in both machines. Keep the two-phase design, which keeps images byte for byte the same, but ask a step's independent candidates in one round.</solution>
+    <done>source.read is a row of the generated method table with a vector, and discovery.c names it through the table.</done>
+    <measure at-least="1" baseline="0">grep -c 'source.read' src/host-protocol.inc</measure>
+  </item>
+
+  <item id="w-one-json-scanner" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
+    <title>Five JSON scanners and three JSON string writers</title>
+    <problem>src/json.c is the tokenizer JSON.parse uses. imports.c has a second one that validates a JSON module's text and a third that walks package.json members, in the same file. protocol/engine-adapter.c finds values in its command lines with a fourth, and the CLI turns JSON files into CBOR with its own walk over json.c's tokens. Strings are quoted by ta_json_quote, by the CLI's put_json_string and by the adapter's write_json_string. A fix to escapes or to a number's grammar has to be made in each.</problem>
+    <evidence>
+      <ref path="src/json.c" lines="96-120">ta_json_next, the tokenizer</ref>
+      <ref path="src/imports.c" lines="430-544">the JSON module validator</ref>
+      <ref path="src/imports.c" lines="655-692">the package.json member scanner</ref>
+      <ref path="protocol/engine-adapter.c" lines="164-225">find_json_value and its readers</ref>
+      <ref path="apps/cli/main.c" lines="795">put_json_string</ref>
+      <ref path="protocol/engine-adapter.c" lines="115">write_json_string</ref>
+    </evidence>
+    <solution>json.c's tokenizer reads UTF-16 units; give it a UTF-8 entry and build the JSON module check and the package.json reader on it. The adapter's line protocol and the CLI's printer use ta_json_quote, or move to TypeScript with the rest of the CLI's logic.</solution>
+    <done>One tokenizer and one quoting function; the five functions named in the measure are gone.</done>
+    <measure at-most="0" baseline="6">grep -cE '^static .* (ta_json_nesting|ta_json_skip|find_json_value|put_json_string|write_json_string)\(' src/imports.c protocol/engine-adapter.c apps/cli/main.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+
+  <item id="w-cli-on-the-public-api" priority="consolidate" kind="structure" verdict="confirmed" effort="large">
+    <title>The CLI's main.c reads four internal headers, has a second host loop and a second CBOR codec</title>
+    <problem>main.c includes wire.h, bigint.h, number.h and json.h from src/, so the reference host cannot be written from the public header, and a change inside the library can break the shipped tool. It answers a program's requests in service_frame with the internal wire functions, while shell.c answers cli.ts with the public ones; the "write, LIMIT, allocate, write again" loop is written out in both files. Each Intl reply and each --host-replies reply allocates four megabytes whatever its size. The file keeps mutable file-scope state for its directories and timers. CBOR has four layers in C: wire.c's primitives, the public cursor and writer over them, realm.c's value import and export, which does not use the cursor, and the datamodel's own scalar reader.</problem>
+    <evidence>
+      <ref path="apps/cli/main.c" lines="2-9">the includes</ref>
+      <ref path="apps/cli/main.c" lines="1532-1601">service_frame on ta_wire_ and ta_cbor_ internals</ref>
+      <ref path="apps/cli/main.c" lines="386-407">the retry loop, as in shell.c</ref>
+      <ref path="apps/cli/shell.c" lines="80-97">cbor_message, the same loop</ref>
+      <ref path="apps/cli/main.c" lines="1574">malloc(1 &lt;&lt; 22) for a reply</ref>
+      <ref path="apps/cli/main.c" lines="1584">the same again</ref>
+      <ref path="src/realm.c" lines="1835-1933">the value import, a reader of its own</ref>
+      <ref path="datamodel/datamodel.c" lines="1178">ta_adapter_read_scalar</ref>
+    </evidence>
+    <solution>One host helper beside shell.c: a table from method name to handler, the run loop, and the growing reply buffer, on include/tinyscript.h only. main.c's service_frame becomes handlers in that table and its result printer reads CBOR with the public cursor or moves to cli.ts. Replies are written into a buffer sized by the writer's LIMIT. The four includes go.</solution>
+    <done>main.c includes no header of src/, and the CLI has one host loop.</done>
+    <measure at-most="0" baseline="4">grep -cE '#include "(wire|bigint|number|json)\.h"' apps/cli/main.c</measure>
+  </item>
+
+  <item id="w-conformance-adapter-public" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
+    <title>The conformance kit's engine adapter includes runtime.h</title>
+    <problem>protocol/README.md offers the kit to anyone who implements either side from the specification. The reference engine adapter includes src/runtime.h to read whether a parked session kept only its compact record. So the reference is not written against the public API, and one of its checks cannot be made by another engine's adapter.</problem>
+    <evidence>
+      <ref path="protocol/engine-adapter.c" lines="15-17">the include and its reason</ref>
+      <ref path="protocol/README.md" lines="13-16">the kit's claim</ref>
+    </evidence>
+    <solution>Move the at-rest check to the embedding tests, which may read internals, or expose what it needs as a public query of a session's parked size. The adapter then includes tinyscript.h and the generated states only.</solution>
+    <done>protocol/engine-adapter.c builds from include/tinyscript.h and host-protocol-states.inc.</done>
+    <measure at-most="0" baseline="1">grep -c '#include "runtime.h"' protocol/engine-adapter.c</measure>
+  </item>
+
+  <item id="w-one-vocabulary" priority="honest-record" kind="drift" verdict="confirmed" effort="large">
+    <title>The library's internals use an older set of names for the public types</title>
+    <problem>The public API says engine, session, program and step. internal.h renames them executor, invocation, module and outcome, and the code adds realm: one pointer type is a parameter called invocation, realm or state within realm.c alone. The status is EFFECT, the frame is a request, and the intrinsic behind tinyscript:host's request is called exchange. A reader has to learn the mapping before reading any function at the boundary, and a search for "session" misses most of the session's code.</problem>
+    <evidence>
+      <ref path="src/internal.h" lines="11-15">the four typedefs</ref>
+      <ref path="src/realm.c" lines="3183">a parameter named invocation</ref>
+      <ref path="src/realm.c" lines="1895">the same type named realm</ref>
+      <ref path="src/realm.c" lines="1835">and named state</ref>
+      <ref path="src/imports.c" lines="215-222">request calls exchange, notify calls notifyHost</ref>
+    </evidence>
+    <solution>One mechanical rename with ast-grep, a type at a time: ta_tinyscript_executor to ta_tinyscript_engine, invocation to session, module to program, outcome to step, and the parameter names with them. Then delete the typedefs. No behaviour changes, so the image and every test output stay the same.</solution>
+    <done>internal.h has no alias of a public type, and the boundary's code uses the header's words.</done>
+    <measure at-most="0" baseline="4">grep -cE '^typedef ta_tinyscript_(program|engine|session|step) ' src/internal.h</measure>
+  </item>
+
+  <item id="w-protocol-c-is-not-the-protocol" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
+    <title>src/protocol.c holds the regular expression and dispatch drivers, not the host protocol</title>
+    <problem>The host protocol's code is in wire.c, cbor.c, host-protocol.inc and realm.c. src/protocol.c is the compiler's generated drivers for the search protocol, coercion adapters and the dispatch function. Someone looking for the protocol opens the wrong file first.</problem>
+    <evidence>
+      <ref path="src/protocol.c" lines="1-9">what the file is</ref>
+      <ref path="src/wire.h" lines="58-73">where the host protocol's frames are read</ref>
+    </evidence>
+    <solution>Rename the file for what it builds, for example drivers-build.c or dispatch-build.c, and update the build's list. Consider moving the reply path out of realm.c into a host.c beside wire.c.</solution>
+    <done>No file named protocol.c in src/ unless it holds the host protocol.</done>
+    <measure at-most="0" baseline="1">ls src/protocol.c 2&gt;/dev/null | wc -l</measure>
+  </item>
+
+  <item id="w-host-record-current" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
+    <title>The specification's summary and the resumable compile's note describe an earlier protocol</title>
+    <problem>spec/host-protocol.xml's method summary says five built-in sync requests, one async request and two notifications. The generated table has nine sync requests (the three Atomics methods and compiler.allow are missing from the count) and three notifications (promise.rejection). docs/resumable-compile.md describes a resolve callback on the compile request as what exists and says the callers move off it next; the field is gone and the CLI already compiles through compile_begin. A comment in timers.c says the caller checks the protocol version, of which there is one.</problem>
+    <evidence>
+      <ref path="spec/host-protocol.xml" lines="179">"Five built-in sync requests"</ref>
+      <ref path="src/host-protocol.inc" lines="53-67">thirteen methods</ref>
+      <ref path="docs/resumable-compile.md" lines="7">"Next: the callers move off resolve"</ref>
+      <ref path="docs/resumable-compile.md" lines="18-22">"What exists" describes the callback</ref>
+      <ref path="apps/cli/main.c" lines="441-448">the CLI on compile_begin</ref>
+      <ref path="src/timers.c" lines="40">the version comment</ref>
+    </evidence>
+    <solution>Generate the summary's counts from the method elements, or drop the counts. Rewrite the note's "What exists" as the current state and move the history to its end. Fix the comment.</solution>
+    <done>The summary, the note and the comment say what the code does.</done>
+    <measure at-most="0" baseline="3">cat spec/host-protocol.xml docs/resumable-compile.md | grep -cE 'Five built-in sync requests|ta_tinyscript_compile_request.resolve|callers move off .resolve.'</measure>
+  </item>
+</audit>

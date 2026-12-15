@@ -15,13 +15,32 @@ rules and how its plan is executed.
   history up to 2026-12-05 and takes no more commits). Land on `main`
   with `mise run land`, small and often: the maintainer follows
   progress in `PLAN.md`'s Plan table.
-- **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
-  goals, decisions, gates, corpus, and packets. `mise run plan` prints
-  where it stands, `mise run plan next` the packets that can start,
-  `mise run plan show <packet>` one packet's brief. A packet is done when
-  its checks pass; mark it `status="done" landed="<commit>"` in a commit
-  after the one that landed it, and update `PLAN.md`'s table in the same
-  commit (`validate.xq` refuses a table that differs from the plan).
+- **Outstanding work is `mise run work`** (`work/*.xml`, `work/README.md`):
+  audits whose items each say the problem, the evidence, the solution and
+  what done means, with a measure, a command that scans the tree and says
+  whether the item is done. `mise run work` lists them by priority
+  (`work/priorities.xml`) with each measure's value now; `mise run work
+  --show ID` prints one; `mise run work --clear ID` clears one whose
+  measure is met, in the commit that finishes it. A cleared item whose
+  measure fails again is listed as REGRESSED and the task exits 1. Pick
+  work from the first priority that has any. New work is a new item with
+  a measure that fails today, never a note in a document.
+- **`mise run modules`** prints the module graph: the calls between
+  `src/`'s files against `work/modules.xml`, which says which module each
+  file is in and which modules it may call. A new source file is placed
+  in a module there, and a change adds no call the graph does not allow.
+- **The plan is closed.** The specification's `<plan>` in
+  `spec/tinyscript.xml` keeps the goals, decisions, gates, corpus, id
+  blocks and the packets as the record of how Tinyscript was built: each
+  packet is `done` at a commit, `moved` to the work items its `work`
+  attribute names, or `dropped` with a `note`. `mise run plan` prints it,
+  `mise run plan show <packet>` one packet's brief, and `PLAN.md`'s table
+  is generated from it (`validate.xq` refuses a table that differs). No
+  packet is added: outstanding work is an item.
+- **Before a change is called done, and before an audit,** load the
+  `avoiding-blunders` skill (`.agents/skills/avoiding-blunders` at the
+  repository's root): the questions that catch the mistakes the audits
+  found, and how to run the audits again.
 - **The coordinator decides, and documents** (the maintainer,
   2026-12-04: "You make the decisions, just document them"). A packet
   that cannot meet its checks as written, two rules that conflict, or a

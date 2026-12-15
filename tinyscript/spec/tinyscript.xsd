@@ -285,9 +285,12 @@
             </xs:sequence>
               <xs:attribute name="id" type="xs:ID" use="required"/>
               <xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string">
-                <xs:enumeration value="todo"/><xs:enumeration value="doing"/><xs:enumeration value="done"/><xs:enumeration value="later"/>
+                <xs:enumeration value="done"/><xs:enumeration value="moved"/><xs:enumeration value="dropped"/>
               </xs:restriction></xs:simpleType></xs:attribute>
               <xs:attribute name="after" type="xs:IDREFS"/><xs:attribute name="gates" type="xs:IDREFS"/><xs:attribute name="decisions" type="xs:IDREFS"/>
+              <!-- The plan is closed: a packet is done, or its outstanding work moved to the items @work names (work/*.xml,
+                   mise run work), or it was dropped for the reason @note gives. Outstanding work is never a packet. -->
+              <xs:attribute name="work"><xs:simpleType><xs:list itemType="xs:NCName"/></xs:simpleType></xs:attribute><xs:attribute name="note"/>
               <xs:attribute name="landed"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="[0-9a-f]{8,40}"/></xs:restriction></xs:simpleType></xs:attribute>
             </xs:complexType></xs:element>
           </xs:sequence><xs:attribute name="id" type="xs:ID" use="required"/><xs:attribute name="title" use="required"/></xs:complexType></xs:element>

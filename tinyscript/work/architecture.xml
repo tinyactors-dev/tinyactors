@@ -1,0 +1,66 @@
+<audit id="architecture" date="2026-12-15" commit="64fd5db70">
+  <title>The module graph</title>
+  <scope>The calls between the files of src/, read by mise run modules against the graph of work/modules.xml. Which modules does the code have, which should it have, and what is missing between the two?</scope>
+  <verdict>The compiler is a pipeline: source to IR to a back end, with eleven calls going the wrong way. The runtime is not layered: the heap, the interpreter, the image loader, the library and the host each call every other, about a thousand call sites across 31 edges that a layered design does not have. The abstractions that would separate them are known and none is exotic: a native's descriptor, one callable record with one way to enter a frame, a payload descriptor, a realm apart from its session.</verdict>
+  <keep id="k-compiler-does-not-call-runtime">
+    <title>The compiler does not call the host, the heap or the image loader</title>
+    <why>A compile needs no session and no heap, so it can run in a build step, in a test, or in another process. Only literal parsing (text) and pattern compilation are shared with the runtime.</why>
+    <measure at-most="0" baseline="0">mise run -q modules --count 'front>host' 'front>heap' 'front>image' 'front>dynamic'</measure>
+  </keep>
+  <item id="w-graph-native-calls" priority="one-reentry" kind="structure" verdict="confirmed" effort="large" after="w-builtins-ts-definition">
+    <title>The interpreter calls built-ins by name</title>
+    <problem>The interpreter and the native dispatcher call into the library by function name: ta_call_builtin_bc, ta_array_from_arguments, ta_function_target and about two hundred more. The interpreter cannot be read, tested or changed without the library, and each new built-in that needs special handling adds a call here. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/native.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>Give each native a descriptor row (receiver, coercions, whether it can run guest code) and call it through the row. Built-ins that run guest code become TypeScript built-ins over C kernels, entered like any guest function (w-builtins-ts-definition, w-native-descriptor, w-native-table).</solution>
+    <done>No file of exec calls a function a library file defines, and the compiler reads native methods from the descriptor table.</done>
+    <measure at-most="0" baseline="386">mise run -q modules --count 'exec>library' 'front>exec'</measure>
+  </item>
+  <item id="w-graph-one-callable" priority="one-reentry" kind="structure" verdict="confirmed" effort="medium">
+    <title>What a callable is lives in the compiler, and the heap starts frames</title>
+    <problem>ta_callable is defined in the compiler's binding.c and called 91 times by the heap, the interpreter, the library and the host. The heap calls ta_start_frame and ta_native_method_at, and the heap and library read ta_function_info from the image loader. There is no one record that says what a callable is, so each module asks a different one. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/binding.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>One callable record, owned by exec, that the heap stores and never interprets; one frame-enter primitive that every call path uses (w-one-frame-enter, w-function-identity). The heap asks its caller to run code instead of starting frames.</solution>
+    <done>The heap calls nothing in exec, front or image, and nothing in the runtime calls the compiler outside the dynamic module.</done>
+    <measure at-most="0" baseline="166">mise run -q modules --count 'heap>exec' 'library>front' 'exec>front' 'heap>front' 'host>front' 'heap>image' 'library>image'</measure>
+  </item>
+  <item id="w-graph-heap-calls-library" priority="declare-once" kind="structure" verdict="confirmed" effort="large" after="w-payload-descriptor">
+    <title>The heap calls the built-ins it stores</title>
+    <problem>Property and object code calls the function, typed array, array and collection built-ins by name (ta_function_properties, ta_byte_array_at, ta_cached_function_record) to learn how an exotic object behaves and where a payload's references are. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/property.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>A payload descriptor per kind and brand, and a small set of operations an exotic kind supplies (get, set, own keys, trace). The library registers them; the heap calls through them (w-payload-descriptor).</solution>
+    <done>No heap file calls a function a library file defines.</done>
+    <measure at-most="0" baseline="140">mise run -q modules --count 'heap>library'</measure>
+  </item>
+  <item id="w-graph-realm-below-session" priority="declare-once" kind="structure" verdict="confirmed" effort="large">
+    <title>Everything below the host calls realm.c</title>
+    <problem>realm.c is both a realm (intrinsics, globals, the running realm) and a session (the parked request, replies, effects). So the library, the interpreter, the heap and even common.c call into the top module: ta_running_realm, ta_realm_intrinsic, ta_guest_realm_switch, ta_spill_allocate. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/realm.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>Split the realm (intrinsics and globals, below the library) from the session (what the host parks, swaps and offloads), and declare the session's state as one list of fields (w-session-field-list).</solution>
+    <done>Nothing below the host module calls it.</done>
+    <measure at-most="0" baseline="93">mise run -q modules --count 'heap>host' 'exec>host' 'image>host' 'library>host' 'base>host'</measure>
+  </item>
+  <item id="w-graph-run-time-code" priority="one-reentry" kind="structure" verdict="confirmed" effort="medium" after="w-graph-one-callable">
+    <title>Five modules ask whether a function was compiled at run time</title>
+    <problem>The interpreter, the heap, the library, the image loader and the host call into linked.c for bridges, literals and function records of code compiled by eval and new Function. A linked function is a second kind of function that every layer knows. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/linked.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>Once linked, a run-time function is a function like any other: its literals and its record are reached the way an image's are. linked.c stays the one place the runtime calls the compiler.</solution>
+    <done>Only the public API and the eval and Function built-ins call the dynamic module.</done>
+    <measure at-most="0" baseline="58">mise run -q modules --count 'exec>dynamic' 'heap>dynamic' 'host>dynamic' 'image>dynamic' 'library>dynamic' 'image>front'</measure>
+  </item>
+  <item id="w-graph-readers-in-base" priority="consolidate" kind="structure" verdict="confirmed" effort="small">
+    <title>Backend B borrows the image loader's byte readers</title>
+    <problem>emit.c and wasm-merge.c read LEB128 numbers, names and slices with ta_unsigned, ta_byte, ta_read_name and ta_slice of wasm.c, the loader of the runtime. The pattern compiler reads Unicode case tables from the library. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/wasm.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>Move the byte readers to base and the Unicode tables to text, with one LEB128 reader for all (w-leb128-one-reader).</solution>
+    <done>The compiler's back ends call nothing in the image loader, and the pattern compiler nothing in the library.</done>
+    <measure at-most="0" baseline="143">mise run -q modules --count 'wasm-out>image' 'pattern>library'</measure>
+  </item>
+  <item id="w-graph-compiler-one-way" priority="semantic-ir" kind="structure" verdict="confirmed" effort="small">
+    <title>The IR and the back ends call back into the front end</title>
+    <problem>ir.c interns strings and grows tables through the front end's literal.c and compiler.c, and calls the bytecode emitter; the back ends read the front end's imports and exports. The pipeline is nearly one way, and these eleven calls are what is left. mise run modules --edge FROM>TO lists every call.</problem>
+    <evidence><ref path="src/ir.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
+    <solution>The IR owns its tables; the driver in the front end hands a finished IR to a back end with the imports and exports it needs.</solution>
+    <done>ir, bytecode and wasm-out call only base and ir.</done>
+    <measure at-most="0" baseline="11">mise run -q modules --count 'ir>front' 'ir>bytecode' 'bytecode>front' 'wasm-out>front'</measure>
+  </item>
+</audit>

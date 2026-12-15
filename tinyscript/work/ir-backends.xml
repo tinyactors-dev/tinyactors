@@ -1,0 +1,232 @@
+<audit id="ir-backends" date="2026-12-15" commit="64fd5db70">
+  <title>The IR and the two back ends</title>
+  <scope>src/ir.c, ir.h, ir-opt.c, emit-bc.c, emit.c, wasm.c, wasm-merge.c, wasm-host.c, image.c, code.c, linked.c, prepare.c, builtins.c, tools/compile-builtins.c, the IR, instruction and bytecode declarations of spec/tinyscript.xml with their stylesheets, docs/ir.md and docs/compiler.md. Is the IR the single source of truth for both back ends, is it typed and checked, does the loader check an image it did not write, and where does one job have several mechanisms?</scope>
+  <verdict>Sound in the small, not elegant in the large. The node array, the table-driven WebAssembly emitter and the loader's bounds checks are careful, but ta_ir is a WebAssembly tree, so the register back end matches WebAssembly idioms back into JavaScript operations, the loader matches the compiler's own WebAssembly, and the stack machine's step still runs under the register VM. The bytecode's operand shapes are restated by hand in about eight places, and one of them, the validator, accepts an op the interpreter misreads.</verdict>
+  <keep id="k-ir-flat-index-nodes">
+    <title>One flat array of nodes linked by index, walked without C recursion</title>
+    <why>Growth of the arena cannot invalidate a link, every pass is a loop with an explicit stack, and the array is given back when the function is emitted. The compiler runs at run time, so this is what keeps a compile's memory bounded and its C stack flat.</why>
+    <evidence>
+      <ref path="src/ir.h" lines="13-23">the node: parent, first, last, next as indices</ref>
+      <ref path="src/ir.c" lines="19-39">begin, end and growth from the arena's top</ref>
+    </evidence>
+  </keep>
+  <keep id="k-wasm-emit-from-declared-steps">
+    <title>Backend B writes WebAssembly by running the steps the specification declares per node kind</title>
+    <why>A node kind's children, types, printer name and bytes are declared once in /tinyscript/ir/node, and ta_ir_emit is a short loop over the generated step table. A new kind needs no emitter code. This is the generation that pays for itself and the model for the bytecode's table.</why>
+    <evidence>
+      <ref path="src/ir.c" lines="249-283">one step of a node's bytes, by action</ref>
+      <ref path="src/ir.c" lines="336-371">the whole emitter</ref>
+    </evidence>
+    <measure at-least="10" baseline="16">grep -c 'TA_IR_STEP_' src/ir.c</measure>
+  </keep>
+  <keep id="k-image-unknown-section-refused">
+    <title>The loader refuses a tinyscript.* section it does not know, and binds imports by name</title>
+    <why>An image from a newer compiler fails with the section's name in the diagnostic and never runs half understood. Intrinsics are found by name, so their numbering is free to change between builds.</why>
+    <evidence>
+      <ref path="src/wasm.c" lines="924-932">an unknown section of ours refuses the image</ref>
+      <ref path="src/wasm.c" lines="198-219">each import resolved by its name</ref>
+    </evidence>
+    <measure at-least="1" baseline="1">grep -c 'refused_section = name' src/wasm.c</measure>
+  </keep>
+  <keep id="k-builtins-prepared-at-build-time">
+    <title>Reentrant built-ins are TypeScript, prepared at build time into a constant module</title>
+    <why>builtins/NAME.ts goes through the same IR and Backend A as a program, and tools/compile-builtins.c writes the prepared module as const C. Cold built-in code costs no bytes per session and no parse at run time, and it suspends, yields and is collected like guest code. This is the mechanism the other ways of writing reentrant code should move to.</why>
+    <evidence>
+      <ref path="tools/compile-builtins.c" lines="1-10">what the tool writes</ref>
+      <ref path="src/builtins.c" lines="6-23">a native enters a built-in's bytecode behind a bridge frame</ref>
+    </evidence>
+  </keep>
+  <keep id="k-optimizer-conservative">
+    <title>The optimizer's passes give up instead of guessing</title>
+    <why>Value numbering and TDZ elimination follow dominance on the structured tree and forget at every merge they cannot prove; the fold rules keep -0 and NaN (x + +0 is not folded, an f64 ordering is not inverted). I found no rewrite that changes a program's result.</why>
+    <evidence>
+      <ref path="src/ir-opt.c" lines="934-948">what value numbering may share, and where it forgets</ref>
+      <ref path="src/ir-opt.c" lines="345-370">the identity fold's cases</ref>
+    </evidence>
+  </keep>
+  <item id="w-bc-validate-fused-ops" priority="fix-now" kind="bug" verdict="confirmed" effort="small">
+    <title>The image validator does not tie a fused opcode to its intrinsic</title>
+    <problem>ta_bc_validate_op's default case covers every fused op (value_add, array_read, cell_write and about forty more). It checks dst, a, b and c only as far as the arity and result of the import the op's aux names, and never that the import is the intrinsic the opcode stands for. A crafted image whose TA_BC_ARRAY_READ names an import of no arguments and no result passes with dst, a and b unchecked; the handler then reads locals[ip->a] and locals[ip->b] and writes locals[ip->dst], each up to register 255 of a frame that may be narrower. Whether the frame stack has room past frame_width was not shown, so the out-of-bounds access is suspected; the missing check is confirmed. The sub-operator in c of f64_cmp, i32_arith and i32_cmp is not checked either.</problem>
+    <evidence>
+      <ref path="src/wasm.c" lines="1407-1415">the default case: registers checked by the import's arity only</ref>
+      <ref path="src/wasm.c" lines="1314-1318">f64_cmp, i32_arith, i32_cmp: c not checked</ref>
+      <ref path="src/interpreter.c" lines="5694-5702">ARRAY_READ reads a and b and writes dst whatever the import</ref>
+      <ref path="src/emit-bc.c" lines="540-593">the only place the opcode-to-intrinsic mapping exists</ref>
+    </evidence>
+    <solution>Give the loader the emitter's opcode-to-intrinsic table (later generated, w-bytecode-isa-declared) and refuse a fused op whose import is another intrinsic or whose registers the op's own shape does not bound. Check the sub-operator of the three compare and arithmetic ops against the set the handler knows.</solution>
+    <done>An embedding test named fused_op_names_another_import loads an image whose fused op names another import and gets TA_TINYSCRIPT_INVALID.</done>
+    <measure at-least="1" baseline="0">grep -c 'fused_op_names_another_import' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+  <item id="w-wasm-target-bc-decline-ignored" priority="fix-now" kind="bug" verdict="suspected" effort="small">
+    <title>Under the WebAssembly target a function whose register code is declined is emitted without it, silently</title>
+    <problem>ta_ir_emit_code calls ta_ir_emit_bc for a WebAssembly-target function and discards the answer, and ta_start_write does the same for the start's trees. A wasm-host module runs a suspending function (a generator, an async function) on the runtime's register code only when the function has some; one whose register code was declined keeps its plain WebAssembly body, which an engine's call cannot suspend. Not shown with a program: the first step is a generator the register walk declines, compiled with the WebAssembly target.</problem>
+    <evidence>
+      <ref path="src/ir.c" lines="330-333">the WebAssembly target: bytecode emitted, result discarded</ref>
+      <ref path="src/compiler.c" lines="318-323">the start's trees: the same</ref>
+      <ref path="src/emit.c" lines="74-81">a function is interpreted only when it has register code</ref>
+    </evidence>
+    <solution>A suspending function without register code is a compile error with the decline's reason (w-bc-decline-reasons); for any other function the discard is written as a decision, not a cast.</solution>
+    <done>No call of ta_ir_emit_bc discards its result; a case compiles a declined generator for the WebAssembly target and gets a diagnostic.</done>
+    <measure at-most="0" baseline="2">grep -c '(void)ta_ir_emit_bc' src/ir.c src/compiler.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+  </item>
+  <item id="w-ir-semantic-nodes" priority="semantic-ir" kind="structure" verdict="confirmed" effort="large">
+    <title>ta_ir has only WebAssembly-shaped nodes, so Backend A and the loader match JavaScript operations back out</title>
+    <problem>The 28 node kinds are WebAssembly's. A JavaScript operation reaches the back ends as an intrinsic's index or as a WebAssembly idiom, and the primary back end recognizes it again: a 50-case switch from intrinsic to fused op, a matcher for the tag pack (i64.or of an extended i32), one for a module binding's checked read, one for a padded dispatch call. The loader does the same one level later: ta_plain_dispatch reads the compiler's dispatch function instruction by instruction to learn whether calls may bypass it. A change to a fragment or to lowering turns a fast path off without an error.</problem>
+    <evidence>
+      <ref path="src/emit-bc.c" lines="540-593">intrinsic to fused op, by hand</ref>
+      <ref path="src/emit-bc.c" lines="617-656">ta_bc_match_module_init_get and ta_bc_match_pack_word</ref>
+      <ref path="src/emit-bc.c" lines="658-686">ta_bc_match_dispatch counts trailing undefined constants</ref>
+      <ref path="src/prepare.c" lines="103-196">the loader matches the dispatch body's WebAssembly</ref>
+    </evidence>
+    <solution>Add semantic node kinds to /tinyscript/ir (a call with its argument count, box, unbox and pack, property get and set, a module binding's read). Lowering builds them; Backend A emits its ops from them directly; Backend B alone lowers them to WebAssembly shapes. The dispatch's properties the loader needs become fields of tinyscript.dispatch. The ta_bc_match_* functions and the three matchers in prepare.c go.</solution>
+    <done>emit-bc.c has no function that recognizes a WebAssembly idiom, and prepare.c reads the dispatch's shape from the image's section.</done>
+    <measure at-most="0" baseline="6">grep -cE '^static .*\b(ta_bc_match_[a-z_]+|ta_match_native_guard|ta_plain_native_entry|ta_plain_dispatch)\(' src/emit-bc.c src/prepare.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+    <from packet="p4-compiler-refactor"/>
+  </item>
+  <item id="w-call-exact-arity" priority="semantic-ir" kind="structure" verdict="confirmed" effort="medium" after="w-ir-semantic-nodes">
+    <title>A generic call is padded to the program's arity, and the emitter and interpreter undo the padding</title>
+    <problem>Lowering gives every generic call a window of program->arity arguments, filled with undefined constants, and the supplied count as a last i32. ta_bc_match_dispatch finds the constants again to emit a dispatch with a count and a pad, and the interpreter has a padded frame start and a padded dispatch beside the plain ones. docs/ir.md says the emitter never matches padding back out.</problem>
+    <evidence>
+      <ref path="src/lower-tree-statement.c" lines="1661">a call lowered with .padding = program->arity</ref>
+      <ref path="src/emit-bc.c" lines="658-686">the padding matched back into supplied and pad</ref>
+      <ref path="src/interpreter.c" lines="2436-2441">ta_padded_frame and ta_start_frame_padded</ref>
+      <ref path="docs/ir.md" lines="296-299">the claim that no padding is emitted or matched</ref>
+    </evidence>
+    <solution>The call node of w-ir-semantic-nodes carries its argument count. Backend A emits the count; the callee's entry fills what it declares and was not given. Backend B pads when it writes the call_indirect, the only place a fixed signature needs it. The .padding parameters of the fragments and the padded frame paths go.</solution>
+    <done>No lowering site passes a padding, and the interpreter has one way to start a callee's frame.</done>
+    <measure at-most="0" baseline="18">grep -rE '\.padding = |ta_dispatch_padded\(|ta_start_frame_padded\(' src | wc -l</measure>
+    <from packet="p7-calling-convention"/>
+  </item>
+  <item id="w-ir-verifier" priority="semantic-ir" kind="gap" verdict="confirmed" effort="medium">
+    <title>The typed IR has no verifier, and its types are checked by lane only</title>
+    <problem>Nothing checks a tree between lowering, the optimizer and the emitters. ta_ir_represent compares a child's type with what its parent expects by WebAssembly lane, so a string's handle where an array's is expected passes, as both are i32. A wrong tree is found by an emitter declining (reported as a frame limit) or not at all.</problem>
+    <evidence>
+      <ref path="src/ir.c" lines="194-211">the representation pass: lanes compared, kinds of handle not</ref>
+      <ref path="src/ir.h" lines="124-136">the passes a tree goes through; none verifies</ref>
+    </evidence>
+    <solution>ta_ir_verify, run in debug builds and by tests/ir.c after each pass: each child's kind and type against its rule (handle kinds included), each branch inside its label, each node linked once, a never-typed node last in its sequence.</solution>
+    <done>ta_ir_verify exists in src/ir.c and the IR test program runs it after optimize, represent and share_boxes.</done>
+    <measure at-least="1" baseline="0">grep -c 'ta_ir_verify' src/ir.c</measure>
+  </item>
+  <item id="w-ir-opt-fixed-caps" priority="semantic-ir" kind="limit" verdict="confirmed" effort="small">
+    <title>The optimizer's passes stop at fixed caps, and one is safe only by the order of two traversals</title>
+    <problem>Each pass walks with a 512-entry stack on the C stack and tables of 256 locals, 64 TDZ flags and 48 expressions. A function past a cap is optimized less, with no report, so a large function's cost changes at a cliff. ta_ir_const_prop removes a constant's store and then replaces its reads in a traversal that returns early when the stack fills; it is right only because an earlier traversal with the same limit returned first. It also runs on trees that are not a whole function, where ta_ir_dead_stores is gated on ir->function (suspected to matter for a module's steps).</problem>
+    <evidence>
+      <ref path="src/ir-opt.c" lines="6-11">the caps</ref>
+      <ref path="src/ir-opt.c" lines="645-650">const_prop returns mid-statement after stores were removed</ref>
+      <ref path="src/ir-opt.c" lines="1277-1278">const_prop not gated on ir->function, dead_stores gated</ref>
+    </evidence>
+    <solution>One walker over the tree by parent and next links, which needs no stack, used by every pass. Per-local tables sized from the function's locals, in the arena. const_prop collects its reads before it removes a store.</solution>
+    <done>No pass has a fixed stack; a function of any size gets the same passes.</done>
+    <measure at-most="0" baseline="29">grep -c 'TA_IR_OPT_STACK_LIMIT' src/ir-opt.c</measure>
+  </item>
+  <item id="w-bytecode-isa-declared" priority="declare-once" kind="duplication" verdict="confirmed" effort="large">
+    <title>A bytecode op is declared as a name and a number; its operands, cost and intrinsic are restated by hand in about eight places</title>
+    <problem>/tinyscript/bytecode/op has a code and a name, and spec/bc.xsl generates the enum, the names and the handler table. What each field of an op holds is written again in the emitter's walk, ta_bc_op_cost, ta_bc_remap_op (154 lines), the loader's ta_bc_validate_op (166 lines) and ta_bc_fast_shape, ta_bc_op_writes_dst, the main loop, the fast call's second switch, and the disassembler. Opcode ranges are hand-coded predicates (ta_bc_scalar_arity, ta_ir_traps). Two of these disagreeing is w-bc-validate-fused-ops. The emitter's call sites also set .cost = 1u about eighty times, which ta_bc_emit_op overwrites.</problem>
+    <evidence>
+      <ref path="spec/bc.xsl" lines="1-7">all that is generated: enum, names, handler labels</ref>
+      <ref path="src/emit-bc.c" lines="273-344">ta_bc_op_cost, by opcode</ref>
+      <ref path="src/emit-bc.c" lines="346-360">ta_bc_emit_op overwrites the cost its callers set</ref>
+      <ref path="src/emit-bc.c" lines="1692-1845">ta_bc_remap_op, by opcode</ref>
+      <ref path="src/wasm.c" lines="1251-1417">ta_bc_validate_op, by opcode</ref>
+      <ref path="src/interpreter.c" lines="3320-3325">ta_bc_op_writes_dst, by opcode</ref>
+      <ref path="src/interpreter.c" lines="2162-2164">the fast call's own switch over the ops</ref>
+    </evidence>
+    <solution>Declare each op once in the specification: the role of dst, a, b, c and aux (register, written register, sub-operator, import, global, target, count), its cost, the intrinsic it stands for, whether it ends the flow. Generate one row per op and drive remap, cost, validation, writes-dst and disassembly from the rows; the intrinsic-to-op map comes from the same rows. The six hand-kept functions go, and the handlers stay hand-written.</solution>
+    <done>Adding an op is one element in the specification and its handler; the loader's check and the emitter's remap for it are generated.</done>
+    <measure at-most="0" baseline="6">grep -cE '^static .*\b(ta_bc_op_cost|ta_bc_remap_op|ta_bc_validate_op|ta_bc_intrinsic_opcode|ta_bc_scalar_arity|ta_bc_op_writes_dst)\(' src/emit-bc.c src/wasm.c src/interpreter.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+    <from packet="p1-interpreter-cases"/>
+  </item>
+  <item id="w-ir-rewrite-rules-call-c" priority="declare-once" kind="structure" verdict="confirmed" effort="small">
+    <title>The declarative rewrite rules are 17 patterns, each of which calls a hand-written C function</title>
+    <problem>/tinyscript/ir/rewrites declares 17 rules. Every one's replacement is a call of a ta_ir_fold_* function in src/ir-opt.c (one rule's helper only splices a child). spec/ir-rewrite.xsl, 340 lines, and the schema generate a switch that matches a kind and an opcode and calls C. The rule's meaning is in C; the XML adds a second place to read and a build step.</problem>
+    <evidence>
+      <ref path="spec/tinyscript.xml" lines="2929-3042">the rules: each replace is call="ta_ir_fold_..."</ref>
+      <ref path="src/ir-opt.c" lines="113-425">the fold functions the rules call</ref>
+    </evidence>
+    <solution>Decide one way. Either the rules become declarative (a replacement is a tree of nodes and bound constants with a small set of evaluators, so a rule needs no C), or the rules become a plain C switch in ir-opt.c and spec/ir-rewrite.xsl goes. With 17 rules the switch is the smaller answer; the declarative form is worth it once semantic nodes (w-ir-semantic-nodes) bring type-driven rules.</solution>
+    <done>No rule is a pattern in one language whose body is a function in another.</done>
+    <measure at-most="0" baseline="17">grep -o 'replace call="ta_ir_fold_' spec/tinyscript.xml | wc -l</measure>
+  </item>
+  <item id="w-image-section-versions" priority="declare-once" kind="structure" verdict="confirmed" effort="small">
+    <title>Each image section is read by its own branch with its own version rule, and the code section has no version of its instruction set</title>
+    <problem>ta_custom_section is a chain of fifteen name comparisons. tinyscript.dispatch accepts versions 1 to 4 and tinyscript.intrinsics 1 to 5, keeping old images loadable in a 0.x project that changes APIs in place, while tinyscript.functions accepts only 2 and tinyscript.bc only 1. The bc section's 1 says nothing of the opcode numbering or the record's fields, so an image written before an op was renumbered loads and is validated against the new meaning. Not shown from history (the clone is shallow) that a renumbering happened under version 1.</problem>
+    <evidence>
+      <ref path="src/wasm.c" lines="842-857">tinyscript.dispatch: versions 1 to 4</ref>
+      <ref path="src/wasm.c" lines="865-870">tinyscript.functions: version 2 only</ref>
+      <ref path="src/wasm.c" lines="877-890">tinyscript.intrinsics: versions 1 to 5</ref>
+      <ref path="src/wasm.c" lines="898-902">tinyscript.bc: version 1, no instruction set identity</ref>
+    </evidence>
+    <solution>One table of sections: name, the one version this runtime reads, the module field it fills, whether it may be empty. One rule for all: an image is read by the runtime version that wrote it, until 1.0 says otherwise. tinyscript.bc's version is a digest of the declared op table (w-bytecode-isa-declared), so a changed instruction set refuses old images by construction.</solution>
+    <done>ta_custom_section is a loop over the table, and the bc section's version changes when an op's declaration does.</done>
+    <measure at-most="1" baseline="15">grep -c 'ta_equal(name, ta_text("tinyscript\.' src/wasm.c</measure>
+  </item>
+  <item id="w-reentrant-code-four-ways" priority="one-reentry" kind="duplication" verdict="confirmed" effort="medium">
+    <title>Code that can run guest code is written in four ways</title>
+    <problem>A routine that calls back into guest code is written as a driver in the specification's XML (eight, four of them specification algorithms with loops and labels written as node elements), as TypeScript in builtins/NAME.ts, as a C state machine in src/driver.c, or as one of 24 XML fragments lowering inlines. The XML drivers are compiled into every image, so every run-time compile pays for them: linked.c's own note puts the generic entry and drivers at about 4 KiB of register code and about a million instructions per compile. Thirteen replaces attributes name functions of the retired token compiler, most of which no longer exist.</problem>
+    <evidence>
+      <ref path="spec/tinyscript.xml" lines="2676-2703">the descriptor driver: ToPropertyDescriptor as XML nodes</ref>
+      <ref path="spec/tinyscript.xml" lines="2704-2781">the own_value driver: a loop with labels as XML nodes</ref>
+      <ref path="src/linked.c" lines="46-52">what the drivers cost every run-time compile</ref>
+      <ref path="src/builtins.c" lines="6-23">the TypeScript built-ins' entry, which the drivers could use</ref>
+    </evidence>
+    <solution>The descriptor, own_value, iterable and coercion drivers become functions of builtins/*.ts, prepared once in the built-ins' module and entered with ta_call_builtin_bc. The specification keeps only the entries a program's image must hold (dispatch, construct, the native entries). The replaces attributes go.</solution>
+    <done>A specification algorithm that runs guest code is TypeScript; an image carries no driver for one.</done>
+    <measure at-most="0" baseline="4">grep -cE '&lt;driver name="(descriptor|own_value|iterable|coercion)"' spec/tinyscript.xml</measure>
+  </item>
+  <item id="w-bc-decline-reasons" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
+    <title>The register emitter declines for 73 reasons and reports all of them as a frame limit</title>
+    <problem>ta_bc_walk and its helpers set declined = true at 73 places: a missing child, a branch to an unknown label, a br_table to a label with a result, a typed try_table, a throw of two values, more than 127 arguments, a full pool. Every one reaches the user as "function exceeds the register bytecode frame limit", a LIMIT. A compiler bug reads as the program being too large. The walk itself is one 711-line switch with numeric phases, and the file's header still says a declined function is handled by a prepare-time decoder that no longer exists.</problem>
+    <evidence>
+      <ref path="src/ir.c" lines="323-329">every decline becomes the frame limit diagnostic</ref>
+      <ref path="src/lower-tree-module.c" lines="986-992">the same message, written a second time</ref>
+      <ref path="src/emit-bc.c" lines="1621-1629">a typed try_table declines</ref>
+      <ref path="src/emit-bc.c" lines="1-9">the header: a decoder that is gone</ref>
+    </evidence>
+    <solution>One ta_bc_decline(emitter, reason) with an enum of reasons in two classes: a limit (frame, pool, arguments), reported as LIMIT with its name, and a malformed tree, reported as a compiler bug at the function's position. One place writes the diagnostic. Correct the header.</solution>
+    <done>A declined function's diagnostic names why, and a malformed tree is not reported as a limit.</done>
+    <measure at-most="0" baseline="73">grep -c 'declined = true' src/emit-bc.c</measure>
+  </item>
+  <item id="w-docs-ir-match-code" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
+    <title>docs/ir.md names nodes, rules and passes that do not exist</title>
+    <problem>docs/ir.md describes semantic nodes ir_add, ir_get_prop, ir_set_prop, ir_call and ir_global_read; the specification has 28 kinds, none of them. Its rule catalog lists cancel-box-unbox-number, fold-i64-eq-const, fold-if-const-true, fold-if-const-false and local-tee-unused, none of which is a rule's name. It says the optimizer does type and shape propagation and branch narrowing (ir-opt.c has neither), that value numbering has up to 16 temporaries (24), that no padding is emitted or matched (w-call-exact-arity), and in one place that a function without register code is refused and in another that the stack machine runs it. Comments in src still name the token compiler and stack code.</problem>
+    <evidence>
+      <ref path="docs/ir.md" lines="130-136">semantic nodes that do not exist</ref>
+      <ref path="docs/ir.md" lines="211-240">the rule catalog, five names not in the specification</ref>
+      <ref path="docs/ir.md" lines="254">16 temporaries; the code has 24</ref>
+      <ref path="docs/ir.md" lines="312-314">a function without register code does not run</ref>
+      <ref path="docs/ir.md" lines="371-374">the stack machine runs images without register code</ref>
+      <ref path="src/ir-opt.c" lines="949">TA_IR_CSE_TEMPORARIES = 24</ref>
+      <ref path="src/compiler-internal.h" lines="625-626">"else by the token compiler"</ref>
+    </evidence>
+    <solution>Rewrite docs/ir.md's IR, optimizer and Backend A sections from the code: the 28 kinds, the 17 rules by their names (generated from the specification, as the README's table is), the passes ta_ir_optimize runs in order. Move what is planned to the items that plan it. Fix the stale comments in emit-bc.c, compiler-internal.h and resolve.c.</solution>
+    <done>Every node, rule and pass docs/ir.md names exists under that name.</done>
+    <measure at-most="0" baseline="11">grep -cE 'ir_add|ir_get_prop|ir_set_prop|ir_global_read|fold-i64-eq-const|fold-if-const-true|fold-if-const-false|local-tee-unused|cancel-box-unbox-number|up to 16 temporaries|without ever emitting 16-arg' docs/ir.md</measure>
+  </item>
+  <item id="w-code-dead-token-writers" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
+    <title>Six WebAssembly writers of the retired token compiler are kept alive by the test that compares the IR with them</title>
+    <problem>ta_box_value, ta_call_intrinsic, ta_call_definition, ta_empty_block, ta_open_label and ta_close_label write WebAssembly bytes outside the IR. Nothing in src or tools calls them. tests/ir.c does, to check that the IR writes what the hand writers wrote, so the IR is tested against code no program runs.</problem>
+    <evidence>
+      <ref path="src/code.c" lines="53-115">ta_call_intrinsic, ta_call_definition, ta_box_value</ref>
+      <ref path="src/code.c" lines="226-244">ta_empty_block, ta_open_label, ta_close_label</ref>
+      <ref path="tests/ir.c" lines="124-134">the test's hand-written side</ref>
+    </evidence>
+    <solution>Delete the six functions and their declarations. tests/ir.c compares the emitter's bytes with expected bytes written in the test, or with ta_ir_print's text.</solution>
+    <done>src/code.c holds only what the compiler calls.</done>
+    <measure at-most="0" baseline="6">grep -cE '^void (ta_box_value|ta_call_intrinsic|ta_call_definition|ta_empty_block|ta_open_label|ta_close_label)\(' src/code.c</measure>
+  </item>
+  <item id="w-linked-compile-once" priority="consolidate" kind="structure" verdict="confirmed" effort="medium">
+    <title>Code compiled at run time is source spliced into text templates, serialized as an image and prepared up to twice</title>
+    <problem>new Function, eval and the realm's scripts are compiled by copying the caller's parameter and body text between string constants ("export function main(){return function anonymous(" and its tail), with a pass that closes comments in the parameters so they cannot swallow the template. The result is compiled to a whole image, prepared once in scratch to learn its size and again in its final block. ta_linked_build is 252 lines; it fills ta_wrapped_function with fourteen positional values twice, and repeats the check of the prepared module in two branches.</problem>
+    <evidence>
+      <ref path="src/linked.c" lines="60-87">the templates the source is spliced into</ref>
+      <ref path="src/linked.c" lines="1071">fourteen positional fields</ref>
+      <ref path="src/linked.c" lines="1095-1110">parameters, a comment-closing pass, the body, the tail</ref>
+      <ref path="src/linked.c" lines="1185-1203">prepare in place, with its check of main</ref>
+      <ref path="src/linked.c" lines="1209-1242">prepare for size, the same check, prepare again</ref>
+    </evidence>
+    <solution>The compile request takes the kind (function, async, generator, eval, script) with the parameters and the body as two sources, and the compiler parses each with the grammar's own start symbol, so no text is spliced. The compile reports the prepared size it needs, so one prepare in the entry's block suffices. ta_linked_build splits into text, compile and place; the check of main is one function.</solution>
+    <done>linked.c prepares a compiled image once, and no template string wraps a caller's source.</done>
+    <measure at-most="2" baseline="4">grep -c 'ta_prepare_module(&amp;' src/linked.c</measure>
+  </item>
+</audit>

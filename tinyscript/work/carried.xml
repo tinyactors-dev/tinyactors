@@ -1,0 +1,174 @@
+<audit id="carried" date="2026-12-15" commit="64fd5db70">
+  <title>What the plan's open packets still owed when it closed</title>
+  <scope>The twelve packets that were open when the plan closed (p0-corpus-blind, p0-corpus-charts, p1-grammar-census, p2-modules, p2-compiler-scale, p2-typescript, p2-async-memory, p2-library-ahead, p2-dynamic-code, p4-resumable-compile, p3-sessions, p4-debug, p7-typed-shapes), each brief read against src/, apps/cli, datamodel/, tests/, bench/, corpus/ and docs/. What does each still owe today, and what of its "now" text was finished under another packet?</scope>
+  <verdict>Most of each brief is done and its "now" text is stale. Two packets are untouched (the blind programs, DWARF), one corpus is unbuilt (charts), and the rest owe a tail: a refusal left in the code, a gate that fails nothing, or a number nobody measured after the work that should have moved it.</verdict>
+  <item id="w-corpus-blind" priority="carried" kind="gap" verdict="confirmed" effort="medium">
+    <title>The corpus has no programs generated blind from prompts</title>
+    <problem>d-corpus names three parts of the corpus, and the second one does not exist: there is no prompt list, no generated program and no transcript of one. The first part is done: corpus/selection.xml selects programs of the pinned projects and corpus/transcripts holds 148 recorded runs. So the surface is ranked by what library authors wrote, never by what a model writes for a user who has not heard of Tinyscript.</problem>
+    <evidence>
+      <ref path="spec/tinyscript.xml" lines="3300">d-corpus: pinned projects, programs generated blind from a fixed list of prompts, and chart code</ref>
+      <ref path="corpus/selection.xsd" lines="1-5">the selection covers only programs of the pinned projects</ref>
+      <ref path="corpus/README.md" lines="1-6">the corpus as it is described today: libraries, their tests, the other projects' programs</ref>
+    </evidence>
+    <solution>Write corpus/prompts.xml: one prompt per library and domain (an AI SDK tool loop, a Workflow step, an xstate checkout, a Chat SDK bot, a Durable harness task, a Cloudflare agent), each with the model and the date of its generation, none naming Tinyscript or its profile. Generate against the vendored dependencies, keep only the programs QuickJS-ng runs, and record each one's transcript as corpus/run.sh records the others.</solution>
+    <done>Every prompt of corpus/prompts.xml has at least one program with a transcript and an output recorded on QuickJS-ng.</done>
+    <measure at-least="6" baseline="0">cat corpus/prompts.xml 2&gt;/dev/null | grep -c '&lt;prompt '</measure>
+    <from packet="p0-corpus-blind"/>
+  </item>
+  <item id="w-corpus-charts" priority="carried" kind="gap" verdict="confirmed" effort="medium">
+    <title>Chart code is the W3C suite and six fixtures, not a corpus</title>
+    <problem>The charts the SCXML adapter runs are the W3C suite, six fixtures under tests/ and the four charts of bench/memory. The repository's example and website charts (about 140 .scxml files in the bindings' examples and the website) are not collected, so no chart that an application wrote feeds g-w3c, g-memory or a workload. The adapter itself is done: the W3C suite passes 191 of 191 and land counts it.</problem>
+    <evidence>
+      <ref path="mise/lib/tinyscript/build.rb" lines="33-34">FIXTURES: the six local charts scxml-test runs</ref>
+      <ref path="tests/counts.txt" lines="6">fixtures.passed 6</ref>
+      <ref path="tests/counts.txt" lines="10">w3c.passed 191</ref>
+    </evidence>
+    <solution>Collect the example and website charts that name the ecmascript datamodel, with the programs their hosts need, under corpus/charts, each with its expected outcome (a final state, or the reason it cannot run alone). Run each through the adapter in the scxml goal, and let land count them. The charts never enter the census ranking.</solution>
+    <done>Every chart of corpus/charts reaches its expected outcome through the adapter, or is listed with its reason.</done>
+    <measure at-least="20" baseline="0">find corpus/charts -name '*.scxml' 2&gt;/dev/null | wc -l</measure>
+    <from packet="p0-corpus-charts"/>
+  </item>
+  <item id="w-grammar-census" priority="carried" kind="gap" verdict="suspected" effort="small">
+    <title>The census's corpus refusals are not shown closed</title>
+    <problem>Census 2 named six corpus transcripts the grammar refused (ai-provider-utils-array, -default and -intersection; cf-agents-events, -stored-replies and -tui-view). Nothing counted shows them compiling today: land counts the transcripts of tests/ and the real-code libraries, and the 53 corpus transcripts of the other projects run only by hand through corpus/run.sh. The test262 half is done: import defer, import source and accessor fields are in tinyparse's standard grammar, grammar/ holds only the TypeScript extension, and the expected-failure list is down to one test.</problem>
+    <evidence>
+      <ref path="test262/expected-failures.txt" lines="6-7">one listed failure, a 4 MiB eval</ref>
+      <ref path="corpus/run.sh" lines="1-4">the corpus replay counts Tinyscript's passes and fails nothing</ref>
+      <ref path="mise/lib/tinyscript/checks.rb" lines="175-183">land's counts stop at the transcripts of tests/ and real.passed</ref>
+      <ref path="src/source.c" lines="352">the generic INVALID message the census grouped by</ref>
+    </evidence>
+    <solution>First run mise run refusals and read the three rows (unsupported token or invalid source, unexpected token in supported syntax, expected identifier). A row that is still there is a change to tinyparse's standard grammar with a test there, or is routed to the compiler. Then let land count the corpus replay as corpus.passed in tests/counts.txt, so a grammar change that loses a corpus program is refused.</solution>
+    <done>mise run refusals shows none of the three rows for a corpus transcript, and tests/counts.txt holds corpus.passed.</done>
+    <measure at-least="1" baseline="0">grep -c '^corpus\.passed ' tests/counts.txt</measure>
+    <from packet="p1-grammar-census"/>
+  </item>
+  <item id="w-modules-published" priority="carried" kind="gap" verdict="suspected" effort="small">
+    <title>One real-code program of 139 does not run, and nothing names it</title>
+    <problem>g-real-code's plan lists 139 programs (47 published entries and 92 selected tests of zod, xstate, @xstate/store and Pi), and land's ratchet holds real.passed at 138. Which program is short, and whether its cause is a module form, is recorded nowhere. The packet's steps are done: ../ and nested specifiers, bare and # specifiers through package.json, CommonJS, .mjs, an async generator exported by a module that is not the entry, and Pi Durable's own dependencies vendored.</problem>
+    <evidence>
+      <ref path="tests/counts.txt" lines="7">real.passed 138</ref>
+      <ref path="corpus/tools/real-code.xq" lines="10-25">the plan: every bare specifier of a library's vendor records and every selected test</ref>
+      <ref path="src/imports.c" lines="941-943">specifier forms still refused: node:, URLs, a backslash or percent in a package specifier</ref>
+    </evidence>
+    <solution>Run mise run real-code --programs and read the row that is not ok. Fix its first blocker, or, when the blocker belongs to another item, name that item here. Then the ratchet holds the full count.</solution>
+    <done>Every program of g-real-code's plan runs on Tinyscript and prints what QuickJS-ng prints.</done>
+    <measure at-least="139" baseline="138">awk '$1 == "real.passed" {print $2}' tests/counts.txt</measure>
+    <from packet="p2-modules"/>
+  </item>
+  <item id="w-compiler-scale" priority="carried" kind="structure" verdict="confirmed" effort="medium">
+    <title>Each caller grows the compile workspace by reading the diagnostic's English text</title>
+    <problem>A compile that runs out of workspace is retried by its caller, and each caller decides by searching the diagnostic's message for "workspace" or "output buffer": the CLI, the replay driver and the run-time compiler each have their own copy, and a LIMIT with no message is tolerated by all three. The benchmark drivers have no retry and keep a fixed 16 MiB. The packet's own measure is met: the CLI starts at 80 MiB and doubles, xstate's createActor compiles in 18.8 MiB at 69 B per source byte, and the numbers are in docs/compiler.md.</problem>
+    <evidence>
+      <ref path="apps/cli/main.c" lines="546-549">the CLI's retry, by strstr on the message</ref>
+      <ref path="tests/replay.c" lines="192-194">the replay driver's copy</ref>
+      <ref path="src/linked.c" lines="164-172">the run-time compiler's copy, ta_linked_outgrown</ref>
+      <ref path="bench/engines.c" lines="14">a fixed 16 MiB, no retry</ref>
+      <ref path="bench/profiles.c" lines="29">the same</ref>
+      <ref path="docs/compiler.md" lines="857-859">the recorded bytes per source byte; acorn has no row</ref>
+    </evidence>
+    <solution>The compile result says what ran out as a value (the workspace, the image buffer, or a limit of the format), and every LIMIT carries it. Then one of two: the compile request names an allocator and the compiler retries with a doubled workspace itself, LIMIT only when the allocator refuses; or the callers keep their loops and read the value. Either way the text matching goes, the benchmark drivers use the same path, and docs/compiler.md gains acorn's row.</solution>
+    <done>No caller reads a diagnostic's text to decide a retry, and a compile through bench/engines.c grows as the CLI's does.</done>
+    <measure at-most="0" baseline="6">grep -c 'strstr([a-z_.]*, "\(workspace\|output buffer\)")' apps/cli/main.c tests/replay.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+    <from packet="p2-compiler-scale"/>
+  </item>
+  <item id="w-typescript-corpus" priority="carried" kind="gap" verdict="confirmed" effort="medium">
+    <title>A namespace with values stops two of the corpus's TypeScript files</title>
+    <problem>The census of the corpus's 584 TypeScript files finds one construct still refused: a namespace or module with values, in two files, one of them c-stately-agent's setup-agent.ts, which merges a namespace into a function of the same name. Every other construct of the brief is erased today: optional parameters, contextual keywords as member names, type-parameter defaults, infer with extends, a definite let at a module's top level, enums as tsc compiles them. The refusal matches --erasableSyntaxOnly, so the open question is a decision as much as code.</problem>
+    <evidence>
+      <ref path="docs/typescript.md" lines="54">the census row: refused, 2 files</ref>
+      <ref path="docs/typescript.md" lines="67-72">Gaps: setupAgent merges a function with a namespace</ref>
+      <ref path="src/lower-tree-statement.c" lines="566">the refusal</ref>
+      <ref path="src/binding.c" lines="313">the same message at binding</ref>
+    </evidence>
+    <solution>Decide with the tinyscript-decisions skill. Either compile a namespace with values as tsc emits it (an object, merged into a function or class of the same name), since enums and parameter properties already go beyond erasure; or record that Tinyscript follows --erasableSyntaxOnly here, and clear this item with that reason.</solution>
+    <done>Every corpus program compiled from TypeScript gets past type erasure, or the two files are outside the profile by a recorded decision.</done>
+    <measure at-most="0" baseline="2">grep -c 'a namespace with values, which erasable TypeScript leaves out' src/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
+    <from packet="p2-typescript"/>
+  </item>
+  <item id="w-async-memory" priority="carried" kind="gap" verdict="suspected" effort="small">
+    <title>Nobody measured a pending promise or an unstarted async generator after they became native</title>
+    <problem>The packet's work is done: a promise's state, result and handled flag are fields of ta_promise_record, its reactions an array that does not exist while none is pending, an async generator's request queue has a one-slot head in its record, and the promise jobs and the async drivers run in C. Its check was never run: no program holds 10,000 pending promises or 10,000 unstarted async generators and compares their live bytes with QuickJS's 193 and 326. The 992 B the old probe printed was never explained either.</problem>
+    <evidence>
+      <ref path="src/builtin.h" lines="278-289">ta_promise_record: native state, result, handled, and a reactions handle that is 0 while none is pending</ref>
+      <ref path="src/builtin.h" lines="211-219">ta_async_generator_state: a one-slot request queue in the record</ref>
+      <ref path="bench/memory/run.sh" lines="42">the memory bench's columns: sessions of charts only</ref>
+    </evidence>
+    <solution>Add bench/memory/promises.c beside sessions.c: hold 10,000 pending promises, then 10,000 unstarted async generators, in an array on both engines, collect, and print live bytes each, with the handle table's high-water mark as a column of its own. Record the table in docs/memory.md. Where Tinyscript is above QuickJS, shrink the record. Then measure the orders.js audit's three profiles again and record them beside the audit's numbers.</solution>
+    <done>docs/memory.md holds bytes per pending promise and per unstarted async generator on both engines, and Tinyscript's are at most QuickJS's.</done>
+    <measure at-least="1" baseline="0">ls bench/memory/promises.c 2&gt;/dev/null | wc -l</measure>
+    <from packet="p2-async-memory"/>
+  </item>
+  <item id="w-parse-once" priority="carried" kind="gap" verdict="suspected" effort="small">
+    <title>orders.js's compile was not measured after the promise drivers left the guest library</title>
+    <problem>The last recorded compile of orders.js is 134.2 M instructions against a target of 104 M, and the note says the target waits on the promise drivers moving to C. They moved: ta_link_promise now only detects whether a program reaches promises. Nobody measured the compile since, so the packet's check is open and the note is stale. The rest is done: each source is parsed once, a small new Function compiles in 0.718 M, and a tree costs 9 to 19 B per source byte. The parser still costs about 900 instructions per byte, spread thin.</problem>
+    <evidence>
+      <ref path="docs/library-ahead.md" lines="3-9">134.2 M recorded; the 104 M target waits on the promise drivers</ref>
+      <ref path="src/binding.c" lines="1595-1596">ta_link_promise today: a detection, no guest drivers to link</ref>
+      <ref path="docs/library-ahead.md" lines="118-122">what remains of the parser: node pushes, hidden-rule collapse, sink growth</ref>
+    </evidence>
+    <solution>Measure orders.js's once profile and a small new Function with Callgrind, and record both in docs/library-ahead.md under "after the native drivers", with the guest library's remainder per compile. Above 104 M: give tinyparse's child sinks an initial capacity (the cheapest of the note's three), under cc-diff and vm-diff. A prebuilt library only if the guest remainder exceeds about 10 M.</solution>
+    <done>docs/library-ahead.md records orders.js's compile after the native drivers, at most 104 M instructions.</done>
+    <measure at-least="1" baseline="0">grep -c 'after the native drivers' docs/library-ahead.md</measure>
+    <from packet="p2-library-ahead"/>
+  </item>
+  <item id="w-import-outside-image" priority="carried" kind="gap" verdict="confirmed" effort="large">
+    <title>Dynamic code cannot reach a module the image does not hold, and five refusals remain</title>
+    <problem>A computed import() resolves only among the modules discovery put in the image: any other path gets the missing module's rejection, and the realm never asks the host (no module.load request exists). Five refusals of dynamic code remain: a computed import() in a program with top-level await, import.defer() of a module the program lacks, a direct eval at a module's top level or inside code compiled at run time, a direct eval that reads a module's binding, and super() in eval code of a constructor whose class has fields. tinyscript:compiler exports compile, evaluateScript and createRealm, but no syntax tree, diagnostics, declarations or imports, though src/estree.c builds the ESTree form for the test tool. Done elsewhere: eval, new Function, the function constructors and import() pass test262, the resolve callback is gone, and a compile stops for its sources through compile_begin, _run and _reply.</problem>
+    <evidence>
+      <ref path="src/imports.c" lines="1400-1401">computedImport: a path that is not among the image's names gets the missing module</ref>
+      <ref path="src/binding.c" lines="1703-1704">a computed import() beside top-level await is refused</ref>
+      <ref path="src/imports.c" lines="1711">import.defer() of a module the program lacks</ref>
+      <ref path="src/interpreter.c" lines="642">direct eval at a module's top level, or in code compiled at run time</ref>
+      <ref path="src/linked.c" lines="308-309">a direct eval reading a binding of a module</ref>
+      <ref path="src/internal.h" lines="231">the one construct run-time compiling still refuses</ref>
+      <ref path="src/imports.c" lines="223-226">tinyscript:compiler's three exports</ref>
+      <ref path="docs/resumable-compile.md" lines="7">the note still says the callers have to move off resolve</ref>
+    </evidence>
+    <solution>Run time first: a computed import() whose module the image lacks emits [1, id, "module.load", [specifier, referrer]] as an async request, and the engine compiles the answer with the run-time compiler, whose own imports go through source.read (the design note's fifth step). That needs linked images to import. Then close the five refusals, each with a case in tests/cases. Then tinyscript:compiler gains parse (the ESTree tree of src/estree.c), diagnostics, declarations and imports. Bring docs/resumable-compile.md up to what landed.</solution>
+    <done>An embedding test's import() of a computed specifier loads a module answered after the program started, none of the five refusals is in src/, and tinyscript:compiler's tree of every test262 parse test matches its ESTree shape.</done>
+    <measure at-most="0" baseline="5">grep -hE "direct eval at a module's top level, or in code compiled at run time|a direct eval reading a binding of a module|super\(\) in eval code of a constructor whose class has instance fields|an import\(\) of a computed specifier in a program with top-level await|import\.defer\(\) of a module the program lacks" src/*.c src/*.h | wc -l</measure>
+    <from packet="p2-dynamic-code"/>
+    <from packet="p4-resumable-compile"/>
+  </item>
+  <item id="w-sessions-hibernated-gate" priority="carried" kind="gap" verdict="confirmed" effort="medium">
+    <title>bench/memory has no hibernated column and fails nothing, and a Date in a session wakes as a plain object</title>
+    <problem>bench/memory/run.sh prints resident and malloc bytes per session and ends with the CSV's path: it measures no hibernated session and fails no landing that puts a chart above QuickJS. And the session's value writer refuses a promise but writes any other branded record from its own data properties, so a session variable holding a Date, a boxed primitive, an ArrayBuffer, a DataView or a typed array other than Uint8Array is stored without its brand and answers wrongly after a wake. Done: the session record's counts are uint32_t, and an XML document in a session is refused at hibernation, naming the variable, so it stays whole.</problem>
+    <evidence>
+      <ref path="bench/memory/run.sh" lines="42">the CSV's columns: no hibernated bytes, no blob size</ref>
+      <ref path="bench/memory/run.sh" lines="50-63">the loop prints each run and compares nothing</ref>
+      <ref path="src/realm.c" lines="2038-2040">the value writer refuses a promise, then writes any record's own properties</ref>
+      <ref path="src/realm.c" lines="1997-2011">only a Uint8Array and a shared buffer are written as what they are</ref>
+      <ref path="datamodel/test.c" lines="240-245">the XML refusal, tested</ref>
+    </evidence>
+    <solution>First the wrong answer: the session path refuses a record whose brand is not none, naming the variable, as it refuses a promise; a test in datamodel/test.c holds a Date across a hibernate. Then Date, the boxed primitives, ArrayBuffer, DataView and the typed arrays are written with their brand (CBOR tag 1 for a Date, RFC 8746 tags for typed arrays) and woken as what they were. In bench/memory: a hibernated column (bytes the engine still holds, which g-memory says is none, and the blob's size, against QuickJS's), and an exit status of 1 when a Tinyscript chart's resident bytes exceed QuickJS's, idle or after one event; land runs the 10,000 size when a change touches the session record, the heap or the datamodel.</solution>
+    <done>datamodel-test hibernates and wakes every value kind the datamodel holds with the same answers, and bench/memory's gate passes at 100,000 sessions, hibernated column included.</done>
+    <measure at-least="1" baseline="0">grep -c 'hibernated' bench/memory/run.sh</measure>
+    <from packet="p3-sessions"/>
+  </item>
+  <item id="w-debug-dwarf" priority="carried" kind="gap" verdict="confirmed" effort="large">
+    <title>No image carries DWARF, and none carries every source</title>
+    <problem>Nothing of the packet is built. A debug image carries a name section, tinyscript.positions (throw sites only) and tinyscript.sources (only sources with a function in the table). No .debug_line, .debug_info or .debug_abbrev is written, so no WebAssembly debugger steps a Tinyscript image by source line, and an image cannot reproduce every source it was compiled from. The maintainer wanted to know both are possible, not yet whether they ship.</problem>
+    <evidence>
+      <ref path="src/emit.c" lines="699-702">tinyscript.sources: the only source text an image carries</ref>
+      <ref path="src/compiler.c" lines="676">tinyscript.positions: position sites by instruction ordinal</ref>
+      <ref path="include/tinyscript.h" lines="120">the compile request's one debug flag</ref>
+    </evidence>
+    <solution>Line tables first: with DWARF requested, mark a position site at every statement, convert instruction ordinals to code-section offsets at emit, and write .debug_line; library bodies name the library's sources. Then .debug_info and .debug_abbrev for a function's locals and the session's declared variables, with a type for Tinyscript's tagged values. An option embeds every source's text in a versioned section that DWARF 5's file entries point at. Measure image size and compile time with and without, and show that an image built without the options keeps its bytes.</solution>
+    <done>An image built with DWARF steps by source line in a WebAssembly engine's debugger, an image built with its sources reproduces each source's text, and a release image's bytes do not change.</done>
+    <measure at-least="1" baseline="0">grep -c 'debug_line' src/emit.c</measure>
+    <from packet="p4-debug"/>
+  </item>
+  <item id="w-typed-shapes" priority="carried" kind="gap" verdict="confirmed" effort="large">
+    <title>A resolved shape predicts a field's slot, not its type</title>
+    <problem>ta_resolved_shape holds a shape's source and its fallback, and ta_resolved_member a field's ordinal and nested shape: neither records what type the field's value has. So a loop over typed records still loads boxed values, and no guarded unboxed field, array or typed-array load exists in either back end. No test passes dynamic values that contradict the TypeScript annotations. What landed under the packet's name is next to it: inlined small helpers, a module const read once before a loop, and numbering of pure expressions by dominance.</problem>
+    <evidence>
+      <ref path="src/resolve.h" lines="139-145">ta_resolved_shape: start, symbol, kind, fallback, host</ref>
+      <ref path="src/resolve.h" lines="150-154">ta_resolved_member: ordinal and nested shape, no value type</ref>
+      <ref path="docs/compiler.md" lines="1001-1003">the step as planned</ref>
+    </evidence>
+    <solution>Shapes record each field's predicted value type (number, boolean, string, typed array, nested shape), propagated through function summaries, returns, locals and number[] or typed-array bindings. Both back ends emit unboxed field and element loads and stores under shape, layout and buffer guards that LICM hoists, with the dynamic path as fallback. First of all, tests/typed-shape-guards.ts: programs whose values lie about their annotations, which must print what QuickJS-ng prints on both back ends.</solution>
+    <done>tests/typed-shape-guards.ts passes on the bytecode and the WebAssembly back end, and orders.js and the SCXML benchmarks beat QuickJS-ng with g-memory holding.</done>
+    <measure at-least="1" baseline="0">ls tests/typed-shape-guards.ts 2&gt;/dev/null | wc -l</measure>
+    <from packet="p7-typed-shapes"/>
+  </item>
+</audit>
