@@ -48,7 +48,7 @@
     <solution>Take the entry out of the table first, keeping its functions in a local, then queue the settle. If the queue fails, put the entry back, or leave it removed and answer the error once. Either way one reply can queue at most one job.</solution>
     <done>An embedding test makes the delete fail after the settle would queue, replies again, and sees the timer's handler run once.</done>
     <measure at-least="1" baseline="0">grep -c 'async_reply_settles_once' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="6a3aeba85bb5" value="0" met="false">Not reachable: ta_map_delete returns LIMIT only when it must materialize a dense table, and the pending-request table is made hashed (ta_pending_add, {.mapped = true}) and an offload keeps that flag, so the delete after the settle is queued cannot fail and one reply queues one job.</cleared></item>
 
   <item id="w-refused-reply-keeps-request" priority="fix-now" kind="bug" verdict="suspected" effort="small">
     <title>A refused sync reply has already consumed part of the parked request</title>
