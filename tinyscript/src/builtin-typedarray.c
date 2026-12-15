@@ -555,7 +555,7 @@ static bool ta_bytes_of_buffer(ta_tinyscript_executor *state, const ta_buffer_vi
         view->type, tracking}, view->prototype) != NULL;
 }
 
-bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     int type = ta_typedarray_type(call->id);
     if (type < 0) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -574,7 +574,7 @@ bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_
 }
 
 /* %TypedArray%.from and of (23.2.2.1, 23.2.2.2): this must be one of the typed array constructors. */
-static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 receiver = call->receiver;
     ta_native_arguments args = call->args;
@@ -672,7 +672,7 @@ static bool ta_search_bigints(ta_tinyscript_executor *state, const ta_byte_box *
 
 /* An element search: includes, indexOf and lastIndexOf (23.2.3.16, 23.2.3.17, 23.2.3.20). includes
  * finds NaN (SameValueZero); the others use strict equality. */
-static bool ta_search_elements(ta_tinyscript_executor *state, const ta_typedarray_call *call, const ta_element_scan *scan)
+static bool ta_search_elements(ta_tinyscript_executor *state, const ta_native_call *call, const ta_element_scan *scan)
 {
     uint32_t id = call->id;
     ta_native_arguments args = call->args;
@@ -892,7 +892,7 @@ static bool ta_default_species(ta_tinyscript_executor *state, ta_binary64 receiv
 
 /* The methods that make a new typed array or change one: fill, copyWithin, reverse, slice,
  * subarray, sort, toReversed, toSorted and with. */
-static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_call *call, size_t length)
+static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_native_call *call, size_t length)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -1019,7 +1019,7 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
     }
 }
 
-bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -1214,7 +1214,7 @@ static bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_type
     return true;
 }
 
-bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range)
+bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_native_call *call, ta_typed_range *range)
 {
     const ta_byte_box *box = ta_valid_bytes(state, call->receiver);
     if (!box) return false;
@@ -1345,7 +1345,7 @@ static bool ta_max_length_option(ta_tinyscript_executor *state, ta_binary64 opti
  * engine can hold are a RangeError (CreateByteDataBlock). most is -1 for a fixed length. */
 typedef struct { double length, most; ta_binary64 prototype; } ta_buffer_request;
 
-static bool ta_buffer_arguments(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_buffer_request *request)
+static bool ta_buffer_arguments(ta_tinyscript_executor *state, const ta_native_call *call, ta_buffer_request *request)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     if (!ta_index_of(state, call->args.count ? call->args.values[0] : undefined, &request->length) ||
@@ -1360,7 +1360,7 @@ static bool ta_buffer_arguments(ta_tinyscript_executor *state, const ta_typedarr
 
 /* new ArrayBuffer(length, options) (25.1.4.1): length zero bytes, resizable up to a maxByteLength
  * option that is not undefined. */
-bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_buffer_request request;
     if (!ta_buffer_arguments(state, call, &request)) return false;
@@ -1378,7 +1378,7 @@ bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray
 }
 
 /* ArrayBuffer.prototype.slice (25.1.6.7): a new ArrayBuffer with a copy of the bytes from start to end. */
-static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
@@ -1464,7 +1464,7 @@ static void ta_resize_views(ta_tinyscript_executor *state, uint32_t handle)
 /* ArrayBuffer.prototype.resize (25.1.6.6): the new length by ToIndex, then a TypeError when the
  * buffer is detached and a RangeError past its maximum. The buffer gets a new store with the bytes
  * that fit, the rest zero, and its views are measured again. */
-static bool ta_buffer_resize(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_buffer_resize(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (!ta_buffer_at(state, call->receiver)->resizable)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Method ArrayBuffer.prototype.resize called on incompatible receiver: not resizable");
@@ -1490,7 +1490,7 @@ static bool ta_buffer_resize(ta_tinyscript_executor *state, const ta_typedarray_
  * 25.1.3.3): a new ArrayBuffer of the new length (the old one's when undefined) with the bytes that
  * fit, and the receiver detached. transfer keeps a resizable buffer's maximum, which the new length
  * may not pass. The new buffer gets a store of its own; the receiver's views keep none. */
-static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     double length = ta_buffer_at(state, call->receiver)->length;
     if (call->args.count && ta_tag_kind(call->args.values[0].bits) != TA_VOID && !ta_index_of(state, call->args.values[0], &length))
@@ -1524,7 +1524,7 @@ static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarra
 /* ArrayBuffer.prototype.sliceToImmutable (the immutable ArrayBuffer proposal): a new immutable
  * ArrayBuffer with a copy of the bytes from start to end, resolved against the length before the
  * conversions; a TypeError when they detach the buffer, a RangeError when they shrink it below end. */
-static bool ta_buffer_slice_immutable(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_buffer_slice_immutable(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
@@ -1550,7 +1550,7 @@ static bool ta_buffer_slice_immutable(ta_tinyscript_executor *state, const ta_ty
     return true;
 }
 
-bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor ArrayBuffer requires 'new'");
     if (call->id == TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW)
@@ -1673,7 +1673,7 @@ const ta_tinyscript_shared_block *ta_shared_buffer_of(const ta_tinyscript_execut
 
 /* new SharedArrayBuffer(length, options) (25.2.3.1): length zero bytes in a new block of the host's,
  * growable up to a maxByteLength option that is not undefined. */
-bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_buffer_request request;
     if (!ta_buffer_arguments(state, call, &request)) return false;
@@ -1686,7 +1686,7 @@ bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_type
 }
 
 /* SharedArrayBuffer.prototype.grow (25.2.5.3): the block's length raised in place, never lowered. */
-static bool ta_shared_grow_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_shared_grow_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (!ta_buffer_at(state, call->receiver)->resizable)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Method SharedArrayBuffer.prototype.grow called on incompatible receiver: not growable");
@@ -1702,7 +1702,7 @@ static bool ta_shared_grow_method(ta_tinyscript_executor *state, const ta_typeda
 
 /* SharedArrayBuffer.prototype.slice (25.2.5.6): a new SharedArrayBuffer in a new block with a copy of
  * the bytes from start to end. */
-static bool ta_shared_slice(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_shared_slice(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
@@ -1722,7 +1722,7 @@ static bool ta_shared_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     return ta_shared_buffer_over(state, store, undefined);
 }
 
-bool ta_sharedarraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_sharedarraybuffer_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor SharedArrayBuffer requires 'new'");
@@ -1741,7 +1741,7 @@ bool ta_sharedarraybuffer_method(ta_tinyscript_executor *state, const ta_typedar
 
 /* new DataView(buffer, byteOffset, byteLength) (25.3.2.1): a view of the buffer from the offset, to
  * its end when no length is given. The prototype is read from the new target after the checks. */
-bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
@@ -1824,7 +1824,7 @@ static bool ta_view_detached(const ta_tinyscript_executor *state, const ta_data_
 
 /* GetViewValue and SetViewValue (25.3.1.5, 25.3.1.6): the index by ToIndex, the value by ToNumber,
  * the byte order by ToBoolean, then the bounds; the bytes in the order asked. */
-static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_view_value(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     bool store;
     int type = ta_view_access(call->id, &store);
@@ -1862,7 +1862,7 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_element_number(element, (uint8_t)type)));
 }
 
-bool ta_dataview_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_dataview_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DataView requires 'new'");
     const ta_data_view_box *view = ta_data_view_at(state, call->receiver);

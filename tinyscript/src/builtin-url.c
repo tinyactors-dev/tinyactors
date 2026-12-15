@@ -1513,7 +1513,7 @@ static bool ta_url_invalid(ta_tinyscript_executor *state)
 }
 
 /* new URL(url, base): the API URL parser's record as a URL object of the new target's prototype. */
-static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -1527,7 +1527,7 @@ static bool ta_url_construct_url(ta_tinyscript_executor *state, const ta_web_cal
 }
 
 /* URL.parse (a URL object over URL.prototype, or null) and URL.canParse (whether it parses). */
-static bool ta_url_static(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_url_static(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_url_context context = {state};
     ta_url_record url;
@@ -1561,7 +1561,7 @@ static ta_params_box *ta_params_object(ta_tinyscript_executor *state, ta_params_
 }
 
 /* A URL's getters and setters, toString and toJSON. */
-static bool ta_url_member(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_url_member(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_url_box *box = ta_url_at_value(state, call->receiver);
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URL");
@@ -1693,7 +1693,7 @@ bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init)
 
 /* new URLSearchParams(init) (URL standard 6.2): an init that is an iterable other than an array or
  * a URLSearchParams (ta_params_iterates) is listed into an array in bytecode first (builtins/iterator.ts, iterCollect). */
-static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_params_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -1750,7 +1750,7 @@ static bool ta_url_same(ta_bytes a, ta_bytes b)
 }
 
 /* URLSearchParams's methods and its size. */
-static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_params_member(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_params_box *box = ta_params_at(state, call->receiver);
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URLSearchParams");
@@ -1848,7 +1848,7 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
     }
 }
 
-bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_url_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     return call->id == TA_NATIVE_GLOBAL_URL ? ta_url_construct_url(state, call) : ta_params_construct(state, call);
 }
@@ -1888,7 +1888,7 @@ static bool ta_url_params_id(uint32_t id)
     return false;
 }
 
-bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_url_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     switch (call->id) {
         case TA_NATIVE_GLOBAL_URL: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor URL requires 'new'");

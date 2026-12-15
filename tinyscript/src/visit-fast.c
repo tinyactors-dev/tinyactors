@@ -476,7 +476,7 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
 {
     *started = false;
     ta_typed_range range;
-    if (!ta_typed_slice_range(state, &(ta_typedarray_call){TA_NATIVE_PROTO_TYPEDARRAY_SLICE, slice->receiver, slice->args}, &range))
+    if (!ta_typed_slice_range(state, &(ta_native_call){TA_NATIVE_PROTO_TYPEDARRAY_SLICE, slice->receiver, slice->args}, &range))
         return false;
     if (ta_typed_default_species(state, slice->receiver)) return true; /* The native copies the bytes. */
     *started = true;

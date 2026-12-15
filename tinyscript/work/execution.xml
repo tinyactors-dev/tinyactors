@@ -204,7 +204,7 @@
     <solution>Generate a table from the native-abi entries: id to kernel function and flags (receiver brand, argument count, constructs). ta_invoke_native indexes it. A family keeps one function per native or one per group, named in the specification.</solution>
     <done>ta_invoke_native is a table lookup and a call.</done>
     <measure at-most="40" baseline="378">awk '/^static bool ta_invoke_native\(/{f=1} f{n++} f &amp;&amp; /^}/{print n; exit}' src/native.c</measure>
-  </item>
+  <cleared date="2026-12-15" commit="8a82bf8405a3" value="9" met="true"/></item>
   <item id="w-toprimitive-once" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium" after="w-builtins-ts-definition">
     <title>ToPrimitive is implemented four times</title>
     <problem>The conversion of an object to a primitive is written in C for natives (ta_binary_primitive, ta_ordinary_primitive, ta_record_primitive), as a state machine in the replay driver (ta_replay_ordinary, ta_replay_exotic), in TypeScript (objToPrimitive in object.ts and a second copy in arrWideNumber in array.ts), and as the coercion adapter the compiler emits for operators. Each reads Symbol.toPrimitive, then valueOf and toString in the hint's order. A change in the specification, or a bug in the order of the reads, is fixed in four places.</problem>

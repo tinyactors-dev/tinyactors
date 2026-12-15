@@ -360,7 +360,7 @@ static int ta_label_encoding(ta_bytes units)
 }
 
 /* A new TextEncoder or TextDecoder of the call (its receiver the new target), pushed. */
-bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -445,7 +445,7 @@ static bool ta_encode_into(ta_tinyscript_executor *state, ta_native_arguments ar
 }
 
 /* TextDecoder's decode (Encoding 7.2): the input's bytes, after those its last streaming call left. */
-static bool ta_decode(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_decode(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_decoder_box *decoder = ta_decoder_at(state, call->receiver);
     ta_native_arguments args = call->args;
@@ -480,7 +480,7 @@ static bool ta_decode(ta_tinyscript_executor *state, const ta_web_call *call)
     return ta_finish_units(state, storage);
 }
 
-static bool ta_encoding_getter(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_encoding_getter(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (call->id == TA_NATIVE_GET_TEXTENCODER_ENCODING) {
         if (!ta_encoder_is(state, call->receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a TextEncoder");
@@ -494,7 +494,7 @@ static bool ta_encoding_getter(ta_tinyscript_executor *state, const ta_web_call 
                                          decoder->encoding == TA_ENCODING_UTF16LE ? "utf-16le" : "utf-16be"));
 }
 
-bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_encoding_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     switch (call->id) {
         case TA_NATIVE_GLOBAL_TEXTENCODER: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor TextEncoder requires 'new'");

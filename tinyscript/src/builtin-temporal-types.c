@@ -1731,7 +1731,7 @@ static bool ta_string_of(ta_tinyscript_executor *state, const ta_temporal_slots 
     }
 }
 
-static bool ta_static_method(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind)
+static bool ta_static_method(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind)
 {
     const ta_native_arguments *args = &call->args;
     ta_binary64 first = ta_argument_at(args, 0), second = ta_argument_at(args, 1);
@@ -1758,7 +1758,7 @@ static bool ta_static_method(ta_tinyscript_executor *state, const ta_temporal_ca
     }
 }
 
-bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind)
+bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind)
 {
     const char *name = ta_native_method_at(call->id)->name;
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -1864,7 +1864,7 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
 /* The constructor's integer arguments from start, count of them, each ToIntegerWithTruncation;
  * undefined is fallback (NaN: required, which ToIntegerWithTruncation refuses). */
 typedef struct { uint32_t start, count; double fallback; double *out; } ta_integer_arguments;
-static bool ta_integer_arguments_of(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_integer_arguments wanted)
+static bool ta_integer_arguments_of(ta_tinyscript_executor *state, const ta_native_call *call, ta_integer_arguments wanted)
 {
     double *out = wanted.out;
     for (uint32_t index = 0; index < wanted.count; ++index) {
@@ -1899,7 +1899,7 @@ static bool ta_date_of_parts(ta_tinyscript_executor *state, const double *parts,
     return true;
 }
 
-bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind)
+bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind)
 {
     static const double required = __builtin_nan("");
     ta_temporal_slots slots = {.kind = (uint8_t)kind};

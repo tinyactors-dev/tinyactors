@@ -589,7 +589,7 @@ static bool ta_weak_key(ta_tinyscript_executor *state, ta_binary64 value, ta_key
     return ta_can_be_held_weakly(state, key) && ta_make_key(state, key);
 }
 
-bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
+bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (!call->args.count || !ta_callable(call->args.values[0]))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry: the cleanup callback must be callable");
@@ -608,7 +608,7 @@ bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call)
+bool ta_finalization_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_ordered_table *tokens = ta_registry_tokens(state, call->receiver);
     if (!tokens) return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry method requires a FinalizationRegistry receiver");

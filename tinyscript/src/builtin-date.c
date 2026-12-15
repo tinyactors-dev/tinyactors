@@ -637,7 +637,7 @@ static bool ta_date_store(ta_tinyscript_executor *state, ta_binary64 receiver, d
 }
 
 /* The setters of fields (21.4.4.20 to 21.4.4.28), setTime and Annex B's setYear. */
-static bool ta_date_set(ta_tinyscript_executor *state, const ta_date_call *call, double time)
+static bool ta_date_set(ta_tinyscript_executor *state, const ta_native_call *call, double time)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_tinyscript_time_zone zone = ta_realm_time_zone(state);
@@ -720,7 +720,7 @@ static bool ta_date_to_primitive(ta_tinyscript_executor *state, ta_binary64 rece
     return ta_ordinary_primitive(state, &value, first) && ta_push_slot(state, value);
 }
 
-bool ta_date_method(ta_tinyscript_executor *state, const ta_date_call *call)
+bool ta_date_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;

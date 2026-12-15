@@ -28,7 +28,7 @@ uint32_t ta_wrapped_function_realm(const ta_tinyscript_executor *state, ta_binar
     return (uint32_t)((ta_binary64){.bits = ta_array_slots(array)[TA_WRAPPED_REALM]}).number;
 }
 
-bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
+bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 prototype;
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
@@ -44,7 +44,7 @@ bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_
 
 /* evaluate and importValue run on the driver (ta_shadow_realm_start); a call reaches here only
  * without it. */
-bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_registry_call *call)
+bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     uint32_t realm;
     if (!ta_shadow_realm_of(state, call->receiver, &realm))

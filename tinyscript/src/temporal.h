@@ -303,8 +303,8 @@ typedef struct { ta_time_zone zone; const ta_internal_duration *duration; ta_ove
 bool ta_zoned_add(const ta_tinyscript_executor *state, const ta_zoned_addition *addition, ta_wide *epoch);
 
 /* builtin-temporal-types.c: the methods and constructors of every type but Duration. */
-bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind);
-bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind);
+bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind);
+bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_native_call *call, ta_temporal_kind kind);
 bool ta_temporal_date_instant(ta_tinyscript_executor *state, ta_binary64 receiver); /* Date.prototype.toTemporalInstant */
 
 #endif

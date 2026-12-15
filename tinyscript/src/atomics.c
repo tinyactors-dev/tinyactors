@@ -186,7 +186,7 @@ static bool ta_atomic_wait_on(ta_tinyscript_executor *state, uint32_t id, const 
     return ta_atomics_ask_host(state, &(ta_atomics_request){TA_ATOMICS_WAITASYNC, wait->block, values, 4, settle});
 }
 
-bool ta_atomics_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+bool ta_atomics_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     uint32_t id = call->id;
     ta_native_arguments args = call->args;

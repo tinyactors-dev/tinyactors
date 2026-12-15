@@ -143,7 +143,7 @@ static bool ta_enumeration_of(ta_tinyscript_executor *state, const ta_fetch_enum
 static bool ta_fetch_headers(ta_tinyscript_executor *state, ta_binary64 init, ta_binary64 *headers)
 {
     ta_binary64 arguments[] = {init};
-    if (!ta_headers_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_HEADERS, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_HEADERS),
+    if (!ta_headers_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_HEADERS, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_HEADERS),
             {arguments, ta_tag_kind(init.bits) == TA_VOID ? 0u : 1u}})) return false;
     *headers = ta_pop_slot(state);
     return true;
@@ -189,7 +189,7 @@ static bool ta_buffer_copy_of(ta_tinyscript_executor *state, ta_binary64 source)
     ta_bytes bytes;
     ta_buffer_source(state, source, &bytes);
     ta_binary64 length = ta_pack_value(TA_NUMBER, (double)bytes.length);
-    if (!ta_arraybuffer_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
+    if (!ta_arraybuffer_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
             {&length, 1}})) return false;
     ta_bytes copy;
     ta_buffer_source(state, *ta_peek(state, 0), &copy);
@@ -209,7 +209,7 @@ static bool ta_extract_body(ta_tinyscript_executor *state, ta_binary64 init, ta_
     if (kind == TA_RECORD) {
         const ta_object *object = ta_object_at(state, ta_unpack_scalar(init), TA_OBJECT_RECORD);
         if (object && object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS) {
-            if (!ta_url_method(state, &(ta_web_call){TA_NATIVE_PROTO_URLSEARCHPARAMS_TOSTRING, init, {NULL, 0}})) return false;
+            if (!ta_url_method(state, &(ta_native_call){TA_NATIVE_PROTO_URLSEARCHPARAMS_TOSTRING, init, {NULL, 0}})) return false;
             *out = (ta_fetch_body){ta_pop_slot(state), "application/x-www-form-urlencoded;charset=UTF-8"};
             return true;
         }
@@ -232,9 +232,9 @@ static bool ta_body_type(ta_tinyscript_executor *state, ta_binary64 headers, con
     if (!type) return true;
     ta_binary64 pair[2];
     if (!ta_fetch_text(state, "content-type", &pair[0]) ||
-        !ta_headers_method(state, &(ta_web_call){TA_NATIVE_PROTO_HEADERS_HAS, headers, {pair, 1}})) return false;
+        !ta_headers_method(state, &(ta_native_call){TA_NATIVE_PROTO_HEADERS_HAS, headers, {pair, 1}})) return false;
     if (ta_pop_slot(state).bits == ta_pack_value(TA_BOOLEAN, true).bits) return true;
-    if (!ta_fetch_text(state, type, &pair[1]) || !ta_headers_method(state, &(ta_web_call){TA_NATIVE_PROTO_HEADERS_APPEND, headers, {pair, 2}}))
+    if (!ta_fetch_text(state, type, &pair[1]) || !ta_headers_method(state, &(ta_native_call){TA_NATIVE_PROTO_HEADERS_APPEND, headers, {pair, 2}}))
         return false;
     ta_drop(state, 1);
     return true;
@@ -257,12 +257,12 @@ enum { TA_BODY_TEXT, TA_BODY_JSON, TA_BODY_ARRAYBUFFER, TA_BODY_BYTES };
 static bool ta_body_text(ta_tinyscript_executor *state, ta_binary64 body)
 {
     if (ta_tag_kind(body.bits) == TA_STRING) return ta_push_slot(state, body);
-    if (!ta_typedarray_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
+    if (!ta_typedarray_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
             {&body, 1}}) ||
-        !ta_encoding_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_TEXTDECODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTDECODER), {NULL, 0}}))
+        !ta_encoding_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_TEXTDECODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTDECODER), {NULL, 0}}))
         return false;
     ta_binary64 decoder = ta_pop_slot(state), view = ta_pop_slot(state);
-    return ta_encoding_method(state, &(ta_web_call){TA_NATIVE_PROTO_TEXTDECODER_DECODE, decoder, {&view, 1}});
+    return ta_encoding_method(state, &(ta_native_call){TA_NATIVE_PROTO_TEXTDECODER_DECODE, decoder, {&view, 1}});
 }
 
 /* A body as a new Uint8Array (bytes) or ArrayBuffer, pushed: a string's UTF-8 through a TextEncoder,
@@ -270,18 +270,18 @@ static bool ta_body_text(ta_tinyscript_executor *state, ta_binary64 body)
 static bool ta_body_bytes(ta_tinyscript_executor *state, ta_binary64 body, bool array)
 {
     if (ta_tag_kind(body.bits) == TA_STRING) {
-        if (!ta_encoding_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_TEXTENCODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTENCODER), {NULL, 0}}))
+        if (!ta_encoding_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_TEXTENCODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTENCODER), {NULL, 0}}))
             return false;
         ta_binary64 encoder = ta_pop_slot(state);
-        if (!ta_encoding_method(state, &(ta_web_call){TA_NATIVE_PROTO_TEXTENCODER_ENCODE, encoder, {&body, 1}})) return false;
+        if (!ta_encoding_method(state, &(ta_native_call){TA_NATIVE_PROTO_TEXTENCODER_ENCODE, encoder, {&body, 1}})) return false;
         if (array) return true;
         ta_binary64 view = ta_pop_slot(state);
-        return ta_typedarray_method(state, &(ta_typedarray_call){TA_NATIVE_GET_TYPEDARRAY_BUFFER, view, {NULL, 0}});
+        return ta_typedarray_method(state, &(ta_native_call){TA_NATIVE_GET_TYPEDARRAY_BUFFER, view, {NULL, 0}});
     }
     if (!ta_buffer_copy_of(state, body)) return false;
     if (!array) return true;
     ta_binary64 buffer = ta_pop_slot(state);
-    return ta_typedarray_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
+    return ta_typedarray_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
         {&buffer, 1}});
 }
 
@@ -372,17 +372,17 @@ typedef struct { ta_binary64 input; bool credentials; ta_binary64 *href; } ta_fe
 static bool ta_parse_fetch_url(ta_tinyscript_executor *state, const ta_fetch_url *request)
 {
     ta_binary64 arguments[] = {request->input};
-    if (!ta_url_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_URL, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_URL), {arguments, 1}})) return false;
+    if (!ta_url_construct(state, &(ta_native_call){TA_NATIVE_GLOBAL_URL, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_URL), {arguments, 1}})) return false;
     ta_binary64 url = ta_pop_slot(state);
     if (request->credentials) {
         static const uint32_t parts[] = {TA_NATIVE_GET_URL_USERNAME, TA_NATIVE_GET_URL_PASSWORD};
         for (size_t i = 0; i < sizeof parts / sizeof parts[0]; ++i) {
             ta_string_view view;
-            if (!ta_url_method(state, &(ta_web_call){parts[i], url, {NULL, 0}}) || !ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &view)) return false;
+            if (!ta_url_method(state, &(ta_native_call){parts[i], url, {NULL, 0}}) || !ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &view)) return false;
             if (view.units.length) return ta_language_error(state, TA_ERROR_TYPEERROR, "Request cannot be constructed from a URL that includes credentials");
         }
     }
-    if (!ta_url_method(state, &(ta_web_call){TA_NATIVE_GET_URL_HREF, url, {NULL, 0}})) return false;
+    if (!ta_url_method(state, &(ta_native_call){TA_NATIVE_GET_URL_HREF, url, {NULL, 0}})) return false;
     *request->href = ta_pop_slot(state);
     return true;
 }
@@ -457,7 +457,7 @@ static bool ta_request_signal(ta_tinyscript_executor *state, ta_binary64 *signal
 }
 
 /* new Request(input, init) (Fetch 5.4). */
-static bool ta_request_construct(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_request_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 input = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
     ta_binary64 init = call->args.count > 1 ? call->args.values[1] : ta_pack_value(TA_VOID, 0);
@@ -576,7 +576,7 @@ static bool ta_response_initialize(ta_tinyscript_executor *state, const ta_respo
 }
 
 /* Response.error(), Response.redirect(url, status) and Response.json(data, init). */
-static bool ta_response_static(ta_tinyscript_executor *state, const ta_web_call *call)
+static bool ta_response_static(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     ta_binary64 first = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
     ta_binary64 second = call->args.count > 1 ? call->args.values[1] : ta_pack_value(TA_VOID, 0);
@@ -599,7 +599,7 @@ static bool ta_response_static(ta_tinyscript_executor *state, const ta_web_call 
         if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
             return ta_language_error(state, TA_ERROR_RANGEERROR, "The status is not a redirect status");
         if (!ta_fetch_text(state, "location", &pair[0]) ||
-            !ta_headers_method(state, &(ta_web_call){TA_NATIVE_PROTO_HEADERS_APPEND, parts.headers, {pair, 2}})) return false;
+            !ta_headers_method(state, &(ta_native_call){TA_NATIVE_PROTO_HEADERS_APPEND, parts.headers, {pair, 2}})) return false;
         ta_drop(state, 1);
         return ta_response_new(state, &parts);
     }
@@ -617,7 +617,7 @@ bool ta_response_json(ta_tinyscript_executor *state, ta_binary64 text, ta_binary
     return ta_response_initialize(state, &(ta_response_input){text, init, ta_pack_value(TA_VOID, 0), true});
 }
 
-bool ta_fetch_construct(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_fetch_construct(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     if (call->id == TA_NATIVE_GLOBAL_REQUEST) return ta_request_construct(state, call);
     ta_binary64 body = call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0);
@@ -643,7 +643,7 @@ static bool ta_fetch_clone(ta_tinyscript_executor *state, const ta_fetch_object 
 }
 
 /* Request's and Response's members and statics, and a call of either without new. */
-bool ta_fetch_method(ta_tinyscript_executor *state, const ta_web_call *call)
+bool ta_fetch_method(ta_tinyscript_executor *state, const ta_native_call *call)
 {
     uint32_t id = call->id;
     switch (id) {
