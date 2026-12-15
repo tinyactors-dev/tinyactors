@@ -305,6 +305,36 @@ static void test_runaway(void) {
     fixture_close(&f, "the runaway chart leaves nothing allocated");
 }
 
+/* The datamodel is its sessions' host (the host protocol): an order's script stamps Date.now() into
+ * its data, the system's time of day in milliseconds, and logs through console, which has no
+ * answer; a request the datamodel does not serve, Math.random()'s, is the evaluation's
+ * error.execution, and the session takes its next event. */
+static void test_host_requests(void) {
+    static const char chart[] =
+        "<scxml xmlns=\"http://www.w3.org/2005/07/scxml\" version=\"1.0\" datamodel=\"ecmascript\">"
+        "<datamodel><data id=\"order\" expr=\"({id: 'A-17', placed: 0, lot: 0})\"/></datamodel>"
+        "<state id=\"open\">"
+        "<transition event=\"place\"><script>console.log('placing ' + order.id); order.placed = Date.now();</script>"
+        "<log label=\"placed\" expr=\"order.placed + ' ' + new Date(order.placed).toISOString()\"/></transition>"
+        "<transition event=\"draw\"><script>order.lot = Math.random();</script><log label=\"lot\" expr=\"'drawn'\"/></transition>"
+        "<transition event=\"error.execution\"><log label=\"error\" expr=\"'refused ' + order.lot\"/></transition>"
+        "</state></scxml>";
+    fixture f;
+    bool open = fixture_open(&f, chart) && fixture_run(&f);
+    check(open, "the order chart runs");
+    if (open) {
+        ta_system_advance_time(f.system, (ta_system_time){.monotonic = 1, .wall_ns = UINT64_C(1733300000123456789)});
+        check(fixture_send(&f, "place", 0) && !strcmp(f.log, "1733300000123 2024-12-04T08:13:20.123Z"),
+              "Date.now() in a script is the system's time of day");
+        check(fixture_send(&f, "draw", 0) && !strcmp(f.logs, "refused 0|"),
+              "a request the datamodel does not serve is the evaluation's error.execution");
+        check(fixture_send(&f, "place", 0) && !strcmp(f.log, "1733300000123 2024-12-04T08:13:20.123Z"),
+              "the session takes its next event after a refused request");
+        check(ta_tinyscript_datamodel_observe(f.datamodel)->errors == 1, "the refused request is the only datamodel error");
+    }
+    fixture_close(&f, "the order chart leaves nothing allocated");
+}
+
 /* A ledger reconciles 200 entries in promise jobs, far more than one call's fuel: the call's own
  * drain ends between jobs and keeps the rest queued; they run at the stable points after, each run
  * with its own fuel, in their order, and the ledger hibernates only once none is queued. */
@@ -682,6 +712,7 @@ int main(void) {
     test_promise();
     test_refusal();
     test_runaway();
+    test_host_requests();
     test_jobs();
     test_global_changes();
     test_event_scalars();

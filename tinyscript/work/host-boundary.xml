@@ -74,7 +74,7 @@
     <solution>Give the engine a host packet. Drive each call with a loop that answers clock.now and random.next from the datamodel's environment, passes console.write to core's log, and refuses any other method with a thrown reply, so an expression that asks for more gets an error.execution it can read. Decide timers with the maintainer: refuse them by name, or map them to delayed sends.</solution>
     <done>A chart of an order whose script stamps Date.now() into its data runs in datamodel/test.c, and a request the datamodel does not serve is the evaluation's error, not a silent failure.</done>
     <measure at-least="1" baseline="0">grep -c 'host_packet' datamodel/datamodel.c</measure>
-  </item>
+  <cleared date="2026-12-15" commit="e3e604bc38b6" value="1" met="true"/></item>
 
   <item id="w-promise-queue-reclaims" priority="fix-now" kind="limit" verdict="confirmed" effort="small">
     <title>The promise job queue gives nothing back until it is empty, and its heap bound is dead code</title>
