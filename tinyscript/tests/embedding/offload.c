@@ -1351,4 +1351,57 @@ static int offload_v4_compact_edges(regions memory)
                  "TSOF v4 preserves sparse heaps, odd stores, Unicode, -0.0, and refuses truncated or malformed re-signed blobs");
 }
 
+/* An offload is data: without a scope key its trailer is a plain SHA-256, which whoever writes the
+ * bytes can make again. A frame whose position is past its function's code, signed again, is
+ * refused as INVALID; it would be run as code. */
+static int resigned_forged_frame_position(regions memory)
+{
+    static const char source[] =
+        "export function settle(invoices: number): number {\n"
+        "  let paid = 0;\n"
+        "  for (let invoice = 0; invoice < invoices; ++invoice) paid += invoice;\n"
+        "  return paid;\n"
+        "}\n";
+    const ta_tinyscript_program *program = prepare_source(memory, (ta_tinyscript_source){ta_text("settlement.ts"), ta_text(source)});
+    heap_count count = {0};
+    ta_tinyscript_engine *engine = program ? counted_engine(memory.other_frames, &count) : NULL;
+    ta_tinyscript_session *session = NULL;
+    if (!check(engine && ta_tinyscript_session_open(&(ta_tinyscript_session_request){.program = program, .engine = engine,
+            .workspace = {NULL, 1u << 20, 0}}, &session) == TA_TINYSCRIPT_OK, "open the settlement session")) return 0;
+    ta_tinyscript_step step;
+    ta_tinyscript_value invoices = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 100000};
+    static uint8_t blob[1 << 16], forged[1 << 16];
+    ta_tinyscript_buffer output = {blob, sizeof blob, 0};
+    bool parked = ta_tinyscript_call(session, &(ta_tinyscript_call_request){.name = ta_text("settle"), .argument_count = 1, .values = &invoices}) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_run(session, 500, &step) == TA_TINYSCRIPT_YIELD;
+    /* The running frame as the offload writes it: its position, its generator and its value base. */
+    uint8_t written[12] = {0};
+    if (parked) {
+        ta_tinyscript_executor *state = session->executor;
+        const ta_frame *frame = ta_frame_top(state);
+        uint32_t fields[3] = {frame->position, frame->generator, frame->value_base};
+        for (unsigned i = 0; i < 12; ++i) written[i] = (uint8_t)(fields[i / 4] >> (8 * (i % 4)));
+    }
+    parked = parked && ta_tinyscript_session_offload(session, NULL, &output) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session_close(session);
+    size_t at = parked ? image_pattern((ta_buffer){blob, output.length, output.length}, (ta_bytes){written, sizeof written}) : 0;
+    if (!check(parked && at < output.length, "the running frame is in the offload")) return 0;
+    ta_tinyscript_status status = TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_session *again = reloaded(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+        .workspace = {NULL, 1u << 20, 0}, .image = {blob, output.length}}, &status);
+    bool resumed = again != NULL && status == TA_TINYSCRIPT_OK;
+    while (resumed && (status = ta_tinyscript_run(again, 1000000, &step)) == TA_TINYSCRIPT_YIELD) {}
+    resumed = resumed && status == TA_TINYSCRIPT_DONE && step.number == 4999950000.0;
+    if (again) ta_tinyscript_session_close(again);
+    memcpy(forged, blob, output.length);
+    forged[at + 2] = 0x40; /* Position four million and more: past any function's code. */
+    sign(forged, output.length);
+    ta_tinyscript_session *bad = NULL;
+    bool refused = ta_tinyscript_session_reload(&(ta_tinyscript_reload_request){.program = program, .engine = engine,
+        .workspace = {NULL, 1u << 20, 0}, .image = {forged, output.length}}, &bad, NULL) == TA_TINYSCRIPT_INVALID && !bad;
+    if (bad) ta_tinyscript_session_close(bad);
+    ta_tinyscript_engine_close(engine);
+    return check(resumed && refused && count.blocks == 0, "a signed-again offload with a frame position past its code is refused");
+}
+
 #include "embedding/offload.inc"

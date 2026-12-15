@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <group name="offload">
   <test function="sha256_vectors"/>
   <test function="hmac_vectors"/>
@@ -18,5 +17,5 @@
   <test function="offload_fixed_workspace"/>
   <test function="offload_cache_rollback"/>
   <test function="offload_v4_compact_edges"/>
+  <test function="resigned_forged_frame_position"/>
 </group>
-

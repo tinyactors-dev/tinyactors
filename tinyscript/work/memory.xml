@@ -57,7 +57,7 @@
     <solution>First show it: an embedding test named resigned_forged_frame_position that changes one frame position in an unkeyed offload, signs it again and reloads. Then check on reload what is cheap: a position within its function's code, a generator's function within the module, value_base within the value stack, a tagged word's kind among the value kinds. Once w-payload-descriptor exists, one pass after the reload walks every payload word and checks that each handle exists with the kind its tag says.</solution>
     <done>A forged, re-signed offload with an out-of-range frame position reloads as INVALID, and a test shows it.</done>
     <measure at-least="1" baseline="0">grep -c 'resigned_forged_frame_position' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="8390c639e72c" value="1" met="true"/></item>
 
   <item id="w-offload-trust-model-unstated" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>The public header does not say that offload bytes are trusted</title>

@@ -1225,6 +1225,14 @@ static void ta_get_table(ta_reload *reload, ta_ordered_table *table)
     }
 }
 
+/* Whether a frame of the function can stand at position: an instruction of its register code, or
+ * of its body, whose end leaves the frame. An offload is data: a position past the code would be
+ * run as code. */
+static bool ta_position_in(const ta_prepared_function *function, uint32_t position)
+{
+    return function->bc ? position < function->bc_count : position <= function->count;
+}
+
 static void ta_get_generator(ta_reload *reload, ta_generator_record *generator)
 {
     generator->state = ta_get_u8(reload);
@@ -1235,6 +1243,11 @@ static void ta_get_generator(ta_reload *reload, ta_generator_record *generator)
         uint32_t values = ta_get_u32(reload), capacity = ta_get_u32(reload);
         int32_t linked = (int32_t)ta_get_u32(reload);
         if (locals > capacity || values > capacity - locals || capacity > reload->input.length) reload->failed = true;
+        /* A frame of the program or of the built-ins names its function there; one of a function
+         * compiled at run time names it in its closure's image, which the resume reads. */
+        const ta_tinyscript_module *module = linked == 0 ? reload->state->session.program :
+            linked == TA_GENERATOR_BUILTINS ? &ta_builtins_module : NULL;
+        if (module && (function >= module->function_count || !ta_position_in(&module->functions[function], position))) reload->failed = true;
         ta_generator_frame *frame = ta_get_room(reload, (ta_room_span){sizeof *frame + (size_t)capacity * sizeof *frame->slots,
             _Alignof(ta_generator_frame)});
         if (!frame) return;
@@ -1798,6 +1811,7 @@ static void ta_get_run(ta_reload *reload)
         }
         frame->function = function;
         frame->position = ta_get_u32(reload);
+        if (!ta_position_in(function, frame->position)) reload->failed = true;
         frame->generator = ta_get_u32(reload);
         frame->value_base = ta_get_u32(reload);
         frame->truth_result = ta_get_u8(reload);
