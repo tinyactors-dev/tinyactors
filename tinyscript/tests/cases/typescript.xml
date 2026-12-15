@@ -483,7 +483,7 @@ export function main() {
 }
 </file>
     <command args="arrays.ts"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
-    <command args="inspect arrays.ts"><matches pattern=" array_read | array_length " count="17"/></command>
+    <command args="inspect arrays.ts"><matches pattern=" array_read | array_length " count="13"/></command>
     <command args="build -o arrays.wasm arrays.ts"/>
     <command args="arrays.wasm"><stdout>"145|1|undefined,p,undefined|ReferenceError|1|0|"</stdout></command>
     <command args="build --target wasm --no-link -o host.wasm arrays.ts"/>

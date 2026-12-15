@@ -156,8 +156,6 @@ bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source
     return record && record->has_own_accessors;
 }
 
-static bool ta_begin_own_visits(ta_tinyscript_executor *, ta_own_visit, ta_binary64);
-
 /* CreateDataProperty of a writable, enumerable, configurable data property on a record a spread or a
  * rest builds: through its layouts (ta_put_data_field), so a copy keeps the shaped fields its reads
  * find, while the record has no accessor whose key the definition would replace; a definition
@@ -287,13 +285,10 @@ bool ta_object_spread(ta_tinyscript_executor *state)
     if (!target) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_VOID || kind == TA_NULL) return true;
-    if (ta_needs_own_visits(state, value)) {
-        --state->hot.value_count;
-        return ta_begin_own_visits(state, (ta_own_visit){value, TA_INTRINSIC_OBJECT_SPREAD, target->identity}, (ta_binary64){.number = target->identity});
-    }
     if (kind == TA_NAMESPACE) return ta_spread_namespace(state, value, state->hot.values[state->hot.value_count - 1].number);
-    /* A Proxy's own keys and values come from its traps: copied by builtins/object.ts. */
-    if (ta_proxy_object(state, value)) {
+    /* A Proxy's own keys and values come from its traps, an accessor's from its getter: copied by
+     * builtins/object.ts. */
+    if (ta_needs_own_visits(state, value) || ta_proxy_object(state, value)) {
         /* The target stays below the call as the spread's result (TA_RETURN_DISCARD). */
         ta_binary64 arguments[] = {ta_pack_value(TA_RECORD, target->identity), value, ta_pack_value(TA_VOID, 0)};
         return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COPY, arguments, 3, false, TA_RETURN_DISCARD});
@@ -541,85 +536,12 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array});
 }
 
-bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint32_t keys)
-{
-    if (!state->session.module->own_value_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    return ta_push_slot(state, visit.source) && ta_push(state, visit.destination) && ta_push(state, keys) && ta_push(state, visit.op) &&
-        (ta_start_frame(state, &state->session.module->functions[state->session.module->own_value_driver - 1]) ||
-         ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
-}
-
-bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_own_visit visit)
-{
-    ta_binary64 source = visit.source;
-    uint32_t op = visit.op;
-    bool symbols = op == TA_INTRINSIC_OBJECT_SPREAD || op == TA_VISIT_DEFINE || op == TA_VISIT_ASSIGN_KEYS;
-    if (!ta_push_slot(state, source) || !ta_enumerate(state, symbols && ta_object_type(ta_tag_kind(source.bits)) ?
-            TA_INTRINSIC_REFLECT_KEYS : TA_INTRINSIC_OBJECT_NAMES)) return false;
-    return ta_start_own_driver(state, visit, (uint32_t)ta_pop(state));
-}
-
-/* The caller's result stays below the void driver frame, already in its
- * required representation. A thrown getter unwinds it with the original call. */
-static bool ta_begin_own_visits(ta_tinyscript_executor *state, ta_own_visit visit, ta_binary64 result)
-{
-    if (!ta_push_slot(state, result)) return false;
-    return ta_visit_source_keys(state, visit);
-}
-
-bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, ta_values_request request)
-{
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-    uint32_t id = (uint32_t)ta_pop(state);
-    ta_binary64 result = request.result == TA_VALUES_TRUE ? ta_pack_value(TA_BOOLEAN, 1) :
-        request.result == TA_VALUES_ARRAY ? ta_pack_value(TA_ARRAY, id) : (ta_binary64){.number = id};
-    return ta_begin_own_visits(state, (ta_own_visit){source, request.op, id}, result);
-}
-
 /* Staging lives in one private dense array. Row zero roots the target;
  * each following row retains the key, mask and every normalized field. */
 bool ta_commit_descriptors(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row)
 {
     ta_binary64 arguments[] = {log, {.number = row}};
     return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_COMMIT_DESCRIPTORS, arguments, 2, false, TA_RETURN_DISCARD});
-}
-
-bool ta_begin_definitions(ta_tinyscript_executor *state, ta_definitions definitions, ta_binary64 result)
-{
-    ta_binary64 target = definitions.target, descriptors = definitions.descriptors;
-    if (!ta_object_type(ta_tag_kind(target.bits)))
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Property target must be an object");
-    if (ta_tag_kind(descriptors.bits) == TA_VOID || ta_tag_kind(descriptors.bits) == TA_NULL)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected property descriptors");
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, target) ||
-        !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    uint32_t log = (uint32_t)ta_pop(state);
-    ta_new_array_at(state, log)->descriptor_log = true;
-    return ta_begin_own_visits(state, (ta_own_visit){descriptors, TA_VISIT_DEFINE, log}, result);
-}
-
-bool ta_collect_own_value(ta_tinyscript_executor *state)
-{
-    ta_binary64 value = state->hot.values[--state->hot.value_count], name = state->hot.values[--state->hot.value_count];
-    unsigned op = (unsigned)(int32_t)ta_pop(state);
-    double id = ta_pop(state);
-    if (op == TA_INTRINSIC_OBJECT_SPREAD) {
-        const ta_record *target = ta_record_at(state, id);
-        ta_map_pair property = {.value = value.bits};
-        if (!target || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        ta_record *record = ta_writable_record(state, target);
-        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        if (!ta_define_data_field(state, record, &property)) return false;
-        ta_invalidate_record_fields(state, record);
-        return true;
-    }
-    if (op == TA_INTRINSIC_OBJECT_ENTRIES) {
-        if (!ta_iterator_pair(state, name.bits, value.bits)) return false;
-        value = ta_pack_value(TA_ARRAY, ta_pop(state));
-    } else if (op != TA_INTRINSIC_OBJECT_VALUES) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_push(state, id) || !ta_push_slot(state, value) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    --state->hot.value_count;
-    return true;
 }
 
 ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_key_query query, ta_property_flags *flags)

@@ -82,6 +82,13 @@ bool ta_global_binding_start(ta_tinyscript_executor *state, const ta_global_prox
         write ? TA_RETURN_DISCARD : TA_RETURN_PLAIN});
 }
 
+/* The object_create intrinsic's descriptors (builtin.h), in builtins/object.ts. */
+bool ta_define_properties_start(ta_tinyscript_executor *state, ta_binary64 record, ta_binary64 descriptors)
+{
+    const ta_binary64 operands[] = {record, descriptors};
+    return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_DEFINE_PROPERTIES, operands, 2, false, TA_RETURN_DISCARD});
+}
+
 /* Function.prototype.bind of a Proxy (builtin.h), in builtins/object.ts: the bound this and arguments
  * as one array, made while the window still roots them. */
 bool ta_bind_start(ta_tinyscript_executor *state, const ta_bind_request *request)

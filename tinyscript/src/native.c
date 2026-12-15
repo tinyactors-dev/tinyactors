@@ -2430,53 +2430,21 @@ invoke:;
         ta_assign_copy copy = {target, {args.values + 1, count - 1}, 0};
         if (!ta_assign_data_properties(state, &copy)) return false;
         if (copy.done == count - 1) { state->hot.value_count = base; return ta_push_slot(state, result); }
-        /* The sources left, after the target's place, which the list's first element takes. */
-        args = (ta_native_arguments){args.values + copy.done, count - copy.done};
-        if (!ta_array_from_arguments(state, args, false)) return false;
-        ta_binary64 list = state->hot.values[--state->hot.value_count];
-        uint32_t handle = (uint32_t)list.bits;
-        ta_array_slots(ta_array_at(state, handle))[0] = target.bits;
+        /* The sources left, the first a getter's or a Proxy's: objAssign assigns them. */
+        if (!ta_array_from_arguments(state, (ta_native_arguments){args.values + 1 + copy.done, count - 1 - copy.done}, false)) return false;
+        const ta_binary64 operands[] = {target, ta_pop_slot(state)};
         state->hot.value_count = base;
-        return ta_push_slot(state, result) && ta_start_own_driver(state, (ta_own_visit){list, TA_VISIT_ASSIGN_SOURCES, handle}, handle);
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_OBJ_ASSIGN, operands, 2, truth_result, TA_RETURN_PLAIN});
     }
-    if (!construct && id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES) {
-        ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
-        ta_binary64 descriptors = count > 1 ? args.values[1] : undef;
-        state->hot.value_count = base;
-        return ta_begin_definitions(state, (ta_definitions){target, descriptors}, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
-    }
-    if (!construct && id == TA_NATIVE_STATIC_OBJECT_CREATE && count >= 2 && ta_tag_kind(args.values[1].bits) != TA_VOID) {
-        ta_binary64 parent = args.values[0], descriptors = args.values[1];
-        state->hot.value_count = base;
-        if (!ta_push_slot(state, parent) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
-            !ta_record_operation(state, TA_INTRINSIC_OBJECT_CREATE)) return false;
-        ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
-        return ta_begin_definitions(state, (ta_definitions){target, descriptors}, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
-    }
-    if (!construct && count && (id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) &&
-        ta_needs_own_visits(state, args.values[0])) {
-        ta_binary64 source = args.values[0];
-        state->hot.value_count = base;
-        return ta_begin_values(state, source, (ta_values_request){ta_static_intrinsics[id], truth_result ? TA_VALUES_TRUE : TA_VALUES_ARRAY});
-    }
-    if (!construct && state->hot.has_guest_accessors && state->session.module->definition_driver &&
-        (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) &&
-        ta_descriptor_reads_accessors(state, count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0))) {
-        ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
-        ta_binary64 desc = count > 2 ? args.values[2] : undef;
-        if (!ta_object_type(ta_tag_kind(target.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
-        ta_key key;
-        if (!ta_property_key(state, count > 1 ? args.values[1] : undef, &key)) return false;
-        if (!ta_object_type(ta_tag_kind(desc.bits)))
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Property descriptor must be an object");
-        state->hot.value_count = base;
-        if (!ta_push_slot(state, target) || !ta_push_slot(state, ta_pack_value(key.type, key.value)) ||
-            !ta_push_slot(state, desc) || !ta_push(state, id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) ||
-            !ta_start_frame(state, &state->session.module->functions[state->session.module->definition_driver - 1]))
-            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_frame_top(state)->truth_result = truth_result;
-        return true;
-    }
+    /* What reads the program's getters is the built-in's own definition (builtins/object.ts): every
+     * Object.defineProperties and Object.create with descriptors, Object.values and Object.entries
+     * of a source with an accessor, and a defineProperty whose descriptor has one. */
+    bool defines = id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY;
+    if (!construct && (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES ||
+            (id == TA_NATIVE_STATIC_OBJECT_CREATE && count >= 2 && ta_tag_kind(args.values[1].bits) != TA_VOID) ||
+            ((id == TA_NATIVE_STATIC_OBJECT_VALUES || id == TA_NATIVE_STATIC_OBJECT_ENTRIES) && count && ta_needs_own_visits(state, args.values[0])) ||
+            (defines && state->hot.has_guest_accessors && ta_descriptor_reads_accessors(state, count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0)))))
+        return ta_route_builtin(state, &(ta_route_call){(uint32_t)ta_builtin_route(id), &(ta_native_invocation){frame[0], frame[1], args}, base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_DIRECT_EVAL)
         return ta_direct_eval(state, &(ta_direct_call){args, frame[0], base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_GLOBAL_EVAL)

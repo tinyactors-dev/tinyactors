@@ -289,7 +289,7 @@ typedef struct {
     uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
     uint32_t table_count;
     uint32_t arity;
-    uint32_t dispatch, construct, definition_driver, own_value_driver;
+    uint32_t dispatch, construct;
     uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
     /* The interned UTF-16 records: an open-addressed table of a power-of-two capacity, taken from the
@@ -605,8 +605,6 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* protocol.c */
 /* A name as the source uses it: after a dot or not. */
-bool ta_build_descriptor_driver(ta_program *program);
-bool ta_build_own_value_driver(ta_program *program);
 bool ta_build_coercion_driver(ta_compilation *compilation, ta_program *program);
 struct ta_tree_unit;
 /* The generic entries: each addressed definition's, lowered from the tree when it covers one

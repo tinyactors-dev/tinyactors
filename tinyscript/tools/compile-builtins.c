@@ -231,12 +231,11 @@ static int emit_module(const ta_tinyscript_program *module)
         "    .functions = ta_bb_functions, .function_count = %u, .slot_functions = ta_bb_functions,\n"
         "    .data = {ta_bb_data, %zu}, .tags = ta_bb_tags, .tag_count = %u, .exception_tag = %u,\n"
         "    .import_count = %u, .callable_version = %u,\n"
-        "    .length_offset = -1, .dispatch = %u, .definition_driver = %u, .own_value_driver = %u,\n"
+        "    .length_offset = -1, .dispatch = %u,\n"
         "    .plain_native_dispatch = %s, .explicit_abi = %s, .scalar_abi = %s,\n"
         "    .unbuilt_families = %u, .families_known = %s,\n",
         module->table_count, module->type_count, module->function_count, module->data.length, module->tag_count,
         module->exception_tag, module->import_count, module->callable_version, module->dispatch,
-        module->definition_driver, module->own_value_driver,
         module->plain_native_dispatch ? "true" : "false", module->explicit_abi ? "true" : "false",
         module->scalar_abi ? "true" : "false", module->unbuilt_families, module->families_known ? "true" : "false");
     fprintf(out, "    .imports = {");

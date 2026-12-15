@@ -1303,7 +1303,6 @@ bool ta_define_public_field(ta_tinyscript_executor *state)
         for (unsigned i = 0; i < TA_DESC_COUNT + 3; ++i)
             if (!ta_push_slot(state, cells[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
         uint32_t log = (uint32_t)ta_pop(state);
-        ta_new_array_at(state, log)->descriptor_log = true;
         return ta_commit_descriptors(state, ta_pack_value(TA_ARRAY, log), 1);
     }
     if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, receiver, key, descriptor})) return false;

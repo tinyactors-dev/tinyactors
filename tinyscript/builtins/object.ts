@@ -296,10 +296,10 @@ function objEnumerableOwn(object: unknown, kind: number): unknown {
         if (typeof key !== "string") continue;
         const descriptor = objGetOwnProperty(object, key);
         if (descriptor === undefined || !descriptor.enumerable) continue;
-        if (kind === 0) result[result.length] = key;
+        if (kind === 0) defineResult(result, result.length, key);
         else {
             const value = objGet(object, key, object);
-            result[result.length] = kind === 1 ? value : [key, value];
+            defineResult(result, result.length, kind === 1 ? value : [key, value]);
         }
     }
     return result;
@@ -309,7 +309,7 @@ function objEnumerableOwn(object: unknown, kind: number): unknown {
 function objOwnKeysOf(object: unknown, symbols: boolean): unknown {
     const keys = objOwnKeys(object), result: unknown[] = [];
     for (let index = 0; index < keys.length; ++index)
-        if ((typeof keys[index] === "symbol") === symbols) result[result.length] = keys[index];
+        if ((typeof keys[index] === "symbol") === symbols) defineResult(result, result.length, keys[index]);
     return result;
 }
 
@@ -367,8 +367,8 @@ export function objDefineProperties(object: unknown, properties: unknown): unkno
     for (let index = 0; index < keys.length; ++index) {
         const own = objGetOwnProperty(props, keys[index]);
         if (own === undefined || !own.enumerable) continue;
-        names[names.length] = keys[index];
-        descriptors[descriptors.length] = objToDescriptor(objGet(props, keys[index], props));
+        defineResult(names, names.length, keys[index]);
+        defineResult(descriptors, descriptors.length, objToDescriptor(objGet(props, keys[index], props)));
     }
     for (let index = 0; index < names.length; ++index) objDefineOrThrow(object, names[index], descriptors[index]);
     return object;

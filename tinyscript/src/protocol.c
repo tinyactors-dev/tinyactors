@@ -348,24 +348,6 @@ static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
     return ta_body_written(body) && written;
 }
 
-
-/* Read descriptor fields in ECMAScript order (the descriptor driver in the spec). */
-bool ta_build_descriptor_driver(ta_program *program)
-{
-    if (!ta_driver_descriptor(program)) return false;
-    program->definition_driver = program->function_count;
-    return true;
-}
-
-/* EnumerableOwnProperties and CopyDataProperties share this loop. The
- * result and key snapshot are private, but each source descriptor is live. */
-bool ta_build_own_value_driver(ta_program *program)
-{
-    if (!ta_driver_own_value(program, (ta_driver_own_value_parameters){.descriptor = program->definition_driver - 1})) return false;
-    program->own_value_driver = program->function_count;
-    return true;
-}
-
 /* A coercion message or name interned as a string literal: its offset, or UINT32_MAX. */
 static uint32_t ta_coercion_string(ta_place *reader, ta_body *body, const char *text)
 {

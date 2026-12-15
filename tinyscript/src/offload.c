@@ -559,7 +559,7 @@ static void ta_put_object(ta_offload *offload, uint32_t id, uint32_t delta)
             ta_put_value(offload, array->prototype.bits);
             ta_put_vu32(offload, array->length);
             ta_put_u8(offload, (uint64_t)array->nonextensible | (uint64_t)array->length_read_only << 1 |
-                (uint64_t)array->has_own_accessors << 2 | (uint64_t)array->descriptor_log << 3);
+                (uint64_t)array->has_own_accessors << 2);
             ta_put_vu32(offload, array->concat_high);
             /* A dense array as the dense mapped table it is (ta_put_table's encoding). */
             if (array->sparse) ta_put_table(offload, array->sparse);
@@ -1545,7 +1545,6 @@ static void ta_get_object(ta_reload *reload, uint32_t *previous, unsigned rank)
             array->nonextensible = flags & 1;
             array->length_read_only = flags >> 1 & 1;
             array->has_own_accessors = flags >> 2 & 1;
-            array->descriptor_log = flags >> 3 & 1;
             array->concat_high = ta_get_vu32(reload);
             ta_ordered_table elements;
             ta_get_table(reload, &elements);

@@ -730,7 +730,7 @@ checks each declaration first.
 | the IR's node kinds, the emitter's and printer's steps, the builders (`build/ir.inc`) | the specification | `spec/ir.xsl` |
 | declarative IR rewrite rules (`ta_ir_rewrite_node` in `build/ir-rewrite.inc`, see [`docs/ir.md`](ir.md)) | the specification's `/tinyscript/ir/rewrites` | `spec/ir-rewrite.xsl` |
 | short fixed instruction sequences (*fragments*), with a builder each (`build/ir.inc`) | the specification, as IR written in XML | `spec/ir.xsl` |
-| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the descriptor, own-value and coercion drivers, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
+| the protocol drivers (`ta_driver_*` in `build/ir.inc`): the coercion driver, the native table entries, the dispatcher and the construct entry; `lower-protocol.c` puts the coercion adapters together from fragments and writes the dispatcher's search-protocol prologue | the specification, as IR written in XML | `spec/ir.xsl` |
 | the operator tables: each binary operator's opcode and precedence, the assignment operators' opcodes, the BigInt operation of an opcode (`build/instructions.inc`) | the specification's `<operators>` | `spec/instructions.xsl` |
 | the ESTree form of a tree, which `tinyscript:compiler` returns | the `<estree>` mapping in the specification | `spec/estree.xq` into `build/estree.inc`, written by `src/estree.c` (`ta_estree_write`) |
 

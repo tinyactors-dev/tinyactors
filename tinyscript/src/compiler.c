@@ -952,8 +952,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
     bool lowered = ta_inventory_closures(compilation, program) && ta_size_definitions(program) &&
         ta_compile_functions(compilation, program, &unit) && ta_compile_initializers(compilation, program, &unit) &&
         ta_build_dispatch(compilation, &unit, program);
-    if (!lowered || (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) ||
-            !ta_build_coercion_driver(compilation, program))))
+    if (!lowered || (program->dispatch && !ta_build_coercion_driver(compilation, program)))
         return compilation->status != TA_TINYSCRIPT_OK ? compilation->status : TA_TINYSCRIPT_LIMIT;
     /* A call names its target in a two-byte LEB operand, intrinsics first:
      * the image format's limit. */
@@ -990,9 +989,7 @@ static ta_tinyscript_status ta_compile_lowered(const ta_compile_call *compile, t
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
         .sources = compilation->sources, .source_count = compilation->source_count, .read = program->wanted,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
-        .own_value_driver = program->own_value_driver ? program->own_value_driver + program->intrinsic_count : 0,
         .coercions = program->coercions,
-        .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,

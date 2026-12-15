@@ -138,9 +138,6 @@ typedef enum { TA_HINT_STRING, TA_HINT_NUMBER, TA_HINT_DEFAULT, TA_HINT_TEXT } t
 enum { TA_PROTO_NAME_REFERENCE = TA_NATIVE_NAME_REFERENCE + 65536, /* Native ids are 16 bits (d-native-block-globals). */
     TA_FIELD_LENGTH, TA_FIELD_NAME, TA_FIELD_VALUE, TA_FIELD_DONE, TA_FIELD_MESSAGE, TA_FIELD_CAUSE, TA_FIELD_GLOBAL_THIS, TA_FIELD_PROTOTYPE, TA_FIELD_CONSTRUCTOR, TA_FIELD_MATH, TA_FIELD_LAST_INDEX, TA_FIELD_REGEX_SOURCE, TA_FIELD_REGEX_FLAGS, TA_FIELD_EMPTY_REGEX, TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_GET, TA_FIELD_SET, TA_FIELD_ERROR, TA_FIELD_SUPPRESSED, TA_FIELD_ERRORS, TA_FIELD_NEXT, TA_FIELD_CALLEE, TA_FIELD_INDEX, TA_FIELD_INPUT, TA_FIELD_GROUPS, TA_FIELD_INDICES, TA_FIELD_JSON, TA_FIELD_REFLECT, TA_FIELD_CONSOLE, TA_FIELD_MODULE, TA_FIELD_PERFORMANCE, TA_FIELD_PERFORMANCE_TAG, TA_FIELD_TIME_ORIGIN, TA_ERROR_NAME_REFERENCE };
 
-/* The other own-value modes are intrinsic ids for values, entries and spread. */
-enum { TA_VISIT_DEFINE = 0, TA_VISIT_ASSIGN_SOURCES, TA_VISIT_ASSIGN_KEYS };
-enum { TA_DEFINE_THROW, TA_DEFINE_REFLECT, TA_DEFINE_STAGE };
 enum { TA_DESC_ENUMERABLE, TA_DESC_CONFIGURABLE, TA_DESC_VALUE, TA_DESC_WRITABLE, TA_DESC_GET, TA_DESC_SET, TA_DESC_COUNT };
 
 /* The mode accompanying the first argument of the object_box import. */
@@ -446,7 +443,7 @@ typedef struct {
     uint32_t table_count;
     uint32_t call_arity;
     const uint16_t *coercions; /* Optional adapter definition + 1, indexed by intrinsic. */
-    uint32_t dispatch, definition_driver, own_value_driver; /* One-based WASM function indices of property call entries. */
+    uint32_t dispatch; /* The one-based WASM function index of the property call entry. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;

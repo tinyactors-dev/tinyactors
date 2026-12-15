@@ -49,13 +49,13 @@ refuses 'a fragment node of an undeclared kind' "$tree" \
 refuses 'a fragment node missing a child' "$tree" \
     "delete node (/tinyscript/ir/fragment[@name = 'nullish_local']//i64_const)[1]"
 refuses 'a driver reading an undeclared local' "$driver" \
-    "replace value of node (/tinyscript/ir/driver[@name = 'descriptor']//local_get)[3]/@local with 'nowhere'"
+    "replace value of node (/tinyscript/ir/driver[@name = 'construct']//local_get)[1]/@local with 'nowhere'"
 refuses 'a driver whose body leaves no value of its result' "$driver" \
-    "delete node /tinyscript/ir/driver[@name = 'descriptor']/call_intrinsic"
+    "replace node /tinyscript/ir/driver[@name = 'construct']/call_intrinsic with <local_set local='receiver'><local_get local='0'/></local_set>"
 refuses 'a driver statement that leaves a value' "$driver" \
-    "insert node <local_get local='0'/> before /tinyscript/ir/driver[@name = 'descriptor']/call_intrinsic"
+    "insert node <local_get local='0'/> before /tinyscript/ir/driver[@name = 'construct']/call_intrinsic"
 refuses 'a driver sized by an undeclared parameter' "$driver_parameter" \
-    "replace value of node /tinyscript/ir/driver[@name = 'descriptor']/@parameters with '\$count'"
+    "replace value of node /tinyscript/ir/driver[@name = 'construct']/@parameters with '\$missing'"
 rewrite='An IR rewrite rule is malformed'
 refuses 'a rewrite matching an undeclared node kind' "$rewrite" \
     "replace value of node /tinyscript/ir/rewrites/rewrite[@name = 'fold-eqz-const']/match/@kind with 'bogus'"

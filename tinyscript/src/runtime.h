@@ -208,7 +208,7 @@ struct ta_tinyscript_program {
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
     const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
-    uint32_t dispatch, definition_driver, own_value_driver;
+    uint32_t dispatch;
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
      * dispatch then starts a guest callee's frame itself, without the dispatch's. */
     const ta_instruction *plain_dispatch;
@@ -1191,9 +1191,6 @@ bool ta_module_namespace_initialized(ta_tinyscript_executor *state, ta_binary64 
 bool ta_needs_own_visits(const ta_tinyscript_executor *state, ta_binary64 source);
 bool ta_object_spread(ta_tinyscript_executor *state);
 bool ta_concat_item(ta_tinyscript_executor *state);
-/* A visit of source's own properties for op (an intrinsic or TA_VISIT_*), into the array destination. */
-typedef struct { ta_binary64 source; uint32_t op, destination; } ta_own_visit;
-bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint32_t keys);
 /* The hidden native OBJECT_REST: an object rest (14.3.3.3) from list, [source, excluded keys...], made
  * by the pattern; its result replaces the native call's window at base. */
 typedef struct { ta_binary64 list; uint32_t base; bool truth_result; } ta_rest_call;
@@ -1204,13 +1201,6 @@ bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call);
  * copy so, or at a write it leaves to [[Set]]: [[Set]] copies that source again, and the rest. */
 typedef struct { ta_binary64 target; ta_native_arguments sources; uint32_t done; } ta_assign_copy;
 bool ta_assign_data_properties(ta_tinyscript_executor *state, ta_assign_copy *copy);
-bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_own_visit visit);
-/* Object.values and Object.entries by visits (op), and what the call answers: the array's handle,
- * the array, or true (a call whose result is only tested). */
-typedef enum { TA_VALUES_HANDLE, TA_VALUES_ARRAY, TA_VALUES_TRUE } ta_values_result;
-typedef struct { uint32_t op; ta_values_result result; } ta_values_request;
-bool ta_begin_values(ta_tinyscript_executor *state, ta_binary64 source, ta_values_request request);
-bool ta_collect_own_value(ta_tinyscript_executor *state);
 bool ta_own_test(ta_tinyscript_executor *state, unsigned method, ta_property_query query);
 
 /* value.c */

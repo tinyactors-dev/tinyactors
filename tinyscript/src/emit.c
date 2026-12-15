@@ -764,10 +764,8 @@ ta_emit_outcome ta_emit(const ta_image *image, ta_buffer *output, ta_arena *aren
     ta_section(&module, 0, &body);
     if (image->dispatch) {
         ta_name(&body, ta_text("tinyscript.dispatch"));
-        ta_write_byte(&body, 3);
+        ta_write_byte(&body, 1);
         ta_write_unsigned(&body, image->dispatch);
-        ta_write_unsigned(&body, image->definition_driver);
-        ta_write_unsigned(&body, image->own_value_driver);
         ta_section(&module, 0, &body);
     }
     unsigned adapters = 0;

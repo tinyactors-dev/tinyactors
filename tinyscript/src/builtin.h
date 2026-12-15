@@ -89,7 +89,7 @@ typedef struct {
     uint32_t count, capacity;
     uint32_t length;
     uint32_t concat_high; /* Private result may exceed Array length before concat finishes. */
-    bool nonextensible, length_read_only, has_own_accessors, descriptor_log;
+    bool nonextensible, length_read_only, has_own_accessors;
 } ta_array;
 _Static_assert(sizeof(void *) != 8 || sizeof(ta_array) == 48, "a dense array's header is 48 bytes");
 
@@ -1188,9 +1188,6 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
 uint32_t ta_ordered_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
 ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
 bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op);
-/* Object.defineProperties' target and its descriptors object. */
-typedef struct { ta_binary64 target, descriptors; } ta_definitions;
-bool ta_begin_definitions(ta_tinyscript_executor *state, ta_definitions definitions, ta_binary64 result);
 ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_key_query query, ta_property_flags *flags);
 bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, const ta_key *key);
 bool ta_delete_own(ta_tinyscript_executor *state, ta_key_query query, bool *deleted);
@@ -1314,6 +1311,9 @@ bool ta_link_class_start(ta_tinyscript_executor *state, const ta_class_link *lin
  * bound arguments. builtin-function.c; ta_make_bound reads them natively, p6rBind by a Proxy's traps. */
 typedef struct { ta_binary64 target, prototype; double length; ta_binary64 name; ta_native_arguments args; } ta_bound_spec;
 bool ta_bound_create(ta_tinyscript_executor *state, const ta_bound_spec *spec);
+/* builtins.c: the object_create intrinsic's descriptors, defined on the record it made by
+ * objDefineProperties (builtins/object.ts), which reads each as ToPropertyDescriptor does and answers nothing. */
+bool ta_define_properties_start(ta_tinyscript_executor *state, ta_binary64 record, ta_binary64 descriptors);
 /* builtins.c: Function.prototype.bind of a Proxy (p6rBind), its reads run by the traps; args as ta_make_bound's. */
 typedef struct { ta_binary64 target; ta_native_arguments args; uint32_t base; bool truth_result; } ta_bind_request;
 bool ta_bind_start(ta_tinyscript_executor *state, const ta_bind_request *request);
@@ -1646,11 +1646,9 @@ bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_ca
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
 /* CreateDataPropertyOrThrow(target, ToPropertyKey(key), value): an entry of Object.fromEntries. */
 typedef struct { ta_binary64 target, key, value; } ta_data_entry;
-bool ta_apply_staged_properties(ta_tinyscript_executor *state);
 /* A descriptor log's rows from row on, defined by builtins/object.ts's objCommitDescriptors, which
  * answers nothing: a target that is a Proxy, or an array's length given an object (own-property.c). */
 bool ta_commit_descriptors(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
-bool ta_finish_descriptor(ta_tinyscript_executor *state);
 bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_value_predicate(ta_tinyscript_executor *state);
 

@@ -1633,16 +1633,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             return ta_proxy_own_test(invocation, &(ta_own_route){source, name, TA_RETURN_ENUMERABLE});
         return ta_own_test(invocation, TA_NATIVE_PROPERTYISENUMERABLE, (ta_property_query){source, name});
     }
-    case TA_INTRINSIC_COLLECT_OWN_VALUE: return ta_collect_own_value(invocation);
     case TA_INTRINSIC_OBJECT_SPREAD: return ta_object_spread(invocation);
-    case TA_INTRINSIC_ASSIGN_SOURCE: {
-        ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
-        uint32_t destination = (uint32_t)(int32_t)ta_pop(invocation);
-        return ta_tag_kind(source.bits) == TA_NULL || ta_tag_kind(source.bits) == TA_VOID ||
-            ta_visit_source_keys(invocation, (ta_own_visit){source, TA_VISIT_ASSIGN_KEYS, destination});
-    }
-    case TA_INTRINSIC_APPLY_STAGED_PROPERTIES: return ta_apply_staged_properties(invocation);
-    case TA_INTRINSIC_APPLY_DESCRIPTOR: return ta_finish_descriptor(invocation);
     case TA_INTRINSIC_CLASS_EXTENDS: return ta_link_class(invocation);
     case TA_INTRINSIC_SUPER_CONSTRUCTOR: return ta_super_constructor(invocation);
     case TA_INTRINSIC_BIND_SUPER: case TA_INTRINSIC_DERIVED_RESULT:
@@ -1833,8 +1824,10 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             return ta_proxy_listing(invocation, intrinsic == TA_INTRINSIC_OBJECT_KEYS ? TA_INTRINSIC_OBJECT_NAMES : intrinsic);
         if ((intrinsic == TA_INTRINSIC_OBJECT_VALUES || intrinsic == TA_INTRINSIC_OBJECT_ENTRIES) &&
             ta_needs_own_visits(invocation, invocation->hot.values[invocation->hot.value_count - 1])) {
+            /* A getter's value is read by the built-in's own definition, its array's handle the answer. */
             ta_binary64 source = invocation->hot.values[--invocation->hot.value_count];
-            return ta_begin_values(invocation, source, (ta_values_request){intrinsic, TA_VALUES_HANDLE});
+            return ta_call_builtin_bc(invocation, &(ta_builtin_bc_call){intrinsic == TA_INTRINSIC_OBJECT_VALUES ?
+                TA_BUILTIN_BC_OBJ_VALUES : TA_BUILTIN_BC_OBJ_ENTRIES, &source, 1, false, TA_RETURN_HANDLE});
         }
         return ta_enumerate(invocation, intrinsic);
     }
