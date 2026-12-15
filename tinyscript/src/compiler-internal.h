@@ -343,7 +343,6 @@ typedef struct {
     const ta_function *generic_source; /* A generic entry's function (ta_build_dispatch): whose body it compiles. */
     uint32_t owner;
     ta_lexical *lexical;
-    uint32_t labels;
     uint32_t temporary_slots[4]; /* One-based scratch slots for Number and managed references. */
     uint32_t argument_slot_count;
     /* A linked program's start function lowers its modules' top levels one after another: the frame
@@ -575,9 +574,8 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 /* lower-operator.c */
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
 void ta_integer(ta_writer *writer, uint32_t number);
-void ta_call_intrinsic(ta_body *body, uint32_t intrinsic);
-void ta_call_definition(ta_body *body, uint32_t function);
-/* The same calls without the throw-site mark, which the IR writes from its node (src/ir.c). */
+/* An intrinsic's and a definition's call, without the throw-site mark, which the IR writes from
+ * its node (src/ir.c). */
 void ta_intrinsic_call(ta_body *body, uint32_t intrinsic);
 /* False when the workspace has no room for the call site: the body's writer is left as it was. */
 bool ta_definition_call(ta_body *body, uint32_t function);
@@ -587,7 +585,6 @@ bool ta_mark_token(ta_body *body, uint32_t offset);
 /* Whether the body's code is all written. Only a write that found the code full fails its writer;
  * the program remembers it (output_full). */
 bool ta_body_written(ta_body *body);
-void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 
@@ -603,9 +600,6 @@ bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
 uint32_t ta_module_steps(const ta_program *program);
-void ta_empty_block(ta_writer *writer, uint8_t opcode);
-void ta_open_label(ta_body *body, uint8_t opcode);
-void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);

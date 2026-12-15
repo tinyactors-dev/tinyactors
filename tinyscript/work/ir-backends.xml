@@ -46,7 +46,7 @@
   </keep>
   <item id="w-bc-validate-fused-ops" priority="fix-now" kind="bug" verdict="confirmed" effort="small">
     <title>The image validator does not tie a fused opcode to its intrinsic</title>
-    <problem>ta_bc_validate_op's default case covers every fused op (value_add, array_read, cell_write and about forty more). It checks dst, a, b and c only as far as the arity and result of the import the op's aux names, and never that the import is the intrinsic the opcode stands for. A crafted image whose TA_BC_ARRAY_READ names an import of no arguments and no result passes with dst, a and b unchecked; the handler then reads locals[ip->a] and locals[ip->b] and writes locals[ip->dst], each up to register 255 of a frame that may be narrower. Whether the frame stack has room past frame_width was not shown, so the out-of-bounds access is suspected; the missing check is confirmed. The sub-operator in c of f64_cmp, i32_arith and i32_cmp is not checked either.</problem>
+    <problem>ta_bc_validate_op's default case covers every fused op (value_add, array_read, cell_write and about forty more). It checks dst, a, b and c only as far as the arity and result of the import the op's aux names, and never that the import is the intrinsic the opcode stands for. A crafted image whose TA_BC_ARRAY_READ names an import of no arguments and no result passes with dst, a and b unchecked; the handler then reads locals[ip-&gt;a] and locals[ip-&gt;b] and writes locals[ip-&gt;dst], each up to register 255 of a frame that may be narrower. Whether the frame stack has room past frame_width was not shown, so the out-of-bounds access is suspected; the missing check is confirmed. The sub-operator in c of f64_cmp, i32_arith and i32_cmp is not checked either.</problem>
     <evidence>
       <ref path="src/wasm.c" lines="1407-1415">the default case: registers checked by the import's arity only</ref>
       <ref path="src/wasm.c" lines="1314-1318">f64_cmp, i32_arith, i32_cmp: c not checked</ref>
@@ -85,9 +85,9 @@
   </item>
   <item id="w-call-exact-arity" priority="semantic-ir" kind="structure" verdict="confirmed" effort="medium" after="w-ir-semantic-nodes">
     <title>A generic call is padded to the program's arity, and the emitter and interpreter undo the padding</title>
-    <problem>Lowering gives every generic call a window of program->arity arguments, filled with undefined constants, and the supplied count as a last i32. ta_bc_match_dispatch finds the constants again to emit a dispatch with a count and a pad, and the interpreter has a padded frame start and a padded dispatch beside the plain ones. docs/ir.md says the emitter never matches padding back out.</problem>
+    <problem>Lowering gives every generic call a window of program-&gt;arity arguments, filled with undefined constants, and the supplied count as a last i32. ta_bc_match_dispatch finds the constants again to emit a dispatch with a count and a pad, and the interpreter has a padded frame start and a padded dispatch beside the plain ones. docs/ir.md says the emitter never matches padding back out.</problem>
     <evidence>
-      <ref path="src/lower-tree-statement.c" lines="1661">a call lowered with .padding = program->arity</ref>
+      <ref path="src/lower-tree-statement.c" lines="1661">a call lowered with .padding = program-&gt;arity</ref>
       <ref path="src/emit-bc.c" lines="658-686">the padding matched back into supplied and pad</ref>
       <ref path="src/interpreter.c" lines="2436-2441">ta_padded_frame and ta_start_frame_padded</ref>
       <ref path="docs/ir.md" lines="296-299">the claim that no padding is emitted or matched</ref>
@@ -110,11 +110,11 @@
   </item>
   <item id="w-ir-opt-fixed-caps" priority="semantic-ir" kind="limit" verdict="confirmed" effort="small">
     <title>The optimizer's passes stop at fixed caps, and one is safe only by the order of two traversals</title>
-    <problem>Each pass walks with a 512-entry stack on the C stack and tables of 256 locals, 64 TDZ flags and 48 expressions. A function past a cap is optimized less, with no report, so a large function's cost changes at a cliff. ta_ir_const_prop removes a constant's store and then replaces its reads in a traversal that returns early when the stack fills; it is right only because an earlier traversal with the same limit returned first. It also runs on trees that are not a whole function, where ta_ir_dead_stores is gated on ir->function (suspected to matter for a module's steps).</problem>
+    <problem>Each pass walks with a 512-entry stack on the C stack and tables of 256 locals, 64 TDZ flags and 48 expressions. A function past a cap is optimized less, with no report, so a large function's cost changes at a cliff. ta_ir_const_prop removes a constant's store and then replaces its reads in a traversal that returns early when the stack fills; it is right only because an earlier traversal with the same limit returned first. It also runs on trees that are not a whole function, where ta_ir_dead_stores is gated on ir-&gt;function (suspected to matter for a module's steps).</problem>
     <evidence>
       <ref path="src/ir-opt.c" lines="6-11">the caps</ref>
       <ref path="src/ir-opt.c" lines="645-650">const_prop returns mid-statement after stores were removed</ref>
-      <ref path="src/ir-opt.c" lines="1277-1278">const_prop not gated on ir->function, dead_stores gated</ref>
+      <ref path="src/ir-opt.c" lines="1277-1278">const_prop not gated on ir-&gt;function, dead_stores gated</ref>
     </evidence>
     <solution>One walker over the tree by parent and next links, which needs no stack, used by every pass. Per-local tables sized from the function's locals, in the arena. const_prop collects its reads before it removes a store.</solution>
     <done>No pass has a fixed stack; a function of any size gets the same passes.</done>
@@ -208,13 +208,13 @@
     <problem>ta_box_value, ta_call_intrinsic, ta_call_definition, ta_empty_block, ta_open_label and ta_close_label write WebAssembly bytes outside the IR. Nothing in src or tools calls them. tests/ir.c does, to check that the IR writes what the hand writers wrote, so the IR is tested against code no program runs.</problem>
     <evidence>
       <ref path="src/code.c" lines="53-115">ta_call_intrinsic, ta_call_definition, ta_box_value</ref>
-      <ref path="src/code.c" lines="226-244">ta_empty_block, ta_open_label, ta_close_label</ref>
+      
       <ref path="tests/ir.c" lines="124-134">the test's hand-written side</ref>
     </evidence>
     <solution>Delete the six functions and their declarations. tests/ir.c compares the emitter's bytes with expected bytes written in the test, or with ta_ir_print's text.</solution>
     <done>src/code.c holds only what the compiler calls.</done>
     <measure at-most="0" baseline="6">grep -cE '^void (ta_box_value|ta_call_intrinsic|ta_call_definition|ta_empty_block|ta_open_label|ta_close_label)\(' src/code.c</measure>
-  </item>
+  <cleared date="2026-12-15" commit="875614e55e2e" value="0" met="true"/></item>
   <item id="w-linked-compile-once" priority="consolidate" kind="structure" verdict="confirmed" effort="medium">
     <title>Code compiled at run time is source spliced into text templates, serialized as an image and prepared up to twice</title>
     <problem>new Function, eval and the realm's scripts are compiled by copying the caller's parameter and body text between string constants ("export function main(){return function anonymous(" and its tail), with a pass that closes comments in the parameters so they cannot swallow the template. The result is compiled to a whole image, prepared once in scratch to learn its size and again in its final block. ta_linked_build is 252 lines; it fills ta_wrapped_function with fourteen positional values twice, and repeats the check of the prepared module in two branches.</problem>

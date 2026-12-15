@@ -127,7 +127,7 @@ void ta_ir_attach_all(ta_ir *ir, uint32_t parent, ta_ir_children children);
 /* Records that global holds a module const binding's value (ir->fixed); once the table is full,
  * the global is left out. */
 void ta_ir_fix_global(ta_ir *ir, uint32_t global);
-/* A value boxed into a tagged word by its type (ta_box_value): the box fragment it needs. */
+/* A value boxed into a tagged word by its type: the box fragment it needs. */
 uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
 /* Mid-level IR optimization (src/ir-opt.c, build/ir-rewrite.inc): analysis plus spec-generated
  * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */

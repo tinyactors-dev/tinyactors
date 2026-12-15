@@ -121,7 +121,27 @@ static uint32_t ta_test_local(ta_ir *ir, uint32_t local, uint8_t type)
     return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = type});
 }
 
-/* ta_box_value for each representation a value boxes from. */
+/* The bytes a value of each representation boxes to, written here: the IR's box must give them. */
+static void ta_test_box_bytes(ta_body *body, uint8_t type)
+{
+    if (type == TA_DYNAMIC) return;
+    if (type == TA_NUMBER) {
+        ta_intrinsic_call(body, TA_INTRINSIC_VALUE_NUMBER);
+        return;
+    }
+    ta_writer *writer = &body->writer;
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
+    ta_write_byte(writer, TA_OP_I64_CONST);
+    ta_write_signed64(writer, ta_tag_prefix(type));
+    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_OR);
+}
+
+static void ta_test_open(ta_writer *writer, uint8_t opcode)
+{
+    ta_write_byte(writer, opcode);
+    ta_write_byte(writer, TA_VOID);
+}
+
 static bool ta_test_box(ta_test_pair *pair)
 {
     static const uint8_t types[] = {TA_NUMBER, TA_BOOLEAN, TA_STRING, TA_NULL, TA_SYMBOL, TA_RECORD, TA_VOID, TA_DYNAMIC};
@@ -131,7 +151,7 @@ static bool ta_test_box(ta_test_pair *pair)
         ta_body *body = &pair->hand.body;
         if (types[i] != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
         if (types[i] == TA_NUMBER) ta_mark_token(body, TA_TEST_SITE - 1); /* a number boxes by a call */
-        ta_box_value(body, types[i]);
+        ta_test_box_bytes(body, types[i]);
         ta_ir *ir = &pair->ir;
         uint32_t value = types[i] == TA_VOID ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})
                                              : ta_test_local(ir, 3, types[i]);
@@ -149,8 +169,8 @@ static bool ta_test_calls_and_throws(ta_test_pair *pair)
     ta_test_begin(pair);
     ta_index_instruction(&pair->hand.body.writer, TA_OP_LOCAL_GET, 0);
     ta_mark_token(&pair->hand.body, TA_TEST_SITE - 1); /* the truth's mark, at the same byte, is not kept */
-    ta_call_definition(&pair->hand.body, 5);
-    ta_call_intrinsic(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
+    (void)ta_definition_call(&pair->hand.body, 5);
+    ta_intrinsic_call(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
     ta_ir *ir = &pair->ir;
     uint32_t argument = ta_test_local(ir, 0, TA_DYNAMIC);
     uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
@@ -171,7 +191,7 @@ static bool ta_test_calls_and_throws(ta_test_pair *pair)
 }
 
 /* Labels by reference: nested blocks, a loop, an if and a try_table, each branch's depth counted
- * by the emitter where ta_open_label counts body->labels. A label's node is made first and its
+ * by the emitter. A label's node is made first and its
  * children attached after, so the branches inside can name it. */
 static uint32_t ta_test_control_tree(ta_ir *ir)
 {
@@ -204,32 +224,32 @@ static bool ta_test_control(ta_test_pair *pair)
     ta_test_begin(pair);
     ta_body *body = &pair->hand.body;
     ta_writer *writer = &body->writer;
-    ta_open_label(body, TA_OP_BLOCK);
-    ta_open_label(body, TA_OP_LOOP);
+    ta_test_open(writer, TA_OP_BLOCK);
+    ta_test_open(writer, TA_OP_LOOP);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
-    ta_index_instruction(writer, TA_OP_BR_IF, body->labels - 1u);
+    ta_index_instruction(writer, TA_OP_BR_IF, 1);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
-    ta_open_label(body, TA_OP_IF);
+    ta_test_open(writer, TA_OP_IF);
     ta_index_instruction(writer, TA_OP_BR, 1);
     ta_write_byte(writer, TA_OP_ELSE);
     ta_index_instruction(writer, TA_OP_BR, 0);
-    ta_close_label(body);
-    ta_close_label(body);
-    ta_open_label(body, TA_OP_BLOCK);
+    ta_write_byte(writer, TA_OP_END);
+    ta_write_byte(writer, TA_OP_END);
+    ta_test_open(writer, TA_OP_BLOCK);
     ta_write_byte(writer, TA_OP_BLOCK);
     ta_write_byte(writer, TA_I64);
-    ta_open_label(body, TA_OP_TRY_TABLE);
+    ta_test_open(writer, TA_OP_TRY_TABLE);
     ta_write_byte(writer, 1);
     ta_write_byte(writer, 0); /* catch */
     ta_write_byte(writer, 0); /* the tag */
     ta_write_byte(writer, 0); /* to the i64 block, counted outside the try_table */
     ta_index_instruction(writer, TA_OP_BR, 2);
-    ta_close_label(body);
+    ta_write_byte(writer, TA_OP_END);
     ta_index_instruction(writer, TA_OP_BR, 1);
     ta_write_byte(writer, TA_OP_END);
     ta_write_byte(writer, TA_OP_DROP);
-    ta_close_label(body);
-    ta_close_label(body);
+    ta_write_byte(writer, TA_OP_END);
+    ta_write_byte(writer, TA_OP_END);
     uint32_t root = ta_test_control_tree(&pair->ir);
     /* The i64 block is a statement of the outer block's body: the pass drops its value. */
     return ta_ir_represent(&pair->ir) && ta_test_same("labels", pair, root);

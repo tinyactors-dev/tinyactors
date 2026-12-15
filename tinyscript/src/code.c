@@ -50,11 +50,6 @@ void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
     if (!body->calls_only) ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
 }
 
-void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
-{
-    ta_intrinsic_call(body, intrinsic);
-}
-
 /* WASM numbers imports before definitions. Reserve two LEB bytes for a
  * direct call so discovering a later import never moves instruction spans.
  * No throw-site mark. */
@@ -77,25 +72,6 @@ bool ta_definition_call(ta_body *body, uint32_t function)
     ta_write_byte(&body->writer, 128);
     ta_write_byte(&body->writer, 0);
     return true;
-}
-
-void ta_call_definition(ta_body *body, uint32_t function)
-{
-    (void)ta_definition_call(body, function);
-}
-
-void ta_box_value(ta_body *body, uint8_t type)
-{
-    if (type == TA_DYNAMIC) return;
-    if (type == TA_NUMBER) {
-        ta_call_intrinsic(body, TA_INTRINSIC_VALUE_NUMBER);
-        return;
-    }
-    ta_writer *writer = &body->writer;
-    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_EXTEND_I32_U);
-    ta_write_byte(writer, TA_OP_I64_CONST);
-    ta_write_signed64(writer, ta_tag_prefix(type));
-    if (type != TA_VOID) ta_write_byte(writer, TA_OP_I64_OR);
 }
 
 ta_emission_mark ta_mark_emission(const ta_body *body)
@@ -220,25 +196,6 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
     uint32_t slot = fn->parameter_count + fn->local_count;
     if (!ta_append_local_type(arena, fn, type)) return UINT32_MAX;
     return slot;
-}
-
-
-void ta_empty_block(ta_writer *writer, uint8_t opcode)
-{
-    ta_write_byte(writer, opcode);
-    ta_write_byte(writer, TA_VOID);
-}
-
-void ta_open_label(ta_body *body, uint8_t opcode)
-{
-    ta_empty_block(&body->writer, opcode);
-    ++body->labels;
-}
-
-void ta_close_label(ta_body *body)
-{
-    ta_write_byte(&body->writer, TA_OP_END);
-    --body->labels;
 }
 
 
