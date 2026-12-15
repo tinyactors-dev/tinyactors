@@ -1653,7 +1653,7 @@ try { new Uint8Array(4).at({ [Symbol.toPrimitive]: 5 }); } catch (error) { conso
 console.log(typeof Invoice);</file>
     <file name="invoice-depths.ts">const Invoice = <repeat count="1000">class extends (</repeat>class {}<repeat count="1000">) {}</repeat>;
 console.log(typeof Invoice);</file>
-    <command args="run invoice-kinds.ts"><stdout>function</stdout></command>
+    <command args="invoice-kinds.ts"><stdout>function</stdout></command>
     <command args="check invoice-depths.ts"><exit>failure</exit><contains stream="output">nests classes, references or parenthesized members too deeply to compile</contains></command>
   </case>
 </cases>
