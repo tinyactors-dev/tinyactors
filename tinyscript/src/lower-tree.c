@@ -448,7 +448,7 @@ ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
-    uint32_t function = ta_callable(lowering->program, lowering->place->source_index, entry->name);
+    uint32_t function = ta_named_function(lowering->program, lowering->place->source_index, entry->name);
     return function == UINT32_MAX ? (ta_tree_name){0} : (ta_tree_name){TA_TREE_NAME_FUNCTION, 0, function, 0};
 }
 

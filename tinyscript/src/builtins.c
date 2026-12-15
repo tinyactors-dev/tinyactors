@@ -25,7 +25,6 @@ bool ta_call_builtin_bc(ta_tinyscript_executor *state, const ta_builtin_bc_call 
 /* A built-in's closure: its function is a slot of the built-ins' table with TA_BUILTINS_FLAG, which
  * TA_LINKED_FLAG (linked.c) never is, and its one cell past count holds the guest realm that made it
  * (GetFunctionRealm); count stays below capacity, so no program slot names it (ta_function_target). */
-static const uint32_t TA_BUILTINS_FLAG = 1u << 30;
 
 bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_closure_spec *spec)
 {
@@ -35,15 +34,6 @@ bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_cl
     *closure = (ta_closure){.function = spec->slot | TA_BUILTINS_FLAG, .capacity = spec->count + 1};
     closure->cells[spec->count] = state->session.guest_realm;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_CLOSURE, .value.closure = closure});
-}
-
-bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value, ta_builtins_closure_info *found)
-{
-    if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
-    const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(value));
-    if (!closure || (closure->function & (TA_BUILTINS_FLAG | TA_LINKED_FLAG)) != TA_BUILTINS_FLAG || closure->capacity < 1) return false;
-    if (found) *found = (ta_builtins_closure_info){closure->function & ~TA_BUILTINS_FLAG, closure->cells[closure->capacity - 1]};
-    return true;
 }
 
 bool ta_builtins_data(uint32_t reference, ta_bytes *data)

@@ -2323,7 +2323,7 @@ bool ta_script_source(const ta_program *program, uint32_t source)
     return false;
 }
 
-uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
+uint32_t ta_named_function(const ta_program *program, uint32_t source, ta_bytes name)
 {
     if (program->script_entries && ta_script_source(program, source)) return UINT32_MAX;
     uint32_t index = ta_find_function(program, source, name);

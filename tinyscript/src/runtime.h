@@ -343,9 +343,7 @@ extern const uint8_t *const ta_builtins_digest;
  * it captures; it records the running guest realm as its own. */
 typedef struct { uint32_t slot, count; } ta_builtins_closure_spec;
 bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_closure_spec *spec);
-/* Whether value is a built-in's closure; then its slot and the guest realm that made it in *found (may be NULL). */
-typedef struct { uint32_t slot, realm; } ta_builtins_closure_info;
-bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value, ta_builtins_closure_info *found);
+static const uint32_t TA_BUILTINS_FLAG = 1u << 30; /* A closure's function: a slot of the built-ins' table. */
 /* A call of a built-in's exported function (builtins.c), id one of enum ta_builtin_bc_id: its
  * arguments, exactly as many as it declares, start its frame above a bridge, which gives the
  * running module back with its result, a truth result or a return mode's answer as a native's. */
@@ -955,10 +953,55 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
  * frame, under its count's arguments, its receiver (or new.target) below it at base. */
 typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta_linked_site;
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
-/* A generator compiled at run time: the module of its closure's image, NULL for no linked closure;
- * and the bridge frame a resume pushes when that module is not the running one (it gives the running
- * module back when the generator leaves, with its truth result). */
-const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure, uint32_t *realm);
+/* A linked image beside one program: the program's session state and the image's code. */
+struct ta_linked_instance {
+    ta_tinyscript_module module; /* First: a running instance is the invocation's module. */
+    ta_linked_instance *next;
+    ta_linked_entry *entry;
+    const ta_tinyscript_module *program;
+    uint32_t links;
+    uint16_t guest_realm; /* The guest realm its code runs in (p4-realms): its calls switch to it. */
+    uint32_t session_links; /* During a collection: how many of the running session's links name it. */
+    bool seen; /* Found by the running session's last collection. */
+};
+
+/* One compiled source: its block holds this header, the key, the image and the prepared module. */
+struct ta_linked_entry {
+    ta_linked_entry *next;
+    size_t bytes;
+    ta_bytes key;
+    ta_bytes image; /* The linked image the module was prepared from, which an offload bundles. */
+    const ta_tinyscript_module *module;
+    const ta_prepared_function *main;
+    ta_linked_instance *instances; /* None: no session holds it, and it may be evicted. */
+    uint32_t literal_base;
+    uint32_t first_line_shift; /* The wrapper's text before the source on its first line (positions). */
+    uint32_t serial; /* Its number in the order entries are made (ta_linked_cache.kept). */
+};
+
+/* A linked closure's instance: its last two cells, past count, hold the pointer. */
+static inline ta_linked_instance *ta_linked_closure_instance(const ta_closure *closure)
+{
+    if (!(closure->function & TA_LINKED_FLAG) || closure->capacity < 2) return NULL;
+    uint64_t bits = closure->cells[closure->capacity - 2] | (uint64_t)closure->cells[closure->capacity - 1] << 32;
+    return (ta_linked_instance *)(uintptr_t)bits;
+}
+
+/* callable.c: what a function value is, read once by whoever calls, inspects or prints it. function
+ * is NULL for a value no guest code stands behind. A program's function (program), a bound function
+ * and a callable Proxy among them through the program's forwarding slot, runs in the program; a
+ * closure of code compiled at run time or of a built-in runs in its own module and in the guest
+ * realm that made it. name is its name's literal reference and source its text when its image keeps it. */
+typedef struct {
+    const ta_prepared_function *function;
+    const ta_tinyscript_module *module;
+    uint32_t realm, name;
+    ta_bytes source;
+    bool program;
+} ta_callee;
+ta_callee ta_callee_of(const ta_tinyscript_executor *state, ta_binary64 value);
+/* The bridge frame a call or a resume pushes when the callee's module is not the running one (it
+ * gives the running module back when the callee leaves, with its truth result). */
 bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result);
 /* A linked image's or the built-ins' module, as prepared: its closure_new imports make the closures
  * of its own (linked_function), and its calls of a callee it does not know take a bridge back to the

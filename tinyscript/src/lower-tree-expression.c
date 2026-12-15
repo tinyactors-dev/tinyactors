@@ -663,7 +663,7 @@ static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_
         return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ta_equal(text, ta_text("NaN"))) return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ta_binary64_nan()});
     if (ta_equal(text, ta_text("Infinity"))) return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0 / 0.0});
-    if (ta_callable(lowering->program, lowering->place->source_index, text) != UINT32_MAX ||
+    if (ta_named_function(lowering->program, lowering->place->source_index, text) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, text)) return 0;
     return ta_tree_global_read(lowering, text, site);
 }
@@ -1160,7 +1160,7 @@ static uint32_t ta_tree_typeof_name(ta_tree_lowering *lowering, const ta_tree_un
     /* A function's arguments object, or an arrow's, is no global (ta_tree_resolve reads it). */
     if ((lowering->arguments || lowering->arguments_cell) && ta_equal(name, ta_text("arguments"))) return 0;
     if (ta_session_binding(lowering->place, name, &session) ||
-        ta_callable(lowering->program, lowering->place->source_index, name) != UINT32_MAX ||
+        ta_named_function(lowering->program, lowering->place->source_index, name) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, name)) return 0;
     for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
         if (ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name))) return 0;
@@ -2937,7 +2937,7 @@ static bool ta_tree_static_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
         return false;
     if (ta_tree_session_name(lowering, owner).kind == TA_TREE_NAME_SESSION ||
         ta_module_name(lowering->program, lowering->place->source_index, owner) != NULL ||
-        ta_callable(lowering->program, lowering->place->source_index, owner) != UINT32_MAX) return false;
+        ta_named_function(lowering->program, lowering->place->source_index, owner) != UINT32_MAX) return false;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)

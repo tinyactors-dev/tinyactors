@@ -1216,14 +1216,11 @@ bool ta_to_bigint(ta_tinyscript_executor *state, ta_binary64 value);
 
 /* Built-ins: each module's block is its own. */
 
-/* builtin-function.c */
+/* callable.c */
 uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref);
 ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binary64 function);
 /* A guest function value: a program's (ta_function_target) or one compiled at run time. */
 bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref);
-/* linked.c: a function value compiled at run time (a linked image's closure): true, with what its
- * image says about it in info (may be NULL). */
-bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info);
 uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 function);
 /* realm.c (p4-realms): %Object.prototype% of a constructor's guest realm when that is not the running
  * one (GetPrototypeFromConstructor step 4), else 0. */

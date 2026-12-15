@@ -1562,7 +1562,7 @@ const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_t
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
-    uint32_t definition = ta_callable(program, lowering->place->source_index, ta_tree_text(lowering, node));
+    uint32_t definition = ta_named_function(program, lowering->place->source_index, ta_tree_text(lowering, node));
     if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
         return 0;
     return ta_tree_definition_function(lowering, definition, ta_tree_site(lowering, node));

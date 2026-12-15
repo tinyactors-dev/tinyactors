@@ -23,26 +23,27 @@
   <module id="wasm-out" files="emit wasm-merge wasm-host shadow" uses="base ir">
     <role>Backend B: the IR as a WebAssembly module, and the only place a WebAssembly shape is chosen.</role>
   </module>
-  <module id="front" files="compiler source binding imports commonjs resolve hints literal place estree discovery protocol lower-tree*" uses="base text wire pattern ir bytecode wasm-out">
+  <module id="front" files="compiler source binding imports commonjs resolve hints literal place estree discovery protocol lower-tree*" uses="base text callable wire pattern ir bytecode wasm-out">
     <role>Source to IR: the parse, the resolve pass, lowering, the module graph, and the driver that hands the IR to a back end. Every fact comes from the tree, none from the text.</role>
   </module>
 
-  <module id="heap" files="heap object property own-property value collection proxy array-guest iterator-guest namespace" uses="base text">
+  <module id="callable" files="callable" uses="base text"><role>What a function value is and what a native is: the records every stage that calls, inspects or prints a callable reads. It reads closures, images and the natives' table, and runs nothing.</role></module>
+  <module id="heap" files="heap object property own-property value collection proxy array-guest iterator-guest namespace" uses="base text callable">
     <role>Handles, records, shapes, properties, the collector. A payload's layout comes from its descriptor; an exotic object's behaviour from its kind's operations. It calls no built-in and no interpreter.</role>
   </module>
-  <module id="image" files="wasm image prepare" uses="base text wire heap">
+  <module id="image" files="wasm image prepare" uses="base text callable wire heap">
     <role>A compiled image read, validated against the instruction table, and prepared for the interpreter.</role>
   </module>
-  <module id="exec" files="interpreter native driver visit-fast" uses="base text heap image">
+  <module id="exec" files="interpreter native driver visit-fast" uses="base text callable heap image">
     <role>Frames and the register interpreter: one way to enter a frame, one way to leave it, fuel and yield. A native is called through its descriptor.</role>
   </module>
-  <module id="library" files="builtin-* builtins builtins-bc intl-* math atomics regexp-vm promise events" uses="base text wire pattern heap exec">
+  <module id="library" files="builtin-* builtins builtins-bc intl-* math atomics regexp-vm promise events" uses="base text callable wire pattern heap exec">
     <role>The standard library: C kernels that take primitives, and the TypeScript built-ins (builtins/*.ts) for everything that can run guest code. It asks the interpreter for a call and the realm for an intrinsic; it never parks a session.</role>
   </module>
-  <module id="host" files="realm shadow-realm offload timers fetch atomics-host" uses="base text wire heap image exec library">
+  <module id="host" files="realm shadow-realm offload timers fetch atomics-host" uses="base text callable wire heap image exec library">
     <role>A session and its host: realms and their intrinsics, the parked request, replies, effects, offload and reload. The top of the runtime: nothing below calls it.</role>
   </module>
-  <module id="dynamic" files="linked" uses="base text wire heap image exec library front host">
+  <module id="dynamic" files="linked" uses="base text callable wire heap image exec library front host">
     <role>Code compiled at run time (eval, new Function): the one place the runtime calls the compiler.</role>
   </module>
 
@@ -91,4 +92,3 @@
     <what>Reading a LEB128 number, a name or a slice is a function of base, and the Unicode tables are text's. Today Backend B borrows the image loader's readers, LEB128 is decoded in about nine places, and the pattern compiler reaches into the library for case tables.</what>
   </abstraction>
 </modules>
-

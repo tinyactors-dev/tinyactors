@@ -198,7 +198,7 @@ static bool ta_passed_on(const ta_parameter_site *site, size_t start, size_t end
         (mark == 5 || !ta_name_byte(text.data[mark - 6]))) return false;
     bool construct = mark >= 3 && ta_equal((ta_bytes){text.data + mark - 3, 3}, ta_text("new")) &&
         (mark == 3 || !ta_name_byte(text.data[mark - 4]));
-    return member || construct || ta_callable(site->program, site->function->source, callee) == UINT32_MAX;
+    return member || construct || ta_named_function(site->program, site->function->source, callee) == UINT32_MAX;
 }
 
 /* A property access accepts an arbitrary receiver. Inferring a numeric export ABI from a parameter
@@ -249,7 +249,7 @@ static uint32_t ta_next_callee(const ta_program *program, const ta_function *fun
         if (binding == TA_RESOLVE_NONE) continue;
         uint32_t target = resolved->bindings[binding].lifted ?
             ta_lifted_definition(program, function->source, &resolved->bindings[binding]) :
-            ta_callable(program, function->source, resolved->bindings[binding].name);
+            ta_named_function(program, function->source, resolved->bindings[binding].name);
         const ta_function *callee = target == UINT32_MAX ? NULL : &program->functions[target];
         if (callee && (callee->infer_result || callee->inferred_parameters ||
                        (callee->result_type != TA_DYNAMIC && callee->result_type != TA_VOID)) &&

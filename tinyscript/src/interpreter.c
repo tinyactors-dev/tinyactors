@@ -497,10 +497,12 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
         if (saved->linked == TA_GENERATOR_BUILTINS) {
             module = &ta_builtins_module;
             realm = state->session.guest_realm;
-        } else
-            module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) :
-                state->session.program;
-        if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        } else if (saved->linked) {
+            ta_callee made = ta_callee_of(state, ta_pack_value(TA_FUNCTION, saved->linked));
+            if (!made.function || made.program) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            module = made.module;
+            realm = made.realm;
+        } else module = state->session.program;
         bridged = module != state->session.module || realm != state->session.guest_realm;
         if (bridged && !ta_linked_bridge(state, state->hot.value_count, call->truth_result)) return false;
         if (realm != state->session.guest_realm && !ta_guest_realm_switch(state, realm)) return false;

@@ -567,7 +567,7 @@ typedef struct ta_class_plan {
     uint32_t constructor, default_constructor; /* One-based closures, 0 for none. */
 } ta_class_plan;
 const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uint32_t offset);
-uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
+uint32_t ta_named_function(const ta_program *program, uint32_t source, ta_bytes name);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
 

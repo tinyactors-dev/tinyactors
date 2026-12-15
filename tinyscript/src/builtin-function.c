@@ -2,20 +2,6 @@
  * properties, constructors and receivers, class linking, fields and methods. */
 #include "builtin.h"
 
-uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref)
-{
-    if (ref >= 0) return ta_guest_function_reference(state, ref) ? (uint32_t)ref : 0;
-    const ta_closure *closure = ta_closure_at(state, ref); /* The common negative reference first. */
-    if (closure) return closure->count == closure->capacity ? closure->function : 0;
-    if (ta_bound_at(state, ta_pack_value(TA_FUNCTION, ref))) return 1; /* Native forwarding table slot. */
-    return ta_proxy_object(state, ta_pack_value(TA_FUNCTION, ref)) ? 1 : 0; /* A callable Proxy forwards there too. */
-}
-
-bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref)
-{
-    return ta_function_target(state, ref) != 0 || ta_linked_function(state, ta_pack_value(TA_FUNCTION, ref), NULL);
-}
-
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     if (intrinsic == TA_INTRINSIC_CELL_NEW)
