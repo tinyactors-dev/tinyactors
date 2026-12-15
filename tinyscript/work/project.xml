@@ -173,13 +173,13 @@
     <problem>protocol/cbor.mjs (342 lines) and tools/suites/cbor.mjs (119 lines) both encode and decode the host protocol's CBOR. The host side of the protocol is written in protocol/host-adapter.mjs for the conformance kit, in tools/suites/host.mjs for the library suites and in tests/lib/host.js. A change to the protocol's value table has to be made in each.</problem>
     <evidence>
       <ref path="protocol/cbor.mjs" lines="1-2">the strict codec of the conformance kit</ref>
-      <ref path="tools/suites/cbor.mjs" lines="1-5">a second codec for the same frames and values</ref>
+      
       <ref path="tools/suites/host.mjs" lines="1-10">a second host</ref>
     </evidence>
     <solution>tools/suites imports protocol/cbor.mjs. The suites' host is built on the conformance kit's host adapter, or the kit's adapter on it, so one module answers the protocol in JavaScript.</solution>
     <done>One CBOR codec file in JavaScript.</done>
     <measure at-most="1" baseline="2">ls protocol/cbor.mjs tools/suites/cbor.mjs 2&gt;/dev/null | wc -l</measure>
-  </item>
+  <cleared date="2026-12-15" commit="5e67378e370f" value="1" met="true"/></item>
   <item id="w-cli-legacy-callers" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
     <title>The command line keeps hidden old commands, and the tests are their main callers</title>
     <problem>spec/cli.xml keeps the commands the new ones replaced, hidden from the help, and spec/cli-callers.xml lists who still calls them: 86 kinds of use, most of them in tests/cases/, 170 in builtins.xml alone. The repository's rule is to change an interface in place and migrate every caller in the same change. Two spellings of each command stay in the tool, the documentation and the schema until the cases move.</problem>
