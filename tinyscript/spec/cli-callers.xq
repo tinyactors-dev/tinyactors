@@ -23,7 +23,6 @@ declare variable $replacements := map {
 declare variable $scripts := (
   ['test262/run-one.sh', 'run', '"\$TINYSCRIPT" run '],
   ['wpt/run.sh', 'run', '"\$TINYSCRIPT" run '],
-  ['typescript-suite/run.mjs', 'run', '\["run", '],
   ['tests/wasm-host/test.mjs', 'compile', '\[''compile'', '],
   ['tests/wasm-host/test.mjs', 'run', '\[''run'', '],
   ['tests/wasm-host/test.mjs', '--link', '\[''--link'', '],

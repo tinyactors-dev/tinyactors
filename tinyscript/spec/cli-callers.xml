@@ -75,9 +75,7 @@
   <caller file="wpt/run.sh">
     <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
   </caller>
-  <caller file="typescript-suite/run.mjs">
-    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
-  </caller>
+  
   <caller file="tests/wasm-host/test.mjs">
     <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
     <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>

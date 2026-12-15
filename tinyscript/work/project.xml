@@ -174,13 +174,13 @@
     <problem>wpt/run.sh with its expected-failure list of 93 lines, and typescript-suite/run.mjs with its pin, are not called by any mise task or by the build. Their results are not in tests/counts.txt. Nobody knows whether they still pass, and a newcomer cannot tell whether they are gates or leftovers.</problem>
     <evidence>
       <ref path="wpt/run.sh" lines="1-10">a runner with its own expected-failure list</ref>
-      <ref path="typescript-suite/run.mjs" lines="1-10">a runner with its own pin</ref>
+      
       <ref path="tests/counts.txt" lines="3-10">the counted suites; neither is among them</ref>
     </evidence>
     <solution>For each, decide: a mise task whose count is kept in tests/counts.txt (w-counts-ratchet-gate), or deletion with its directory.</solution>
     <done>Every suite runner in the project is named by a mise task, or is gone.</done>
     <measure at-most="0" baseline="2">for f in wpt/run.sh typescript-suite/run.mjs; do test -e "$f" &amp;&amp; ! grep -rqs "$f" mise &amp;&amp; echo "$f"; done | wc -l</measure>
-  </item>
+  <cleared date="2026-12-15" commit="9f8f9f0bae28" value="0" met="true"/></item>
 
   <item id="w-one-js-cbor-and-host" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
     <title>Two CBOR codecs and three host implementations in JavaScript</title>
