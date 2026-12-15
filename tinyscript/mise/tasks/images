@@ -38,7 +38,7 @@ require_relative '../lib/tinyscript/images'
 
 begin
   workspace = Tinyscript::Workspace.current
-  abort 'images: not in a workspace (make one with mise run workspace NAME)' unless workspace
+  abort 'images: not in a git checkout' unless workspace
 
   index = ARGV.index('--build')
   build = index ? ARGV.slice!(index, 2).last : 'build/images'

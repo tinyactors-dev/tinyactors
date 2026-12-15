@@ -17,34 +17,34 @@
   </item>
   <item id="w-corpus-charts" priority="carried" kind="gap" verdict="confirmed" effort="medium">
     <title>Chart code is the W3C suite and six fixtures, not a corpus</title>
-    <problem>The charts the SCXML adapter runs are the W3C suite, six fixtures under tests/ and the four charts of bench/memory. The repository's example and website charts (about 140 .scxml files in the bindings' examples and the website) are not collected, so no chart that an application wrote feeds g-w3c, g-memory or a workload. The adapter itself is done: the W3C suite passes 191 of 191 and land counts it.</problem>
+    <problem>The charts the SCXML adapter runs are the W3C suite, six fixtures under tests/ and the four charts of bench/memory. The repository's example and website charts (about 140 .scxml files in the bindings' examples and the website) are not collected, so no chart that an application wrote feeds g-w3c, g-memory or a workload. The adapter itself is done: the W3C suite passes 191 of 191 and tests/counts.txt holds it.</problem>
     <evidence>
       <ref path="mise/lib/tinyscript/build.rb" lines="33-34">FIXTURES: the six local charts scxml-test runs</ref>
       <ref path="tests/counts.txt" lines="6">fixtures.passed 6</ref>
       <ref path="tests/counts.txt" lines="10">w3c.passed 191</ref>
     </evidence>
-    <solution>Collect the example and website charts that name the ecmascript datamodel, with the programs their hosts need, under corpus/charts, each with its expected outcome (a final state, or the reason it cannot run alone). Run each through the adapter in the scxml goal, and let land count them. The charts never enter the census ranking.</solution>
+    <solution>Collect the example and website charts that name the ecmascript datamodel, with the programs their hosts need, under corpus/charts, each with its expected outcome (a final state, or the reason it cannot run alone). Run each through the adapter in the scxml goal, and let the counted suites (w-counts-ratchet-gate) count them. The charts never enter the census ranking.</solution>
     <done>Every chart of corpus/charts reaches its expected outcome through the adapter, or is listed with its reason.</done>
     <measure at-least="20" baseline="0">find corpus/charts -name '*.scxml' 2&gt;/dev/null | wc -l</measure>
     <from packet="p0-corpus-charts"/>
   </item>
   <item id="w-grammar-census" priority="carried" kind="gap" verdict="suspected" effort="small">
     <title>The census's corpus refusals are not shown closed</title>
-    <problem>Census 2 named six corpus transcripts the grammar refused (ai-provider-utils-array, -default and -intersection; cf-agents-events, -stored-replies and -tui-view). Nothing counted shows them compiling today: land counts the transcripts of tests/ and the real-code libraries, and the 53 corpus transcripts of the other projects run only by hand through corpus/run.sh. The test262 half is done: import defer, import source and accessor fields are in tinyparse's standard grammar, grammar/ holds only the TypeScript extension, and the expected-failure list is down to one test.</problem>
+    <problem>Census 2 named six corpus transcripts the grammar refused (ai-provider-utils-array, -default and -intersection; cf-agents-events, -stored-replies and -tui-view). Nothing counted shows them compiling today: the counted suites hold the transcripts of tests/ and the real-code libraries, and the 53 corpus transcripts of the other projects run only by hand through corpus/run.sh. The test262 half is done: import defer, import source and accessor fields are in tinyparse's standard grammar, grammar/ holds only the TypeScript extension, and the expected-failure list is down to one test.</problem>
     <evidence>
       <ref path="test262/expected-failures.txt" lines="6-7">one listed failure, a 4 MiB eval</ref>
       <ref path="corpus/run.sh" lines="1-4">the corpus replay counts Tinyscript's passes and fails nothing</ref>
       <ref path="mise/lib/tinyscript/checks.rb" lines="175-183">land's counts stop at the transcripts of tests/ and real.passed</ref>
       <ref path="src/source.c" lines="352">the generic INVALID message the census grouped by</ref>
     </evidence>
-    <solution>First run mise run refusals and read the three rows (unsupported token or invalid source, unexpected token in supported syntax, expected identifier). A row that is still there is a change to tinyparse's standard grammar with a test there, or is routed to the compiler. Then let land count the corpus replay as corpus.passed in tests/counts.txt, so a grammar change that loses a corpus program is refused.</solution>
+    <solution>First run mise run refusals and read the three rows (unsupported token or invalid source, unexpected token in supported syntax, expected identifier). A row that is still there is a change to tinyparse's standard grammar with a test there, or is routed to the compiler. Then let the counted suites (w-counts-ratchet-gate) count the corpus replay as corpus.passed in tests/counts.txt, so a grammar change that loses a corpus program is refused.</solution>
     <done>mise run refusals shows none of the three rows for a corpus transcript, and tests/counts.txt holds corpus.passed.</done>
     <measure at-least="1" baseline="0">grep -c '^corpus\.passed ' tests/counts.txt</measure>
     <from packet="p1-grammar-census"/>
   </item>
   <item id="w-modules-published" priority="carried" kind="gap" verdict="suspected" effort="small">
     <title>One real-code program of 139 does not run, and nothing names it</title>
-    <problem>g-real-code's plan lists 139 programs (47 published entries and 92 selected tests of zod, xstate, @xstate/store and Pi), and land's ratchet holds real.passed at 138. Which program is short, and whether its cause is a module form, is recorded nowhere. The packet's steps are done: ../ and nested specifiers, bare and # specifiers through package.json, CommonJS, .mjs, an async generator exported by a module that is not the entry, and Pi Durable's own dependencies vendored.</problem>
+    <problem>g-real-code's plan lists 139 programs (47 published entries and 92 selected tests of zod, xstate, @xstate/store and Pi), and tests/counts.txt holds real.passed at 138. Which program is short, and whether its cause is a module form, is recorded nowhere. The packet's steps are done: ../ and nested specifiers, bare and # specifiers through package.json, CommonJS, .mjs, an async generator exported by a module that is not the entry, and Pi Durable's own dependencies vendored.</problem>
     <evidence>
       <ref path="tests/counts.txt" lines="7">real.passed 138</ref>
       <ref path="corpus/tools/real-code.xq" lines="10-25">the plan: every bare specifier of a library's vendor records and every selected test</ref>
@@ -132,7 +132,7 @@
   </item>
   <item id="w-sessions-hibernated-gate" priority="carried" kind="gap" verdict="confirmed" effort="medium">
     <title>bench/memory has no hibernated column and fails nothing, and a Date in a session wakes as a plain object</title>
-    <problem>bench/memory/run.sh prints resident and malloc bytes per session and ends with the CSV's path: it measures no hibernated session and fails no landing that puts a chart above QuickJS. And the session's value writer refuses a promise but writes any other branded record from its own data properties, so a session variable holding a Date, a boxed primitive, an ArrayBuffer, a DataView or a typed array other than Uint8Array is stored without its brand and answers wrongly after a wake. Done: the session record's counts are uint32_t, and an XML document in a session is refused at hibernation, naming the variable, so it stays whole.</problem>
+    <problem>bench/memory/run.sh prints resident and malloc bytes per session and ends with the CSV's path: it measures no hibernated session and fails no change that puts a chart above QuickJS. And the session's value writer refuses a promise but writes any other branded record from its own data properties, so a session variable holding a Date, a boxed primitive, an ArrayBuffer, a DataView or a typed array other than Uint8Array is stored without its brand and answers wrongly after a wake. Done: the session record's counts are uint32_t, and an XML document in a session is refused at hibernation, naming the variable, so it stays whole.</problem>
     <evidence>
       <ref path="bench/memory/run.sh" lines="42">the CSV's columns: no hibernated bytes, no blob size</ref>
       <ref path="bench/memory/run.sh" lines="50-63">the loop prints each run and compares nothing</ref>
@@ -140,7 +140,7 @@
       <ref path="src/realm.c" lines="1997-2011">only a Uint8Array and a shared buffer are written as what they are</ref>
       <ref path="datamodel/test.c" lines="240-245">the XML refusal, tested</ref>
     </evidence>
-    <solution>First the wrong answer: the session path refuses a record whose brand is not none, naming the variable, as it refuses a promise; a test in datamodel/test.c holds a Date across a hibernate. Then Date, the boxed primitives, ArrayBuffer, DataView and the typed arrays are written with their brand (CBOR tag 1 for a Date, RFC 8746 tags for typed arrays) and woken as what they were. In bench/memory: a hibernated column (bytes the engine still holds, which g-memory says is none, and the blob's size, against QuickJS's), and an exit status of 1 when a Tinyscript chart's resident bytes exceed QuickJS's, idle or after one event; land runs the 10,000 size when a change touches the session record, the heap or the datamodel.</solution>
+    <solution>First the wrong answer: the session path refuses a record whose brand is not none, naming the variable, as it refuses a promise; a test in datamodel/test.c holds a Date across a hibernate. Then Date, the boxed primitives, ArrayBuffer, DataView and the typed arrays are written with their brand (CBOR tag 1 for a Date, RFC 8746 tags for typed arrays) and woken as what they were. In bench/memory: a hibernated column (bytes the engine still holds, which g-memory says is none, and the blob's size, against QuickJS's), and an exit status of 1 when a Tinyscript chart's resident bytes exceed QuickJS's, idle or after one event; the counted suites (w-counts-ratchet-gate) run the 10,000 size when a change touches the session record, the heap or the datamodel.</solution>
     <done>datamodel-test hibernates and wakes every value kind the datamodel holds with the same answers, and bench/memory's gate passes at 100,000 sessions, hibernated column included.</done>
     <measure at-least="1" baseline="0">grep -c 'hibernated' bench/memory/run.sh</measure>
     <from packet="p3-sessions"/>
@@ -170,5 +170,5 @@
     <done>tests/typed-shape-guards.ts passes on the bytecode and the WebAssembly back end, and orders.js and the SCXML benchmarks beat QuickJS-ng with g-memory holding.</done>
     <measure at-least="1" baseline="0">ls tests/typed-shape-guards.ts 2&gt;/dev/null | wc -l</measure>
     <from packet="p7-typed-shapes"/>
-  </item>
+  </item><item id="w-orders-profile-rerun" priority="carried" kind="gap" verdict="suspected" effort="medium"><title>The orders.js audit's collector findings were never measured again</title><problem>The audit of orders.js at a5e9ad93 (formerly docs/audits/orders-a5e9ad93.xml, in git history) found three costs beside the async drivers, which w-async-memory carries. A running heap collected after allocating a quarter to a half of its live set: 3,325 full collections on the repeated profile, 40 % of its instructions. A session paid a collection at every park: 1.26 G instructions on the sessions profile. And Proxy traps through Reflect ran at 7.3 times QuickJS-ng, the event's RegExps at 3.7 times, Reflect.apply of a linked function at 8 times. The heap's sizing has changed since (ta_pack_parked now keeps a capped headroom), and nobody ran the three profiles again, so whether each finding still holds is unknown.</problem><evidence><ref path="bench/profiles/orders.js">the program of the three profiles: once, repeated, sessions</ref><ref path="src/realm.c" lines="292-300">ta_pack_parked, changed since the audit</ref><ref path="src/realm.c" lines="2812">ta_collect_place, where a heap is resized</ref></evidence><solution>Run the once, repeated and sessions profiles of bench/profiles/orders.js under Callgrind beside QuickJS-ng and record instructions and the number of collections in bench/profiles/RESULTS.md, with the date, the commit and the machine. For each of the three findings that still holds, write an item of its own with a measure; drop the ones that do not, saying so in the results.</solution><done>bench/profiles/RESULTS.md holds the three profiles' instructions and collections at a named commit, and each finding is an item or is recorded as gone.</done><measure at-least="1" baseline="0">ls bench/profiles/RESULTS.md 2&gt;/dev/null | wc -l</measure></item>
 </audit>

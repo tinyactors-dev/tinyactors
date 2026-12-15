@@ -6,7 +6,7 @@ carries 20 KB of tables. orders.js compiles in 134.2 M, from 318.3 M; a small ne
 0.718 M, from 1.19 M, under its target of 1 M. orders.js's target (104 M) waits on
 p2-native-builtins, which removes the promise drivers (`ta_link_promise`, 70 M, and the parse of
 16.9 KB of their sources). Step 2 fixed one defect in the parser (below); what is left of it is
-spread thin. From the orders.js audit (docs/audits/orders-a5e9ad93.xml,
+spread thin. From the orders.js audit (in git history, at a5e9ad93; work item w-orders-profile-rerun,
 S3 and f-library-source).
 
 ## Whom it serves, who pays

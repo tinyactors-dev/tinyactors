@@ -13,8 +13,10 @@ module Tinyscript
   # An agent's private workspace: an export of origin/main (not a
   # checkout and not a worktree) with the commit it was exported from, its
   # base, recorded in .workspace.json, and the XQuery Update files of its
-  # specification edits in .spec-updates/. Nobody builds in the shared
-  # checkout; `mise run land` lands a workspace's change there.
+  # specification edits in .spec-updates/. mise run land, which landed a
+  # workspace's change, is removed (d-land-retired): the tasks use this class
+  # to find sxml and the repository, and the rest has no caller
+  # (work item w-counts-ratchet-gate).
   class Workspace
     METADATA = '.workspace.json'
     UPDATES = '.spec-updates'
@@ -40,15 +42,23 @@ module Tinyscript
     end
 
     # The workspace named by --workspace DIR (removed from ARGV), else the
-    # one around the directory mise was run from, else around this checkout.
+    # one around the directory mise was run from, else around this checkout,
+    # else the checkout itself, based on its HEAD: a task that compares with
+    # the base then shows the working tree's own change.
     def self.current(arguments = ARGV)
       index = arguments.index('--workspace')
       if index
         arguments.delete_at(index)
         directory = arguments.delete_at(index) or raise Failed, '--workspace needs a directory'
-        return find(directory) || raise(Failed, "#{directory} is not a workspace (no #{METADATA}); make one with mise run workspace")
+        return find(directory) || raise(Failed, "#{directory} is not a workspace (no #{METADATA})")
       end
-      find(ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd)) || find(Tinyscript::CHECKOUT)
+      find(ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd)) || find(Tinyscript::CHECKOUT) || checkout
+    end
+
+    # The checkout this code runs from as a workspace based on its HEAD, or nil outside git.
+    def self.checkout
+      repository = checkout_repository or return nil
+      new(Tinyscript::CHECKOUT, repository: repository, base: Git.new(repository).commit('HEAD'))
     end
 
     # The repository of the checkout this code runs from, when it is one.

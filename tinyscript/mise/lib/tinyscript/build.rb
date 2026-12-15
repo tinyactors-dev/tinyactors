@@ -30,7 +30,7 @@ module Tinyscript
     # The benchmark's programs, in the order of bench/workloads.xml (mise run bench:report checks it).
     BENCHMARKS = %w[scalar checksum calls reconnect deadline collector fragments deduplicate offsets recent backlog
                     policy callbacks closures reduction requests telemetry dispatch].map { |name| "bench/#{name}.js" }.freeze
-    # The SCXML fixtures scxml-test runs, and land counts.
+    # The SCXML fixtures scxml-test runs, and Checks counts.
     FIXTURES = %w[environment foreach payload script session-var dom].map { |name| "tests/scxml-#{name}.scxml" }.freeze
     # The scenarios a session's storage must pass (p1-state): hibernation, migration and snapshots.
     SCENARIOS = %w[hibernate migrate snapshot].freeze
@@ -525,7 +525,7 @@ module Tinyscript
       spec_scripts
     end
 
-    # What land requires to pass (mise/lib/tinyscript/checks.rb), beside the suites it counts.
+    # The gates of Checks (mise/lib/tinyscript/checks.rb), beside the suites it counts.
     def test_gates
       lint
       all

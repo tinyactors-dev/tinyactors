@@ -8,8 +8,9 @@ require_relative 'test262'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
-# The checks a commit passes before it lands, on a clean export of its
-# tree. Gates must pass: the acronym rule, the build's test-gates (the lint,
+# The checks mise run land ran before a commit landed, on a clean export of
+# its tree. Land is removed (d-land-retired) and nothing runs them now: the
+# work item w-counts-ratchet-gate decides whether they join mise run test. Gates must pass: the acronym rule, the build's test-gates (the lint,
 # the build, the specification, the grammars' totality, the IR, regexp, ESTree
 # and operator tests) and spec.valid. Counted suites
 # are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,

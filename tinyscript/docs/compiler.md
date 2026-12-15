@@ -977,7 +977,7 @@ inlining go.
 
 ## Where performance goes next
 
-The [compiler audit](audits/compiler-d1169c6c.xml)'s five paths have
+The compiler audit of 2026-12-05 (at `d1169c6c`, in git history)'s five paths have
 partly landed. Register bytecode is the only execution engine
 (`p2-bytecode-backend`): the stack WebAssembly interpreter is retired, and an
 image without register code is refused. The front end reads one tree: the
@@ -1004,28 +1004,9 @@ single rewrite):
 
 ## Audits
 
-Point-in-time architectural audits live in `docs/audits/` as XML documents
-validated against [`docs/audits/audit.xsd`](audits/audit.xsd) (XSD 1.1).
-Each audit records verified findings (with concrete scenarios and source
-references) alongside design proposals—each proposal requires at least two
-alternatives with goal-linked pros and cons and an explicit recommendation.
-
-- [`docs/audits/compiler-d1169c6c.xml`](audits/compiler-d1169c6c.xml) —
-  compiler architecture audit at `d1169c6c` (2026-12-05), which fed
-  `p4-compiler-refactor` and, through d-compiler-opt, the p7 packets in
-  `spec/tinyscript.xml`.
-
-Common audit commands (powered by `sxml`, run from `tinyscript/`):
-
-- `mise run audit` — overview of the newest audit (counts, sections, proposals)
-- `mise run audit:list` — list all audits in `docs/audits/`
-- `mise run audit:check` — validate every audit against `docs/audits/audit.xsd`
-- `mise run audit:findings [--kind ...] [--severity ...] [--area ...] [--status ...]` — filter findings
-- `mise run audit:proposals [--status ...]` — list proposals and recommended alternatives
-- `mise run audit:goals` — list project goals and how alternatives weigh against them
-- `mise run audit:refs <id>` — show cross-references for a finding, proposal, alternative, goal, or section
-- `mise run audit:show <id>` — render one entry in full Markdown
-- `mise run audit:render [--level toc|summary|full|entry] [--entry <id>] [--output <file>]` — render an audit as Markdown at the chosen detail level
+Audits are recorded in `work/*.xml` as items with measures, and `mise run work`
+lists them (`work/README.md`). The compiler's are `work/front-end.xml` and
+`work/ir-backends.xml`.
 
 ## Words used here
 

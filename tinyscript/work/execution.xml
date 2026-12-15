@@ -46,7 +46,7 @@
       <ref path="spec/instructions.xsl" lines="229-230">ta_native_restartable generated from the native table</ref>
       <ref path="src/array-guest.c" lines="14-41">the predicates that keep a call in the array native</ref>
     </evidence>
-    <solution>Make the TypeScript built-in the definition of every built-in that can run guest code. It does the conversions, the property reads and the calls as ordinary bytecode, and calls C kernels that take primitives and plain objects only and never fail with UNSUPPORTED. A C fast path stays as a guarded kernel the TypeScript calls first (a dense array, a default species). The replay driver, ta_native_restartable, the restartable attribute, the journal and snapshot helpers, the arms at src/native.c:2590-2630 and the routing in ta_call_window go. Move one family at a time (Array, TypedArray, Reflect, the collections, Web), each landing with its test262 slice unchanged.</solution>
+    <solution>Make the TypeScript built-in the definition of every built-in that can run guest code. It does the conversions, the property reads and the calls as ordinary bytecode, and calls C kernels that take primitives and plain objects only and never fail with UNSUPPORTED. A C fast path stays as a guarded kernel the TypeScript calls first (a dense array, a default species). The replay driver, ta_native_restartable, the restartable attribute, the journal and snapshot helpers, the arms at src/native.c:2590-2630 and the routing in ta_call_window go. Move one family at a time (Array, TypedArray, Reflect, the collections, Web), each in a commit with its test262 slice unchanged.</solution>
     <done>No native is run twice for one call. The source has no replay journal and no restartable flag, and ta_call_window never reads UNSUPPORTED to choose an implementation.</done>
     <measure at-most="0" baseline="159">grep -ohE 'ta_replay_[a-z_]+|ta_native_restartable' src/*.c src/*.h | wc -l</measure>
     <from packet="p2-native-builtins"/>
@@ -120,7 +120,7 @@
   </item>
   <item id="w-one-frame-enter" priority="semantic-ir" kind="duplication" verdict="confirmed" effort="large">
     <title>About fifteen paths enter a function, and six write the frame layout by hand</title>
-    <problem>A call is made by CALL_GUEST inline, DISPATCH_CALL inline, the frameless fast call, the tail call, ta_bc_guest_slow, ta_bc_dispatch_slow through ta_dispatch_padded and ta_start_frame_padded, ta_bc_indirect_slow, ta_bc_linked_guest, ta_bc_forward_guest, CALL_UNARY and DISPATCH_SLOT in bytecode, and by ta_call_native, ta_linked_call, ta_call_builtin_bc, ta_driver_call, ta_enter_export and ta_generator_resume from C. The frame layout (receiver, the lanes, then callee, undefined and the argument count) is written out at six places in interpreter.c, and "type->count - 3" or "- 4" recovers the arity at 22 places in src/. ta_dispatch_padded still treats a call as the image's dispatch function with a call_indirect that the VM matches. ta_native_frame is built from six positional values. A change to the calling convention (p7) edits each path.</problem>
+    <problem>A call is made by CALL_GUEST inline, DISPATCH_CALL inline, the frameless fast call, the tail call, ta_bc_guest_slow, ta_bc_dispatch_slow through ta_dispatch_padded and ta_start_frame_padded, ta_bc_indirect_slow, ta_bc_linked_guest, ta_bc_forward_guest, CALL_UNARY and DISPATCH_SLOT in bytecode, and by ta_call_native, ta_linked_call, ta_call_builtin_bc, ta_driver_call, ta_enter_export and ta_generator_resume from C. The frame layout (receiver, the lanes, then callee, undefined and the argument count) is written out at six places in interpreter.c, and "type-&gt;count - 3" or "- 4" recovers the arity at 22 places in src/. ta_dispatch_padded still treats a call as the image's dispatch function with a call_indirect that the VM matches. ta_native_frame is built from six positional values. A change to the calling convention (p7) edits each path.</problem>
     <evidence>
       <ref path="src/interpreter.c" lines="2148-2152">layout in the fast call</ref>
       <ref path="src/interpreter.c" lines="2440-2466">layout in ta_start_frame_padded</ref>
@@ -130,7 +130,7 @@
       <ref path="src/interpreter.c" lines="1579-1585">ta_native_frame from positional values</ref>
       <ref path="src/native.c" lines="1987-1992">the same layout pushed on the value stack</ref>
     </evidence>
-    <solution>One always-inline frame-enter primitive that takes the callee's function, the receiver, the arguments and their count, and writes the layout once. Every path above calls it. The call's arity is a field of the prepared function, not type->count minus a constant. ta_native_frame's flags get names at each call.</solution>
+    <solution>One always-inline frame-enter primitive that takes the callee's function, the receiver, the arguments and their count, and writes the layout once. Every path above calls it. The call's arity is a field of the prepared function, not type-&gt;count minus a constant. ta_native_frame's flags get names at each call.</solution>
     <done>The frame layout is written in one function, which every call path uses.</done>
     <measure at-most="1" baseline="6">grep -cE '\[lanes \+ 3u?\]' src/interpreter.c</measure>
     <from packet="p7-calling-convention"/>

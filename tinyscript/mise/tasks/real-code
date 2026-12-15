@@ -214,7 +214,7 @@ if json
   File.write(json, JSON.pretty_generate({ gate: 'g-real-code', libraries: report }) + "\n")
   puts "real-code: #{json}"
 end
-# The last line: land counts it (real.passed, mise/lib/tinyscript/checks.rb).
+# The last line: Checks counts it (real.passed, mise/lib/tinyscript/checks.rb).
 puts "real-code: #{programs_run} programs run on Tinyscript"
 if quickjs_failures.positive?
   warn "real-code: #{quickjs_failures} selected test(s) do not pass on QuickJS-ng: their transcripts or the corpus are wrong"

@@ -1,17 +1,9 @@
 <audit id="project" date="2026-12-15" commit="64fd5db70">
   <title>The specification, the build, the tests and the record</title>
   <scope>spec/ (all), PLAN.md, AGENTS.md, README.md, CHANGELOG.md, docs/*.md, docs/audits/, mise/ (tasks and lib), tools/ (lint, generators, differential, suites), the layout of tests/, test262/ (the runner, the skip table, the expected-failure list), bench/, census/, corpus/, wpt/, typescript-suite/, protocol/, api/. Is the single specification with generated tables a sound design, does the record say what the code does, and is each job done one way?</scope>
-  <verdict>Sound where the specification generates C: the IR, the instruction tables, the grammar symbols and the host protocol each have one declaration, and land checks the result. Not elegant around it: the numbers the README gives have no task behind them, decisions live in three stores with no way to retire one, and each suite brought a runner of its own. The checkout is shallow, so nothing here rests on git history.</verdict>
+  <verdict>Sound where the specification generates C: the IR, the instruction tables, the grammar symbols and the host protocol each have one declaration, and the build checks the result. Not elegant around it: the numbers the README gives have no task behind them, decisions live in three stores with no way to retire one, and each suite brought a runner of its own. The checkout is shallow, so nothing here rests on git history.</verdict>
 
-  <keep id="k-land-counts-ratchet">
-    <title>Land checks a clean export and keeps a ratchet of counts</title>
-    <why>Every landing runs the gates and the counted suites on an export of the resulting tree, and refuses a commit that lowers a passed count or raises a failure count. tests/counts.txt is the one place the counts are kept, so a regression is refused at the landing that makes it.</why>
-    <evidence>
-      <ref path="mise/lib/tinyscript/checks.rb" lines="15-27">the counts are a ratchet, read from and written to tests/counts.txt</ref>
-      <ref path="tests/counts.txt" lines="1-10">the counts of the last commit that changed one</ref>
-    </evidence>
-    <measure at-least="8" baseline="8">grep -c -E '^[a-z0-9]+\.(passed|failures) [0-9]+$' tests/counts.txt</measure>
-  </keep>
+  
   <keep id="k-cli-cases-are-data">
     <title>A test of the command-line tool is an XML case, run by one runner</title>
     <why>A case names its files, its commands and what each must give, and the schema is its check. A case that fails on main carries fails= with the failure it shows, and the runner fails the run once such a case passes, so a mark cannot outlive its bug.</why>
@@ -79,7 +71,7 @@
   </item>
 
   <item id="w-test262-full-run-recorded" priority="honest-record" kind="gap" verdict="confirmed" effort="small">
-    <title>The full test262 run's counts are in the README by hand; land checks one test in fifty</title>
+    <title>The full test262 run's counts are in the README by hand; the counted sample is one test in fifty</title>
     <problem>The README says 49,697 in-scope strict-mode tests pass and 77 are skipped by policy. No file records the run that counted them: not its Tinyscript commit, not its totals. Land counts every fiftieth test, 999 of them, and its directory list leaves out staging, which run.sh includes. The skip table excludes every test flagged noStrict or raw; the README's 77 does not include those and their number is written nowhere. A failure in the other forty-nine fiftieths is found only when someone runs the whole suite by hand.</problem>
     <evidence>
       <ref path="README.md" lines="8-10">the claim, with no run named</ref>
@@ -90,7 +82,7 @@
     </evidence>
     <solution>The full run writes test262/full-run.tsv: the Tinyscript commit, the pinned test262 commit, and the counts run, pass, fail, expected failure and skipped by reason (noStrict, raw, IsHTMLDDA and each path entry), per top directory with staging apart. The README's numbers are read from it, and validate.xq refuses a README whose numbers differ. Test262::DIRECTORIES takes its list from the same place run.sh does.</solution>
     <done>test262/full-run.tsv exists, names its commits and the excluded counts, and the README's test262 sentence is checked against it.</done>
-    <measure at-least="1" baseline="0">ls test262/full-run.tsv 2>/dev/null | wc -l</measure>
+    <measure at-least="1" baseline="0">ls test262/full-run.tsv 2&gt;/dev/null | wc -l</measure>
     <from packet="p2-control"/>
     <from packet="p2-dynamic-code"/>
     <from packet="p2-complete"/>
@@ -120,7 +112,7 @@
     </evidence>
     <solution>As the packet's brief says (mise run -q plan show p3-conformance-page): an index made ahead of time by a mise task with sxml from the pinned checkout, in static shards per directory, with each test's metadata, skip reason and expected result; the test files and harness served from the site; one runner per engine in a Web Worker with a timeout; ten timed runs after a warm-up; a tree browser with search; reduced motion respected; a Playwright test that opens one passing and one failing test and runs both in all four engines.</solution>
     <done>The conformance section is built with the site, any test can be found by path or feature and run in all four engines with ten timed runs each, and its Playwright test passes in Chromium.</done>
-    <measure at-least="1" baseline="0">ls ../website/sites/tinyscript/content/pages/conformance*.xml 2>/dev/null | wc -l</measure>
+    <measure at-least="1" baseline="0">ls ../website/sites/tinyscript/content/pages/conformance*.xml 2&gt;/dev/null | wc -l</measure>
     <from packet="p3-conformance-page"/>
   </item>
 
@@ -139,13 +131,13 @@
 
   <item id="w-spec-plan-split-out" priority="honest-record" kind="structure" verdict="confirmed" effort="medium" after="w-decisions-one-store">
     <title>The specification mixes generating tables with a closed plan, on lines too long to review</title>
-    <problem>spec/tinyscript.xml is 1.1 MB. Forty of its lines are longer than 3,000 characters, the longest 62,681, because a packet or a decision is one line of prose. The file is both the input of the build (the IR, the instructions, the bytecode, the intrinsics, the ESTree mapping) and the record of a plan that is now closed, with outstanding work in work/. A change to one opcode and a change to a packet's text meet in one file, and a diff of a long line shows the whole line. The spec:update queue of XQuery files exists to keep such edits from conflicting.</problem>
+    <problem>spec/tinyscript.xml is 1.1 MB. Forty of its lines are longer than 3,000 characters, the longest 62,681, because a packet or a decision is one line of prose. The file is both the input of the build (the IR, the instructions, the bytecode, the intrinsics, the ESTree mapping) and the record of a plan that is now closed, with outstanding work in work/. A change to one opcode and a change to a packet's text meet in one file, and a diff of a long line shows the whole line. The spec:update queue of XQuery files existed to keep such edits from conflicting, and is removed (d-land-retired).</problem>
     <evidence>
       <ref path="spec/tinyscript.xml" lines="3288">the plan starts here and runs to the file's end</ref>
       <ref path="spec/tinyscript.xml" lines="3313">one decision on one line</ref>
       <ref path="AGENTS.md" lines="82-90">the specification changes only through spec:update files</ref>
     </evidence>
-    <solution>spec/tinyscript.xml keeps what generates or checks code, one element per line. The closed plan moves to a file of its own that only mise run plan reads. validate.xq keeps the checks of the generating tables. With the plan out, decide whether a hand edit of the tables checked by the schema and validate.xq can replace the spec:update queue.</solution>
+    <solution>spec/tinyscript.xml keeps what generates or checks code, one element per line. The closed plan moves to a file of its own that only mise run plan reads. validate.xq keeps the checks of the generating tables. With the plan out, decide whether a hand edit of the tables checked by the schema and validate.xq is enough now that the spec:update queue is gone.</solution>
     <done>No line of spec/tinyscript.xml is longer than 3,000 characters, and the plan is not in it.</done>
     <measure at-most="0" baseline="40">awk 'length &gt; 3000' spec/tinyscript.xml | wc -l</measure>
   </item>
@@ -160,32 +152,32 @@
     </evidence>
     <solution>A task, mise run intl-data, runs every generator with the pinned node and pinned CLDR and UCD inputs and writes the five files. The spec goal fails when a file differs from what the generators write, as it does for the protocol's tables.</solution>
     <done>mise run intl-data regenerates the five files byte for byte, and a stale one fails mise run test.</done>
-    <measure at-least="1" baseline="0">ls mise/tasks/intl-data 2>/dev/null | wc -l</measure>
+    <measure at-least="1" baseline="0">ls mise/tasks/intl-data 2&gt;/dev/null | wc -l</measure>
   </item>
 
   <item id="w-test262-one-runner" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
     <title>test262 is run by shell and awk, and again by Ruby</title>
-    <problem>test262/run.sh and run-one.sh are 481 lines of sh and awk: they pick the tests, read the skip table, run each test, classify the outcome, group the expected-failure list and print the counts. mise/lib/tinyscript/test262.rb picks tests and reads the skip table a second time for land's sample and the census, with a directory list of its own that differs. mise run t262 wraps run.sh and reads its output files back; mise run test262 calls run.sh directly. AGENTS.md says no test is written in shell.</problem>
+    <problem>test262/run.sh and run-one.sh are 481 lines of sh and awk: they pick the tests, read the skip table, run each test, classify the outcome, group the expected-failure list and print the counts. mise/lib/tinyscript/test262.rb picks tests and reads the skip table a second time for the counted sample and the census, with a directory list of its own that differs. mise run t262 wraps run.sh and reads its output files back; mise run test262 calls run.sh directly. AGENTS.md says no test is written in shell.</problem>
     <evidence>
       <ref path="test262/run.sh" lines="159-200">the expected-failure list regrouped in awk</ref>
       <ref path="mise/lib/tinyscript/test262.rb" lines="28-40">the skip table read again in Ruby</ref>
       <ref path="mise/tasks/t262" lines="57-59">run.sh run, then its files read back</ref>
       <ref path="mise/tasks/test262" lines="11">a second task over the same script</ref>
     </evidence>
-    <solution>One Ruby module selects the tests, applies the skip table, runs a test and classifies it; the full run, a slice, land's sample and the census call it. run.sh and run-one.sh go, and one of the two tasks goes.</solution>
+    <solution>One Ruby module selects the tests, applies the skip table, runs a test and classifies it; the full run, a slice, the counted sample and the census call it. run.sh and run-one.sh go, and one of the two tasks goes.</solution>
     <done>test262 has one runner and one task; the shell scripts are deleted.</done>
-    <measure at-most="0" baseline="481">cat test262/run.sh test262/run-one.sh 2>/dev/null | wc -l</measure>
+    <measure at-most="0" baseline="481">cat test262/run.sh test262/run-one.sh 2&gt;/dev/null | wc -l</measure>
   </item>
 
   <item id="w-suites-wired-or-gone" priority="consolidate" kind="gap" verdict="confirmed" effort="small">
     <title>The web-platform and TypeScript suite runners are reached by no task</title>
-    <problem>wpt/run.sh with its expected-failure list of 93 lines, and typescript-suite/run.mjs with its pin, are not called by any mise task, by land or by the build. Their results are not in tests/counts.txt. Nobody knows whether they still pass, and a newcomer cannot tell whether they are gates or leftovers.</problem>
+    <problem>wpt/run.sh with its expected-failure list of 93 lines, and typescript-suite/run.mjs with its pin, are not called by any mise task or by the build. Their results are not in tests/counts.txt. Nobody knows whether they still pass, and a newcomer cannot tell whether they are gates or leftovers.</problem>
     <evidence>
       <ref path="wpt/run.sh" lines="1-10">a runner with its own expected-failure list</ref>
       <ref path="typescript-suite/run.mjs" lines="1-10">a runner with its own pin</ref>
       <ref path="tests/counts.txt" lines="3-10">the counted suites; neither is among them</ref>
     </evidence>
-    <solution>For each, decide: a mise task whose count land keeps in tests/counts.txt, or deletion with its directory.</solution>
+    <solution>For each, decide: a mise task whose count is kept in tests/counts.txt (w-counts-ratchet-gate), or deletion with its directory.</solution>
     <done>Every suite runner in the project is named by a mise task, or is gone.</done>
     <measure at-most="0" baseline="2">for f in wpt/run.sh typescript-suite/run.mjs; do test -e "$f" &amp;&amp; ! grep -rqs "$f" mise &amp;&amp; echo "$f"; done | wc -l</measure>
   </item>
@@ -200,7 +192,7 @@
     </evidence>
     <solution>tools/suites imports protocol/cbor.mjs. The suites' host is built on the conformance kit's host adapter, or the kit's adapter on it, so one module answers the protocol in JavaScript.</solution>
     <done>One CBOR codec file in JavaScript.</done>
-    <measure at-most="1" baseline="2">ls protocol/cbor.mjs tools/suites/cbor.mjs 2>/dev/null | wc -l</measure>
+    <measure at-most="1" baseline="2">ls protocol/cbor.mjs tools/suites/cbor.mjs 2&gt;/dev/null | wc -l</measure>
   </item>
 
   <item id="w-cli-legacy-callers" priority="consolidate" kind="duplication" verdict="confirmed" effort="medium">
@@ -213,23 +205,23 @@
     </evidence>
     <solution>Migrate the cases and scripts to the modern commands, mechanically, a file at a time. Delete the hidden commands from spec/cli.xml, then spec/cli-callers.xml and cli-callers.xq.</solution>
     <done>No caller uses a hidden command, and the hidden commands and the callers file are gone.</done>
-    <measure at-most="0" baseline="86">grep -c '&lt;use legacy' spec/cli-callers.xml 2>/dev/null | awk '{n += $1} END {print n + 0}'</measure>
+    <measure at-most="0" baseline="86">grep -c '&lt;use legacy' spec/cli-callers.xml 2&gt;/dev/null | awk '{n += $1} END {print n + 0}'</measure>
   </item>
 
   <item id="w-audits-one-format" priority="honest-record" kind="duplication" verdict="confirmed" effort="small">
     <title>Two audit formats: docs/audits with mise run audit, and work/</title>
     <problem>docs/audits/ has its own schema (304 lines), two queries, a Ruby module and nine mise tasks, for two audits. One of them, compiler-d1169c6c.xml, was taken mid-rebuild and cites src/lower-function.c and other files that no longer exist. work/ now holds audits as items with measures, listed by mise run work. A finding can be recorded two ways, and only one of them is measured.</problem>
     <evidence>
-      <ref path="docs/audits/audit.xsd" lines="1-8">the older audit schema</ref>
-      <ref path="docs/audits/compiler-d1169c6c.xml" lines="15">inspected mid-rebuild</ref>
-      <ref path="docs/audits/compiler-d1169c6c.xml" lines="31">cites src/lower-function.c, which is gone</ref>
-      <ref path="mise/lib/tinyscript/audits.rb" lines="1-10">the module behind the nine audit tasks</ref>
+      
+      
+      
+      
       <ref path="work/README.md" lines="20-24">the format that replaced it</ref>
     </evidence>
     <solution>Carry any finding of the two XML audits that still holds into work/ as an item. Delete mise/tasks/audit, audits.rb, audit.xsd, query.xq, render.xq and the two XML audits. compiler-p7.md stays only if w-instruction-gate's result file does not replace it.</solution>
     <done>mise run audit does not exist; work/ is the one place an audit is recorded.</done>
-    <measure at-most="0" baseline="9">ls mise/tasks/audit 2>/dev/null | wc -l</measure>
-  </item>
+    <measure at-most="0" baseline="9">ls mise/tasks/audit 2&gt;/dev/null | wc -l</measure>
+  <cleared date="2026-12-15" commit="0ff24e454d32" value="0" met="true"/></item>
 
   <item id="w-docs-are-not-status-notes" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>Two documents under docs/ are packet status notes, and one cites a packet that never existed</title>
@@ -266,5 +258,5 @@
     <solution>Write both paths the same way, relative to tinyscript/: ../.agents/skills/tinyscript-decisions and .agents/skills/api-design. If w-decisions-one-store moves the precedents into ADRs, update the bullet in the same change.</solution>
     <done>Every skill path in AGENTS.md resolves from tinyscript/.</done>
     <measure at-most="0" baseline="1">grep -c '^  (`\.agents/skills/tinyscript-decisions`)' AGENTS.md</measure>
-  </item>
+  </item><item id="w-counts-ratchet-gate" priority="honest-record" kind="gap" verdict="confirmed" effort="medium"><title>The counted suites and their ratchet run on no change since land was removed</title><problem>mise run land ran the gates and the counted suites (the CLI cases, the embedding and datamodel tests, the SCXML fixtures, the W3C suite, the transcripts, a sample of test262, the real-code programs) on a clean export, and refused a commit that made a count of tests/counts.txt worse. Land is gone (d-land-retired). The Checks class that counts is still there and nothing calls it, so tests/counts.txt is a record nobody compares against, and a commit can lower a count unseen. mise run test runs the gates but not the slow counts.</problem><evidence><ref path="mise/lib/tinyscript/checks.rb" lines="10-24">the ratchet, written for land</ref><ref path="tests/counts.txt" lines="1-10">the counts of the last landing that changed one</ref><ref path="mise/lib/tinyscript/workspace.rb" lines="14-22">the workspace code land used, most of it now without a caller</ref></evidence><solution>Decide one of two. Either mise run test --full counts the suites in the checkout and fails when a count is worse than tests/counts.txt, writing the file when one improves; Checks loses its workspace and clean export, and workspace.rb keeps only what other tasks call. Or the ratchet goes: Checks, tests/counts.txt and the dead half of workspace.rb are deleted, and the README's counts come from the task of w-test262-full-run-recorded. Do not leave a ratchet nobody runs.</solution><done>A task named in tinyscript/AGENTS.md compares the counted suites with tests/counts.txt, or neither the file nor Checks exists. Either way workspace.rb has no method without a caller.</done><measure at-most="0" baseline="1">grep -c 'def rebase!' mise/lib/tinyscript/workspace.rb</measure></item>
 </audit>

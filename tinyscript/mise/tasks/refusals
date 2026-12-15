@@ -44,7 +44,7 @@ $stdout.sync = true
 
 begin
   workspace = Tinyscript::Workspace.current
-  abort 'refusals: not in a workspace (make one with mise run workspace NAME)' unless workspace
+  abort 'refusals: not in a git checkout' unless workspace
 
   options = { build: 'build/refusals', jobs: Tinyscript.jobs, suites: [], t262: [], sample: 1, run_sample: 10, top: 40 }
   OptionParser.new do |parser|

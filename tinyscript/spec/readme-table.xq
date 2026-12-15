@@ -1,4 +1,4 @@
-(: PLAN.md's Plan table, from the plan: mise run land and mise run spec:update
+(: PLAN.md's Plan table, from the plan: whoever changes a packet
    write it into PLAN.md (mise/lib/tinyscript/spec.rb), and validate.xq refuses
    a PLAN.md whose table differs from the plan.
    sxml xquery --method=text --context-item=spec/tinyscript.xml spec/readme-table.xq :)

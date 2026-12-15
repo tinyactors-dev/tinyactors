@@ -163,7 +163,7 @@ The plan holds the full text; these lines say what each settled.
 | d-domexception | a web API's error is the right type (DOMException with its name), not a refusal or a plain Error |
 | d-parity-check | a packet whose last check waits on another packet's wiring is done; the check moves to that packet, cited |
 | d-datamodel-library | a shipped library follows the library's C rules and is listed in the spec; core internals are a request, never an include |
-| d-private-workspaces | agents work in private workspaces and land with `mise run land`; the shared checkout is only a landing target |
+| d-land-retired | the plan is closed; land, workspaces and spec:update are removed; work is in the checkout on main after `mise run test`; outstanding work is `mise run work` (replaces d-private-workspaces) |
 
 ### Recurring questions, answered
 

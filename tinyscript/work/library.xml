@@ -130,7 +130,7 @@
 
   <item id="w-argument-defaults-and-symbol-checks" priority="consolidate" kind="duplication" verdict="confirmed" effort="small">
     <title>Hand-written argument defaults and Symbol checks before every ToString</title>
-    <problem>A native tests for a Symbol by hand before it converts to a string: 32 sites in 20 files, with two spellings of the message. An absent argument is defaulted by hand 96 times (args.count > 1 ? args.values[1] : undefined) while the helper ta_argument is static in builtin-array.c. Undefined itself is written ta_pack_value(TA_VOID, 0) 554 times. A native that forgets the Symbol check converts where the language throws.</problem>
+    <problem>A native tests for a Symbol by hand before it converts to a string: 32 sites in 20 files, with two spellings of the message. An absent argument is defaulted by hand 96 times (args.count &gt; 1 ? args.values[1] : undefined) while the helper ta_argument is static in builtin-array.c. Undefined itself is written ta_pack_value(TA_VOID, 0) 554 times. A native that forgets the Symbol check converts where the language throws.</problem>
     <evidence>
       <ref path="src/builtin-string.c" lines="111-113">the check before ta_value_string, inside a loop</ref>
       <ref path="src/builtin-encoding.c" lines="262">the other spelling of the message</ref>

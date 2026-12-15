@@ -5,9 +5,8 @@ require 'etc'
 require 'toolchain'
 
 # What Tinyscript's tasks share: the build (tinyscript/build.rb), with the
-# pinned toolchain, and the tools they name. A workspace (mise run workspace)
-# and the landing (mise run land) are in tinyscript/workspace.rb and
-# tinyscript/land.rb.
+# pinned toolchain, and the tools they name.
+# tinyscript/workspace.rb finds the sxml binary and the repository a task runs in.
 module Tinyscript
   ROOT = Pathname.new(__dir__).join('../..').expand_path
   # The checkout (or workspace) this code runs from: tinyscript/'s parent.

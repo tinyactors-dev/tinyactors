@@ -7,12 +7,12 @@ require 'pathname'
 module Tinyscript
   # test262 runs outside run.sh: the tests of the directories run.sh runs,
   # every Nth of them, run with run-one.sh as mise run t262 runs them. The
-  # census (mise run refusals) and land's t262.passed count use it.
+  # census (mise run refusals) and Checks' t262.passed count use it.
   module Test262
     # The directories run.sh runs when given none.
     DIRECTORIES = %w[annexB built-ins harness intl402 language].freeze
-    # land's count runs every SAMPLE-th test of the sorted list (about 1000
-    # tests at the pinned commit): fast enough to land with, and the same
+    # The count runs every SAMPLE-th test of the sorted list (about 1000
+    # tests at the pinned commit): fast enough to run on every change, and the same
     # tests on every commit while test262/pin.txt stays.
     SAMPLE = 50
 
