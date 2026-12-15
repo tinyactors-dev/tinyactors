@@ -154,6 +154,34 @@ static int paced_jobs(regions memory)
     return check(ok && count.blocks == 0, "the native job loop pauses between jobs, parks and collects, and reaches the same outcome");
 }
 
+/* A subscription's renewal poll written with promises: each job queues the next, so one job waits
+ * at a time and the queue is never empty. The queue gives back the jobs it handed out: the poll
+ * runs for far more turns than the heap has room for jobs, each drain ending on its run's fuel
+ * with the next job queued, never on LIMIT. */
+static int promise_queue_reclaims_taken_jobs(regions memory)
+{
+    enum { HEAP = 64 * 1024, DRAINS = 32 };
+    const ta_tinyscript_program *module = prepare_source(memory, (ta_tinyscript_source){ta_text("renewal.js"), ta_text(
+        "function poll(){ Promise.resolve().then(poll); }"
+        "export function renew(){ poll(); return 1; }")});
+    ta_tinyscript_session *session;
+    if (!module || ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = executor(), .program = module,
+            .workspace = {memory.frames, HEAP, 0}}, &session) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_step out;
+    ta_tinyscript_status status = run_export(session, (export_call){.name = "renew", .fuel = 1000000}, &out);
+    uint64_t instructions = out.instructions;
+    int drains = 1;
+    for (; status == TA_TINYSCRIPT_DONE && drains < DRAINS && ta_tinyscript_run_jobs(session) == TA_TINYSCRIPT_OK; ++drains) {
+        status = ta_tinyscript_run(session, 1000000, &out);
+        instructions += out.instructions;
+    }
+    bool queued = status == TA_TINYSCRIPT_DONE && ta_tinyscript_run_jobs(session) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_session_close(session);
+    /* A job is eight bytes of the queue and takes fewer than a thousand instructions. */
+    return check(queued && drains == DRAINS && instructions / 1000 > HEAP / 8,
+                 "a job chain that queues its next job runs until its fuel ends, the queue no longer than the jobs waiting");
+}
+
 static int generator(regions memory)
 {
     static const uint8_t filename[] = "batches.ts";

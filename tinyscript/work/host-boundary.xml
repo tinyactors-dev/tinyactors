@@ -88,7 +88,7 @@
     <solution>When a push finds the head past half of the array, move the live jobs to the front and reset the head, so the queue's size follows its live length. Remove drain_heap_limit, or set it from the session's heap cap and test it.</solution>
     <done>An embedding test runs a self-queuing job chain for many more turns than the heap has slots and ends on fuel, not LIMIT.</done>
     <measure at-least="1" baseline="0">grep -c 'promise_queue_reclaims_taken_jobs' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="c888afbf70c9" value="1" met="true"/></item>
 
   <item id="w-parked-request-record" priority="declare-once" kind="structure" verdict="confirmed" effort="medium">
     <title>The parked request is eight loose session fields that the reply path reads in a fixed order</title>

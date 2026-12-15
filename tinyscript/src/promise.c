@@ -327,6 +327,17 @@ static bool ta_promise_queue(ta_tinyscript_executor *state, ta_binary64 job)
         state->session.promise_head = 0;
         return true;
     }
+    /* The jobs taken are the queue's front: once they are half of it the waiting ones move there, so
+     * the queue's size follows the jobs waiting, not the jobs ever queued in a drain. */
+    double jobs = (int32_t)state->session.promise_jobs;
+    ta_array *queue = ta_writable_array(state, ta_array_at(state, jobs), jobs);
+    uint32_t head = state->session.promise_head;
+    if (queue && !queue->sparse && queue->length == queue->count && head && head <= queue->count && head >= queue->count - head) {
+        uint32_t waiting = queue->count - head;
+        ta_copy(ta_array_slots(queue), ta_array_slots(queue) + head, (size_t)waiting * sizeof(uint64_t));
+        queue->count = queue->length = waiting;
+        state->session.promise_head = 0;
+    }
     return ta_promise_dense_push(state, state->session.promise_jobs, job);
 }
 

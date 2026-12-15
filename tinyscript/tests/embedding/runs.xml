@@ -2,6 +2,7 @@
   <test function="next_driven_generators"/>
   <test function="paused_matches"/>
   <test function="paced_jobs"/>
+  <test function="promise_queue_reclaims_taken_jobs"/>
   <test function="generator"/>
   <test function="generator_arguments"/>
   <test function="generator_rest_arguments"/>
