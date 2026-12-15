@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <group name="compiler">
   <test function="runtime_compiler"/>
   <test function="computed_members"/>
@@ -11,6 +10,7 @@
   <test function="computed_import_rounds"/>
   <test function="literal_images"/>
   <test function="dual_backend_targets"/>
+  <test function="fused_op_names_another_import"/>
   <test function="export_parameter_widening"/>
   <test function="typed_exports"/>
   <test function="merge_limits"/>

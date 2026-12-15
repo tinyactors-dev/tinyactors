@@ -1316,7 +1316,10 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_PACK_WORD:
         case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
         case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR:
+            return op->dst < width && op->a < width && op->b < width;
         case TA_BC_F64_CMP: case TA_BC_I32_ARITH: case TA_BC_I32_CMP:
+            if (!(op->opcode == TA_BC_F64_CMP ? ta_bc_is_f64_cmp(op->c) : op->opcode == TA_BC_I32_ARITH ? ta_bc_is_i32_arith(op->c) : ta_bc_is_i32_cmp(op->c)))
+                return false;
             return op->dst < width && op->a < width && op->b < width;
         case TA_BC_F64_NEG: case TA_BC_I32_EQZ: case TA_BC_I64_EXTEND_I32_U:
         case TA_BC_I32_WRAP_I64: case TA_BC_F64_CONVERT_I32_S:
@@ -1352,7 +1355,8 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         }
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
-            if (op->dst >= width || op->aux >= module->import_count) return false;
+            if (op->dst >= width || op->aux >= module->import_count ||
+                ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
             return ta_bc_valid_args(state, op, op->a) && op->a == module->functions[op->aux].type->count;
         case TA_BC_DISPATCH_CALL: {
             /* The dispatch, or the native frame import in its place, of the generic call's signature. */
@@ -1405,7 +1409,9 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             return (argc < 1u || op->a < width) && (argc < 2u || op->b < width);
         }
         default: {
-            if (op->aux >= module->import_count) return false;
+            /* A fused instruction: its import the intrinsic it stands for, whose signature the imports
+             * section checked, so the registers it reads and writes are the ones bounded here. */
+            if (op->aux >= module->import_count || ta_bc_intrinsic_opcode(module->imports[op->aux]) != op->opcode) return false;
             const ta_type *type = module->functions[op->aux].type;
             uint32_t argc = type->count;
             if (argc > 3u) return false;

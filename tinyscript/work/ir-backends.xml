@@ -51,12 +51,12 @@
       <ref path="src/wasm.c" lines="1407-1415">the default case: registers checked by the import's arity only</ref>
       <ref path="src/wasm.c" lines="1314-1318">f64_cmp, i32_arith, i32_cmp: c not checked</ref>
       <ref path="src/interpreter.c" lines="5694-5702">ARRAY_READ reads a and b and writes dst whatever the import</ref>
-      <ref path="src/emit-bc.c" lines="540-593">the only place the opcode-to-intrinsic mapping exists</ref>
+      <ref path="src/common.c" lines="232-288">the only place the opcode-to-intrinsic mapping exists</ref>
     </evidence>
     <solution>Give the loader the emitter's opcode-to-intrinsic table (later generated, w-bytecode-isa-declared) and refuse a fused op whose import is another intrinsic or whose registers the op's own shape does not bound. Check the sub-operator of the three compare and arithmetic ops against the set the handler knows.</solution>
     <done>An embedding test named fused_op_names_another_import loads an image whose fused op names another import and gets TA_TINYSCRIPT_INVALID.</done>
     <measure at-least="1" baseline="0">grep -c 'fused_op_names_another_import' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="708dea0d2cac" value="1" met="true"/></item>
   <item id="w-wasm-target-bc-decline-ignored" priority="fix-now" kind="bug" verdict="suspected" effort="small">
     <title>Under the WebAssembly target a function whose register code is declined is emitted without it, silently</title>
     <problem>ta_ir_emit_code calls ta_ir_emit_bc for a WebAssembly-target function and discards the answer, and ta_start_write does the same for the start's trees. A wasm-host module runs a suspending function (a generator, an async function) on the runtime's register code only when the function has some; one whose register code was declined keeps its plain WebAssembly body, which an engine's call cannot suspend. Not shown with a program: the first step is a generator the register walk declines, compiled with the WebAssembly target.</problem>
@@ -73,9 +73,9 @@
     <title>ta_ir has only WebAssembly-shaped nodes, so Backend A and the loader match JavaScript operations back out</title>
     <problem>The 28 node kinds are WebAssembly's. A JavaScript operation reaches the back ends as an intrinsic's index or as a WebAssembly idiom, and the primary back end recognizes it again: a 50-case switch from intrinsic to fused op, a matcher for the tag pack (i64.or of an extended i32), one for a module binding's checked read, one for a padded dispatch call. The loader does the same one level later: ta_plain_dispatch reads the compiler's dispatch function instruction by instruction to learn whether calls may bypass it. A change to a fragment or to lowering turns a fast path off without an error.</problem>
     <evidence>
-      <ref path="src/emit-bc.c" lines="540-593">intrinsic to fused op, by hand</ref>
-      <ref path="src/emit-bc.c" lines="617-656">ta_bc_match_module_init_get and ta_bc_match_pack_word</ref>
-      <ref path="src/emit-bc.c" lines="658-686">ta_bc_match_dispatch counts trailing undefined constants</ref>
+      <ref path="src/common.c" lines="232-288">intrinsic to fused op, by hand</ref>
+      <ref path="src/emit-bc.c" lines="541-580">ta_bc_match_module_init_get and ta_bc_match_pack_word</ref>
+      <ref path="src/emit-bc.c" lines="582-610">ta_bc_match_dispatch counts trailing undefined constants</ref>
       <ref path="src/prepare.c" lines="103-196">the loader matches the dispatch body's WebAssembly</ref>
     </evidence>
     <solution>Add semantic node kinds to /tinyscript/ir (a call with its argument count, box, unbox and pack, property get and set, a module binding's read). Lowering builds them; Backend A emits its ops from them directly; Backend B alone lowers them to WebAssembly shapes. The dispatch's properties the loader needs become fields of tinyscript.dispatch. The ta_bc_match_* functions and the three matchers in prepare.c go.</solution>
@@ -88,7 +88,7 @@
     <problem>Lowering gives every generic call a window of program-&gt;arity arguments, filled with undefined constants, and the supplied count as a last i32. ta_bc_match_dispatch finds the constants again to emit a dispatch with a count and a pad, and the interpreter has a padded frame start and a padded dispatch beside the plain ones. docs/ir.md says the emitter never matches padding back out.</problem>
     <evidence>
       <ref path="src/lower-tree-statement.c" lines="1661">a call lowered with .padding = program-&gt;arity</ref>
-      <ref path="src/emit-bc.c" lines="658-686">the padding matched back into supplied and pad</ref>
+      <ref path="src/emit-bc.c" lines="582-610">the padding matched back into supplied and pad</ref>
       <ref path="src/interpreter.c" lines="2436-2441">ta_padded_frame and ta_start_frame_padded</ref>
       <ref path="docs/ir.md" lines="296-299">the claim that no padding is emitted or matched</ref>
     </evidence>
@@ -125,9 +125,9 @@
     <problem>/tinyscript/bytecode/op has a code and a name, and spec/bc.xsl generates the enum, the names and the handler table. What each field of an op holds is written again in the emitter's walk, ta_bc_op_cost, ta_bc_remap_op (154 lines), the loader's ta_bc_validate_op (166 lines) and ta_bc_fast_shape, ta_bc_op_writes_dst, the main loop, the fast call's second switch, and the disassembler. Opcode ranges are hand-coded predicates (ta_bc_scalar_arity, ta_ir_traps). Two of these disagreeing is w-bc-validate-fused-ops. The emitter's call sites also set .cost = 1u about eighty times, which ta_bc_emit_op overwrites.</problem>
     <evidence>
       <ref path="spec/bc.xsl" lines="1-7">all that is generated: enum, names, handler labels</ref>
-      <ref path="src/emit-bc.c" lines="273-344">ta_bc_op_cost, by opcode</ref>
-      <ref path="src/emit-bc.c" lines="346-360">ta_bc_emit_op overwrites the cost its callers set</ref>
-      <ref path="src/emit-bc.c" lines="1692-1845">ta_bc_remap_op, by opcode</ref>
+      <ref path="src/emit-bc.c" lines="255-326">ta_bc_op_cost, by opcode</ref>
+      <ref path="src/emit-bc.c" lines="328-342">ta_bc_emit_op overwrites the cost its callers set</ref>
+      <ref path="src/emit-bc.c" lines="1616-1769">ta_bc_remap_op, by opcode</ref>
       <ref path="src/wasm.c" lines="1251-1417">ta_bc_validate_op, by opcode</ref>
       <ref path="src/interpreter.c" lines="3320-3325">ta_bc_op_writes_dst, by opcode</ref>
       <ref path="src/interpreter.c" lines="2162-2164">the fast call's own switch over the ops</ref>
@@ -180,7 +180,7 @@
     <evidence>
       <ref path="src/ir.c" lines="323-329">every decline becomes the frame limit diagnostic</ref>
       <ref path="src/lower-tree-module.c" lines="986-992">the same message, written a second time</ref>
-      <ref path="src/emit-bc.c" lines="1621-1629">a typed try_table declines</ref>
+      <ref path="src/emit-bc.c" lines="1545-1553">a typed try_table declines</ref>
       <ref path="src/emit-bc.c" lines="1-9">the header: a decoder that is gone</ref>
     </evidence>
     <solution>One ta_bc_decline(emitter, reason) with an enum of reasons in two classes: a limit (frame, pool, arguments), reported as LIMIT with its name, and a malformed tree, reported as a compiler bug at the function's position. One place writes the diagnostic. Correct the header.</solution>

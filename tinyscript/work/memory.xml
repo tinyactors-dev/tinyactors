@@ -198,7 +198,7 @@
       <ref path="src/compiler.c" lines="591-598">a reader that drops bits past 32 and goes on</ref>
       <ref path="src/shadow.c" lines="48-59">another copy</ref>
       <ref path="src/offload.c" lines="983-1000">a 64-bit copy with its own overlong check</ref>
-      <ref path="src/emit-bc.c" lines="2293-2296">another copy</ref>
+      <ref path="src/emit-bc.c" lines="2217-2220">another copy</ref>
       <ref path="src/regexp-compile.c" lines="697-704">another copy</ref>
       <ref path="src/wasm-merge.c" lines="86-91">a signed copy</ref>
     </evidence>

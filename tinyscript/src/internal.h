@@ -511,6 +511,14 @@ static inline uint32_t ta_bc_args_offset(const ta_bc_op *op)
     }
 }
 
+/* What the emitter writes and the loader holds an image to (common.c): the operators an integer
+ * instruction and the two compares carry in c, and the fused instruction of an intrinsic, 0 for
+ * an intrinsic that has none. */
+bool ta_bc_is_i32_arith(uint8_t opcode);
+bool ta_bc_is_i32_cmp(uint8_t opcode);
+bool ta_bc_is_f64_cmp(uint8_t opcode);
+uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic);
+
 /* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its
  * literal references start at literal_base, it has no literal layouts, its calls of an unknown
  * callee take the frame imports, and it always declares the exception tag. */
