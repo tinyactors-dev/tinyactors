@@ -61,7 +61,7 @@
     <solution>Do every fallible step first, with the stack depth saved. Clear the flags and the parked request only on success. On failure restore the depth and leave every flag as it was.</solution>
     <done>An embedding test refuses a clock.now reply for new Date() with a full heap, replies again with room, and gets a Date.</done>
     <measure at-least="1" baseline="0">grep -c 'refused_clock_reply_keeps_request' tests/embedding/*.c | awk -F: '{n += $2} END {print n + 0}'</measure>
-  </item>
+  <cleared date="2026-12-15" commit="875614e55e2e" value="1" met="true"/></item>
 
   <item id="w-datamodel-answers-host" priority="fix-now" kind="gap" verdict="confirmed" effort="medium">
     <title>The SCXML datamodel opens its engine with no host packet and answers no request</title>

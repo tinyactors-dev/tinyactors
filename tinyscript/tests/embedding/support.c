@@ -156,6 +156,19 @@ void counted_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
+void *rationed_allocate(void *context, size_t size, size_t align)
+{
+    ration *ration = context;
+    if (ration->left == 0) return NULL;
+    --ration->left;
+    return counted_allocate(&ration->count, size, align);
+}
+
+void rationed_release(void *context, void *pointer, size_t size)
+{
+    counted_release(&((ration *)context)->count, pointer, size);
+}
+
 ta_tinyscript_status run_to_end(ta_tinyscript_session *realm, slot_call export, ta_tinyscript_step *out)
 {
     ta_tinyscript_call_request call = {.name = ta_text(export.name), .slots = &export.slot, .argument_count = 1};

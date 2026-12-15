@@ -49,6 +49,9 @@ typedef struct {
 /* A host allocator over malloc that counts its blocks and bytes, as tinyactors-core's would. */
 typedef struct { size_t blocks, bytes, most, allocations, taken; } heap_count;
 
+/* A counted allocator that refuses once it has given left blocks. */
+typedef struct { heap_count count; size_t left; } ration;
+
 /* An export to call with one argument: its name and the realm's slot it takes. */
 typedef struct {
     const char *name;
@@ -79,6 +82,8 @@ const ta_tinyscript_program *prepare_fixture(regions memory, const char *path);
 ta_tinyscript_status run_export(ta_tinyscript_session *realm, export_call export, ta_tinyscript_step *out);
 void *counted_allocate(void *context, size_t size, size_t align);
 void counted_release(void *context, void *pointer, size_t size);
+void *rationed_allocate(void *context, size_t size, size_t align);
+void rationed_release(void *context, void *pointer, size_t size);
 ta_tinyscript_status run_to_end(ta_tinyscript_session *realm, slot_call export, ta_tinyscript_step *out);
 ta_tinyscript_status run_whole(ta_tinyscript_session *realm, const char *name, ta_tinyscript_step *out);
 size_t image_pattern(ta_buffer image, ta_bytes pattern);

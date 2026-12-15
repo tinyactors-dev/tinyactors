@@ -1030,22 +1030,6 @@ static size_t compiled_offload(const ta_tinyscript_program *program, const char 
     return made ? blob.length : 0;
 }
 
-/* A counted allocator that refuses once it has given left blocks. */
-typedef struct { heap_count count; size_t left; } ration;
-
-static void *rationed_allocate(void *context, size_t size, size_t align)
-{
-    ration *ration = context;
-    if (ration->left == 0) return NULL;
-    --ration->left;
-    return counted_allocate(&ration->count, size, align);
-}
-
-static void rationed_release(void *context, void *pointer, size_t size)
-{
-    counted_release(&((ration *)context)->count, pointer, size);
-}
-
 /* A reload, on the engine, of the image: the session's say(), into said; its length, 0 when refused. */
 typedef struct { ta_tinyscript_engine *engine; const ta_tinyscript_program *program; ta_bytes image; } cached_reload;
 

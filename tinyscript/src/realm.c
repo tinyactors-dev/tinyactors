@@ -3179,10 +3179,27 @@ static ta_tinyscript_status ta_thrown_reply(ta_tinyscript_executor *invocation, 
 /* A reply's value item, and whether it is thrown. */
 typedef struct { ta_bytes value; bool thrown; } ta_reply_body;
 
-/* The parked request's reply: its value is the request's result, or the error it throws. */
+/* The stack as a request parked it: its depth and the operand on top, which the reply's value takes
+ * the place of (a subclass's Date prototype). */
+typedef struct { uint32_t depth; ta_binary64 top; } ta_parked_stack;
+
+/* A reply refused after its value was pushed: the request is parked again, its stack as it was. */
+static ta_tinyscript_status ta_reply_refused(ta_tinyscript_executor *invocation, const ta_parked_stack *parked)
+{
+    ta_tinyscript_status status = (ta_tinyscript_status)invocation->hot.status;
+    invocation->hot.status = TA_TINYSCRIPT_EFFECT;
+    invocation->hot.value_count = parked->depth;
+    if (parked->depth) invocation->hot.values[parked->depth - 1] = parked->top;
+    return status;
+}
+
+/* The parked request's reply: its value is the request's result, or the error it throws. The flags
+ * that say what the reply makes are cleared once it is made, so a refused reply can be sent again. */
 static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocation, const ta_reply_body *body)
 {
     uint32_t intrinsic = invocation->session.pending_intrinsic;
+    uint32_t depth = invocation->hot.value_count;
+    ta_parked_stack parked = {depth, depth ? invocation->hot.values[depth - 1] : ta_pack_value(TA_VOID, 0)};
     if (intrinsic == TA_INTRINSIC_HOST_REQUEST) {
         if (invocation->hot.value_count == TA_VALUE_DEPTH) return TA_TINYSCRIPT_LIMIT;
         ta_binary64 value;
@@ -3216,23 +3233,19 @@ static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocatio
                        (double)(int64_t)number != number) {
                 return TA_TINYSCRIPT_INVALID;
             }
-            if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
-            if (invocation->session.effect_date_result) {
-                enum ta_date_form form = (enum ta_date_form)invocation->session.effect_date_result;
-                invocation->session.effect_date_result = 0;
-                if (!ta_date_from_clock(invocation, form)) return invocation->hot.status;
-            }
+            if (!ta_push(invocation, number) || (invocation->session.effect_date_result &&
+                    !ta_date_from_clock(invocation, (enum ta_date_form)invocation->session.effect_date_result)))
+                return ta_reply_refused(invocation, &parked);
         } else if (reply.kind != TA_WIRE_NULL) {
             return TA_TINYSCRIPT_INVALID;
-        } else if (invocation->session.effect_result) {
-            if (!ta_push_slot(invocation, (ta_binary64){.bits = invocation->session.effect_result})) return TA_TINYSCRIPT_LIMIT;
-            invocation->session.effect_result = 0;
+        } else if (invocation->session.effect_result && !ta_push_slot(invocation, (ta_binary64){.bits = invocation->session.effect_result})) {
+            return ta_reply_refused(invocation, &parked);
         }
     }
-    if (invocation->session.effect_truth_result) {
-        invocation->session.effect_truth_result = false;
-        if (!ta_boolean_result(invocation)) return invocation->hot.status;
-    }
+    if (invocation->session.effect_truth_result && !ta_boolean_result(invocation)) return ta_reply_refused(invocation, &parked);
+    invocation->session.effect_date_result = 0;
+    invocation->session.effect_result = 0;
+    invocation->session.effect_truth_result = false;
     invocation->hot.status = TA_TINYSCRIPT_YIELD;
     invocation->session.effect = (ta_tinyscript_outcome){0};
     return TA_TINYSCRIPT_OK;

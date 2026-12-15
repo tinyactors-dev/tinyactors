@@ -52,7 +52,7 @@
       <ref path="src/offload.c" lines="1799-1802">a frame's position, generator and value_base stored as read</ref>
       <ref path="src/offload.c" lines="1234-1241">a generator frame's function and position stored as read; only the slot counts are checked</ref>
       <ref path="src/offload.c" lines="1071-1076">TA_OV_TAGGED: any kind byte and payload become a value word</ref>
-      <ref path="tests/embedding/offload.c" lines="1332-1362">the only signed-again damage tested: truncation and the last sixteen bytes</ref>
+      <ref path="tests/embedding/offload.c" lines="1316-1346">the only signed-again damage tested: truncation and the last sixteen bytes</ref>
     </evidence>
     <solution>First show it: an embedding test named resigned_forged_frame_position that changes one frame position in an unkeyed offload, signs it again and reloads. Then check on reload what is cheap: a position within its function's code, a generator's function within the module, value_base within the value stack, a tagged word's kind among the value kinds. Once w-payload-descriptor exists, one pass after the reload walks every payload word and checks that each handle exists with the kind its tag says.</solution>
     <done>A forged, re-signed offload with an out-of-range frame position reloads as INVALID, and a test shows it.</done>
@@ -231,7 +231,7 @@
     </evidence>
     <solution>Rename shadow.c and shadow.h to wasm-roots.c and wasm-roots.h (the ta_shadow_ prefix to ta_wasm_roots_), and update the build's file list and docs/wasm-host.md.</solution>
     <done>A file's name says which of the three it is.</done>
-    <measure at-most="0" baseline="2">ls src/shadow.c src/shadow.h 2>/dev/null | wc -l</measure>
+    <measure at-most="0" baseline="2">ls src/shadow.c src/shadow.h 2&gt;/dev/null | wc -l</measure>
   </item>
 
   <item id="w-memory-doc-headline-stale" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
