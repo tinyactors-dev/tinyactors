@@ -71,6 +71,42 @@ static bool ta_wide_arguments(ta_tinyscript_executor *state, const ta_wide_list 
     return ta_overflow_list(state, wide);
 }
 
+bool ta_fit_call(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_call *call)
+{
+    uint32_t width = fn->width;
+    if (call->count <= width) return true;
+    if (fn->argument_reach) {
+        if (fn->argument_reach - 1u > width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        call->count = fn->argument_reach - 1u;
+    } else if (!state->session.call_overflow) {
+        if (!ta_array_from_arguments(state, (ta_native_arguments){call->arguments + width, call->count - width}, false)) return false;
+        /* Rooted in the field from here; nothing runs before the new frame's prologue takes it. */
+        state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits;
+    }
+    return true;
+}
+
+bool ta_call_external(ta_tinyscript_executor *state, const ta_prepared_function *fn, const ta_call *call)
+{
+    uint32_t top = state->hot.value_count, width = fn->width;
+    if (top + width + 4u > TA_VALUE_DEPTH) return false;
+    ta_binary64 *window = state->hot.values + top;
+    window[0] = call->receiver;
+    for (uint32_t i = 0; i < width; ++i) window[1u + i] = i < call->count ? call->arguments[i] : ta_pack_value(TA_VOID, 0);
+    window[width + 1u] = call->callee;
+    window[width + 2u] = call->new_target;
+    window[width + 3u].number = (double)call->count;
+    state->hot.value_count = top + width + 4u;
+    if (!state->external_call(state, (uint32_t)(fn - state->session.program->functions))) {
+        state->hot.value_count = top;
+        return false;
+    }
+    if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return true;
+    ta_binary64 result = state->hot.values[state->hot.value_count - 1];
+    state->hot.value_count = call->base;
+    return ta_push_slot(state, result);
+}
+
 bool ta_take_overflow(ta_tinyscript_executor *state)
 {
     uint32_t handle = state->session.call_overflow;
@@ -1960,7 +1996,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         const ta_prepared_function *fn = &state->session.program->functions[state->session.program->tables[0].slots[slot] - 1];
         /* The program's width, or a linked image's wider window: a program function takes no more
          * arguments than its width, as the program's own apply with more is refused. */
-        uint32_t wanted = fn->type->count - 4u;
+        uint32_t wanted = fn->width;
         if (long_list.length) {
             /* Every element is read; the ones past the width wait in the overflow array, which only a
              * function that observes them takes. */
@@ -1974,37 +2010,19 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                 count = fn->argument_reach - 1u;
             }
         }
-        /* More than it takes, from a wider image: a function that reads only its formals gets those. */
-        if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;
-        /* More than its width, to a function that reads its arguments or a rest parameter: those past
-         * the width in an array its prologue takes (d-call-overflow). */
-        if (count > wanted && !fn->argument_reach && !long_list.length) {
-            if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2 + wanted, count - wanted}, false)) return false;
-            /* Rooted in the field from here; nothing runs before the new frame's prologue takes it. */
-            state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits;
-        } else if (count > wanted && !long_list.length) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        if (base + wanted + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_binary64 new_target = construct ? frame[0] : ta_pack_value(TA_VOID, 0);
-        state->hot.values[base] = construct ? receiver : frame[0];
-        for (uint32_t i = 0; i < wanted; ++i) state->hot.values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
-        state->hot.value_count = base + wanted + 1;
-        if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count))
-            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_call call = {construct ? receiver : frame[0], target, construct ? frame[0] : ta_pack_value(TA_VOID, 0), frame + 2, NULL, count, base};
+        if (!ta_fit_call(state, fn, &call)) return false;
         /* A program function called while another guest realm is current runs in the program's, under
          * a bridge that gives the caller's realm back (p4-realms); a host's call of it waits. */
         bool realm_bridged = __builtin_expect(state->session.guest_realm != 0, 0);
         if (realm_bridged && (!ta_linked_bridge(state, base, truth_result) || !ta_guest_realm_switch(state, 0))) return false;
         if (__builtin_expect(state->external_call != NULL, 0) && !realm_bridged && !construct && trap_mode == TA_TRAP_NONE &&
-            state->external_call(state, (uint32_t)(fn - state->session.program->functions))) {
-            if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
-            if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            ta_binary64 result = state->hot.values[state->hot.value_count - 1];
-            state->hot.value_count = base;
-            return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
-        }
-        if (!ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_frame_top(state)->truth_result = truth_result && !realm_bridged; /* The bridge converts it then. */
-        ta_frame_top(state)->return_mode = trap_mode;
+            ta_call_external(state, fn, &call))
+            return !state->hot.pending_error && state->hot.status == TA_TINYSCRIPT_YIELD && (!truth_result || ta_boolean_result(state));
+        ta_frame *entered = ta_enter_frame(state, fn, &call);
+        if (!entered) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        entered->truth_result = truth_result && !realm_bridged; /* The bridge converts it then. */
+        entered->return_mode = trap_mode;
         return true;
     }
     if (constructed) {

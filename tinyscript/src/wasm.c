@@ -1697,9 +1697,11 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     ta_prepare_literal_index(module, &arena);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &ta_preparing_functions(module)[i];
+        fn->width = fn->type->count < 4u ? 0 : fn->type->count - 4u < UINT8_MAX ? (uint8_t)(fn->type->count - 4u) : UINT8_MAX;
         if (fn->bc != NULL) continue;
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;
+        fn->lanes = fn->width;
     }
     /* The plain dispatch's calls get their opcode. */
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {

@@ -356,11 +356,8 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
         }
     }
     if (direct) {
-        if (!ta_push_slot(state, call->receiver)) return false;
-        for (unsigned i = 0; i < width; ++i)
-            if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
-        if (!ta_push_slot(state, call->target) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
-            !ta_push(state, count) || !ta_start_frame(state, direct))
+        if (!ta_enter_frame(state, direct, &(ta_call){call->receiver, call->target, ta_pack_value(TA_VOID, 0), arguments, NULL, count,
+                                                       state->hot.value_count}))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else {
         if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;

@@ -106,9 +106,10 @@ typedef struct {
     /* A generic entry's frame is its receiver, its parameter lanes, the callee, new.target and the
      * argument count. Its register code keeps only the lanes it reads: the last dropped_lanes of its
      * type's are not in its frame, which has the callee right after the lanes it keeps (emit-bc.c).
-     * With register code, lanes is the lanes it keeps: its type's count less four, less those. At
-     * most TA_SOURCE_PARAMETERS each, in the padding before local_types. */
-    uint8_t dropped_lanes, lanes;
+     * width is the lanes a call fills, its type's count less four (0 for a function that is no generic
+     * entry), and lanes the ones its frame keeps, width less dropped_lanes. At most
+     * TA_SOURCE_PARAMETERS each, in the padding before local_types. */
+    uint8_t dropped_lanes, lanes, width;
     const uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
@@ -648,6 +649,84 @@ static inline ta_frame *ta_push_frame(ta_tinyscript_executor *state, uint32_t wi
     frame->locals = locals;
     frame->segment_end = state->local_end;
     state->local_top = locals + width;
+    return frame;
+}
+
+/* Clears a new frame's roots from first and copies its constants in. The counts are read once:
+ * a store into the frame could alias the function record, so a loop bound read through it is
+ * reloaded on every slot and the loop is never vectorized. */
+static inline __attribute__((always_inline)) void ta_fill_frame(ta_binary64 *locals, const ta_prepared_function *function,
+                                                                uint32_t first)
+{
+    typedef struct { uint64_t words[4]; } ta_frame_block;
+    uint32_t roots = function->root_count, count = function->constant_count;
+    const double *source = function->constants;
+    ta_binary64 *constants = locals + function->const_base;
+    for (uint32_t k = first; k < roots; ++k) locals[k].bits = 0;
+    uint32_t k = 0;
+    for (; k + 4u <= count; k += 4u) {
+        ta_frame_block block;
+        __builtin_memcpy(&block, source + k, sizeof block);
+        __builtin_memcpy(constants + k, &block, sizeof block);
+    }
+    for (; k < count; ++k) constants[k].number = source[k];
+}
+
+/* A new frame of function on top, whose values start at base: at its first instruction, a plain
+ * return, its locals not yet written. NULL as ta_push_frame's. */
+static inline __attribute__((always_inline)) ta_frame *ta_open_frame(ta_tinyscript_executor *state,
+                                                                     const ta_prepared_function *function, uint32_t base)
+{
+    ta_frame *frame = ta_push_frame(state, function->frame_width);
+    if (__builtin_expect(frame == NULL, 0)) return NULL;
+    frame->function = function;
+    frame->position = 0;
+    frame->generator = 0; /* Beside position: one store clears both. */
+    frame->truth_result = false;
+    frame->return_mode = TA_RETURN_PLAIN;
+    frame->value_base = base;
+    return frame;
+}
+
+/* A call of a guest function through its generic entry: the receiver, the callee, new.target
+ * (undefined for a call), and count arguments: arguments[k], or arguments[registers[k]] when the
+ * caller names them by register. */
+typedef struct {
+    ta_binary64 receiver, callee, new_target;
+    const ta_binary64 *arguments;
+    const uint8_t *registers;
+    uint32_t count;
+    uint32_t base; /* Where the frame's values start: the value stack's top once it is entered. */
+} ta_call;
+
+/* The generic entry's frame, the one place its layout is written: the receiver, the lanes the
+ * function keeps (an argument each, undefined past the call's), the callee, new.target and the
+ * argument count; then its other roots cleared and its constants. */
+static inline __attribute__((always_inline)) void ta_enter_locals(ta_binary64 *locals, const ta_prepared_function *function,
+                                                                  const ta_call *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    uint32_t lanes = function->lanes, copied = call->count < lanes ? call->count : lanes;
+    locals[0] = call->receiver;
+    if (call->registers) for (uint32_t k = 0; k < copied; ++k) locals[1u + k] = call->arguments[call->registers[k]];
+    else for (uint32_t k = 0; k < copied; ++k) locals[1u + k] = call->arguments[k];
+    for (uint32_t k = copied; k < lanes; ++k) locals[1u + k] = undefined;
+    locals[lanes + 1u] = call->callee;
+    locals[lanes + 2u] = call->new_target;
+    locals[lanes + 3u].number = (double)call->count;
+    ta_fill_frame(locals, function, lanes + 4u);
+}
+
+/* Enters function's frame for call: every call of a guest function's generic entry starts here.
+ * NULL as ta_push_frame's, with nothing written. */
+static inline __attribute__((always_inline)) ta_frame *ta_enter_frame(ta_tinyscript_executor *state,
+                                                                      const ta_prepared_function *function, const ta_call *call)
+{
+    ta_frame *frame = ta_open_frame(state, function, call->base);
+    if (__builtin_expect(frame != NULL, 1)) {
+        ta_enter_locals(frame->locals, function, call);
+        state->hot.value_count = call->base;
+    }
     return frame;
 }
 
@@ -1277,6 +1356,16 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
+/* A call's arguments made to fit fn's generic entry, before ta_enter_frame: with more than its width,
+ * a function that reads only its formals gets those it reads, and one that reads its arguments or a
+ * rest parameter takes the rest in its prologue, from an array made here unless the caller made it
+ * (d-call-overflow). The arguments lie on the value stack, below its top. */
+bool ta_fit_call(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_call *call);
+/* The call handed to a host that runs the program's functions itself (external_call), as the generic
+ * entry's WebAssembly parameters above the value stack's top. False when the host declines, the stack
+ * as it was. True when it ran the function: its result is the stack's top at the call's base, or it
+ * failed as an intrinsic does (pending_error, or a status other than YIELD). */
+bool ta_call_external(ta_tinyscript_executor *state, const ta_prepared_function *fn, const ta_call *call);
 /* The arguments past a generic entry's width, which its prologue takes once its count is past it
  * (d-call-overflow): the array handle the dispatch left for this frame. */
 bool ta_take_overflow(ta_tinyscript_executor *state);

@@ -109,7 +109,7 @@
     <problem>What happens after a guest call returns is written in nine ways: a bytecode built-in, a driver step, the conversion replay, a second journal for a native paused on fuel, the frame's return_mode (13 TA_RETURN names, the TA_TRAP modes, a CHECKED flag and truth_result), bridge frames with box modes in a local, the transactional call with an undo log, the compiler's coercion adapters, and the WebAssembly host's nested call. return_mode is a continuation chosen from an enum: ta_trap_return builds an iteration result, checks a Proxy invariant or swaps in a receiver "saved below the frame". Each new need adds a mode, and every code path that starts a frame must set it right.</problem>
     <evidence>
       <ref path="src/builtin.h" lines="882-901">the trap and return modes</ref>
-      <ref path="src/proxy.c" lines="501-536">ta_trap_return decodes them</ref>
+      <ref path="src/proxy.c" lines="498-533">ta_trap_return decodes them</ref>
       <ref path="src/interpreter.c" lines="810-820">ta_leave_frame applies a mode and a value saved below the frame</ref>
       <ref path="src/linked.c" lines="459-481">the bridge's box modes</ref>
       <ref path="src/native.c" lines="2741-2760">a paused native run again over its recorded call</ref>
@@ -134,7 +134,7 @@
     <done>The frame layout is written in one function, which every call path uses.</done>
     <measure at-most="1" baseline="6">grep -cE '\[lanes \+ 3u?\]' src/interpreter.c</measure>
     <from packet="p7-calling-convention"/>
-  </item>
+  <cleared date="2026-12-15" commit="875614e55e2e" value="0" met="true"/></item>
   <item id="w-stack-machine-under-register-vm" priority="semantic-ir" kind="structure" verdict="confirmed" effort="large" after="w-one-frame-enter">
     <title>The register VM still calls the stack machine for intrinsics, scalar operators and indirect calls</title>
     <problem>ta_step, the stack machine's instruction switch, is called from three places in the register VM. TA_BC_SCALAR copies two registers to the value stack and runs one stack instruction. Every slow intrinsic copies its registers to the value stack, calls ta_step_intrinsic (475 lines), and pops the result. A value returned from a callee is put in the caller's register by decoding the instruction before the resume point. Drivers and bridges are functions of stack instructions whose UNREACHABLE is the hook that resumes them. ta_step keeps cases for locals, blocks and branches that none of its three callers pass. One comment still says the stack machine runs a function without register code; the run loop refuses it instead.</problem>
@@ -143,8 +143,8 @@
       <ref path="src/interpreter.c" lines="4061-4089">TA_BC_SCALAR through the value stack and ta_step</ref>
       <ref path="src/interpreter.c" lines="3392-3422">an intrinsic's registers copied to the value stack</ref>
       <ref path="src/interpreter.c" lines="4309-4314">the returned value written by decoding the previous instruction</ref>
-      <ref path="src/interpreter.c" lines="6289-6305">the UNREACHABLE resume hook, and the stale comment at 6304</ref>
-      <ref path="src/interpreter.c" lines="6346-6352">a function without register code is refused</ref>
+      <ref path="src/interpreter.c" lines="6160-6176">the UNREACHABLE resume hook, and the stale comment at 6304</ref>
+      <ref path="src/interpreter.c" lines="6217-6223">a function without register code is refused</ref>
     </evidence>
     <solution>Give intrinsics a register calling convention: a pointer to the operands and a destination. Make the scalar operators register cases. Give a frame a kind (bytecode, driver, bridge) so a driver resumes by its kind, not by an instruction. Then delete ta_step and the instruction arrays of the driver and the bridge.</solution>
     <done>interpreter.c has no ta_step, and no frame is resumed by finding an UNREACHABLE instruction.</done>

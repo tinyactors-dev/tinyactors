@@ -519,30 +519,13 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site)
     const ta_tinyscript_module *code = instance ? instance->entry->module : &ta_builtins_module;
     if (!instance) slot = builtin.slot;
     const ta_prepared_function *fn = &code->functions[code->tables[0].slots[slot] - 1];
-    /* Compiled at least as wide as its program, it takes every argument of the program's calls; past
-     * its width, the window holds the rest after it (ta_call_native), as for a program function. */
-    uint32_t width = fn->type->count - 4u, count = site->count;
-    uint32_t base = site->base;
-    /* More than it takes: a function that reads only its formals gets those. */
-    if (count > width && fn->argument_reach && fn->argument_reach - 1u <= width) count = fn->argument_reach - 1u;
-    /* One that reads its arguments or a rest parameter takes the rest in its prologue (d-call-overflow). */
-    if (count > width && !fn->argument_reach) {
-        if (!ta_array_from_arguments(state, (ta_native_arguments){window + 2 + width, count - width}, false)) return false;
-        state->session.call_overflow = (uint32_t)ta_pop_slot(state).bits; /* Nothing runs before its prologue takes it. */
-    } else if (count > width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (base + width + 4u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    /* The window becomes the callee's generic entry's: each value moves down or stays. */
-    ta_binary64 *values = state->hot.values;
-    values[base] = receiver;
-    for (uint32_t i = 0; i < width; ++i) values[base + 1 + i] = i < count ? window[2 + i] : ta_pack_value(TA_VOID, 0);
-    values[base + 1 + width] = callee;
-    values[base + 2 + width] = new_target;
-    values[base + 3 + width] = (ta_binary64){.number = count};
-    state->hot.value_count = base + width + 4u;
-    ta_frame *bridge = ta_push_bridge(state, base, callee);
+    /* Arguments past its width go as for a program function (ta_fit_call). */
+    ta_call call = {receiver, callee, new_target, window + 2, NULL, site->count, site->base};
+    if (!ta_fit_call(state, fn, &call)) return false;
+    ta_frame *bridge = ta_push_bridge(state, site->base, callee);
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = site->truth_result;
-    if (!ta_start_frame(state, fn)) {
+    if (!ta_enter_frame(state, fn, &call)) {
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
