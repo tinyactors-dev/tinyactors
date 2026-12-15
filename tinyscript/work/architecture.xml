@@ -15,13 +15,13 @@
     <done>No file of exec calls a function a library file defines, and the compiler reads native methods from the descriptor table.</done>
     <measure at-most="0" baseline="386">mise run -q modules --count 'exec&gt;library' 'front&gt;exec'</measure>
   </item>
-  <item id="w-graph-one-callable" priority="call-contract" kind="structure" verdict="confirmed" effort="medium">
+  <item id="w-graph-one-callable" priority="one-reentry" kind="structure" verdict="confirmed" effort="medium">
     <title>What a callable is lives in the compiler, and the heap starts frames</title>
     <problem>ta_callable is defined in the compiler's binding.c and called 91 times by the heap, the interpreter, the library and the host. The heap calls ta_start_frame and ta_native_method_at, and the heap and library read ta_function_info from the image loader. There is no one record that says what a callable is, so each module asks a different one. mise run modules --edge FROM&gt;TO lists every call.</problem>
     <evidence><ref path="src/binding.c">a file these calls reach</ref><ref path="work/modules.xml">the graph and the abstraction that removes these edges</ref></evidence>
     <solution>One callable record, owned by exec, that the heap stores and never interprets; one frame-enter primitive that every call path uses (w-one-frame-enter, w-function-identity). The heap asks its caller to run code instead of starting frames.</solution>
     <done>The heap calls nothing in exec, front or image, and nothing in the runtime calls the compiler outside the dynamic module.</done>
-    <measure at-most="0" baseline="166">mise run -q modules --count 'heap&gt;exec' 'library&gt;front' 'exec&gt;front' 'heap&gt;front' 'host&gt;front' 'heap&gt;image' 'library&gt;image'</measure>
+    <measure at-most="0" baseline="138">mise run -q modules --count 'heap&gt;exec' 'library&gt;front' 'exec&gt;front' 'heap&gt;front' 'host&gt;front' 'heap&gt;image'</measure>
   </item>
   <item id="w-graph-heap-calls-library" priority="declare-once" kind="structure" verdict="confirmed" effort="large" after="w-payload-descriptor">
     <title>The heap calls the built-ins it stores</title>
