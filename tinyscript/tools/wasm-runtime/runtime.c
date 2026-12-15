@@ -716,7 +716,7 @@ static ta_binary64 ta_host_interpret(const ta_host_call *call)
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
     return ta_host_settle(&(ta_host_call){.returns = function->type->result != TA_VOID},
-                          ta_start_frame(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+                          ta_enter_parameters(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
 /* The value an export returned, which the host keeps across the drains after it (a promise it waits

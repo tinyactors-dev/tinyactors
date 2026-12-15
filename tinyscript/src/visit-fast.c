@@ -58,7 +58,8 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     /* More than it takes, to a function that reads only its formals: those (d-call-overflow). */
     if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;
     if (count > wanted) return false;
-    ta_call external = {call->receiver, call->callee, ta_pack_value(TA_VOID, 0), call->arguments, NULL, count, state->hot.value_count};
+    ta_call external = {.receiver = call->receiver, .callee = call->callee, .new_target = ta_pack_value(TA_VOID, 0),
+        .arguments = call->arguments, .count = count, .base = state->hot.value_count};
     if (!ta_call_external(state, fn, &external) || state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
     call->result = state->hot.values[--state->hot.value_count];
     call->cost = 0;

@@ -884,6 +884,8 @@ typedef struct {
     ta_binary64 receiver, target, argument, result;
     bool setter;
     uint8_t trap, arity;
+    bool truth_result; /* An accessor's result is converted to a truth. */
+    uint8_t mode; /* What a getter's return does with its result (TA_RETURN_PLAIN: gives it). */
 } ta_accessor_call;
 /* How a trap's frame converts its result on return: a get's as it is; a has's to a raw truth; a
  * set's to a TypeError when falsy, else the assignment's value; a deleteProperty's to a TypeError

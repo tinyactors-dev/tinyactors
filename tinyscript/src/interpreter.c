@@ -168,25 +168,16 @@ static bool ta_dispatch_direct(ta_tinyscript_executor *state, uint32_t *callee)
     return true;
 }
 
-bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function)
+bool ta_enter_parameters(ta_tinyscript_executor *invocation, const ta_prepared_function *function)
 {
-    if (invocation->hot.value_count < function->type->count) return false;
-    uint32_t base = invocation->hot.value_count - function->type->count;
-    ta_frame *frame = ta_open_frame(invocation, function, base);
-    if (frame == NULL) return false;
-    invocation->hot.value_count = base;
-    ta_binary64 *locals = frame->locals;
+    uint32_t count = function->type->count;
+    if (invocation->hot.value_count < count) return false;
+    uint32_t base = invocation->hot.value_count - count;
     const ta_binary64 *from = invocation->hot.values + base;
-    uint32_t param_count = function->type->count;
-    if (function->dropped_lanes) { /* The lanes it keeps, then the callee, new.target and the count. */
-        param_count -= function->dropped_lanes;
-        for (uint32_t i = 0; i + 3u < param_count; ++i) locals[i] = from[i];
-        from += function->dropped_lanes;
-        for (uint32_t i = param_count - 3u; i < param_count; ++i) locals[i] = from[i];
-    } else
-        for (uint32_t i = 0; i < param_count; ++i) locals[i] = from[i];
-    ta_fill_frame(locals, function, param_count);
-    return true;
+    if (function->dropped_lanes) /* Its frame keeps fewer lanes than its type has: the generic entry's. */
+        return ta_enter_frame(invocation, function, &(ta_call){.receiver = from[0], .callee = from[count - 3u], .new_target = from[count - 2u],
+            .arguments = from + 1, .count = (uint32_t)from[count - 1u].number, .base = base}) != NULL;
+    return ta_enter_direct(invocation, function, &(ta_direct_entry){.values = from, .count = count, .base = base}) != NULL;
 }
 
 /* Prepare the requested export underneath the start frame. Fuel and effect
@@ -195,11 +186,11 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
 bool ta_enter_export(ta_tinyscript_executor *state, const ta_prepared_function *fn)
 {
     state->session.promise_draining = false; /* Jobs a drain left queued stay: they run before the call's own (d-jobs-between-events). */
-    if (fn && !ta_start_frame(state, fn)) return false;
+    if (fn && !ta_enter_parameters(state, fn)) return false;
     if (state->session.module->start_function && !state->session.started) {
         state->session.started = true;
         state->session.initializing = state->session.frame_count + 1;
-        return ta_start_frame(state, &state->session.module->functions[state->session.module->start_function - 1]);
+        return ta_enter_parameters(state, &state->session.module->functions[state->session.module->start_function - 1]);
     }
     if (!fn) state->hot.status = TA_TINYSCRIPT_DONE;
     return true;
@@ -499,26 +490,21 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
             realm = state->session.guest_realm;
         } else if (saved->linked) {
             ta_callee made = ta_callee_of(state, ta_pack_value(TA_FUNCTION, saved->linked));
-            if (!made.function || made.program) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (made.kind != TA_CALLEE_LINKED && made.kind != TA_CALLEE_BUILTIN) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             module = made.module;
             realm = made.realm;
         } else module = state->session.program;
         bridged = module != state->session.module || realm != state->session.guest_realm;
-        if (bridged && !ta_linked_bridge(state, state->hot.value_count, call->truth_result)) return false;
+        if (bridged && !ta_linked_bridge(state, &(ta_bridge){.base = state->hot.value_count, .truth_result = call->truth_result})) return false;
         if (realm != state->session.guest_realm && !ta_guest_realm_switch(state, realm)) return false;
     }
     const ta_prepared_function *fn = &module->functions[saved->function];
     if (saved->value_count + 1u > TA_VALUE_DEPTH - state->hot.value_count)
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_frame *frame = ta_push_frame(state, fn->frame_width);
+    ta_frame *frame = ta_new_frame(state, fn, &(ta_frame_start){.position = saved->position, .generator = (uint32_t)(int32_t)handle,
+        .base = state->hot.value_count, .return_mode = call->return_mode, .truth_result = call->truth_result && !bridged});
     if (frame == NULL) return false;
     state->session.module = module;
-    frame->function = fn;
-    frame->position = saved->position;
-    frame->value_base = state->hot.value_count;
-    frame->truth_result = call->truth_result && !bridged;
-    frame->return_mode = call->return_mode;
-    frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
     for (uint32_t i = saved->local_count; i < fn->root_count; ++i) frame->locals[i].bits = 0;
     if (fn->constant_count != 0)
@@ -1416,7 +1402,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_construct_literal(invocation, invocation->session.module->functions[callee].type->count - 1);
     const ta_prepared_function *import = &invocation->session.module->functions[callee];
     if (__builtin_expect(import->coercion && ta_coercion_required(invocation, import, intrinsic), 0))
-        return ta_start_frame(invocation, &invocation->session.module->functions[import->coercion - 1]) ||
+        return ta_enter_parameters(invocation, &invocation->session.module->functions[import->coercion - 1]) ||
             ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     switch (intrinsic) {
     /* A generator object's frame switch, no effect: here, before the range tests and the request
@@ -2043,7 +2029,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
             if (!ta_dispatch_native(invocation, callee, &handled)) return false;
             if (handled) break;
             ta_dispatch_direct(invocation, &callee);
-            if (!ta_start_frame(invocation, &invocation->session.module->functions[callee])) {
+            if (!ta_enter_parameters(invocation, &invocation->session.module->functions[callee])) {
                 invocation->hot.status = TA_TINYSCRIPT_LIMIT;
                 return false;
             }
@@ -2065,7 +2051,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
             }
             if (callee < invocation->session.module->import_count) return ta_step_intrinsic(invocation, callee);
-            if (!ta_start_frame(invocation, &invocation->session.module->functions[callee])) {
+            if (!ta_enter_parameters(invocation, &invocation->session.module->functions[callee])) {
                 invocation->hot.status = TA_TINYSCRIPT_LIMIT;
                 return false;
             }
@@ -2103,7 +2089,7 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
     }
     ta_binary64 locals[TA_FAST_REGISTERS];
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
-    ta_enter_locals(locals, fn, &(ta_call){call->receiver, call->callee, undefined, call->arguments, NULL, count, 0});
+    ta_enter_locals(locals, fn, &(ta_call){.receiver = call->receiver, .callee = call->callee, .new_target = undefined, .arguments = call->arguments, .count = count});
     uint32_t saved_undo = call->undo ? call->undo->count : 0;
     uint32_t spent = 0;
     const ta_bc_op *bc = fn->bc;
@@ -2391,8 +2377,9 @@ typedef struct {
 static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_prepared_function *function,
                                   ta_padded_frame call)
 {
-    if (ta_enter_frame(invocation, function, &(ta_call){call.window[0], call.window[1], ta_pack_value(TA_VOID, 0), call.window + 2,
-                                                         NULL, call.supplied, invocation->hot.value_count - call.supplied - 2u}))
+    if (ta_enter_frame(invocation, function, &(ta_call){.receiver = call.window[0], .callee = call.window[1],
+            .new_target = ta_pack_value(TA_VOID, 0), .arguments = call.window + 2, .count = call.supplied,
+            .base = invocation->hot.value_count - call.supplied - 2u}))
         return true;
     invocation->hot.status = TA_TINYSCRIPT_LIMIT;
     return false;
@@ -2475,7 +2462,7 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
     /* The dispatch with a hook before it, or the native frame import a program without guest call
      * targets calls in its place. */
     if (callee_index < module->import_count) return ta_step_intrinsic(state, callee_index);
-    if (ta_start_frame(state, &module->functions[callee_index])) return true;
+    if (ta_enter_parameters(state, &module->functions[callee_index])) return true;
     state->hot.status = TA_TINYSCRIPT_LIMIT;
     return false;
 }
@@ -3181,10 +3168,7 @@ static bool ta_bc_tail_guest(ta_tinyscript_executor *invocation, ta_bc_tail_call
     }
     ta_pop_frame(invocation);
     invocation->hot.value_count = base;
-    ta_frame *next = tail->next = ta_open_frame(invocation, target, base);
-    if (next == NULL) return true;
-    for (uint32_t k = 0; k < argc; ++k) next->locals[k] = moved[k];
-    ta_fill_frame(next->locals, target, argc);
+    tail->next = ta_enter_direct(invocation, target, &(ta_direct_entry){.values = moved, .count = argc, .base = base});
     return true;
 }
 
@@ -3225,7 +3209,7 @@ static __attribute__((noinline)) bool ta_bc_tail_frame(ta_tinyscript_executor *i
     for (uint32_t k = 0; k < supplied; ++k) moved[1u + k] = locals[regs[2u + k]];
     ta_pop_frame(invocation);
     invocation->hot.value_count = base;
-    tail->next = ta_enter_frame(invocation, target, &(ta_call){moved[0], callee, undefined, moved + 1, NULL, supplied, base});
+    tail->next = ta_enter_frame(invocation, target, &(ta_call){.receiver = moved[0], .callee = callee, .new_target = undefined, .arguments = moved + 1, .count = supplied, .base = base});
     return true;
 }
 
@@ -3712,7 +3696,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
     invocation->hot.value_count = base + argc;
     frame->position = rpc + 1u;
     step->remaining -= step->remaining < ip->cost ? step->remaining : ip->cost;
-    if (!ta_start_frame(invocation, &invocation->session.module->functions[ip->aux])) {
+    if (!ta_enter_parameters(invocation, &invocation->session.module->functions[ip->aux])) {
         /* A full stack is a RangeError the guest catches, as a dispatched call's is. */
         uint64_t spent = step->fuel - step->remaining;
         if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
@@ -4060,9 +4044,10 @@ static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor 
     if (!target->dispatch_match || target->bc == NULL || ip->a > arity || base > TA_VALUE_DEPTH) return false;
     invocation->hot.value_count = base;
     frame->position = (uint32_t)(ip - fn->bc) + 1u;
-    if (!ta_linked_bridge(invocation, base, false)) return false;
+    if (!ta_linked_bridge(invocation, &(ta_bridge){.base = base})) return false;
     const ta_binary64 *locals = frame->locals;
-    if (!ta_enter_frame(invocation, target, &(ta_call){locals[regs[0]], callee, ta_pack_value(TA_VOID, 0), locals, regs + 2, ip->a, base})) {
+    if (!ta_enter_frame(invocation, target, &(ta_call){.receiver = locals[regs[0]], .callee = callee, .new_target = ta_pack_value(TA_VOID, 0),
+            .arguments = locals, .registers = regs + 2, .count = ip->a, .base = base})) {
         ta_pop_frame(invocation); /* The general call reports it. */
         return false;
     }
@@ -4115,7 +4100,8 @@ static __attribute__((noinline)) bool ta_bc_forward_guest(ta_tinyscript_executor
         } else if (kind != TA_VOID && kind != TA_NULL) return false;
     }
     /* An array's values are its elements' bits, each a ta_binary64's. */
-    ta_call call = {supplied ? locals[regs[2]] : undef, target, undef, list ? (const ta_binary64 *)list : locals, list ? NULL : regs + 3, count, base};
+    ta_call call = {.receiver = supplied ? locals[regs[2]] : undef, .callee = target, .new_target = undef,
+        .arguments = list ? (const ta_binary64 *)list : locals, .registers = list ? NULL : regs + 3, .count = count, .base = base};
     if (!ta_enter_frame(invocation, callee, &call)) return false;
     frame->position = (uint32_t)(ip - fn->bc) + 1u;
     return true;
@@ -5730,25 +5716,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     if (__builtin_expect(base <= TA_VALUE_DEPTH, 1)) {
                         /* Past the inline frames a tail call's callee takes its caller's frame. */
                         if (__builtin_expect(invocation->session.frame_count >= TA_FRAME_INLINE, 0) && ta_bc_tail_position(fn, ip)) goto tail_call;
-                        ta_frame *next = ta_open_frame(invocation, target_fn, base);
+                        /* One or two arguments are named by the instruction, more by its list. */
+                        uint32_t argc = ip->c & 0x7fu;
+                        _Static_assert(offsetof(ta_bc_op, b) == offsetof(ta_bc_op, a) + 1, "a and b are a list of two registers");
+                        ta_frame *next = ta_enter_direct(invocation, target_fn, &(ta_direct_entry){.values = locals,
+                            .registers = argc > 2u ? fn->bc_args + ta_bc_args_offset(ip) : &ip->a, .count = argc, .base = base});
                         if (next != NULL) {
-                            invocation->hot.value_count = base;
                             frame->position = rpc + 1u;
-                            ta_binary64 *next_locals = next->locals;
-                            uint32_t argc = ip->c & 0x7fu;
-                            if (argc > 2u) {
-                                const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
-                                for (uint32_t k = 0; k < argc; ++k) next_locals[k] = locals[regs[k]];
-                            } else {
-                                if (argc >= 1u) next_locals[0] = locals[ip->a];
-                                if (argc >= 2u) next_locals[1] = locals[ip->b];
-                            }
-                            ta_fill_frame(next_locals, target_fn, argc);
                             remaining -= cost;
                             frame = next;
                             fn = target_fn;
                             bc = target_fn->bc;
-                            locals = next_locals;
+                            locals = next->locals;
                             ip = bc;
                             TA_BC_NEXT;
                         }
@@ -5798,7 +5777,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 if (__builtin_expect(invocation->session.frame_count >= TA_FRAME_INLINE, 0) && ta_bc_tail_position(fn, ip))
                                     goto tail_call;
                                 ta_frame *next = ta_enter_frame(invocation, target_fn,
-                                    &(ta_call){locals[regs[0]], callee, ta_pack_value(TA_VOID, 0), locals, regs + 2, supplied, base});
+                                    &(ta_call){.receiver = locals[regs[0]], .callee = callee, .new_target = ta_pack_value(TA_VOID, 0),
+                                        .arguments = locals, .registers = regs + 2, .count = supplied, .base = base});
                                 if (next != NULL) {
                                     frame->position = rpc + 1u;
                                     remaining -= cost;

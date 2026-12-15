@@ -1766,19 +1766,18 @@ static void ta_get_run(ta_reload *reload)
     for (uint32_t i = 0; i < frames && !reload->input.failed; ++i) {
         const ta_prepared_function *function = ta_get_code(reload);
         if (!function) return;
-        ta_frame *frame = ta_push_frame(state, function->frame_width);
+        /* The header's fields, read in the order they were written. */
+        uint32_t position = ta_get_u32(reload), generator = ta_get_u32(reload), base = ta_get_u32(reload);
+        bool truth = ta_get_u8(reload) != 0;
+        uint8_t mode = ta_get_u8(reload);
+        uint16_t realm = (uint16_t)ta_get_word(reload, 2);
+        ta_frame *frame = ta_new_frame(state, function, &(ta_frame_start){.position = position, .generator = generator, .base = base,
+            .realm = realm, .return_mode = mode, .truth_result = truth});
         if (!frame) {
             reload->input.failed = reload->full = true;
             return;
         }
-        frame->function = function;
-        frame->position = ta_get_u32(reload);
         if (!ta_position_in(function, frame->position)) reload->input.failed = true;
-        frame->generator = ta_get_u32(reload);
-        frame->value_base = ta_get_u32(reload);
-        frame->truth_result = ta_get_u8(reload);
-        frame->return_mode = ta_get_u8(reload);
-        frame->guest_realm = (uint16_t)ta_get_word(reload, 2);
         if (frame->value_base > hot->value_count) reload->input.failed = true;
         /* Register code's constants are its function's, here the instance's at its literal base. */
         for (uint32_t j = 0; j < function->frame_width && !reload->input.failed; ++j) {

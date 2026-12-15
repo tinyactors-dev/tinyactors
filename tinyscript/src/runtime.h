@@ -664,31 +664,46 @@ static inline __attribute__((always_inline)) void ta_fill_frame(ta_binary64 *loc
     for (; k < count; ++k) constants[k].number = source[k];
 }
 
-/* A new frame of function on top, whose values start at base: at its first instruction, a plain
- * return, its locals not yet written. NULL as ta_push_frame's. */
-static inline __attribute__((always_inline)) ta_frame *ta_open_frame(ta_tinyscript_executor *state,
-                                                                     const ta_prepared_function *function, uint32_t base)
+/* How a frame starts: where its code goes on, the generator whose body it runs (0 for none), where
+ * its values start, and what its return does with the result (return_mode, truth_result). */
+typedef struct {
+    uint32_t position, generator, base;
+    uint16_t realm; /* A bridge's: the guest realm its exit makes current again. */
+    uint8_t return_mode;
+    bool truth_result;
+} ta_frame_start;
+
+/* A new frame of function on top, its locals not yet written: the one place a frame's header is
+ * written, and nothing writes it again. NULL as ta_push_frame's. */
+static inline __attribute__((always_inline)) ta_frame *ta_new_frame(ta_tinyscript_executor *state, const ta_prepared_function *function,
+                                                                    const ta_frame_start *start)
 {
     ta_frame *frame = ta_push_frame(state, function->frame_width);
     if (__builtin_expect(frame == NULL, 0)) return NULL;
     frame->function = function;
-    frame->position = 0;
-    frame->generator = 0; /* Beside position: one store clears both. */
-    frame->truth_result = false;
-    frame->return_mode = TA_RETURN_PLAIN;
-    frame->value_base = base;
+    frame->position = start->position;
+    frame->generator = start->generator; /* Beside position: one store writes both. */
+    frame->truth_result = start->truth_result;
+    frame->return_mode = start->return_mode;
+    frame->value_base = start->base;
+    frame->guest_realm = start->realm;
     return frame;
 }
 
-/* A call of a guest function through its generic entry: the receiver, the callee, new.target
- * (undefined for a call), and count arguments: arguments[k], or arguments[registers[k]] when the
- * caller names them by register. */
+/* A call of a function value: the receiver, the callee, new.target (undefined for a call), and count
+ * arguments: arguments[k], or arguments[registers[k]] when the caller names them by register. */
 typedef struct {
     ta_binary64 receiver, callee, new_target;
     const ta_binary64 *arguments;
     const uint8_t *registers;
     uint32_t count;
     uint32_t base; /* Where the frame's values start: the value stack's top once it is entered. */
+    uint8_t return_mode; /* What the return does with the result (TA_RETURN_PLAIN: gives it). */
+    bool truth_result; /* The result is converted to a truth. */
+    /* The callee is a value guest code holds (a call's, an accessor's, a trap's): in a guest realm a
+     * bare native held so is the program realm's built-in, which runs there. A driver's own call
+     * names the running realm's. */
+    bool held;
 } ta_call;
 
 /* The generic entry's frame, the one place its layout is written: the receiver, the lanes the
@@ -714,9 +729,41 @@ static inline __attribute__((always_inline)) void ta_enter_locals(ta_binary64 *l
 static inline __attribute__((always_inline)) ta_frame *ta_enter_frame(ta_tinyscript_executor *state,
                                                                       const ta_prepared_function *function, const ta_call *call)
 {
-    ta_frame *frame = ta_open_frame(state, function, call->base);
+    ta_frame *frame = ta_new_frame(state, function, &(ta_frame_start){.base = call->base, .return_mode = call->return_mode,
+                                                                      .truth_result = call->truth_result});
     if (__builtin_expect(frame != NULL, 1)) {
         ta_enter_locals(frame->locals, function, call);
+        state->hot.value_count = call->base;
+    }
+    return frame;
+}
+
+/* A call by a function's WebAssembly parameters, the value stack's top as its type has them: the
+ * stack machine's (ta_step), and a WebAssembly host's that hands a suspending function over
+ * (tools/wasm-runtime). A generic entry's parameters are the call they stand for (ta_enter_frame),
+ * any other's its first locals (ta_enter_direct). False when the frames are spent. */
+bool ta_enter_parameters(ta_tinyscript_executor *state, const ta_prepared_function *function);
+
+/* A call of a function its caller names (a direct call's callee, a built-in's entry, an image's
+ * main): its count arguments are its first locals, values[k], or values[registers[k]]. */
+typedef struct {
+    const ta_binary64 *values;
+    const uint8_t *registers;
+    uint32_t count;
+    uint32_t base; /* Where the frame's values start: the value stack's top once it is entered. */
+} ta_direct_entry;
+
+/* Enters function's frame for a direct call, the one place that layout is written. NULL as
+ * ta_push_frame's, with nothing written. */
+static inline __attribute__((always_inline)) ta_frame *ta_enter_direct(ta_tinyscript_executor *state,
+                                                                       const ta_prepared_function *function, const ta_direct_entry *call)
+{
+    ta_frame *frame = ta_new_frame(state, function, &(ta_frame_start){.base = call->base});
+    if (__builtin_expect(frame != NULL, 1)) {
+        ta_binary64 *locals = frame->locals;
+        if (call->registers) for (uint32_t k = 0; k < call->count; ++k) locals[k] = call->values[call->registers[k]];
+        else for (uint32_t k = 0; k < call->count; ++k) locals[k] = call->values[k];
+        ta_fill_frame(locals, function, call->count);
         state->hot.value_count = call->base;
     }
     return frame;
@@ -939,10 +986,6 @@ typedef struct {
 ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
 
 /* linked.c (d-linked-images) */
-/* A call of a function object no program slot names, from ta_call_native: its window lies at
- * frame, under its count's arguments, its receiver (or new.target) below it at base. */
-typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta_linked_site;
-bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
 /* A linked image beside one program: the program's session state and the image's code. */
 struct ta_linked_instance {
     ta_tinyscript_module module; /* First: a running instance is the invocation's module. */
@@ -982,17 +1025,29 @@ static inline ta_linked_instance *ta_linked_closure_instance(const ta_closure *c
  * and a callable Proxy among them through the program's forwarding slot, runs in the program; a
  * closure of code compiled at run time or of a built-in runs in its own module and in the guest
  * realm that made it. name is its name's literal reference and source its text when its image keeps it. */
+enum {
+    TA_CALLEE_NONE, /* No function value, or a closure still being made. */
+    TA_CALLEE_PROGRAM, TA_CALLEE_LINKED, TA_CALLEE_BUILTIN, /* Guest code: function, module and realm say whose. */
+    TA_CALLEE_BOUND, TA_CALLEE_PROXY, /* A bound function, a callable Proxy: they forward. */
+    TA_CALLEE_NATIVE,
+};
 typedef struct {
     const ta_prepared_function *function;
     const ta_tinyscript_module *module;
     uint32_t realm, name;
     ta_bytes source;
-    bool program;
+    uint8_t kind;
 } ta_callee;
 ta_callee ta_callee_of(const ta_tinyscript_executor *state, ta_binary64 value);
 /* The bridge frame a call or a resume pushes when the callee's module is not the running one (it
  * gives the running module back when the callee leaves, with its truth result). */
-bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result);
+typedef struct {
+    uint32_t base; /* Where the result goes: the value stack's top once the bridge is left. */
+    uint8_t return_mode;
+    bool truth_result;
+    ta_binary64 box; /* What the bridge does to the result (TA_LINKED_BOX_...), or a realm native; zero: nothing. */
+} ta_bridge;
+bool ta_linked_bridge(ta_tinyscript_executor *state, const ta_bridge *bridge);
 /* A linked image's or the built-ins' module, as prepared: its closure_new imports make the closures
  * of its own (linked_function), and its calls of a callee it does not know take a bridge back to the
  * program (linked_call_frame). */
@@ -1079,7 +1134,6 @@ typedef struct {
     uint32_t cost;
 } ta_fast_call;
 bool ta_run_fast_function(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_fast_call *call);
-bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
 /* Throws value from the top frame's current call, as a guest throw there would: a host's thrown
  * reply (d-thrown-reply). False when no handler takes it (the status is then THROWN). */
 bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value);
@@ -1384,6 +1438,12 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
  * rest parameter takes the rest in its prologue, from an array made here unless the caller made it
  * (d-call-overflow). The arguments lie on the value stack, below its top. */
 bool ta_fit_call(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_call *call);
+/* The call of a function value, the one way C makes it: the callee decoded (ta_callee_of), a guest
+ * function's frame entered, behind a bridge when its module or guest realm is not the running one,
+ * or a native, a bound function or a Proxy run in a call window. The arguments lie on the value
+ * stack, at or above the call's base, or are no heap values. True with the frame entered, the code
+ * that returns to it not yet run, or with the result on the value stack at the call's base. */
+bool ta_call_value(ta_tinyscript_executor *state, const ta_call *call);
 /* The call handed to a host that runs the program's functions itself (external_call), as the generic
  * entry's WebAssembly parameters above the value stack's top. False when the host declines, the stack
  * as it was. True when it ran the function: its result is the stack's top at the call's base, or it

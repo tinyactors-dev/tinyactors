@@ -34,6 +34,7 @@ uint32_t ta_function_target(const ta_tinyscript_executor *state, double ref)
 ta_callee ta_callee_of(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     ta_callee callee = {0};
+    if (ta_tag_kind(value.bits) == TA_NATIVE) callee.kind = TA_CALLEE_NATIVE;
     if (ta_tag_kind(value.bits) != TA_FUNCTION) return callee;
     double ref = ta_unpack_scalar(value);
     const ta_closure *closure = ref < 0 ? ta_closure_at(state, ref) : NULL;
@@ -43,22 +44,28 @@ ta_callee ta_callee_of(const ta_tinyscript_executor *state, ta_binary64 value)
         const ta_linked_instance *instance = ta_linked_closure_instance(closure);
         if (instance) {
             code = instance->entry->module;
+            callee.kind = TA_CALLEE_LINKED;
             callee.module = &instance->module;
             callee.realm = instance->guest_realm;
             literal_base = instance->entry->literal_base; /* Its name is a literal of its image. */
             slot = closure->function & ~TA_LINKED_FLAG;
         } else if ((closure->function & (TA_BUILTINS_FLAG | TA_LINKED_FLAG)) == TA_BUILTINS_FLAG) {
             code = callee.module = &ta_builtins_module;
+            callee.kind = TA_CALLEE_BUILTIN;
             callee.realm = closure->cells[closure->capacity - 1];
             slot = closure->function & ~TA_BUILTINS_FLAG;
         } else return callee;
         callee.function = &code->functions[code->tables[0].slots[slot] - 1];
-    } else {
-        slot = ta_function_target(state, ref);
-        if (!slot) return callee;
+    } else if (closure || ref >= 0) {
+        slot = closure ? closure->function : (uint32_t)ref;
         code = callee.module = state->session.program;
-        callee.program = true;
-        callee.function = &code->slot_functions[code->tables[0].slots[slot] - 1];
+        const ta_funcref_table *table = &code->tables[0];
+        if (!code->table_count || slot < TA_FIRST_GUEST_SLOT || slot >= table->length || table->slots[slot] <= code->import_count) return callee;
+        callee.kind = TA_CALLEE_PROGRAM;
+        callee.function = &code->slot_functions[table->slots[slot] - 1];
+    } else {
+        callee.kind = ta_bound_at(state, value) ? TA_CALLEE_BOUND : ta_proxy_object(state, value) ? TA_CALLEE_PROXY : TA_CALLEE_NONE;
+        return callee;
     }
     callee.name = literal_base + callee.function->name_offset;
     if (code->source_text) callee.source = code->source_text[slot];
@@ -67,15 +74,15 @@ ta_callee ta_callee_of(const ta_tinyscript_executor *state, ta_binary64 value)
 
 bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref)
 {
-    ta_callee callee = ta_callee_of(state, ta_pack_value(TA_FUNCTION, ref));
-    return callee.function && callee.module != &ta_builtins_module;
+    uint8_t kind = ta_callee_of(state, ta_pack_value(TA_FUNCTION, ref)).kind;
+    return kind != TA_CALLEE_NONE && kind != TA_CALLEE_BUILTIN;
 }
 
 ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binary64 function)
 {
     ta_callee callee = ta_callee_of(state, function);
     /* A built-in's closure says nothing here: its name and length are its own properties. */
-    if (!callee.function || callee.module == &ta_builtins_module) return (ta_guest_function){0};
+    if (callee.kind != TA_CALLEE_PROGRAM && callee.kind != TA_CALLEE_LINKED) return (ta_guest_function){0};
     const ta_prepared_function *fn = callee.function;
     return (ta_guest_function){fn->callable_kind, fn->source_arity, callee.name, callee.source, fn->argument_reach};
 }

@@ -8,13 +8,10 @@ bool ta_call_builtin_bc(ta_tinyscript_executor *state, const ta_builtin_bc_call 
     const ta_prepared_function *fn = &ta_builtins_module.functions[ta_builtins_entries[call->id]];
     uint32_t base = state->hot.value_count;
     if (call->count != fn->type->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (base + call->count > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    for (uint32_t i = 0; i < call->count; ++i) state->hot.values[base + i] = call->args[i];
-    state->hot.value_count = base + call->count;
     /* The bridge keeps the running module and realm, and answers as the native's call would. */
-    if (!ta_linked_bridge(state, base, call->truth_result)) return false;
-    ta_frame_top(state)->return_mode = call->return_mode;
-    if (!ta_start_frame(state, fn)) {
+    if (!ta_linked_bridge(state, &(ta_bridge){.base = base, .return_mode = call->return_mode, .truth_result = call->truth_result}))
+        return false;
+    if (!ta_enter_direct(state, fn, &(ta_direct_entry){.values = call->args, .count = call->count, .base = base})) {
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }

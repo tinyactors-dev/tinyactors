@@ -311,9 +311,10 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
             arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC});
             arguments[1] = ta_class_list_read(ir, placement, 2 * field->index + 1);
             for (uint32_t index = 0; index < arity; ++index) arguments[2 + index] = ta_class_undefined(ir);
-            /* An anonymous class's initializer takes the key, its name (binding.c, field.key). */
-            if (lowering->program->closures[field->initializer - 1]->named_class) arguments[2] = ta_class_list_read(ir, placement, 2 * field->index);
-            arguments[2 + arity] = ta_class_word(ir, 0);
+            /* An anonymous class's initializer takes the key, its name (binding.c, field.key): its one argument. */
+            bool keyed = lowering->program->closures[field->initializer - 1]->named_class != 0;
+            if (keyed) arguments[2] = ta_class_list_read(ir, placement, 2 * field->index);
+            arguments[2 + arity] = ta_class_word(ir, keyed ? 1 : 0);
             value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
                 .arguments = {arguments, arity + 3}});
         }
