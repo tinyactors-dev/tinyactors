@@ -1417,9 +1417,10 @@ static void ta_abandon(ta_tinyscript_executor *realm)
 
 static bool ta_between_calls(ta_tinyscript_executor *realm)
 {
-    /* A run paused on a notification, or a start waiting on async replies, is abandoned as one its fuel stopped is. */
+    /* A run paused on a notification, a start waiting on async replies, or a run that ended short of
+     * room (LIMIT) is abandoned as one its fuel stopped is. */
     if (realm && (realm->hot.status == TA_TINYSCRIPT_YIELD || realm->hot.status == TA_TINYSCRIPT_NOTIFY ||
-                  realm->hot.status == TA_TINYSCRIPT_WAITING))
+                  realm->hot.status == TA_TINYSCRIPT_WAITING || realm->hot.status == TA_TINYSCRIPT_LIMIT))
         ta_abandon(realm);
     return realm && (realm->hot.status == TA_TINYSCRIPT_OK || realm->hot.status == TA_TINYSCRIPT_DONE ||
                      realm->hot.status == TA_TINYSCRIPT_THROWN || realm->hot.status == TA_TINYSCRIPT_TRAP);

@@ -144,6 +144,31 @@ static int runtime_compiler(regions memory)
 
 /* Built-ins reached through a computed key whose arguments convert in guest code run in the
  * built-ins' bytecode: with or without a compile cache, and compiling nothing at run time. */
+/* A run that ends in LIMIT (here a compile at run time that meets a format limit) is over: cancel
+ * answers OK, and the session takes its next call. */
+static int a_limit_run_leaves_the_session_between_calls(regions memory)
+{
+    const ta_tinyscript_program *module = prepare_fixture(memory, "tests/compile-runtime.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_engine *engine;
+    ta_tinyscript_session *session = NULL;
+    ta_tinyscript_step out;
+    int passed = check(ta_tinyscript_engine_open(&(ta_tinyscript_engine_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+            .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 4u << 20}, &engine) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_session_open(&(ta_tinyscript_session_request){.engine = engine, .program = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &session) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(session, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 4}) == TA_TINYSCRIPT_OK &&
+        run_to_end(session, (slot_call){.name = "wide", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT, "a run that ends in LIMIT");
+    passed = passed && check(ta_tinyscript_cancel(session) == TA_TINYSCRIPT_OK, "cancel after a LIMIT is OK");
+    passed = passed && check(run_to_end(session, (slot_call){.name = "make", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&
+        run_to_end(session, (slot_call){.name = "wide", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT &&
+        run_to_end(session, (slot_call){.name = "again", .slot = 0}, &out) == TA_TINYSCRIPT_DONE && out.number == 43,
+        "the session takes its next call after a LIMIT, with and without a cancel between");
+    if (session) ta_tinyscript_session_close(session);
+    return passed && check(ta_tinyscript_engine_close(engine) == TA_TINYSCRIPT_OK && count.blocks == 0, "the engine closes with nothing held");
+}
+
 static int computed_members(regions memory)
 {
     const ta_tinyscript_program *module = prepare_fixture(memory, "tests/computed-members.ts");

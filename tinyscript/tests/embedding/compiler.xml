@@ -1,5 +1,5 @@
 <group name="compiler">
-  <test function="runtime_compiler"/>
+  <test function="runtime_compiler"/><test function="a_limit_run_leaves_the_session_between_calls"/>
   <test function="computed_members"/>
   <test function="small_compile_workspace"/>
   <test function="small_image_module"/>
