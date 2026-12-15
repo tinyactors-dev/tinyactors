@@ -132,7 +132,7 @@ export function main() {
 }
 </file>
     <command args="helpers.js"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
-    <command args="inspect helpers.js"><matches pattern=" call_guest " count="7"/></command>
+    <command args="inspect helpers.js"><matches pattern=" call_guest " count="6"/></command>
     <command args="build -o helpers.wasm helpers.js"/>
     <command args="helpers.wasm"><stdout>"107|1x2|true|TypeError|3|a1"</stdout></command>
     <command args="build --target wasm --no-link -o host.wasm helpers.js"/>

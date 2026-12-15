@@ -1219,7 +1219,6 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->plain_dispatch = code->plain_dispatch;
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
-        module->iterable_driver = code->iterable_driver;
         module->literal_layouts = NULL;
         module->layout_count = 0;
         module->regexp_count = 0;

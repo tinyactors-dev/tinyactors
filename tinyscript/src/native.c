@@ -2656,18 +2656,14 @@ invoke:;
     if (ta_constructors[ta_constructor_slots[id]].error && id != TA_NATIVE_GLOBAL_SUPPRESSEDERROR &&
         !ta_error_cause(state, (ta_error_options){ta_new_record_at(state, ta_unpack_scalar(result)), options}, &deferred)) return false;
     if (aggregate || deferred.bits != absent.bits) {
-        if (!state->session.module->iterable_driver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        double list = 0;
+        ta_binary64 list = absent;
         if (aggregate) {
             if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-            list = ta_pop(state);
-            if (!ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(result)), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_ERRORS), .value = ta_pack_value(TA_ARRAY, list)})) return false;
+            list = ta_pack_value(TA_ARRAY, ta_pop(state));
+            if (!ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(result)), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_ERRORS), .value = list})) return false;
         }
-        if (!ta_push_slot(state, iterable) || !ta_push_slot(state, result) || !ta_push_slot(state, deferred) || !ta_push(state, list) ||
-            !ta_start_frame(state, &state->session.module->functions[state->session.module->iterable_driver - 1]))
-            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_frame_top(state)->truth_result = truth_result;
-        return true;
+        const ta_binary64 operands[] = {iterable, result, deferred, list};
+        return ta_call_builtin_bc(state, &(ta_builtin_bc_call){TA_BUILTIN_BC_P6R_ERROR_FINISH, operands, 4, truth_result, TA_RETURN_PLAIN});
     }
     if (access.target.bits) {
         if (!ta_enter_accessor(state, &access)) return false;

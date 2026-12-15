@@ -446,7 +446,7 @@ typedef struct {
     uint32_t table_count;
     uint32_t call_arity;
     const uint16_t *coercions; /* Optional adapter definition + 1, indexed by intrinsic. */
-    uint32_t dispatch, definition_driver, own_value_driver, iterable_driver; /* One-based WASM function indices of property call entries. */
+    uint32_t dispatch, definition_driver, own_value_driver; /* One-based WASM function indices of property call entries. */
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;

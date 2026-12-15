@@ -765,3 +765,25 @@ export function p6rBind(target: unknown, list: unknown): unknown {
     if (typeof name !== "string") name = "";
     return p6r_bind(target, prototype, list, [length, name]);
 }
+
+// What an Error constructor leaves to the program's code (native.c): InstallErrorCause (20.5.8.1) from
+// options whose cause a getter or a Proxy's traps answer (HasProperty, then Get; the cause slot C
+// made goes when has answers false), and AggregateError's IteratorToList (7.4.13) of source into
+// list, the errors array C made (undefined for every other Error).
+export function p6rErrorFinish(source: unknown, error: unknown, options: unknown, list: unknown): unknown {
+    if (options !== undefined) {
+        if ("cause" in (options as any)) (error as any).cause = (options as any).cause;
+        else delete (error as any).cause;
+    }
+    if (list === undefined) return error;
+    const method = (source as any)[arr_symbol(-4) as symbol];
+    const iterator = invokeCallback(source, method);
+    if (!iterIsObject(iterator)) type_error("Result of the Symbol.iterator method is not an object");
+    const next = (iterator as any).next;
+    for (let index = 0; ; index++) {
+        const step = invokeCallback(iterator, next);
+        if (!iterIsObject(step)) type_error("Iterator result is not an object");
+        if ((step as any).done) return error;
+        defineResult(list, index, (step as any).value);
+    }
+}

@@ -208,7 +208,7 @@ struct ta_tinyscript_program {
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
     const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
-    uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
+    uint32_t dispatch, definition_driver, own_value_driver;
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
      * dispatch then starts a guest callee's frame itself, without the dispatch's. */
     const ta_instruction *plain_dispatch;

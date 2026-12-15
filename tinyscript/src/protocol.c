@@ -366,16 +366,6 @@ bool ta_build_own_value_driver(ta_program *program)
     return true;
 }
 
-/* IteratorToList(source) fills a fresh caller-owned array. GetMethod,
- * IteratorNext and the two result property reads execute as ordinary guest
- * calls. The loop backedge is fuel-metered even for a native iterator. */
-bool ta_build_iterable_driver(ta_program *program)
-{
-    if (!ta_driver_iterable(program, (ta_driver_iterable_parameters){.padding = program->arity})) return false;
-    program->iterable_driver = program->function_count;
-    return true;
-}
-
 /* A coercion message or name interned as a string literal: its offset, or UINT32_MAX. */
 static uint32_t ta_coercion_string(ta_place *reader, ta_body *body, const char *text)
 {

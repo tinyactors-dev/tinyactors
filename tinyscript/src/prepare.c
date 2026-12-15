@@ -233,13 +233,6 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         if (type->result != TA_VOID || !ta_equal((ta_bytes){type->arguments, type->count},
                                                  (ta_bytes){arguments, sizeof arguments})) return false;
     }
-    if (module->iterable_driver) {
-        if (module->iterable_driver <= module->import_count || module->iterable_driver > module->function_count) return false;
-        const ta_type *type = module->functions[module->iterable_driver - 1].type;
-        static const uint8_t arguments[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN};
-        if (type->result != TA_I64 || !ta_equal((ta_bytes){type->arguments, type->count},
-                                                (ta_bytes){arguments, sizeof arguments})) return false;
-    }
     if (module->coercion_records.data && !ta_bind_coercion_records(module)) return false;
     if (module->explicit_abi) {
         if (module->abi_records.length != 0 && !ta_bind_abi_records(module)) return false;

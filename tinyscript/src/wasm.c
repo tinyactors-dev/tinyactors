@@ -775,7 +775,7 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     }
     if (ta_equal(name, ta_text("tinyscript.dispatch"))) {
         uint8_t version = ta_byte(section);
-        if (module->dispatch || version < 1 || version > 4) return false;
+        if (module->dispatch || version < 1 || version > 3) return false;
         module->dispatch = ta_unsigned(section);
         if (version >= 2) {
             module->definition_driver = ta_unsigned(section);
@@ -784,10 +784,6 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         if (version >= 3) {
             module->own_value_driver = ta_unsigned(section);
             if (!module->own_value_driver) return false;
-        }
-        if (version >= 4) {
-            module->iterable_driver = ta_unsigned(section);
-            if (!module->iterable_driver) return false;
         }
         return !section->failed && module->dispatch && section->position == section->bytes.length;
     }
