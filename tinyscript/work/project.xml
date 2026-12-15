@@ -240,13 +240,13 @@
     <title>Ten tests/tree-*.js programs are checked by no case</title>
     <problem>tests/tree-assignment-kinds.js, tree-comments.js, tree-conditional.js, tree-functions.js, tree-lowering.js, tree-members.js, tree-object-layouts.js, tree-operators.js, tree-parameters.js and tree-recursion.js are named by no case in tests/cases/, no embedding test and no transcript. Only the globs of mise run images and mise run refusals reach them, which compile them and check no output. They read as tests of tree lowering and test nothing.</problem>
     <evidence>
-      <ref path="tests/tree-operators.js" lines="1-5">a fixture with no expectation anywhere</ref>
+      
       <ref path="mise/tasks/images" lines="7">the glob that still compiles them</ref>
     </evidence>
     <solution>For each file, add a case to tests/cases/language.xml with its expected output, or delete it.</solution>
     <done>Every tests/tree-*.js is named by a case, or is gone.</done>
     <measure at-most="0" baseline="10">for f in tests/tree-*.js; do grep -rqs "$(basename "$f")" tests/cases tests/embedding tests/transcripts || echo "$f"; done | wc -l</measure>
-  </item>
+  <cleared date="2026-12-15" commit="09cc810e4f57" value="0" met="true"/></item>
 
   <item id="w-agents-skill-path" priority="honest-record" kind="drift" verdict="confirmed" effort="small">
     <title>AGENTS.md gives the decisions skill a path that does not exist in the project</title>
